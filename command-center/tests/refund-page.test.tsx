@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -194,6 +195,6 @@ describe("/refund is public, listed and reserved", () => {
     const doc = LEGAL_TEXTS[locale].refund;
     expect(meta.title).toBe(`${doc.title} · ${dictionaries[locale].brand.name}`);
     expect(meta.description).toBe(doc.summary);
-    expect(new URL(String(meta.alternates?.canonical), meta.metadataBase ?? undefined).toString()).toBe(`${ORIGIN}/refund`);
+    expect(new URL(String(meta.alternates?.canonical), meta.metadataBase ?? undefined).toString()).toBe(`${ORIGIN}${localeHref(locale, "/refund")}`);
   });
 });

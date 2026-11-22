@@ -10,6 +10,7 @@ import { plansOnSale, type PlanMatrix } from "@/lib/plans";
 import { displayPriceCents, type CreditRates, type Pricing } from "@/lib/pricing";
 import type { CreditPackId } from "@/lib/paddle";
 import type { ApiPriceMap } from "@/lib/api/pricing";
+import { isLocalizedPath, localeHref } from "@/lib/i18n/locale-path";
 
 // ── Output showcase ───────────────────────────────────────────────────────────
 
@@ -208,6 +209,10 @@ const OG_LOCALE = { en: "en_US", ru: "ru_RU", uz: "uz_UZ" } as const;
  * crawler that would not be a guess (Next would resolve it against
  * localhost), so the card goes out with no image, a plain summary card, and
  * no canonical: a missing picture beats a broken one.
+ *
+ * A page with a URL per language (lib/i18n/locale-path.ts) names the URL of the language it is in as canonical, and
+ * lists all three plus x-default (the unprefixed English page) as hreflang alternates, so Google indexes each language
+ * at its own address. Every other page (the sign-in flow) keeps one canonical for all three languages.
  */
 export function shareMetadata(input: {
   origin: string | null;
@@ -220,15 +225,24 @@ export function shareMetadata(input: {
 }) {
   const { origin, path, title, description, siteName, imageAlt, locale } = input;
   const image = origin ? { ...OG_IMAGE, url: new URL(OG_IMAGE.url, origin).toString(), alt: imageAlt } : null;
+  const perLanguage = locale !== undefined && isLocalizedPath(path);
+  const canonical = perLanguage ? localeHref(locale, path) : path;
+  const alternates = perLanguage
+    ? {
+        canonical,
+        languages: { en: path, ru: localeHref("ru", path), uz: localeHref("uz", path), "x-default": path },
+      }
+    : { canonical };
   return {
-    ...(origin ? { metadataBase: new URL(origin), alternates: { canonical: path } } : {}),
+    ...(origin ? { metadataBase: new URL(origin), alternates } : {}),
     openGraph: {
       type: "website" as const,
       siteName,
       title,
       description,
       ...(locale ? { locale: OG_LOCALE[locale] } : {}),
-      ...(origin ? { url: new URL(path, origin).toString() } : {}),
+      ...(perLanguage ? { alternateLocale: (Object.keys(OG_LOCALE) as (keyof typeof OG_LOCALE)[]).filter((l) => l !== locale).map((l) => OG_LOCALE[l]) } : {}),
+      ...(origin ? { url: new URL(canonical, origin).toString() } : {}),
       ...(image ? { images: [image] } : {}),
     },
     twitter: {

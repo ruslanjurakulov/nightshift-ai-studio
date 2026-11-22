@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
@@ -263,9 +264,9 @@ describe("/roadmap in the public paths, the sitemap, llms.txt and the metadata",
     expect(m.title).toEqual({ absolute: t.site.roadmap.meta.title });
     expect(m.description).toBe(t.site.roadmap.meta.description);
     expect(m.description!.length).toBeLessThanOrEqual(160);
-    expect(m.alternates?.canonical).toBe("/roadmap");
+    expect(m.alternates?.canonical).toBe(localeHref(locale, "/roadmap"));
     const og = m.openGraph as { url: string; title: string; locale: string; images: { url: string }[] };
-    expect(og.url).toBe("https://nightshift.example/roadmap");
+    expect(og.url).toBe(`https://nightshift.example${localeHref(locale, "/roadmap")}`);
     expect(og.title).toBe(t.site.roadmap.meta.title);
     expect(og.locale).toBe({ en: "en_US", ru: "ru_RU", uz: "uz_UZ" }[locale]);
     expect(og.images[0].url).toBe("https://nightshift.example/og.png");

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
@@ -242,7 +243,12 @@ describe("/studio in the public paths, the sitemap and the metadata", () => {
     const hit = entries.find((e) => e.url === "https://nightshift.example/studio");
     expect(hit).toBeTruthy();
     expect(hit!.priority).toBeGreaterThan(0.6);
-    expect(entries.map((e) => e.url).filter((u) => u.endsWith("/studio"))).toHaveLength(1);
+    // Once per language: /studio, /ru/studio, /uz/studio.
+    expect(entries.map((e) => e.url).filter((u) => u.endsWith("/studio"))).toEqual([
+      "https://nightshift.example/studio",
+      "https://nightshift.example/ru/studio",
+      "https://nightshift.example/uz/studio",
+    ]);
   });
 
   it.each(LOCALES)("%s: title, description, canonical, OpenGraph and Twitter card use the shared og image", async (locale) => {
@@ -253,18 +259,18 @@ describe("/studio in the public paths, the sitemap and the metadata", () => {
     expect(m.title).toEqual({ absolute: t.site.studioPage.meta.title });
     expect(m.description).toBe(t.site.studioPage.meta.description);
     expect(m.description!.length).toBeLessThanOrEqual(200);
-    expect(m.alternates?.canonical).toBe("/studio");
+    expect(m.alternates?.canonical).toBe(localeHref(locale, "/studio"));
     expect(String(m.metadataBase)).toBe("https://nightshift.example/");
     const og = m.openGraph as { url: string; title: string; locale: string; images: { url: string; alt: string; width: number; height: number }[] };
-    expect(og.url).toBe("https://nightshift.example/studio");
+    expect(og.url).toBe(`https://nightshift.example${localeHref(locale, "/studio")}`);
     expect(og.title).toBe(t.site.studioPage.meta.title);
     expect(og.locale).toBe({ en: "en_US", ru: "ru_RU", uz: "uz_UZ" }[locale]);
     expect(og.images[0]).toMatchObject({ url: "https://nightshift.example/og.png", width: 1200, height: 630, alt: t.landing.meta.ogAlt });
     const tw = m.twitter as { card: string; images: { url: string }[] };
     expect(tw.card).toBe("summary_large_image");
     expect(tw.images[0].url).toBe("https://nightshift.example/og.png");
-    // One URL serves all three languages, so there are no per-language alternates to declare.
-    expect(m.alternates).not.toHaveProperty("languages");
+    // Each language has its own URL, so the page declares all three and x-default (docs/studio/S7_LOCALE_URLS.md).
+    expect(m.alternates?.languages).toEqual({ en: "/studio", ru: "/ru/studio", uz: "/uz/studio", "x-default": "/studio" });
     dict.locale = "en";
   });
 

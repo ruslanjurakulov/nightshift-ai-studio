@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref, splitLocalePath } from "@/lib/i18n/locale-path";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createElement, type ReactElement } from "react";
@@ -183,12 +184,27 @@ describe("13 robots.txt", () => {
 // ── 12 sitemap.xml ──────────────────────────────────────────────────────────
 
 describe("12 sitemap.xml", () => {
-  it("lists exactly the public indexable pages, once each, on the site's own origin", () => {
+  it("lists exactly the public indexable pages, once per language each, on the site's own origin", () => {
     vi.stubEnv("APP_ORIGIN", ORIGIN);
     vi.stubEnv("DEV_CLI_PAGE", "");
     const urls = sitemap().map((e) => e.url);
-    expect(urls).toEqual(PAGES.map((p) => new URL(p.path, ORIGIN).toString()).sort((a, b) => urls.indexOf(a) - urls.indexOf(b)));
+    const want = PAGES.flatMap((p) => [p.path, localeHref("ru", p.path), localeHref("uz", p.path)]).map((p) => new URL(p, ORIGIN).toString());
+    expect([...urls].sort()).toEqual(want.sort());
     expect(new Set(urls).size).toBe(urls.length);
+  });
+
+  it("gives every language entry the same reciprocal en/ru/uz/x-default alternates", () => {
+    vi.stubEnv("APP_ORIGIN", ORIGIN);
+    vi.stubEnv("DEV_CLI_PAGE", "");
+    for (const e of sitemap()) {
+      const { path } = splitLocalePath(new URL(e.url).pathname);
+      expect(e.alternates?.languages, e.url).toEqual({
+        en: new URL(path, ORIGIN).toString(),
+        ru: new URL(localeHref("ru", path), ORIGIN).toString(),
+        uz: new URL(localeHref("uz", path), ORIGIN).toString(),
+        "x-default": new URL(path, ORIGIN).toString(),
+      });
+    }
   });
 
   it("lists the two developer pages only while their flag is on", () => {
@@ -284,7 +300,8 @@ describe("20 llms.txt", () => {
     for (const flag of ["", "1"]) {
       vi.stubEnv("DEV_CLI_PAGE", flag);
       const inLlms = new Set(llmsEntries(flag === "1").map((e) => e.path));
-      for (const e of sitemap()) expect(inLlms.has(new URL(e.url).pathname), e.url).toBe(true);
+      // llms.txt keeps the English list: a /ru or /uz entry is the same page in another language.
+      for (const e of sitemap()) expect(inLlms.has(splitLocalePath(new URL(e.url).pathname).path), e.url).toBe(true);
     }
   });
 
@@ -340,10 +357,12 @@ describe.each(LOCALES)("public pages (%s): title, description, canonical, share 
       expect(m.description, "description").toBeTruthy();
       expect(m.description!.length, "description length").toBeLessThanOrEqual(160);
       expect(m.description!.length, "description is not a stub").toBeGreaterThanOrEqual(40);
-      expect(m.alternates?.canonical).toBe(path);
+      // A page with a URL per language names its own language's URL; a form page has one URL for all three.
+      const own = FORM_PAGES.some((f) => f.path === path) ? path : localeHref(locale, path);
+      expect(m.alternates?.canonical).toBe(own);
       expect(String(m.metadataBase)).toBe(`${ORIGIN}/`);
       const og = m.openGraph!;
-      expect(og.url).toBe(new URL(path, ORIGIN).toString());
+      expect(og.url).toBe(new URL(own, ORIGIN).toString());
       expect(og.title).toBe(title);
       expect(og.description).toBe(m.description);
       expect(og.images?.[0]).toMatchObject({ url: `${ORIGIN}/og.png`, width: 1200, height: 630 });
@@ -361,11 +380,19 @@ describe.each(LOCALES)("public pages (%s): title, description, canonical, share 
     expect(d.signinOff.description.length).toBeLessThanOrEqual(160);
   });
 
-  // One URL serves all three languages (the visitor's cookie, then Accept-Language), so there are no per-language
-  // addresses to point hreflang at: declaring them would be three links to one URL. See docs/LAUNCH_CHECKLIST.md item 14.
-  it("declares no hreflang: the language is not in the URL", async () => {
+  // Each language has its own URL (docs/studio/S7_LOCALE_URLS.md), so every indexed page declares the same reciprocal set,
+  // English unprefixed doubling as x-default; a form page (one URL, cookie-driven) declares none. LAUNCH_CHECKLIST item 14.
+  it("declares en/ru/uz/x-default hreflang on every indexed page, none on a form page", async () => {
     vi.stubEnv("APP_ORIGIN", ORIGIN);
-    for (const p of PAGES) expect((await metadataOf(p.module, p.props, locale)).alternates).not.toHaveProperty("languages");
+    for (const p of PAGES) {
+      expect((await metadataOf(p.module, p.props, locale)).alternates?.languages, p.path).toEqual({
+        en: p.path,
+        ru: localeHref("ru", p.path),
+        uz: localeHref("uz", p.path),
+        "x-default": p.path,
+      });
+    }
+    for (const f of FORM_PAGES) expect((await metadataOf(f.module, {}, locale)).alternates, f.path).not.toHaveProperty("languages");
   });
 
   it.each(PAGES)("$path renders exactly one h1 and every image has alt text", async ({ module, props }) => {

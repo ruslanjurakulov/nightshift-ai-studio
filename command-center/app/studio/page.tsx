@@ -9,8 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const { t, locale } = await getDictionary();
   const m = t.site.studioPage.meta;
   // Canonical, OpenGraph and the Twitter card through the one helper the other public pages use, so the image is the
-  // existing /og.png. One URL serves all three languages (the language is the visitor's cookie or browser setting), so
-  // there are no per-language alternates to declare: no hreflang is emitted, rather than three links to one address.
+  // existing /og.png. The canonical and the en/ru/uz/x-default hreflang come from it too (docs/studio/S7_LOCALE_URLS.md).
   return {
     title: { absolute: m.title },
     description: m.description,
