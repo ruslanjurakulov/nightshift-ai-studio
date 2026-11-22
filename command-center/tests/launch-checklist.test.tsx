@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { localeHref, splitLocalePath } from "@/lib/i18n/locale-path";
+import { isLocalizedPath, localeHref, splitLocalePath } from "@/lib/i18n/locale-path";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createElement, type ReactElement } from "react";
@@ -467,8 +467,11 @@ describe("7 internal links on the public pages all resolve", () => {
       for (const m of html.matchAll(/\bhref="(\/[^"]*)"/g)) {
         const href = m[1].replace(/&amp;/g, "&");
         const [pathAndQuery, fragment] = href.split("#");
-        const path = pathAndQuery.split("?")[0] || "/";
-        if (path.startsWith("//")) continue;
+        const raw = pathAndQuery.split("?")[0] || "/";
+        if (raw.startsWith("//")) continue;
+        // A /ru or /uz link is the same page in that language (lib/locale-routing.ts): only a page with a language URL may carry one.
+        const { locale: prefix, path } = splitLocalePath(raw);
+        if (prefix && !isLocalizedPath(path)) broken.push(`${from} -> ${href} (no ${prefix} URL for ${path})`);
         // /i/<token> and the app are not linked from public pages; anything else must be served signed out.
         if (!isServed(path)) broken.push(`${from} -> ${href} (not a public route)`);
         const target = htmls.get(path);
@@ -493,10 +496,11 @@ describe("1 privacy policy, 2 terms of use, 3 cookies and local storage", () => 
   it("the documents exist at /privacy, /terms and /refund, linked from every public footer, in every language", async () => {
     for (const locale of LOCALES) {
       const html = await htmlOf("@/app/pricing/page", {}, locale);
-      expect(html).toContain('href="/privacy"');
-      expect(html).toContain('href="/terms"');
-      expect(html).toContain('href="/refund"');
-      expect(html).toContain('href="/privacy#cookies"');
+      // In the page's own language: /ru/privacy on a Russian page (lib/i18n/locale-path.ts).
+      expect(html).toContain(`href="${localeHref(locale, "/privacy")}"`);
+      expect(html).toContain(`href="${localeHref(locale, "/terms")}"`);
+      expect(html).toContain(`href="${localeHref(locale, "/refund")}"`);
+      expect(html).toContain(`href="${localeHref(locale, "/privacy#cookies")}"`);
     }
   }, 60_000);
 

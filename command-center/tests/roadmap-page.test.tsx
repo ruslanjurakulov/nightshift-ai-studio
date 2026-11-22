@@ -213,7 +213,7 @@ describe("/roadmap page", () => {
     const r = dictionaries[locale].site.roadmap;
     const { container } = renderPage(locale);
     const footer = container.querySelector("footer")!;
-    expect(within(footer).getByRole("link", { name: r.footer }).getAttribute("href")).toBe("/roadmap");
+    expect(within(footer).getByRole("link", { name: r.footer }).getAttribute("href")).toBe(localeHref(locale, "/roadmap"));
     expect(container.querySelector('header a[href="/roadmap"]')).toBeNull();
   });
 

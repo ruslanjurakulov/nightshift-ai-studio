@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -281,6 +282,6 @@ describe("the page is public, listed and linked", () => {
     const t = dictionaries[locale];
     render(<PublicFooter t={t} />);
     const company = screen.getByRole("navigation", { name: t.site.footer.company });
-    expect([...company.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent])).toContainEqual(["/trust", t.site.trust.footer]);
+    expect([...company.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent])).toContainEqual([localeHref(locale, "/trust"), t.site.trust.footer]);
   });
 });

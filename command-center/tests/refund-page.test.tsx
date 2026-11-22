@@ -101,7 +101,7 @@ describe.each(LOCALES)("/refund renders (%s)", (locale) => {
     expect(html).toContain(`href="${BUYER_TERMS}"`);
     expect(html).not.toMatch(/href="https:\/\/[^"]*paddle/);
     expect(html).toContain('href="/terms#credits"');
-    expect(html).toContain('href="/refund"');
+    expect(html).toContain(`href="${localeHref(locale, "/refund")}"`);
   });
 });
 
@@ -111,9 +111,9 @@ describe("the public footer links the Refund Policy beside Terms and Privacy", (
     render(<PublicFooter t={t} />);
     const legal = screen.getByRole("navigation", { name: t.site.footer.legal });
     const links = [...legal.querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.textContent]);
-    expect(links).toContainEqual(["/refund", t.legal.refund]);
+    expect(links).toContainEqual([localeHref(locale, "/refund"), t.legal.refund]);
     const order = links.map(([href]) => href);
-    expect(order.indexOf("/refund")).toBe(order.indexOf("/terms") + 1);
+    expect(order.indexOf(localeHref(locale, "/refund"))).toBe(order.indexOf(localeHref(locale, "/terms")) + 1);
   });
 });
 
