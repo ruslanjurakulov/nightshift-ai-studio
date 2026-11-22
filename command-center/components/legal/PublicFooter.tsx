@@ -11,6 +11,8 @@ import { SocialIcons } from "@/components/site/SocialIcons";
 import { creditLine, LICENCE, MEDIA } from "@/lib/site/media";
 import { stockInUse } from "@/components/site/stock-in-use";
 import { showcaseItems } from "@/components/site/ShowcaseGallery";
+import { DEFAULT_LOCALE, LOCALES, dictionaries } from "@/lib/i18n";
+import { localeHref } from "@/lib/i18n/locale-path";
 
 const GOOGLE_PERMISSIONS = "https://myaccount.google.com/permissions";
 
@@ -33,6 +35,9 @@ export function PublicFooter({ t }: { t: Dictionary }) {
   const dev = devFor(t);
   const contact: FooterLink = { href: CONTACT_HREF, label: f.contact };
   const pages = t.site.solutions.pages;
+  // The page's language is the dictionary it was handed (as PublicShell reads it): a Russian page's footer links stay in
+  // Russian at their /ru URLs. localeHref leaves English, external links and pages without a language URL alone.
+  const locale = LOCALES.find((l) => dictionaries[l.code] === t)?.code ?? DEFAULT_LOCALE;
   const columns: { title: string; links: FooterLink[] }[] = [
     {
       title: f.product,
@@ -93,7 +98,7 @@ export function PublicFooter({ t }: { t: Dictionary }) {
     <footer className="st-footer">
       <div className="st-wrap st-footer-grid">
         <div className="flex flex-col gap-3">
-          <Link href="/" className="st-brand self-start" aria-label={t.brand.name}>
+          <Link href={localeHref(locale, "/")} className="st-brand self-start" aria-label={t.brand.name}>
             <Wordmark />
           </Link>
           <p className="st-small max-w-[30ch]">{f.note}</p>
@@ -114,7 +119,7 @@ export function PublicFooter({ t }: { t: Dictionary }) {
                     {l.label}
                   </a>
                 ) : (
-                  <Link key={l.href} href={l.href}>
+                  <Link key={l.href} href={localeHref(locale, l.href)}>
                     {l.label}
                   </Link>
                 ),
