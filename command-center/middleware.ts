@@ -39,6 +39,10 @@ import {
   framedBySelf,
   parseViewChoice,
 } from "@/lib/view-mode";
+import { isBrowserNavigation } from "@/lib/browser-navigation";
+import { LOCALE_COOKIE } from "@/lib/i18n/core";
+import { LOCALE_HEADER } from "@/lib/i18n/locale-path";
+import { LOCALE_VARY, appendVary, localeRoute, type LocaleRoute } from "@/lib/locale-routing";
 
 /** Next's own route for app/not-found.tsx (it is what an unmatched URL renders). */
 const NOT_FOUND_PATH = "/_not-found";
@@ -150,15 +154,53 @@ function notFoundResponse(request: NextRequest): NextResponse {
   return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { request, status: 404 });
 }
 
+/** Mirrors writeLocaleCookie (lib/i18n/public-context.tsx): one cookie, whichever side wrote it last. */
+const LOCALE_COOKIE_OPTIONS = { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" } as const;
+
+/** The language decision for this request (lib/locale-routing.ts), from what the request carries. */
+function routeLocale(request: NextRequest, signedIn: boolean): LocaleRoute {
+  return localeRoute({
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+    signedIn,
+    navigation: isBrowserNavigation(request),
+    cookie: request.cookies.get(LOCALE_COOKIE)?.value,
+    acceptLanguage: request.headers.get("accept-language"),
+  });
+}
+
 /**
- * A top-level page navigation (the address bar, a link), as the browser itself marks it. A browser too old to send
- * Sec-Fetch-* is told apart by what it asks for: a navigation accepts HTML, a fetch() asks for JSON or anything.
+ * Applies a language decision, or returns null for "none" (the gate decides). `carry` is the response holding any auth
+ * cookies the Supabase client refreshed; they reach the browser whatever is answered. A served page is handed on with
+ * `{ request: { headers } }` built from the request, so the CSP nonce (set on the request in respond()) comes along.
  */
-function isBrowserNavigation(request: NextRequest): boolean {
-  if (request.method !== "GET" && request.method !== "HEAD") return false;
-  const mode = request.headers.get("sec-fetch-mode");
-  if (mode !== null) return mode === "navigate" || request.headers.get("sec-fetch-dest") === "document";
-  return /\btext\/html\b/i.test(request.headers.get("accept") ?? "");
+function localeResponse(request: NextRequest, route: LocaleRoute, carry: NextResponse | null): NextResponse | null {
+  if (route.kind === "none") return null;
+  let answer: NextResponse;
+  if (route.kind === "redirect") {
+    answer = NextResponse.redirect(new URL(route.location, request.nextUrl.origin), route.status);
+    if (route.personal) {
+      answer.headers.set("Cache-Control", "private, no-store");
+      appendVary(answer.headers, LOCALE_VARY);
+    }
+  } else if (route.kind === "not-found") {
+    request.headers.set(LOCALE_HEADER, route.locale);
+    answer = notFoundResponse(request);
+  } else {
+    const headers = new Headers(request.headers);
+    headers.set(LOCALE_HEADER, route.locale);
+    if (route.rewrite) {
+      const url = request.nextUrl.clone();
+      url.pathname = route.path;
+      answer = NextResponse.rewrite(url, { request: { headers } });
+    } else {
+      answer = NextResponse.next({ request: { headers } });
+    }
+    if (route.rememberAs) answer.cookies.set(LOCALE_COOKIE, route.rememberAs, LOCALE_COOKIE_OPTIONS);
+    appendVary(answer.headers, LOCALE_VARY);
+  }
+  carry?.cookies.getAll().forEach((c) => answer.cookies.set(c));
+  return answer;
 }
 
 /** What a retryable auth failure looks like: the auth server did not answer (offline, 5xx), as opposed to "no session". */
@@ -203,6 +245,9 @@ async function gate(request: NextRequest): Promise<NextResponse> {
     // app URL with the public 404 — never the app's frame or its setup notice
     // (env-var names, vendor names). API routes answer for themselves, and
     // `next dev` keeps the setup notice for whoever is wiring the site up.
+    // Language URLs work without a backend too; nobody can be signed in, so `/ru` is the landing in Russian.
+    const localized = localeResponse(request, routeLocale(request, false), null);
+    if (localized) return localized;
     const path = request.nextUrl.pathname;
     if (
       process.env.NODE_ENV === "production" &&
@@ -245,6 +290,12 @@ async function gate(request: NextRequest): Promise<NextResponse> {
     data: { user },
     error: userError,
   } = await supabase.auth.getUser();
+
+  // The public pages' language URLs (lib/locale-routing.ts). Decided after the session lookup because signed in, `/ru`
+  // and `/ru/studio` mean the app; every localized page is "pass" for the gate below, so nothing it would have done
+  // (the second factor, the channel) is skipped. Any other URL gets "none" and goes on unchanged.
+  const localized = localeResponse(request, routeLocale(request, Boolean(user)), response);
+  if (localized) return localized;
 
   // Only /login, /signup, the auth callback and the public pages (landing,
   // Privacy, Terms, Pricing) are reachable signed out; see lib/public-paths.ts
