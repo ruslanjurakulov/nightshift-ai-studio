@@ -132,5 +132,27 @@ signed media, review links, invite links, unsubscribe, fonts and static files (m
    the cookie set (every visitor who opened a `/ru` URL) is sent straight back to `/ru` by the 307, so nobody lands in
    the wrong language, and crawlers find the `/ru` URLs through `hreflang` and the sitemap.
 
+### As built (PR #910), and where it deviates from §4
+
+Measured on a production build (`next build && next start`, Chromium through Playwright), not assumed:
+
+- **`usePathname()` under the rewrite** returns the URL the visitor opened, `/ru/pricing`, both on the server render and
+  in the browser: the RSC payload's initial canonical URL is `["", "ru", "pricing"]` and the client reads `location`.
+  The two agree, and the console showed no hydration warning on `/ru/pricing`, `/uz`, a switch or a soft navigation.
+  `PublicMenu` only uses it to close on a route change; the beacon strips the prefix (`splitLocalePath`).
+- **The switcher loads the page; it does not `router.push`.** With `router.push`, switching on `/ru/pricing` to English
+  changed the address bar to `/pricing` while the Russian page stayed on screen and `<html lang>` stayed `ru`. Both URLs
+  are the same route behind the rewrite, so the router reused the segments it held (the header's prefetch of `/pricing`);
+  and a soft navigation never re-renders the root layout, which carries `lang` and the provider's dictionary. A document
+  load (`localeNavigation.assign` in `lib/i18n/public-context.tsx`) fixed all three; pages without a language URL still
+  `router.refresh()`.
+- **`Vary: Cookie, Accept-Language`** is on every 307 the middleware answers. On a served page Next 15.5 overwrites Vary
+  with its own (`res.setHeader('Vary', …)` in its app-page template), so the middleware's value does not survive there;
+  those pages already go out `Cache-Control: private, no-cache, no-store`, which is what keeps a cache from storing them.
+- **A language prefix over a non-page** (`/ru/chronos/videos`, `/ru/login`) is the public 404 rendered in that language.
+- **Interim, until S5 and the body-link PR land:** a soft navigation from a `/ru` page through a link that is still
+  unprefixed (the header nav, owned by S5; the body components) reaches the English URL with the Russian layout kept
+  (the same mechanism as above). The footers, `LegalFooter` and the 404 are already localized here.
+
 Open item for Atlas: confirm no live channel has the id `en`, `ru` or `uz`
 (`select id from channels where id in ('en','ru','uz')`); such a channel's screens would become unreachable.

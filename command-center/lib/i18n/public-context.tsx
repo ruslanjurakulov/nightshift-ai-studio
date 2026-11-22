@@ -27,9 +27,24 @@ export function writeLocaleCookie(next: Locale) {
 }
 
 /**
+ * How the switcher leaves a page for its other-language URL: a full document load, not router.push. Measured on a
+ * production build (docs/studio/S7_LOCALE_URLS.md §6): `/ru/pricing` and `/pricing` are the same route behind the
+ * middleware's rewrite, so a soft navigation reused the segments the router already held (the header's prefetch of
+ * `/pricing`) and changed only the address bar, with the Russian page still on screen; and the root layout, which
+ * carries `<html lang>` and this provider's dictionary, is never re-rendered by a soft navigation at all. A document
+ * load also lets the middleware see a visit, so the language cookie and the URL agree. An object so a test can
+ * replace it (jsdom's location cannot be spied on).
+ */
+export const localeNavigation = {
+  assign(href: string): void {
+    window.location.assign(href);
+  },
+};
+
+/**
  * The public pages' i18n: the server-resolved locale and only the slice of its
  * dictionary those pages' client code reads (lib/i18n/public.ts). Switching
- * language writes the cookie; on a page with a URL per language it then goes to
+ * language writes the cookie; on a page with a URL per language it then loads
  * that page's URL in the new language (lib/i18n/locale-path.ts), anywhere else
  * (the sign-in flow) it refreshes, and the server sends the new slice; the rest
  * of a public page is server-rendered text anyway.
@@ -51,7 +66,7 @@ export function PublicI18nProvider({
       writeLocaleCookie(next);
       // On a localized page the URL, not the cookie, says the language, so a refresh would answer in the old one.
       const { path } = splitLocalePath(window.location.pathname);
-      if (isLocalizedPath(path)) router.push(`${localeHref(next, path)}${window.location.search}${window.location.hash}`);
+      if (isLocalizedPath(path)) localeNavigation.assign(`${localeHref(next, path)}${window.location.search}${window.location.hash}`);
       else router.refresh();
     },
     [router],

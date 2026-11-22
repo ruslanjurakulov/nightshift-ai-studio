@@ -4,7 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 
-// The client half of the language URLs (docs/studio/S7_LOCALE_URLS.md): the switcher goes to the same page in the
+// The client half of the language URLs (docs/studio/S7_LOCALE_URLS.md): the switcher loads the same page in the
 // other language rather than refreshing a URL that names the old one, the page-view beacon counts the page and not its
 // language URL (the 0104 SQL list holds unprefixed paths only), and the footers link within the page's language.
 
@@ -23,7 +23,7 @@ vi.mock("next/link", () => ({
 
 import { dictionaries } from "@/lib/i18n";
 import { publicDictionary } from "@/lib/i18n/public";
-import { PublicI18nProvider, usePublicI18n } from "@/lib/i18n/public-context";
+import { PublicI18nProvider, localeNavigation, usePublicI18n } from "@/lib/i18n/public-context";
 import { PageViewBeacon } from "@/components/site/PageViewBeacon";
 import { PublicFooter } from "@/components/legal/PublicFooter";
 import { LegalFooter } from "@/components/legal/LegalFooter";
@@ -53,7 +53,11 @@ function withProvider(locale: Locale, children: ReactNode) {
   return <PublicI18nProvider locale={locale} t={publicDictionary(dictionaries[locale])}>{children}</PublicI18nProvider>;
 }
 
+const assign = vi.fn();
+localeNavigation.assign = assign;
+
 beforeEach(() => {
+  assign.mockReset();
   nav.push.mockReset();
   nav.refresh.mockReset();
   document.cookie = "chronos_locale=; path=/; max-age=0";
@@ -61,11 +65,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the language switcher", () => {
-  it("on a localized page goes to the same page in the new language, query and hash kept, and writes the cookie", () => {
+  // A document load, not router.push: the two URLs are one route behind the rewrite, and a soft navigation kept the old
+  // language's page and <html lang> on screen (measured on a production build; see localeNavigation).
+  it("on a localized page loads the same page in the new language, query and hash kept, and writes the cookie", () => {
     window.history.replaceState(null, "", "/pricing?plan=pro#faq");
     render(withProvider("en", <Switch to="ru" />));
     act(() => screen.getByRole("button").click());
-    expect(nav.push).toHaveBeenCalledWith("/ru/pricing?plan=pro#faq");
+    expect(assign).toHaveBeenCalledWith("/ru/pricing?plan=pro#faq");
+    expect(nav.push).not.toHaveBeenCalled();
     expect(nav.refresh).not.toHaveBeenCalled();
     expect(document.cookie).toContain("chronos_locale=ru");
   });
@@ -74,7 +81,7 @@ describe("the language switcher", () => {
     window.history.replaceState(null, "", "/ru");
     render(withProvider("ru", <Switch to="en" />));
     act(() => screen.getByRole("button").click());
-    expect(nav.push).toHaveBeenCalledWith("/");
+    expect(assign).toHaveBeenCalledWith("/");
     expect(document.cookie).toContain("chronos_locale=en");
   });
 
@@ -83,7 +90,7 @@ describe("the language switcher", () => {
     render(withProvider("en", <Switch to="uz" />));
     act(() => screen.getByRole("button").click());
     expect(nav.refresh).toHaveBeenCalledTimes(1);
-    expect(nav.push).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 

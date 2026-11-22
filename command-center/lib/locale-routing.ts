@@ -74,7 +74,12 @@ export function localeRoute(req: LocaleRequest): LocaleRoute {
   return { kind: "serve", path: req.pathname, locale: "en", rewrite: false, rememberAs: null };
 }
 
-/** What a language-dependent answer varies on, so no shared cache hands one language's page to another. */
+/**
+ * What a language-dependent answer varies on, so no shared cache hands one language's page to another. It holds on the
+ * 307s the middleware answers itself. On a served page Next 15.5 replaces Vary with its own (build/templates/app-page.js
+ * `res.setHeader('Vary', …)`, measured on a production build), so there it is the `Cache-Control: private, no-store`
+ * Next sends on these dynamic pages that keeps a cache from storing them; the header is still set in case that changes.
+ */
 export const LOCALE_VARY = ["Cookie", "Accept-Language"] as const;
 
 /** Adds `values` to a response's Vary without dropping what is there (Next and the API gate set their own). */
