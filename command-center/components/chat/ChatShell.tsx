@@ -90,6 +90,7 @@ export function ChatShell({
   onRegenerate,
   onNewChat,
   lead,
+  headerAction,
   disabled = false,
   status,
   meter,
@@ -114,6 +115,7 @@ export function ChatShell({
   onNewChat: () => void;
   /** Drawn before the title: the history drawer's menu button on a phone. */
   lead?: ReactNode;
+  headerAction?: ReactNode;
   /** The box cannot be used at all (a cap reached, a plan without it, a viewer): `status` says why and what the remedy is. */
   disabled?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
@@ -210,6 +212,7 @@ export function ChatShell({
         <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || empty}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
+        {headerAction}
       </header>
 
       <section className="chat-thread" aria-label={l.ai}>

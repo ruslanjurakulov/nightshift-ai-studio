@@ -279,16 +279,18 @@ export function AccountMenu({
                 <span>{t.ownerConsole.title}</span>
               </Link>
             )}
-            {/* Channels and the Inbox left the rail for Create, Trends, Projects and Library: they are one tap away here. */}
-            {/* Nightshift Brain is a desktop rail entry; on a phone the bottom bar keeps its five, so it is one tap away here. */}
-            <Link href={path("/brain")} onClick={() => close(false)} className="side-link lg:hidden">
-              <Brain aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
-              <span>{t.nav.brain}</span>
-            </Link>
-            <Link href={path("/channels")} onClick={() => close(false)} className="side-link">
-              <Tv aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
-              <span>{t.nav.channels}</span>
-            </Link>
+            {operatorFrame && (
+              <>
+                <Link href={path("/brain")} onClick={() => close(false)} className="side-link lg:hidden">
+                  <Brain aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  <span>{t.nav.brain}</span>
+                </Link>
+                <Link href={path("/channels")} onClick={() => close(false)} className="side-link">
+                  <Tv aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  <span>{t.nav.channels}</span>
+                </Link>
+              </>
+            )}
             <Link href={path("/inbox")} onClick={() => close(false)} className="side-link">
               <Inbox aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
               <span>{t.nav.inbox}</span>

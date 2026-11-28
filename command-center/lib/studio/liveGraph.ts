@@ -60,6 +60,10 @@ export interface LiveNode {
   /** Draft reference nodes: the generated reference picture, once there is one. */
   /** When the step's last event was recorded (runs only). */
   at?: string | null;
+  /** A scene's characters, place and props, by the names the brief gave them, from the scene's own ids (never its position). */
+  cast?: string[];
+  /** A scene's length in seconds, as the brief planned it; absent when it gave none. */
+  seconds?: number | null;
   /** Column and row on the board. */
   col: number;
   row: number;
@@ -110,7 +114,32 @@ export interface LiveSegment {
   assemblyConfirmedCredits: number | null;
   assemblyChargedCredits: number | null;
   createdAt: string | null;
+  /** 0246: the running assembly's measured percent (0..100); null = not known (not reported, or 0246 not applied). */
+  assemblyProgress?: number | null;
+  assemblyProgressAt?: string | null;
 }
+
+/** 0246: what a running take's vendor last said, as film_takes stores it. Every field null = not known, never 0. */
+export interface TakeProgress {
+  /** The vendor's own percent (0..100), or null. */
+  progress: number | null;
+  /** The vendor's own status word (queued, running, ...), or null. */
+  vendorState: string | null;
+  /** When either was written. */
+  at: string | null;
+}
+
+/**
+ * 0248: how long a completed take of a model usually takes (Atlas's rule, #985). `basis`:
+ * - "yours": this workspace's own median over its last (up to 20) takes, with n >= 3;
+ * - "nightshift": the operator workspace's own median (3 takes at least), never another customer's; no n is given, by design;
+ * - null: neither, and no duration: show elapsed time only.
+ * Seconds are whole.
+ */
+export type TypicalSeconds =
+  | { model: string; capability: string; basis: "yours"; medianS: number; n: number }
+  | { model: string; capability: string; basis: "nightshift"; medianS: number }
+  | { model: string; capability: string; basis: null };
 
 /** Per take id, the money columns 0171 added to film_takes. */
 export type TakeMoney = ReadonlyMap<string, LiveCredits>;
@@ -135,6 +164,41 @@ export interface FilmReading {
   master?: { assetId: string; sound: MasterSound } | null;
   /** film_json's events (0166 film_events, the newest 50) as raw rows: filmGraph numbers their scenes. */
   rawEvents?: { rows: Record<string, unknown>[]; total: number | null } | null;
+  /** 0246 per take id; null when the columns could not be read (not known, never "no progress"). */
+  progress?: ReadonlyMap<string, TakeProgress> | null;
+  /** 0248's medians; null when they could not be read. */
+  typical?: TypicalSeconds[] | null;
+}
+
+const VENDOR_WORD = /^[a-z][a-z0-9_]{0,31}$/;
+/** A percent the view may show: a number in [0, 100]; anything else is not known (null), never clamped. */
+function percent(v: unknown): number | null {
+  const n = num(v);
+  return n !== null && n >= 0 && n <= 100 ? n : null;
+}
+
+function coerceTypical(raw: unknown): TypicalSeconds[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: TypicalSeconds[] = [];
+  for (const x of raw) {
+    const o = rec(x);
+    const model = o && str(o.model);
+    const capability = o && str(o.capability);
+    if (!o || !model || !capability) continue;
+    const medianS = num(o.median_s);
+    const seconds = medianS !== null && medianS > 0 && Number.isInteger(medianS) ? medianS : null;
+    if (o.basis === "yours") {
+      const n = num(o.n);
+      // "yours" needs its own n of 3 or more behind it; anything else is not shown as a figure.
+      if (seconds !== null && n !== null && Number.isInteger(n) && n >= 3) out.push({ model, capability, basis: "yours", medianS: seconds, n });
+      else out.push({ model, capability, basis: null });
+    } else if (o.basis === "nightshift" && seconds !== null) {
+      out.push({ model, capability, basis: "nightshift", medianS: seconds });
+    } else {
+      out.push({ model, capability, basis: null });
+    }
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ activity --------------------------------------------------- */
@@ -235,12 +299,17 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
           assemblyConfirmedCredits: num(s.assembly_confirmed_credits),
           assemblyChargedCredits: num(s.assembly_charged_credits),
           createdAt: str(s.created_at),
+          // Only a running assembly has a percent: a failed one keeps its last figure in the row (0246), which is not "how far".
+          assemblyProgress: s.assembly_status === "running" ? percent(s.assembly_progress) : null,
+          assemblyProgressAt: s.assembly_status === "running" ? str(s.assembly_progress_at) : null,
         }))
     : null;
   const money = new Map<string, LiveCredits>();
   const errors = new Map<string, string>();
   const bases = new Map<string, string>();
   let basesRead = false;
+  const progress = new Map<string, TakeProgress>();
+  let progressRead = false;
   for (const t of Array.isArray(r.takes) ? r.takes : []) {
     const o = rec(t);
     const id = o && str(o.id);
@@ -252,6 +321,15 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
       basesRead = true;
       const b = str(o.charge_basis);
       if (b) bases.set(id, b);
+    }
+    if ("progress" in o || "vendor_state" in o) {
+      progressRead = true;
+      const word = str(o.vendor_state);
+      // Only a running take has a vendor figure: a finished one keeps its last in the row (0246), which is not "how far".
+      const running = o.status === "running";
+      progress.set(id, running
+        ? { progress: percent(o.progress), vendorState: word && VENDOR_WORD.test(word) ? word : null, at: str(o.progress_at) }
+        : { progress: null, vendorState: null, at: null });
     }
   }
   const filmRow = rec(rec(r.film)?.film);
@@ -271,6 +349,8 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
       return m && assetId ? { assetId, sound: coerceMasterSound(m.mix_format, m.sound) } : null;
     })(),
     rawEvents: rows ? { rows, total } : null,
+    progress: progressRead ? progress : null,
+    typical: coerceTypical(r.typical),
   };
 }
 
@@ -399,6 +479,15 @@ function assemblyStatus(s: string | null): LiveStatus {
   }
 }
 
+/**
+ * A scene's card, keyed by the scene's place in the plan (1-based), never by a scene id. The brief's scene ids are the conversation's
+ * ("s1", or the model's own words) and the film's are film_scenes uuids: keyed by id, every scene card was a different card after
+ * Create, so the board re-mounted and re-animated the whole storyboard at the moment the person pressed it (LIVE_CREATION_PLAN §3.8).
+ */
+export function sceneNodeId(position: number, kind: "keyframe" | "clip"): string {
+  return `scene#${position}:${kind}`;
+}
+
 export function filmGraph(r: FilmReading): LiveGraph {
   const { view } = r.film;
   const fs = view.film.status;
@@ -434,7 +523,7 @@ export function filmGraph(r: FilmReading): LiveGraph {
               : "unknown"
           : "none";
     const kfDone = scene.firstFrame === "asset" ? null : chosenKeyframe(scene, takes);
-    const kfId = `scene:${scene.id}:keyframe`;
+    const kfId = sceneNodeId(i + 1, "keyframe");
     nodes.push({
       id: kfId,
       kind: "keyframe",
@@ -455,7 +544,7 @@ export function filmGraph(r: FilmReading): LiveGraph {
     const shotStatuses = picks.map((p) => slotStatus(p, phase, fs));
     const clipStatus = chosenShots(scene, takes) ? "done" : combine(shotStatuses);
     const failedShot = shots.find((s) => s.status === "failed");
-    const clipId = `scene:${scene.id}:clip`;
+    const clipId = sceneNodeId(i + 1, "clip");
     nodes.push({
       id: clipId,
       kind: "clip",
@@ -710,6 +799,8 @@ export interface BriefScene {
   characterIds: string[];
   locationId: string | null;
   propIds: string[];
+  /** duration_s as the brief planned it, or null. */
+  seconds: number | null;
 }
 export type BriefHandoff =
   | { kind: "film"; filmId: string }
@@ -777,6 +868,10 @@ export function coerceBrief(raw: unknown): Brief | null {
       characterIds: strs(r.character_ids),
       locationId: str(r.location_id),
       propIds: strs(r.prop_ids),
+      seconds: (() => {
+        const v = num(r.duration_s);
+        return v !== null && v > 0 ? v : null;
+      })(),
     }));
   const price = rec(b.price);
   const prices = new Map<string, number>();
@@ -834,25 +929,30 @@ export function briefGraph(b: Brief): LiveGraph {
     { list: b.props, kind: "prop" },
   ];
   let refRow = 0;
-  const refIds = new Set<string>();
+  // A reference's name by its id: a scene names its cast by id, and the card shows the names.
+  const names = new Map<string, string>();
   for (const { list, kind } of refs) {
     for (const r of list) {
       const id = `ref:${r.id}`;
-      refIds.add(r.id);
-      // A reference picture that exists already (uploaded, or from the library) is real; one still to be made is a sketch.
+      // An unnamed reference is still in the scene: its chip says "Unnamed" (the UI's word), it is never dropped.
+      names.set(r.id, r.name);
+      // A reference picture that exists already (uploaded, or from the library) is real; one still to be made is a sketch. No wire
+      // from the script: the card sits under it in the same column, so the wire looped backwards (Pixel L2).
       nodes.push({ id, kind, status: r.assetId ? "done" : "draft", sceneTitle: r.name || undefined, assetId: r.assetId, col: 1, row: ++refRow });
-      edges.push({ from: "script", to: id });
     }
   }
   b.scenes.forEach((s, i) => {
-    const kf = `scene:${s.id}:keyframe`;
-    const clip = `scene:${s.id}:clip`;
-    nodes.push({ id: kf, kind: "keyframe", status: "draft", scene: s.n, sceneTitle: s.title ?? undefined, text: s.visualPrompt, col: 2, row: i });
+    const kf = sceneNodeId(i + 1, "keyframe");
+    const clip = sceneNodeId(i + 1, "clip");
+    // A character, place or prop made once and reused in every shot that names it is how the scenes stay consistent. It is carried
+    // on the scene's own cards by name, from the scene's own ids, not as a wire from each reference to each scene that names it (on
+    // the measured plan that was a bundle of 23 crossing wires per character: Pixel H2).
+    const cast = [...s.characterIds, ...(s.locationId ? [s.locationId] : []), ...s.propIds].flatMap((r) => (names.has(r) ? [names.get(r) as string] : []));
+    const story = { scene: s.n, sceneTitle: s.title ?? undefined, text: s.visualPrompt, cast, seconds: s.seconds };
+    nodes.push({ id: kf, kind: "keyframe", status: "draft", ...story, col: 2, row: i });
     // brief.price.nodes is per scene: the scene's number sits on its clip, the step that costs it.
-    nodes.push({ id: clip, kind: "clip", status: "draft", scene: s.n, sceneTitle: s.title ?? undefined, text: s.visualPrompt, price: price(s.id), col: 3, row: i });
+    nodes.push({ id: clip, kind: "clip", status: "draft", ...story, price: price(s.id), col: 3, row: i });
     edges.push({ from: "script", to: kf }, { from: kf, to: clip });
-    // A character, place or prop made once and reused in every shot that names it: how the scenes stay consistent.
-    for (const r of [...s.characterIds, ...(s.locationId ? [s.locationId] : []), ...s.propIds]) if (refIds.has(r)) edges.push({ from: `ref:${r}`, to: kf });
   });
   const rows = Math.max(1, b.scenes.length);
   const mid = Math.floor((rows - 1) / 2);
@@ -864,7 +964,7 @@ export function briefGraph(b: Brief): LiveGraph {
   const music = b.music === "library";
   nodes.push({ id: "music", kind: "music", status: music ? "draft" : "none", price: price("music"), col: 4, row: rows });
   nodes.push({ id: "assembly", kind: "assembly", status: "draft", price: price("assembly"), col: 5, row: mid });
-  for (const s of b.scenes) edges.push({ from: `scene:${s.id}:clip`, to: "assembly" });
+  b.scenes.forEach((_, i) => edges.push({ from: sceneNodeId(i + 1, "clip"), to: "assembly" }));
   if (voiced) edges.push({ from: "voice", to: "assembly" });
   if (music) edges.push({ from: "music", to: "assembly" });
   nodes.push({ id: "final", kind: "final", status: "draft", col: 6, row: mid });

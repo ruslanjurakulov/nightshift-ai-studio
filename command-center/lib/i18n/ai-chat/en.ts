@@ -14,6 +14,16 @@ export const aiChatEn = {
   scenarioFacts: "{len} · scenes: {scenes} · characters: {characters}",
   outlineFacts: "{len} · chapters: {chapters} · characters: {characters}",
   planWriting: "Writing the storyboard, chapter by chapter. This can take a minute or two. Nothing is priced until every chapter is written.",
+  /** The streamed plan (LIVE_CREATION_PLAN §3.1): counted from the chapters the server has really finished, never a timer. */
+  planProgress: "{n} of {total} chapters written.",
+  planAllWritten: "All chapters written: {total}.",
+  /** The stream was cut; the plan goes on on the server and is followed through its lease. */
+  planConnectionLost: "Connection lost; still writing on the server, following it…",
+  planSaving: "Saving the storyboard…",
+  planPricing: "Asking for the film's price…",
+  /** The label on text the server has already checked; shown before the price, never as a final, chosen plan. */
+  planWritten: "Written",
+  planChapter: "Chapter {n}: {title}",
   planCost: "Choosing this uses about {about} of your {limit} messages today to write the storyboard (at most {at_most} if a chapter has to be asked again); {left}.",
   /** Counts said with their own plural (Probe M3: "1 are left"); {n} is the number. */
   messageCount: { one: "{n} message", few: "{n} messages", many: "{n} messages", other: "{n} messages" },
@@ -101,6 +111,8 @@ export const aiChatEn = {
   openFilm: "Open the film",
   /** The shared chat shell (components/chat/ChatShell.tsx): the same look as the owner's Nightshift AI. */
   shell: {
+    collapse: "Collapse Nightshift AI",
+    expand: "Expand Nightshift AI",
     greeting: "Hello, {name}",
     greetingNoName: "Hello",
     newChat: "New chat",
@@ -283,6 +295,8 @@ export const aiChatEn = {
     plan_over_cap_person: "This is your own daily limit, counted across all your workspaces.",
     plan_over_cap_trial: "To be sure it can finish, writing this storyboard needs at least {needed}, and your free trial has {left}. It was not started and nothing was used. Choose a plan to write it.",
   },
+  handoffFailed: "The film started, but this conversation could not record it, so a refresh may not find it here.",
+  handoffRetry: "Try again",
 };
 
 export type AiChatDictionary = typeof aiChatEn;

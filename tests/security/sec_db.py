@@ -459,6 +459,10 @@ ON_0139 = (*(f for f in ON_0139 if f != "0235_film_operator_preview.sql"), "0235
 ON_0139 = (*(f for f in ON_0139 if f != "0236_film_clip_sound_gate.sql"), "0236_film_clip_sound_gate.sql")
 #: 0239 sits on 0236's film_price and 0235's film_apply_settings / film_save_scenes: right after 0236.
 ON_0139 = (*(f for f in ON_0139 if f != "0239_film_keyframe_refs_quote.sql"), "0239_film_keyframe_refs_quote.sql")
+#: 0247's topic authorization reads 0198's per-organization Film switch.
+MIGRATION_0247 = MIGRATIONS / "0247_film_realtime.sql"
+ROLLBACK_0247 = REPO / "docs" / "sql" / "rollback_0247_film_realtime.sql"
+ON_0139 = (*ON_0139, MIGRATION_0247.name)
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -497,6 +501,7 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            "0236_film_clip_sound_gate.sql",
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
            "0239_film_keyframe_refs_quote.sql")
+ON_0124 = (*ON_0124, MIGRATION_0247.name)
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -1094,12 +1099,53 @@ def rollback_0171_body(override: bool = False) -> str:
     return "\n".join(out)
 
 
+MIGRATION_0246 = MIGRATIONS / "0246_film_take_progress.sql"
+ROLLBACK_0246 = REPO / "docs" / "sql" / "rollback_0246_film_take_progress.sql"
+MIGRATION_0248 = MIGRATIONS / "0248_film_take_typical_seconds.sql"
+ROLLBACK_0248 = REPO / "docs" / "sql" / "rollback_0248_film_take_typical_seconds.sql"
+
+
+def _owner_rollback(conn, path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def take_off_0246(conn_or_session) -> None:
+    """0246 adds columns, column grants and two writers on 0171's film_takes and film_segments. 0171's rollback refuses while a later
+    function reads film_segments, and a replay of 0171 revokes every column grant of the two tables (its own grant list then puts
+    back only its columns), so a test that replays or rolls back 0171 takes 0246 off first and puts it back after."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if conn.execute("select to_regprocedure('public.film_take_progress(uuid, text, numeric, text)') is not null").fetchone()[0]:
+        _owner_rollback(conn, ROLLBACK_0246)
+
+
+def put_back_0246(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not conn.execute("select to_regprocedure('public.film_take_progress(uuid, text, numeric, text)') is not null").fetchone()[0]:
+        conn.execute(MIGRATION_0246.read_text(encoding="utf-8"))
+
+
+def take_off_0248(conn_or_session) -> None:
+    """0248 reads 0171's film_takes.started_at, which 0171's rollback drops: off before it, back after."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if conn.execute("select to_regprocedure('public.film_take_typical_seconds(uuid)') is not null").fetchone()[0]:
+        _owner_rollback(conn, ROLLBACK_0248)
+
+
+def put_back_0248(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not conn.execute("select to_regprocedure('public.film_take_typical_seconds(uuid)') is not null").fetchone()[0]:
+        conn.execute(MIGRATION_0248.read_text(encoding="utf-8"))
+
+
 def take_off_0171(conn_or_session) -> None:
     """0171 replaces 0166's films_status_check (adds 'queued'), and 0166's rollback refuses while film_segments exists, so a test that
     replays or rolls back 0166 takes 0171 off first with its own rollback (override on: the lab's segments are not kept) and puts it
     back with put_back_0171 where the chain goes on. 0187 (and 0192 on it) sit on 0171's start_film, and 0171's rollback refuses any
     other body, so they come off first (take_off_0187 takes 0192 off too) and go back with put_back_0171."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0248(conn)  # reads 0171's film_takes.started_at
+    take_off_0246(conn)  # reads 0171's film_segments; 0171's rollback refuses while it is there
     take_off_0218(conn)  # 0218 replaces 0171's film_price, and 0171's rollback refuses any other body
     take_off_0187(conn)
     if has_0171(conn):
@@ -1112,6 +1158,8 @@ def put_back_0171(conn_or_session) -> None:
         conn.execute(MIGRATION_0171.read_text(encoding="utf-8"))
     put_back_0187(conn)
     put_back_0218(conn)
+    put_back_0246(conn)
+    put_back_0248(conn)
 
 
 MIGRATION_0174 = MIGRATIONS / "0174_rights_acknowledgement.sql"
@@ -1373,6 +1421,9 @@ def take_off_0198(conn_or_session) -> None:
     a lab that rolls back or replays 0036, 0064 or 0171 takes 0198 off first. Its rollback keeps
     org_film_settings.film_studio_enabled, which put_back_0198 picks up again as its own."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    if conn.execute("select to_regprocedure('public.film_realtime_topic(uuid)') is not null").fetchone()[0]:
+        text = ROLLBACK_0247.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
     take_off_0215(conn)  # 0215 sits on 0198's start_film, film_claim_segment and claim_creative_job; 0198's rollback refuses it
     if has_0198(conn):
         text = ROLLBACK_0198.read_text(encoding="utf-8")
@@ -1385,6 +1436,8 @@ def put_back_0198(conn_or_session) -> None:
     if not has_0198(conn) and has_0192(conn):
         conn.execute(MIGRATION_0198.read_text(encoding="utf-8"))
     put_back_0215(conn)
+    if has_0198(conn) and conn.execute("select to_regprocedure('public.film_realtime_topic(uuid)') is null").fetchone()[0]:
+        conn.execute(MIGRATION_0247.read_text(encoding="utf-8"))
 
 
 MIGRATION_0215 = MIGRATIONS / "0215_film_archive_resume.sql"

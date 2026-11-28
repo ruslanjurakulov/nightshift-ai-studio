@@ -506,16 +506,19 @@ type Timers = { set: (fn: () => void, ms: number) => ReturnType<typeof setTimeou
  */
 export function startPolling(
   read: () => Promise<PollVerdict | unknown>,
-  everyMs: number,
+  initialMs: number,
   timers: Timers = {
     // Wrapped: a browser's setTimeout called as a method of another object throws "Illegal invocation".
     set: (fn, ms) => setTimeout(fn, ms),
     clear: (h) => clearTimeout(h),
   },
-  maxMs = everyMs * 8,
+  maxMs = initialMs * 8,
 ) {
   let stopped = false;
   let paused = false;
+  let reading = false;
+  let refreshPending = false;
+  let everyMs = initialMs;
   let wait = everyMs;
   let handle: ReturnType<typeof setTimeout> | null = null;
   const schedule = (ms: number) => {
@@ -523,17 +526,25 @@ export function startPolling(
     handle = stopped || paused ? null : timers.set(() => void tick(), ms);
   };
   const tick = async () => {
-    handle = null;
     if (stopped || paused) return;
+    if (reading) {
+      refreshPending = true;
+      return;
+    }
+    if (handle !== null) timers.clear(handle);
+    handle = null;
+    reading = true;
     let verdict: unknown;
     try {
       verdict = await read();
     } catch {
       verdict = "error";
     }
+    reading = false;
     if (verdict === "stop") stopped = true;
-    wait = verdict === "error" ? Math.min(maxMs, wait * 2) : everyMs;
-    schedule(wait);
+    wait = verdict === "error" ? Math.min(Math.max(maxMs, everyMs), wait * 2) : everyMs;
+    schedule(refreshPending && verdict === "ok" ? 0 : wait);
+    refreshPending = false;
   };
   schedule(everyMs);
   return {
@@ -551,6 +562,19 @@ export function startPolling(
       if (stopped || !paused) return;
       paused = false;
       void tick();
+    },
+    refresh() {
+      void tick();
+    },
+    restart() {
+      stopped = false;
+      wait = everyMs;
+      void tick();
+    },
+    setInterval(ms: number) {
+      if (ms === everyMs || stopped) return;
+      everyMs = wait = ms;
+      if (!reading) schedule(wait);
     },
     get stopped() {
       return stopped;
