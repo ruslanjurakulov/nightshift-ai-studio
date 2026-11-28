@@ -90,6 +90,8 @@ export const aiChatEn = {
   gate: {
     retry: "Your age confirmation couldn’t be read just now, so Nightshift AI can’t answer yet. Try again in a moment.",
     not_in_region: "Nightshift AI isn’t available in your region. Nothing was used or charged.",
+    check_connection: "We couldn’t confirm your region for Nightshift AI. Turn off any VPN or proxy and reload the page; if this keeps happening, write to {email}.",
+    check_connection_no_email: "We couldn’t confirm your region for Nightshift AI. Turn off any VPN or proxy and reload the page; if this keeps happening, contact support through the site’s contact page.",
     contact_support: "Nightshift AI can’t be used on this account right now, and it isn’t something you can change here. Write to {email} and we’ll sort it out.",
     contact_support_no_email: "Nightshift AI can’t be used on this account right now, and it isn’t something you can change here. Please contact support through the site’s contact page.",
     contact: "Contact support",

@@ -133,13 +133,14 @@ describe("Nightshift AI panel: the model's gate, worded and keyed by its remedy"
   type GateRemedy = Exclude<ChatGateRemedy, "confirm_age">;
   const words = (locale: "en" | "ru" | "uz", r: GateRemedy) => {
     const g = dictionaries[locale].aiChat.gate;
-    return r === "contact_support" ? g.contact_support.replace("{email}", SUPPORT) : g[r];
+    return r === "contact_support" ? g.contact_support.replace("{email}", SUPPORT)
+      : r === "check_connection" ? g.check_connection.replace("{email}", SUPPORT) : g[r];
   };
   /** What each remedy offers, and nothing else: Retry, support by mail, or no way on at all. */
   const expectKeys = (locale: "en" | "ru" | "uz", r: GateRemedy) => {
     const a = dictionaries[locale].aiChat;
     expect(!!screen.queryByRole("button", { name: a.retry })).toBe(r === "retry");
-    expect(screen.queryByRole("link", { name: a.gate.contact })?.getAttribute("href") ?? null).toBe(r === "contact_support" ? `mailto:${SUPPORT}` : null);
+    expect(screen.queryByRole("link", { name: a.gate.contact })?.getAttribute("href") ?? null).toBe(r === "contact_support" || r === "check_connection" ? `mailto:${SUPPORT}` : null);
   };
   /** #900's age state: its words, its one link, no Retry. */
   const ageOf = (locale: "en" | "ru" | "uz", code: AgeCode) => {
@@ -162,15 +163,17 @@ describe("Nightshift AI panel: the model's gate, worded and keyed by its remedy"
 
   it("every non-age remedy has its own words in en, ru and uz, never naming the vendor", () => {
     for (const locale of ["en", "ru", "uz"] as const) {
-      for (const r of ["retry", "not_in_region", "contact_support"] as const) {
+      for (const r of ["retry", "not_in_region", "check_connection", "contact_support"] as const) {
         expect(words(locale, r).length).toBeGreaterThan(20);
         expect(words(locale, r)).not.toMatch(/google|gemini|anthropic|openai/i);
         // Uzbek's oʻ and gʻ with U+02BB, never a typed apostrophe.
         if (locale === "uz") expect(words(locale, r)).not.toMatch(/[a-z]['’][a-z]/i);
       }
     }
-    // #898's mapping, as the panel reads it: country_unverified is a support case, not "not in your region".
-    expect(CHAT_GATE_REMEDY.country_unverified).toBe("contact_support");
+    // #898's mapping, as the panel reads it: country_unverified is not "not in your region". Since 0244 (Pixel M2) it is its own
+    // remedy: turn off a VPN or proxy and reload, then support if it keeps happening.
+    expect(CHAT_GATE_REMEDY.country_unverified).toBe("check_connection");
+    for (const locale of ["en", "ru", "uz"] as const) expect(words(locale, "check_connection")).toMatch(/VPN/);
   });
 
   for (const code of AGE) {

@@ -293,6 +293,37 @@ describe("FilmCreateButton", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("0244: country_blocked offers no new price, only the way forward (plan again or support); pressing finds nothing startable", async () => {
+    answers = [{ ok: false, reason: "country_blocked" }];
+    const requote = vi.fn(async () => q({ quote_id: QID(3, "d") }));
+    const { key } = mount(q(), requote);
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_blocked));
+    expect(key()).toBeNull();
+    expect(screen.queryByRole("button", { name: k.getNewPrice })).toBeNull();
+    expect(screen.queryByRole("button", { name: k.checkAgain })).toBeNull();
+    expect(screen.queryByRole("button", { name: k.tryAgain })).toBeNull();
+    expect(screen.getByRole("link", { name: k.support })).toBeTruthy();
+    for (const b of screen.queryAllByRole("button")) fireEvent.click(b);
+    expect(requote).not.toHaveBeenCalled();
+    expect(starts).toHaveLength(1);
+  });
+
+  it("0244: country_unverified keeps the quote: Try again sends the same quote again", async () => {
+    answers = [{ ok: false, reason: "country_unverified" }, { ok: true, replayed: false }];
+    const requote = vi.fn(async () => q({ quote_id: QID(3, "e") }));
+    const { key } = mount(q(), requote);
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_unverified));
+    expect(key()!.textContent).toBe(k.tryAgain);
+    fireEvent.click(key()!);
+    const confirmKey = screen.queryByTestId("film-create-confirm-key");
+    if (confirmKey) fireEvent.click(confirmKey);
+    await waitFor(() => expect(starts).toHaveLength(2));
+    expect(starts[1].quote_id).toBe(starts[0].quote_id);
+    expect(requote).not.toHaveBeenCalled();
+  });
+
   it("every blocked reason has one way forward", () => {
     expect(blockRemedy({ kind: "no_quote" })).toBe("get_price");
     expect(blockRemedy({ kind: "block", block: "cap_exceeded" })).toBe("plans");

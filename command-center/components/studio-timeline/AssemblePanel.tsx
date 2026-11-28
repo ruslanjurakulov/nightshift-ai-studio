@@ -236,7 +236,9 @@ export function AssemblePanel({
   // Confirm closes the dialog while the key is disabled ("starting"), so its focus return would drop to the page body: the
   // panel takes focus instead, and the key takes it back once it is usable (Pixel M1, Lens nit 5).
   useEffect(() => {
-    const lost = !document.activeElement || document.activeElement === document.body;
+    // The panel itself holding focus is lost too: it took focus while the key was disabled, and the key must take it back on a
+    // refusal, or a keyboard user is left on a container with nothing to press (Pixel M4).
+    const lost = !document.activeElement || document.activeElement === document.body || document.activeElement === panelRef.current;
     if (!lost || phase.at === "confirm" || phase.at === "idle") return;
     if (assembleKey.current && !assembleKey.current.disabled) assembleKey.current.focus();
     else if (phase.at === "starting" || phase.at === "started") panelRef.current?.focus();
@@ -248,19 +250,22 @@ export function AssemblePanel({
         <span>{compact ? c.assembleShort : c.assemble}</span>
         <span data-testid="assemble-amount">{right}</span>
       </button>
-      {note && (
-        <p className="tl-note" role="status" data-testid="assemble-note">
-          {note}
-          {insufficient && (
-            <>
-              {" "}
-              <Link href={path("/billing")} data-testid="assemble-add-credits">
-                {c.addCredits}
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+      {/* Always in the page, empty when there is nothing to say, so the first message is announced too (as FilmCreateButton, Pixel M4). */}
+      <p className="tl-note" role="status" aria-live="polite" data-testid="assemble-note">
+        {note && (
+          <>
+            {note}
+            {insufficient && (
+              <>
+                {" "}
+                <Link href={path("/billing")} data-testid="assemble-add-credits">
+                  {c.addCredits}
+                </Link>
+              </>
+            )}
+          </>
+        )}
+      </p>
       {phase.at === "confirm" && (
         <ConfirmDialog
           title={c.confirmTitle}

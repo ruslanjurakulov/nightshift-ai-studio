@@ -470,13 +470,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One wording per remedy, before a press (GET's gate) and after one (a turn's refusal) alike; never the vendor's name. */
   const gateWords = (r: GateRemedy): string =>
-    r === "contact_support" ? (LEGAL.contactEmail ? fmt(c.gate.contact_support, { email: LEGAL.contactEmail }) : c.gate.contact_support_no_email) : c.gate[r];
+    r === "contact_support" ? (LEGAL.contactEmail ? fmt(c.gate.contact_support, { email: LEGAL.contactEmail }) : c.gate.contact_support_no_email)
+      : r === "check_connection" ? (LEGAL.contactEmail ? fmt(c.gate.check_connection, { email: LEGAL.contactEmail }) : c.gate.check_connection_no_email)
+        : c.gate[r];
   /** S5's shared state for the gate's non-age refusals: one line and the one way on the remedy names (Retry, or support). */
   const gateBlock = (r: GateRemedy, code: string, onRetry: (() => void) | null): ReactNode => (
     <StateBlock role="alert" tone={r === "retry" ? "warn" : "fail"} compact data-gate={code} data-remedy={r}
       actions={r === "retry" && onRetry
         ? <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={onRetry} disabled={busy}>{c.retry}</button>
-        : r === "contact_support"
+        : r === "contact_support" || r === "check_connection"
           // No support address configured: the site's own contact block (lib/legal CONTACT_HREF), never no way on (Pixel P1).
           ? <a className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" href={LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF}>{c.gate.contact}</a>
           : undefined}>

@@ -2,16 +2,18 @@
 -- out again. OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent: a second run
 -- finds the earlier bodies, writes them again and drops nothing that is there.
 --
--- WHAT COMES BACK: 0230's creative_jobs_geo_gate, 0215's start_film and start_film_resume, 0198's film_take_job and 0226's
---   start_workflow_run, verbatim, with their grants. A film take or a later workflow step on a model with a country list is then
+-- WHAT COMES BACK: 0230's creative_jobs_geo_gate, 0215's start_film and start_film_resume, 0198's film_take_job, 0226's
+--   start_workflow_run and 0231's workflow_advance_locked, verbatim, with their grants. A film take or a later workflow step on a model with a country list is then
 --   refused country_unverified again, and a start no longer refuses by country.
 -- WHAT GOES: the pg_cron job nightshift-geo-carry-prune (where pg_cron exists), creative_geo_carry_prune, creative_geo_refusal,
---   creative_geo_carried, creative_geo_carry_frozen and the table creative_geo_carry, with the countries
+--   creative_geo_carried, creative_geo_carry_frozen, the table creative_geo_carry_marks and the table creative_geo_carry, with the countries
 --   it recorded (only the gate read them, for runs in flight; after this file nothing reads them, and a visitor's country kept with
 --   no reader is data kept for nothing).
--- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the five bodies is neither 0244's nor the earlier one (a later file changed it:
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the six bodies is neither 0244's nor the earlier one (a later file changed it:
 --   take that out first). 1. Puts the earlier bodies back. 2. Drops 0244's functions and table. 3. Asserts the end state.
 -- Fingerprint: 0230's (md5 of prosrc with `--` comments cut to the end of the line, chr(10) / chr(13), then white space folded).
+-- LOCKS. Dropping creative_geo_carry takes ACCESS EXCLUSIVE on film_segments and workflow_runs (its foreign keys) until commit:
+--   run it when no film is mid-take and no workflow is advancing (lock_timeout 5s makes it fail rather than queue).
 -- No backslash anywhere in this file.
 
 begin;
@@ -25,9 +27,10 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', 'c74f5b0b9801a28bd12880daf9aee0a2', '4aa8012b7eca6329a0030396bcce92c6', '0215'),
       ('public.start_film_resume(uuid, text, text)', '192f2cb98924afcc3e99eed13b9536a8', '4c8892ce1e05a8a547697138c603c118', '0215'),
-      ('public.film_take_job(uuid, text)', '2fd626ca8e92c9d83069c870b1875bc2', '19a8f09549092d04cdf7af1de227f209', '0198'),
+      ('public.film_take_job(uuid, text)', 'aa1cd7aab6c3fda7f1934cdc887a4088', '19a8f09549092d04cdf7af1de227f209', '0198'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '5004bc19dba5249a2573f4dc0fea1980', 'b0a9e7fbe96d4ce89ad98698e75ff001', '0226'),
-      ('public.creative_jobs_geo_gate()', '9168636478a1cbeb1a4de2ff50afaae0', '6a7b6f2b075c4775ee83808932f88bd0', '0230')) v(sig, now_, was, src) loop
+      ('public.creative_jobs_geo_gate()', 'a4d68e0720ab3e96f21e9b3728abc30b', '6a7b6f2b075c4775ee83808932f88bd0', '0230'),
+      ('public.workflow_advance_locked(uuid, boolean)', 'af70c655de95d13892c4ee596ede7eaf', '3cec4b16b221a2a43e354ae49ed61ea9', '0231')) v(sig, now_, was, src) loop
     select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is null or h <> all (array[r.now_, r.was]) then
       raise exception 'rollback 0244: % is neither 0244''s body nor %''s (md5 %): read it first', r.sig, r.src, h;
@@ -857,6 +860,248 @@ $$;
 revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) from public, anon, service_role;
 grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
 
+create or replace function public.workflow_advance_locked(p_run uuid, p_strict boolean default false)
+  returns void
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  r        public.workflow_runs;
+  s        public.workflow_run_steps;
+  j        public.creative_jobs;
+  out_     jsonb;
+  params   jsonb;
+  pr       record;
+  src_job  public.creative_jobs;
+  asset    uuid;
+  committed numeric;
+  why_code text;
+  why      text;
+  detail   text;
+  guard    integer := 0;
+  -- BR-L-011: the step could not start for a reason that passes; it waits.
+  wait_    boolean := false;
+  -- 0192: the session's claims while a later step is made as the member who confirmed the run (see below).
+  saved_c  text;  -- 0192
+  saved_s  text;  -- 0192
+  saved_e  text;  -- 0192
+begin
+  select * into r from public.workflow_runs where id = p_run for update;
+  if not found then
+    return;
+  end if;
+  loop
+    guard := guard + 1;
+    exit when guard > 8;
+    exit when r.status <> 'running';
+
+    select * into s from public.workflow_run_steps
+     where run_id = r.id and status in ('pending', 'running')
+     order by step_index limit 1;
+
+    if not found then
+      -- Every step is settled and none failed (a failure ends the run below).
+      update public.workflow_runs
+         set status = 'completed', finished_at = now(), updated_at = now(),
+             charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+       where id = r.id returning * into r;
+      exit;
+    end if;
+
+    if s.status = 'running' then
+      select * into j from public.creative_jobs where id = s.job_id;
+      if j.status = 'completed' then
+        update public.workflow_run_steps
+           set status = 'completed', charged_credits = coalesce(j.charged_credits, 0),
+               finished_at = coalesce(j.finished_at, now())
+         where run_id = s.run_id and step_index = s.step_index;
+        update public.workflow_runs
+           set updated_at = now(),
+               charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+         where id = r.id returning * into r;
+        continue;
+      elsif j.status in ('failed', 'cancelled', 'expired') then
+        update public.workflow_run_steps
+           set status = case when j.status = 'cancelled' then 'cancelled' else 'failed' end,
+               charged_credits = 0, error_code = coalesce(j.error_code, j.status), error = left(j.error, 2000),
+               finished_at = coalesce(j.finished_at, now())
+         where run_id = s.run_id and step_index = s.step_index;
+        -- Later steps were never created, so they never held anything.
+        update public.workflow_run_steps set status = 'skipped'
+         where run_id = r.id and status = 'pending';
+        update public.workflow_runs
+           set status = case when r.cancel_requested_at is not null then 'cancelled' else 'failed' end,
+               error_code = case when r.cancel_requested_at is not null then 'cancelled' else 'step_failed' end,
+               error = format('step %s did not finish (%s); later steps were not started and nothing was held for them',
+                              s.step_index + 1, coalesce(j.error_code, j.status)),
+               finished_at = now(), updated_at = now(),
+               charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+         where id = r.id returning * into r;
+        exit;
+      else
+        exit; -- the job is still being made
+      end if;
+    end if;
+
+    -- s is the next step to start; every step before it has completed.
+    if r.cancel_requested_at is not null then
+      update public.workflow_run_steps set status = 'skipped' where run_id = r.id and status = 'pending';
+      update public.workflow_runs
+         set status = 'cancelled', error_code = 'cancelled', finished_at = now(), updated_at = now(),
+             charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+       where id = r.id returning * into r;
+      exit;
+    end if;
+
+    why_code := null;
+    wait_ := false;
+    if r.created_at < now() - interval '24 hours' then
+      why_code := 'confirmation_expired';
+      why := 'the price was confirmed more than 24 hours ago; run the workflow again to confirm it afresh';
+    end if;
+
+    -- BR-L-006: a later step spends on the confirmation of the member who
+    -- pressed Run now, whoever's page carries the run on. Once that member may
+    -- no longer run things in the run's organization, nothing more starts.
+    if why_code is null and s.step_index > 0
+       and not public.workflow_confirmer_may_spend(r.started_by, r.org_id) then
+      why_code := 'confirmation_revoked';
+      why := 'the member who confirmed this run may no longer run workflows in this organization';
+    end if;
+
+    if why_code is null then
+      -- Fill in the file an earlier step made.
+      params := s.params;
+      for pr in select key, value from jsonb_each(s.params) loop
+        if jsonb_typeof(pr.value) = 'object' and pr.value ? '$step' then
+          asset := null;
+          select cj.* into src_job
+            from public.workflow_run_steps ss
+            join public.creative_jobs cj on cj.id = ss.job_id
+           where ss.run_id = r.id and ss.step_index = (pr.value ->> '$step')::integer
+             and ss.status = 'completed' and cj.org_id = r.org_id;
+          asset := case when found then src_job.result_asset_ids[1] end;
+          if asset is null then
+            why_code := 'missing_output';
+            why := format('step %s made no file for this step to start from', (pr.value ->> '$step')::integer + 1);
+          else
+            params := params || jsonb_build_object(pr.key, asset::text);
+          end if;
+        end if;
+      end loop;
+    end if;
+
+    if why_code is null then
+      -- The steps together may not pass what was confirmed.
+      select coalesce(sum(quoted_credits), 0) into committed
+        from public.workflow_run_steps where run_id = r.id and status in ('running', 'completed');
+      if committed + s.quoted_credits > r.max_credits then
+        why_code := 'over_confirmed_total';
+        why := 'starting this step would pass the total that was confirmed';
+      end if;
+    end if;
+
+    if why_code is null then
+      begin
+        -- 0192: a step spends on the confirmation of the member who pressed Run now (BR-L-006), so it is made AS that member:
+        -- create_creative_job's gates (the adult answer, membership, rights acknowledgements) read the confirmer, never whoever's
+        -- page carries the run on. A minor viewer neither fails an adult's paid run nor, as an adult viewer, makes an adults-only
+        -- step for a member without an answer (or a paid one for a member who answered "under 18" after Run now). Only this
+        -- internal function acts as the confirmer, and only for a run of theirs; a direct create_creative_job is still the caller's.
+        saved_c := current_setting('request.jwt.claims', true);
+        saved_s := current_setting('request.jwt.claim.sub', true);
+        saved_e := current_setting('request.jwt.claim.email', true);
+        perform public.api_act_as(r.started_by);
+        -- 0231 (Breach 0231-R4-1): create_creative_job takes a wf: key only when it is the one named here, for this call only (the
+        -- block's rollback puts the setting back on a refusal, and it is cleared right after).
+        perform set_config('nightshift.workflow_step_key', 'wf:' || r.id::text || ':' || s.step_index::text, true);
+        out_ := public.create_creative_job(
+          r.org_id, s.capability, s.model, params, 'exact',
+          'wf:' || r.id::text || ':' || s.step_index::text, s.quoted_credits);
+        perform set_config('nightshift.workflow_step_key', '', true);   -- 0231
+        -- 0192: the session is the viewer's again (on a refusal the block's rollback puts the claims back by itself).
+        perform set_config('request.jwt.claims', coalesce(saved_c, ''), true);
+        perform set_config('request.jwt.claim.sub', coalesce(saved_s, ''), true);
+        perform set_config('request.jwt.claim.email', coalesce(saved_e, ''), true);
+        if out_ is null or (out_ -> 'job' ->> 'id') is null or (out_ -> 'job' ->> 'org_id')::uuid <> r.org_id then
+          raise exception 'creative job not created' using errcode = 'NS400';
+        end if;
+        -- BR-L-005: a step flips to running in the same transaction that creates
+        -- its job, so its own start is never a replay. A replay means a job was
+        -- made beforehand under this step's key (keys and run ids are readable
+        -- by members): it was not priced against this step's confirmed price and
+        -- is never adopted.
+        if coalesce((out_ ->> 'replay')::boolean, false) then
+          raise exception 'idempotency_conflict' using errcode = 'NS409',
+            detail = 'a job already holds this step''s idempotency key; it was not made by this run';
+        end if;
+        update public.workflow_run_steps
+           set status = 'running', job_id = (out_ -> 'job' ->> 'id')::uuid, started_at = now()
+         where run_id = s.run_id and step_index = s.step_index;
+        -- BR-L-011: a step that waited starts with no stale reason on it.
+        update public.workflow_run_steps set error_code = null, error = null
+         where run_id = s.run_id and step_index = s.step_index and error_code is not null;
+        update public.workflow_runs set updated_at = now() where id = r.id;
+        continue;
+      exception when others then
+        get stacked diagnostics detail = pg_exception_detail;
+        -- A transient failure (SQLSTATE class 40: deadlock victim, serialization
+        -- failure) is not a refusal: raised, nothing is committed, and the step
+        -- is still pending for the next poll. Never a failed, already-paid run.
+        if sqlstate like '40%' then
+          raise;
+        end if;
+        if p_strict and s.step_index = 0 then
+          raise;
+        end if;
+        -- BR-L-011: the plan's parallel runs all in use (NS429, 0034's hold
+        -- trigger) or a balance short for this step (NS402, reserve_credits)
+        -- passes: another job finishes, credits are added. The job and its hold
+        -- were rolled back with this block, so the step waits, holding nothing.
+        wait_ := sqlstate in ('NS429', 'NS402');
+        why_code := case
+          when sqlstate = 'NS402' then 'insufficient_credits'
+          when sqlstate = 'NS429' then 'run_limit_reached'
+          when sqlstate = '42501' then 'forbidden'
+          when sqlstate in ('NS400', 'NS409') and sqlerrm ~ '^[a-z0-9_]{1,64}$' then sqlerrm
+          else 'refused' end;
+        why := left(coalesce(nullif(detail, ''), sqlerrm), 500);
+      end;
+    end if;
+
+    -- BR-L-011: waiting, not failed. The step stays pending with the reason on
+    -- record (written only when it changed, so a polling page does not rewrite
+    -- it), later steps stay pending, and the run stays running. The next
+    -- advance tries again; after 24 hours confirmation_expired (above) ends it.
+    if wait_ then
+      update public.workflow_run_steps set error_code = why_code, error = why
+       where run_id = s.run_id and step_index = s.step_index and status = 'pending'
+         and (error_code is distinct from why_code or error is distinct from why);
+      exit;
+    end if;
+
+    -- This step could not start (or its input is missing): it fails, the run
+    -- with it, and the steps after it are skipped without ever being created.
+    update public.workflow_run_steps
+       set status = 'failed', charged_credits = 0, error_code = why_code, error = why, finished_at = now()
+     where run_id = s.run_id and step_index = s.step_index;
+    update public.workflow_run_steps set status = 'skipped' where run_id = r.id and status = 'pending';
+    update public.workflow_runs
+       set status = 'failed', error_code = 'step_failed',
+           error = format('step %s could not start (%s); later steps were not started and nothing was held for them',
+                          s.step_index + 1, why_code),
+           finished_at = now(), updated_at = now(),
+           charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+     where id = r.id returning * into r;
+    exit;
+  end loop;
+  -- BR-L-011: a step that was waiting and is now skipped (Stop, or a step
+  -- before it failed) never started; it keeps no waiting reason.
+  update public.workflow_run_steps set error_code = null, error = null
+   where run_id = r.id and status = 'skipped' and error_code is not null;
+end
+$$;
+
+revoke all on function public.workflow_advance_locked(uuid, boolean) from public, anon, authenticated, service_role;
+
 do $$
 begin
   if to_regprocedure('cron.unschedule(text)') is not null and to_regclass('cron.job') is not null then
@@ -870,6 +1115,7 @@ drop function if exists public.creative_geo_carry_prune();
 drop function if exists public.creative_geo_carried(public.creative_jobs);
 drop function if exists public.creative_geo_refusal(text, text);
 drop table if exists public.creative_geo_carry;
+drop table if exists public.creative_geo_carry_marks;
 drop function if exists public.creative_geo_carry_frozen();
 
 do $$
@@ -881,14 +1127,17 @@ begin
       ('public.start_film_resume(uuid, text, text)', '4c8892ce1e05a8a547697138c603c118'),
       ('public.film_take_job(uuid, text)', '19a8f09549092d04cdf7af1de227f209'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'b0a9e7fbe96d4ce89ad98698e75ff001'),
-      ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0')) v(sig, want) loop
+      ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0'),
+      ('public.workflow_advance_locked(uuid, boolean)', '3cec4b16b221a2a43e354ae49ed61ea9')) v(sig, want) loop
     if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from r.want then
       raise exception 'rollback 0244 end state: % is not the earlier body', r.sig;
     end if;
   end loop;
   if to_regprocedure('public.creative_geo_refusal(text, text)') is not null or to_regclass('public.creative_geo_carry') is not null
      or to_regprocedure('public.creative_geo_carry_frozen()') is not null
-     or to_regprocedure('public.creative_geo_carry_prune()') is not null then
+     or to_regprocedure('public.creative_geo_carry_prune()') is not null
+     or to_regprocedure('public.creative_geo_carried(public.creative_jobs)') is not null
+     or to_regclass('public.creative_geo_carry_marks') is not null then
     raise exception 'rollback 0244 end state: something of 0244 is still there';
   end if;
 end $$;

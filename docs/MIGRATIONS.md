@@ -3153,41 +3153,55 @@ request. A Film Studio take's job is written by the film worker (`film_take_job`
   NS400}` before the rights acknowledgement and the hold (counted, like every refusal after the count). `start_workflow_run` raises it,
   the step named, right after the adult gate, before the account is read. `film_price` and `film_precheck` (stream S2's) are not
   touched.
-- **Carried, and only so far.** The gate, on INSERT, asks `creative_geo_carried(new)` first. A take's job carries its segment's
-  country only while `film_take_job` names that take in `nightshift.geo_carry_take` for its one insert, for a running take with no job
-  yet, of the row's model, of a running or draining segment, before `film_segments.deadline_at` (the 20 hours `film_claim_segment`
-  gives it). A step's job carries its run's country only while `workflow_advance_locked` names the step's key in 0231's
-  `nightshift.workflow_step_key`, for that pending step of a running run, made as its starter, within 24 hours of the run's start (the
-  bound at which `workflow_advance_locked` ends a run: `confirmation_expired`). Every other row, and a model change (failover), reads
-  the request's own claim, as before: the API, MCP and a direct `create_creative_job` are still refused.
+- **Carried, and only so far.** The gate, on INSERT, asks `creative_geo_carried(new)`. A take's job carries its segment's country only
+  when `film_take_job` marked that take for this transaction (a row in the closed table `creative_geo_carry_marks`, keyed by
+  `txid_current()`, written right before its one insert and deleted right after), for a running take with no job yet, of the row's
+  model, of a running or draining segment, before `film_segments.deadline_at` (the 20 hours `film_claim_segment` gives it). A step's
+  job carries its run's country only when the row holds the step's key and `workflow_advance_locked` marked that step the same way,
+  for that pending step of a running run, made as its starter, within 24 hours of the run's start (the bound at which
+  `workflow_advance_locked` ends a run: `confirmation_expired`). A setting (`set_config`, `SET`, `options=-c`) is not a mark: any
+  connection can name one (Breach BR0244-2).
+- **A fresh claim is never overridden** (Breach BR0244-1). The request's own signed claim is always asked; with a carried country
+  too, either one refusing refuses; the carried country alone counts only where the request has no claim. A model change (failover)
+  reads the request's claim, as before: the API, MCP and a direct `create_creative_job` are still refused.
 - **Replaces** (0230's fingerprint: `--` comments cut, then white space folded; the earlier body or 0244's own): `start_film` and
-  `start_film_resume` (0215's), `film_take_job` (0198's), `start_workflow_run` (0226's), `creative_jobs_geo_gate` (0230's); the md5s
-  are in the file's header. Checks, not changed: `geo_claim_country` is 0208's body; `workflow_advance_locked` and
-  `create_creative_job` carry 0231's step key. Grants restated and asserted (starts: authenticated; `film_take_job`: service_role;
-  the gate and the three new functions: no API role). Every function is SECURITY DEFINER, owned by postgres, `search_path` pinned.
-  No backslash in the file or its rollback.
-- **Replay.** The file replays onto itself (each body is asked on its own). Re-running 0215, 0226, 0230 or 0238 after it fails
+  `start_film_resume` (0215's), `film_take_job` (0198's), `start_workflow_run` (0226's), `creative_jobs_geo_gate` (0230's) and
+  `workflow_advance_locked` (0231's, one hunk: the step's mark); the md5s are in the file's header. Checks, not changed:
+  `geo_claim_country` is 0208's body and `create_creative_job` is 0231's (both by fingerprint). A table of either name that is not
+  this file's (its columns, its constraints by name and type: two unique keys, two foreign keys with ON DELETE CASCADE, the one-start
+  and country checks; any policy) is refused by name (Breach BR0244-4). Grants restated and asserted (starts: authenticated;
+  `film_take_job`: service_role; the gate, `workflow_advance_locked` and the four new functions: no API role). Every function is
+  SECURITY DEFINER, owned by postgres, `search_path` pinned. No backslash in the file or its rollback.
+- **Apply as one transaction, as postgres.** The first check refuses when `lock_timeout` is not the file's own `5s` (applied statement
+  by statement, `SET LOCAL` does not hold). No `begin`/`commit` in the file: the lab and the apply tools run it inside their own.
+- **Replay.** The file replays onto itself (each body is asked on its own). Re-running 0215, 0226, 0230, 0231 or 0238 after it fails
   loudly; re-running 0198, 0073 or 0208 silently puts one older body back (fails closed: the take or step is refused as before 0244):
-  apply 0230 and 0244 again. `rollback_0215`, `rollback_0226` and `rollback_0230` refuse while 0244's bodies are live (the lab's
-  `take_off_0226` and `take_off_0208` take 0244 off first; `put_back_0226` and `put_back_0230` put it back).
+  apply 0230 and 0244 again. `rollback_0215`, `rollback_0226`, `rollback_0230` and `rollback_0231` refuse while 0244's bodies are live (the lab's
+  `take_off_0231`, `take_off_0226` and `take_off_0208` take 0244 off first; `put_back_0226` and `put_back_0230` put it back).
 - **The app.** The workflow routes already send the claim (Run now, advance), and the film start route
   (`app/api/films/[id]/start`) now sends it for a project whose models (the project's and each scene's key-frame and clip model, the
   voice model) include one with a country list, through the same helper (`geoClaimHeaders`); it never reads a country from the request
-  body, and a project whose models cannot be read is not started (502). The Timeline names `country_unverified` and
-  `country_blocked` in en / ru / uz with their remedy (`tests/film-start-geo-claim.test.ts`, `tests/film-start-country-copy.test.ts`).
+  body. When the models cannot be read it sends the start without a claim and the database decides (a gated project is refused
+  `country_unverified`, nothing held; an ungated one starts); a project the member cannot read is 404. The Timeline names
+  `country_unverified` (turn off a VPN or proxy, reload, Try again on the same quote; support if it keeps happening) and
+  `country_blocked` (the project's models are chosen when the film is planned: plan it again in Nightshift AI with another model, or
+  support; no new price is offered) in en / ru / uz, and the Brain's chat gate and film plan say the same remedies (`tests/film-start-geo-claim.test.ts`, `tests/film-start-country-copy.test.ts`).
 - **Known gap: resume.** There is no web route for `start_film_resume` yet. Without a claim it refuses a gated project
   `country_unverified`, with nothing held: it fails closed, which is accepted until that route exists (it must send the claim the same way).
 - **The prune.** `creative_geo_carry_prune()` (SECURITY DEFINER, owned by postgres, no API role) deletes a recorded country 30 days
   after its film segment settled (`settled` or `released`, by `settled_at`) or its workflow run ended (`completed`, `failed` or
-  `cancelled`, by `finished_at`); an open one is kept. The pg_cron job `nightshift-geo-carry-prune` runs it daily at 03:23 UTC, scheduled
+  `cancelled`, by `finished_at`), or 30 days after its carry could no longer be used, whatever the row still says: a segment's
+  deadline (20 hours after the start when it was never claimed), a run's start plus 24 hours (Breach BR0244-3). The pg_cron job `nightshift-geo-carry-prune` runs it daily at 03:23 UTC, scheduled
   in 0244 the way 0212 schedules its sweep (unscheduled first, so a replay leaves one job; the end state asserts the job when pg_cron is
   present; a NOTICE says so when it is not). The rollback unschedules it.
 - **Number.** 0244, S10 (0243 is S10's `creative_price`, a separate PR; 0240 is reserved by S2). Needs 0036, 0073, 0198, 0208, 0215,
   0226, 0230, 0231. Independent of S2's 0235, 0236, 0239 and 0241 (none replaces these bodies) and of 0243.
 - **Undo.** `docs/sql/rollback_0244_geo_claim_carry.sql` (owner-applied): refuses a body that is neither 0244's nor the earlier one,
-  unschedules the prune job, puts the five earlier bodies back verbatim with their grants, drops the four functions and the table (its
-  countries had no other reader), asserts the end state. Idempotent.
-- **Tests.** `tests/security/test_sec_geo_claim_carry_0244.py` (a real PostgreSQL; contract `tests/security/sec_geo_claim_carry_0244.py`).
+  unschedules the prune job, puts the six earlier bodies back verbatim with their grants, drops the four functions and both tables
+  (the countries had no other reader), asserts the end state. Idempotent. Its drop takes ACCESS EXCLUSIVE on `film_segments` and
+  `workflow_runs` (the foreign keys): run it when no film is mid-take.
+- **Tests.** `tests/security/test_sec_geo_claim_carry_0244.py` and `test_sec_geo_claim_carry_0244_breach.py` (a real PostgreSQL;
+  contract `tests/security/sec_geo_claim_carry_0244.py`).
 
 ## Only a member spends a workspace's credits, on every path (0226, provisional)
 

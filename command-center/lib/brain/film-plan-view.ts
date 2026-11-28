@@ -60,7 +60,8 @@ function words(w: AiWords, status: number, body: Record<string, unknown>, via: "
     case "adult_attestation_required": return { text: w.confirmAge, retry: false };
     case "age_unavailable": return { text: w.ageUnreadable, retry: true };
     case "country_blocked": return { text: w.region, retry: false };
-    case "country_unverified": return { text: w.support, retry: false };
+    // 0244 / Pixel M2: a country that could not be confirmed is most often a VPN or a proxy: turn it off, reload, try again.
+    case "country_unverified": return { text: w.regionUnverified, retry: true };
     case "film_not_editable": return { text: w.readOnly, retry: false };
     case "film_has_scenes": return { text: w.hasScenes, retry: false };
     case "content_refused": return { text: w.contentRefused, retry: false };

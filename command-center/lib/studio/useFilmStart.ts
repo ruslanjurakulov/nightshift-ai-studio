@@ -45,9 +45,11 @@ export type FilmStartState =
 
 /**
  * What the person can do about a refusal. `requote`: ask for a new price (the old quote is spent). `fix_and_requote`: change the
- * project first. `wait`: the server's state, try again later. `support`: not the person's to fix. `none`: nothing on this screen helps.
+ * project first. `wait`: the server's state, try again later. `retry`: the quote is still good, so the key asks to confirm the same
+ * quote again (a new press, a new idempotency key; nothing was held). `support`: not the person's to fix. `none`: nothing on this
+ * screen helps.
  */
-export type StartRemedy = "add_credits" | "plans" | "requote" | "fix_and_requote" | "wait" | "support" | "sign_in" | "none";
+export type StartRemedy = "add_credits" | "plans" | "requote" | "fix_and_requote" | "wait" | "retry" | "support" | "sign_in" | "none";
 
 /**
  * Every word the start and quote paths can answer (start_film, quote_film, film_price, film_precheck, film_check_model, creative_price
@@ -93,10 +95,11 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   // 0236 (BR-SG-01): film_price refuses a scene that asks for its clip's own sound while the cut does not keep it yet. The person turns
   // the scene's sound option off; nothing is bought that the film would drop.
   clip_sound_not_kept: "fix_and_requote",
-  // 0244: start_film refuses a model this visitor's country may not use, or one it could not confirm. The person turns off a VPN or
-  // proxy and reloads, or chooses another model in the project; nothing is swapped (rule 4).
-  country_unverified: "fix_and_requote",
-  country_blocked: "fix_and_requote",
+  // 0244: start_film could not confirm the visitor's country. The quote is still good: turn off a VPN or proxy, reload, try again.
+  country_unverified: "retry",
+  // 0244: a model of the project may not be used in the visitor's country. A project's models are chosen when the film is planned, and
+  // no new price helps: nothing on this screen does but the support link (FilmCreateButton), and nothing is swapped (rule 4).
+  country_blocked: "none",
   limit_reached: "wait",
   rate_limited: "wait",
   rate_limit_unavailable: "wait",
@@ -510,7 +513,8 @@ export function useFilmStart({
     else if (s.at === "network_error") void send(s.quote);
     else if (s.at === "session_expired") {
       if (resumeRef.current) void (s.resume.kind === "start" ? send(s.resume.quote) : askAgain(s.resume.from));
-    } else if (s.at === "refused" && s.remedy !== "none" && s.remedy !== "sign_in") void askAgain(s.quote);
+    } else if (s.at === "refused" && s.remedy === "retry") setState({ at: "confirming", quote: s.quote, change: null });
+    else if (s.at === "refused" && s.remedy !== "none" && s.remedy !== "sign_in") void askAgain(s.quote);
     else if (s.at === "requote_failed" && s.remedy !== "none") void askAgain(s.from);
   }, [starter, send, askAgain, setState]);
 

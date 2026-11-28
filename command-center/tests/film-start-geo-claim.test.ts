@@ -7,7 +7,8 @@
  *
  * What would break: the header missing for a project with a Google model; sent for a project with no country-listed model; signed
  * for a country the server did not read (a body field, or the visitor's own copy of the header); a project whose models could not
- * be read started unchecked.
+ * be read started with a claim it was never checked for (it goes without one, and the database refuses a gated
+ * project), or a project this member cannot read answered as anything but not found.
  */
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -116,10 +117,18 @@ describe("0244: the film start sends the server-signed country", () => {
     expect(claim.split(".")[1]).toBe("UZ");
   });
 
-  it("starts nothing when the project's models cannot be read", async () => {
+  it("a failed read of the models sends the start without a claim, and the database decides (Lens L1)", async () => {
     h.client.mockResolvedValue(client({ ...ON_GOOGLE, scenes: () => ({ data: null, error: { code: "42501", message: "denied" } }) }));
     const r = await startRoute.POST(post({ quote_id: QID, idem: IDEM }, { "x-nightshift-client-ip": UZ }), params(FILM));
-    expect(r.status).toBe(502);
+    expect(r.status).toBe(200);
+    expect(started()).toHaveLength(1);
+    expect(started()[0].headers).toEqual({});
+  });
+
+  it("a project this member cannot read is not found, and nothing is started", async () => {
+    h.client.mockResolvedValue(client({ ...ON_GOOGLE, film: () => ({ data: null, error: null }) }));
+    const r = await startRoute.POST(post({ quote_id: QID, idem: IDEM }, { "x-nightshift-client-ip": UZ }), params(FILM));
+    expect(r.status).toBe(404);
     expect(started()).toEqual([]);
   });
 });

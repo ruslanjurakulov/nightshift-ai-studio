@@ -24,14 +24,39 @@ describe("0244: the Timeline names a country refusal of the start", () => {
 
   it("names the remedy (a VPN or proxy, or another model) and that nothing was held", () => {
     expect(studioTimelineEn.startFailed.country_unverified).toMatch(/VPN or proxy/);
-    expect(studioTimelineEn.startFailed.country_blocked).toMatch(/another model/);
+    expect(studioTimelineEn.startFailed.country_unverified).toMatch(/contact support/);
+    expect(studioTimelineEn.startFailed.country_unverified).not.toMatch(/choose another model in the project/);
+    expect(studioTimelineEn.startFailed.country_blocked).toMatch(/plan the film again in Nightshift AI with another model/);
     for (const w of WORDS) expect(studioTimelineEn.startFailed[w]).toMatch(/Nothing was held/);
   });
 
   it("keeps each word as start_film answered it, with a way forward", () => {
     for (const w of WORDS) {
       expect(coerceStart({ ok: false, reason: w })).toEqual({ ok: false, reason: w });
-      expect(startRemedy(w)).toBe("fix_and_requote");
     }
+    // The quote is still good when the country could not be confirmed: a plain retry. A blocked model is never re-quoted.
+    expect(startRemedy("country_unverified")).toBe("retry");
+    expect(startRemedy("country_blocked")).toBe("none");
+  });
+});
+
+describe("0244 / Pixel M2: the Brain's film plan says the same remedies", () => {
+  it("country_unverified: VPN or proxy, reload, then support, retryable; country_blocked: another model or support, no retry", async () => {
+    const { refusalText } = await import("../lib/brain/film-plan-view");
+    const { filmStudioEn } = await import("../lib/i18n/film-studio/en");
+    const { filmStudioRu } = await import("../lib/i18n/film-studio/ru");
+    const { filmStudioUz } = await import("../lib/i18n/film-studio/uz");
+    for (const d of [filmStudioEn, filmStudioRu, filmStudioUz]) {
+      const w = d.canvas.ai;
+      const unv = refusalText(w, 451, { error: "country_unverified" });
+      expect(unv.text).toBe(w.regionUnverified);
+      expect(unv.text).toMatch(/VPN/);
+      expect(unv.retry).toBe(true);
+      const blk = refusalText(w, 451, { error: "country_blocked" });
+      expect(blk.text).toBe(w.region);
+      expect(blk.retry).toBe(false);
+    }
+    expect(filmStudioEn.canvas.ai.region).toMatch(/another model/);
+    expect(filmStudioEn.canvas.ai.regionUnverified).toMatch(/contact support/);
   });
 });

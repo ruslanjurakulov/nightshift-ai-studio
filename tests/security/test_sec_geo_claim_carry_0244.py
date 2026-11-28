@@ -225,7 +225,7 @@ def test_a_film_started_in_uz_makes_its_google_takes(db):
     assert carried(db, seg=seg["id"]) == [("UZ", o.admin)]
     assert db.su("select payer, film_take_id::text, requested_model from public.creative_jobs where id = %s",
                  [out["job_id"]])[0] == ("film", tid, G_KEY)
-    assert db.su("select current_setting('nightshift.geo_carry_take', true)")[0][0] in (None, "")
+    assert db.su("select count(*) from public.creative_geo_carry_marks")[0][0] == 0  # the take's mark went with its insert
 
 
 @pytest.mark.parametrize("country, word", [(None, "country_unverified"), ("RU", "country_blocked"), ("BY", "country_blocked"),
@@ -353,7 +353,8 @@ def test_the_carried_country_is_never_another_segments_or_a_direct_creates(db):
 
 
 def test_the_carry_rule_itself_for_a_synthetic_row(db):
-    """creative_geo_carried, asked as the gate asks it: the marker alone, the row alone, or the row after its deadline carry nothing."""
+    """creative_geo_carried, asked as the gate asks it: a setting, the row alone, another transaction's mark, or the row after its
+    deadline carry nothing; only film_take_job's mark for this take in this transaction does."""
     o = org(db)
     fid = db.film(o, settings=G_SETTINGS)
     seg = start(db, o, fid, "UZ")
@@ -364,8 +365,12 @@ def test_the_carry_rule_itself_for_a_synthetic_row(db):
            "'{}'::jsonb, 'running', null, null, 1, 1, 'w', now(), now(), null, now(), 'film', null, null, null, 0, null, null, null, null, "
            "'{}'::uuid[], null, null, null, %s, now(), now(), null, null, %s)::public.creative_jobs)")
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] is None           # no marker
-        c.execute("select set_config('nightshift.geo_carry_take', %s, true)", [tid])
+        assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] is None           # no mark
+        c.execute("select set_config('nightshift.geo_carry_take', %s, true)", [tid])           # a setting is no mark (BR0244-2)
+        assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] is None
+        c.execute("insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current() - 1, %s)", [tid])
+        assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] is None           # another transaction's mark
+        c.execute("insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), %s)", [tid])
         assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] == "UZ"           # film_take_job's own insert
         assert c.execute(row, [o.org, "img-key", o.admin, tid]).fetchone()[0] is None       # another model
         assert c.execute(row, [str(uuid.uuid4()), G_KEY, o.admin, tid]).fetchone()[0] is None  # another organization
@@ -522,8 +527,12 @@ def test_the_carried_country_dies_with_the_runs_day_and_never_serves_another_run
            "'{}'::jsonb, 'queued', null, null, 0, 3, null, null, null, null, now(), 'credits', null, null, null, 0, null, null, null, "
            "null, '{}'::uuid[], null, %s, null, %s, now(), now(), null, null, null)::public.creative_jobs)")
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] is None    # no step key named
-        c.execute("select set_config('nightshift.workflow_step_key', %s, true)", [key_])
+        assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] is None    # no mark
+        c.execute("select set_config('nightshift.workflow_step_key', %s, true)", [key_])        # a setting is no mark (BR0244-2)
+        assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] is None
+        c.execute("insert into public.creative_geo_carry_marks (txid, workflow_run_id, step_index) values (txid_current(), %s, 0)", [run])
+        assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] is None    # another step's mark
+        c.execute("insert into public.creative_geo_carry_marks (txid, workflow_run_id, step_index) values (txid_current(), %s, 1)", [run])
         assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] == "UZ"    # that step's own create
         assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.owner]).fetchone()[0] is None     # not made as the starter
         assert c.execute(row, [o.org, G_KEY, G_KEY, f"wf:{run_b}:1", o.editor]).fetchone()[0] is None  # another run's key
@@ -544,7 +553,10 @@ def test_nobody_writes_the_record(db):
                   "update public.creative_geo_carry set country = 'RU'",
                   "delete from public.creative_geo_carry",
                   f"insert into public.creative_geo_carry (film_segment_id, country, recorded_by) values ('{seg['id']}', 'UZ', "
-                  f"'{o.admin}')"):
+                  f"'{o.admin}')",
+                  "select txid from public.creative_geo_carry_marks",
+                  "insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), gen_random_uuid())",
+                  "delete from public.creative_geo_carry_marks"):
             assert err(lambda: db.act(role, user, q))[0] == "42501", (role, q)
         for fn in ("public.creative_geo_refusal('x', 'UZ')", "public.creative_geo_carried(null::public.creative_jobs)"):
             assert err(lambda: db.act(role, user, f"select {fn}"))[0] == "42501", (role, fn)
@@ -637,10 +649,10 @@ def _bodies_of(path, names):
     return out
 
 
-NAMES = ("start_film", "start_film_resume", "film_take_job", "start_workflow_run", "creative_jobs_geo_gate")
+NAMES = ("start_film", "start_film_resume", "film_take_job", "start_workflow_run", "creative_jobs_geo_gate", "workflow_advance_locked")
 SOURCES = {"start_film": "0215_film_archive_resume.sql", "start_film_resume": "0215_film_archive_resume.sql",
            "film_take_job": "0198_film_studio_org_switch.sql", "start_workflow_run": "0226_org_spender_everywhere.sql",
-           "creative_jobs_geo_gate": "0230_geo_gate_allow_list.sql"}
+           "creative_jobs_geo_gate": "0230_geo_gate_allow_list.sql", "workflow_advance_locked": "0231_cancel_audit.sql"}
 
 
 def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0244_applies_again(db):
@@ -657,7 +669,9 @@ def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0244_ap
             assert c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sigs[n]]).fetchone()[0] == want[n], n
         live = {n: c.execute(acl, [sigs[n]]).fetchone()[0] for n in NAMES}
         assert c.execute("select to_regclass('public.creative_geo_carry'), to_regprocedure('public.creative_geo_refusal(text, text)'), "
-                         "to_regprocedure('public.creative_geo_carry_prune()')").fetchone() == (None, None, None)
+                         "to_regprocedure('public.creative_geo_carry_prune()'), "
+                         "to_regprocedure('public.creative_geo_carried(public.creative_jobs)'), "
+                         "to_regclass('public.creative_geo_carry_marks')").fetchone() == (None, None, None, None, None)
         c.execute(sec_db.rollback_0244_body())  # twice: harmless
         assert {n: c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sigs[n]]).fetchone()[0] for n in NAMES} == want
         assert {n: c.execute(acl, [sigs[n]]).fetchone()[0] for n in NAMES} == live == {n: after[n][1] for n in NAMES}
@@ -686,11 +700,11 @@ def test_the_end_state_holds_definer_owner_search_path_and_grants(db):
                                                              "public.creative_geo_carry_frozen()",
                                                              "public.creative_geo_carry_prune()"]])
     got = {r[0]: r[1:] for r in rows}
-    assert len(got) == 9
+    assert len(got) == 10
     pinned = (True, ["search_path=public, pg_temp"], "postgres")
     want = {"start_film(uuid,text,text)": (False, True, False), "start_film_resume(uuid,text,text)": (False, True, False),
             "start_workflow_run(uuid,uuid,integer,jsonb,numeric)": (False, True, False),
-            "film_take_job(uuid,text)": (False, False, True)}
+            "film_take_job(uuid,text)": (False, False, True), "workflow_advance_locked(uuid,boolean)": (False, False, False)}
     for sig, row in got.items():
         assert row[:3] == pinned, sig
         assert row[3:] == want.get(sig, (False, False, False)), sig
@@ -727,7 +741,9 @@ def test_the_prune_deletes_a_record_30_days_after_its_start_settled_and_keeps_th
     r_old, r_recent, r_live = runs
     db.su("update public.workflow_runs set status = 'completed', finished_at = now() - interval '31 days' where id = %s", [r_old])
     db.su("update public.workflow_runs set status = 'failed', finished_at = now() - interval '29 days' where id = %s", [r_recent])
-    db.su("update public.workflow_runs set created_at = now() - interval '60 days' where id = %s", [r_live])  # still running
+    # Still running, started 20 days ago: its carry ended 24 hours in, less than 30 days ago, so the record stays (BR0244-3's
+    # rule prunes it 30 days after that, test_the_prune_also_deletes_...).
+    db.su("update public.workflow_runs set created_at = now() - interval '20 days' where id = %s", [r_live])
     gone = db.su("select public.creative_geo_carry_prune()")[0][0]
     assert gone >= 2
     assert carried(db, seg=old) == [] and carried(db, run=r_old) == []
@@ -774,3 +790,42 @@ def test_without_pg_cron_it_applies_and_says_so(db):
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         c.rollback()
     assert any("pg_cron is not enabled, so the daily prune" in n for n in notices), notices
+
+
+def test_the_prune_also_deletes_a_record_whose_carry_ended_30_days_ago_whatever_its_row_says(db):
+    """BR0244-3: a run nobody advances stays running, a segment nobody claims stays queued; neither carries anything after its
+    deadline (24 hours after the run's start; the segment's deadline, or 20 hours after the start when never claimed)."""
+    o = org(db)
+    fid = db.film(o, settings=G_SETTINGS)
+    seg = start(db, o, fid, "UZ")
+    assert seg["ok"] is True, seg
+    run, _out = run_start(db, o, "UZ")
+    run_new, _ = run_start(db, o, "UZ")
+    db.su("update public.workflow_runs set created_at = now() - interval '90 days' where id = %s", [run])
+    db.su("alter table public.creative_geo_carry disable trigger creative_geo_carry_frozen")
+    db.su("update public.creative_geo_carry set recorded_at = now() - interval '51 days' where film_segment_id = %s", [seg["id"]])
+    db.su("alter table public.creative_geo_carry enable trigger creative_geo_carry_frozen")
+    assert db.su("select status, deadline_at from public.film_segments where id = %s", [seg["id"]])[0] == ("queued", None)
+    db.su("select public.creative_geo_carry_prune()")
+    assert carried(db, run=run) == [] and carried(db, seg=seg["id"]) == []
+    assert carried(db, run=run_new) == [("UZ", o.editor)]  # a run of today keeps its record
+
+
+@pytest.mark.parametrize("drop", ["creative_geo_carry_country_shape", "creative_geo_carry_workflow_run_id_fkey",
+                                  "creative_geo_carry_film_segment_id_key", "creative_geo_carry_one_start"])
+def test_drift_guard_names_a_missing_constraint_of_creative_geo_carry(db, drop):
+    """BR0244-4: a table of that name without one of this file's constraints is refused, by the constraint's name."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(f"alter table public.creative_geo_carry drop constraint {drop}")
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(MIGRATION.read_text(encoding="utf-8"))
+        assert "0244 found a table public.creative_geo_carry without this file's constraint(s)" in str(e.value) and drop in str(e.value)
+        c.rollback()
+
+
+def test_applied_statement_by_statement_it_refuses_first():
+    """DB-review M1: SET LOCAL holds only inside one transaction; the first check names the remedy."""
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert text.index("set local lock_timeout = '5s';") < text.index("current_setting('lock_timeout') <> '5s'") \
+        < text.index("create table if not exists")
+    assert "apply 0244 as one transaction" in text

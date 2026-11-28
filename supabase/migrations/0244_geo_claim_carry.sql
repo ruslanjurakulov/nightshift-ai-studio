@@ -23,7 +23,7 @@
 --     88c83aa87050731c96ce8a0a5bb28b0a (0231), creative_jobs_geo_gate 6d28388da6b6b927b0da500524fe0325 (0230), geo_claim_country
 --     add85b6752c03be6882a59a0ff8017ba (0208).
 --
--- CHANGE (additive; five bodies replaced with marked 0244 hunks, one closed table and three internal functions added):
+-- CHANGE (additive; six bodies replaced with marked 0244 hunks, two closed tables and four internal functions added):
 --   creative_geo_carry                 NEW, closed (row security on, no policy, nothing granted to anon, authenticated or
 --     service_role; a trigger refuses every UPDATE): one row per film segment or workflow run whose start carried a valid claim,
 --     with the country, when it was recorded and by whom. Written only inside start_film, start_film_resume and start_workflow_run,
@@ -31,28 +31,37 @@
 --   creative_geo_refusal(model, country)  NEW, internal: 0230's allow and block rule, moved out of the gate unchanged in what it
 --     answers (the same words, country_unverified and country_blocked, and the same sentences). The gate and the three starts ask
 --     this one copy.
+--   creative_geo_carry_marks           NEW, closed like creative_geo_carry: the mark that a creative_jobs insert is film_take_job's for
+--     one take or workflow_advance_locked's for one step, keyed by txid_current(), written right before that one insert and deleted
+--     right after by those two definer functions. A setting (set_config, SET, options=-c) is not such a mark: any connection can
+--     name one (BR0244-2).
 --   creative_geo_carried(job row)      NEW, internal: the country a new creative_jobs row carries, or NULL. A film take's job only
---     while film_take_job names that take (nightshift.geo_carry_take, set for its one insert), for a running take with no job yet of
---     a running or draining segment, before film_segments.deadline_at (the 20 hours film_claim_segment gives the segment, the film's
---     money deadline); a workflow step's job only while workflow_advance_locked names the step's key (0231's
---     nightshift.workflow_step_key, set for its one create_creative_job call), for that pending step of a running run, made as the
---     run's starter, within 24 hours of the run's start (the bound workflow_advance_locked ends a run at: confirmation_expired).
---   creative_jobs_geo_gate (0230's body)  asks creative_geo_refusal; on INSERT, a carried country first, then this request's claim
---     as before. A model change (the worker's failover) and every other row read only the request's own claim, as before.
+--     while film_take_job's mark names that take in this transaction, for a running take with no job yet of the row's model, of a
+--     running or draining segment, before film_segments.deadline_at (the 20 hours film_claim_segment gives the segment, the film's
+--     money deadline); a workflow step's job only when the row holds the step's key (wf:<run>:<step>) and workflow_advance_locked's
+--     mark names that step in this transaction, for that pending step of a running run, made as the run's starter, within 24 hours
+--     of the run's start (the bound workflow_advance_locked ends a run at: confirmation_expired).
+--   creative_jobs_geo_gate (0230's body)  asks creative_geo_refusal. This request's own signed claim is always asked, as before; on
+--     INSERT the carried country too. With both, either one refusing refuses (a fresh claim is never overridden by the carried
+--     country, BR0244-1); the carried country alone counts only where the request has no claim. A model change (the worker's
+--     failover) reads only the request's claim, as before.
 --   start_film, start_film_resume (0215's bodies)  read geo_claim_country() once, right after the re-pricing (film_price,
 --     film_resume_price), ask every line's model, and RETURN {ok: false, reason: country_unverified | country_blocked, code: NS400}
 --     before the rights acknowledgement and the hold (the start is counted, like every refusal after the count); the new segment's
 --     country is recorded right after it is written.
 --   start_workflow_run (0226's body)   reads the claim once after the adult gate, asks every step's model, and RAISES the refusal
 --     (NS400, the step named) before the account is read or anything held; the run's country is recorded right after it is written.
---   film_take_job (0198's body)        names the take in nightshift.geo_carry_take around its one insert.
+--   film_take_job (0198's body)        marks the take (creative_geo_carry_marks) around its one insert.
+--   workflow_advance_locked (0231's body)  marks the step (creative_geo_carry_marks) around its one create_creative_job call.
 --   creative_geo_carry_prune()          NEW, internal: deletes a recorded country 30 days after its film segment settled (settled or
---     released, by settled_at) or its workflow run ended (completed, failed or cancelled, by finished_at); an open one is kept. Run
+--     released, by settled_at) or its workflow run ended (completed, failed or cancelled, by finished_at), or 30 days after its carry
+--     could no longer be used whatever the row still says (a segment's deadline, or 20 hours after the start when never claimed; a
+--     run's start plus 24 hours: BR0244-3). Run
 --     daily by the pg_cron job nightshift-geo-carry-prune (03:23 UTC), scheduled here where pg_cron is enabled (unscheduled first, so a
 --     replay leaves one job; the end state asserts it). Where pg_cron is not enabled the file says so in a NOTICE.
 --
--- NOT CHANGED: geo_claim_country (0208's body, checked), the trigger itself, workflow_advance_locked and create_creative_job (0231's,
---   whose step key this file relies on; checked to carry it), film_fail_locked (a take the gate refuses ends through it as before),
+-- NOT CHANGED: geo_claim_country (0208's body, checked), the trigger itself, create_creative_job (0231's body, checked by its
+--   fingerprint: its wf: key check is what makes a step key the run's own), film_fail_locked (a take the gate refuses ends through it as before),
 --   film_price and film_precheck (stream S2's: 0235, 0236, 0239 and 0241 replace them; this file reads neither), every price, hold and
 --   capture. The API and MCP make jobs through create_creative_job with no claim and no carried row: still refused. A recorded country
 --   is never reused for another segment, film or run, never extended (the deadline is the segment's or the run's own), never
@@ -64,19 +73,21 @@
 --                            folded only: 37d467f86ed6350598144c4252568e1f -> 6d349217df4b2c6603dfbc2f6554da0a
 --   start_film_resume        4c8892ce1e05a8a547697138c603c118 (0215) -> 192f2cb98924afcc3e99eed13b9536a8
 --                            folded only: 9f1444b6d34991c9964a0200986a43bb -> 24102dfae2c4ff76fb25d203d1e45d63
---   film_take_job            19a8f09549092d04cdf7af1de227f209 (0198) -> 2fd626ca8e92c9d83069c870b1875bc2
---                            folded only: 8a28484a7992a4aa2195d78878f3b399 -> 2c9726302a1e9a71a10bc0e50d5aedfd
+--   film_take_job            19a8f09549092d04cdf7af1de227f209 (0198) -> aa1cd7aab6c3fda7f1934cdc887a4088
+--                            folded only: 8a28484a7992a4aa2195d78878f3b399 -> 68e92cfd02a1aac538974bfbd15af9f3
 --   start_workflow_run       b0a9e7fbe96d4ce89ad98698e75ff001 (0226) -> 5004bc19dba5249a2573f4dc0fea1980
 --                            folded only: 04d4ac338fbce93ceec279aac3fce89d -> 42fe869f91544e4a6a9b9aabb7eb0d8d
---   creative_jobs_geo_gate   6a7b6f2b075c4775ee83808932f88bd0 (0230) -> 9168636478a1cbeb1a4de2ff50afaae0
---                            folded only: 6d28388da6b6b927b0da500524fe0325 -> ad88abf3ef2c71bc0817e7dfb9db3acc
+--   creative_jobs_geo_gate   6a7b6f2b075c4775ee83808932f88bd0 (0230) -> a4d68e0720ab3e96f21e9b3728abc30b
+--                            folded only: 6d28388da6b6b927b0da500524fe0325 -> de629bca28e5abb6cc89ae30eadda2f5
+--   workflow_advance_locked  3cec4b16b221a2a43e354ae49ed61ea9 (0231) -> af70c655de95d13892c4ee596ede7eaf
+--                            folded only: 37fda6dc6caf182483f10314d166579c -> 980a150eb43ebd8822e49fe09e749e38
 --   geo_claim_country() is checked to be 0208's body (6cb8abcd7ab3dff8fb2a4ce33afa58d6, folded add85b6752c03be6882a59a0ff8017ba).
 -- REPLAY. This file replays onto itself (each body is asked on its own: a database on which one earlier file was replayed takes this
---   file again). Re-running 0215, 0226, 0230 or 0238 after it FAILS LOUDLY (their guards refuse these bodies, or 0230's gate): take this file out first.
---   Re-running 0198 or 0073 after it SILENTLY puts the older film_take_job or start_workflow_run back (neither guards it), and
+--   file again). Re-running 0215, 0226, 0230, 0231 or 0238 after it FAILS LOUDLY (their guards refuse these bodies, or 0230's
+--   gate): take this file out first. Re-running 0198 or 0073 after it SILENTLY puts the older film_take_job or start_workflow_run back (neither guards it), and
 --   re-running 0208 silently puts 0208's gate back: apply 0230 and this file again after. Each such state fails closed (a take or a
---   step is refused country_unverified, as before this file). rollback_0215, rollback_0226 and rollback_0230 refuse while this file's
---   bodies are live; rollback_0171 and rollback_0073 cannot drop a table creative_geo_carry references: take this file out first.
+--   step is refused country_unverified, as before this file). rollback_0215, rollback_0226, rollback_0230 and rollback_0231 refuse
+--   while this file's bodies are live; rollback_0171 and rollback_0073 cannot drop a table creative_geo_carry references: take this file out first.
 --
 -- APP. The workflow routes already send the signed claim for a run with a gated step (Run now, advance), and the film start route
 --   (app/api/films/[id]/start) sends it for a project with a gated model (the same helper, lib/server/geo-claim.ts). A resume has no
@@ -85,12 +96,15 @@
 --
 -- NUMBER. 0244, assigned to stream S10 (0243 is S10's creative_price, a separate PR; 0240 is reserved by S2). Needs 0036, 0073, 0198,
 --   0208, 0215, 0226, 0230, 0231. Independent of S2's 0235, 0236, 0239 and 0241 (none of them replaces these bodies) and of 0243.
--- Rollback: docs/sql/rollback_0244_geo_claim_carry.sql (owner-applied): the five earlier bodies back verbatim, the three functions and
---   the table dropped, the pg_cron job unscheduled.
+-- Rollback: docs/sql/rollback_0244_geo_claim_carry.sql (owner-applied): the six earlier bodies back verbatim, the four functions and
+--   both tables dropped, the pg_cron job unscheduled.
 --
 -- NO BACKSLASH in this file or its rollback (an apply tool can rewrite escape sequences).
 --
--- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1).
+-- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1), AS postgres
+--   (the owner of every function and table here; the end state refuses any other owner). Applied statement by statement, the
+--   first check refuses (SET LOCAL holds only inside one transaction). No begin/commit in the file: the lab and the apply tools
+--   run it inside a transaction of their own.
 
 set local lock_timeout = '5s';
 
@@ -98,7 +112,13 @@ do $$
 declare
   r record;
   h text;
+  miss text;
 begin
+  -- One transaction (the SQL editor, apply_migration, psql --single-transaction): SET LOCAL above holds only inside one, and a file
+  -- applied statement by statement could leave half of it.
+  if current_setting('lock_timeout') <> '5s' then
+    raise exception 'apply 0244 as one transaction (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1)';
+  end if;
   if to_regprocedure('public.geo_claim_country()') is null or to_regprocedure('public.creative_jobs_geo_gate()') is null
      or to_regprocedure('public.creative_refuse(text, text, text)') is null then
     raise exception '0244 needs 0208 (geo_claim_country), 0230 (creative_jobs_geo_gate) and 0036 (creative_refuse): apply them first';
@@ -110,13 +130,12 @@ begin
   if to_regprocedure('public.is_org_spender(uuid, text)') is null or to_regclass('public.workflow_runs') is null then
     raise exception '0244 needs 0226 (start_workflow_run on is_org_spender) and 0073 (workflow_runs): apply them first';
   end if;
-  -- A step carries its run's country only while workflow_advance_locked names the step's key for its one create_creative_job call,
-  -- and create_creative_job refuses a wf: key it did not name (0231). Without both, a step would carry nothing (it would fail closed).
-  if coalesce((select position('nightshift.workflow_step_key' in prosrc) > 0 from pg_proc
-                 where oid = to_regprocedure('public.workflow_advance_locked(uuid, boolean)')), false) is not true
-     or coalesce((select position('nightshift.workflow_step_key' in prosrc) > 0 from pg_proc
-                 where oid = to_regprocedure('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)')), false) is not true then
-    raise exception '0244 needs 0231 (the workflow step key in workflow_advance_locked and create_creative_job): apply 0231_cancel_audit.sql first';
+  -- A step's job is made by create_creative_job, whose wf: key check (0231) is what makes the step key the run's own; relied on,
+  -- not changed: 0231's body (0230's fingerprint), nothing else.
+  select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)');
+  if h is distinct from 'bb7c09fade56559b257d0ddb606d043d' then
+    raise exception '0244 found a create_creative_job(uuid, text, text, jsonb, text, text, numeric) that is not 0231''s body (md5 %): read it first', h;
   end if;
   -- What the gate trusts is 0208's claim reader, unchanged (0230's fingerprint).
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = 'public.geo_claim_country()'::regprocedure;
@@ -128,20 +147,51 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', '4aa8012b7eca6329a0030396bcce92c6', 'c74f5b0b9801a28bd12880daf9aee0a2', '0215'),
       ('public.start_film_resume(uuid, text, text)', '4c8892ce1e05a8a547697138c603c118', '192f2cb98924afcc3e99eed13b9536a8', '0215'),
-      ('public.film_take_job(uuid, text)', '19a8f09549092d04cdf7af1de227f209', '2fd626ca8e92c9d83069c870b1875bc2', '0198'),
+      ('public.film_take_job(uuid, text)', '19a8f09549092d04cdf7af1de227f209', 'aa1cd7aab6c3fda7f1934cdc887a4088', '0198'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'b0a9e7fbe96d4ce89ad98698e75ff001', '5004bc19dba5249a2573f4dc0fea1980', '0226'),
-      ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0', '9168636478a1cbeb1a4de2ff50afaae0', '0230')) v(sig, was, now_, src) loop
+      ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0', 'a4d68e0720ab3e96f21e9b3728abc30b', '0230'),
+      ('public.workflow_advance_locked(uuid, boolean)', '3cec4b16b221a2a43e354ae49ed61ea9', 'af70c655de95d13892c4ee596ede7eaf', '0231')) v(sig, was, now_, src) loop
     select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is null or h <> all (array[r.was, r.now_]) then
       raise exception '0244 found % with a body that is neither %''s nor 0244''s (md5 %): read the live body first', r.sig, r.src, h;
     end if;
   end loop;
-  -- A table of this name that is not this file's is not taken over.
-  if to_regclass('public.creative_geo_carry') is not null
-     and (select array_agg(attname::text order by attnum) from pg_attribute
-           where attrelid = to_regclass('public.creative_geo_carry') and attnum > 0 and not attisdropped)
-         is distinct from array['id', 'film_segment_id', 'workflow_run_id', 'country', 'recorded_at', 'recorded_by'] then
-    raise exception '0244 found a table public.creative_geo_carry that is not this file''s: read it first';
+  -- A table of this name that is not this file's is not taken over (BR0244-4): its columns, its constraints by name and type (the
+  -- two unique keys, the two foreign keys with ON DELETE CASCADE, the one-start and country checks), and no policy.
+  if to_regclass('public.creative_geo_carry') is not null then
+    if (select array_agg(attname::text order by attnum) from pg_attribute
+         where attrelid = to_regclass('public.creative_geo_carry') and attnum > 0 and not attisdropped)
+       is distinct from array['id', 'film_segment_id', 'workflow_run_id', 'country', 'recorded_at', 'recorded_by'] then
+      raise exception '0244 found a table public.creative_geo_carry that is not this file''s (its columns): read it first';
+    end if;
+  select string_agg(w.name, ', ' order by w.name) into miss
+    from (values
+      ('creative_geo_carry_film_segment_id_key', 'u', null::regclass, 'film_segment_id', null::text),
+      ('creative_geo_carry_workflow_run_id_key', 'u', null::regclass, 'workflow_run_id', null::text),
+      ('creative_geo_carry_film_segment_id_fkey', 'f', 'public.film_segments'::regclass, 'film_segment_id', null::text),
+      ('creative_geo_carry_workflow_run_id_fkey', 'f', 'public.workflow_runs'::regclass, 'workflow_run_id', null::text),
+      ('creative_geo_carry_one_start', 'c', null::regclass, null::text, 'CHECK ((num_nonnulls(film_segment_id, workflow_run_id) = 1))'),
+      ('creative_geo_carry_country_shape', 'c', null::regclass, null::text, 'CHECK ((country ~ ''^[A-Z]{2}$''::text))')) w(name, typ, ref, col, def)
+   where not exists (
+     select 1 from pg_constraint k
+      where k.conrelid = 'public.creative_geo_carry'::regclass and k.conname = w.name and k.contype = w.typ::"char"
+        and (w.col is null or k.conkey = array[(select a.attnum from pg_attribute a
+                                                  where a.attrelid = k.conrelid and a.attname = w.col)]::smallint[])
+        and (w.ref is null or (k.confrelid = w.ref and k.confdeltype = 'c'))
+        and (w.def is null or pg_get_constraintdef(k.oid) = w.def));
+    if miss is not null then
+      raise exception '0244 found a table public.creative_geo_carry without this file''s constraint(s) %: read it first', miss;
+    end if;
+    if exists (select 1 from pg_policy where polrelid = 'public.creative_geo_carry'::regclass) then
+      raise exception '0244 found a table public.creative_geo_carry with a policy, which this file never makes: read it first';
+    end if;
+  end if;
+  if to_regclass('public.creative_geo_carry_marks') is not null
+     and ((select array_agg(attname::text order by attnum) from pg_attribute
+            where attrelid = to_regclass('public.creative_geo_carry_marks') and attnum > 0 and not attisdropped)
+          is distinct from array['txid', 'film_take_id', 'workflow_run_id', 'step_index']
+          or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))) then
+    raise exception '0244 found a table public.creative_geo_carry_marks that is not this file''s: read it first';
   end if;
 end $$;
 
@@ -180,6 +230,26 @@ revoke all on function public.creative_geo_carry_frozen() from public, anon, aut
 drop trigger if exists creative_geo_carry_frozen on public.creative_geo_carry;
 create trigger creative_geo_carry_frozen before update on public.creative_geo_carry
   for each row execute function public.creative_geo_carry_frozen();
+
+-- The mark that a creative_jobs insert is film_take_job's for one take, or workflow_advance_locked's for one step, in THIS
+-- transaction (txid_current()). Written right before that one insert and deleted right after, by those two definer functions only:
+-- row security on, no policy, nothing granted to any API role. A setting (set_config, SET, options=-c) is not such a mark: any
+-- connection can name one (BR0244-2).
+create table if not exists public.creative_geo_carry_marks (
+  txid            bigint not null,
+  film_take_id    uuid,
+  workflow_run_id uuid,
+  step_index      integer,
+  constraint creative_geo_carry_marks_one check (num_nonnulls(film_take_id, workflow_run_id) = 1
+                                                 and (workflow_run_id is null) = (step_index is null))
+);
+create index if not exists creative_geo_carry_marks_txid on public.creative_geo_carry_marks (txid);
+
+comment on table public.creative_geo_carry_marks is
+  'Migration 0244: written and deleted around one creative_jobs insert by film_take_job or workflow_advance_locked, read by creative_geo_carried for txid_current(). No API role reads or writes it.';
+
+alter table public.creative_geo_carry_marks enable row level security;
+revoke all on table public.creative_geo_carry_marks from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 2. The gate's rule, in one place, and what a take or a step carries
@@ -227,25 +297,25 @@ $$;
 revoke all on function public.creative_geo_refusal(text, text) from public, anon, authenticated, service_role;
 
 -- The country a new creative_jobs row carries from its start, or NULL. Only for the row the start's own path is writing, now:
---   a film take's job: film_take_job names the take in nightshift.geo_carry_take for its one insert; the take is running and has no job
---     yet, its model is the row's, and its segment is running or draining, recorded a country at its start, and is before its
---     deadline (film_segments.deadline_at, the 20 hours film_claim_segment gives it);
---   a workflow step's job: workflow_advance_locked names the step's key in nightshift.workflow_step_key for its one
---     create_creative_job call (0231), and the row holds that key; the step is pending with the row's model and capability, the run
---     is running and not being stopped, the row is made as the run's starter, its start recorded a country, and the run is within
---     24 hours of its start (the bound workflow_advance_locked ends it at, confirmation_expired).
--- Neither setting is one a caller can name (set_config is pg_catalog's, which PostgREST does not expose, and no exposed function sets
--- either); and even named, the row has to be that take's or that step's, which only those two functions write.
+--   a film take's job: film_take_job marked this take for this transaction (creative_geo_carry_marks); the take is running and has
+--     no job yet, its model is the row's, and its segment is running or draining, recorded a country at its start, and is before
+--     its deadline (film_segments.deadline_at, the 20 hours film_claim_segment gives it);
+--   a workflow step's job: the row holds the step's key (wf:<run>:<step>), workflow_advance_locked marked that step for this
+--     transaction; the step is pending with the row's model and capability, the run is running and not being stopped, the row is
+--     made as the run's starter, its start recorded a country, and the run is within 24 hours of its start (the bound
+--     workflow_advance_locked ends it at, confirmation_expired).
+-- Only those two definer functions write a mark (the table is closed to every API role); a setting a connection names counts for
+-- nothing here.
 create or replace function public.creative_geo_carried(j public.creative_jobs) returns text
   language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   c   text;
-  k   text;
   run uuid;
   idx integer;
 begin
   if j.payer = 'film' and j.film_take_id is not null then
-    if j.film_take_id::text is distinct from nullif(current_setting('nightshift.geo_carry_take', true), '') then
+    if not exists (select 1 from public.creative_geo_carry_marks k
+                    where k.txid = txid_current() and k.film_take_id = j.film_take_id) then
       return null;
     end if;
     select g.country into c
@@ -257,13 +327,16 @@ begin
        and s.status in ('running', 'draining') and s.deadline_at is not null and now() <= s.deadline_at;
     return c;
   end if;
-  k := nullif(current_setting('nightshift.workflow_step_key', true), '');
-  if k is null or j.idempotency_key is distinct from k
-     or k !~ '^wf:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]{1,4}$' then
+  if j.idempotency_key is null
+     or j.idempotency_key !~ '^wf:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9]{1,4}$' then
     return null;
   end if;
-  run := split_part(k, ':', 2)::uuid;
-  idx := split_part(k, ':', 3)::integer;
+  run := split_part(j.idempotency_key, ':', 2)::uuid;
+  idx := split_part(j.idempotency_key, ':', 3)::integer;
+  if not exists (select 1 from public.creative_geo_carry_marks k
+                  where k.txid = txid_current() and k.workflow_run_id = run and k.step_index = idx) then
+    return null;
+  end if;
   select g.country into c
     from public.workflow_runs r
     join public.workflow_run_steps s on s.run_id = r.id and s.step_index = idx
@@ -287,6 +360,7 @@ create or replace function public.creative_jobs_geo_gate() returns trigger
 declare
   m   text := coalesce(new.routed_model, new.requested_model);
   c   text;
+  k   text;
   bad jsonb;
 begin
   -- A row that does not change its model is not asked again (a status, a heartbeat, a result).
@@ -298,17 +372,24 @@ begin
   if public.creative_geo_refusal(m, null) is null then
     return new;
   end if;
-  -- 0244: a new row that is a film take's job (film_take_job) or a workflow step's (workflow_advance_locked) carries the country
-  -- its start recorded, for that film segment or run only, before its deadline (creative_geo_carried). Any other row, and a
-  -- model change, reads only this request's own signed claim (geo_claim_country), as before: the API, MCP, the worker's failover
-  -- and a direct create_creative_job have none and are refused.
+  -- This request's own signed claim (geo_claim_country), as before: the API, MCP, the worker's failover and a direct
+  -- create_creative_job have none.
+  c := public.geo_claim_country();
+  -- 0244: a new row that is a film take's job (film_take_job) or a workflow step's (workflow_advance_locked) carries the country its
+  -- start recorded, for that film segment or run only, before its deadline (creative_geo_carried). A fresh claim is never overridden
+  -- by it (BR0244-1): with both, either one refusing refuses; the carried country alone counts only where the request has no claim.
   if tg_op = 'INSERT' then
-    c := public.creative_geo_carried(new);
+    k := public.creative_geo_carried(new);
   end if;
-  if c is null then
-    c := public.geo_claim_country();
+  if c is not null then
+    bad := public.creative_geo_refusal(m, c);
   end if;
-  bad := public.creative_geo_refusal(m, c);
+  if bad is null and k is not null then
+    bad := public.creative_geo_refusal(m, k);
+  end if;
+  if c is null and k is null then
+    bad := public.creative_geo_refusal(m, null);
+  end if;
   if bad is not null then
     perform public.creative_refuse(bad ->> 'reason', bad ->> 'detail');
   end if;
@@ -981,9 +1062,10 @@ begin
   end if;
 
   begin
-    -- 0244: this one insert names its take, so the country gate may read the country the take's segment recorded at its start
-    -- (creative_geo_carried). Cleared right after; a refusal's rollback of this block puts it back by itself.
-    perform set_config('nightshift.geo_carry_take', t.id::text, true);
+    -- 0244: this one insert names its take in a row only a definer can write (creative_geo_carry_marks, this transaction's id), so
+    -- the country gate may read the country the take's segment recorded at its start (creative_geo_carried). Removed right after;
+    -- a refusal's rollback of this block removes it by itself.
+    insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), t.id);
     insert into public.creative_jobs (org_id, kind, capability, mode, requested_model, params, status, worker_id, attempts,
                                       max_attempts, started_at, heartbeat_at, expires_at, payer, film_take_id, credit_unit, quantity,
                                       quoted_credits, requested_by)
@@ -991,7 +1073,7 @@ begin
             greatest(coalesce(s.deadline_at, now()), now()) + interval '2 hours', 'film', t.id, t.credit_unit, t.quantity, 0,
             s.created_by)
     returning * into j;
-    perform set_config('nightshift.geo_carry_take', '', true);   -- 0244
+    delete from public.creative_geo_carry_marks where txid = txid_current() and film_take_id = t.id;   -- 0244
   exception when sqlstate '42501' then
     -- 0117's voice guard: the voice the film was priced with is not one its starter may use any more.
     get stacked diagnostics msg = message_text, hint_ = pg_exception_hint;
@@ -1164,12 +1246,264 @@ revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, num
 grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
 
 -- ───────────────────────────────────────────────────────────────────────────
+-- 5b. The workflow step (0231's body, one marked 0244 hunk: the step's mark around its create_creative_job call)
+-- ───────────────────────────────────────────────────────────────────────────
+
+create or replace function public.workflow_advance_locked(p_run uuid, p_strict boolean default false)
+  returns void
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  r        public.workflow_runs;
+  s        public.workflow_run_steps;
+  j        public.creative_jobs;
+  out_     jsonb;
+  params   jsonb;
+  pr       record;
+  src_job  public.creative_jobs;
+  asset    uuid;
+  committed numeric;
+  why_code text;
+  why      text;
+  detail   text;
+  guard    integer := 0;
+  -- BR-L-011: the step could not start for a reason that passes; it waits.
+  wait_    boolean := false;
+  -- 0192: the session's claims while a later step is made as the member who confirmed the run (see below).
+  saved_c  text;  -- 0192
+  saved_s  text;  -- 0192
+  saved_e  text;  -- 0192
+begin
+  select * into r from public.workflow_runs where id = p_run for update;
+  if not found then
+    return;
+  end if;
+  loop
+    guard := guard + 1;
+    exit when guard > 8;
+    exit when r.status <> 'running';
+
+    select * into s from public.workflow_run_steps
+     where run_id = r.id and status in ('pending', 'running')
+     order by step_index limit 1;
+
+    if not found then
+      -- Every step is settled and none failed (a failure ends the run below).
+      update public.workflow_runs
+         set status = 'completed', finished_at = now(), updated_at = now(),
+             charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+       where id = r.id returning * into r;
+      exit;
+    end if;
+
+    if s.status = 'running' then
+      select * into j from public.creative_jobs where id = s.job_id;
+      if j.status = 'completed' then
+        update public.workflow_run_steps
+           set status = 'completed', charged_credits = coalesce(j.charged_credits, 0),
+               finished_at = coalesce(j.finished_at, now())
+         where run_id = s.run_id and step_index = s.step_index;
+        update public.workflow_runs
+           set updated_at = now(),
+               charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+         where id = r.id returning * into r;
+        continue;
+      elsif j.status in ('failed', 'cancelled', 'expired') then
+        update public.workflow_run_steps
+           set status = case when j.status = 'cancelled' then 'cancelled' else 'failed' end,
+               charged_credits = 0, error_code = coalesce(j.error_code, j.status), error = left(j.error, 2000),
+               finished_at = coalesce(j.finished_at, now())
+         where run_id = s.run_id and step_index = s.step_index;
+        -- Later steps were never created, so they never held anything.
+        update public.workflow_run_steps set status = 'skipped'
+         where run_id = r.id and status = 'pending';
+        update public.workflow_runs
+           set status = case when r.cancel_requested_at is not null then 'cancelled' else 'failed' end,
+               error_code = case when r.cancel_requested_at is not null then 'cancelled' else 'step_failed' end,
+               error = format('step %s did not finish (%s); later steps were not started and nothing was held for them',
+                              s.step_index + 1, coalesce(j.error_code, j.status)),
+               finished_at = now(), updated_at = now(),
+               charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+         where id = r.id returning * into r;
+        exit;
+      else
+        exit; -- the job is still being made
+      end if;
+    end if;
+
+    -- s is the next step to start; every step before it has completed.
+    if r.cancel_requested_at is not null then
+      update public.workflow_run_steps set status = 'skipped' where run_id = r.id and status = 'pending';
+      update public.workflow_runs
+         set status = 'cancelled', error_code = 'cancelled', finished_at = now(), updated_at = now(),
+             charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+       where id = r.id returning * into r;
+      exit;
+    end if;
+
+    why_code := null;
+    wait_ := false;
+    if r.created_at < now() - interval '24 hours' then
+      why_code := 'confirmation_expired';
+      why := 'the price was confirmed more than 24 hours ago; run the workflow again to confirm it afresh';
+    end if;
+
+    -- BR-L-006: a later step spends on the confirmation of the member who
+    -- pressed Run now, whoever's page carries the run on. Once that member may
+    -- no longer run things in the run's organization, nothing more starts.
+    if why_code is null and s.step_index > 0
+       and not public.workflow_confirmer_may_spend(r.started_by, r.org_id) then
+      why_code := 'confirmation_revoked';
+      why := 'the member who confirmed this run may no longer run workflows in this organization';
+    end if;
+
+    if why_code is null then
+      -- Fill in the file an earlier step made.
+      params := s.params;
+      for pr in select key, value from jsonb_each(s.params) loop
+        if jsonb_typeof(pr.value) = 'object' and pr.value ? '$step' then
+          asset := null;
+          select cj.* into src_job
+            from public.workflow_run_steps ss
+            join public.creative_jobs cj on cj.id = ss.job_id
+           where ss.run_id = r.id and ss.step_index = (pr.value ->> '$step')::integer
+             and ss.status = 'completed' and cj.org_id = r.org_id;
+          asset := case when found then src_job.result_asset_ids[1] end;
+          if asset is null then
+            why_code := 'missing_output';
+            why := format('step %s made no file for this step to start from', (pr.value ->> '$step')::integer + 1);
+          else
+            params := params || jsonb_build_object(pr.key, asset::text);
+          end if;
+        end if;
+      end loop;
+    end if;
+
+    if why_code is null then
+      -- The steps together may not pass what was confirmed.
+      select coalesce(sum(quoted_credits), 0) into committed
+        from public.workflow_run_steps where run_id = r.id and status in ('running', 'completed');
+      if committed + s.quoted_credits > r.max_credits then
+        why_code := 'over_confirmed_total';
+        why := 'starting this step would pass the total that was confirmed';
+      end if;
+    end if;
+
+    if why_code is null then
+      begin
+        -- 0192: a step spends on the confirmation of the member who pressed Run now (BR-L-006), so it is made AS that member:
+        -- create_creative_job's gates (the adult answer, membership, rights acknowledgements) read the confirmer, never whoever's
+        -- page carries the run on. A minor viewer neither fails an adult's paid run nor, as an adult viewer, makes an adults-only
+        -- step for a member without an answer (or a paid one for a member who answered "under 18" after Run now). Only this
+        -- internal function acts as the confirmer, and only for a run of theirs; a direct create_creative_job is still the caller's.
+        saved_c := current_setting('request.jwt.claims', true);
+        saved_s := current_setting('request.jwt.claim.sub', true);
+        saved_e := current_setting('request.jwt.claim.email', true);
+        perform public.api_act_as(r.started_by);
+        -- 0231 (Breach 0231-R4-1): create_creative_job takes a wf: key only when it is the one named here, for this call only (the
+        -- block's rollback puts the setting back on a refusal, and it is cleared right after).
+        perform set_config('nightshift.workflow_step_key', 'wf:' || r.id::text || ':' || s.step_index::text, true);
+        -- 0244: and in a row only a definer can write (creative_geo_carry_marks, this transaction's id), the one mark the country
+        -- gate accepts for carrying the run's recorded country to this step's job (a setting any connection can name is not one).
+        insert into public.creative_geo_carry_marks (txid, workflow_run_id, step_index) values (txid_current(), r.id, s.step_index);
+        out_ := public.create_creative_job(
+          r.org_id, s.capability, s.model, params, 'exact',
+          'wf:' || r.id::text || ':' || s.step_index::text, s.quoted_credits);
+        perform set_config('nightshift.workflow_step_key', '', true);   -- 0231
+        delete from public.creative_geo_carry_marks
+         where txid = txid_current() and workflow_run_id = r.id and step_index = s.step_index;   -- 0244
+        -- 0192: the session is the viewer's again (on a refusal the block's rollback puts the claims back by itself).
+        perform set_config('request.jwt.claims', coalesce(saved_c, ''), true);
+        perform set_config('request.jwt.claim.sub', coalesce(saved_s, ''), true);
+        perform set_config('request.jwt.claim.email', coalesce(saved_e, ''), true);
+        if out_ is null or (out_ -> 'job' ->> 'id') is null or (out_ -> 'job' ->> 'org_id')::uuid <> r.org_id then
+          raise exception 'creative job not created' using errcode = 'NS400';
+        end if;
+        -- BR-L-005: a step flips to running in the same transaction that creates
+        -- its job, so its own start is never a replay. A replay means a job was
+        -- made beforehand under this step's key (keys and run ids are readable
+        -- by members): it was not priced against this step's confirmed price and
+        -- is never adopted.
+        if coalesce((out_ ->> 'replay')::boolean, false) then
+          raise exception 'idempotency_conflict' using errcode = 'NS409',
+            detail = 'a job already holds this step''s idempotency key; it was not made by this run';
+        end if;
+        update public.workflow_run_steps
+           set status = 'running', job_id = (out_ -> 'job' ->> 'id')::uuid, started_at = now()
+         where run_id = s.run_id and step_index = s.step_index;
+        -- BR-L-011: a step that waited starts with no stale reason on it.
+        update public.workflow_run_steps set error_code = null, error = null
+         where run_id = s.run_id and step_index = s.step_index and error_code is not null;
+        update public.workflow_runs set updated_at = now() where id = r.id;
+        continue;
+      exception when others then
+        get stacked diagnostics detail = pg_exception_detail;
+        -- A transient failure (SQLSTATE class 40: deadlock victim, serialization
+        -- failure) is not a refusal: raised, nothing is committed, and the step
+        -- is still pending for the next poll. Never a failed, already-paid run.
+        if sqlstate like '40%' then
+          raise;
+        end if;
+        if p_strict and s.step_index = 0 then
+          raise;
+        end if;
+        -- BR-L-011: the plan's parallel runs all in use (NS429, 0034's hold
+        -- trigger) or a balance short for this step (NS402, reserve_credits)
+        -- passes: another job finishes, credits are added. The job and its hold
+        -- were rolled back with this block, so the step waits, holding nothing.
+        wait_ := sqlstate in ('NS429', 'NS402');
+        why_code := case
+          when sqlstate = 'NS402' then 'insufficient_credits'
+          when sqlstate = 'NS429' then 'run_limit_reached'
+          when sqlstate = '42501' then 'forbidden'
+          when sqlstate in ('NS400', 'NS409') and sqlerrm ~ '^[a-z0-9_]{1,64}$' then sqlerrm
+          else 'refused' end;
+        why := left(coalesce(nullif(detail, ''), sqlerrm), 500);
+      end;
+    end if;
+
+    -- BR-L-011: waiting, not failed. The step stays pending with the reason on
+    -- record (written only when it changed, so a polling page does not rewrite
+    -- it), later steps stay pending, and the run stays running. The next
+    -- advance tries again; after 24 hours confirmation_expired (above) ends it.
+    if wait_ then
+      update public.workflow_run_steps set error_code = why_code, error = why
+       where run_id = s.run_id and step_index = s.step_index and status = 'pending'
+         and (error_code is distinct from why_code or error is distinct from why);
+      exit;
+    end if;
+
+    -- This step could not start (or its input is missing): it fails, the run
+    -- with it, and the steps after it are skipped without ever being created.
+    update public.workflow_run_steps
+       set status = 'failed', charged_credits = 0, error_code = why_code, error = why, finished_at = now()
+     where run_id = s.run_id and step_index = s.step_index;
+    update public.workflow_run_steps set status = 'skipped' where run_id = r.id and status = 'pending';
+    update public.workflow_runs
+       set status = 'failed', error_code = 'step_failed',
+           error = format('step %s could not start (%s); later steps were not started and nothing was held for them',
+                          s.step_index + 1, why_code),
+           finished_at = now(), updated_at = now(),
+           charged_credits = (select coalesce(sum(charged_credits), 0) from public.workflow_run_steps where run_id = r.id)
+     where id = r.id returning * into r;
+    exit;
+  end loop;
+  -- BR-L-011: a step that was waiting and is now skipped (Stop, or a step
+  -- before it failed) never started; it keeps no waiting reason.
+  update public.workflow_run_steps set error_code = null, error = null
+   where run_id = r.id and status = 'skipped' and error_code is not null;
+end
+$$;
+
+revoke all on function public.workflow_advance_locked(uuid, boolean) from public, anon, authenticated, service_role;
+
+-- ───────────────────────────────────────────────────────────────────────────
 -- 6. The prune: a recorded country goes 30 days after its start settled
 -- ───────────────────────────────────────────────────────────────────────────
 
 -- A recorded country is kept only while some start may still use it, and a while after for whoever reads why a take was refused:
 -- 30 days after its film segment settled (settled or released, by settled_at) or its workflow run ended (completed, failed or
--- cancelled, by finished_at). A row whose segment or run is still open, or has no settle time, is kept. Daily, by pg_cron (below).
+-- cancelled, by finished_at), or 30 days after its carry could no longer be used, whatever the segment or run row still says (a
+-- segment's deadline, or 20 hours after the start when it was never claimed; a run's start plus 24 hours). Daily, by pg_cron (below).
 create or replace function public.creative_geo_carry_prune() returns integer
   language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare
@@ -1177,10 +1511,16 @@ declare
 begin
   delete from public.creative_geo_carry g
    where exists (select 1 from public.film_segments s
-                  where s.id = g.film_segment_id and s.status in ('settled', 'released') and s.settled_at < now() - interval '30 days')
+                  where s.id = g.film_segment_id
+                    and ((s.status in ('settled', 'released') and s.settled_at < now() - interval '30 days')
+                         -- BR0244-3: a segment nobody settles is past its carry at its deadline (or, never claimed, 20 hours after
+                         -- the start), and its row goes 30 days after that, whatever the segment row still says.
+                         or coalesce(s.deadline_at, g.recorded_at + interval '20 hours') < now() - interval '30 days'))
       or exists (select 1 from public.workflow_runs r
-                  where r.id = g.workflow_run_id and r.status in ('completed', 'failed', 'cancelled')
-                    and r.finished_at < now() - interval '30 days');
+                  where r.id = g.workflow_run_id
+                    and ((r.status in ('completed', 'failed', 'cancelled') and r.finished_at < now() - interval '30 days')
+                         -- BR0244-3: a run nobody advances stays running; its carry ended 24 hours after its start.
+                         or r.created_at + interval '24 hours' < now() - interval '30 days'));
   get diagnostics n = row_count;
   return n;
 end
@@ -1214,17 +1554,19 @@ declare
   r record;
   g record;
   n bigint;
+  miss text;
 begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', 'c74f5b0b9801a28bd12880daf9aee0a2', 'authenticated'),
       ('public.start_film_resume(uuid, text, text)', '192f2cb98924afcc3e99eed13b9536a8', 'authenticated'),
-      ('public.film_take_job(uuid, text)', '2fd626ca8e92c9d83069c870b1875bc2', 'service_role'),
+      ('public.film_take_job(uuid, text)', 'aa1cd7aab6c3fda7f1934cdc887a4088', 'service_role'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '5004bc19dba5249a2573f4dc0fea1980', 'authenticated'),
-      ('public.creative_jobs_geo_gate()', '9168636478a1cbeb1a4de2ff50afaae0', null),
+      ('public.creative_jobs_geo_gate()', 'a4d68e0720ab3e96f21e9b3728abc30b', null),
+      ('public.workflow_advance_locked(uuid, boolean)', 'af70c655de95d13892c4ee596ede7eaf', null),
       ('public.creative_geo_refusal(text, text)', 'd896cd83b199454f5f37787a6af400f6', null),
-      ('public.creative_geo_carried(public.creative_jobs)', '79baa87e012afeebcbbf53ad21022a2f', null),
+      ('public.creative_geo_carried(public.creative_jobs)', 'f3759a6dd2572a4e2f25908997971917', null),
       ('public.creative_geo_carry_frozen()', 'c72db59fcc595adb4b2921ceb587d50e', null),
-      ('public.creative_geo_carry_prune()', '5beece74ec3a197212ad07057396951d', null)) v(sig, want, who) loop
+      ('public.creative_geo_carry_prune()', '19a93ba5442b0f75802ce50c702e0742', null)) v(sig, want, who) loop
     if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from r.want then
       raise exception '0244 end state: % is not 0244''s body', r.sig;
     end if;
@@ -1255,7 +1597,34 @@ begin
        or has_any_column_privilege(g.role_, 'public.creative_geo_carry', 'SELECT, INSERT, UPDATE, REFERENCES') then
       raise exception '0244 end state: % holds a privilege on creative_geo_carry', g.role_;
     end if;
+    if has_table_privilege(g.role_, 'public.creative_geo_carry_marks', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+       or has_any_column_privilege(g.role_, 'public.creative_geo_carry_marks', 'SELECT, INSERT, UPDATE, REFERENCES') then
+      raise exception '0244 end state: % holds a privilege on creative_geo_carry_marks', g.role_;
+    end if;
   end loop;
+  if not (select relrowsecurity from pg_class where oid = 'public.creative_geo_carry_marks'::regclass)
+     or pg_get_userbyid((select relowner from pg_class where oid = 'public.creative_geo_carry_marks'::regclass)) <> 'postgres'
+     or exists (select 1 from pg_policy where polrelid in ('public.creative_geo_carry'::regclass, 'public.creative_geo_carry_marks'::regclass)) then
+    raise exception '0244 end state: creative_geo_carry_marks is not owned by postgres with row level security on, or a table has a policy';
+  end if;
+  select string_agg(w.name, ', ' order by w.name) into miss
+    from (values
+      ('creative_geo_carry_film_segment_id_key', 'u', null::regclass, 'film_segment_id', null::text),
+      ('creative_geo_carry_workflow_run_id_key', 'u', null::regclass, 'workflow_run_id', null::text),
+      ('creative_geo_carry_film_segment_id_fkey', 'f', 'public.film_segments'::regclass, 'film_segment_id', null::text),
+      ('creative_geo_carry_workflow_run_id_fkey', 'f', 'public.workflow_runs'::regclass, 'workflow_run_id', null::text),
+      ('creative_geo_carry_one_start', 'c', null::regclass, null::text, 'CHECK ((num_nonnulls(film_segment_id, workflow_run_id) = 1))'),
+      ('creative_geo_carry_country_shape', 'c', null::regclass, null::text, 'CHECK ((country ~ ''^[A-Z]{2}$''::text))')) w(name, typ, ref, col, def)
+   where not exists (
+     select 1 from pg_constraint k
+      where k.conrelid = 'public.creative_geo_carry'::regclass and k.conname = w.name and k.contype = w.typ::"char"
+        and (w.col is null or k.conkey = array[(select a.attnum from pg_attribute a
+                                                  where a.attrelid = k.conrelid and a.attname = w.col)]::smallint[])
+        and (w.ref is null or (k.confrelid = w.ref and k.confdeltype = 'c'))
+        and (w.def is null or pg_get_constraintdef(k.oid) = w.def));
+  if miss is not null then
+    raise exception '0244 end state: creative_geo_carry lacks this file''s constraint(s) %', miss;
+  end if;
   -- Dynamic, because cron.job is not there to be planned against where pg_cron is not installed. Never silent live: present, the job
   -- must be this file's, once.
   if to_regprocedure('cron.schedule(text, text, text)') is not null and to_regprocedure('cron.unschedule(text)') is not null
@@ -1274,9 +1643,10 @@ notify pgrst, 'reload schema';
 --   select
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_film(uuid, text, text)'::regprocedure) = 'c74f5b0b9801a28bd12880daf9aee0a2' as start_film_0244,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_film_resume(uuid, text, text)'::regprocedure) = '192f2cb98924afcc3e99eed13b9536a8' as start_film_resume_0244,
---     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure) = '2fd626ca8e92c9d83069c870b1875bc2' as film_take_job_0244,
+--     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure) = 'aa1cd7aab6c3fda7f1934cdc887a4088' as film_take_job_0244,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'::regprocedure) = '5004bc19dba5249a2573f4dc0fea1980' as start_workflow_run_0244,
---     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.creative_jobs_geo_gate()'::regprocedure) = '9168636478a1cbeb1a4de2ff50afaae0' as creative_jobs_geo_gate_0244,
+--     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.creative_jobs_geo_gate()'::regprocedure) = 'a4d68e0720ab3e96f21e9b3728abc30b' as creative_jobs_geo_gate_0244,
+--     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.workflow_advance_locked(uuid, boolean)'::regprocedure) = 'af70c655de95d13892c4ee596ede7eaf' as workflow_advance_locked_0244,
 --     (select relrowsecurity from pg_class where oid = 'public.creative_geo_carry'::regclass) as carry_rls,
 --     not has_table_privilege('authenticated', 'public.creative_geo_carry', 'SELECT, INSERT, UPDATE, DELETE') as carry_closed,
 --     not has_function_privilege('authenticated', 'public.creative_geo_refusal(text, text)', 'EXECUTE') as rule_internal;

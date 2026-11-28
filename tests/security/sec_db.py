@@ -1504,6 +1504,7 @@ def take_off_0231(conn_or_session) -> None:
     and 0192's workflow_advance_locked, which those files' rollbacks and guards refuse: take_off_0226 takes it off first (take_off_0215,
     take_off_0198 and take_off_0192 reach it through it)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0244(conn)  # 0244 replaces 0231's workflow_advance_locked, which 0231's guard and rollback refuse: off first
     if has_0231(conn):
         # Whole first (its guard takes a mix of the earlier and its own bodies), so that its rollback, which asks for all four, runs.
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
@@ -1518,6 +1519,7 @@ def put_back_0231(conn_or_session) -> None:
     if (not has_0231(conn) and has_0226(conn)
             and all(_live_md5(session, sig) == was for sig, _src, was, _now in _0231_bodies())):
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
+    put_back_0244(conn)
 
 
 MIGRATION_0232 = MIGRATIONS / "0232_ai_chat_film_plan_leases.sql"
@@ -1571,24 +1573,30 @@ ROLLBACK_0244 = REPO / "docs" / "sql" / "rollback_0244_geo_claim_carry.sql"
 #: 0230's fingerprint (md5 of prosrc with `--` comments cut, then white space folded), the way 0244's guard and rollback read it.
 CUT_MD5 = ("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', "
            "'g')) from pg_proc where oid = to_regprocedure(%s)")
-#: The five bodies 0244 replaces: signature, the earlier body's fingerprint, 0244's.
+#: The six bodies 0244 replaces: signature, the earlier body's fingerprint, 0244's.
 BODIES_0244 = (
     ("public.start_film(uuid, text, text)", "4aa8012b7eca6329a0030396bcce92c6", "c74f5b0b9801a28bd12880daf9aee0a2"),
     ("public.start_film_resume(uuid, text, text)", "4c8892ce1e05a8a547697138c603c118", "192f2cb98924afcc3e99eed13b9536a8"),
-    ("public.film_take_job(uuid, text)", "19a8f09549092d04cdf7af1de227f209", "2fd626ca8e92c9d83069c870b1875bc2"),
+    ("public.film_take_job(uuid, text)", "19a8f09549092d04cdf7af1de227f209", "aa1cd7aab6c3fda7f1934cdc887a4088"),
     ("public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)", "b0a9e7fbe96d4ce89ad98698e75ff001",
      "5004bc19dba5249a2573f4dc0fea1980"),
-    ("public.creative_jobs_geo_gate()", "6a7b6f2b075c4775ee83808932f88bd0", "9168636478a1cbeb1a4de2ff50afaae0"),
+    ("public.creative_jobs_geo_gate()", "6a7b6f2b075c4775ee83808932f88bd0", "a4d68e0720ab3e96f21e9b3728abc30b"),
+    ("public.workflow_advance_locked(uuid, boolean)", "3cec4b16b221a2a43e354ae49ed61ea9", "af70c655de95d13892c4ee596ede7eaf"),
 )
 
-#: The same five bodies of 0244, white space folded only (the way the earlier files' own guards and their labs read a body).
+#: The same six bodies of 0244, white space folded only (the way the earlier files' own guards and their labs read a body).
 FOLDED_0244 = {
     "public.start_film(uuid, text, text)": "6d349217df4b2c6603dfbc2f6554da0a",
     "public.start_film_resume(uuid, text, text)": "24102dfae2c4ff76fb25d203d1e45d63",
-    "public.film_take_job(uuid, text)": "2c9726302a1e9a71a10bc0e50d5aedfd",
+    "public.film_take_job(uuid, text)": "68e92cfd02a1aac538974bfbd15af9f3",
     "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": "42fe869f91544e4a6a9b9aabb7eb0d8d",
-    "public.creative_jobs_geo_gate()": "ad88abf3ef2c71bc0817e7dfb9db3acc",
+    "public.creative_jobs_geo_gate()": "de629bca28e5abb6cc89ae30eadda2f5",
+    "public.workflow_advance_locked(uuid, boolean)": "980a150eb43ebd8822e49fe09e749e38",
 }
+
+
+#: 0231's create_creative_job, 0230's fingerprint: 0244 relies on its wf: key check and its guard asks for this body.
+CREATE_CREATIVE_JOB_0231_CUT = "bb7c09fade56559b257d0ddb606d043d"
 
 
 def _cut_md5(conn, sig):
@@ -1623,8 +1631,9 @@ def rollback_0244_if_on() -> str:
 
 def take_off_0244(conn_or_session) -> None:
     """0244 (a film take and a workflow step carry the country their start verified) replaces 0230's gate, 0215's start_film and
-    start_film_resume, 0198's film_take_job and 0226's start_workflow_run, whose files' guards and rollbacks refuse its bodies:
-    take_off_0226 (and so take_off_0215, take_off_0198, take_off_0192 ...) and take_off_0208 take it off first. Its rollback takes each
+    start_film_resume, 0198's film_take_job, 0226's start_workflow_run and 0231's workflow_advance_locked, whose files' guards and
+    rollbacks refuse its bodies: take_off_0231 (and so take_off_0226, take_off_0215, take_off_0198, take_off_0192 ...) and
+    take_off_0208 take it off first. Its rollback takes each
     body as 0244's or the earlier one, so a mix (one earlier file replayed) comes off too; a gate replaced by a replay of 0208 is made
     0230's first (0244's rollback asks for 0230's or its own)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
@@ -1637,6 +1646,9 @@ def take_off_0244(conn_or_session) -> None:
     if conn.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]:
         _STASH_0244[conn.info.dbname] = conn.execute("select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)::text "
                                                      "from public.creative_geo_carry g").fetchone()[0]
+    if conn.execute("select to_regclass('public.creative_geo_carry_marks') is not null").fetchone()[0]:
+        _STASH_0244[conn.info.dbname + ":marks"] = conn.execute("select coalesce(jsonb_agg(to_jsonb(k)), '[]'::jsonb)::text "
+                                                                "from public.creative_geo_carry_marks k").fetchone()[0]
     conn.execute(rollback_0244_body())
 
 
@@ -1647,9 +1659,8 @@ def put_back_0244(conn_or_session) -> None:
     live = [(_cut_md5(conn, sig), was, now_) for sig, was, now_ in BODIES_0244]
     if not all(h in (was, now_) for h, was, now_ in live) or all(h == now_ for h, _was, now_ in live):
         return
-    if not conn.execute("select coalesce((select position('nightshift.workflow_step_key' in prosrc) > 0 from pg_proc "
-                        "where oid = to_regprocedure('public.workflow_advance_locked(uuid, boolean)')), false)").fetchone()[0]:
-        return
+    if _cut_md5(conn, "public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)") != CREATE_CREATIVE_JOB_0231_CUT:
+        return  # 0244's guard asks for 0231's create_creative_job (its wf: key check)
     conn.execute(MIGRATION_0244.read_text(encoding="utf-8"))
     rows = _STASH_0244.pop(conn.info.dbname, None)
     if rows:
@@ -1659,6 +1670,10 @@ def put_back_0244(conn_or_session) -> None:
                      "where (r.film_segment_id is null or exists (select 1 from public.film_segments s where s.id = r.film_segment_id)) "
                      "and (r.workflow_run_id is null or exists (select 1 from public.workflow_runs w where w.id = r.workflow_run_id)) "
                      "on conflict do nothing", [rows])
+    marks = _STASH_0244.pop(conn.info.dbname + ":marks", None)
+    if marks:
+        conn.execute("insert into public.creative_geo_carry_marks "
+                     "select r.* from jsonb_populate_recordset(null::public.creative_geo_carry_marks, %s::jsonb) r", [marks])
 
 
 #: What take_off_0244 found in creative_geo_carry, by database (a take-off and its put-back may use two connections).

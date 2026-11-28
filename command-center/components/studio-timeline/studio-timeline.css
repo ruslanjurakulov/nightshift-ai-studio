@@ -234,5 +234,8 @@
   .tl-assemble.is-compact .tl-price { height: 52px; flex-direction: column; justify-content: center; padding: 0 16px; }
   .tl-assemble.is-compact .tl-price span { padding: 0; justify-content: center; }
   .tl-assemble.is-compact .tl-price span:last-child { border: 0; font-size: 12px; }
-  .tl-assemble.is-compact .tl-note { position: absolute; left: 12px; right: 12px; bottom: 76px; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--rule); }
+  /* Above the playhead (z-index 6), which runs the full height of the track it floats over (Pixel M3). */
+  .tl-assemble.is-compact .tl-note { position: absolute; left: 12px; right: 12px; bottom: 76px; z-index: 8; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--rule); }
+  /* The status line stays in the page when it is empty (it must be live before its first message), but draws nothing. */
+  .tl-assemble.is-compact .tl-note:empty { padding: 0; border: 0; background: none; }
 }
