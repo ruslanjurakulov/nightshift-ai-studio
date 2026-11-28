@@ -85,15 +85,25 @@ describe("streamable", () => {
 
   it("pings while the work is quiet, every PING_MS (10 s in production)", async () => {
     expect(PING_MS).toBe(10_000);
-    const res = await streamable(async () => {
-      acceptStream();
-      emit({ type: "phase", phase: "planning" });
-      await sleep(95);
-      return json({ ok: true });
-    }, { pingMs: 20 });
-    const ev = await events(res);
-    expect(ev.filter((e) => e.type === "ping").length).toBeGreaterThanOrEqual(3);
-    expect(ev[ev.length - 1]).toEqual({ type: "end", status: 200, body: { ok: true } });
+    vi.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const pending = new Promise<void>((resolve) => { finish = resolve; });
+      const res = await streamable(async () => {
+        acceptStream();
+        emit({ type: "phase", phase: "planning" });
+        await pending;
+        return json({ ok: true });
+      });
+      const reading = events(res);
+      await vi.advanceTimersByTimeAsync(3 * PING_MS);
+      finish();
+      const ev = await reading;
+      expect(ev.filter((e) => e.type === "ping")).toHaveLength(3);
+      expect(ev[ev.length - 1]).toEqual({ type: "end", status: 200, body: { ok: true } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a reader that leaves does not stop the work, and later writes are swallowed", async () => {
