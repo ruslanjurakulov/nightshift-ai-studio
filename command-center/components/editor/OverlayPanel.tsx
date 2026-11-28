@@ -171,7 +171,7 @@ export function OverlayLayer({
   /** The centre while dragging, as fractions of the frame. */
   onDrag: (id: string, x: number, y: number) => void;
   onDragEnd: () => void;
-  onLinkError: () => void;
+  onLinkError: (url: string) => void;
 }) {
   const { t } = useI18n();
   const to = t.editor.overlay;
@@ -269,7 +269,7 @@ export function OverlayLayer({
                 playing={playing}
                 opacity={o.opacity}
                 filter={keyed}
-                onError={onLinkError}
+                onError={() => onLinkError(src)}
               />
             ) : src ? (
               // eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived library link
@@ -278,7 +278,7 @@ export function OverlayLayer({
                 alt=""
                 className="block h-auto w-full"
                 style={{ opacity: o.opacity, ...(keyed ? { filter: keyed } : {}) }}
-                onError={onLinkError}
+                onError={() => onLinkError(src)}
               />
             ) : (
               <span

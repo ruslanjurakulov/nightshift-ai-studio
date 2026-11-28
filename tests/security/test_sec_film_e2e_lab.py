@@ -13,7 +13,7 @@ What is faked, and only this:
   * the provider (LabAdapter, through the resolver interface the worker uses: model id -> adapter);
   * ffmpeg/ffprobe (LabMedia: the real Media.copy_input and the real media_library.store_generated, with only the probe, the
     thumbnail/proxy encode, the last-frame extract, the narration mix and the loudness faked);
-  * the assembly's render and probe (test_sec_film_assembly_worker's fakes), while the REAL modules.film_assembly.assemble_segment is
+  * the assembly's render, probe and transcription, while the REAL modules.film_assembly.assemble_segment is
     run through the orchestrator's ``assemble=`` hook with ``db=<FilmRest>`` exactly as the orchestrator calls it, so its own REST
     clients (AssemblyStore/MediaStore, built by clients_from) also go through the stand-in.
 Every row, charge, capture and release asserted below is the database's.
@@ -36,6 +36,7 @@ from psycopg import sql
 from modules import creative_worker as cw
 from modules import film_assembly as fa
 from modules import film_orchestrator as fo
+from modules import film_timeline as ft
 from modules import media_library as ml
 
 import test_sec_film_assembly_worker as asm_lab
@@ -344,10 +345,15 @@ class Lab:
         self.assembled: list = []
 
     def assemble(self, seg, *, worker_id, db, media_root, tools):
-        """The orchestrator's own call into the REAL assembly, with only its render and probe faked."""
+        """The orchestrator's own call into the real assembly with fixture render, probe and transcription."""
         self.assembled.append((seg["id"], worker_id))
+
+        def transcribe(path, language):
+            return [{"start": 0.30, "end": 1.2, "word": "It begins."},
+                    {"start": 10.30, "end": 11.2, "word": "It ends."}]
+
         return fa.assemble_segment(seg, worker_id=worker_id, db=db, media_root=media_root, tools=tools,
-                                   deps=asm_lab.deps(seg["org_id"]))
+                                   deps=asm_lab.deps(seg["org_id"], transcribe=transcribe))
 
     def worker(self, ads, worker_id="w-1", stop=None, **kw):
         media = LabMedia(ml.MediaStore(URL, KEY, session=self.pg), self.media_root, self.tools)
@@ -357,8 +363,8 @@ class Lab:
                                    poll_seconds=0, sleep=lambda s: None, stop=stop, **kw)
 
     # -- the browser's side, as the org's people ---------------------------------
-    def started(self, o):
-        fid = self.d.film(o, SETTINGS, SCENES)
+    def started(self, o, *, captions_mode="none"):
+        fid = self.d.film(o, {**SETTINGS, "captions_mode": captions_mode}, SCENES)
         q = self.d.quote(o.admin, fid)
         assert q["startable"] is True, (q["blocked_by"], q["refusals"])
         seg = self.d.start(o.admin, fid, q["quote_id"], self.d.key())
@@ -412,8 +418,9 @@ def settled_money_holds(lab, o, sid, before_balance):
 
 # ── the happy path ────────────────────────────────────────────────────────────
 
-def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_the_charges(lab, a):
-    fid, seg = lab.started(a)
+@pytest.mark.parametrize("captions_mode", ["none", "sidecar", "both"])
+def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_the_charges(lab, a, captions_mode):
+    fid, seg = lab.started(a, captions_mode=captions_mode)
     before = lab.d.account(a.org)[0]
     ads = adapters()
     for ad in ads.values():
@@ -431,6 +438,21 @@ def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_
     assert lab.assembled == [(seg["id"], "w-1")]
     s = asm_lab.seg_json(lab.d, seg["id"])
     assert s["assembly"]["status"] == "completed" and s["assembly"]["asset_id"]
+    master, vtt, snapshot, editor_doc = lab.d.su(
+        "select master_asset_id::text, vtt_asset_id::text, snapshot, editor_doc from public.film_editor_cuts where segment_id = %s",
+        [seg["id"]],
+    )[0]
+    assert master == s["assembly"]["asset_id"]
+    assert snapshot["cut_sha256"] == ft.cut_hash(snapshot["doc"], snapshot["sound"])
+    assert snapshot["caption_mode"] == editor_doc["film_mix"]["caption_mode"] == captions_mode
+    if captions_mode == "none":
+        assert vtt is None and snapshot["caption_cues"] == [] and "captions" not in editor_doc
+    else:
+        assert vtt == snapshot["vtt_asset_id"]
+        assert [cue["text"] for cue in editor_doc["captions"]["cues"]] == ["It begins.", "It ends."]
+        assert snapshot["caption_cues"] == editor_doc["captions"]["cues"]
+        assert ("captions" in snapshot["doc"]) == (captions_mode == "both")
+        assert ml.asset_file(lab.media_root, vtt, "original").read_text().startswith("WEBVTT\n")
     status, captured = settled_money_holds(lab, a, seg["id"], before)
     assert status == "settled" and captured > 0
     assert lab.d.film_row(fid)[0] == "ready"
@@ -447,8 +469,9 @@ def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_
     called = {c[1] for c in lab.pg.calls if c[0] == "rpc"}
     assert called >= {"film_claim_segment", "film_studio_on_for", "film_begin_take", "film_take_job", "advance_creative_job",
                       "register_asset", "attach_creative_job_assets", "film_take_succeeded", "finish_creative_job",
-                      "record_creative_job_cost", "film_begin_assembly", "film_heartbeat_segment", "film_record_assembly",
+                      "record_creative_job_cost", "film_begin_assembly", "film_heartbeat_segment", "film_record_editor_assembly",
                       "film_settle_segment"}, called
+    assert not lab.pg.rpcs("film_record_assembly")
     # The worker found nothing more to do.
     assert lab.worker(adapters()).run_once() is None
 

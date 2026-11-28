@@ -6,7 +6,7 @@ import { fmt } from "@/lib/i18n";
 import {
   COLOR_CURVES,
   MASK_SHAPES,
-  MAX_EDITOR_CLIPS,
+  editorClipLimit,
   formatTime,
   type ColorCurve,
   type EditorAsset,
@@ -290,7 +290,7 @@ export function ClipSilenceSection({
       />
       {problem ? (
         <p className="m-0 text-xs text-[var(--color-muted)]" data-testid="silence-problem">
-          {fmt(s[problem], { max: MAX_EDITOR_CLIPS })}
+          {fmt(s[problem], { max: editorClipLimit(model) })}
         </p>
       ) : (
         <button type="button" className={quiet} onClick={find} aria-disabled={result === "working" || undefined}>
@@ -325,7 +325,7 @@ export function ClipSilenceSection({
               setResult(null);
               setDone(
                 r.applied < cuts.length
-                  ? fmt(r.stopped === "piece" ? s.partialPiece : s.partial, { n: r.applied, total: cuts.length, max: MAX_EDITOR_CLIPS })
+                  ? fmt(r.stopped === "piece" ? s.partialPiece : s.partial, { n: r.applied, total: cuts.length, max: editorClipLimit(model) })
                   : fmt(s.applied[countForm(r.applied, locale)], { n: r.applied, s: cutSeconds(clip, applied).toFixed(1) }),
               );
             }}

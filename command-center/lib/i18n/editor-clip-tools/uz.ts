@@ -6,6 +6,14 @@ import type { ClipToolsDictionary } from "./en";
  * QORALAMA: ona tili egasi koʻrib chiqishi kerak.
  */
 export const clipToolsUz: ClipToolsDictionary = {
+  filmSound: {
+    role: "Film miksidagi kadr ovozi",
+    none: "Oʻchiq",
+    ambience: "Muhit ovozi",
+    dialogue: "Dialog",
+    timing: "Dialog vaqti kadrning asl tezligiga bogʻlangan.",
+    release: "Dialog vaqtini olib tashlash",
+  },
   fps: {
     legend: "Kadr tezligi",
     value: "{fps} kadr/s",

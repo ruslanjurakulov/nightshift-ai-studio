@@ -10,9 +10,10 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { ReactNode } from "react";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { fmt } from "../lib/i18n";
+import { documentNav } from "../lib/editor-nav";
 import { coerceFilmLive, filmGraph } from "../lib/studio/liveGraph";
 import type { LiveLoad } from "../components/studio-live/useLiveGraph";
-import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
+import { FILM, ORG, S1, S2, filmJson, sceneJson } from "./films-fixtures";
 
 vi.mock("@/lib/i18n/context", async () => {
   const { en } = await import("../lib/i18n/en");
@@ -42,13 +43,16 @@ let calls: { method: string; url: string }[] = [];
 let phone = false;
 let served = false;
 let reducedMotion = true;
+let editorReply: (init?: RequestInit) => Response | Promise<Response>;
 
 beforeEach(() => {
   calls = [];
   phone = false;
   served = false;
   reducedMotion = true;
+  editorReply = () => Response.json({ available: true });
   window.localStorage.clear();
+  window.sessionStorage.clear();
   // The default reduced-motion case must never start a preview on its own.
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: (reducedMotion && q.includes("reduce")) || (phone && q.includes("767")) || q.includes("1279"), media: q, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -56,6 +60,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ method: init?.method ?? "GET", url });
+      if (url.startsWith(`/api/films/${FILM}/editor`)) return editorReply(init);
       // The fixture can provide (or withhold) the library’s signed URLs.
       const id = decodeURIComponent(url.split("/").pop() ?? "");
       const d = id === C1 ? 8 : id === C2 ? 6 : id === MP4 ? 14 : null;
@@ -287,6 +292,47 @@ describe("the master", () => {
     expect(cell.textContent).toContain(c.lane.master.ready);
     expect(screen.getByTestId("live-lane-download")).toBeTruthy();
     expect(screen.getByTestId("lane-seg-m:master").getAttribute("aria-label")).not.toMatch(/^\d/);
+  });
+
+  it("opens the finished editable cut on the current channel and reuses the same request after a lost response and reload", async () => {
+    const scope = { orgId: ORG, userId: "me", channel: "alpha", channelId: "channel-alpha" };
+    const PROJECT = "31000000-0000-4000-8000-0000000000a1";
+    const bodies: Array<Record<string, unknown>> = [];
+    editorReply = async (init) => {
+      if (init?.method !== "POST") return Response.json({ available: true });
+      bodies.push(JSON.parse(String(init.body)));
+      if (bodies.length === 1) throw new TypeError("No response reached the browser");
+      return Response.json({ project_id: PROJECT, created: false });
+    };
+    const push = vi.spyOn(documentNav, "assign").mockImplementation(() => {});
+    const first = render(lane(loadOf(READY), { editorScope: scope }));
+    fireEvent.click(await screen.findByTestId("film-open-editor"));
+    await screen.findByText(c.editorHandoff.errors.failed);
+    expect(push).not.toHaveBeenCalled();
+    first.unmount();
+    render(lane(loadOf(READY), { editorScope: scope }));
+    fireEvent.click(await screen.findByTestId("film-open-editor"));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/alpha/editor/${PROJECT}`));
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatchObject({ org_id: ORG, channel: "alpha", master_id: MP4, request_id: expect.any(String) });
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(screen.getByTestId("live-lane-download")).toBeTruthy();
+  });
+
+  it("keeps the finished download when there is no editable cut, and stays quiet on a stale or foreign read", async () => {
+    const editorScope = { orgId: ORG, userId: "me", channel: "alpha", channelId: "channel-alpha" };
+    editorReply = () => Response.json({ error: "editor_snapshot_missing" }, { status: 409 });
+    const { rerender } = render(lane(loadOf(READY), { editorScope }));
+    await screen.findByText(c.editorHandoff.errors.editor_snapshot_missing);
+    expect(screen.queryByTestId("film-open-editor")).toBeNull();
+    expect(screen.getByTestId("live-lane-download")).toBeTruthy();
+    const reads = () => calls.filter((call) => call.url.includes("/editor?")).length;
+    expect(reads()).toBe(1);
+    rerender(lane(loadOf(READY), { editorScope, stale: true }));
+    expect(screen.queryByText(c.editorHandoff.errors.editor_snapshot_missing)).toBeNull();
+    rerender(lane(loadOf(READY), { editorScope: { ...editorScope, orgId: "another-workspace" } }));
+    expect(screen.queryByTestId("film-open-editor")).toBeNull();
+    expect(reads()).toBe(1);
   });
 
   it("a completed assembly without a file offers no download and says it cannot be read, not 'until it is assembled'", () => {

@@ -112,6 +112,7 @@ export function fetchHiresQuote(id: string, rev: number, frame: QuotableFrame): 
 }
 
 export interface ProjectSnapshot {
+  sourceUrl?: string;
   rev: number;
   exports: EditorExport[];
   assets: Record<string, EditorAsset>;
@@ -120,7 +121,8 @@ export interface ProjectSnapshot {
 export function fetchProject(id: string): Promise<EditorResult<ProjectSnapshot>> {
   return call(base(id), "GET", undefined, (b) =>
     Number.isInteger(b.rev) && typeof b.assets === "object" && b.assets !== null
-      ? { rev: b.rev as number, exports: coerceExports(b.exports), assets: b.assets as Record<string, EditorAsset> }
+      ? { rev: b.rev as number, exports: coerceExports(b.exports), assets: b.assets as Record<string, EditorAsset>,
+          ...(b.filmSource && typeof b.filmSource === "object" && "url" in b.filmSource && typeof b.filmSource.url === "string" ? { sourceUrl: b.filmSource.url } : {}) }
       : null,
   );
 }

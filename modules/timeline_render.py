@@ -91,7 +91,7 @@ a golden one).
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import List, Optional, Union
+from typing import List, Optional, Sequence, Union
 
 from modules import shape_art, speed_ramp
 from modules import timeline as tl
@@ -281,7 +281,7 @@ def _tempos(clip: dict) -> dict:
     return {"tempos": tuple(round(t, 6) for t in speed_ramp.slice_tempos(pts, pts[-1][0], n))}
 
 
-def _sound(doc: dict, assets: dict) -> List[AudioTrack]:
+def _sound(doc: dict, assets: dict, *, speech_override: Optional[Sequence[tuple[float, float]]] = None) -> List[AudioTrack]:
     tracks: List[AudioTrack] = []
     for track in doc["tracks"]:
         if track["kind"] != tl.KIND_V:
@@ -326,13 +326,20 @@ def _sound(doc: dict, assets: dict) -> List[AudioTrack]:
             return True
         return asset.kind == tl.ASSET_VIDEO and asset.has_audio is True
 
-    speech = tl.speech_spans(doc, speaks)
+    speech = tl.speech_spans(doc, speaks) if speech_override is None else list(speech_override)
     for track in doc["tracks"]:
         if track["kind"] != tl.KIND_A:
             continue
         duck = track.get("duck")
-        merged = (tl.merge_spans(speech, duck["attack_s"] + duck["release_s"])
-                  if duck and speech else [])
+        merged = []
+        if duck and speech:
+            gap = duck["attack_s"] + duck["release_s"]
+            if speech_override is None:
+                merged = tl.merge_spans(speech, gap)
+            else:
+                # Film joins its speech on an integer-millisecond clock.
+                ms = [(round(a * 1000), round(b * 1000)) for a, b in speech]
+                merged = [(a / 1000, b / 1000) for a, b in tl.merge_spans(ms, round(gap * 1000))]
         for clip in track["clips"]:
             if not speaks(clip):
                 # A detached sound whose video has no sound track: silent, never an error
@@ -472,11 +479,14 @@ def _shapes(doc: dict, total_frames: int) -> List[PictureOverlay]:
     return out
 
 
-def to_render_spec(doc: Union[str, bytes, dict], resolver: tl.AssetResolver,
-                   output_path: str) -> RenderSpec:
+def to_render_spec(doc: Union[str, bytes, dict], resolver: tl.AssetResolver, output_path: str, *,
+                   burn_captions: bool = True, audio: Optional[Sequence[AudioTrack]] = None,
+                   speech_override: Optional[Sequence[tuple[float, float]]] = None) -> RenderSpec:
     """The RenderSpec for a timeline. Raises :class:`timeline.TimelineError`
     when the document is invalid or an asset cannot be used — before anything
-    is rendered or spent."""
+    is rendered or spent. A supplied ``audio`` sequence replaces the timeline's
+    sound entirely, including when the supplied mix has no tracks. Sidecar
+    captions retain their timing while ``burn_captions=False`` skips their overlay."""
     norm = tl.load(doc)
     assets = tl.resolve_assets(norm, resolver)
     fps = norm["fps"]
@@ -490,8 +500,8 @@ def to_render_spec(doc: Union[str, bytes, dict], resolver: tl.AssetResolver,
         fps=fps,
         segments=_picture(norm, assets, total_frames),
         frame_exact=True,
-        audio_tracks=_sound(norm, assets),
-        overlays=_text(norm),
+        audio_tracks=_sound(norm, assets, speech_override=speech_override) if audio is None else list(audio),
+        overlays=_text(norm if burn_captions else {**norm, "captions": None}),
         picture_overlays=_pictures(norm, assets, total_frames) + _shapes(norm, total_frames),
     )
 
@@ -499,14 +509,15 @@ def to_render_spec(doc: Union[str, bytes, dict], resolver: tl.AssetResolver,
 def render(doc: Union[str, bytes, dict], resolver: tl.AssetResolver, output_path: str, *,
            ffmpeg: Optional[str] = None, workdir: Optional[str] = None,
            jobs: Optional[int] = None, timeout_s: Optional[float] = None,
-           allow_compact: bool = True) -> str:
+           allow_compact: bool = True, burn_captions: bool = True,
+           audio: Optional[Sequence[AudioTrack]] = None) -> str:
     """Render a timeline to ``output_path`` with the ffmpeg backend.
     ``timeout_s`` bounds the whole render's wall time (render_backend kills
     the ffmpeg running when it runs out and raises RenderTimeout).
     ``allow_compact=False`` (a paid export): no fallback to the compact encode."""
     from modules import render_backend
 
-    spec = to_render_spec(doc, resolver, output_path)
+    spec = to_render_spec(doc, resolver, output_path, burn_captions=burn_captions, audio=audio)
     extra = {} if allow_compact else {"allow_compact": False}
     if timeout_s is None:
         return render_backend.render(spec, ffmpeg=ffmpeg, workdir=workdir, jobs=jobs, **extra)

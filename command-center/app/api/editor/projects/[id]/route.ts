@@ -51,6 +51,7 @@ export async function GET(
     doc: p.doc,
     exports: p.exports,
     assets: p.assets,
+    ...(p.filmSource ? { filmSource: p.filmSource } : {}),
   });
 }
 

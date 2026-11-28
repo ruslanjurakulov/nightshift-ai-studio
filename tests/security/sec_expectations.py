@@ -924,3 +924,14 @@ sec_take_progress_0246_0248.extend(TABLES, FUNCTIONS)
 
 # 0247 advertises the private topic to an allowed Film Studio viewer.
 FUNCTIONS.update({"film_realtime_topic": USER})
+
+# 0257's source and request records are private even to the worker's table API.
+TABLES.update({"film_editor_cuts": Service(), "film_editor_import_requests": Service()})
+FUNCTIONS.update({
+    "film_editor_media_ready": SERVICE,  # internal only
+    "film_editor_cut_for": SERVICE,  # internal only
+    "film_record_editor_assembly": SERVICE,  # only service_role
+    "get_film_editor_cut": USER,
+    "import_film_editor_cut": USER,
+    "get_editor_film_source": USER,
+})

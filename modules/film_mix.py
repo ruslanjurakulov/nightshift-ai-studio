@@ -296,7 +296,8 @@ def _targets() -> dict:
 # ── one film ─────────────────────────────────────────────────────────────────
 
 def master(norm: Mapping, cut: ft.Cut, resolver: tl.AssetResolver, *, ffmpeg: str, workdir: str,
-           timeout_s: float, run: Runner = _run_limited, progress=None) -> Mixed:
+           timeout_s: float, run: Runner = _run_limited, progress=None,
+           editor_speech: Optional[Sequence[Tuple[float, float]]] = None) -> Mixed:
     """The film's mastered sound as one track for the final pass, and the loudness report. Raises
     :class:`MixFailed` (by name, with the fix) instead of ever handing back a mix that is not what the cut says.
 
@@ -346,16 +347,17 @@ def master(norm: Mapping, cut: ft.Cut, resolver: tl.AssetResolver, *, ffmpeg: st
         return o
 
     # The editor's own placement of the narration and the music (gains, fades, the duck it would compute).
-    beds = list(timeline_render.to_render_spec(norm, resolver, "unused.mp4").audio_tracks)
+    beds = list(timeline_render.to_render_spec(norm, resolver, "unused.mp4", speech_override=editor_speech).audio_tracks)
     sound = cut.sound
     stem_n = 0
     if sound is not None:
-        music_paths = {resolver(c["asset_id"]).path for t in norm["tracks"] if t.get("id") == "music"
-                       for c in t["clips"] if resolver(c["asset_id"]) is not None}
-        attack, release = float(sound["attack_s"]), float(sound["release_s"])
-        # Speech is explicit here: the narration and the dialogue regions, never every clip that sounds.
-        beds = [_ducked(t, sound["music_duck_spans"], sound["music_duck_db"], attack, release)
-                if t.path in music_paths else t for t in beds]
+        if editor_speech is None:
+            music_paths = {resolver(c["asset_id"]).path for t in norm["tracks"] if t.get("id") == "music"
+                           for c in t["clips"] if resolver(c["asset_id"]) is not None}
+            attack, release = float(sound["attack_s"]), float(sound["release_s"])
+            # The Film cut has explicit dialogue regions from assembly. Imported cuts above use their edited music tracks.
+            beds = [_ducked(t, sound["music_duck_spans"], sound["music_duck_db"], attack, release)
+                    if t.path in music_paths else t for t in beds]
         shots = stem_tracks(cut.doc, sound, resolver)
         stem_n = len(shots)
         stem = work / "clip_stem.wav"

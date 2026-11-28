@@ -17,7 +17,7 @@
  */
 import { readCappedBody, offlineDecoder, MAX_WAVEFORM_BYTES, MAX_WAVEFORM_SECONDS } from "@/lib/waveform";
 import {
-  MAX_EDITOR_CLIPS,
+  editorClipLimit,
   minPieceS,
   layout,
   ms,
@@ -112,7 +112,7 @@ export function silenceProblem(
   // Its own sound is off (muted, or detached to a sound of its own on an A track): there is nothing here to
   // listen to, and cutting the picture alone would put a detached sound out of step with it.
   if (!c.audio) return "no_audio";
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return "full";
+  if (model.clips.length >= editorClipLimit(model)) return "full";
   return null;
 }
 
@@ -158,7 +158,7 @@ export function applyCuts(
   let m: EditorModel = { ...model, clips: layout(model.clips) };
   let applied = 0;
   // Why it stopped early, when it did: the picture's clip limit, or a piece the rules refuse.
-  const why = (x: EditorModel): "full" | "piece" => (x.clips.length >= MAX_EDITOR_CLIPS ? "full" : "piece");
+  const why = (x: EditorModel): "full" | "piece" => (x.clips.length >= editorClipLimit(x) ? "full" : "piece");
   for (let i = cuts.length - 1; i >= 0; i -= 1) {
     const c = m.clips.find((x) => x.id === id);
     if (!c) break;

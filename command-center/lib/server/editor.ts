@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { MEDIA_ASSET_COLUMNS, coerceAssets, parseMediaId } from "@/lib/media";
-import { mediaDir, mediaUrlSecret, withUrls } from "@/lib/server/media";
+import { mediaDir, mediaUrlSecret, signedMediaPath, withUrls } from "@/lib/server/media";
 import { previewVariantFor } from "@/lib/libraryDownload";
 import { multiRatioExportEnabled } from "@/lib/multiRatioExport/flag";
 import { hiresExportEnabled } from "@/lib/hiresExport/flag";
@@ -40,6 +40,7 @@ export interface EditorProjectData {
   title: string;
   rev: number;
   doc: TimelineDoc;
+  filmSource?: { url: string; matchesImport: boolean };
   updatedAt: string | null;
   exports: EditorExport[];
   /** The files the document uses and the finished exports, by id, with preview links. */
@@ -238,10 +239,15 @@ export async function loadEditorProject(
     if (exports.error) return { state: "read_failed" };
     const row = project.data as unknown as Record<string, unknown>;
     const doc = row.doc as TimelineDoc;
+    // Only the private import record may identify the approved Film master.
+    const source = doc?.film_mix ? await supabase.rpc("get_editor_film_source", { p_org: row.org_id, p_project: pid }) : null;
+    const sourceId = !source?.error ? parseMediaId(source?.data?.master_asset_id) : null;
+    let filmSource: EditorProjectData["filmSource"];
     const exportRows = coerceExports(exports.data);
     const ids = [
       ...new Set([
         ...docAssetIds(doc),
+        ...(sourceId ? [sourceId] : []),
         ...exportRows
           .map((e) => e.assetId)
           .filter((x): x is string => Boolean(x)),
@@ -251,13 +257,18 @@ export async function loadEditorProject(
       .filter((x): x is string => Boolean(x));
     let assets: Record<string, EditorAsset> = {};
     if (ids.length) {
-      const read = await supabase
-        .from("media_assets")
-        .select(MEDIA_ASSET_COLUMNS)
-        .in("id", ids)
-        .is("deleted_at", null);
+      const files = supabase.from("media_assets").select(MEDIA_ASSET_COLUMNS).in("id", ids).is("deleted_at", null);
+      const read = await (doc?.film_mix ? files.eq("org_id", row.org_id) : files);
       if (read.error) return { state: "read_failed" };
       assets = toEditorAssets(read.data);
+      if (sourceId && mediaDir()) {
+        const master = coerceAssets(read.data).find(a => a.id === sourceId && a.kind === "video");
+        const secret = mediaUrlSecret();
+        if (master && secret) filmSource = {
+          url: signedMediaPath(secret, master.id, "original", master.mime),
+          matchesImport: source?.data?.matches_import === true && source.data.project_rev === row.rev,
+        };
+      }
     }
     return {
       state: "ok",
@@ -267,6 +278,7 @@ export async function loadEditorProject(
         title: String(row.title),
         rev: Number(row.rev) || 1,
         doc,
+        ...(filmSource ? { filmSource } : {}),
         updatedAt: typeof row.updated_at === "string" ? row.updated_at : null,
         exports: exportRows,
         assets,

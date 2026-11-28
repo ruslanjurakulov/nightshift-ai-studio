@@ -6,6 +6,14 @@ import type { ClipToolsDictionary } from "./en";
  * ЧЕРНОВИК ПЕРЕВОДА: текст написан не носителем языка и ждёт вычитки носителем.
  */
 export const clipToolsRu: ClipToolsDictionary = {
+  filmSound: {
+    role: "Звук кадра в миксе фильма",
+    none: "Выкл.",
+    ambience: "Атмосфера",
+    dialogue: "Диалог",
+    timing: "Тайминг диалога привязан к исходной скорости кадра.",
+    release: "Убрать тайминг диалога",
+  },
   fps: {
     legend: "Частота кадров",
     value: "{fps} кадр/с",

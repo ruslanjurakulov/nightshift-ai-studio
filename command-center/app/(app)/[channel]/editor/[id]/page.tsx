@@ -88,6 +88,7 @@ export default async function EditorProjectPage({
         title={p.title}
         rev={p.rev}
         doc={p.doc}
+        filmSource={p.filmSource}
         exports={p.exports}
         assets={p.assets}
         videos={videos.state === "ok" ? videos.value : []}

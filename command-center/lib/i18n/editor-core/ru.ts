@@ -6,6 +6,9 @@ import type { CoreDictionary } from "./en";
  * ПЕРЕВОДА: нужна вычитка носителем.
  */
 export const coreRu: CoreDictionary = {
+  previewSidecar: "Показать отдельные субтитры в предпросмотре",
+  originalFilm: "Сравнить с исходным фильмом",
+  filmMixPreview: "В исходном фильме слышен итоговый микс. Изменённые дорожки проходят мастеринг при экспорте.",
   tools: {
     label: "Инструмент таймлайна",
     trim: "Подрезка",
