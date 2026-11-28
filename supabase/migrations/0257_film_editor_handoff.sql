@@ -131,16 +131,15 @@ begin
                or coalesce(s ->> 'clip', '') !~ '^[A-Za-z0-9_-]{1,64}$'
             else true end
          ) or exists (
-           select 1 from jsonb_each(sound) as env(key, spans)
-            where key in ('ambience_duck_spans', 'dialogue_duck_spans', 'music_duck_spans')
-              and (jsonb_array_length(spans) > 180 or exists (
-                select 1 from jsonb_array_elements(spans) span
+           select 1 from unnest(array['ambience_duck_spans', 'dialogue_duck_spans', 'music_duck_spans']) env(key)
+            where jsonb_array_length(sound -> env.key) > 180 or exists (
+                select 1 from jsonb_array_elements(sound -> env.key) span
                  where case when jsonb_typeof(span) = 'array' then
                    jsonb_array_length(span) <> 2 or jsonb_typeof(span -> 0) is distinct from 'number'
                    or jsonb_typeof(span -> 1) is distinct from 'number' or span -> 0 < '0'::jsonb
                    or span -> 1 > '14400'::jsonb or span -> 1 <= span -> 0
                  else true end
-              ))
+              )
          ) then
         raise exception 'invalid_doc' using errcode = 'NS400';
       end if;

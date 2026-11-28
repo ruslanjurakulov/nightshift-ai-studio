@@ -210,9 +210,11 @@ def test_only_imported_projects_keep_a_supported_mix_and_export_with_authorizati
     ordinary_export = fetch(db, a.editor, EXPORT, [ordinary, 2])
 
     film_project = fetch(db, a.editor, IMPORT, [*scope, uuid4()])["project_id"]
+    bad_envelope = {**imported["film_mix"], "sound": {**imported["film_mix"]["sound"], "ambience_duck_spans": [[0.25]]}}
     for invalid in [doc, {**imported, "film_mix": None},
                     {**imported, "film_mix": {**imported["film_mix"], "format": 3}},
-                    {**imported, "film_mix": {**imported["film_mix"], "sound": {}}}]:
+                    {**imported, "film_mix": {**imported["film_mix"], "sound": {}}},
+                    {**imported, "film_mix": bad_envelope}]:
         assert err(lambda: fetch(db, a.editor, SAVE, [film_project, 1, Jsonb(invalid)]))[:2] == ("NS400", "invalid_doc")
     muted = {**imported, "film_mix": {**imported["film_mix"], "sound": None, "dialogue": []}}
     assert fetch(db, a.editor, SAVE, [film_project, 1, Jsonb(muted)]) == 2
