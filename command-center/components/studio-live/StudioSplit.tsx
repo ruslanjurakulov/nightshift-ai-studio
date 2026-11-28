@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
+import { StudioScenarioContext, type ScenarioOffer } from "./scenario-offer";
 import { SegTabs, tabPanelProps } from "./SegTabs";
 
 const NARROW = "(max-width: 1023px)";
@@ -53,7 +54,9 @@ export function StudioSplit({
   const [unread, setUnread] = useState(false);
   const current = useRef<string | null>(initialSession);
   const [collapsed, setCollapsed] = useState(false);
-  const shownTab = collapsed && tab === "chat" ? (hasPlan || phase ? "plan" : "canvas") : tab;
+  const [offer, setOffer] = useState<ScenarioOffer | null>(null);
+  const scenarios = useMemo(() => ({ offer, setOffer }), [offer]);
+  const shownTab = collapsed && tab === "chat" ? (hasPlan || phase || offer ? "plan" : "canvas") : tab;
   const tabRef = useRef(shownTab);
   tabRef.current = shownTab;
   const setTab = useCallback((next: SplitTab) => {
@@ -155,36 +158,38 @@ export function StudioSplit({
   }, [narrow, shownTab, phase, hasPlan]);
   const panelProps = (id: "chat" | "plan") => (narrow ? tabPanelProps("studio-split", id) : {});
   return (
-    <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab } : null}>
-      <div ref={rootRef} className="studio-split grid min-w-0 gap-4" data-tab={narrow ? shownTab : undefined} data-testid="studio-split">
-        {narrow ? (
-          <SegTabs
-            items={[
-              ...(collapsed ? [] : [{ id: "chat" as const, label: p.views.chat, dot: unread ? p.views.unread : undefined }]),
-              { id: "plan" as const, label: p.views.plan },
-              { id: "canvas" as const, label: p.canvas },
-            ]}
-            value={shownTab}
-            onChange={setTab}
-            label={p.views.label}
-            idBase="studio-split"
-            // One tabpanel holds both the plan and the canvas (the column): "canvas" controls it too.
-            panelFor={(id) => (id === "chat" ? "chat" : "plan")}
-            className="cv-tok plan-switch studio-split-tabs"
-            testIdBase="studio-tab"
-          />
-        ) : null}
-        <StudioAiDock
-          scope={dockScope}
-          entry={dockEntry}
-          onCollapsedChange={onDockChange}
-          panelHidden={narrow && shownTab !== "chat"}
-          contentHidden={narrow && shownTab === "chat"}
-          panel={<div {...panelProps("chat")} className="studio-split-chat min-w-0">{chip}{chat}</div>}
-        >
-          <div {...panelProps("plan")} className="studio-split-plan min-w-0">{column}</div>
-        </StudioAiDock>
-      </div>
-    </StudioSplitContext.Provider>
+    <StudioScenarioContext.Provider value={scenarios}>
+      <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab } : null}>
+        <div ref={rootRef} className="studio-split grid min-w-0 gap-4" data-tab={narrow ? shownTab : undefined} data-testid="studio-split">
+          {narrow ? (
+            <SegTabs
+              items={[
+                ...(collapsed ? [] : [{ id: "chat" as const, label: p.views.chat, dot: unread ? p.views.unread : undefined }]),
+                { id: "plan" as const, label: p.views.plan },
+                { id: "canvas" as const, label: p.canvas },
+              ]}
+              value={shownTab}
+              onChange={setTab}
+              label={p.views.label}
+              idBase="studio-split"
+              // One tabpanel holds both the plan and the canvas (the column): "canvas" controls it too.
+              panelFor={(id) => (id === "chat" ? "chat" : "plan")}
+              className="cv-tok plan-switch studio-split-tabs"
+              testIdBase="studio-tab"
+            />
+          ) : null}
+          <StudioAiDock
+            scope={dockScope}
+            entry={dockEntry}
+            onCollapsedChange={onDockChange}
+            panelHidden={narrow && shownTab !== "chat"}
+            contentHidden={narrow && shownTab === "chat"}
+            panel={<div {...panelProps("chat")} className="studio-split-chat min-w-0">{chip}{chat}</div>}
+          >
+            <div {...panelProps("plan")} className="studio-split-plan min-w-0">{column}</div>
+          </StudioAiDock>
+        </div>
+      </StudioSplitContext.Provider>
+    </StudioScenarioContext.Provider>
   );
 }

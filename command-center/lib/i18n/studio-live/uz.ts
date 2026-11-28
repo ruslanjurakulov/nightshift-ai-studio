@@ -174,6 +174,7 @@ export const studioLiveUz: StudioLiveDictionary = {
     pricing: "Narx hisoblanmoqda…",
     storyboardNote: "Raskadrovka tayyor boʻlgach, barcha sahnalar birga paydo boʻladi.",
     storyboardStreamNote: "Har bir bob tekshirilgach, undagi sahnalar koʻrinadi. Tayyor raskadrovka toʻliq saqlanadi.",
+    scenarios: "Taklif qilingan ssenariylar",
     elapsed: "{time} oʻtdi",
     stale: "Bu oʻqib boʻlingan oxirgi reja. Keyingi xabaringizdan soʻng u qayta oʻqiladi.",
     arrived: "Rejadagi yangi qadamlar: {n}",

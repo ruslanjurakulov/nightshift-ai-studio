@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -12,6 +12,8 @@ import { adoptSession, enteringIds, initialView, parseViewMemory, VIEW_MEMORY_KE
 import { planItems } from "@/lib/studio/planGrid";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
+import { ScenarioChoice } from "@/components/brain/ScenarioChoice";
+import { StudioScenarioContext } from "./scenario-offer";
 import { CanvasActiveContext } from "@/components/studio-canvas/canvasActive";
 import { useBrainBrief } from "./useBrainBrief";
 import { useBoardModel } from "./useBoardModel";
@@ -136,6 +138,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
   useEffect(() => setTall(window.innerHeight >= 1000), []);
   const path = useChannelPath();
   const split = useContext(StudioSplitContext);
+  const offer = useContext(StudioScenarioContext)?.offer;
 
   // The conversation: the page's ?brain= (kept in step by the panel's replaceState and New chat), or the one the panel named since.
   const params = useSearchParams();
@@ -148,7 +151,10 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
     lastUrl.current = url;
     setOwn(undefined);
   }, [url]);
-  const session = own !== undefined ? own.sid : url;
+  const trackedSession = own !== undefined ? own.sid : url;
+  const proposal = offer && params?.get("ai") !== "new" && (!url || url === offer.sessionId)
+    && (!trackedSession || trackedSession === offer.sessionId) ? offer : null;
+  const session = trackedSession ?? proposal?.sessionId ?? null;
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -160,6 +166,12 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
     // Once, on open: later changes are the person's or a send's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const proposedSession = proposal?.sessionId ?? null;
+  useEffect(() => {
+    if (!proposedSession || trackedSession) return;
+    const memory = readMemory();
+    if (memory?.session === proposedSession) setView(memory.view);
+  }, [proposedSession, trackedSession]);
   // A choice made before the conversation had an id is that conversation's once it has one.
   useEffect(() => {
     if (!session) return;
@@ -205,7 +217,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
           writeMemory({ session: a.session_id, view: v });
           setEnter(NONE);
           if (a.session_id === null) freshStart.current = true;
-          if (!mine || a.session_id === null) {
+          if (!mine || a.session_id === null || a.action === "choose") {
             // A restored chat may have no ?brain= yet. Accept its chapters even if they arrive before the next render.
             sessionRef.current = a.session_id;
             setOwn({ sid: a.session_id });
@@ -480,8 +492,22 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
     else statusLine = { id: "plan-started", text: p.started };
   } else if (graph) statusLine = { id: "plan-note", text: p.headerNote };
 
+  const showingProposals = proposal && !phase && !filmId;
   let body: ReactNode = null;
-  if (items) {
+  if (showingProposals) {
+    body = (
+      <ul aria-label={p.scenarios} className="plan-proposals m-0 grid list-none gap-3 p-0" data-testid="plan-scenarios">
+        {proposal.options.map((option, index) => (
+          <li key={`${proposal.sessionId}:${proposal.messageKey}:${index}`} className="ds-reveal min-w-0" style={{ "--i": index } as CSSProperties}>
+            <ScenarioChoice option={option} disabled={proposal.disabled} onChoose={() => {
+              titleRef.current?.focus({ preventScroll: true });
+              proposal.choose(index);
+            }} />
+          </li>
+        ))}
+      </ul>
+    );
+  } else if (items) {
     body = (
       <div className={`lv-main plan-stage${sel ? " has-details" : ""}`} data-stage={model?.stage}>
         {phone ? <PlanList cards={cards} /> : <PlanBoard cards={cards} items={items} fitOn={making ? filmKey : null} />}
@@ -584,7 +610,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
               ) : null}
               {graph && read.stale ? <p className="ds-t-caption lv-stale" data-testid="plan-stale">{p.stale}</p> : null}
             </header>
-            {split && model?.stage === "proposing" && !phase ? (
+            {split && !showingProposals && model?.stage === "proposing" && !phase ? (
               // On a phone the chat is another tab: an answer that waits for the person's choice is said here, with the way to it.
               <div className="plan-state plan-answered" role="status" data-testid="plan-answered">
                 <p className="ds-t-body-sm">{p.answered}</p>
@@ -617,7 +643,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
                 {graph?.activity ? <PlanActivity activity={graph.activity} /> : null}
               </div>
             ) : null}
-            {items && absentLine ? <p className="ds-t-caption plan-absent">{absentLine}</p> : null}
+            {!showingProposals && items && absentLine ? <p className="ds-t-caption plan-absent">{absentLine}</p> : null}
           </section>
         ) : null}
         <div

@@ -233,3 +233,8 @@
   .plan-switch [role="tab"] { transition: none; }
   .lv-board .lv-edge.is-live .react-flow__edge-path { animation: none; }
 }
+
+/* Actual proposed scenarios are readable side-by-side when the Plan pane is wide enough. */
+.plan-proposals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+/* When the choices are in the board beside the chat, keep the chat fallback out of the way. */
+.studio-split:not([data-tab="chat"]):has(.plan-proposals) .ns-ai-proposals { display: none; }
