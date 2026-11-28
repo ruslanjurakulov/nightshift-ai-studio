@@ -128,13 +128,18 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
       {barEl}
-      {filmStudio && film && film.view.film.id === filmId && !film.view.editable && film.view.film.status !== "archived" ? (
-        <Link className="cv-kbtn self-start" href={path(`/studio?view=live&film=${encodeURIComponent(filmId)}`)}>
-          {t.studioLive.label}
-        </Link>
-      ) : null}
       {body}
     </div>
+  );
+}
+
+function LiveFilmLink({ filmId }: { filmId: string }) {
+  const { t } = useI18n();
+  const path = useChannelPath();
+  return (
+    <Link className="cv-kbtn self-start" href={path(`/studio?view=live&film=${encodeURIComponent(filmId)}`)}>
+      {t.studioLive.label}
+    </Link>
   );
 }
 
@@ -417,6 +422,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
             <span>{curIndex >= 0 ? fmt(c.sceneOf, { n: pad(curIndex + 1), m: pad(vClips.length) }) : c.noScenes}</span>
           </p>
           {transport}
+          {!view.editable && view.film.status !== "archived" ? <LiveFilmLink filmId={view.film.id} /> : null}
         </section>
         <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={saveGain} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
       </div>
