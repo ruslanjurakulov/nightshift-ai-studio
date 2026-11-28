@@ -1,11 +1,11 @@
 /**
- * The panel's activity event (lib/studio/brainActivity.ts, a copy of #989's lib/brain/canvas-events.ts). What would break without
+ * The panel's activity event (lib/brain/canvas-events.ts). What would break without
  * these: S1's shape (with its real plan counts) or this PR's first shape not understood while both panels meet in merges; a
  * malformed or foreign event read as "end" or as a send; a null conversation on anything but a first send's "thinking" taken as
  * one (Atlas); a count that contradicts itself drawn as a number; and a stale "thinking" replayed to a fresh column (Lens H2).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BRAIN_ACTIVITY_EVENT, BRAIN_PHASES, clearBrainActivity, dispatchBrainCanvas, onBrainActivity, parseBrainActivity } from "../lib/studio/brainActivity";
+import { BRAIN_ACTIVITY_EVENT, BRAIN_PHASES, clearBrainActivity, dispatchBrainCanvas, onBrainActivity, parseBrainActivity } from "../lib/brain/canvas-events";
 
 const SID = "5e550000-0000-4000-8000-0000000000e1";
 const plan = { windows: 1, of: 2, chapters_written: 2, chapters: 6 };

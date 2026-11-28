@@ -3,8 +3,7 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/studio/brainActivity";
-import { BRAIN_BRIEF_EVENT } from "./useBrainBrief";
+import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
 import { SegTabs, tabPanelProps } from "./SegTabs";
 
 const NARROW = "(max-width: 1023px)";

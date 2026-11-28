@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
-import { clearBrainActivity, dispatchBrainCanvas, isBrainHandoff } from "../lib/studio/brainActivity";
+import { clearBrainActivity, dispatchBrainCanvas, isBrainHandoff } from "../lib/brain/canvas-events";
 import { nsMarkOnce, resetNsMarks } from "../lib/studio/nsMark";
 import { hasLitStep } from "../lib/studio/boardModel";
 import type { LiveGraph, LiveNode } from "../lib/studio/liveGraph";

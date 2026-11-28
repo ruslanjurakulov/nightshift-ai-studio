@@ -20,7 +20,8 @@ import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
-import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/studio/brainActivity";
+import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
+import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
 
 /**
@@ -71,6 +72,21 @@ const gateRemedy = (e: unknown): GateRemedy | null => {
 type Problem = { text: string; retry: (() => void) | null; code?: string; action?: { href: string; label: string } | null;
                  /** The press's own words when they are not "Try again" ("Check again": nothing is re-sent but a question). */
                  retryLabel?: string } | null;
+/** A streamed press so far: the last real phase, the plan's size once begun, and every part of every window that passed its checks. */
+type LivePlan = { phase: BrainPhase | null; chapters: number; windows: number; byWindow: ReadonlyMap<number, StreamWindowPart[]> };
+const NO_LIVE: LivePlan = { phase: null, chapters: 0, windows: 0, byWindow: new Map() };
+/** The chapters whose every part has arrived, in story order: a chapter split across two windows is written once both are. */
+function writtenChapters(l: LivePlan): { n: number; title: string; scenes: StreamWindowPart["scenes"] }[] {
+  const by = new Map<number, StreamWindowPart[]>();
+  for (const parts of l.byWindow.values()) {
+    for (const p of parts) by.set(p.chapter_n, [...(by.get(p.chapter_n) ?? []), p]);
+  }
+  return [...by.entries()].sort(([a], [b]) => a - b).flatMap(([n, parts]) => {
+    const ordered = parts.sort((a, b) => a.part - b.part);
+    if (ordered.some((p, i) => p.parts !== ordered.length || p.part !== i + 1)) return [];
+    return [{ n, title: ordered[0].title, scenes: ordered.flatMap((p) => p.scenes) }];
+  });
+}
 /** The server's choice of models for the draft (app/api/brain/turn `models`), by name; a role with none on sale is null. */
 type FilmModels = { clip: { id: string; name: string } | null; keyframe: { id: string; name: string } | null };
 function readModels(v: unknown): FilmModels | null {
@@ -254,6 +270,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [planning, setPlanning] = useState(false);
   /** The plan being waited on is another tab's (0211's plan_running), said in its own words rather than "writing". */
   const [planOther, setPlanOther] = useState(false);
+  /** What a streamed press has delivered so far (LIVE_CREATION_PLAN §3.5): real phases and checked windows only, dropped at `end`. */
+  const [live, setLiveState] = useState<LivePlan | null>(null);
+  const liveRef = useRef<LivePlan | null>(null);
+  /** The stream was cut and the plan is followed through its lease: the last live view stays, with words that say so. */
+  const [streamCut, setStreamCut] = useState(false);
+  const setLive = useCallback((l: LivePlan | null) => {
+    liveRef.current = l;
+    setLiveState(l);
+  }, []);
   /** Aborted when the panel unmounts: a wait started by a press (choose) stops with it, never polls a closed panel (Lens M2). */
   const life = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -262,6 +287,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return () => ctl.abort();
   }, []);
   useEffect(() => () => clearBrainActivity(), []);
+  // A URL handover can start before the scoped history read returns the next session.
+  const selectedSession = useRef({ id: initialSession ?? null });
+  if (selectedSession.current.id !== (initialSession ?? null)) selectedSession.current = { id: initialSession ?? null };
   const [lease, setLease] = useState<PlanLease | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [opening, setOpening] = useState(false);
@@ -288,7 +316,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const announce = useCallback((sid: string, b: Brief | null) => {
     if (typeof window === "undefined") return;
-    window.dispatchEvent(new CustomEvent("nightshift:brain-brief", { detail: { session_id: sid, updated_at: new Date().toISOString() } }));
+    dispatchBrainCanvas({ kind: "brief", detail: { session_id: sid, updated_at: new Date().toISOString() } });
     const u = new URL(window.location.href);
     if (u.searchParams.get("brain") !== sid) {
       u.searchParams.set("brain", sid);
@@ -323,7 +351,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     setStep("asking");
     setProblem(null);
     setAsking(null);
-  }, [setSession]);
+    setLive(null);
+    setStreamCut(false);
+  }, [setLive, setSession]);
 
   /** A conversation that is not this person's here (gone): never continued, and taken off the URL. The canvas draws ?brain= from the
    *  page (LiveView), so it is a router replace, not history.replaceState: otherwise the canvas would keep drawing a conversation the
@@ -373,13 +403,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One of this person's conversations here, through the scoped history route; switching to another clears the last one's film. */
   const loadSession = useCallback(
-    async (sid: string): Promise<HistoryRead<null>> => {
+    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<null>> => {
       const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`), (b) => b);
+      if (!current()) return { ok: false, message: c.history.busy, retry: false };
       if (!r.ok) return r;
       const d = r.value as { session?: { step?: string }; card?: BrainCard | null; brief?: Brief | null; messages?: StoredMessage[]; plan?: unknown };
       if (sessionRef.current !== sid) {
         setFilm(null);
         setModels(null);
+        setLive(null);
+        setStreamCut(false);
       }
       // The plan's lease as the database keeps it (0211): what the wait below follows, across tabs and refreshes (Lens M1).
       setLease(readLease(d.plan));
@@ -394,7 +427,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       })));
       return { ok: true, value: null };
     },
-    [historyCall, historyUrl, setSession],
+    [c.history.busy, historyCall, historyUrl, setLive, setSession],
   );
 
   /** Retry of a conversation that could not be read: the same scoped read, in the turn's lock so it cannot race a message. */
@@ -617,9 +650,47 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     </div>
   );
 
-  const post = async (body: Record<string, unknown>) => {
-    const res = await fetch("/api/brain/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  /** A press may finish after Next replaces this conversation or this workspace. Keep its events on the original board. */
+  const pressScope = () => {
+    const signal = life.current?.signal;
+    const selected = selectedSession.current;
+    return (sid: string | null) => !!signal && !signal.aborted && sessionRef.current === sid && selectedSession.current === selected;
+  };
+
+  /** Relay verified windows to the board alongside the panel. Provisional text never becomes a saved brief or quote. */
+  const relay = (e: BrainStreamEvent, sid: string | null) => {
+    const cur = liveRef.current ?? NO_LIVE;
+    let next: LivePlan;
+    if (e.type === "phase") next = { ...cur, phase: e.phase };
+    else if (e.type === "plan.begun") next = { ...NO_LIVE, phase: "planning", chapters: e.chapters, windows: e.windows };
+    else if (e.type === "plan.window" || (e.type === "retract" && e.what === "plan.window")) {
+      const byWindow = new Map(cur.byWindow);
+      if (e.type === "plan.window") byWindow.set(e.index, e.parts);
+      else if (e.index === null) byWindow.clear();
+      else byWindow.delete(e.index);
+      next = { ...cur, byWindow };
+    } else return;
+    setLive(next);
+    // The button already announces thinking/planning on both JSON and stream. The stream supplies measured progress from here on.
+    if (!sid || !next.phase || next.phase === "thinking" || (next.phase === "planning" && e.type === "phase")) return;
+    const chapters = writtenChapters(next);
+    const preview = chapters.flatMap((chapter) => chapter.scenes.map(({ title, seconds, visual_prompt, character_ids, location_id, prop_ids }) =>
+      ({ title, seconds, visual_prompt, character_ids, location_id, prop_ids })));
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: next.phase,
+      ...(next.windows ? { plan: { windows: next.byWindow.size, of: next.windows, chapters_written: chapters.length, chapters: next.chapters } } : {}),
+      ...(preview.length ? { preview } : {}) } });
+  };
+
+  const post = async (body: Record<string, unknown>, current: (sid: string | null) => boolean, sid: string | null) => {
+    // Every press asks for the stream; a server with it off answers today's JSON. A handoff only records the confirmed start.
+    const raw = await fetch("/api/brain/turn", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body.action === "handoff" ? body : { ...body, stream: true }) });
+    const a = await readBrainAnswer(raw, (e) => {
+      if (current(sid)) relay(e, sid);
+    });
+    if (!current(sid)) return null;
+    const res = { ok: a.ok, status: a.status };
+    const d = a.body;
     if (d.quota && typeof d.quota === "object") {
       const q = d.quota as { used: number; limit: number | null; trial_left?: number | null; reserved?: unknown };
       // A turn's own answer says what is held now (0232); without it, what the panel last read stays.
@@ -644,15 +715,23 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     setProblem(null);
     setAsking(label || null);
     // Whether this press opened with a null "thinking": only that one may be closed by a null "end" (#989's rule).
-    const openedNull = sessionRef.current === null;
-    dispatchBrainCanvas({ kind: "activity", detail: { session_id: sessionRef.current, phase: "thinking" } });
+    let finishedSession = sessionRef.current;
+    const openedNull = finishedSession === null;
+    const current = pressScope();
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: finishedSession, phase: "thinking" } });
     try {
-      const { res, d } = await post(body);
-      const sid = (d.session as { id?: string } | undefined)?.id ?? sessionRef.current;
+      const answer = await post(body, current, finishedSession);
+      if (!answer) return false;
+      const { res, d } = answer;
+      const sid = (d.session as { id?: string } | undefined)?.id ?? finishedSession;
       if (res.status === 409 && d.error === "duplicate_request") {
         // That press already went through (a network retry): show what the server has, add nothing.
-        const r = sid ? await loadSession(sid) : null;
+        const prior = finishedSession;
+        const r = sid ? await loadSession(sid, () => current(prior)) : null;
+        if (r?.ok) finishedSession = sid;
+        if (!current(finishedSession)) return false;
         if (!sid || !r || r.ok) {
+          if (sid) announce(sid, null);
           setAsking(null);
           return true;
         }
@@ -669,6 +748,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const isNew = !!sid && sid !== sessionRef.current;
       if (isNew) {
         setSession(sid);
+        finishedSession = sid;
         setReloadKey((k) => k + 1);
       }
       if (!res.ok) {
@@ -708,16 +788,17 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setAsking(null);
       return true;
     } catch {
-      setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
+      if (current(finishedSession)) setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
       return false;
     } finally {
       inFlight.current = false;
       setBusy(false);
-      if (sessionRef.current) dispatchBrainCanvas({ kind: "activity", detail: { session_id: sessionRef.current, phase: "end" } });
-      // A first send that made no session: the canvas is told it ended without an answer, so it never keeps "planning" (Atlas).
-      else if (openedNull) dispatchBrainCanvas({ kind: "activity", detail: { session_id: null, phase: "end", reason: "failed" } });
-      // A card's option that was pressed is gone with the card: focus goes back to the box, not to <body> (Pixel P5).
-      setTimeout(refocus, 0);
+      if (current(finishedSession)) {
+        setLive(null);
+        if (finishedSession) dispatchBrainCanvas({ kind: "activity", detail: { session_id: finishedSession, phase: "end" } });
+        else if (openedNull) dispatchBrainCanvas({ kind: "activity", detail: { session_id: null, phase: "end", reason: "failed" } });
+        setTimeout(refocus, 0);
+      }
     }
   };
 
@@ -756,6 +837,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
    */
   const waitForPlan = async (sid: string, w: { title: string; index: number; until: number; other?: boolean }, signal: AbortSignal) => {
     if (inFlight.current) return;
+    const current = pressScope();
     inFlight.current = true;
     setBusy(true);
     setPlanning(true);
@@ -767,10 +849,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     try {
       while (Date.now() < w.until) {
         await new Promise((r) => setTimeout(r, 5_000));
-        if (signal.aborted || sessionRef.current !== sid) return;
+        if (signal.aborted || !current(sid)) return;
         const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`),
           (b) => b as { session?: { step?: string }; brief?: Brief | null; plan?: PlanLease | null });
-        if (signal.aborted) return;
+        if (signal.aborted || !current(sid)) return;
         const lease = r.ok ? readLease(r.value.plan) : null;
         const b = r.ok ? r.value.brief : null;
         if (lease?.state === "failed") {
@@ -780,11 +862,12 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         if (lease?.state === "done" || (r.ok && r.value.session?.step === "ready" && b?.version === 1 && b.title === w.title && b.scenes?.length)) {
           keepPlan(sid, null);
           setAsking(null);
-          await loadSession(sid);
+          const opened = await loadSession(sid, () => !signal.aborted && current(sid));
+          if (opened.ok && current(sid)) announce(sid, null);
           return;
         }
       }
-      if (signal.aborted) return;
+      if (signal.aborted || !current(sid)) return;
       // Failed, or the route's time is over and nothing was stored: a new press is safe now.
       keepPlan(sid, null);
       const reason = failed ?? "expired";
@@ -792,8 +875,11 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
                    retry: NO_RETRY_REASONS.has(reason) ? null : () => void chooseRef.current(w.index) });
     } finally {
       inFlight.current = false;
-      if (sessionRef.current === sid) dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: "end" } });
+      if (current(sid)) dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: "end" } });
       if (!signal.aborted) {
+        // The followed plan is over (read again, or failed): the view kept from a cut stream goes with it.
+        setLive(null);
+        setStreamCut(false);
         setPlanning(false);
         setBusy(false);
       }
@@ -837,6 +923,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
+    setLive(null);
+    setStreamCut(false);
     const outline = [...messages].reverse().find((m) => m.role === "assistant")?.scenarios?.[index];
     // Only a short outline with no storyboard yet is written now (lib/server/brain/plan.ts); anything else answers at once.
     const writes = brief?.kind !== "long" && !!outline && !outline.scenes?.length;
@@ -847,9 +935,12 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setAsking(outline.title);
       keepPlan(session, { rid, index, title: outline.title, at: Date.now() });
     }
+    const current = pressScope();
     let waiting: { title: string; index: number; until: number; other?: boolean } | null = null;
     try {
-      const { res, d } = await post({ action: "choose", session, index, request_id: rid });
+      const answer = await post({ action: "choose", session, index, request_id: rid }, current, session);
+      if (!answer) return;
+      const { res, d } = answer;
       // Another copy of this choice is being written (this press again, another tab: 0211's plan_running): wait for it, spend
       // nothing more.
       if (res.status === 409 && (d.error === "duplicate_request" || d.error === "plan_running")) {
@@ -857,7 +948,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         const p = pendingPlan(session);
         waiting = Number.isFinite(until) ? { title: outline?.title ?? "", index, until, other: d.error === "plan_running" }
           : p ? { title: p.title, index: p.index, until: p.at + PLAN_WAIT_MS } : null;
-        if (!waiting) await loadSession(session);
+        if (!waiting) {
+          const opened = await loadSession(session, () => current(session));
+          if (opened.ok && current(session)) announce(session, null);
+        }
         return;
       }
       keepPlan(session, null);
@@ -878,15 +972,27 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setFilm(d.film ? { id: (d.film as { id: string }).id, quote: coerceQuote(d.film_quote), index } : null);
       setModels(readModels(d.models));
       announce(session, d.brief as Brief);
-    } catch {
-      setProblem({ text: c.errors.unavailable, retry: () => void choose(index, rid) });
+    } catch (e) {
+      // The stream was cut before its `end` (a proxy, a phone that slept): the plan goes on on the server (§3.2), so this tab
+      // follows it the way a refresh does, through 0211's lease, instead of saying it failed or pressing again.
+      if (!current(session)) return;
+      const p = e instanceof BrainStreamCut ? pendingPlan(session) : null;
+      if (p) {
+        waiting = { title: p.title, index: p.index, until: p.at + PLAN_WAIT_MS };
+        setStreamCut(true);
+      } else setProblem({ text: c.errors.unavailable, retry: () => void choose(index, rid) });
     } finally {
       inFlight.current = false;
+      // A cut stream keeps its last view while the plan is followed (Pixel): what was shown is still true, only the socket went.
       setPlanning(false);
       setBusy(false);
-      if (sessionRef.current === session) dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: "end" } });
-      setTimeout(refocus, 0);
-      if (waiting && life.current) void waitForPlan(session, waiting, life.current.signal);
+      if (current(session)) {
+        const cut = !!waiting && liveRef.current !== null;
+        if (!cut) setLive(null);
+        dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: "end" } });
+        setTimeout(refocus, 0);
+        if (waiting && life.current) void waitForPlan(session, waiting, life.current.signal);
+      }
     }
   };
   useEffect(() => {
@@ -898,8 +1004,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const recordHandoff = async (filmId: string, sid: string) => {
     handedOff.current = filmId;
     setHandoffFailed(null);
-    const ok = await post({ action: "handoff", session: sid, handoff: { kind: "film", film_id: filmId } }).then((r) => r.res.ok, () => false);
-    if (sessionRef.current !== sid) return;
+    const current = pressScope();
+    const ok = await post({ action: "handoff", session: sid, handoff: { kind: "film", film_id: filmId } }, current, sid)
+      .then((r) => r?.res.ok ?? false, () => false);
+    if (!current(sid)) return;
     if (ok) setStep("created");
     else {
       handedOff.current = null;
@@ -1215,10 +1323,52 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return { id: idFor(p.key), q: p.q, a: p.a, extra };
   });
 
+  /** The storyboard as the stream delivered it: the real chapter count, and each chapter's checked scenes once all its parts
+   *  arrived, labelled "Written" (never a model's raw text, §3.5). Nothing here is chosen or priced: that is `end`'s. */
+  /** The one line the planning status region says: swapped in place, so a screen reader hears each change once (Pixel). */
+  const planLine = (): string => {
+    if (planOther) return c.errors.plan_running;
+    if (streamCut) return c.planConnectionLost;
+    const l = live;
+    if (!l) return c.planWriting;
+    const done = writtenChapters(l).length;
+    return l.phase === "pricing" ? c.planPricing
+      : l.phase === "saving" ? c.planSaving
+      : l.chapters > 0 && done >= l.chapters ? fmt(c.planAllWritten, { total: l.chapters })
+      : l.chapters > 0 ? fmt(c.planProgress, { n: done, total: l.chapters })
+      : c.planWriting;
+  };
+  const livePlan = (l: LivePlan) => {
+    const done = writtenChapters(l);
+    if (!done.length) return null;
+    return (
+      <div className="flex flex-col gap-2" data-live-plan="">
+        {done.map((ch) => (
+          <section key={ch.n} className="flex min-w-0 flex-col gap-1" aria-label={fmt(c.planChapter, { n: ch.n, title: ch.title })}>
+            <p className="min-w-0 text-xs [overflow-wrap:anywhere]">
+              <span className="font-semibold uppercase tracking-wide text-[var(--color-muted)]">{c.planWritten}</span>{" "}
+              {fmt(c.planChapter, { n: ch.n, title: ch.title })}
+            </p>
+            <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs">
+              {ch.scenes.map((s, i) => (
+                <li key={i}>
+                  {s.title && <span className="font-medium">{s.title}: </span>}
+                  <span className="line-clamp-2 font-mono text-[var(--color-muted)] [overflow-wrap:anywhere]" title={s.visual_prompt}>{s.visual_prompt}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    );
+  };
+
   const notice: ReactNode = problem || planning || (hasTail && turns.length === 0) ? (
     <>
       {hasTail && turns.length === 0 && tail}
-      {planning && <p className="chat-note" role="status">{planOther ? c.errors.plan_running : c.planWriting}</p>}
+      {/* The chapters first, the one status line under them: the count stays in view under the list at 360 px (Pixel). */}
+      {planning && !planOther && live && livePlan(live)}
+      {planning && <p className="chat-note" role="status">{planLine()}</p>}
       {/* After a press: the same block as before one (gateBlock). No ProviderUnavailable: its words name a provider and offer
           another model. */}
       {problem && gateRemedy(problem.code) && gateBlock(gateRemedy(problem.code)!, String(problem.code), problem.retry)}

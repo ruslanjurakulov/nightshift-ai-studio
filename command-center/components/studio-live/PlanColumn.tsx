@@ -6,13 +6,14 @@ import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
-import { onBrainActivity, onBrainHandoff, type BrainActivity, type BrainHandoff } from "@/lib/studio/brainActivity";
+import { coerceBrief } from "@/lib/studio/liveGraph";
+import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainActivity, type BrainHandoff } from "@/lib/brain/canvas-events";
 import { adoptSession, enteringIds, initialView, parseViewMemory, VIEW_MEMORY_KEY, viewOnSend, type ColumnView, type ViewMemory } from "@/lib/studio/planBoard";
 import { planItems } from "@/lib/studio/planGrid";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
 import { CanvasActiveContext } from "@/components/studio-canvas/canvasActive";
-import { BRAIN_BRIEF_EVENT, useBrainBrief } from "./useBrainBrief";
+import { useBrainBrief } from "./useBrainBrief";
 import { useBoardModel } from "./useBoardModel";
 import { Details } from "./Details";
 import { LiveLane } from "./LiveLane";
@@ -101,13 +102,13 @@ const clock = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+const NO_PRICES = new Map<string, number>();
 const cardOf = (nodeId: string) => (/^scene#\d+:(keyframe|clip)$/.test(nodeId) ? nodeId.split(":")[0] : nodeId);
 
 /**
  * The Studio's column beside Nightshift AI (docs/studio/S3_LIVE_MEASURE.md). Measured on main, the canvas there never changed during
- * a whole conversation. Now the column shows the plan as the conversation builds it, read once per finished turn (the panel's
- * `nightshift:brain-brief`, through useBrainBrief), and says when a turn or a storyboard is out (`nightshift:brain-activity`). No
- * polling timer and no new route.
+ * a whole conversation. It draws checked chapters while the stream is open and replaces them with the saved brief when the turn
+ * ends. The preview is only for this conversation and is never used to quote or start the film.
  *
  * After Create the same board turns to the film in place (LIVE_CREATION_PLAN §3.9): the panel's `nightshift:brain-handoff`, the
  * page's `&film=` (a refresh), or the brief's own handoff (a refresh with only `?brain=`) names the film, and the cards light from its
@@ -168,6 +169,10 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
   }, [session]);
 
   const [activity, setActivity] = useState<BrainActivity | null>(null);
+  useEffect(() => {
+    // Returning to a conversation reads its brief again. A preview that belonged to its last visit stays discarded.
+    setActivity((current) => current?.session_id === session ? current : null);
+  }, [session]);
   /** A send is out and has not been answered: an "end" with no answer since is a failed turn (Pixel M3). */
   const awaiting = useRef(false);
   const [noAnswer, setNoAnswer] = useState(false);
@@ -278,8 +283,10 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
 
   const read = useBrainBrief(session);
   const brief = read.load.state === "ready" ? read.load.brief : null;
-  const phase = activity && activity.session_id === session && activity.phase !== "end" ? activity.phase : null;
-  const planCounts = phase === "planning" ? (activity?.plan ?? null) : null;
+  const currentActivity = activity?.session_id === session && activity.phase !== "end" ? activity : null;
+  const phase = currentActivity?.phase ?? null;
+  const planCounts = phase === "planning" ? (currentActivity?.plan ?? null) : null;
+  const preview = currentActivity?.preview;
 
   // The film this conversation became, first from what this page heard (the panel's handoff), then from the server's record of it
   // (the brief's handoff: the truth after a refresh), then from the URL's `&film=` (a refresh before the brief is read, or a handoff
@@ -315,10 +322,17 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
   const liveGraph = filmTrusted && live.load.state === "ready" && live.load.key === filmKey ? live.load.graph : null;
 
   // One model across Create (`plan` stays the conversation): the film's reading folds into the brief's board, the same cards by id.
-  const boardInput = useMemo<BoardInput | null>(
-    () => (liveGraph ? { source: "live", graph: liveGraph, brief } : brief ? { source: "brief", brief, writing: phase === "planning" } : null),
-    [liveGraph, brief, phase],
-  );
+  const boardInput = useMemo<BoardInput | null>(() => {
+    if (liveGraph) return { source: "live", graph: liveGraph, brief };
+    if (!brief) return null;
+    if (brief.kind === "short" && preview?.length) {
+      const scenes = coerceBrief({ scenes: preview.map((scene, index) => ({
+        ...scene, id: `s${index + 1}`, n: index + 1, duration_s: scene.seconds,
+      })) })!.scenes;
+      return { source: "brief", brief: { ...brief, scenes, prices: NO_PRICES }, writing: true };
+    }
+    return { source: "brief", brief, writing: phase === "planning" };
+  }, [liveGraph, brief, phase, preview]);
   const model = useBoardModel(boardInput, session);
   const making = model?.stage === "making" || model?.stage === "assembled";
   const graph = model?.graph ?? null;

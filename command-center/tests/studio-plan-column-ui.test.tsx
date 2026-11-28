@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { Profiler, useContext, useState, type ReactNode } from "react";
 import { CanvasActiveContext } from "../components/studio-canvas/canvasActive";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
-import { clearBrainActivity, dispatchBrainCanvas, type BrainActivity } from "../lib/studio/brainActivity";
+import { clearBrainActivity, dispatchBrainCanvas, type BrainActivity } from "../lib/brain/canvas-events";
 import { VIEW_MEMORY_KEY } from "../lib/studio/planBoard";
 
 vi.mock("@/lib/i18n/context", async () => {

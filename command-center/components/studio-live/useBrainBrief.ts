@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BRAIN_BRIEF_EVENT } from "@/lib/brain/canvas-events";
 import { coerceBrief, type Brief, type BriefHandoff } from "@/lib/studio/liveGraph";
 import type { LiveTarget } from "./useLiveGraph";
 
@@ -13,9 +14,6 @@ export type BriefLoad =
   | { state: "expired" }
   /** Nightshift AI is off for this workspace, or the server has no Brain yet. */
   | { state: "unavailable" };
-
-/** The browser event the Nightshift AI panel dispatches whenever the brief changes (docs/studio/NIGHTSHIFT_AI.md). */
-export const BRAIN_BRIEF_EVENT = "nightshift:brain-brief";
 
 const IDLE: BriefLoad = { state: "loading" };
 

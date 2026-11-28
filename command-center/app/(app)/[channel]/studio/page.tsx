@@ -135,6 +135,7 @@ export default async function StudioPage({
   const initialSession = one(sp.ai) === "new" ? null : brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
   return (
     <StudioSplit
+      key={`${user?.id ?? "anon"}:${orgId}:${slug}`}
       initialSession={initialSession}
       className="grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]"
       chat={
