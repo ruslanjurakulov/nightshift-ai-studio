@@ -8,6 +8,7 @@ import { lengthText as lengthFor } from "@/components/films/lengthText";
 import {
   FILM_ASPECTS,
   FILM_LANGUAGES,
+  FILM_OUTPUT_RESOLUTIONS,
   REF_KINDS,
   TARGET_SECONDS,
   type Film,
@@ -59,6 +60,8 @@ export function ProjectPanel({
   const has = (code: Problem["code"]) => problems.some((p) => p.code === code);
   // A saved target that is not one of the offered lengths (another client set it) stays selectable as itself.
   const lengths = [...new Set<number>([...TARGET_SECONDS, settings.targetSeconds])].sort((a, b) => a - b);
+  const resolution = (settings.resolution === undefined ? film.resolution : settings.resolution) ?? "";
+  const legacyResolution = resolution !== "" && !FILM_OUTPUT_RESOLUTIONS.some((r) => r === resolution);
 
   return (
     <>
@@ -127,6 +130,21 @@ export function ProjectPanel({
                   {t.create.aspects[a]}
                 </option>
               ))}
+            </select>
+          </div>
+          <div className="fs-field">
+            <label htmlFor={`${id}-resolution`}>{t.canvas.outputResolution}</label>
+            <select
+              id={`${id}-resolution`}
+              className="ns-field"
+              value={resolution}
+              disabled={readOnly}
+              aria-invalid={legacyResolution || undefined}
+              onChange={(e) => onSettings({ resolution: e.target.value || null }, "resolution")}
+            >
+              {legacyResolution && <option value={resolution} disabled>{fmt(t.canvas.unsupportedResolution, { resolution })}</option>}
+              <option value="">{t.canvas.defaultResolution}</option>
+              {FILM_OUTPUT_RESOLUTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
         </div>

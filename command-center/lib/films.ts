@@ -34,6 +34,7 @@ export const FILM_LANGUAGES = ["en", "ru", "uz"] as const;
 export type FilmLanguage = (typeof FILM_LANGUAGES)[number];
 export const FILM_ASPECTS = ["16:9", "9:16", "1:1"] as const;
 export type FilmAspect = (typeof FILM_ASPECTS)[number];
+export const FILM_OUTPUT_RESOLUTIONS = ["720p", "768p", "1080p"] as const;
 export const SOURCE_KINDS = ["topic", "script"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const FIRST_FRAMES = ["keyframe", "previous", "asset"] as const;
@@ -135,6 +136,8 @@ export interface Film {
   sourceText: string;
   language: FilmLanguage;
   aspect: FilmAspect;
+  /** Saved master resolution, including values from clients that offered more sizes. */
+  resolution: string | null;
   targetSeconds: number;
   status: FilmStatus;
   version: number;
@@ -287,6 +290,7 @@ function coerceFilm(raw: unknown): Film | null {
     sourceText: str(r.source_text) ?? "",
     language,
     aspect,
+    resolution: str(r.resolution),
     targetSeconds,
     status,
     version,
@@ -493,6 +497,8 @@ export interface SettingsDraft {
   title: string;
   language: FilmLanguage;
   aspect: FilmAspect;
+  /** Older saved local drafts lack this field. */
+  resolution?: string | null;
   targetSeconds: number;
 }
 
@@ -598,7 +604,13 @@ export function refsPatch(refs: readonly RefDraft[]): Record<string, unknown>[] 
 }
 
 export function settingsPatch(s: SettingsDraft): Record<string, unknown> {
-  return { title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds };
+  return {
+    title: cleanText(s.title, false),
+    language: s.language,
+    aspect: s.aspect,
+    target_seconds: s.targetSeconds,
+    ...(s.resolution === undefined ? {} : { resolution: s.resolution }),
+  };
 }
 
 /** Every key a browser may send in a save (0166's save_film accepts these and refuses any other). */

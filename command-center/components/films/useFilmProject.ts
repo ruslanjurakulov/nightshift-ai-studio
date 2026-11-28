@@ -43,7 +43,13 @@ export interface Snapshot {
 
 export function snapshotOf(view: FilmView): Snapshot {
   return {
-    settings: { title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds },
+    settings: {
+      title: view.film.title,
+      language: view.film.language,
+      aspect: view.film.aspect,
+      resolution: view.film.resolution,
+      targetSeconds: view.film.targetSeconds,
+    },
     scenes: view.scenes.map(sceneToDraft),
     refs: view.refs.map(refToDraft),
   };
@@ -122,6 +128,7 @@ function isSnapshot(x: unknown): x is Snapshot {
   const d = x as Record<string, unknown>;
   const st = d.settings as Record<string, unknown> | undefined;
   if (!st || typeof st.title !== "string" || typeof st.language !== "string" || typeof st.aspect !== "string" || typeof st.targetSeconds !== "number") return false;
+  if (st.resolution != null && typeof st.resolution !== "string") return false;
   if (!Array.isArray(d.refs) || !Array.isArray(d.scenes)) return false;
   return d.scenes.every((s: unknown) => {
     const c = s as Record<string, unknown>;
