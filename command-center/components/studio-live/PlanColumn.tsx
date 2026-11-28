@@ -38,7 +38,6 @@ const STAGGER_MS = 40;
 const REVEAL_MS = 480;
 const STILL_WORKING_MS = 10_000;
 /** The Plan column's own lane open/closed choice: folded by default on a short window, unlike the live page's. */
-const PLAN_LANE_KEY = "ns.studio.plan.lane";
 const FAILED_WORDS = new Set(["take_failed", "assembly_failed"]);
 
 /**
@@ -133,9 +132,6 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
   const c = t.studioLive;
   const p = c.plan;
   const phone = usePhone();
-  // A short window (1440×900) keeps the board's rows: the film's Timeline starts folded under it (Pixel M2).
-  const [tall, setTall] = useState(false);
-  useEffect(() => setTall(window.innerHeight >= 1000), []);
   const path = useChannelPath();
   const split = useContext(StudioSplitContext);
   const offer = useContext(StudioScenarioContext)?.offer;
@@ -635,14 +631,13 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
                 <span className="plan-sweep" aria-hidden />
               </div>
             ) : null}
-            {body}
             {making && filmKey ? (
               <div className="plan-live-below" data-testid="plan-live-below">
-                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry}
-                  storageKey={PLAN_LANE_KEY} defaultOpen={tall && !phone} />
-                {graph?.activity ? <PlanActivity activity={graph.activity} /> : null}
+                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry} />
               </div>
             ) : null}
+            {body}
+            {making && filmKey && graph?.activity ? <PlanActivity activity={graph.activity} /> : null}
             {!showingProposals && items && absentLine ? <p className="ds-t-caption plan-absent">{absentLine}</p> : null}
           </section>
         ) : null}

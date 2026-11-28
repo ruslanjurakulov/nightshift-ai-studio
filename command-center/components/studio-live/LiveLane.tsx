@@ -1,17 +1,6 @@
 "use client";
 
-/**
- * The lane under a live film's board (docs/studio/S3_GAPS.md G1, G3, G5, G6): the film's clips and narration as they land, a
- * progress row above them, and the final video at the end. An adapter: liveLane (lib/studio/liveLane.ts) reads the film,
- * laneRows (lib/studio/liveLaneRows.ts) turns it into rows, and the canvas's LaneStrip draws them.
- *
- * Read-only (CLAUDE.md rule 3): a press on a piece opens its step in the view's details, "Try now" is one more GET of the same
- * read-only route, and the only other control is the existing download of a master that exists. Nothing here starts, retries,
- * renders or spends. There is no player and no playhead: nothing plays until there is a file.
- *
- * LiveView owns the page's status announcements (loading, stale, error); this lane adds only one polite line per reading that
- * made something, and none on the first reading.
- */
+/** The shared read-only preview, timeline and assembly result for a film’s current workspace. */
 import { LiveFilmProgress } from "./LiveFilmProgress";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +8,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
-import { LaneStrip } from "@/components/studio-canvas/LaneStrip";
+import { LiveCutPanel } from "./LiveCutPanel";
+import { liveSceneStills } from "@/lib/studio/liveCut";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { liveLane, type LiveLane as Lane } from "@/lib/studio/liveLane";
 import {
@@ -43,7 +33,6 @@ import "./live-lane.css";
 
 const PHONE = "(max-width: 767px)";
 const NO_DURATIONS: ReadonlyMap<string, number> = new Map();
-const LANE_OPEN_KEY = "ns.studio.live.lane";
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const reduced = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -77,17 +66,6 @@ export function nodeOfPiece(id: string, master: MasterCell | null = null, sceneN
   return null;
 }
 
-/** A card's box on the BOARD only: at list width there is no board, and a tag dropping in from above is the honest start. */
-function boardCard(nodeId: string): DOMRect | null {
-  const all = Array.from(document.querySelectorAll<HTMLElement>(".lv-board [data-node-id]"));
-  // The Plan column folds a scene's picture and clip into one card, `scene#<n>` (planGrid): a step of it lands on that card (Lens M5).
-  const scene = /^(scene#\d+):(keyframe|clip)$/.exec(nodeId)?.[1];
-  const el = all.find((e) => e.dataset.nodeId === nodeId) ?? (scene ? all.find((e) => e.dataset.nodeId === scene) : undefined);
-  return el ? el.getBoundingClientRect() : null;
-}
-/** A scene's two steps are one row on the lane's side: either one selected selects that scene's clip row. */
-const sceneOf = (nodeId: string | null) => (nodeId ? (/^(scene#\d+):(keyframe|clip)$/.exec(nodeId)?.[1] ?? nodeId) : null);
-
 /** A pill (or the master) by its piece id, compared as data: no selector string to escape. */
 function pillEl(id: string): HTMLElement | undefined {
   return Array.from(document.querySelectorAll<HTMLElement>("[data-lane-seg], [data-lane-master]")).find((e) => e.dataset.laneSeg === id || e.dataset.laneMaster === id);
@@ -100,8 +78,6 @@ export function LiveLane({
   selected,
   onOpen,
   retry,
-  storageKey = LANE_OPEN_KEY,
-  defaultOpen,
 }: {
   load: LiveLoad;
   /** The plan on screen: a reading of another plan (one render after a switch) is not drawn. */
@@ -112,9 +88,6 @@ export function LiveLane({
   onOpen: (nodeId: string | null) => void;
   /** useLiveGraph's own "read again now" (a GET of the read-only route). */
   retry: () => void;
-  /** Where the Timeline's open/closed choice is kept, and its state before the person chooses (the Plan column's own). */
-  storageKey?: string;
-  defaultOpen?: boolean;
 }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -123,13 +96,18 @@ export function LiveLane({
   const path = useChannelPath();
   const reading = load.state === "ready" && load.key === planKey ? load.film : null;
 
+  const stills = useMemo(() => reading ? liveSceneStills(reading) : new Map<string, string>(), [reading]);
+  const scenes = reading?.film.view.scenes;
+  const titles = useMemo(() => new Map((scenes ?? []).map((scene) => [scene.id, scene.title])), [scenes]);
+  const musicId = reading && !reading.film.musicMissing ? reading.film.musicAssetId : null;
   // States and assets do not depend on lengths: one pass without them names the files to ask the library about.
   const base = useMemo(() => (reading ? liveLane(reading, NO_DURATIONS) : null), [reading]);
-  const assetIds = useMemo(
-    () => (base ? [...base.video, ...base.audio, ...(base.master ? [base.master] : [])].flatMap((p) => (p.assetId ? [p.assetId] : [])) : []),
-    [base],
-  );
-  const { urls, durations } = useMediaUrls(assetIds);
+  const assetIds = useMemo(() => [
+    ...stills.values(),
+    ...(musicId ? [musicId] : []),
+    ...(base ? [...base.video, ...base.audio, ...(base.master ? [base.master] : [])].flatMap((p) => p.assetId ? [p.assetId] : []) : []),
+  ], [base, musicId, stills]);
+  const { urls, durations, refresh } = useMediaUrls(assetIds);
   const lane = useMemo(() => (reading ? liveLane(reading, durations) : null), [reading, durations]);
 
   // What landed since the previous reading of this film, worked out while rendering the new reading (one commit per poll, not a
@@ -162,12 +140,12 @@ export function LiveLane({
   // close focuses the board's card first; this runs after it).
   const opened = useRef<{ pill: string; node: string } | null>(null);
   const pick = useCallback(
-    (id: string) => {
+    (id: string, scroll = true) => {
       const node = nodeOfPiece(id, cell, sceneNo);
       if (!node) return;
       opened.current = { pill: id, node };
       onOpen(node);
-      requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=live-details]")?.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" }));
+      if (scroll) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=live-details]")?.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" }));
     },
     [onOpen, cell, sceneNo],
   );
@@ -182,20 +160,6 @@ export function LiveLane({
       pillEl(from.pill)?.focus({ preventScroll: true });
     } else if (selected !== from.node) opened.current = null;
   }, [selected]);
-  const flightFrom = useCallback(
-    (id: string) => {
-      const node = nodeOfPiece(id, null, sceneNo);
-      return node ? boardCard(node) : null;
-    },
-    [sceneNo],
-  );
-  const selectedRow = selected
-    ? ([...rows, ...(master ? [master] : [])].find((r) => {
-        const n = nodeOfPiece(r.id, cell, sceneNo);
-        return n === selected || (n !== null && sceneOf(n) === sceneOf(selected) && sceneOf(n) !== n);
-      })?.id ?? null)
-    : null;
-
   if (!reading || !lane) {
     if (load.state === "loading" || (load.state === "ready" && !reading)) {
       // LiveView announces the loading; this is only its shape, marked busy.
@@ -282,7 +246,6 @@ export function LiveLane({
           </span>
         ) : null}
         <span className="ll-grow" />
-        {!phone && !empty ? <span className="ll-note">{w.noPlayhead}</span> : null}
       </div>
       <LiveFilmProgress reading={reading} stale={stale} />
       {empty ? (
@@ -293,22 +256,9 @@ export function LiveLane({
           </Link>
         </p>
       ) : (
-        <LaneStrip
-          rows={rows}
-          selected={selectedRow}
-          onPick={pick}
-          phone={phone}
-          landedIds={fly.of === base ? fly.ids : []}
-          flightFrom={flightFrom}
-          storageKey={storageKey}
-          defaultOpen={defaultOpen}
-          testId="live-lane-strip"
-          label={w.label}
-          showTotal={false}
-          startFlag={false}
-          showNote={false}
-          pillLabel="tag"
-          master={master ?? undefined}
+        <LiveCutPanel key={film.id} lane={lane} rows={rows} master={master} aspect={film.aspect} stale={stale} urls={urls}
+          musicId={musicId} hasNarration={!!scenes?.some((scene) => scene.narration.trim())}
+          stills={stills} titles={titles} landedIds={fly.of === base ? fly.ids : []} onPick={pick} onError={refresh}
           masterAction={
             cell?.state === "ready" ? (
               <div data-testid="live-lane-download">
