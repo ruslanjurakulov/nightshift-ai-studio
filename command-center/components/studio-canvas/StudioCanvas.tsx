@@ -55,6 +55,7 @@ import { FinishRing, KIND_ICONS, Lamp, statusLine } from "./parts";
 import { AnimatedGradient, BorderBeam } from "@/components/ui/effects";
 import { Board } from "./FlowBoard";
 import { CanvasLane } from "./CanvasLane";
+import { lastTimelineFilm, timelineFilmKey } from "@/lib/studio/timeline-film";
 import { LAMP, inputOf, jobAsset, kindOpen, nodeAsset, nodeStatus, resultView, type JobReading, type NodeStatus } from "./nodeState";
 import "./studio-canvas.css";
 
@@ -73,8 +74,6 @@ const DOCK_ROOM = 80;
 const FOCUS_Y = 120;
 /** Where the app's header offers this page its bar (components/Header.tsx, Studio only). */
 export const BAR_SLOT_ID = "studio-bar-slot";
-/** The project last opened on the Timeline, in this browser (localStorage), so the view toggle can return to it. */
-export const TIMELINE_FILM_KEY = "ns.studio.timeline.film";
 
 const makeId = () => {
   try {
@@ -133,12 +132,14 @@ export function StudioCanvas({
   userId,
   channel,
   filmStudio,
+  filmId,
 }: {
   data: PanelData;
   userId: string;
   channel: string;
   /** NIGHTSHIFT_FILM_STUDIO, resolved for this viewer by the server: the Projects entry is listed only then. */
   filmStudio: boolean;
+  filmId?: string | null;
 }) {
   const { t, fmt } = useI18n();
   const c = t.studioCanvas;
@@ -787,7 +788,8 @@ export function StudioCanvas({
     </div>
   );
 
-  const bar = <ProjectBar filmStudio={filmStudio} onSearch={() => setPalette("all")} inline={!slot} view="canvas" />;
+  const filmKey = timelineFilmKey(orgId, channel, userId === "anon" ? null : userId);
+  const bar = <ProjectBar filmStudio={filmStudio} onSearch={() => setPalette("all")} inline={!slot} view="canvas" filmId={filmId} filmKey={filmKey} />;
   const barEl = slot ? createPortal(bar, slot) : bar;
 
   const inspector =
@@ -1176,6 +1178,7 @@ export function ProjectBar({
   title,
   sub,
   filmId,
+  filmKey,
 }: {
   filmStudio: boolean;
   onSearch?: () => void;
@@ -1184,8 +1187,9 @@ export function ProjectBar({
   /** The Timeline names the project it shows; the canvas is the person's sketch. */
   title?: string;
   sub?: string;
-  /** The project the Timeline has open: the toggle keeps it, so switching views never drops it. */
+  /** An explicitly named project takes priority over anything saved in this browser. */
   filmId?: string | null;
+  filmKey?: string | null;
 }) {
   // The key a person actually presses: ⌘ on a Mac, Ctrl elsewhere (read after hydration, so the server's render is stable).
   const [mac, setMac] = useState(true);
@@ -1194,17 +1198,12 @@ export function ProjectBar({
   const c = t.studioCanvas;
   const path = useChannelPath();
   const { operator, features } = useShell();
-  // The Timeline opens the project last opened there (this browser only) when the canvas has none of its own.
-  const [lastFilm, setLastFilm] = useState<string | null>(null);
+  const resumeKey = view === "canvas" && filmStudio && !filmId ? filmKey : null;
+  const [lastFilm, setLastFilm] = useState<{ key: string; id: string | null } | null>(null);
   useEffect(() => {
-    try {
-      const v = window.localStorage.getItem(TIMELINE_FILM_KEY);
-      setLastFilm(v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
-    } catch {
-      setLastFilm(null);
-    }
-  }, []);
-  const film = filmId ?? lastFilm;
+    setLastFilm(resumeKey ? { key: resumeKey, id: lastTimelineFilm(resumeKey) } : null);
+  }, [resumeKey]);
+  const film = filmId ?? (lastFilm && resumeKey === lastFilm.key ? lastFilm.id : null);
   const timelineHref = path(film ? `/studio?view=timeline&film=${film}` : "/studio?view=timeline");
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -1225,6 +1224,7 @@ export function ProjectBar({
   // The Timeline view answers "not open yet" unless projects are on (studio/page.tsx passes the same switch), so the way in is
   // offered only then. On the Timeline itself it stays, or the person would have no way back from that page.
   const timelineOpen = filmStudio || view === "timeline";
+  const canvasHref = path(view === "timeline" && filmId ? `/studio?film=${filmId}` : "/studio");
   return (
     <div className={inline ? "cv-pbar is-inline" : "cv-pbar"}>
       <div className="relative min-w-0" ref={menu}>
@@ -1238,7 +1238,7 @@ export function ProjectBar({
         {open && (
           <div className="cv-pop" role="menu" aria-label={c.switcher}>
             <p className="cv-pop-h">{c.views}</p>
-            <MenuLink href={path("/studio")} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
+            <MenuLink href={canvasHref} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
             {/* The Canvas|Timeline toggle is desk-only; on a phone the Timeline is reached from here. */}
             {timelineOpen && <MenuLink href={timelineHref} icon={<AlignLeft aria-hidden className="size-4" />} label={c.timeline} current={view === "timeline"} testid="menu-timeline" />}
             <MenuLink href={path("/studio?shelf=videos")} icon={<Film aria-hidden className="size-4" />} label={c.viewVideos} />
@@ -1254,7 +1254,7 @@ export function ProjectBar({
       </div>
       {timelineOpen && (
         <div className="cv-seg cv-deskonly" role="group" aria-label={c.views}>
-          <Link href={path("/studio")} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
+          <Link href={canvasHref} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
             <GitBranch aria-hidden className="size-4" /> {c.viewCanvas}
           </Link>
           <Link href={timelineHref} aria-current={view === "timeline" ? "page" : undefined} data-testid="view-timeline">

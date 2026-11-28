@@ -18,8 +18,9 @@ import { ArrowDownUp, ChevronLeft, ChevronRight, Flag, Link2, Lock, Magnet, Mous
 import { useI18n } from "@/lib/i18n/context";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
-import { BAR_SLOT_ID, ProjectBar, TIMELINE_FILM_KEY } from "@/components/studio-canvas/StudioCanvas";
+import { BAR_SLOT_ID, ProjectBar } from "@/components/studio-canvas/StudioCanvas";
 import { clock, scenesPatch, sceneToDraft, filmErrorFromResponse, type FilmScene } from "@/lib/films";
+import { rememberTimelineFilm } from "@/lib/studio/timeline-film";
 import {
   FPS,
   TRACKS,
@@ -74,14 +75,6 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-function remember(filmId: string) {
-  try {
-    window.localStorage.setItem(TIMELINE_FILM_KEY, filmId);
-  } catch {
-    // Storage blocked: the toggle simply opens the project picker.
-  }
-}
-
 /**
  * Nightshift Studio's Timeline (prototype docs/studio/prototype/studio-timeline-prototype.html): one project as an edit page.
  * Everything drawn is read: the scenes in their saved order (film_json); a scene whose every shot of the chosen version finished is as
@@ -90,7 +83,14 @@ function remember(filmId: string) {
  * and the project's music levels through save_film), and assembling is the server's quote → the person's confirmation → start_film.
  * No demo cursors, no sample clips, no client price.
  */
-export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boolean; filmId: string | null; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+export function StudioTimeline({ filmStudio, filmId, orgId, canEdit, filmKey, actors }: {
+  filmStudio: boolean;
+  filmId: string | null;
+  orgId: string | null;
+  canEdit: boolean;
+  filmKey: string | null;
+  actors?: ReadonlyMap<string, TimelineActor[]>;
+}) {
   const { t } = useI18n();
   const c = t.studioTimeline;
   const path = useChannelPath();
@@ -99,15 +99,17 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
 
   const { load, stale, reload, replace } = useTimelineFilm(filmStudio ? filmId : null);
   const list = useFilmList(filmStudio && !filmId);
+  const film = load.state === "ready" && load.film.view.film.id === filmId ? load.film : null;
+  const openedFilmId = film?.view.film.id;
+  const inWorkspace = film !== null && film.view.film.orgId === orgId;
   useEffect(() => {
-    if (filmId && load.state === "ready") remember(filmId);
-  }, [filmId, load.state]);
+    if (filmStudio && filmId && filmKey && (openedFilmId || load.state === "notFound")) rememberTimelineFilm(filmKey, filmId, inWorkspace);
+  }, [filmStudio, filmId, filmKey, openedFilmId, inWorkspace, load.state]);
 
-  const film = load.state === "ready" ? load.film : null;
   const title = film?.view.film.title ?? c.timeline;
   const n = film?.view.scenes.length ?? 0;
   const sub = film ? `${n === 1 ? c.sceneCountOne : c.sceneCount.replace("{n}", String(n))} · ${film.view.film.aspect}` : c.label;
-  const bar = <ProjectBar filmStudio={filmStudio} inline={!slot} view="timeline" title={title} sub={sub} filmId={filmId} />;
+  const bar = <ProjectBar filmStudio={filmStudio} inline={!slot} view="timeline" title={title} sub={sub} filmId={inWorkspace ? filmId : null} />;
   const barEl = slot ? createPortal(bar, slot) : bar;
   const toPicker = (
     <Link className="cv-kbtn" href={path("/studio?view=timeline")}>
@@ -118,16 +120,17 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
   let body: ReactNode;
   if (!filmStudio) body = <Empty title={c.closed} body={c.closedBody} testid="timeline-closed" />;
   else if (!filmId) body = <Picker load={list.load} onRetry={() => void list.reload()} />;
-  else if (load.state === "loading") body = <p className="cv-loading" role="status">{c.loading}</p>;
+  else if (film) body = <Editor key={filmId} film={film} canEdit={inWorkspace && canEdit} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
   else if (load.state === "missing") body = <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
   else if (load.state === "expired") body = <Empty title={c.sessionExpired} testid="timeline-expired" />;
   else if (load.state === "notFound") body = <Empty title={c.notFound} body={c.notFoundBody} testid="timeline-not-found" action={toPicker} />;
   else if (load.state === "error") body = <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={() => void reload()}>{c.retry}</button>} />;
-  else body = <Editor film={load.film} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
+  else body = <p className="cv-loading" role="status">{c.loading}</p>;
 
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
       {barEl}
+      {film && !inWorkspace && <p className="mx-3 my-2 text-sm" role="status" data-testid="timeline-workspace-readonly">{c.otherWorkspace}</p>}
       {body}
     </div>
   );
@@ -178,11 +181,12 @@ const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: 
 /** What a save to the project is doing: one at a time, so a level and a reorder never race on the same version (Lens M5). */
 type Busy = null | "reorder" | "gain";
 
-function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+function Editor({ film, canEdit, stale, onSaved, onReload, actors }: { film: TimelineFilm; canEdit: boolean; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
   const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const statusWord = (s: string) => (filmStudioStrings(locale).status as Record<string, string>)[s] ?? s;
   const view = film.view;
+  const editable = canEdit && view.editable;
   const narrow = useMedia(NARROW);
 
   // Every asset the page may show: every chosen shot and key frame, the narration and the music.
@@ -288,10 +292,10 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   );
 
   // Reorder: save_film with the whole ordered list (0166 checks the editor role and the version; a stale version is refused).
-  const reorderable = view.editable && !mix.V1.lock && busy === null;
+  const reorderable = editable && !mix.V1.lock && busy === null;
   const moveScene = useCallback(
     async (from: number, to: number) => {
-      if (!view.editable) {
+      if (!editable) {
         say(fmt(c.reorderLocked, { status: statusWord(view.film.status) }));
         return;
       }
@@ -324,7 +328,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   // refused or failed save says so and the slider returns to the saved value (it is driven by `film`, which did not change).
   const saveGain = useCallback(
     async (key: "music_gain_db" | "duck_db", db: number): Promise<boolean> => {
-      if (!view.editable) return false;
+      if (!editable) return false;
       if (!claim("gain")) {
         // Another save (a reorder) is on its way: the level is not dropped silently, it goes back and says why.
         say(c.levelBusy);
@@ -346,7 +350,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
         release();
       }
     },
-    [view.editable, patchFilm, onSaved, onReload, say, c],
+    [editable, patchFilm, onSaved, onReload, say, c],
   );
 
   const seg = segmentAt(cur, p.t);
@@ -375,7 +379,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
 
   const soon = () => say(c.notAvailable);
   // One Assemble panel: in the inspector's footer on a desk, in the bottom bar on a phone (Lens: it was mounted twice).
-  const assemble = <AssemblePanel compact={narrow} filmId={view.film.id} orgId={view.film.orgId} version={view.film.version} editable={view.editable} status={view.film.status} onStarted={onReload} />;
+  const assemble = canEdit ? <AssemblePanel compact={narrow} filmId={view.film.id} orgId={view.film.orgId} version={view.film.version} editable={editable} status={view.film.status} onStarted={onReload} /> : null;
 
   return (
     <div className="tl-page">
@@ -413,7 +417,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
           </p>
           {transport}
         </section>
-        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={saveGain} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
+        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={saveGain} editable={editable} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
       </div>
 
       <div className="tl-trow">
@@ -890,6 +894,7 @@ function Inspector({
   film,
   clip,
   onGain,
+  editable,
   busy,
   statusWord,
   footer,
@@ -898,6 +903,7 @@ function Inspector({
   film: TimelineFilm;
   clip: TimelineClip | null;
   onGain: (k: "music_gain_db" | "duck_db", db: number) => Promise<boolean>;
+  editable: boolean;
   busy: boolean;
   statusWord: (s: string) => string;
   footer: ReactNode;
@@ -908,7 +914,6 @@ function Inspector({
   const scene = clip?.sceneId ? film.view.scenes.find((s) => s.id === clip.sceneId) : undefined;
   const take = scene ? chosenClip(scene, film.sceneTakes.get(scene.id) ?? []) : null;
   const music = clip?.track === "A2";
-  const editable = film.view.editable;
   const db = (v: number | null) => (v === null ? c.notSet : fmt(c.db, { n: v.toFixed(1) }));
   const sceneStatus = scene ? ((filmStudioStrings(locale).sceneStatus as Record<string, string>)[scene.status] ?? scene.status) : c.unknown;
 

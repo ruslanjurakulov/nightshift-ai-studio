@@ -13,6 +13,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import { getChannelPath, getChannelSlug } from "@/lib/channels-path-server";
 import { getChannelContext } from "@/lib/channels-server";
 import { isScoped } from "@/lib/channels";
+import { atLeast } from "@/lib/auth/roles-shared";
 import { getOrgContext } from "@/lib/orgs-server";
 import { getUser } from "@/lib/supabase/server";
 import { viewingAsOperator } from "@/lib/server/owner-view";
@@ -29,6 +30,7 @@ import { channelDnaForCreate } from "@/lib/server/channel-dna";
 import { startStyleKitId } from "@/lib/styles/add";
 import { filmStudioListed, filmStudioMode, filmStudioOpen } from "@/lib/server/films";
 import { STUDIO_SHELVES, shelfFromQuery, type StudioShelf } from "@/lib/studioRoutes";
+import { timelineFilmKey } from "@/lib/studio/timeline-film";
 import "@/components/studio-hub/studio-hub.css";
 
 export const dynamic = "force-dynamic";
@@ -79,14 +81,13 @@ export default async function StudioPage({
     return <LiveView filmStudio={filmStudio} target={target} brain={brain} />;
   }
   if (sp.view === "timeline") {
-    // The Timeline reads one project through /api/films (RLS, film_json) in the browser; the server only says whether the section is
-    // open for this viewer, so a switched-off workspace sees "not open yet" and no project is read at all.
-    const timelineFilm = parseFilmId(sp.film) ?? null;
-    // As for the live view: the open workspace decides the section; the project's own workspace is /api/films/[id]'s (filmGateFor), whose
-    // 404 is the Timeline's "not found" state with a way on. The Canvas/Timeline links carry a film id from localStorage, which is per
-    // browser, not per workspace.
+    const timelineFilm = parseFilmId(sp.film);
     const filmStudio = await filmStudioOpen();
-    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} />;
+    if (!filmStudio) return <StudioTimeline filmStudio={false} filmId={timelineFilm} orgId={null} canEdit={false} filmKey={null} />;
+    const [org, user, channel] = await Promise.all([getOrgContext(), getUser(), getChannelSlug()]);
+    const orgId = org.current?.id ?? null;
+    const filmKey = timelineFilmKey(orgId, channel, user?.id ?? null);
+    return <StudioTimeline key={`${filmKey}:${timelineFilm}`} filmStudio filmId={timelineFilm} orgId={orgId} canEdit={!!user && !!org.current && atLeast(org.current.role, "editor")} filmKey={filmKey} />;
   }
 
   const { selection, channels } = await getChannelContext();
@@ -123,6 +124,7 @@ export default async function StudioPage({
       userId={user?.id ?? "anon"}
       channel={slug}
       filmStudio={filmStudio}
+      filmId={parseFilmId(sp.film)}
     />
   );
   // Nightshift AI (0199, docs/studio/NIGHTSHIFT_AI.md): docked on the left of the canvas, only where NIGHTSHIFT_AI_CHAT opens it.

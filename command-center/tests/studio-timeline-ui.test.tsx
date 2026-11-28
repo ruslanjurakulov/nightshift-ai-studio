@@ -9,13 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { studioTimelineEn as c } from "../lib/i18n/studio-timeline/en";
-import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
+import { FILM, ORG, S1, S2, filmJson, sceneJson } from "./films-fixtures";
 import { en } from "../lib/i18n/en";
+import { dictionaries, type Locale } from "../lib/i18n";
+import { timelineFilmKey } from "../lib/studio/timeline-film";
 
+const h = vi.hoisted(() => ({ locale: "en" as Locale }));
 vi.mock("@/lib/i18n/context", async () => {
-  const { en } = await import("../lib/i18n/en");
-  const { fmt } = await import("../lib/i18n");
-  return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
+  const { dictionaries, fmt } = await import("../lib/i18n");
+  return { useI18n: () => ({ t: dictionaries[h.locale], locale: h.locale, fmt, setLocale: () => {} }) };
 });
 vi.mock("next/link", () => ({
   default: ({ href, children, scroll: _s, ...rest }: { href: string; children: ReactNode; scroll?: boolean }) => (
@@ -42,6 +44,8 @@ let answer: (url: string, method: string, body: Record<string, unknown> | undefi
 const QUOTE_ID = `fq-3-${"b".repeat(32)}`;
 const priced = { priced: true, total: 16, quote_id: QUOTE_ID, startable: true, may_start: true, blocked_by: [], refusals: [], assembly_minutes: 8, available: 100, exempt: false };
 const film = () => filmJson({}, [sceneJson(S1, 0, { title: "Stadium", narration: "The year is 2050." }), sceneJson(S2, 1, { title: "Light" })]);
+const FILM_KEY = timelineFilmKey(ORG, "alpha", "u1")!;
+const studioContext = { orgId: ORG, canEdit: true, filmKey: FILM_KEY };
 
 // jsdom has no PointerEvent: without one, fireEvent.pointer* carries no clientX and a drag reads as a click.
 if (typeof window.PointerEvent === "undefined") {
@@ -58,6 +62,8 @@ if (typeof window.PointerEvent === "undefined") {
 }
 
 beforeEach(() => {
+  h.locale = "en";
+  window.localStorage.clear();
   calls = [];
   answer = (url) => (url.startsWith("/api/films/") && !url.includes("/quote") && !url.includes("/start") ? { status: 200, body: { film: film() } } : { status: 404, body: { error: "not_found" } });
   vi.stubGlobal(
@@ -81,13 +87,40 @@ afterEach(() => {
 });
 
 const open = async () => {
-  render(<StudioTimeline filmStudio filmId={FILM} />);
+  render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
   await screen.findByTestId("lanes");
 };
 
 describe("honest states", () => {
+  it.each(["en", "ru", "uz"] as const)("%s: an explicit project in a different workspace stays viewable without edits or paid actions", async (locale) => {
+    h.locale = locale;
+    const otherOrg = "0b000000-0000-4000-8000-00000000000b";
+    const otherKey = timelineFilmKey(otherOrg, "alpha", "u1")!;
+    const previousFilm = "0c000000-0000-4000-8000-00000000000c";
+    window.localStorage.setItem(otherKey, previousFilm);
+    answer = () => ({ status: 200, body: { film: film() } });
+    render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} orgId={otherOrg} filmKey={otherKey} />);
+
+    await screen.findByTestId("lanes");
+    expect(screen.getByTestId("timeline-workspace-readonly").textContent).toBe(dictionaries[locale].studioTimeline.otherWorkspace);
+    expect(screen.queryByTestId("assemble-key")).toBeNull();
+    fireEvent.pointerDown(screen.getByTestId(`clip-v1:${S2}`), { clientX: 0, pointerId: 1 });
+    expect(screen.getByTestId("move-earlier").hasAttribute("disabled")).toBe(true);
+    expect(calls.map(({ method }) => method)).toEqual(["GET"]);
+    expect(window.localStorage.getItem(otherKey)).toBe(previousFilm);
+  });
+
+  it("remembers a verified project only in this scope, even for a viewer", async () => {
+    render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} canEdit={false} />);
+    await screen.findByTestId("lanes");
+    expect(screen.queryByTestId("assemble-key")).toBeNull();
+    expect(screen.queryByTestId("timeline-workspace-readonly")).toBeNull();
+    expect(window.localStorage.getItem(FILM_KEY)).toBe(FILM);
+    expect(window.localStorage.getItem("ns.studio.timeline.film")).toBeNull();
+  });
+
   it("switched off: 'Projects are not open yet', and nothing is read", () => {
-    render(<StudioTimeline filmStudio={false} filmId={FILM} />);
+    render(<StudioTimeline filmStudio={false} filmId={FILM} {...studioContext} />);
     expect(screen.getByTestId("timeline-closed").textContent).toContain(c.closed);
     expect(calls).toEqual([]);
     expect(screen.queryByTestId("lanes")).toBeNull();
@@ -95,14 +128,14 @@ describe("honest states", () => {
 
   it("migration missing (503 not_available): says the tables are not there, draws no lane", async () => {
     answer = () => ({ status: 503, body: { error: "not_available" } });
-    render(<StudioTimeline filmStudio filmId={FILM} />);
+    render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
     expect((await screen.findByTestId("timeline-missing")).textContent).toContain(c.missing);
     expect(screen.queryByTestId("lanes")).toBeNull();
   });
 
   it("a failed read says so with a retry, never an empty timeline", async () => {
     answer = () => ({ status: 502, body: { error: "failed" } });
-    render(<StudioTimeline filmStudio filmId={FILM} />);
+    render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
     await screen.findByTestId("timeline-error");
     answer = () => ({ status: 200, body: { film: film() } });
     fireEvent.click(screen.getByRole("button", { name: c.retry }));
@@ -422,7 +455,7 @@ describe("Lens round 2", () => {
 
   it("a project that is not there (404) says so and offers the picker, not a Retry that cannot work", async () => {
     answer = () => ({ status: 404, body: { error: "not_found" } });
-    render(<StudioTimeline filmStudio filmId={FILM} />);
+    render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
     const box = await screen.findByTestId("timeline-not-found");
     expect(box.textContent).toContain(c.notFound);
     expect(screen.queryByRole("button", { name: c.retry })).toBeNull();
@@ -447,9 +480,9 @@ describe("Lens round 3", () => {
       if (method === "PATCH") return { status: 200, body: { film: filmJson({ id: OTHER, version: 3 }, [sceneJson(S2, 0), sceneJson(S1, 1)]) } };
       return { status: 404, body: {} };
     };
-    const view = render(<StudioTimeline filmStudio filmId={FILM} />);
+    const view = render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
     await waitFor(() => expect(calls.some((x) => x.url === `/api/films/${FILM}`)).toBe(true));
-    view.rerender(<StudioTimeline filmStudio filmId={OTHER} />);
+    view.rerender(<StudioTimeline filmStudio filmId={OTHER} {...studioContext} />);
     await screen.findByTestId("lanes");
     // The old project's answer, version 9, lands now: it must not replace the new project nor raise its version guard.
     await act(async () => releaseOld({ status: 200, body: { film: filmJson({ version: 9, title: "Old" }, [sceneJson(S1, 0)]) } }));
@@ -543,7 +576,7 @@ async function atFirstCommit(ready: (host: HTMLElement) => Element | null, then:
       resolve();
     });
     mo.observe(host, { childList: true, subtree: true });
-    root.render(<StudioTimeline filmStudio filmId={FILM} />);
+    root.render(<StudioTimeline filmStudio filmId={FILM} {...studioContext} />);
   });
   // Let the passive effects and the updates the press queued run, as they would on the next task.
   await new Promise((r) => setTimeout(r, 30));

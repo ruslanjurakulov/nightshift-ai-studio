@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 import { FILM_SAVE_RATE } from "@/lib/server/web-rate";
-import { NO_STORE, filmAnswer, filmFail, filmGateFor, filmRate, filmRefusal, readFilm, readFilmBody } from "@/lib/server/films";
+import { NO_STORE, filmAnswer, filmFail, filmGateFor, filmGateForWrite, filmRate, filmRefusal, readFilm, readFilmBody } from "@/lib/server/films";
 import { SAVE_PATCH_KEYS, parseFilmId } from "@/lib/films";
 
 export const runtime = "nodejs";
@@ -27,7 +27,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  */
 export const PATCH = requireSameOrigin(async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const gate = await filmGateFor(id);
+  const gate = await filmGateForWrite(id);
   if (!gate.ok) return gate.response;
   const filmId = parseFilmId(id);
   if (!filmId) return filmFail("not_found", 404);

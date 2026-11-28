@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 import { FILM_SAVE_RATE } from "@/lib/server/web-rate";
-import { NO_STORE, filmFail, filmGateFor, filmRate, filmRefusal, readFilmBody } from "@/lib/server/films";
+import { NO_STORE, filmFail, filmGateForWrite, filmRate, filmRefusal, readFilmBody } from "@/lib/server/films";
 import { parseFilmId } from "@/lib/films";
 import { coerceQuote } from "@/lib/studio/timeline";
 
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = requireSameOrigin(async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const gate = await filmGateFor(id);
+  const gate = await filmGateForWrite(id);
   if (!gate.ok) return gate.response;
   const filmId = parseFilmId(id);
   if (!filmId) return filmFail("not_found", 404);

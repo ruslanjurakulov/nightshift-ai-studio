@@ -47,6 +47,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
   previewLoading: "Koʻrib chiqish yuklanmoqda…",
   notFound: "Bu loyiha bu yerda yoʻq",
   notFoundBody: "U oʻchirilgan yoki boshqa ish maydoniga tegishli. Ochish uchun loyihani tanlang.",
+  otherWorkspace: "Loyiha koʻrish uchun ochildi. Uni tahrirlash yoki yigʻish uchun yuqori menyudan loyiha tegishli ish maydoniga oʻting.",
   previewUnavailable: "Bu serverda koʻrib chiqish mavjud emas",
   plannedLength: "reja {t}",
   moveEarlier: "Sahnani oldinga surish",

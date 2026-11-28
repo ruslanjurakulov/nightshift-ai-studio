@@ -7,7 +7,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
+import { FILM, ORG, S1, S2, filmJson, sceneJson } from "./films-fixtures";
 
 vi.mock("@/lib/i18n/context", async () => {
   const { en } = await import("../lib/i18n/en");
@@ -56,7 +56,7 @@ it("Space pressed before the mount effects ran still plays", async () => {
   const realNow = performance.now.bind(performance);
   vi.spyOn(performance, "now").mockImplementation(() => (pressed ? realNow() : (fake += 50)));
   root = createRoot(host);
-  root.render(<StudioTimeline filmStudio filmId={FILM} />);
+  root.render(<StudioTimeline filmStudio filmId={FILM} orgId={ORG} canEdit filmKey={null} />);
   await vi.waitFor(() => expect(pressed).toBe(true));
   seen.disconnect();
   await vi.waitFor(() => expect(host?.querySelector('[data-testid="play"]')?.getAttribute("aria-pressed")).toBe("true"));
