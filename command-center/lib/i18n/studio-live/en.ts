@@ -17,6 +17,16 @@ export const studioLiveEn = {
   // median (3 takes or more); nightshift: the Nightshift workspace's own median. {n} is whole seconds.
   typicalYours: "usually ~{n} s",
   typicalNightshift: "usually ~{n} s on Nightshift",
+  making: {
+    active: "Active work",
+    opening: "Creating the opening frame for scene {scene}",
+    shot: "Generating scene {scene}, shot {shot}",
+    narration: "Generating narration",
+    captions: "Creating captions",
+    assembly: "Assembling the final video",
+    queued: "Queued",
+    reported: "Reported {time}",
+  },
   runWindow: "Stages come from the events this channel recorded while the run was running.",
   runWindowSince: "Stages come from the events this channel recorded since this run was started. If none arrive, the run may not have begun yet.",
   stagesLag: "Stages appear once the pipeline's events are synced, so they can lag behind the run.",

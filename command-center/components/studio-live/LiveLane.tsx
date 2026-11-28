@@ -12,6 +12,7 @@
  * LiveView owns the page's status announcements (loading, stale, error); this lane adds only one polite line per reading that
  * made something, and none on the first reading.
  */
+import { LiveFilmProgress } from "./LiveFilmProgress";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
@@ -256,6 +257,7 @@ export function LiveLane({
         <span className="ll-grow" />
         {!phone && !empty ? <span className="ll-note">{w.noPlayhead}</span> : null}
       </div>
+      <LiveFilmProgress reading={reading} stale={stale} />
       {empty ? (
         <p className="ll-note ll-empty" data-testid="live-lane-empty">
           {w.empty}{" "}

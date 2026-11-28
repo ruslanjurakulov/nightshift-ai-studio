@@ -120,6 +120,17 @@ describe("states", () => {
     expect(screen.getByTestId("live-lane-loading")).toBeTruthy();
   });
 
+  it("shows reported progress in the shared lane and withdraws it when its reading goes stale", () => {
+    const raw = body(TWO_CLIPS);
+    const film = coerceFilmLive({ ...raw, takes: [{ id: "t2", status: "running", progress: 42 }] })!;
+    const load: LiveLoad = { state: "ready", key: KEY, film, graph: filmGraph(film) };
+    const { rerender } = render(lane(load));
+    expect(screen.getByRole("progressbar", { name: "Generating scene 2, shot 1" }).getAttribute("value")).toBe("42");
+    rerender(lane(load, { stale: true }));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByTestId("live-lane-stale")).toBeTruthy();
+  });
+
   it("stale says when the last reading was; the phone width draws the phone strip", () => {
     phone = true;
     render(lane(loadOf(QUEUED), { stale: true }));
