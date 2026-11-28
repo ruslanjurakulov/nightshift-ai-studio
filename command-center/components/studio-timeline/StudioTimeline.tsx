@@ -128,6 +128,11 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
       {barEl}
+      {filmStudio && film && film.view.film.id === filmId && !film.view.editable && film.view.film.status !== "archived" ? (
+        <Link className="cv-kbtn self-start" href={path(`/studio?view=live&film=${encodeURIComponent(filmId)}`)}>
+          {t.studioLive.label}
+        </Link>
+      ) : null}
       {body}
     </div>
   );

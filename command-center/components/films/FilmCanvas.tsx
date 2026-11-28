@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Command, Keyboard, Lock, Plus, Redo2, Undo2, X } from "lucide-react";
+import { ArrowLeft, Command, Keyboard, Plus, Redo2, Undo2, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
+import { useChannelPath } from "@/lib/channels-client";
 import { fmt } from "@/lib/i18n";
 import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
 import { clock, type FilmView } from "@/lib/films";
@@ -38,8 +39,8 @@ function withTransition(change: () => void) {
  * references), the timeline, and the dock.
  *
  * The dock owns its own band. On a wide screen it is the board's second grid row, so the board's scroll area ends above it; on a
- * narrow one it is the last band in the page's flow. It never floats over a scene. Its Start key is off with the reason beside it:
- * pricing (P2) is not built, so there is no number, no price and no quote on this screen (CLAUDE.md rules 3 and 5).
+ * narrow one it is the last band in the page's flow. It links the saved film to the Timeline for pricing, or the live board to
+ * follow a run and recover it when the film pauses.
  */
 export function FilmCanvas({
   initial,
@@ -76,6 +77,7 @@ export function CanvasView({
   canEdit: boolean;
 }) {
   const ids = useId();
+  const path = useChannelPath();
   const { view, draft, limits, readOnly: projectReadOnly, problems, dirty, saving, saveState, conflict, failure } = p;
   // While Nightshift AI writes this project's storyboard (or another tab's plan of it is followed, or a lost press is confirmed),
   // the canvas is read-only: an edit made meanwhile would be superseded by the plan's save, or would supersede the plan (Lens M3).
@@ -334,16 +336,19 @@ export function CanvasView({
     </div>
   );
 
-  // The quote side of the dock: P2 (pricing) is not built, so there is no number and Start is off, with its reason (rules 3, 5).
-  const quote = (why: string) => (
+  const destination = view.editable ? "timeline" : "live";
+  const dockLabel = view.editable ? t.dock.reviewPrice : t.dock.live;
+  const nextHref = path(`/studio?view=${destination}&film=${encodeURIComponent(view.film.id)}`);
+  const runLink = (why: string) => (
     <div className="fs-dock-quote">
-      <p id={why} className="fs-dock-why">
-        {t.dock.notLive}
-      </p>
-      <button type="button" className="fs-start" disabled aria-describedby={why} data-testid="fs-start">
-        <Lock aria-hidden className="size-4" />
-        {t.dock.start}
-      </button>
+      {dirty || saving || aiBusy ? (
+        <>
+          <p id={why} className="fs-dock-why">{aiBusy ? t.dock.waitForPlan : t.dock.saveFirst}</p>
+          <button type="button" className="fs-start" disabled aria-describedby={why} data-testid="fs-start">{dockLabel}</button>
+        </>
+      ) : (
+        <Link href={nextHref} className="fs-start" data-testid="fs-start">{dockLabel}</Link>
+      )}
     </div>
   );
 
@@ -563,7 +568,7 @@ export function CanvasView({
           </div>
           <div className="fs-dock fs-dock-wide" role="region" aria-label={t.dock.label} data-testid="fs-dock">
             {saveBar}
-            {quote(`${ids}-why`)}
+            {runLink(`${ids}-why`)}
           </div>
         </section>
 
@@ -586,7 +591,7 @@ export function CanvasView({
         <div className="fs-inline-only fs-inspector fs-narrow-project">{project}</div>
         <div className="fs-dock fs-dock-narrow fs-inline-only" role="region" aria-label={t.dock.label}>
           {saveBar}
-          {quote(`${ids}-why-n`)}
+          {runLink(`${ids}-why-n`)}
         </div>
       </div>
 

@@ -329,10 +329,11 @@ export const filmStudioUz: FilmStudioDictionary = {
   },
 
   dock: {
-    label: "Smeta va boshlash",
-    quote: "Smeta",
-    start: "Boshlash",
-    notLive: "Loyihalar uchun narxlar hali ishlamaydi, shuning uchun hech narsa boshlanmaydi va hech narsa yechilmaydi.",
+    label: "Loyihani ishga tushirish",
+    reviewPrice: "Narxni vaqt jadvalida koʻrish",
+    live: "Loyiha holatini koʻrish",
+    saveFirst: "Vaqt jadvalini ochishdan oldin oʻzgarishlarni saqlang.",
+    waitForPlan: "Kadrlar rejasi saqlanishini kuting.",
     scenes: "{n} ta sahna · {planned} rejalangan",
   },
 

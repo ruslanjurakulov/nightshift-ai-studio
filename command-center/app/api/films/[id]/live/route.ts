@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { NO_STORE, filmFail, filmGateFor, readFilm } from "@/lib/server/films";
+import { NO_STORE, currentFilmOrg, filmFail, filmGateFor, readFilm } from "@/lib/server/films";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!gate.ok) return gate.response;
   const read = await readFilm(gate.supabase, id);
   if (!read.ok) return filmFail(read.error, read.status);
-  const filmId = read.view.film.id;
+  const film = read.view.film;
+  const filmId = film.id;
+  const org = film.status === "paused" ? await currentFilmOrg() : null;
+  const viewerId = org?.id === film.orgId && (org.role === "owner" || org.role === "admin") ? gate.userId : null;
 
   let segments: unknown[] | null = null;
   try {
@@ -29,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       .from("film_segments")
       .select("id,status,assembly_status,assembly_asset_id,confirmed_credits,captured_credits,assembly_confirmed_credits,assembly_charged_credits,created_at")
       .eq("film_id", filmId)
-      .order("created_at", { ascending: false })
+      .order("n", { ascending: false })
       .limit(MAX_SEGMENTS);
     if (!s.error && Array.isArray(s.data)) segments = s.data;
   } catch {
@@ -74,5 +77,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     }
   }
 
-  return NextResponse.json({ film: read.raw, segments, takes, master }, { headers: NO_STORE });
+  return NextResponse.json({ film: read.raw, segments, takes, master, viewer_id: viewerId }, { headers: NO_STORE });
 }

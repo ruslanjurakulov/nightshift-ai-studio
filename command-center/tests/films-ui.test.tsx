@@ -192,16 +192,18 @@ describe("the list", () => {
 });
 
 describe("the canvas", () => {
-  it("the dock: Start is off with its reason, and there is no number or price on it (pricing is not live)", () => {
+  it("links a saved draft to the priced Timeline without submitting anything", () => {
     canvas();
-    const start = screen.getAllByTestId("fs-start")[0] as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    const why = document.getElementById(start.getAttribute("aria-describedby")!);
-    expect(why?.textContent).toBe(t.dock.notLive);
     const dock = screen.getByTestId("fs-dock");
-    const quoteSide = dock.querySelector(".fs-dock-quote")!;
-    expect(quoteSide.textContent).not.toMatch(/\d/);
-    expect(dock.textContent).not.toMatch(/cr\b|credit|\$/i);
+    const link = within(dock).getByRole("link", { name: t.dock.reviewPrice });
+    expect(link.getAttribute("href")).toBe(`/alpha/studio?view=timeline&film=${FILM}`);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("links a paused project to the live recovery view", () => {
+    canvas(view({ status: "paused" }));
+    const link = within(screen.getByTestId("fs-dock")).getByRole("link", { name: t.dock.live });
+    expect(link.getAttribute("href")).toBe(`/alpha/studio?view=live&film=${FILM}`);
   });
 
   it("the AI writer is off over a project that has scenes, with its reason, and asks the server nothing", () => {

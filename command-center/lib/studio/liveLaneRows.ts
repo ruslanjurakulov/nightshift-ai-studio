@@ -110,7 +110,7 @@ export function masterCell(m: MasterPiece | null): MasterCell | null {
 export interface AssemblyReasonWords {
   reasons: Record<string, string>;
   generic: string;
-  /** For a cause in the person's project: start it again. */
+  /** Guidance for a paused film whose assembly failed. */
   remedyAgain: string;
   /** For a cause on our side: nothing for the person to do. */
   remedyOurs: string;
@@ -118,12 +118,7 @@ export interface AssemblyReasonWords {
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
-/**
- * The reasons whose cause is on our side (the server, its disk, storage, a switch, a render below its quality floor): starting the
- * project again would spend again and fail the same way, so the remedy is that there is nothing for the person to do. Every other
- * reason, a known content cause or a word this build does not know, is "start the project again" (S2's assembly-only re-run will
- * change that).
- */
+/** Failures caused by server availability, storage or render quality. The recovery quote decides eligibility. */
 const OUR_SIDE = new Set(["assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded", "review_copy_missing", "review_copy_too_large"]);
 
 /**

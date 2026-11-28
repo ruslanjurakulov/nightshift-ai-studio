@@ -95,3 +95,11 @@
   .lv-card.is-working::after, .lv-card[data-lit] { animation: none; }
   .lv-board .lv-edge.is-live .react-flow__edge-path { animation: none; }
 }
+
+.lv-recovery { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); font-size: 13px; }
+.lv-recovery h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.lv-recovery p, .lv-recovery ul { margin: 0; }
+.lv-recovery ul { padding-inline-start: 1.3em; list-style: disc; }
+.lv-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lv-recovery .cv-kbtn { height: auto; min-height: 44px; white-space: normal; }
+.lv-recovery a { text-decoration: underline; }

@@ -30,11 +30,12 @@ const { LiveView } = await import("../components/studio-live/LiveView");
 
 const MP4 = "f1000000-0000-4000-8000-0000000000f1";
 type Answer = { status: number; body: unknown };
-let calls: { method: string; url: string }[] = [];
+let calls: { method: string; url: string; body?: Record<string, unknown> }[] = [];
 let answer: (url: string) => Answer;
 
 beforeEach(() => {
   calls = [];
+  window.sessionStorage.clear();
   // Phone width: the same steps as a list (the board is React Flow's, measured by a browser).
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} }));
   // The board's first render comes before the width is read; jsdom has no ResizeObserver for React Flow to measure with.
@@ -42,7 +43,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ method: init?.method ?? "GET", url });
+      calls.push({ method: init?.method ?? "GET", url, ...(typeof init?.body === "string" ? { body: JSON.parse(init.body) } : {}) });
       const a = answer(url);
       return new Response(JSON.stringify(a.body), { status: a.status });
     }),
@@ -523,5 +524,95 @@ describe("a Nightshift AI conversation (?brain=)", () => {
     answer = () => ({ status: 200, body: { brief: brainBrief() } });
     fireEvent.click(within(alert).getByRole("button", { name: c.retry }));
     await waitFor(() => expect(node(`scene:${S1}:clip`).getAttribute("data-status")).toBe("draft"));
+  });
+});
+
+
+describe("paid film recovery", () => {
+  const viewer = "00b8c819-6efb-4642-8c4d-a0c8513bb8ba";
+  const stopped = "787e1d2d-2b3f-4891-9a3a-9bf53ea39109";
+  const next = "0fa59335-77a9-44a3-949d-211dbe15d423";
+  const quoteId = `fq-3-${"b".repeat(32)}`;
+  const liveAnswer = (status = "paused", viewerId = viewer) => ({
+    status: 200,
+    body: {
+      film: film(status), viewer_id: viewerId, takes: [],
+      segments: status === "paused" ? [seg({ id: stopped, status: "settled", assembly_status: "failed" })]
+        : [seg({ id: next, status: "running" })],
+    },
+  });
+  const recoveryQuote = (mode = "assembly", startable = true, blocks: string[] = [], from = stopped) => ({
+    status: 200, body: { quote: { mode, from, total: 22.5, quoteId, carried: 2, startable, exempt: false, blockedBy: blocks } },
+  });
+  const liveView = () => <LiveView filmStudio target={{ kind: "film", id: FILM }} />;
+
+  it("uses an explicit quote then confirms only assembly and refreshes the board", async () => {
+    let running = false;
+    answer = (url) => {
+      if (url.endsWith("/resume/quote")) return recoveryQuote();
+      if (url.endsWith("/resume/start")) {
+        running = true;
+        return { status: 200, body: { start: { ok: true, id: next, replayed: false } } };
+      }
+      return liveAnswer(running ? "running" : "paused");
+    };
+    render(liveView());
+    const quoteButton = await screen.findByRole("button", { name: c.recovery.getQuote });
+    expect(calls.every((x) => x.method === "GET")).toBe(true);
+    fireEvent.click(quoteButton);
+    const confirm = await screen.findByRole("button", { name: c.recovery.confirmAssembly });
+    expect(screen.getByText(c.recovery.total.replace("{n}", "22.5"))).toBeTruthy();
+    expect(screen.getByText(c.recovery.carried.replace("{n}", "2"))).toBeTruthy();
+    expect(calls.filter((x) => x.method === "POST").map((x) => x.body)).toEqual([{ version: 3 }]);
+    fireEvent.click(confirm);
+    const start = calls.find((x) => x.url.endsWith("/resume/start"));
+    expect(start?.body).toEqual({ quote_id: quoteId, mode: "assembly", idem: expect.any(String) });
+    await waitFor(() => expect(screen.queryByTestId("live-film-recovery")).toBeNull());
+    expect(calls.at(-1)?.url).toBe(`/api/films/${FILM}/live`);
+  });
+
+  it("reuses the confirmed version and key after a lost answer and a reload", async () => {
+    let attempt = 0;
+    answer = (url) => {
+      if (url.endsWith("/resume/quote")) return recoveryQuote("resume");
+      if (url.endsWith("/resume/start")) {
+        attempt += 1;
+        if (attempt === 1) throw new Error("connection lost");
+        if (attempt === 2) return { status: 401, body: {} };
+        return { status: 200, body: { start: { ok: true, id: next, replayed: true } } };
+      }
+      return liveAnswer(attempt === 3 ? "running" : "paused");
+    };
+    const view = render(liveView());
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.getQuote }));
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.confirmResume }));
+    await screen.findByText(c.recovery.unknown);
+    view.unmount();
+    render(liveView());
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.retryConfirmation }));
+    await screen.findByRole("link", { name: c.signIn });
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.retryConfirmation }));
+    await waitFor(() => expect(screen.queryByTestId("live-film-recovery")).toBeNull());
+    const bodies = calls.filter((x) => x.url.endsWith("/resume/start")).map((x) => x.body);
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(bodies[0]).toEqual(bodies[2]);
+    expect(calls.filter((x) => x.url.endsWith("/resume/quote"))).toHaveLength(1);
+  });
+
+  it("does not offer confirmation for a blocked quote or a quote from a newer segment", async () => {
+    let newSegment = false;
+    answer = (url) => url.endsWith("/resume/quote")
+      ? newSegment ? recoveryQuote("assembly", true, [], next) : recoveryQuote("assembly", false, ["assembly_not_retryable"])
+      : liveAnswer();
+    render(liveView());
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.getQuote }));
+    await screen.findByText(c.recovery.reasons.assembly_not_retryable);
+    expect(screen.queryByRole("button", { name: c.recovery.confirmAssembly })).toBeNull();
+    newSegment = true;
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.checkAgain }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: c.recovery.confirmAssembly })).toBeNull();
+    expect(calls.some((x) => x.url.endsWith("/resume/start"))).toBe(false);
   });
 });

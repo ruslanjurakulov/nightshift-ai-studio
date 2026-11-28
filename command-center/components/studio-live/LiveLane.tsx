@@ -285,7 +285,7 @@ export function LiveLane({
                 <AssetDownloads assetId={cell.assetId} preview="ready" compact />
               </div>
             ) : cell?.state === "failed" ? (
-              // The remedy is words, never a key: nothing in a browser re-runs an assembly (rule 3).
+              // The recovery panel above shows the result of the server’s eligibility and price checks.
               <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly).remedy}</p>
             ) : cell?.state === "unknown" ? (
               <p className="ll-note" data-testid="live-lane-unknown">{w.master.unknownNote}</p>

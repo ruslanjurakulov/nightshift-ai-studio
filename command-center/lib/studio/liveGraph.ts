@@ -4,6 +4,7 @@
  * own event log) wrote; a step with no row says so. A missing reading is "unknown", never "done" (CLAUDE.md rule 5), and nothing
  * here ever starts, retries or prices anything (rule 3): the view only reads.
  */
+import { parseFilmId } from "@/lib/films";
 import { chosenClip, chosenKeyframe, chosenShots, coerceTimelineFilm, narrationTake, type TakeMedia, type TimelineFilm } from "@/lib/studio/timeline";
 import { coerceMasterSound, type MasterSound } from "@/lib/studio/masterSound";
 
@@ -123,6 +124,8 @@ export type TakeBases = ReadonlyMap<string, string>;
 
 export interface FilmReading {
   film: TimelineFilm;
+  /** The authenticated reader, used to scope this tab’s pending recovery confirmation. */
+  viewerId?: string | null;
   /** Null: film_segments could not be read (0171 not applied, or the read failed), so the assembly is unknown. */
   segments: LiveSegment[] | null;
   money: TakeMoney;
@@ -260,6 +263,7 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
   const total = fj ? num(fj.events_total) : null;
   return {
     film,
+    viewerId: parseFilmId(r.viewer_id),
     segments,
     bases: basesRead ? bases : null,
     money,

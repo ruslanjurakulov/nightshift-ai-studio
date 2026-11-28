@@ -334,10 +334,11 @@ export const filmStudioEn = {
   },
 
   dock: {
-    label: "Quote and start",
-    quote: "Quote",
-    start: "Start",
-    notLive: "Pricing for projects is not live yet, so nothing can start and nothing is charged.",
+    label: "Project run",
+    reviewPrice: "Review price in Timeline",
+    live: "Open live project",
+    saveFirst: "Save your changes before opening the Timeline.",
+    waitForPlan: "Wait for the storyboard to finish saving.",
     scenes: "{n} scenes · {planned} planned",
   },
 

@@ -1,6 +1,6 @@
 import type { StudioLiveDictionary } from "./en";
 
-/** Nightshift Studio’dagi rejaning jonli koʻrinishi. Manba — ./en.ts. «Loyiha» — sahnalar → video. */
+/** Nightshift Studioʼdagi rejaning jonli koʻrinishi. Manba — ./en.ts. «Loyiha» — sahnalar → video. */
 export const studioLiveUz: StudioLiveDictionary = {
   label: "Jonli koʻrinish",
   filmTitle: "Loyiha",
@@ -19,7 +19,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   runWindowSince: "Bosqichlar ushbu kanal ishga tushirilgandan beri yozgan voqealardan olingan. Voqea kelmasa, ishga tushirish hali boshlanmagan boʻlishi mumkin.",
   stagesLag: "Bosqichlar konveyer voqealari sinxronlangach paydo boʻladi, shuning uchun ishga tushirishdan orqada qolishi mumkin.",
   workflow: {
-    unknown: "Bu ishga tushirishning GitHub’dagi holatini oʻqib boʻlmadi.",
+    unknown: "Bu ishga tushirishning GitHubʼdagi holatini oʻqib boʻlmadi.",
     not_seen: "GitHub bu ishga tushirishni hali koʻrsatmadi.",
     queued: "GitHub: bajaruvchi kutilmoqda.",
     in_progress: "GitHub: bajarilmoqda.",
@@ -38,6 +38,38 @@ export const studioLiveUz: StudioLiveDictionary = {
   runFailed: "Bu ishga tushirish yakunlanmadi:",
   settled: "Endi hech narsa oʻzgarmaydi. Koʻrinish yangilanishni toʻxtatdi.",
   readOnly: "Bu koʻrinish faqat oʻqiydi. Bu yerda hech qanday qadam boshlanmaydi, takrorlanmaydi va kredit yechilmaydi.",
+  filmProgress: "Loyiha qanday ketayotganini kuzating.",
+  recovery: {
+    heading: "Toʻxtagan loyihani davom ettirish",
+    intro: "Qaysi tayyor natijalardan foydalanish mumkinligini va qolgan ishning joriy narxini tekshiring.",
+    getQuote: "Davom ettirish imkoniyatlarini tekshirish",
+    quoting: "Davom ettirish imkoniyatlari tekshirilmoqda…",
+    checkAgain: "Yana tekshirish",
+    remaining: "Qolgan ishni davom ettiring.",
+    assemblyOnly: "Tayyor lavhalardan foydalanib, yakuniy videoni qayta yigʻing.",
+    carried: "Qoʻshimcha toʻlovsiz ishlatiladigan tayyor lavhalar soni: {n}.",
+    total: "Band qilinadigan kredit: {n}.",
+    noHold: "Kreditlar band qilinmaydi.",
+    confirmResume: "Tasdiqlash va davom ettirish",
+    confirmAssembly: "Tasdiqlash va qayta yigʻish",
+    back: "Orqaga",
+    starting: "Tasdiq yuborilmoqda…",
+    queued: "Soʻrov navbatga qoʻyildi. Maʼlumotlar yangilanmoqda…",
+    unknown: "Ish qayta boshlanganini tasdiqlab boʻlmadi. Tekshirish uchun oʻsha tasdiqni qayta yuboring.",
+    retryConfirmation: "Tasdiqni qayta yuborish",
+    credits: "Kredit qoʻshish",
+    reasons: {
+      failed: "Ish davom etishini tasdiqlab boʻlmadi. Loyiha holatini tekshirib, qayta urinib koʻring.",
+      forbidden: "Loyihani davom ettirishni ish maydoni egasi yoki administratoridan soʻrang.",
+      film_not_resumable: "Bu loyihani davom ettirib boʻlmaydi. Joriy holatni koʻrish uchun sahifani yangilang.",
+      nothing_to_resume: "Bu loyihada davom ettiriladigan ish qolmagan.",
+      assembly_not_retryable: "Xuddi shu lavhalardan yakuniy videoni qayta yigʻib boʻlmaydi. Yordam xizmatiga murojaat qiling.",
+      not_assembly_failure: "Faqat yakuniy videoni qayta yigʻish imkoni qolmagan. Davom ettirish variantlarini yangidan tekshiring.",
+      regional_recovery_unavailable: "Bu loyihadagi hududiy cheklovli modellar bilan hozircha yangi lavhalar yaratib davom ettirib boʻlmaydi. Yordam xizmatiga murojaat qiling.",
+      country_unverified: "Loyihadagi model uchun mamlakatni aniqlab boʻlmadi.",
+      country_blocked: "Loyihadagi modellardan biri hududingizda ishlamaydi.",
+    } as Record<string, string>,
+  },
   kinds: {
     idea: "Gʻoya",
     script: "Ssenariy",
@@ -103,8 +135,8 @@ export const studioLiveUz: StudioLiveDictionary = {
         scene_not_shot: "Video yigʻilayotganda bir sahnaning tayyor klipi yoʻq edi.",
       } as Record<string, string>,
       generic: "Yigʻish muvaffaqiyatsiz tugadi.",
-      remedyAgain: "Loyihani qaytadan boshlang.",
-      remedyOurs: "Sabab bizning tomonda, sizda emas. Hozir qayta boshlansa, xuddi shu xato boʻladi.",
+      remedyAgain: "Loyiha toʻxtagan boʻlsa, uni davom ettirish imkoniyatlarini tekshiring.",
+      remedyOurs: "Yigʻish biz tomonda toʻxtadi. Loyiha toʻxtagan boʻlsa, uni davom ettirish imkoniyatlarini tekshiring.",
     },
     master: {
       name: "Yakuniy video",
@@ -161,7 +193,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   creditsCharged: "yechilgan: {n}",
   creditsChargedUnrecorded: "yechish hali yozilmagan",
   creditsNone: "Bu qadam uchun kredit yozilmagan.",
-  privacyPrivate: "Shaxsiy (private) sifatida yuklandi. Inson uni YouTube’da ochiq qilmaguncha hech kim koʻrmaydi.",
+  privacyPrivate: "Shaxsiy (private) sifatida yuklandi. Inson uni YouTubeʼda ochiq qilmaguncha hech kim koʻrmaydi.",
   privacyOther: "{privacy} sifatida yuklandi.",
   privacyWords: { public: "ochiq", unlisted: "havola orqali" },
   privacyUnknown: "Yuklashning maxfiylik holati yozilmagan.",
