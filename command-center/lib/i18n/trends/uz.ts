@@ -3,6 +3,7 @@ import type { TrendsDictionary } from "./en";
 /** «Trendlar» galereyasi (migratsiya 0183). Matn manbasi — ./en.ts. */
 export const trendsUz: TrendsDictionary = {
   title: "Trendlar",
+  templatesLabel: "Shablonlar",
   subtitle: "Qisqa video va postlar uchun tayyor formatlar. Birini tanlang, «Yaratish» u bilan ochiladi. Faqat {qavs} ichidagi soʻzlarni almashtirasiz.",
   note: "Bu sahifada hech narsa yechilmaydi va ishga tushmaydi. «Yaratish» narxni koʻrsatadi va tasdiqlashni soʻraydi.",
   filterLabel: "Toifa",

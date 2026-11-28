@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
@@ -6,7 +7,8 @@ import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
 import { BrainDashboard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { getChannelScope } from "@/lib/channels-server";
+import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
 
@@ -28,24 +30,40 @@ export default async function BrainPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t } = await getDictionary();
   const td = t.brainDash;
-  const header = <PageHeader icon="brain" title={td.title} subtitle={td.subtitle} />;
+  const header = { icon: "brain" as const, title: td.title, subtitle: td.subtitle };
   const org = await getOrgContext();
   if (!org.supported || !org.current) {
     return (
       <div className="rhythm ns-open">
-        {header}
+        <PageHeader {...header} />
         <div className="panel p-5 text-sm text-[var(--color-muted)]">{org.supported ? td.noOrg : t.org.notMigrated}</div>
       </div>
     );
   }
-  const [read, channel, role] = await Promise.all([
+  const context = getChannelContext();
+  const [read, channel, role, { selection, slug }] = await Promise.all([
     readBrainFacts(org.current.id),
-    getChannelScope().then(readBrainChannel),
+    context.then(({ scope }) => readBrainChannel(scope)),
     resolveCurrentOrgRole(),
+    context,
   ]);
   return (
     <div className="rhythm ns-open">
-      {header}
+      <PageHeader
+        {...header}
+        actions={(
+          <>
+            <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
+              {t.nav.channels}
+            </Link>
+            {selection !== ALL_CHANNELS ? (
+              <Link href={channelPath(slug, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
+                {t.nav.research}
+              </Link>
+            ) : null}
+          </>
+        )}
+      />
       <BrainDashboard read={read} channel={channel} renderedAt={new Date().toISOString()} canRefresh={atLeast(role, "editor")} />
     </div>
   );

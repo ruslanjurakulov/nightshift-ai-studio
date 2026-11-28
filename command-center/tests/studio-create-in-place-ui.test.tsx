@@ -355,7 +355,7 @@ describe("only while shown", () => {
 describe("phone: below 1024 px", () => {
   it("Create takes the person to the Plan tab, which now draws the film's board", async () => {
     search = new URLSearchParams(`brain=${SID}`);
-    render(<StudioSplit initialSession={SID} chat={<div data-testid="chat" />} column={ui(SID)} />);
+    render(<StudioSplit dockScope="test:workspace" initialSession={SID} chat={<div data-testid="chat" />} column={ui(SID)} />);
     await flush();
     expect(screen.getByTestId("studio-split").getAttribute("data-tab")).toBe("chat");
     await handoff(SID);
@@ -367,7 +367,7 @@ describe("phone: below 1024 px", () => {
   it("a refresh on ?brain=&film= opens on the Plan tab (Pixel M5)", async () => {
     route = (url) => (url.startsWith("/api/brain/session/") ? { status: 200, body: { brief: handedOff } } : { status: 200, body: filmLive });
     search = new URLSearchParams(`brain=${SID}&film=${FILM}`);
-    render(<StudioSplit initialSession={SID} chat={<div data-testid="chat" />} column={ui(SID)} />);
+    render(<StudioSplit dockScope="test:workspace" initialSession={SID} chat={<div data-testid="chat" />} column={ui(SID)} />);
     await flush();
     expect(screen.getByTestId("studio-split").getAttribute("data-tab")).toBe("plan");
   });

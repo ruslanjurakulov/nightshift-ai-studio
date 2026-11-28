@@ -16,6 +16,7 @@ import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
 import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton";
 import { RefSheetsPanel } from "@/components/brain/RefSheetsPanel";
+import { StudioAiCollapseButton } from "@/components/brain/StudioAiDock";
 import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
@@ -318,10 +319,11 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (typeof window === "undefined") return;
     dispatchBrainCanvas({ kind: "brief", detail: { session_id: sid, updated_at: new Date().toISOString() } });
     const u = new URL(window.location.href);
-    if (u.searchParams.get("brain") !== sid) {
+    const newSession = u.searchParams.get("brain") !== sid;
+    if (newSession || u.searchParams.has("ai")) {
       u.searchParams.set("brain", sid);
-      // Another conversation's film is not this one's.
-      u.searchParams.delete("film");
+      if (newSession) u.searchParams.delete("film");
+      u.searchParams.delete("ai");
       window.history.replaceState(null, "", u.toString());
     }
     if (b) setBrief(b);
@@ -484,17 +486,18 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
   }, [channelId, initialSession, fresh, loadSession, forget]);
 
-  // The props the last read ran with: the panel's own removal of a gone ?brain= (forget) is skipped once, any other change reads.
-  const readWith = useRef<{ initialSession: string | null } | null>(null);
+  // The panel writes its own session URL after a turn. Reading that same chat again remounts the composer through the loading state.
+  const readWith = useRef<{ initialSession: string | null; channelId: string | null } | null>(null);
   useEffect(() => {
     const prev = readWith.current;
-    readWith.current = { initialSession: initialSession ?? null };
+    readWith.current = { initialSession: initialSession ?? null, channelId };
+    if (prev?.channelId === channelId && initialSession && prev.initialSession !== initialSession && initialSession === sessionRef.current) return;
     if (dropped.current && prev?.initialSession && !initialSession) {
       dropped.current = false;
       return;
     }
     void read();
-  }, [read, initialSession]);
+  }, [read, initialSession, channelId]);
 
   // The landing page's idea: put in the box once, for the person to send (or not). Nothing is sent on their behalf.
   useEffect(() => {
@@ -1379,6 +1382,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const chat = (lead?: ReactNode) => (
     <ChatShell
       lead={lead}
+      headerAction={<StudioAiCollapseButton />}
       contained
       titleAs="h2"
       labels={{

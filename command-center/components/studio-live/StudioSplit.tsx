@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
+import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { SegTabs, tabPanelProps } from "./SegTabs";
 
 const NARROW = "(max-width: 1023px)";
@@ -29,12 +30,14 @@ export function StudioSplit({
   chat,
   column,
   initialSession = null,
-  className = "",
+  dockScope,
+  dockEntry = null,
 }: {
   chat: ReactNode;
   column: ReactNode;
   initialSession?: string | null;
-  className?: string;
+  dockScope: string;
+  dockEntry?: string | null;
 }) {
   const { t } = useI18n();
   const p = t.studioLive.plan;
@@ -45,26 +48,32 @@ export function StudioSplit({
     const film = params?.get("film") ?? null;
     return initialSession && params?.get("brain") === initialSession && film && SESSION.test(film) ? "plan" : "chat";
   });
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
   const [phase, setPhase] = useState<BrainPhase | null>(null);
   const [hasPlan, setHasPlan] = useState(!!initialSession);
   const [unread, setUnread] = useState(false);
   const current = useRef<string | null>(initialSession);
-  const setTab = (next: SplitTab) => {
+  const [collapsed, setCollapsed] = useState(false);
+  const shownTab = collapsed && tab === "chat" ? (hasPlan || phase ? "plan" : "canvas") : tab;
+  const tabRef = useRef(shownTab);
+  tabRef.current = shownTab;
+  const setTab = useCallback((next: SplitTab) => {
     setTabState(next);
     if (next === "chat") setUnread(false);
-  };
-  // New chat takes ?brain= off the page (the panel's router.replace): nothing of the last conversation stays on the chip or the tab.
+  }, []);
+  const onDockChange = useCallback((closed: boolean, fromButton: boolean) => {
+    setCollapsed(closed);
+    if (fromButton && !closed) setTab("chat");
+  }, [setTab]);
+  // A URL change that did not come from the current turn drops the previous conversation's tab status.
   const brain = params?.get("brain") ?? null;
   const lastBrain = useRef(brain);
   useEffect(() => {
     const was = lastBrain.current;
     lastBrain.current = brain;
-    if (was && !brain) {
-      current.current = null;
+    if (was !== brain && brain !== current.current) {
+      current.current = brain;
       setPhase(null);
-      setHasPlan(false);
+      setHasPlan(!!brain);
       setUnread(false);
     }
   }, [brain]);
@@ -118,7 +127,7 @@ export function StudioSplit({
   );
 
   const chip =
-    narrow && tab === "chat" && (phase || hasPlan) ? (
+    narrow && shownTab === "chat" && (phase || hasPlan) ? (
       <button type="button" className="ds-chip studio-split-chip" onClick={() => setTab("plan")} data-testid="studio-plan-chip">
         {phase === "thinking" ? p.chip.planning : phase === "planning" ? p.chip.storyboard : p.chip.open}
       </button>
@@ -137,19 +146,19 @@ export function StudioSplit({
     size();
     window.addEventListener("resize", size);
     return () => window.removeEventListener("resize", size);
-  }, [narrow, tab, phase, hasPlan]);
+  }, [narrow, shownTab, phase, hasPlan]);
   const panelProps = (id: "chat" | "plan") => (narrow ? tabPanelProps("studio-split", id) : {});
   return (
-    <StudioSplitContext.Provider value={narrow ? { tab, setTab } : null}>
-      <div ref={rootRef} className={`studio-split ${className}`} data-tab={narrow ? tab : undefined} data-testid="studio-split">
+    <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab } : null}>
+      <div ref={rootRef} className="studio-split grid min-w-0 gap-4" data-tab={narrow ? shownTab : undefined} data-testid="studio-split">
         {narrow ? (
           <SegTabs
             items={[
-              { id: "chat" as const, label: p.views.chat, dot: unread ? p.views.unread : undefined },
+              ...(collapsed ? [] : [{ id: "chat" as const, label: p.views.chat, dot: unread ? p.views.unread : undefined }]),
               { id: "plan" as const, label: p.views.plan },
               { id: "canvas" as const, label: p.canvas },
             ]}
-            value={tab}
+            value={shownTab}
             onChange={setTab}
             label={p.views.label}
             idBase="studio-split"
@@ -159,13 +168,16 @@ export function StudioSplit({
             testIdBase="studio-tab"
           />
         ) : null}
-        <div {...panelProps("chat")} className="studio-split-chat min-w-0">
-          {chip}
-          {chat}
-        </div>
-        <div {...panelProps("plan")} className="studio-split-plan min-w-0">
-          {column}
-        </div>
+        <StudioAiDock
+          scope={dockScope}
+          entry={dockEntry}
+          onCollapsedChange={onDockChange}
+          panelHidden={narrow && shownTab !== "chat"}
+          contentHidden={narrow && shownTab === "chat"}
+          panel={<div {...panelProps("chat")} className="studio-split-chat min-w-0">{chip}{chat}</div>}
+        >
+          <div {...panelProps("plan")} className="studio-split-plan min-w-0">{column}</div>
+        </StudioAiDock>
       </div>
     </StudioSplitContext.Provider>
   );

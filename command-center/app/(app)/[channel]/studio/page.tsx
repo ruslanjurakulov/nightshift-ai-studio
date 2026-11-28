@@ -131,28 +131,27 @@ export default async function StudioPage({
   if (!orgId || !aiChatOpenFor(orgId, aiChatEnv())) return canvas;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const brain = one(sp.brain);
-  // A conversation id is a UUID; anything else in ?brain= is no conversation (Lens N2: 36 hex-or-dash characters is not one).
-  const initialSession = one(sp.ai) === "new" ? null : brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
+  const session = brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
+  const fresh = one(sp.ai) === "new" && !session;
+  const scope = `${user?.id ?? "anon"}:${orgId}`;
   return (
     <StudioSplit
-      key={`${user?.id ?? "anon"}:${orgId}:${slug}`}
-      initialSession={initialSession}
-      className="grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]"
+      key={`${scope}:${slug}`}
+      initialSession={session}
+      dockScope={scope}
+      dockEntry={fresh ? "new" : session}
       chat={
         <NightshiftAiPanel
           channelId={scopedChannel?.channel_id ?? null}
           channelSlug={slug}
-          // "Salom, {name}", as the owner's chat greets: the auth profile's first name, never an address or a guess.
           greetingName={firstNameOf(user?.user_metadata)}
-          initialSession={initialSession}
-          // The landing page's idea (S4): ?ai=new&idea=1 opens a new conversation with it typed in, never sent.
-          fresh={one(sp.ai) === "new"}
-          takeIdea={one(sp.ai) === "new" && one(sp.idea) === "1"}
+          initialSession={session}
+          fresh={fresh}
+          takeIdea={fresh && one(sp.idea) === "1"}
           initialPrompt={(one(sp.prompt) ?? "").slice(0, 2000) || null}
         />
       }
-      // The plan the conversation is building, drawn beside it (below 1024 px, a tab); the person's own canvas stays one switch away.
-      column={<PlanColumn initialSession={initialSession}>{canvas}</PlanColumn>}
+      column={<PlanColumn initialSession={session}>{canvas}</PlanColumn>}
     />
   );
 }

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
+import { StudioSplit } from "@/components/studio-live/StudioSplit";
 import { PlanColumn } from "@/components/studio-live/PlanColumn";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { BRAIN_ACTIVITY_EVENT, BRAIN_BRIEF_EVENT } from "@/lib/brain/canvas-events";
@@ -47,6 +48,7 @@ const send = async (e: BrainStreamEvent | Record<string, unknown>) => {
   });
 };
 let savedBrief: unknown;
+let phone = false;
 const emptyBrief = { kind: "short", status: "drafting", title: "Alpha", scenes: [] };
 /** A brand-new chat: the panel holds no conversation yet, so its first send is a start (no session id until the server makes one). */
 let noSession = false;
@@ -86,6 +88,7 @@ beforeEach(() => {
   ctl = null;
   search = new URLSearchParams();
   savedBrief = emptyBrief;
+  phone = false;
   noSession = false;
   answer = { kind: "stream" };
   activity.length = 0;
@@ -93,7 +96,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   window.localStorage.clear();
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {},
+    matches: query.includes("1023px") ? phone : query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {},
   }));
   Element.prototype.scrollIntoView = vi.fn();
   window.addEventListener(BRAIN_ACTIVITY_EVENT, onActivity);
@@ -289,10 +292,9 @@ describe("the stream's words", () => {
 
 const studio = (scope: string, session: string) => (
   <I18nProvider locale="en">
-    <div key={scope}>
-      <NightshiftAiPanel channelId={scope} channelSlug={scope} initialSession={session} />
-      <PlanColumn initialSession={session}>My canvas</PlanColumn>
-    </div>
+    <StudioSplit key={scope} dockScope={scope} dockEntry={session} initialSession={session}
+      chat={<NightshiftAiPanel channelId={scope} channelSlug={scope} initialSession={session} />}
+      column={<PlanColumn initialSession={session}>My canvas</PlanColumn>} />
   </I18nProvider>
 );
 
@@ -341,6 +343,28 @@ describe("the Studio board reading actual streamed plan windows", () => {
     if (outcome === "refused") await send({ type: "end", status: 502, body: { error: "plan_failed", reason: "vendor_error" } });
     await act(async () => ctl!.close());
     await waitFor(() => expect(board().queryByTestId(shot)).toBeNull());
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each(["desktop", "phone"] as const)("keeps one live turn while the %s dock is collapsed and reopened", async (viewport) => {
+    phone = viewport === "phone";
+    await startBoardStream();
+    const labels = dictionaries.en.aiChat.shell;
+    const textbox = screen.getByRole("textbox", { name: labels.label });
+    fireEvent.click(screen.getByRole("button", { name: labels.collapse }));
+    const restore = screen.getByRole("button", { name: labels.expand });
+    expect(document.activeElement).toBe(restore);
+    expect(screen.queryByRole("textbox", { name: labels.label })).toBeNull();
+    if (phone) expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    await checkDawn();
+    expect(board().getByRole("heading", { name: "Alpha" })).toBeTruthy();
+
+    fireEvent.click(restore);
+    expect(screen.getByRole("textbox", { name: labels.label })).toBe(textbox);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: labels.collapse }));
+    if (phone) expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    await send({ type: "end", status: 200, body: DONE_BODY });
+    await act(async () => ctl!.close());
     expect(sent).toHaveLength(1);
   });
 

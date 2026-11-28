@@ -212,7 +212,6 @@
   .plan-stage > .lv-details { position: static; width: auto; order: -1; box-shadow: none; }
 }
 @media (max-width: 1023px) {
-  .studio-split[data-tab="chat"] > .studio-split-plan { display: none; }
   /* The tabs take a row above the chat: the dock is shorter by it, so its composer stays above the app's tab bar (Pixel L-a). */
   .studio-split[data-tab] .ns-ai-dock {
     /* From the dock's measured top (StudioSplit) down to the app's tab bar (~64 px) and the safe area, with a little air. */
@@ -220,8 +219,6 @@
     min-height: 20rem;
     margin-bottom: 0;
   }
-  .studio-split[data-tab="plan"] > .studio-split-chat,
-  .studio-split[data-tab="canvas"] > .studio-split-chat { display: none; }
   .studio-split-chat { display: grid; }
   /* On a phone the storyboard row stays in sight above the tab bar while the list scrolls. */
   .plan-writing { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 2; }

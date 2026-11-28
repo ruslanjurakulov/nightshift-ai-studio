@@ -5,8 +5,9 @@ import { Suspense, useState } from "react";
 import { PanelLeft } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { useChannelPath, useChannelSlug } from "@/lib/channels-client";
-import { ALL_CHANNELS_SLUG } from "@/lib/channels";
+import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
+import { reopenCollapsedStudioAi } from "@/lib/brain/dock-nav";
+import { useChannelPath } from "@/lib/channels-client";
 import { CUSTOMER_SIDEBAR, customerRail, sidebarCurrent, type NavItem } from "@/lib/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { ICONS } from "@/components/navigation/navIcons";
@@ -127,18 +128,12 @@ export function CustomerSidebar({
 
 /** The rows that need the section (which one is lit). */
 function CurrentRows({ collapsed }: { collapsed: boolean }) {
-  const section = useSection();
-  return <SidebarRows current={sidebarCurrent(section)} collapsed={collapsed} />;
+  const current = useCustomerCurrent();
+  return <SidebarRows current={current} collapsed={collapsed} />;
 }
 
-/**
- * Nightshift Studio, the Media library, Nightshift Brain and Channels (lib/navigation CUSTOMER_RAIL). The Studio's desks and tools used to be rows
- * of their own here (and the creative screens a group of their own); they are tiles on Studio home
- * now, so the sidebar is a few places, not a wall of tools (docs/studio/STUDIO_IA.md §4).
- */
 function SidebarRows({ current, collapsed }: { current: string | null; collapsed: boolean }) {
-  // Nightshift AI only where the server's flag lets this workspace in; Analytics and Research only on one channel.
-  const work = customerRail(useShell().features, useChannelSlug() !== ALL_CHANNELS_SLUG);
+  const work = customerRail(useShell().features);
   return (
     <>
       <ul className="flex flex-col gap-0.5 pt-1">
@@ -180,9 +175,11 @@ function Row({ item, current, collapsed }: { item: NavItem; current: string | nu
   // "Credits" in the rail, "Plans & credits" here: the page holds both.
   const label = item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
   const on = current === item.key;
+  const exact = usePathname() === path(item.href.split("?")[0]);
   return (
     <li>
-      <Link href={path(item.href)} aria-current={on ? "page" : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
+      <Link href={path(item.href)} onNavigate={item.key === "nightshiftAi" ? reopenCollapsedStudioAi : undefined}
+        aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
         {on && <Plate id={PLATE} />}
         <Icon aria-hidden className="shell-icon size-[18px]" strokeWidth={1.9} />
         <span className={collapsed ? "sr-only" : "truncate"}>{label}</span>

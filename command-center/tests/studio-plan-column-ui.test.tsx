@@ -397,12 +397,15 @@ describe("LiveView after a handoff (React H1, Lens M1)", () => {
 describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => {
   it("the first send of a conversation opens the plan; a later send leaves the person in the chat, with a chip to the plan", async () => {
     const { StudioSplit } = await import("../components/studio-live/StudioSplit");
-    render(<StudioSplit chat={<textarea data-testid="box" defaultValue="half typed" />} column={<p data-testid="col">plan</p>} />);
+    render(<StudioSplit dockScope="test:workspace" chat={<textarea data-testid="box" defaultValue="half typed" />} column={<p data-testid="col">plan</p>} />);
     const chatTab = screen.getByTestId("studio-tab-chat");
     expect(chatTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    expect(screen.getByTestId("col").closest("[hidden]")).not.toBeNull();
     await activity(null, "thinking");
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    expect(screen.getByTestId("col").closest("[hidden]")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     fireEvent.click(chatTab);
     await activity(A, "thinking");
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
@@ -419,7 +422,7 @@ describe("below 1024 px: one three-way tablist, New chat, unread, an answer wait
   const splitUi = async (initial: string | null = null) => {
     const { StudioSplit } = await import("../components/studio-live/StudioSplit");
     const tree = () => (
-      <StudioSplit initialSession={initial} chat={<p data-testid="chat">chat</p>} column={<PlanColumn initialSession={initial}><FakeCanvas /></PlanColumn>} />
+      <StudioSplit dockScope="test:workspace" initialSession={initial} chat={<p data-testid="chat">chat</p>} column={<PlanColumn initialSession={initial}><FakeCanvas /></PlanColumn>} />
     );
     const r = render(tree());
     return { ...r, again: () => r.rerender(tree()) };
