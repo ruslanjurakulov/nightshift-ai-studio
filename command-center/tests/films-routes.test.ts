@@ -201,6 +201,27 @@ describe("the workspace switch under `on` (org_film_settings.film_studio_enabled
     expect(h.from).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("adds a VTT flag only when the master records its Film sidecar (%s)", async (captions) => {
+    const id = "13000000-0000-4000-8000-000000000003";
+    const master = {
+      id, kind: "video", source: "generated", mix_format: 2, sound: null, film_tool: "film_assembly",
+      film_caption: captions ? "14000000-0000-4000-8000-000000000004" : null,
+    };
+    h.from.mockImplementation((table: string) => {
+      const q = {
+        select: () => q, eq: () => q, order: () => q,
+        limit: async () => ({ data: table === "film_segments" ? [{ assembly_asset_id: id }] : [], error: null }),
+        maybeSingle: async () => ({ data: table === "media_assets" ? master : null, error: null }),
+      };
+      return q;
+    });
+    const response = await live.GET(req(`/api/films/${FILM}/live`), params(FILM));
+    expect(response.status).toBe(200);
+    expect((await response.json()).master).toEqual({
+      asset_id: id, mix_format: 2, sound: null, ...(captions ? { has_vtt: true } : {}),
+    });
+  });
+
   it("live, quote and start in a workspace that is off: 404, with no project read", async () => {
     orgSwitch.mockReturnValue({ data: [{ org_id: ORG, film_studio_enabled: false }], error: null });
     for (const r of await everyNamed()) expect(r.status).toBe(404);

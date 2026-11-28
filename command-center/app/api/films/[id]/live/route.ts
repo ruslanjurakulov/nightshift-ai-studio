@@ -55,7 +55,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   // The finished file's own record of its sound (S2: modules/film_assembly.py sound_record, on the master's provenance), for the
   // final video's panel. The caption flag comes from the same master. A read that fails is null: the view says the record could not be read.
-  let master: { asset_id: string; mix_format: unknown; sound: unknown; has_vtt: boolean } | null = null;
+  let master: { asset_id: string; mix_format: unknown; sound: unknown; has_vtt?: true } | null = null;
   const newest = (segments ?? []).find((s) => typeof (s as { assembly_asset_id?: unknown }).assembly_asset_id === "string") as
     | { assembly_asset_id: string }
     | undefined;
@@ -70,7 +70,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         const d = m.data as unknown as Record<string, unknown>;
         master = {
           asset_id: newest.assembly_asset_id, mix_format: d.mix_format ?? null,
-          sound: d.sound ?? null, has_vtt: Boolean(filmCaptionId(d)),
+          sound: d.sound ?? null,
+          ...(filmCaptionId(d) ? { has_vtt: true } : {}),
         };
       }
     } catch {
