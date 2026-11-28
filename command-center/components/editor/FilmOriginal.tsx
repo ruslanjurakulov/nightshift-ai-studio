@@ -34,6 +34,7 @@ export function FilmOriginalPlayer({ url, editingPlays, stopEdit, onError }: {
     <details onToggle={e => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer text-sm text-[var(--color-fg)]">{t.editor.core.originalFilm}</summary>
       {open && <video ref={video} controls playsInline preload="metadata" src={url} aria-label={t.editor.core.originalFilm}
+        onKeyDown={event => event.stopPropagation()}
         className="mx-auto mt-2 block max-h-[45vh] max-w-full rounded-[var(--ns-r-panel)]" onPlay={stopEdit} onError={onError} />}
     </details>
   );

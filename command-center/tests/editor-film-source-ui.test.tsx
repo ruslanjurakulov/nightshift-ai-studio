@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
 import { fmt } from "@/lib/i18n";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -44,6 +44,23 @@ afterEach(() => {
 });
 
 describe("Editing an imported Film cut with its approved master", () => {
+  it("gives the original player its native keys while an editable shot is selected", async () => {
+    mount();
+    const clips = within(screen.getByRole("list", { name: EDITOR.clipsTrack }));
+    const shots = clips.getAllByRole("button");
+    fireEvent.click(shots[0]);
+    const playhead = screen.getByRole("slider", { name: EDITOR.playhead }) as HTMLInputElement;
+    const start = playhead.value;
+    fireEvent.click(screen.getByText(EDITOR.core.originalFilm));
+    const player = await screen.findByLabelText(EDITOR.core.originalFilm);
+    for (const key of [" ", "ArrowRight", "Delete"]) {
+      expect(fireEvent.keyDown(player, { key })).toBe(true);
+    }
+    expect(playhead.value).toBe(start);
+    expect(clips.getAllByRole("button")).toHaveLength(shots.length);
+    expect(screen.getByRole("button", { name: EDITOR.play })).toBeTruthy();
+  });
+
   it("auditions the original mix until a keyboard trim, switches to actual tracks, and restores the original after Undo", () => {
     const { container } = mount();
     expect(entries(container)).toEqual([original(1)]);
