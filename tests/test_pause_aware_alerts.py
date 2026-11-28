@@ -423,9 +423,7 @@ class PlumbingTestCase(unittest.TestCase):
         self.assertEqual([e[PAUSE_ENV] for e in envs], [expected])
 
     def test_the_always_on_service_gets_it_like_the_deadman_hours(self):
-        doc = yaml.safe_load((WORKFLOWS / "deploy_web.yml").read_text())
-        env = next(s["env"] for job in doc["jobs"].values() for s in job["steps"]
-                   if s.get("name") == "Build the operator-bot env")
+        env = self.env_of("deploy_web.yml", "deploy", "Build the operator-bot env")
         self.assertEqual(env["OPERATORENV_" + PAUSE_ENV], "${{ vars.NIGHTSHIFT_PIPELINE_PAUSED }}")
         self.assertEqual(env["OPERATORENV_OPERATOR_DEADMAN_HOURS"], "${{ vars.OPERATOR_DEADMAN_HOURS }}")
 
