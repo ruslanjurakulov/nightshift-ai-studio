@@ -596,7 +596,7 @@ volumes:
   worker_history:
   worker_logs:
   worker_downloads:
-  # The media library (0038). NOT a backup: RAID1 survives a disk, not a
-  # deletion or the server; an off-site copy is a later step.
+  # The media library (0038). Back up with worker_output and worker_history
+  # using the off-site restore procedure in docs/DEPLOY_AX42.md, section 12.
   media:
   media_staging:

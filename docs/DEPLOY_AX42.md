@@ -823,12 +823,59 @@ bu faqat vaqtinchalik chora.
 
 | Nima | Qayerda | Qanday |
 |---|---|---|
-| Ma'lumotlar bazasi, Auth, Storage | Supabase (managed) | Supabase o'zi boshqaradi. Bepul tarifda avtomatik backup cheklangan — Supabase → Database → Backups'da tarifingizni tekshiring; muhim bo'lsa kompyuteringizdan davriy `supabase db dump` qiling |
+| Postgres va Auth ma'lumotlari | Supabase | Tarifdagi backup/PITR qamrovini va Auth tiklanishini tekshiring. Tiklash nuqtasining ID yoki UTC vaqtini qayd eting. |
+| Supabase Storage obyektlari | Storage bucketlari | Bazada obyekt metama'lumoti turadi. Fayl baytlarini ham bucketdan alohida nusxalang va tiklash mashqida ochib ko'ring. |
+| Kutubxona va generatsiya fayllari | `media` volume | Original, hosilalar, `.film-jobs` va `.creative-jobs` nazorat fayllarini quyidagi shifrlangan snapshot qamrab oladi. |
+| Davom ettiriladigan pipeline | `worker_output` va `worker_history` volumelari | Checkpoint, sahnaga tegishli fayllar va kanal tarixi shu snapshot ichida saqlanadi. |
 | `/opt/nightshift/.env.web` | Server | Nusxasini **parol menejeriga** saqlang (shifrlangan). Git'ga, oddiy bulutga, chatga — **yo'q** |
 | Caddy sertifikatlari (`nightshift_caddy_data` volume) | Server | Pastdagi buyruq. Yo'qolsa Caddy qayta oladi, lekin tez-tez qayta olish Let's Encrypt limitiga uriladi |
 | Kod | GitHub | Allaqachon saqlangan |
 
-Caddy volume backup:
+### Worker va media fayllarini boshqa serverga saqlash
+
+Docker hostda Bash va Python 3 kerak. Backup uchun alohida restic repository oching, masalan, boshqa hisobdagi S3 bucket. `/etc/nightshift-backup` katalogiga faqat operator kira olsin (0700), ichidagi fayllar 0600 bo'lsin. `env` fayliga Docker env-file formatida `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE=/run/backup/password` va backend talab qilgan kirish sozlamalarini yozing. Restic parolini `password` faylida va serverdan tashqaridagi parol menejerida saqlang. Agar backend vaqtinchalik token ishlatsa, tiklash vaqtida yangisini olish imkonini ham tekshiring.
+
+Bo'sh, maxsus repository uchun bir marta `init` bajaring. Mavjud repository uchun `snapshots` bilan ulanishni tekshiring. Quyidagi buyruqlarni loyiha katalogidan bajaring.
+
+```bash
+cfg=/etc/nightshift-backup
+image=restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+restic_remote() {
+  docker run --rm --env-file "$cfg/env" \
+    --mount "type=bind,src=$cfg,dst=/run/backup,readonly" "$image" "$@"
+}
+restic_remote init
+```
+
+Bir-biriga mos nusxalar uchun yangi ishlarni qabul qilishni vaqtincha to'xtating, boshlangan ishlar tugashini kuting va volume hamda tegishli DB yozuvlarini o'zgartiruvchi servislarni tinch holatga keltiring. Shu oraliqda olingan DB backup ID yoki PITR vaqtini belgilang. Helper yozuvchilarni o'zi to'xtatmaydi. Boshqa Compose project nomi ishlatilsa, uning haqiqiy nomini `COMPOSE_PROJECT_NAME` orqali bering. Quyidagi interaktiv o'zgaruvchilar maxfiy ma'lumot talab qilmaydi.
+
+```bash
+read -r -p "DB backup ID or UTC recovery point: " db_point
+snapshot=$(deploy/backup-worker-state.sh backup "$cfg" "$db_point") || exit 1
+printf '%s %s\n' "$db_point" "$snapshot"
+restic_remote snapshots --tag "db-$db_point"
+```
+
+To'liq snapshot ID, DB nuqtasi, Storage nusxasi va vaqtni serverdan tashqaridagi tiklash jurnaliga yozing. Yozuvchilarni yoqing. Operatsion jurnallar, vaqtinchalik upload staging va muddati cheklangan download keshi alohida siyosatga ega. O'chirilgan foydalanuvchi fayllari nusxada qancha turishini retention muddati bilan bog'lang. Jadval, saqlash muddati va nusxa olinishidagi xatolar haqida xabar qayerga borishini operator belgilaydi.
+
+### Izolyatsiyalangan tiklash mashqi
+
+Tiklashga yetarli disk va bo'sh joy tanlang. Helper to'liq ID, snapshot tarkibi va teglarini tekshiradi, yangi katalog yaratadi va restic orqali tiklangan baytlarni tekshiradi. Haqiqiy volumelar bu buyruqqa ulanmaydi.
+
+```bash
+read -r -p "Full snapshot ID: " snapshot
+read -r -p "New directory under an existing parent: " restored
+deploy/backup-worker-state.sh restore "$cfg" "$snapshot" "$restored"
+```
+
+1. Mos DB nusxasini alohida tiklash muhitida oching. Kutubxonadan ma'lum aktiv yozuvini tanlang, tiklangan `media/<birinchi-ikki-belgi>/<uuid>/original` faylining SHA-256 qiymatini bazadagi qiymat bilan solishtiring. Video yoki audio oqimini `ffprobe` bilan o'qing.
+2. `worker_output/<slug>/checkpoint.json` va u ko'rsatgan fayllarni asl worker katalog tuzilishida tekshiring. `worker_history` dagi tegishli kanal tarixini ham oching. Bazadagi kreditlar, hold va job holatlarini shu nuqtaga solishtiring. Tekshiruvni tashqi servis kalitlarisiz bajaring.
+3. Sinov haqiqiy itemni o'qiy olgan vaqtni va nusxaning yoshini yozing. Favqulodda almashtirishda tekshirilgan uch katalog tarkibini yangi, bo'sh nomlangan volumelarga **egasi va ruxsatlarini saqlab** ko'chiring. Mos DB va Storage tiklangach, avval operator o'qish yo'lini tekshirsin. Oldin boshlangan pulli ishni qayta yuborishdan oldin uning provayderdagi natijasi va billing holatini solishtiring.
+
+[Restic backup va restore qo'llanmasi](https://restic.readthedocs.io/en/stable/050_restore.html) · [Supabase backup qamrovi](https://supabase.com/docs/guides/platform/backups)
+
+### Caddy sertifikatlari
+
 
 ```bash
 mkdir -p /opt/nightshift/backup
