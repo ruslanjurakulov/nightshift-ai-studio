@@ -921,3 +921,6 @@ sec_film_operator_preview_0235.extend(TABLES, FUNCTIONS)
 import sec_take_progress_0246_0248  # noqa: E402
 
 sec_take_progress_0246_0248.extend(TABLES, FUNCTIONS)
+
+# 0247 advertises the private topic to an allowed Film Studio viewer. Trigger execution is internal.
+FUNCTIONS.update({"film_realtime_topic": USER, "film_realtime_hint": SERVICE})

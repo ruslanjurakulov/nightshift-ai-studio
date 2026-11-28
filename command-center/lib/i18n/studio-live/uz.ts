@@ -9,6 +9,8 @@ export const studioLiveUz: StudioLiveDictionary = {
   readFailed: "Rejani oʻqib boʻlmadi.",
   retry: "Qayta urinish",
   stale: "Oxirgi oʻqilgan holat koʻrsatilmoqda. Qayta oʻqilmoqda…",
+  realtime: "Jonli yangilanishlar",
+  polling: "Har 6 soniyada tekshiriladi",
   notFound: "Bu reja topilmadi yoki boshqa ish maydoniga tegishli.",
   expired: "Seansingiz tugadi. Rejani koʻrish uchun qayta kiring.",
   signIn: "Kirish",

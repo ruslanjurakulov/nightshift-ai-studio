@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { NO_STORE, filmFail, filmGateFor, readFilm } from "@/lib/server/films";
+import { NO_STORE, filmFail, filmGateFor, readFilm, type FilmGate } from "@/lib/server/films";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,6 +7,15 @@ export const dynamic = "force-dynamic";
 /** Bounded reads: a film has at most a few dozen takes and a handful of funding segments. */
 const MAX_TAKES = 500;
 const MAX_SEGMENTS = 20;
+
+async function realtimeTopic(supabase: Extract<FilmGate, { ok: true }>["supabase"], filmId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.rpc("film_realtime_topic", { p_film: filmId });
+    return !error && data === `film:${filmId}` ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * GET: one project as the Studio's live view reads it (lib/studio/liveGraph.ts). Read-only, with the person's own session (RLS, never
@@ -40,6 +49,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const read = await readFilm(gate.supabase, id);
   if (!read.ok) return filmFail(read.error, read.status);
   const filmId = read.view.film.id;
+  const topicRead = realtimeTopic(gate.supabase, filmId);
 
   // 0246's assembly_progress first; a database without it answers the shape before it (the progress then reads "not known").
   let segments: unknown[] | null = null;
@@ -119,6 +129,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     typical = null;
   }
 
+  const realtime_topic = await topicRead;
   return NextResponse.json(
     {
       film: read.raw,
@@ -126,6 +137,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       takes: onlyWhileRunning(takes, "status", ["progress", "vendor_state", "progress_at"]),
       master,
       typical,
+      ...(realtime_topic ? { realtime_topic } : {}),
     },
     { headers: NO_STORE },
   );

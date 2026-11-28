@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseFilmId } from "@/lib/films";
+import { observeFilmTopic } from "@/lib/studio/film-realtime";
 import { startPolling, type PollVerdict } from "@/lib/studio/timeline";
 import { coerceFilmLive, coerceRunLive, filmGraph, runGraph, type FilmReading, type LiveGraph } from "@/lib/studio/liveGraph";
 
@@ -10,7 +12,7 @@ export type LiveTarget = { kind: "film"; id: string } | { kind: "run"; id: strin
 export type LiveLoad =
   | { state: "loading" }
   /** key: the plan this reading is of. A reading of the previous plan can still be on screen for one render after a switch. */
-  | { state: "ready"; graph: LiveGraph; film: FilmReading | null; key?: string }
+  | { state: "ready"; graph: LiveGraph; film: FilmReading | null; key?: string; realtimeTopic?: string }
   /** The read failed (network, 5xx, an answer that is not one): retried with backoff; the last good graph stays on screen. */
   | { state: "error" }
   | { state: "notFound" }
@@ -19,6 +21,8 @@ export type LiveLoad =
   | { state: "unavailable" };
 
 const POLL_MS = 6000;
+const RECONCILE_MS = 30_000;
+const HINT_MS = 160;
 const TERMINAL: LiveLoad["state"][] = ["notFound", "expired", "unavailable"];
 
 function urlOf(t: LiveTarget): string {
@@ -42,7 +46,11 @@ async function readLive(t: LiveTarget): Promise<LiveLoad> {
   const json: unknown = await res.json().catch(() => null);
   if (t.kind === "film") {
     const film = coerceFilmLive(json);
-    return film ? { state: "ready", graph: filmGraph(film), film } : { state: "error" };
+    if (!film) return { state: "error" };
+    const id = parseFilmId(t.id);
+    const topic = (json as { realtime_topic?: unknown }).realtime_topic;
+    const realtimeTopic = id === film.film.view.film.id && topic === `film:${id}` ? topic : undefined;
+    return { state: "ready", graph: filmGraph(film), film, realtimeTopic };
   }
   const run = coerceRunLive(json);
   return run.job || run.window ? { state: "ready", graph: runGraph(run), film: null } : { state: "error" };
@@ -57,6 +65,7 @@ async function readLive(t: LiveTarget): Promise<LiveLoad> {
 export function useLiveGraph(target: LiveTarget | null) {
   const [load, setLoad] = useState<LiveLoad>({ state: "loading" });
   const [stale, setStale] = useState(false);
+  const [connectedTopic, setConnectedTopic] = useState<string | null>(null);
   const shown = useRef<LiveLoad>(load);
   shown.current = load;
   // Which plan, and which effect run, a read belongs to: an answer for the previous plan must never show for the new one.
@@ -96,17 +105,11 @@ export function useLiveGraph(target: LiveTarget | null) {
     // The same plan again (a reader that paused while hidden, then resumed): its last reading stays on screen until the next lands.
     setLoad((l) => (l.state === "ready" && l.key === key ? l : { state: "loading" }));
     setStale(false);
-    let ended = false;
     const poll = startPolling(read, POLL_MS);
     pollRef.current = poll;
-    void read().then((v) => {
-      if (v === "stop") {
-        ended = true;
-        poll.stop();
-      }
-    });
+    poll.refresh();
     const onVisible = () => {
-      if (ended || poll.stopped) return;
+      if (poll.stopped) return;
       if (document.hidden) poll.pause();
       else poll.resume();
     };
@@ -120,11 +123,47 @@ export function useLiveGraph(target: LiveTarget | null) {
     };
   }, [key, read]);
 
+  // Only an authorized /live read can offer a topic. Messages are wakeups, never a source of project data.
+  const topic = load.state === "ready" && load.key === key && !load.graph.settled ? load.realtimeTopic : undefined;
+  useEffect(() => {
+    const poll = pollRef.current;
+    if (!topic || !poll) return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancelRefresh = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+    const refresh = () => {
+      if (document.hidden || timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        poll.refresh();
+      }, HINT_MS);
+    };
+    const disconnect = observeFilmTopic(topic, {
+      change: refresh,
+      connection: (online) => {
+        setConnectedTopic(online ? topic : null);
+        poll.setInterval(online ? RECONCILE_MS : POLL_MS);
+        if (online) refresh();
+        else cancelRefresh();
+      },
+    });
+
+    return () => {
+      cancelRefresh();
+      setConnectedTopic((current) => current === topic ? null : current);
+      poll.setInterval(POLL_MS);
+      disconnect?.();
+    };
+  }, [topic]);
+
   /** The person's "Try again" after a failed first read: one more read now. Reads only. */
   const retry = useCallback(() => {
     setLoad((l) => (l.state === "ready" ? l : { state: "loading" }));
-    void read();
-  }, [read]);
+    pollRef.current?.refresh();
+  }, []);
 
-  return { load, stale, retry };
+  return { load, stale, retry, realtime: topic !== undefined && topic === connectedTopic };
 }
