@@ -1,0 +1,158 @@
+{
+  "cut_sha256": "7e023bd0250bd8e15240ccbbc8d259ebca7a1396fcedc2b0284e17b6fcf6ea7b",
+  "doc": {
+    "version": 1,
+    "width": 720,
+    "height": 1280,
+    "fps": 30,
+    "tracks": [
+      {
+        "id": "picture",
+        "kind": "V",
+        "clips": [
+          {
+            "id": "v01_1",
+            "asset_id": "0000000b-0000-4000-8000-0000000007d1",
+            "start_s": 0.0,
+            "in_s": 0.0,
+            "out_s": 4.5,
+            "fit": "cover"
+          },
+          {
+            "id": "v01_2",
+            "asset_id": "0000000b-0000-4000-8000-0000000007d2",
+            "start_s": 4.5,
+            "in_s": 0.042,
+            "out_s": 1.542,
+            "fit": "cover"
+          },
+          {
+            "id": "v02_1",
+            "asset_id": "0000000b-0000-4000-8000-0000000007db",
+            "start_s": 5.5,
+            "in_s": 0.0,
+            "out_s": 4.5,
+            "fit": "cover",
+            "transition": {
+              "type": "crossfade",
+              "duration_s": 0.5
+            }
+          },
+          {
+            "id": "v02_2",
+            "asset_id": "0000000b-0000-4000-8000-0000000007dc",
+            "start_s": 10.0,
+            "in_s": 0.042,
+            "out_s": 2.042,
+            "fit": "cover"
+          }
+        ]
+      },
+      {
+        "id": "narration",
+        "kind": "A",
+        "role": "speech",
+        "clips": [
+          {
+            "id": "n01",
+            "asset_id": "0000000a-0000-4000-8000-000000000001",
+            "start_s": 0.25,
+            "in_s": 0.25,
+            "out_s": 11.25
+          }
+        ]
+      },
+      {
+        "id": "music",
+        "kind": "A",
+        "role": "music",
+        "clips": [
+          {
+            "id": "m1",
+            "asset_id": "0000000a-0000-4000-8000-000000000002",
+            "start_s": 0.0,
+            "in_s": 0.0,
+            "out_s": 12.0,
+            "gain_db": -18.0,
+            "fade_in_s": 1.0,
+            "fade_out_s": 3.0
+          }
+        ],
+        "duck": {
+          "amount_db": 12.0
+        }
+      }
+    ],
+    "captions": {
+      "style": {
+        "size": 36,
+        "y": 0.78,
+        "bold": true,
+        "outline_width": 2.2
+      },
+      "cues": [
+        {
+          "id": "c0001",
+          "start_s": 0.25,
+          "end_s": 2.75,
+          "text": "The river keeps its time"
+        },
+        {
+          "id": "c0002",
+          "start_s": 2.75,
+          "end_s": 5.25,
+          "text": "The river keeps its time"
+        },
+        {
+          "id": "c0003",
+          "start_s": 6.25,
+          "end_s": 8.75,
+          "text": "The river keeps its time"
+        },
+        {
+          "id": "c0004",
+          "start_s": 8.75,
+          "end_s": 11.25,
+          "text": "The river keeps its time"
+        }
+      ]
+    }
+  },
+  "sound": {
+    "stem": [
+      {
+        "clip": "v02_1",
+        "role": "ambience"
+      },
+      {
+        "clip": "v02_2",
+        "role": "ambience"
+      }
+    ],
+    "gain_db": 0.0,
+    "attack_s": 0.3,
+    "release_s": 0.8,
+    "ambience_duck_db": 12.0,
+    "ambience_duck_spans": [
+      [
+        0.25,
+        11.25
+      ]
+    ],
+    "dialogue_duck_db": 12.0,
+    "dialogue_duck_spans": [
+      [
+        0.25,
+        11.25
+      ]
+    ],
+    "music_duck_db": 12.0,
+    "music_duck_spans": [
+      [
+        0.25,
+        11.25
+      ]
+    ]
+  },
+  "srt": "1\n00:00:00,250 --> 00:00:02,750\nThe river keeps its time\n\n2\n00:00:02,750 --> 00:00:05,250\nThe river keeps its time\n\n3\n00:00:06,250 --> 00:00:08,750\nThe river keeps its time\n\n4\n00:00:08,750 --> 00:00:11,250\nThe river keeps its time\n"
+}
