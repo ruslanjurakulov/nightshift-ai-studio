@@ -7,6 +7,8 @@ export const studioLiveEn = {
   readFailed: "The plan could not be read.",
   retry: "Try again",
   stale: "Showing the last reading. Reading again…",
+  realtime: "Live updates",
+  polling: "Checking every 6 seconds",
   notFound: "This plan was not found, or it belongs to another workspace.",
   expired: "Your session has ended. Sign in again to see this plan.",
   signIn: "Sign in",

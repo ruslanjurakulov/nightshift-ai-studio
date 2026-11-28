@@ -484,7 +484,7 @@ export function LiveView({
   const target = given ?? (brief?.handoff ? handoffTarget(brief.handoff) : null);
   const run = target?.kind === "run" || target?.kind === "window" || (!target && brief?.kind === "long");
   const shown = filmStudio || run ? target : null;
-  const { load, stale, retry } = useLiveGraph(shown);
+  const { load, stale, retry, realtime } = useLiveGraph(shown);
   const [selected, setSelected] = useState<string | null>(null);
   // Before Create there is no target: the brief so far is drawn as DRAFT steps (no lamp, a price only where the backend gave one).
   // After Create the same ids light from the database, so nothing is redrawn.
@@ -611,6 +611,9 @@ export function LiveView({
           {stale ? c.stale : graph?.settled ? c.settled : ""}
         </p>
         {stale ? <p className="lv-stale" data-testid="live-stale">{c.stale}</p> : null}
+        {shown?.kind === "film" && load.state === "ready" && load.key === planKey && !load.graph.settled && !stale && (
+          <p className="lv-muted" data-testid="live-refresh-mode">{realtime ? c.realtime : c.polling}</p>
+        )}
         {graph?.runError ? (
           <p className="lv-fail" role="status" data-testid="live-run-error">
             {c.runFailed} {failureText(t, { id: "run", kind: "render", status: "failed", error: graph.runError, col: 0, row: 0 }, true).reason}

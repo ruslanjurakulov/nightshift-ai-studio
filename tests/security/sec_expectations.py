@@ -915,3 +915,6 @@ sec_country_sale_0238.extend(TABLES, FUNCTIONS)
 import sec_film_operator_preview_0235  # noqa: E402
 
 sec_film_operator_preview_0235.extend(TABLES, FUNCTIONS)
+
+# 0247 advertises the private topic to an allowed Film Studio viewer. Trigger execution is internal.
+FUNCTIONS.update({"film_realtime_topic": USER, "film_realtime_hint": SERVICE})

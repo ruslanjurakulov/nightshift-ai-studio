@@ -3513,3 +3513,17 @@ It replaces neither `start_film` nor `film_take_job`.
   or 0235 (the lab's `take_off_0236`, which `take_off_0235` reaches, does).
 - **Tests.** `tests/test_film_keyframe_refs_quote_migration.py`, `tests/test_film_keyframe_refs_worker.py`,
   `tests/security/test_sec_film_keyframe_refs_quote_0239.py`, `tests/security/test_sec_breach_0235_refs_take.py`.
+
+## 0247 — Private Film Studio change hints
+
+Apply in one transaction after 0198. When Supabase's Realtime schema, `topic()` and `send()` are present, 0247 installs
+the `film:<uuid>` receive-only topic and the film, take and segment change triggers. The topic requires a viewer of the
+film's enabled workspace. The database emits an empty private `film_changed` message for visible updates. Supabase's
+authorization probes run under the joining role. The browser refreshes the ordinary authenticated `/live` route after
+a message and reconciles every 30 seconds. Without Realtime, it polls every 6 seconds.
+
+When the schema is absent at application time, 0247 leaves the topic lookup inactive. Reapply the file after Realtime is
+available. The disposable PostgreSQL test uses the Supabase `messages`/`topic()`/`send()` contract. Exercise the hosted
+private WebSocket deployment separately before rollout. Supabase checks topic access at join and reauthentication.
+Every reread applies Film Studio authorization again, and the application leaves the topic after a denied read.
+See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [the rollback](sql/rollback_0247_film_realtime.sql).
