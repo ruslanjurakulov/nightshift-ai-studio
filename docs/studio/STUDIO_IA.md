@@ -12,6 +12,8 @@ The customer sidebar and phone bar expose the same product destinations. Home is
 
 Library holds reusable source files and outputs. Projects opens editable work. The project summary in Brain answers what the workspace has made. Credits and Settings remain account controls.
 
+In Studio, the control beside New chat collapses the assistant and expands the canvas. The Nightshift AI button above the canvas opens the same conversation again, including an unsent draft or a reply still arriving.
+
 ### What informed the grouping
 
 | Product | Publicly documented organization | Decision for Nightshift |

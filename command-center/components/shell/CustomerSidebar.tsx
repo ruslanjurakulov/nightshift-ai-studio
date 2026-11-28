@@ -6,6 +6,7 @@ import { PanelLeft } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
+import { reopenCollapsedStudioAi } from "@/lib/brain/dock-nav";
 import { useChannelPath } from "@/lib/channels-client";
 import { CUSTOMER_SIDEBAR, customerRail, sidebarCurrent, type NavItem } from "@/lib/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
@@ -177,7 +178,8 @@ function Row({ item, current, collapsed }: { item: NavItem; current: string | nu
   const exact = usePathname() === path(item.href.split("?")[0]);
   return (
     <li>
-      <Link href={path(item.href)} aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
+      <Link href={path(item.href)} onNavigate={item.key === "nightshiftAi" ? reopenCollapsedStudioAi : undefined}
+        aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
         {on && <Plate id={PLATE} />}
         <Icon aria-hidden className="shell-icon size-[18px]" strokeWidth={1.9} />
         <span className={collapsed ? "sr-only" : "truncate"}>{label}</span>

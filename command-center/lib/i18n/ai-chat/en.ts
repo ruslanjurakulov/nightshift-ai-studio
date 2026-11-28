@@ -101,6 +101,8 @@ export const aiChatEn = {
   openFilm: "Open the film",
   /** The shared chat shell (components/chat/ChatShell.tsx): the same look as the owner's Nightshift AI. */
   shell: {
+    collapse: "Collapse Nightshift AI",
+    expand: "Expand Nightshift AI",
     greeting: "Hello, {name}",
     greetingNoName: "Hello",
     newChat: "New chat",

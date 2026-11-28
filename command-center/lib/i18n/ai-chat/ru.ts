@@ -95,6 +95,8 @@ export const aiChatRu: AiChatDictionary = {
   openFilm: "Открыть фильм",
   confirmAge: "Подтвердить возраст",
   shell: {
+    collapse: "Свернуть Nightshift AI",
+    expand: "Развернуть Nightshift AI",
     greeting: "Здравствуйте, {name}",
     greetingNoName: "Здравствуйте",
     newChat: "Новый чат",

@@ -750,8 +750,14 @@ export function StudioCanvas({
     if (!el) return;
     const size = () => el.style.setProperty("--cv-top", `${Math.max(0, el.getBoundingClientRect().top + window.scrollY)}px`);
     size();
+    // Opening or collapsing the neighbouring chat changes the canvas width and top without a window resize.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(size);
+    observer?.observe(el);
     window.addEventListener("resize", size);
-    return () => window.removeEventListener("resize", size);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", size);
+    };
   }, [narrow, loaded]);
 
   // The project bar goes into the app's own header on this page (one bar, not two); without it (tests), inline.

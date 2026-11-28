@@ -1,0 +1,84 @@
+"use client";
+
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { REOPEN_STUDIO_AI } from "@/lib/brain/dock-nav";
+import { useI18n } from "@/lib/i18n/context";
+
+const DockContext = createContext<{
+  panelId: string;
+  closeButton: RefObject<HTMLButtonElement | null>;
+  collapse: () => void;
+} | null>(null);
+
+export function StudioAiCollapseButton() {
+  const dock = useContext(DockContext);
+  const { t } = useI18n();
+  if (!dock) return null;
+  const label = t.aiChat.shell.collapse;
+  return (
+    <button ref={dock.closeButton} type="button" aria-label={label} data-tip={label}
+      aria-expanded={true} aria-controls={dock.panelId} onClick={dock.collapse} className="chat-act shrink-0">
+      <PanelLeftClose aria-hidden size={18} />
+    </button>
+  );
+}
+
+export function StudioAiDock({ panel, children, scope, entry }: {
+  panel: ReactNode;
+  children: ReactNode;
+  scope: string;
+  entry: string | null;
+}) {
+  const { t } = useI18n();
+  const panelId = useId();
+  const preference = `ns.studio-ai.dock:${scope}`;
+  const initialChatEntry = useRef(entry !== null);
+  const [collapsed, setCollapsed] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const focusToggle = useRef(false);
+
+  // Studio also writes ?brain after its first answer. That update belongs to the current visit and must not reopen a hidden dock.
+  useEffect(() => {
+    try {
+      setCollapsed(!initialChatEntry.current && sessionStorage.getItem(preference) === "closed");
+    } catch {
+      setCollapsed(false);
+    }
+  }, [preference]);
+
+  function showCollapsed(next: boolean) {
+    focusToggle.current = true;
+    setCollapsed(next);
+    try {
+      if (next) sessionStorage.setItem(preference, "closed");
+      else sessionStorage.removeItem(preference);
+    } catch {
+      // The control still works when the browser does not allow storage.
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (focusToggle.current) {
+      focusToggle.current = false;
+      (collapsed ? openButton : closeButton).current?.focus();
+    }
+  }, [collapsed]);
+
+  return (
+    <DockContext.Provider value={{ panelId, closeButton, collapse: () => showCollapsed(true) }}>
+      <div className={collapsed ? "grid min-w-0 gap-1" : "grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]"}>
+        {collapsed && (
+          <button ref={openButton} id={REOPEN_STUDIO_AI} type="button"
+            aria-expanded={false} aria-controls={panelId} aria-label={t.aiChat.shell.expand} title={t.aiChat.shell.expand}
+            className="btn-quiet min-h-11 min-w-11 justify-self-start" onClick={() => showCollapsed(false)}>
+            <PanelLeftOpen aria-hidden size={18} /> {t.aiChat.title}
+          </button>
+        )}
+        <div id={panelId} hidden={collapsed} className="min-w-0">{panel}</div>
+        <div className="min-w-0">{children}</div>
+      </div>
+    </DockContext.Provider>
+  );
+}

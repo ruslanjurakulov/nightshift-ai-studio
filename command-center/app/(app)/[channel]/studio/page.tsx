@@ -22,6 +22,7 @@ import { loadUpsellCatalog } from "@/lib/server/upsell";
 import { withPreviews } from "@/lib/creative/studio";
 import { canvasEffects } from "@/lib/effects/catalog";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
+import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { firstNameOf } from "@/lib/owner-console/greeting";
 import { aiChatEnv, aiChatOpenFor, ideaNeedsCreate } from "@/lib/brain/flag";
 import { redirect } from "next/navigation";
@@ -129,21 +130,24 @@ export default async function StudioPage({
   if (!orgId || !aiChatOpenFor(orgId, aiChatEnv())) return canvas;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const brain = one(sp.brain);
+  const session = brain && /^[0-9a-f-]{36}$/i.test(brain) ? brain : null;
+  const fresh = one(sp.ai) === "new" && !session;
+  const scope = `${user?.id ?? "anon"}:${orgId}`;
+  const panel = (
+    <NightshiftAiPanel
+      channelId={scopedChannel?.channel_id ?? null}
+      channelSlug={slug}
+      greetingName={firstNameOf(user?.user_metadata)}
+      initialSession={session}
+      fresh={fresh}
+      takeIdea={fresh && one(sp.idea) === "1"}
+      initialPrompt={(one(sp.prompt) ?? "").slice(0, 2000) || null}
+    />
+  );
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
-      <NightshiftAiPanel
-        channelId={scopedChannel?.channel_id ?? null}
-        channelSlug={slug}
-        // "Salom, {name}", as the owner's chat greets: the auth profile's first name, never an address or a guess.
-        greetingName={firstNameOf(user?.user_metadata)}
-        initialSession={one(sp.ai) === "new" ? null : brain && /^[0-9a-f-]{36}$/i.test(brain) ? brain : null}
-        // The landing page's idea (S4): ?ai=new&idea=1 opens a new conversation with it typed in, never sent.
-        fresh={one(sp.ai) === "new"}
-        takeIdea={one(sp.ai) === "new" && one(sp.idea) === "1"}
-        initialPrompt={(one(sp.prompt) ?? "").slice(0, 2000) || null}
-      />
-      <div className="min-w-0">{canvas}</div>
-    </div>
+    <StudioAiDock key={scope} scope={scope} entry={fresh ? "new" : session} panel={panel}>
+      {canvas}
+    </StudioAiDock>
   );
 }
 
