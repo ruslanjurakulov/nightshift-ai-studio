@@ -52,6 +52,8 @@ class SourceQueue(FakeQueue):
 class RecordingAdapter(FakeAdapter):
     def submit(self, request):
         self.request = request
+        self.inputs = [f.read_bytes() for f in request.input_files]
+        self.references = [f.read_bytes() for f in request.reference_files]
         return super().submit(request)
 
 
@@ -96,6 +98,7 @@ class Base(unittest.TestCase):
 
     def worker(self, queue, adapter, **kw):
         kw.setdefault("media_root", self.media)
+        kw.setdefault("library", cw.Library(FakeStore(), self.media))
         return cw.CreativeWorker(queue, lambda m: adapter, worker_id="w1", out_dir=self.out,
                                  credits=FakeCredits(), enforce=True, sleep=lambda s: None,
                                  heartbeat_seconds=0, **kw)
@@ -111,7 +114,7 @@ class SourceResolution(Base):
         (path,) = a.request.input_files
         self.assertEqual(path.name, "source.png")  # the adapters read the type from the suffix
         self.assertEqual(path.parent, self.out / JOB / "input")  # a copy in the job's folder
-        self.assertEqual(path.read_bytes(), PNG)
+        self.assertEqual(a.inputs, [PNG])
         # Asked of the database for THIS job and THIS worker, before any paid call.
         order = [c[0] if c[0] != "advance" else c[1] for c in q.calls if c[0] in ("job_source", "advance")]
         self.assertEqual(order[:2], ["job_source", "submitting"])
@@ -209,15 +212,76 @@ class OutputsIntoTheLibrary(Base):
         f.write_bytes(PNG)
         return cw.ProviderPoll(cw.SUCCEEDED, files=[f])
 
-    def test_a_library_failure_never_loses_the_paid_result(self):
+    def test_permanent_library_failure_never_completes_or_charges_the_job(self):
         put_asset(self.media, SRC)
         q = SourceQueue(edit_job(), source=ok_source())
-        a = RecordingAdapter()
-        a.poll = lambda task_id, request, out_dir: self._png(out_dir)
+        usage = cw.ProviderUsage(provider="acme", unit="image", quantity=1)
+        a = RecordingAdapter(usage=usage)
         self.worker(q, a, library=cw.Library(FakeStore(fail=True), self.media, None)).run_once()
+        self.assertEqual([c for c in q.calls if c[0] == "finish"], [("finish", False, "delivery_failed")])
+        self.assertIsNone(q.attached)
+        self.assertEqual(a.log, [("submit", "img-x"), ("poll", "task-1")])
+        self.assertEqual(q.costs, [usage])
+        self.assertFalse((self.out / JOB).exists())
+
+    def test_missing_library_stops_before_submit(self):
+        q = SourceQueue(job())
+        a = RecordingAdapter()
+        self.worker(q, a, library=None).run_once()
+        self.assertEqual(a.log, [])
+        self.assertEqual(q.finished["error_code"], "delivery_failed")
+        self.assertFalse(q.finished["ok"])
+
+    def test_a_transient_library_error_retries_delivery_without_repeating_provider(self):
+        class FirstAttemptFails(FakeStore):
+            def register(self, **kw):
+                if self.fail:
+                    self.fail = False
+                    raise RuntimeError("temporary library outage")
+                return super().register(**kw)
+
+        q = SourceQueue(job())
+        a = RecordingAdapter()
+        store = FirstAttemptFails(fail=True)
+        self.worker(q, a, library=cw.Library(store, self.media)).run_once()
+        self.assertEqual(a.log, [("submit", "img-x"), ("poll", "task-1")])
+        self.assertEqual(len(store.rows), 1)
+        self.assertEqual(q.attached, q.finished["result"]["asset_ids"])
         self.assertTrue(q.finished["ok"])
-        self.assertEqual(q.finished["result"]["storage"], "worker")
-        self.assertTrue((self.out / JOB / "output_0.png").is_file())
+
+    def test_a_reclaimed_sync_task_delivers_saved_output_without_the_adapter(self):
+        q = SourceQueue(job())
+        q.down_at = "finish"
+        usage = cw.ProviderUsage(provider="acme", unit="image", quantity=1)
+        a = RecordingAdapter(task_id="sync:task-1", usage=usage)
+        store = FakeStore()
+        library = cw.Library(store, self.media)
+        self.worker(q, a, library=library).run_once()
+        self.assertIsNone(q.finished)
+        self.assertEqual(a.log, [("submit", "img-x"), ("poll", "sync:task-1")])
+
+        q.down_at = None
+        q.job = dict(q.current, status="provider_pending")
+        self.worker(q, None, library=library).run_once()
+        self.assertTrue(q.finished["ok"])
+        self.assertEqual(q.costs, [usage])
+        self.assertEqual(store.rows[0]["asset_id"], store.rows[1]["asset_id"])
+        self.assertFalse((self.out / JOB).exists())
+
+    def test_a_lost_lease_does_not_finish_or_discard_the_checkpoint(self):
+        q = SourceQueue(job(), attach=False)
+        self.worker(q, RecordingAdapter()).run_once()
+        self.assertIsNone(q.finished)
+        self.assertTrue((self.out / JOB / cw.DELIVERY_CHECKPOINT).is_file())
+
+    def test_a_reclaimed_sync_task_can_finish_an_already_attached_file_without_scratch(self):
+        ids = [str(uuid.uuid5(cw.ASSET_NS, f"{JOB}:{index}")) for index in range(2)]
+        for asset_id in ids:
+            put_asset(self.media, asset_id)
+        q = SourceQueue(job(provider_task_id="sync:task-1", status="provider_pending", result_asset_ids=ids[::-1]))
+        self.worker(q, None).run_once()
+        self.assertTrue(q.finished["ok"])
+        self.assertEqual(q.finished["result"], {"storage": "library", "asset_ids": ids})
 
     def test_a_video_from_an_image_model_is_refused_by_the_library(self):
         f = Path(self.tmp.name) / "x.png"

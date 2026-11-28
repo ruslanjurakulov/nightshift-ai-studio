@@ -88,7 +88,7 @@ class CreativeJobStillOnSale(Base):
         q.off_sale.add("img-a")
         m = PerModel()
         cw.CreativeWorker(q, m.resolve, worker_id="w1", out_dir=self.out, credits=None, enforce=False,
-                          sleep=lambda s: None, heartbeat_seconds=0).run_once()
+                          library=self.library, sleep=lambda s: None, heartbeat_seconds=0).run_once()
         self.assertEqual([x for x in m.log if x[0] == "submit"], [])
         self.assertFalse(any(c[0] == "reroute" for c in q.calls), "the refusal was offered to the router as a failover")
         self.assertEqual(finishes(q), [("finish", False, "model_not_available")])

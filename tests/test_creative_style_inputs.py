@@ -244,7 +244,7 @@ class Worker(Base):
         self.assertEqual([f.name for f in files], ["ref_0.png", "ref_1.png"])
         self.assertTrue(all(f.parent == self.out / JOB / "input" for f in files))
         # The character first, then the kit; R[1] did not fit.
-        self.assertEqual([f.read_bytes() for f in files], [PNG + R[3].encode(), PNG + R[0].encode()])
+        self.assertEqual(a.references, [PNG + R[3].encode(), PNG + R[0].encode()])
         self.assertEqual(q.finished["result"]["style"]["references"], 2)
 
     def test_an_edit_keeps_its_source_first_and_references_after_it(self):
@@ -338,6 +338,12 @@ class Worker(Base):
     def test_text_to_speech_never_reads_characters(self):
         q = StyleQueue(job(capability="tts", params={"prompt": "hello @hero"}), style=None)
         a = ReferenceAdapter(slots=4)
+        def audio_result(_task, _request, output_dir):
+            output_dir.mkdir(parents=True, exist_ok=True)
+            audio = output_dir / "output_0.mp3"
+            audio.write_bytes(b"ID3" + b"\x00" * 64)
+            return cw.ProviderPoll(cw.SUCCEEDED, files=[audio])
+        a.poll = audio_result
         self.go(q, a)
         self.assertTrue(q.finished["ok"], q.finished)
         self.assertNotIn("job_style", [c[0] for c in q.calls])

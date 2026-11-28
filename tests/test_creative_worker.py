@@ -100,6 +100,9 @@ class FakeQueue:
     def record_cost(self, job_id, usage):
         self.costs.append(usage)
 
+    def attach_assets(self, job_id, worker_id, ids):
+        return True
+
     def on_sale(self, capability):
         """sellable_models as the worker reads it: every model is on sale unless a test took it off (``off_sale``)."""
         self._maybe_down("on_sale")
@@ -158,7 +161,7 @@ class FakeAdapter:
             return cw.ProviderPoll(cw.SUCCEEDED, files=[])
         out_dir.mkdir(parents=True, exist_ok=True)
         f = out_dir / "output_0.png"
-        f.write_bytes(b"\x89PNG fake image")
+        f.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         return cw.ProviderPoll(cw.SUCCEEDED, files=[f], usage=self.usage)
 
 
@@ -182,11 +185,17 @@ class FakeCredits:
         return self.amount
 
 
+class FakeMediaStore:
+    def register(self, **kwargs):
+        return {"id": kwargs["asset_id"]}
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name)
         self.resolved = []
+        self.library = cw.Library(FakeMediaStore(), self.out / "media")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -197,6 +206,7 @@ class Base(unittest.TestCase):
             return adapter
 
         kw.setdefault("heartbeat_seconds", 0)
+        kw.setdefault("library", self.library)
         return cw.CreativeWorker(queue, resolve, worker_id="w1", out_dir=self.out,
                                  credits=credits if credits is not None else FakeCredits(),
                                  enforce=enforce, sleep=lambda s: None, **kw)
@@ -219,7 +229,9 @@ class HappyPath(Base):
         self.assertEqual(files[0]["mime"], "image/png")
         self.assertEqual(len(files[0]["sha256"]), 64)
         self.assertNotIn(str(self.out), repr(q.finished["result"]))  # no absolute paths
-        self.assertTrue((self.out / JOB / "output_0.png").is_file())
+        self.assertEqual(q.finished["result"]["storage"], "library")
+        self.assertTrue(cw.ml.asset_file(self.library.media_root, q.finished["result"]["asset_ids"][0], "original").is_file())
+        self.assertFalse((self.out / JOB).exists())
         self.assertEqual(q.costs, [usage])
 
     def test_empty_queue_does_nothing(self):
@@ -278,7 +290,7 @@ class ExactModeNeverFailsOver(Base):
         q = FakeQueue(job())
         w = cw.CreativeWorker(q, lambda m: self.resolved.append(m), worker_id="w1",
                               out_dir=self.out, credits=FakeCredits(), enforce=True,
-                              heartbeat_seconds=0)
+                              library=self.library, heartbeat_seconds=0)
         w.run_once()
         self.assertEqual(self.resolved, ["img-x"])
         self.assertEqual(q.finished["error_code"], "adapter_missing")
@@ -496,7 +508,7 @@ REFUSED = ("rate_limited", True)   # the vendor refused the first call outright:
 class RoutedModes(Base):
     def go(self, q, models):
         w = cw.CreativeWorker(q, models.resolve, worker_id="w1", out_dir=self.out, credits=FakeCredits(),
-                              enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+                              library=self.library, enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
         w.run_once()
         return w
 
@@ -684,7 +696,7 @@ class RealAdapterFailover(Base):
         q.reroutes = [{"model": "img-b", "credits": 9, "params": {"prompt": "a cat"}}]
         m = PerModel(real={self.MODEL: real})
         cw.CreativeWorker(q, m.resolve, worker_id="w1", out_dir=self.out, credits=FakeCredits(),
-                          enforce=True, sleep=lambda s: None, heartbeat_seconds=0).run_once()
+                          library=self.library, enforce=True, sleep=lambda s: None, heartbeat_seconds=0).run_once()
         rerouted = [c[1] for c in q.calls if c[0] == "reroute"]
         second = [x[1] for x in m.log if x[0] == "submit"]
         return q, sess, rerouted, second
@@ -793,7 +805,8 @@ class AdapterProvenance(unittest.TestCase):
 
     def stored(self, said):
         with mock.patch.object(cw.ml, "store_generated") as store:
-            self.worker._to_library(self.request, [self.file], cw.ProviderUsage(provider="google"), said)
+            beat = cw._Heartbeat(self.worker.queue, self.request.job_id, "w", 0)
+            self.worker._to_library(self.request, [self.file], cw.ProviderUsage(provider="google"), said, beat)
         return store.call_args.kwargs["provenance"]
 
     def test_an_adapter_can_never_set_a_key_sql_reads_as_authority(self):

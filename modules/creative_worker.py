@@ -14,9 +14,9 @@ per thread — claim, pay, submit, poll, store, settle.
 
 Never paying twice
 ------------------
-A worker that dies after ``submitted`` leaves the task id on the row; the next
-claim hands the job back as ``provider_pending`` and this worker POLLS that
-task — it never calls ``submit`` for a job that already has a task id. A worker
+A worker that dies after ``submitted`` leaves the task id on the row. The next
+claim resumes from the stored media files when present, or polls the same task.
+It never calls ``submit`` for a job that already has a task id. A worker
 that dies between ``submitting`` and ``submitted`` leaves the provider's state
 unknown; the database fails that job (``submit_interrupted``) and releases the
 customer's hold rather than risk a second paid submit.
@@ -168,12 +168,10 @@ the vendor is never abandoned.
 
 Outputs into the library
 ------------------------
-With a media volume configured, each output becomes a library asset of the
-job's organization (``source='generated'``, provenance: the job, model and
-source; an edit / upscale / cut-out is a new version of its source), and
-``attach_creative_job_assets`` records them on the job before it is settled.
-If the library cannot take them the job still completes: the files stay in
-the worker's job folder (``storage: worker``), as before 0046.
+Each media output becomes a library asset of the job's organization
+(``source='generated'``). ``attach_creative_job_assets`` records all the
+outputs before success and capture. Temporary delivery failures are retried
+from the same files. A delivery that cannot finish fails and releases the hold.
 
 Nothing here logs a key, a token, a prompt or a provider response body: stored
 error text goes through the scrubber the CLI provides.
@@ -182,6 +180,7 @@ error text goes through the scrubber the CLI provides.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import math
 import mimetypes
@@ -190,7 +189,7 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, List, Mapping, Optional, Protocol, Sequence, Tuple
@@ -256,6 +255,10 @@ OUTPUT_KIND = {"t2i": "image", "edit": "image", "upscale": "image", "remove_bg":
 TEXT_CAPABILITIES = frozenset({"describe"})
 #: Capabilities whose result is a caption track in its own table (0072), never a library asset.
 CAPTION_CAPABILITIES = frozenset({"captions"})
+MEDIA_CAPABILITIES = frozenset(cap for cap, kind in OUTPUT_KIND.items() if kind in ("image", "video", "audio"))
+MEDIA_DELIVERY_ATTEMPTS = 3
+MAX_MEDIA_OUTPUTS = 16  # attach_creative_job_assets accepts at most this many IDs.
+DELIVERY_CHECKPOINT = ".delivery.json"
 #: The largest provider answer read for a caption track (20 000 words fit well inside).
 CAPTIONS_MAX_BYTES = 8 * 1024 * 1024
 #: The languages a description is written in (0055); absent = English.
@@ -701,6 +704,74 @@ def describe_files(files: Sequence[Path]) -> List[dict]:
     return out
 
 
+def _delivery_task(task_id: str) -> str:
+    return hashlib.sha256(task_id.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class _SavedDelivery:
+    result: ProviderPoll
+    style: Optional[dict]
+    end_frame_verified: bool
+
+
+def _save_delivery(task_id: str, output_dir: Path, request: GenerationRequest, result: ProviderPoll) -> None:
+    """Publish the file list only after the adapter has written every output."""
+    marker = output_dir.parent / DELIVERY_CHECKPOINT
+    temp = output_dir / DELIVERY_CHECKPOINT
+    temp.write_text(json.dumps({"task": _delivery_task(task_id), "output_dir": output_dir.name,
+                                "files": [f.name for f in result.files],
+                                "usage": asdict(result.usage) if result.usage is not None else None,
+                                "provenance": _adapter_provenance(result.provenance), "style": request.style,
+                                "end_frame_verified": request.end_file is not None}), encoding="utf-8")
+    temp.replace(marker)
+
+
+def _load_delivery(folder: Path, task_id: str) -> Optional[_SavedDelivery]:
+    """Use only complete files from a previous poll of this job's stored task."""
+    try:
+        marker = folder / DELIVERY_CHECKPOINT
+        if marker.is_symlink():
+            return None
+        with marker.open(encoding="utf-8") as stream:
+            data = json.loads(stream.read(32_768))
+        if not isinstance(data, dict) or data.get("task") != _delivery_task(task_id):
+            return None
+        dirname = data.get("output_dir")
+        names = data.get("files")
+        if not isinstance(dirname, str) or not re.fullmatch(r"delivery-[0-9a-f]{32}", dirname):
+            return None
+        if not isinstance(names, list) or not 1 <= len(names) <= MAX_MEDIA_OUTPUTS:
+            return None
+        if not all(isinstance(name, str) and Path(name).name == name and name not in ("", ".", "..") for name in names):
+            return None
+        output_dir = folder / dirname
+        files = [output_dir / name for name in names]
+        if output_dir.is_symlink() or not all(_complete_output(f) for f in files):
+            return None
+        usage = ProviderUsage(**data["usage"]) if data.get("usage") is not None else None
+        style = data.get("style")
+        provenance = data.get("provenance")
+        if (style is not None and not isinstance(style, dict)) or not isinstance(provenance, dict):
+            return None
+        return _SavedDelivery(ProviderPoll(SUCCEEDED, files=files, usage=usage, provenance=provenance),
+                              style, data.get("end_frame_verified") is True)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _complete_output(path: Path) -> bool:
+    return not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+
+
+def _adapter_provenance(said: Optional[Mapping[str, Any]]) -> dict:
+    # BR-L-208: only adapter facts, never keys that SQL reads as authority.
+    return {k: (v[:ADAPTER_PROVENANCE_MAX_CHARS] if isinstance(v, str) else v)
+            for k, v in (said or {}).items()
+            if k in ADAPTER_PROVENANCE_KEYS and isinstance(v, (bool, str, int, float))
+            and not (isinstance(v, float) and not math.isfinite(v))}
+
+
 def _pixel_size(info: Mapping[str, Any]) -> Optional[Tuple[int, int]]:
     """The source's (width, height) as the library recorded it, when both are
     whole positive numbers; else None (a description then leaves the shape out)."""
@@ -825,12 +896,16 @@ class CreativeWorker:
     def process(self, job: Mapping[str, Any]) -> str:
         """Run one claimed job to its end. Returns what happened, for logs."""
         job_id = str(job["id"])
+        cleanup_media = job.get("capability") in MEDIA_CAPABILITIES and not is_region_job(job)
         with _Heartbeat(self.queue, job_id, self.worker_id, self.heartbeat_seconds) as beat:
             try:
                 return self._process(job, beat)
             except _Refused as r:
-                self._fail(job_id, r.code, r.message)
+                self._fail(job_id, r.code, r.message, cleanup_media=cleanup_media)
                 return f"failed:{r.code}"
+            except _JobLost:
+                logger.info("job %s: no longer this worker's; leaving its delivery for the next claim", job_id)
+                return "left"
             except CreativeUnavailable as e:
                 # The database is out of reach: nothing can be recorded now.
                 # The heartbeat stops, and the claim's stale sweep re-queues
@@ -840,7 +915,8 @@ class CreativeWorker:
                 return "left"
             except Exception as e:  # the worker must outlive any one job
                 logger.error("job %s: unexpected %s", job_id, type(e).__name__)
-                self._fail(job_id, "worker_error", f"the worker hit an unexpected {type(e).__name__}")
+                self._fail(job_id, "worker_error", f"the worker hit an unexpected {type(e).__name__}",
+                           cleanup_media=cleanup_media)
                 return "failed:worker_error"
 
     def _process(self, job: Mapping[str, Any], beat: _Heartbeat) -> str:
@@ -867,6 +943,17 @@ class CreativeWorker:
                                     capability=str(job.get("capability") or ""), model=model,
                                     params=dict(job.get("params") or {}), quantity=quantity)
         task_id = job.get("provider_task_id")
+        if request.capability in MEDIA_CAPABILITIES:
+            if task_id:
+                saved = _load_delivery(self.out_dir / job_id, str(task_id))
+                if saved is not None:
+                    return self._deliver_media(replace(request, style=saved.style), saved.result, beat, VendorCall(),
+                                               end_frame_verified=saved.end_frame_verified)
+                attached = self._attached_media(job)
+                if attached:
+                    return self._finish_media(job_id, {"storage": "library", "asset_ids": attached}, beat)
+            if self.library is None:
+                raise _Refused("delivery_failed", "the media library is unavailable; nothing was charged")
         if task_id:
             # Resuming: the task is this model's; it is polled, never moved.
             adapter = self.resolve_adapter(model)
@@ -874,7 +961,7 @@ class CreativeWorker:
                 raise _Refused("adapter_missing", f"this worker has no adapter for {model}")
             # The worker that submitted it left without the call's row (it leaves a stored task for the next claim to poll): this
             # claim's outcome is the call's one row.
-            return self._poll(job, request, adapter, str(task_id), beat, VendorCall())
+            return self._poll(request, adapter, str(task_id), beat, VendorCall())
 
         if request.capability in SOURCE_CAPABILITIES:
             # Before 'submitting': a refusal here costs nobody anything.
@@ -940,7 +1027,7 @@ class CreativeWorker:
             logger.error("job %s: the task id could not be stored; leaving it", job_id)
             record_unfinished_call(self.queue, adapter, request, call)
             return "left"
-        return self._poll(job, request, adapter, str(task_id), beat, call)
+        return self._poll(request, adapter, str(task_id), beat, call)
 
     # -- a region edit (migration 0126) ----------------------------------------
 
@@ -1282,23 +1369,23 @@ class CreativeWorker:
         if self.enforce and float(amount) + 1e-9 < quoted:
             raise _Refused("hold_below_quote", "the credit hold is smaller than the quote")
 
-    def _poll(self, job: Mapping[str, Any], request: GenerationRequest,
-              adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
+    def _poll(self, request: GenerationRequest, adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
         """Poll the stored task to its end, and give the call its one cost row. A job that ends here (refused, failed, timed
         out, an unexpected error) records it here; one left with its task id stored (the database out of reach, the job no longer
         this worker's, the worker stopping) does not, because the claim that polls the same task next writes it."""
         try:
-            return self._poll_task(job, request, adapter, task_id, beat, call)
-        except CreativeUnavailable:
+            return self._poll_task(request, adapter, task_id, beat, call)
+        except (CreativeUnavailable, _JobLost):
             raise
         except Exception:
             record_unfinished_call(self.queue, adapter, request, call)
             raise
 
-    def _poll_task(self, job: Mapping[str, Any], request: GenerationRequest,
-                   adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
+    def _poll_task(self, request: GenerationRequest, adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
         job_id = request.job_id
         job_dir = self.out_dir / job_id
+        media = request.capability in MEDIA_CAPABILITIES
+        output_dir = job_dir / f"delivery-{uuid.uuid4().hex}" if media else job_dir
         deadline = self.clock() + self.max_poll_seconds
         errors = 0
         while True:
@@ -1310,7 +1397,7 @@ class CreativeWorker:
                 self.queue.advance(job_id, self.worker_id, "requeue")
                 return "requeued"
             try:
-                result = adapter.poll(task_id, request, job_dir)
+                result = adapter.poll(task_id, request, output_dir)
                 errors = 0
             except Exception as e:
                 code = error_code_of(e)
@@ -1319,7 +1406,9 @@ class CreativeWorker:
                     raise _Refused(code, error_text_of(e)) from None
                 result = ProviderPoll(PENDING)
             if result.state == SUCCEEDED:
-                return self._store(job, request, result, call)
+                if media:
+                    return self._store_media(request, result, beat, call, task_id, output_dir)
+                return self._store_nonmedia(request, result, call)
             if result.state == FAILED:
                 record_unfinished_call(self.queue, adapter, request, call, result.usage)
                 raise _Refused(result.error_code if result.error_code and _CODE_RE.match(result.error_code)
@@ -1329,7 +1418,7 @@ class CreativeWorker:
                                f"the provider did not finish within {int(self.max_poll_seconds)} s")
             self.sleep(self.poll_seconds)
 
-    def _store(self, job: Mapping[str, Any], request: GenerationRequest, result: ProviderPoll, call: VendorCall) -> str:
+    def _store_nonmedia(self, request: GenerationRequest, result: ProviderPoll, call: VendorCall) -> str:
         job_id = request.job_id
         files = [Path(f) for f in result.files]
         if not files or not all(f.is_file() and f.stat().st_size > 0 for f in files):
@@ -1342,23 +1431,72 @@ class CreativeWorker:
             return self._store_text(request, files, result, call)
         if request.capability in CAPTION_CAPABILITIES:
             return self._store_captions(request, files, result, call)
+        raise _Refused("capability_not_supported", "this job has no supported output type")
+
+    def _store_media(self, request: GenerationRequest, result: ProviderPoll, beat: _Heartbeat,
+                     call: VendorCall, task_id: str, output_dir: Path) -> str:
+        files = [Path(f) for f in result.files]
+        if not 1 <= len(files) <= MAX_MEDIA_OUTPUTS or not all(f.parent == output_dir and _complete_output(f) for f in files):
+            raise _Refused("bad_response", "the provider reported success without usable output files")
+        call.delivered = result.usage
+        result = replace(result, files=files)
+        try:
+            _save_delivery(task_id, output_dir, request, result)
+        except (OSError, TypeError, ValueError) as e:
+            # Still deliver on this lease if possible. A later claim may poll
+            # an asynchronous task again when its checkpoint could not be saved.
+            logger.warning("job %s: media delivery checkpoint not saved (%s)", request.job_id, type(e).__name__)
+        return self._deliver_media(request, result, beat, call)
+
+    def _attached_media(self, job: Mapping[str, Any]) -> List[str]:
+        """Recover an earlier successful attachment even if its scratch files are gone."""
+        ids = job.get("result_asset_ids")
+        if self.library is None or not isinstance(ids, list) or not 1 <= len(ids) <= MAX_MEDIA_OUTPUTS:
+            return []
+        expected = [str(uuid.uuid5(ASSET_NS, f"{job['id']}:{i}")) for i in range(len(ids))]
+        if not all(isinstance(aid, str) for aid in ids) or set(ids) != set(expected):
+            return []
+        try:
+            if all(_complete_output(ml.asset_file(self.library.media_root, aid, "original")) for aid in ids):
+                return expected
+        except OSError:
+            pass
+        return []
+
+    def _deliver_media(self, request: GenerationRequest, result: ProviderPoll, beat: _Heartbeat, call: VendorCall,
+                       *, end_frame_verified: bool = False) -> str:
+        job_id = request.job_id
+        if beat.lost.is_set():
+            raise _JobLost()
         if not self.queue.advance(job_id, self.worker_id, "processing"):
-            logger.warning("job %s: no longer this worker's; its outputs are not recorded here", job_id)
-            return "left"
-        described = describe_files(files)
-        asset_ids = self._to_library(request, files, result.usage, getattr(result, "provenance", None))
-        out = {"files": described, "storage": "library" if asset_ids else "worker"}
-        if asset_ids:
-            out["asset_ids"] = asset_ids
+            raise _JobLost()
+        try:
+            described = describe_files(result.files)
+            asset_ids = self._to_library(request, result.files, result.usage, result.provenance, beat,
+                                         end_frame_verified=end_frame_verified)
+        except OSError:
+            record_call_cost(self.queue, job_id, result.usage, call)
+            raise _Refused("delivery_failed", "the generated media file could not be read; nothing was charged") from None
+        except _Refused:
+            record_call_cost(self.queue, job_id, result.usage, call)
+            raise
+        out = {"files": described, "storage": "library", "asset_ids": asset_ids}
         if request.style:
             out["style"] = dict(request.style)
+        status = self._finish_media(job_id, out, beat)
+        if status != "left":
+            record_call_cost(self.queue, job_id, result.usage, call)
+        return f"completed:{len(described)}" if status == "completed" else status
+
+    def _finish_media(self, job_id: str, out: dict, beat: _Heartbeat) -> str:
+        if beat.lost.is_set():
+            raise _JobLost()
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
-        if asset_ids:
-            # The library holds the outputs now; the job folder is scratch.
-            shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
-        status = (done or {}).get("status") if isinstance(done, dict) else None
-        return f"completed:{len(described)}" if status in (None, "completed") else str(status)
+        status = done.get("status") if isinstance(done, dict) else None
+        if status not in ("completed", "failed", "cancelled", "expired"):
+            return "left"  # No settlement confirmed. Keep the files for the next claim.
+        shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
+        return status
 
     def _store_text(self, request: GenerationRequest, files: Sequence[Path], result: ProviderPoll, call: VendorCall) -> str:
         """A description: the text kept on the job row (module doc). The
@@ -1426,20 +1564,13 @@ class CreativeWorker:
         return "completed:captions" if status in (None, "completed") else str(status)
 
     def _to_library(self, request: GenerationRequest, files: Sequence[Path],
-                    usage: Optional[ProviderUsage], said: Optional[Mapping[str, Any]] = None) -> List[str]:
-        """Each output as a library asset of the job's organization, attached
-        to the job. [] when there is no library or it could not take them —
-        the job still completes (its files stay in the worker's folder)."""
+                    usage: Optional[ProviderUsage], said: Optional[Mapping[str, Any]], beat: _Heartbeat,
+                    *, end_frame_verified: bool = False) -> List[str]:
+        """Register every output and attach them as one result before settlement."""
         if self.library is None:
-            return []
+            raise _Refused("delivery_failed", "the media library is unavailable; nothing was charged")
         source = str(request.params.get("source_asset_id") or "").lower() or None
-        # BR-L-208: an adapter may state only ADAPTER_PROVENANCE_KEYS (a watermark its maker documents, never a key SQL reads as
-        # authority: provider, origin, scan_id, job_id, film_take_id, source_asset_id ...), as scalars, strings capped so the row stays
-        # far under 0038's 16 KB CHECK. The worker's own keys are applied after it, so they always win.
-        provenance = {k: (v[:ADAPTER_PROVENANCE_MAX_CHARS] if isinstance(v, str) else v)
-                      for k, v in (said or {}).items()
-                      if k in ADAPTER_PROVENANCE_KEYS and isinstance(v, (bool, str, int, float))
-                      and not (isinstance(v, float) and not math.isfinite(v))}
+        provenance = _adapter_provenance(said)
         provenance.update({"job_id": request.job_id, "capability": request.capability, "model": request.model,
                            "rights": "generated_for_org"})
         if usage is not None and usage.provider:
@@ -1447,34 +1578,43 @@ class CreativeWorker:
         if source:
             provenance["source_asset_id"] = source
         end = str(request.params.get("end_asset_id") or "").lower()
-        if end and request.end_file is not None:
+        if end and (request.end_file is not None or end_frame_verified):
             provenance["end_asset_id"] = end
-        ids: List[str] = []
-        try:
-            for i, f in enumerate(files):
-                aid = str(uuid.uuid5(ASSET_NS, f"{request.job_id}:{i}"))
-                ml.store_generated(
-                    f, asset_id=aid, org_id=request.org_id, store=self.library.store,
-                    media_root=self.library.media_root, tools=self.library.tools, provenance=provenance,
-                    expect_kind=OUTPUT_KIND.get(request.capability),
-                    parent_asset_id=source if request.capability in VERSION_CAPABILITIES else None)
-                ids.append(aid)
-            if not self.queue.attach_assets(request.job_id, self.worker_id, ids):
-                logger.warning("job %s: outputs stored but not attached (job no longer this worker's)",
-                               request.job_id)
-                return []
-        except Exception as e:  # the paid result must not be lost over its library copy
-            logger.warning("job %s: outputs not added to the library (%s); kept in the job folder",
-                           request.job_id, type(e).__name__)
-            return []
+        ids = [str(uuid.uuid5(ASSET_NS, f"{request.job_id}:{i}")) for i in range(len(files))]
+        library = self.library
+        for f, aid in zip(files, ids):
+            self._retry_delivery(request.job_id, beat, lambda: ml.store_generated(
+                f, asset_id=aid, org_id=request.org_id, store=library.store,
+                media_root=library.media_root, tools=library.tools, provenance=provenance,
+                expect_kind=OUTPUT_KIND[request.capability],
+                parent_asset_id=source if request.capability in VERSION_CAPABILITIES else None))
+        if not self._retry_delivery(request.job_id, beat, lambda: self.queue.attach_assets(request.job_id, self.worker_id, ids)):
+            raise _JobLost()
         return ids
 
-    def _fail(self, job_id: str, code: str, message: str) -> None:
+    def _retry_delivery(self, job_id: str, beat: _Heartbeat, deliver: Callable[[], Any]) -> Any:
+        """Retry storage against the same files and asset IDs, under this lease."""
+        for attempt in range(1, MEDIA_DELIVERY_ATTEMPTS + 1):
+            if beat.lost.is_set() or self.queue.heartbeat(job_id, self.worker_id) is False:
+                raise _JobLost()
+            try:
+                return deliver()
+            except ml.IngestReject as e:
+                raise _Refused("delivery_failed", f"the media library refused the output ({e.reason}); nothing was charged") from None
+            except Exception as e:
+                logger.warning("job %s: media delivery attempt %s failed (%s)", job_id, attempt, type(e).__name__)
+                if attempt < MEDIA_DELIVERY_ATTEMPTS:
+                    self.sleep(self.poll_seconds)
+        raise _Refused("delivery_failed", "the output could not be delivered to the media library; nothing was charged")
+
+    def _fail(self, job_id: str, code: str, message: str, *, cleanup_media: bool = False) -> None:
         # The input copy is scratch; a failed job has no use for it.
         shutil.rmtree(self.out_dir / job_id / "input", ignore_errors=True)
         text = self.scrub(message or code)[:MAX_ERROR_CHARS]
         try:
-            self.queue.finish(job_id, self.worker_id, False, error_code=code, error=text)
+            done = self.queue.finish(job_id, self.worker_id, False, error_code=code, error=text)
+            if cleanup_media and isinstance(done, dict) and done.get("status") in ("failed", "cancelled", "expired"):
+                shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
         except Exception as e:
             # The heartbeat stops with this job, so the claim's stale sweep
             # ends it (and releases the hold) later.

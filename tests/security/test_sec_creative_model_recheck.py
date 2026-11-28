@@ -35,6 +35,7 @@ from psycopg.types.json import Jsonb
 import sec_db  # noqa: F401 — the lab's own module, imported for its side effects on sys.path like every lab file
 from modules import creative_worker as cw
 from modules import credits as credit_rules
+from modules import media_library as ml
 from test_sec_creative_credits import DEFAULT_ORG, ORG_A, UA, UADMIN, acct, create, db, drain, install_real_registry  # noqa: F401
 
 WORKER = "recheck-w1"
@@ -67,11 +68,12 @@ class PostgrestShim:
         body = json or {}
         retset = self.d.su("select bool_or(p.proretset) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = %s",
                            [name])[0][0]
-        args = sql.SQL(", ").join(sql.SQL("{} => %s").format(sql.Identifier(k)) for k in body)
+        arrays = {"p_assets": "::uuid[]", "p_variants": "::text[]"}
+        args = sql.SQL(", ").join(sql.SQL("{} => %s{}").format(sql.Identifier(k), sql.SQL(arrays.get(k, ""))) for k in body)
         fn = sql.SQL("public.{}({})").format(sql.Identifier(name), args)
         q = (sql.SQL("select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from {} x").format(fn) if retset
              else sql.SQL("select to_jsonb({})").format(fn))
-        values = [Jsonb(v) if isinstance(v, (dict, list)) else v for v in body.values()]
+        values = [Jsonb(v) if isinstance(v, (dict, list)) and k not in arrays else v for k, v in body.items()]
         try:
             rows = self.d.act("service_role", None, q.as_string(), values)
         except psycopg.Error as e:
@@ -103,7 +105,7 @@ class VendorMustNotBeCalled:
     def poll(self, task_id, request, out_dir):
         out_dir.mkdir(parents=True, exist_ok=True)
         f = out_dir / "output_0.png"
-        f.write_bytes(b"\x89PNG lab")
+        f.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         return cw.ProviderPoll(cw.SUCCEEDED, files=[f])
 
 
@@ -111,9 +113,10 @@ def run_worker(d, shim=None):
     shim = shim or PostgrestShim(d)
     vendor = VendorMustNotBeCalled()
     with tempfile.TemporaryDirectory() as tmp:
+        library = cw.Library(ml.MediaStore("https://lab.invalid", "lab", session=shim), Path(tmp) / "media")
         w = cw.CreativeWorker(cw.CreativeRest("https://lab.invalid", "lab", session=shim), lambda m: vendor, worker_id=WORKER,
                               out_dir=Path(tmp), credits=credit_rules.CreditsRest("https://lab.invalid", "lab", session=shim),
-                              enforce=True, heartbeat_seconds=0, sleep=lambda s: None)
+                              library=library, enforce=True, heartbeat_seconds=0, sleep=lambda s: None)
         job = w.queue.claim(WORKER, 10)
         outcome = w.process(job) if job else None
     return outcome, vendor, shim

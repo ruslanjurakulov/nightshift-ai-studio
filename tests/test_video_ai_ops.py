@@ -441,7 +441,7 @@ class Worker(Tmp):
         e = reg._entry(dict(reg.get(j["requested_model"]).raw, vendor_model=vendor))
         session = Recording(routes, downloads)
         ra = ca.RegistryAdapter(e, build_adapter(e.adapter, env=ENV, session=session), sync_store={})
-        library = cw.Library(store=store, media_root=self.media) if store is not None else None
+        library = cw.Library(store=store or FakeStore(), media_root=self.media)
         w = cw.CreativeWorker(q, lambda m: ra if m == e.id else None, worker_id="w1", out_dir=self.out,
                               credits=FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0,
                               media_root=self.media, library=library)
@@ -474,7 +474,8 @@ class Worker(Tmp):
         session = Recording(SUBMIT)
         ra = ca.RegistryAdapter(e, build_adapter(e.adapter, env={}, session=session), sync_store={})
         w = cw.CreativeWorker(q, lambda m: ra, worker_id="w1", out_dir=self.out, credits=FakeCredits(), enforce=True,
-                              sleep=lambda s: None, heartbeat_seconds=0, media_root=self.media)
+                              sleep=lambda s: None, heartbeat_seconds=0, media_root=self.media,
+                              library=cw.Library(FakeStore(), self.media))
         w.run_once()
         self.assertEqual(session.calls, [])
         self.assertEqual((q.finished["ok"], q.finished["error_code"]), (False, "not_configured"))
