@@ -451,8 +451,9 @@ class ProvenanceTests(unittest.TestCase):
         f = self.tmp / "output_0.mp3"
         f.write_bytes(MP3)
         request = cw.GenerationRequest(job_id="j1", org_id="o1", capability=MUSIC, model=LYRIA, params={})
+        beat = cw._Heartbeat(worker.queue, request.job_id, worker.worker_id, 0)
         with mock.patch.object(cw.ml, "store_generated") as store:
-            worker._to_library(request, [f], None, {"synthid": True, "vendor_model": VENDOR, "job_id": "forged", "model": "x"})
+            worker._to_library(request, [f], None, {"synthid": True, "vendor_model": VENDOR, "job_id": "forged", "model": "x"}, beat)
         prov = store.call_args.kwargs["provenance"]
         self.assertEqual((prov["synthid"], prov["vendor_model"]), (True, VENDOR))
         self.assertEqual((prov["job_id"], prov["model"], prov["rights"]), ("j1", LYRIA, "generated_for_org"))

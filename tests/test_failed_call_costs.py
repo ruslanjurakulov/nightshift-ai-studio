@@ -348,7 +348,7 @@ class CreativeAdapterWithUsage(tcw.FakeAdapter):
             return cw.ProviderPoll(cw.SUCCEEDED, files=[])
         out_dir.mkdir(parents=True, exist_ok=True)
         f = Path(out_dir) / "output_0.png"
-        f.write_bytes(b"\x89PNG fake image")
+        f.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
         return cw.ProviderPoll(cw.SUCCEEDED, files=[f], usage=self.usage(request, 1))
 
 
@@ -411,7 +411,7 @@ class CreativeWorkerCosts(tcw.Base):
         self.assert_one_failed_call(q)
 
     def test_the_database_out_of_reach_while_settling_leaves_the_row_to_the_next_claim(self):
-        # The job is left with its task id stored; the stale sweep re-queues it and the claim that polls it writes the row.
+        # The next claim can deliver the saved files and write the cost row after settlement.
         q, _ = self.run_job(["ok"], q=tcw.FakeQueue(tcw.job(), down_at="finish"))
         self.assertIsNone(q.finished)
         self.assertEqual(q.costs, [])
@@ -423,17 +423,13 @@ class CreativeWorkerCosts(tcw.Base):
         self.assert_one_failed_call(q)
 
     def test_a_storing_failure_after_a_delivered_file_writes_the_vendors_usage_once(self):
-        q = tcw.FakeQueue(tcw.job())
-        real = q.finish
+        class UnavailableStore:
+            def register(self, **kwargs):
+                raise cw.ml.StoreUnavailable("the library cannot register the output")
 
-        def boom(*a, **kw):
-            if a[2] is True:
-                raise ValueError("bad")
-            return real(*a, **kw)
-
-        q.finish = boom
-        self.run_job(["ok"], q=q)
-        self.assertEqual(q.finished["error_code"], "worker_error")
+        library = cw.Library(UnavailableStore(), self.library.media_root)
+        q, _ = self.run_job(["ok"], library=library)
+        self.assertEqual(q.finished["error_code"], "delivery_failed")
         self.assertEqual(len(q.costs), 1)
         self.assertIsNone(q.costs[0].price_source)
 
