@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AudioLines, Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 import { useReducedMotionSafe } from "@/components/motion/hooks";
 import { useI18n } from "@/lib/i18n/context";
@@ -41,7 +41,12 @@ export function LiveCutMonitor({
   const brokenImage = !!piece?.still && piece.still.url === imageError;
   const still = brokenImage ? null : piece?.still;
   const playable = piece?.media;
-  const canInspect = !!piece && !!onInspect;
+  const actions = onSkip || (piece && onInspect) ? (
+    <>
+      {onSkip ? <button type="button" className="cv-kbtn" onClick={onSkip}><SkipForward aria-hidden className="size-4" />{w.skip}</button> : null}
+      {piece && onInspect ? <button type="button" className="cv-kbtn" onClick={onInspect}>{w.details}</button> : null}
+    </>
+  ) : null;
   const status = piece?.waiting ? w.loading : piece?.unavailable || brokenImage ? w.unavailable : w.waiting;
 
   return (
@@ -57,7 +62,7 @@ export function LiveCutMonitor({
         }}>{w.follow}</button>
       </header>
       {piece && playable ? (
-        <CutPlayer key={`${piece.id}:${playable.assetId}`} piece={piece} file={playable} label={label ?? w.title} aspect={aspect}
+        <CutPlayer key={`${piece.id}:${playable.assetId}`} piece={piece} file={playable} label={label ?? w.title} aspect={aspect} actions={actions}
           stale={stale} autoplay={following && autoplay} seek={seek} stop={stop} continued={continued} still={still?.url}
           onManualPlay={() => setAutoplay(true)} onManualPause={() => { setAutoplay(false); onPauseCut(); }}
           onTime={onTime} onError={onError} onPlayCut={onPlayCut} onAdvance={onAdvance} />
@@ -74,21 +79,17 @@ export function LiveCutMonitor({
           </div>
         </div>
       )}
-      {onSkip || canInspect ? (
-        <div className="lcm-actions">
-          {onSkip ? <button type="button" className="cv-kbtn" onClick={onSkip}><SkipForward aria-hidden className="size-4" />{w.skip}</button> : null}
-          {canInspect ? <button type="button" className="cv-kbtn" onClick={onInspect}>{w.details}</button> : null}
-        </div>
-      ) : null}
+      {!playable && actions ? <div className="lcm-player">{actions}</div> : null}
     </section>
   );
 }
 
-function CutPlayer({ piece, file, label, aspect, still, autoplay, stale, seek, stop, continued, onManualPlay, onManualPause, onTime, onError, onPlayCut, onAdvance }: {
+function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale, seek, stop, continued, onManualPlay, onManualPause, onTime, onError, onPlayCut, onAdvance }: {
   piece: CutPiece;
   file: CutMedia;
   label: string;
   aspect: string;
+  actions: ReactNode;
   still?: string;
   autoplay: boolean;
   stale: boolean;
@@ -247,7 +248,7 @@ function CutPlayer({ piece, file, label, aspect, still, autoplay, stale, seek, s
           {failed === url ? <p className="lcm-empty lcm-failed" role="status">{w.unavailable}</p> : null}
         </div>
       </div>
-      <div className="lcm-player">
+      <div className="lcm-player" data-testid="live-cut-transport">
         <button type="button" className="cv-kbtn" onClick={toggle} disabled={failed === url}>
           {playing ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />}
           {playing ? w.pause : w.play}
@@ -263,6 +264,7 @@ function CutPlayer({ piece, file, label, aspect, still, autoplay, stale, seek, s
           {silent ? w.soundOff : w.soundOn}
         </button> : null}
         <span className="lcm-time" data-testid="live-cut-time">{timecode(elapsed)}{duration !== null ? ` / ${timecode(duration)}` : ""}</span>
+        {actions}
       </div>
     </>
   );
