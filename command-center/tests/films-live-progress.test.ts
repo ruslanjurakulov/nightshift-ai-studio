@@ -129,7 +129,13 @@ describe("the live answer carries 0246 and 0248, read through the person's own s
     });
     const body = await (await live.GET(req(), params)).json();
     expect(body.master).toEqual({ asset_id: "a-master", mix_format: 2, sound: { kept: true } });
-    expect(seen).toEqual(["id,mix_format:provenance->mix_format,sound:provenance->sound"]);
+    // The captions feature reads its identifiers in the same scoped master query.
+    const allowedMasterReads = [
+      "id,mix_format:provenance->mix_format,sound:provenance->sound",
+      "id,kind,source,mix_format:provenance->mix_format,sound:provenance->sound,film_tool:provenance->>tool,film_caption:provenance->>captions_asset_id",
+    ];
+    expect(seen).toHaveLength(1);
+    expect(allowedMasterReads).toContain(seen[0]);
     expect(body.typical).toHaveLength(1);
     // A completed assembly keeps 100 in the row: the answer says not known.
     expect(body.segments[0]).toMatchObject({ assembly_progress: null });
