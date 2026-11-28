@@ -313,7 +313,7 @@ async function startBoardStream({ explicitSession = true } = {}) {
   const view = render(studio("workspace-a", explicitSession ? S1 : null));
   const button = await waitFor(() => {
     const options = screen.queryByTestId("plan-scenarios");
-    return options ? within(options).getByRole("button", { name: "Choose this one: Alpha" }) : chooseAlpha();
+    return (options && within(options).queryByRole("button", { name: "Choose this one: Alpha" })) ?? chooseAlpha();
   });
   if (!explicitSession && !phone) expect(screen.getByTestId("studio-plan-column").dataset.view).toBe("canvas");
   await act(async () => fireEvent.click(button));
