@@ -22,7 +22,7 @@ import time
 import functools
 import signal
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Ensure required directories exist before any imports that may reference them
@@ -1875,7 +1875,9 @@ def run(
                 detail["grounding"] = evidence
             if packaging_repair_record:
                 detail["packaging_repair"] = packaging_repair_record
-            held_video.record_held(
+            held_at = datetime.now(timezone.utc).isoformat()
+            held_id = held_video.record_held(
+                now=held_at,
                 channel_id=channel_id,
                 slug=slug,
                 state=state,
@@ -1887,6 +1889,8 @@ def run(
                 local_path=str(video_path),
                 detail=detail,
             )
+            if held_id:
+                run_checkpoint.write_primary_result(slug, video_path, held_id, held_at=held_at)
             # The finished cut must be watchable, not only listed: put the 480p
             # review copy and the script where the Command Center reads them,
             # exactly as an uploaded video's does. Same stand-in id as the row
@@ -1957,6 +1961,7 @@ def run(
                 made_for_kids=kids_decision,
             )
             video_id, video_url = uploaded["id"], uploaded["url"]
+            run_checkpoint.write_primary_result(slug, video_path, video_id)
             # What YouTube APPLIED, not what was asked for: an unaudited API project used to have every
             # upload locked private whatever privacyStatus said (lifted 2026-11-02), and a video
             # recorded as the REQUESTED privacy would read as published when it is not. The row and

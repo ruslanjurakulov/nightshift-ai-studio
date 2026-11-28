@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / "supabase" / "migrations"
 M = (MIG / "0189_job_video_and_list_order.sql").read_text(encoding="utf-8")
 RB = (ROOT / "docs" / "sql" / "rollback_0189_job_video_and_list_order.sql").read_text(encoding="utf-8")
-WORKER = (ROOT / "tools" / "queue_worker.py").read_text(encoding="utf-8")
 BUILT_ON = {"api_list_videos": "0042_web_api_hardening.sql", "api_get_job": "0111_video_safety.sql",
             "oauth_get_job": "0111_video_safety.sql"}
 
@@ -59,9 +58,6 @@ class Migration0189(unittest.TestCase):
         guard = definition(M, "render_jobs_result_slug_guard")
         self.assertIn("tg_op = 'INSERT' and new.result_slug is not null", guard)
         self.assertIn("old.result_slug is not null and new.result_slug is distinct from old.result_slug", guard)
-        # The worker records it only on the success path, before the job ends.
-        i = WORKER.index("if on_success is not None:")
-        self.assertLess(i, WORKER.index('return end("succeeded", None, charge=True)', i))
 
     def test_the_rollback_puts_the_earlier_bodies_back_verbatim(self):
         for name in BUILT_ON:

@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -213,17 +215,37 @@ def write_result(slug: str, video_path) -> None:
     run_request.RESULT_FILE_ENV) and captures a customer's credits only when this
     wrote it and the video is still there. Nothing else sets the variable, so
     outside the worker (Actions, a shell) this does nothing. Never raises."""
-    import os  # noqa: PLC0415
+    _write_result({"slug": slug, "video_path": str(video_path)})
+
+
+def write_primary_result(slug: str, video_path, video_id: str, *, held_at: Optional[str] = None) -> None:
+    """Attach the acknowledged primary upload or held row to this render's delivery receipt."""
+    _write_result({"slug": slug, "video_path": str(video_path), "video_id": video_id, "held_at": held_at})
+
+
+def _write_result(receipt: dict) -> None:
     from modules.run_request import RESULT_FILE_ENV  # noqa: PLC0415
 
     target = os.environ.get(RESULT_FILE_ENV, "").strip()
     if not target:
         return
+    # The first receipt is also proof for credit settlement. Preserve it if
+    # the child stops midway through adding the primary video's identity.
+    temp = None
     try:
-        Path(target).write_text(json.dumps({"slug": slug, "video_path": str(video_path)}),
-                                encoding="utf-8")
-    except Exception as e:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=Path(target).parent,
+                                         delete=False) as f:
+            temp = f.name
+            json.dump(receipt, f)
+        os.replace(temp, target)
+    except OSError as e:
         logger.warning("Could not write the run result (%s: %s) — continuing", type(e).__name__, e)
+    finally:
+        if temp is not None:
+            try:
+                Path(temp).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def run_epoch(slug: str, root: Optional[Path] = None) -> str:

@@ -23,6 +23,7 @@ import textwrap
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -236,7 +237,8 @@ FAKE_MAIN = textwrap.dedent("""
         print(os.environ["FAKE_TRACE"], flush=True)
     if os.environ.get("NIGHTSHIFT_RUN_RESULT_FILE") and os.environ.get("FAKE_SLUG"):
         with open(os.environ["NIGHTSHIFT_RUN_RESULT_FILE"], "w") as fh:
-            json.dump({"slug": os.environ["FAKE_SLUG"], "video_path": "v.mp4"}, fh)
+            json.dump({"slug": os.environ["FAKE_SLUG"], "video_path": "v.mp4",
+                       "video_id": os.environ.get("FAKE_VIDEO_ID"), "held_at": os.environ.get("FAKE_HELD_AT")}, fh)
     time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
     sys.exit(int(os.environ.get("FAKE_RC", "0")))
 """)
@@ -259,12 +261,8 @@ class FakeQueue:
             self.calls.append(("heartbeat", job_id))
         return self.heartbeat_answer
 
-    def finish(self, job_id, worker_id, status, error):
-        self.calls.append(("finish", job_id, status, error))
-        return True
-
-    def record_result_slug(self, job_id, worker_id, slug):
-        self.calls.append(("slug", job_id, slug))
+    def finish(self, job_id, worker_id, status, error, *, result=None):
+        self.calls.append(("finish", job_id, status, error, result) if result else ("finish", job_id, status, error))
         return True
 
     def release(self, job_id, worker_id, *, status, attempts, error):
@@ -345,27 +343,37 @@ class WorkerCase(unittest.TestCase):
                                      "--duration", "300"])
         self.assertEqual(r["privacy"], "private")
 
-    def test_a_succeeded_run_records_the_slug_of_its_video_before_the_job_ends(self):
-        # 0189: get_job_status names the video only from this; a free (exempt) run reports it too, and the file is removed.
-        self.env["FAKE_SLUG"] = "the-mystery-of-the-mary-celeste"
-        q = FakeQueue([job()])
-        self.worker(q).run_forever(once=True)
-        names = [c for c in q.calls if c[0] in ("slug", "finish")]
-        self.assertEqual(names, [("slug", 7, "the-mystery-of-the-mary-celeste"), ("finish", 7, "succeeded", None)])
-        self.assertFalse((self.repo / ".run_result_7.json").exists())
-
-    def test_a_failed_run_or_an_unreadable_slug_names_no_video(self):
+    def test_a_success_records_the_primary_upload_or_held_version_with_the_terminal_write(self):
         self.env["FAKE_SLUG"] = "the-mystery"
-        self.env["FAKE_RC"] = "3"
-        q = FakeQueue([job()])
-        self.worker(q).run_forever(once=True)
-        self.assertNotIn("slug", [c[0] for c in q.calls])
-        self.env["FAKE_RC"] = "0"
-        self.env["FAKE_SLUG"] = "../../etc/passwd"
-        q = FakeQueue([job()])
-        self.worker(q).run_forever(once=True)
-        self.assertNotIn("slug", [c[0] for c in q.calls])
-        self.assertEqual(q.ends(), [("finish", 7, "succeeded", None)])
+        for video_id, held_at in (("yt-original", None), ("run-0123456789abcdef0123", "2026-11-21T11:00:01+00:00")):
+            with self.subTest(video_id=video_id):
+                self.env["FAKE_VIDEO_ID"] = video_id
+                if held_at:
+                    self.env["FAKE_HELD_AT"] = held_at
+                q = FakeQueue([job()])
+                self.worker(q).run_forever(once=True)
+                self.assertEqual(q.ends(), [("finish", 7, "succeeded", None, {
+                    "result_slug": "the-mystery", "result_video_id": video_id, "result_held_at": held_at,
+                })])
+                self.assertFalse((self.repo / ".run_result_7.json").exists())
+
+    def test_failed_paused_and_unattributed_runs_name_no_video(self):
+        for rc, slug, video_id, held_at in (
+            (3, "topic", "yt-first", ""), (qw.STORYBOARD_PAUSED_EXIT, "topic", "yt-first", ""),
+            (0, "../bad", "yt-first", ""), (0, "topic", "", ""),
+            (0, "topic", "run-0123456789abcdef0123", "bad"), (0, "topic", "yt-first", "2026-11-20T00:00:00Z"),
+        ):
+            with self.subTest(rc=rc, slug=slug, video_id=video_id):
+                self.env.update(FAKE_RC=str(rc), FAKE_SLUG=slug, FAKE_VIDEO_ID=video_id)
+                if held_at:
+                    self.env["FAKE_HELD_AT"] = held_at
+                else:
+                    self.env.pop("FAKE_HELD_AT", None)
+                q = FakeQueue([job()])
+                self.worker(q).run_forever(once=True)
+                self.assertEqual(len(q.ends()), 1)
+                self.assertEqual(q.ends()[0][:3], ("finish", 7, "failed" if rc == 3 else "succeeded"))
+                self.assertEqual(len(q.ends()[0]), 4)  # no primary receipt
 
     def test_output_is_streamed_scrubbed(self):
         q = FakeQueue([job()])
@@ -683,6 +691,28 @@ class QueueClientFilters(unittest.TestCase):
         self.assertEqual(kw["params"]["worker_id"], "eq.w1")
         self.assertEqual(kw["params"]["status"], "eq.running")
         self.assertEqual(kw["params"]["id"], "eq.5")
+
+    def test_only_a_missing_receipt_column_can_drop_the_result_from_a_completion(self):
+        result = {"result_slug": "topic", "result_video_id": "yt-primary", "result_held_at": None}
+        for error, allow_retry in (
+            (self.Resp(400, {"code": "PGRST204", "message": "Could not find the 'result_video_id' column"}), True),
+            (self.Resp(503, {"message": "service unavailable"}), False),
+        ):
+            with self.subTest(allow_retry=allow_retry):
+                session = self.Session(error)
+                client = qw.QueueClient("https://x", "svc", session=session)
+                answers = [error, self.Resp(200, [{"id": 1}])]
+                with mock.patch.object(session, "patch", side_effect=answers) as patch:
+                    self.assertIs(client.finish(1, "worker", "succeeded", None, result=result),
+                                  True if allow_retry else None)
+                self.assertEqual(patch.call_count, 2 if allow_retry else 1)
+                first = patch.call_args_list[0].kwargs
+                self.assertEqual(first["json"]["result_video_id"], "yt-primary")
+                self.assertEqual(first["json"]["status"], "succeeded")
+                if allow_retry:
+                    retry = patch.call_args_list[1].kwargs
+                    self.assertEqual(first["params"], retry["params"])
+                    self.assertEqual({k: v for k, v in first["json"].items() if k not in result}, retry["json"])
 
     def test_claim_calls_the_rpc(self):
         s = self.Session(self.Resp(200, [{"id": 1}]))

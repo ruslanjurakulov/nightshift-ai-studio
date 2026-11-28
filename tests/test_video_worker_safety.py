@@ -219,6 +219,18 @@ class RunResultFile(unittest.TestCase):
         # ...and nothing before the render can have written it.
         self.assertEqual(src.count("run_checkpoint.write_result("), 1)
 
+    def test_attaching_the_primary_identity_preserves_delivery_evidence_on_write_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "result.json"
+            with mock.patch.dict(os.environ, {run_request.RESULT_FILE_ENV: str(target)}):
+                run_checkpoint.write_result("topic", "video.mp4")
+                with mock.patch.object(os, "replace", side_effect=OSError("unavailable")):
+                    run_checkpoint.write_primary_result("topic", "video.mp4", "upload-id")
+                self.assertEqual(json.loads(target.read_text()), {"slug": "topic", "video_path": "video.mp4"})
+                run_checkpoint.write_primary_result("topic", "video.mp4", "upload-id")
+                self.assertEqual(json.loads(target.read_text())["video_id"], "upload-id")
+                self.assertEqual(list(Path(tmp).iterdir()), [target])
+
     def test_an_unwritable_path_never_breaks_the_run(self):
         with mock.patch.dict(os.environ, {run_request.RESULT_FILE_ENV: "/nonexistent-dir/x/r.json"}):
             run_checkpoint.write_result("s", "v.mp4")  # must not raise

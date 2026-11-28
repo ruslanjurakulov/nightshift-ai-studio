@@ -1239,6 +1239,10 @@ def take_off_0189(conn_or_session) -> None:
     refuse any other body, so a test that replays or rolls back 0111 takes 0189 off first (inside its own transaction)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0189(conn):
+        # 0255 extends 0189. Reconstruct the trigger surface of the historical
+        # fixture in the same rolled-back transaction as 0189's readers.
+        conn.execute("drop trigger if exists render_jobs_primary_result_guard on public.render_jobs")
+        conn.execute("drop function if exists public.render_jobs_primary_result_guard()")
         text = ROLLBACK_0189.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
 

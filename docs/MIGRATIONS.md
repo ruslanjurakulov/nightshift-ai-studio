@@ -2113,6 +2113,18 @@ confirmation (email of 2026-11-17/18), which covers the web studio and our MCP c
 - **Undo.** `docs/sql/rollback_0189_job_video_and_list_order.sql` (owner-applied): the three earlier bodies back verbatim; the
   `result_slug` column and its values stay.
 
+### Exact primary video identity (0255)
+
+Apply `0255_render_job_primary_video.sql` after 0189. The REST and MCP job status readers share
+`render_job_video_id`. The worker now records the primary upload ID, or the acknowledged held ID and
+its exact `held_at`, when it marks a daily render successful. The video ID appears after the matching
+long video is visible in the same channel. Overwriting or promoting a held row makes its old link
+expire. Historical jobs with only a topic slug return `null`.
+
+Deploying the migration first allows existing workers to finish normally. A new worker running
+ahead of the migration still finishes the job and records no link when the result columns are absent.
+The SQL change can stay in place if the worker is rolled back.
+
 ## The probe log names a refused plan (0190)
 
 0190 (`0190_probe_error_plan_required.sql`) is **live on apply**: it replaces ONE check constraint, `model_probe_runs_error_code_check`
