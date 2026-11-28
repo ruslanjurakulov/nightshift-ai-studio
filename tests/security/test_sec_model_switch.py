@@ -30,6 +30,7 @@ import pytest
 import sec_db
 from sec_db import REPO
 from test_sec_api_creative import Db
+from test_sec_creative_media_inputs import attach_image_output
 
 MIGRATION = REPO / "supabase" / "migrations" / "0124_model_switch.sql"
 ROLLBACK = REPO / "docs" / "sql" / "rollback_0124_model_switch.sql"
@@ -722,6 +723,7 @@ def test_inflight_a_job_already_with_the_vendor_continues_and_is_charged_as_befo
     off(db, "provider", "acme")
     assert job(db, jid)["status"] == "provider_pending"
     assert svc(db, "select public.advance_creative_job(%s,'w-sw','processing')", [jid])[0][0] is True
+    attach_image_output(db, jid, "w-sw", org)
     done = svc(db, "select public.finish_creative_job(%s,'w-sw',true,null,'{}'::jsonb,null,null)", [jid])[0][0]
     assert done["status"] == "completed"
     assert job(db, jid)["charged_credits"] == 2 and reservation(db, ref) == "captured"

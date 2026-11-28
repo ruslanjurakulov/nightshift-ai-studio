@@ -726,18 +726,13 @@ def test_another_worker_cannot_settle_the_job(db):
 def test_an_ordinary_edit_is_settled_exactly_as_before(db):
     drain(db)
     before = account(db, ORG_A)
-    j = create(db, UA, ORG_A, "rimg", {"prompt": "x", "source_asset_id": db.src})["job"]
-    svc(db, "select id from public.claim_creative_job('w-plain')")
-    svc(db, "select public.advance_creative_job(%s,'w-plain','submitting')", [j["id"]])
-    svc(db, "select public.advance_creative_job(%s,'w-plain','submitted','task-1')", [j["id"]])
-    out = svc(db, "select public.finish_creative_job(%s,'w-plain',true,null,%s::jsonb)", [j["id"], json.dumps({"files": []})])[0][0]
+    params = {"prompt": "x", "source_asset_id": db.src}
+    j, worker, _ = run_to_processing(db, params, worker="w-plain")
+    out = finish(db, j, worker, {"files": []})
     assert (out["status"], out["charged_credits"]) == ("completed", 3) and out["result"] == {"files": []}
     assert account(db, ORG_A) == (before[0] - 3, before[1])
     # an ordinary edit may still be charged less than the hold by the worker, as before
-    j2 = create(db, UA, ORG_A, "rimg", {"prompt": "x", "source_asset_id": db.src})["job"]
-    svc(db, "select id from public.claim_creative_job('w-plain')")
-    svc(db, "select public.advance_creative_job(%s,'w-plain','submitting')", [j2["id"]])
-    svc(db, "select public.advance_creative_job(%s,'w-plain','submitted','task-2')", [j2["id"]])
+    j2, _, _ = run_to_processing(db, params, worker="w-plain")
     out = svc(db, "select public.finish_creative_job(%s,'w-plain',true,1.5)", [j2["id"]])[0][0]
     assert out["charged_credits"] == Decimal("1.5") or float(out["charged_credits"]) == 1.5
 
@@ -774,7 +769,10 @@ def test_the_grants_are_what_0036_and_0075_left(db):
 
 def _fresh(admin, label):
     name = f"ns_region_{label}_{uuid.uuid4().hex[:6]}"
-    return name, Db(sec_db.build(admin, name))
+    dsn = sec_db.create_database(admin, name)
+    # Replaying and removing 0126 requires its own historical settlement body.
+    sec_db.apply_files(dsn, [path for path in sec_db.build_sequence() if path.name != "0242_creative_delivery_settlement.sql"])
+    return name, Db(dsn)
 
 
 def _md5s(d):

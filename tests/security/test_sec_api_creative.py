@@ -33,6 +33,7 @@ import psycopg
 import pytest
 
 import sec_db
+from test_sec_creative_media_inputs import attach_image_output
 
 ORG_A = "aaaaaaaa-0000-0000-0000-0000000000c2"
 ORG_B = "bbbbbbbb-0000-0000-0000-0000000000c2"
@@ -252,6 +253,8 @@ def run_job(db, job_id, ok, charge=None):
     svc(db, "select public.advance_creative_job(%s,'w-api','submitting')", [job_id])
     svc(db, "select public.advance_creative_job(%s,'w-api','submitted',%s)", [job_id, "task-" + job_id[:8]])
     if ok:
+        assert svc(db, "select public.advance_creative_job(%s,'w-api','processing')", [job_id])[0][0] is True
+        attach_image_output(db, job_id, "w-api", org)
         return svc(db, "select public.finish_creative_job(%s,'w-api',true,%s,'{\"files\":[]}')", [job_id, charge])[0][0]
     return svc(db, "select public.finish_creative_job(%s,'w-api',false,null,null,'content_policy','refused')", [job_id])[0][0]
 

@@ -150,7 +150,7 @@ class Db:
         return self.su("select step_index, status, job_id::text, quoted_credits, charged_credits, error_code "
                        "from public.workflow_run_steps where run_id = %s order by step_index", [run])
 
-    def worker(self, job, ok=True, charge=None, make_asset=True, code="provider_error"):
+    def worker(self, job, ok=True, charge=None, code="provider_error"):
         """The creative worker: claim, submit, process, attach the output, finish."""
         w = "wf-worker"
         while True:
@@ -169,9 +169,8 @@ class Db:
                       [job, w, code])[0][0]
         assert sv("select public.advance_creative_job(%s, %s, 'submitted', %s)", [job, w, f"task-{job}"])[0][0]
         assert sv("select public.advance_creative_job(%s, %s, 'processing')", [job, w])[0][0]
-        if make_asset:
-            a = self.asset(org, job=job)
-            assert sv("select public.attach_creative_job_assets(%s, %s, %s::uuid[])", [job, w, [a]])[0][0]
+        a = self.asset(org, job=job)
+        assert sv("select public.attach_creative_job_assets(%s, %s, %s::uuid[])", [job, w, [a]])[0][0]
         return sv("select public.finish_creative_job(%s::uuid, %s, true, %s::numeric, '{}'::jsonb)", [job, w, charge])[0][0]
 
 
@@ -486,7 +485,10 @@ def test_a_confirmation_does_not_outlive_a_day(db):
 def test_a_step_that_makes_no_file_cannot_feed_the_next_one(db):
     o = db.new_org()
     wf, run, out = start_ok(db, o)
-    db.worker(db.steps(run)[0][2], charge=4, make_asset=False)
+    job = db.steps(run)[0][2]
+    db.worker(job, charge=4)
+    # A legacy job could have completed without attaching a file before 0242.
+    db.su("update public.creative_jobs set result_asset_ids = '{}' where id = %s", [job])
     out = db.advance(o.editor, run)
     assert out["steps"][1]["error_code"] == "missing_output" and out["run"]["status"] == "failed"
     assert db.holds(o.org) == (0, 0) and db.jobs(o.org) == 1

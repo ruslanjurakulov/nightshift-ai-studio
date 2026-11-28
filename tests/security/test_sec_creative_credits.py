@@ -19,6 +19,7 @@ import psycopg
 import pytest
 
 import sec_db
+from test_sec_creative_media_inputs import attach_image_output
 
 DEFAULT_ORG = "00000000-0000-0000-0000-000000000001"
 
@@ -331,6 +332,8 @@ def test_worker_success_captures_at_most_the_hold(db):
     assert svc(db, "select public.advance_creative_job(%s,'w1','submitted','t-1')", [j["id"]])[0][0] is True
     st, _ = err(lambda: svc(db, "select public.finish_creative_job(%s,'w1',true,7)", [j["id"]]))
     assert st == "22023"
+    assert svc(db, "select public.advance_creative_job(%s,'w1','processing')", [j["id"]])[0][0] is True
+    attach_image_output(db, j["id"], "w1", ORG_A)
     before = acct(db, ORG_A)
     out = svc(db, "select public.finish_creative_job(%s,'w1',true,4,'{\"files\":[]}')", [j["id"]])[0][0]
     assert out["status"] == "completed" and out["charged_credits"] == 4
@@ -384,6 +387,7 @@ def test_crash_resume_polls_stored_task(db):
     assert rows == [(j["id"], "provider_pending", "task-77", 2)]
     assert svc(db, "select public.advance_creative_job(%s,'w2','submitting')", [j["id"]])[0][0] is False
     assert svc(db, "select public.advance_creative_job(%s,'w2','processing')", [j["id"]])[0][0] is True
+    attach_image_output(db, j["id"], "w2", ORG_A)
     out = svc(db, "select public.finish_creative_job(%s,'w2',true)", [j["id"]])[0][0]
     assert out["status"] == "completed" and out["charged_credits"] == 6
 

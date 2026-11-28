@@ -35,6 +35,7 @@ import pytest
 
 import sec_db
 from test_sec_api_creative import Db
+from test_sec_creative_media_inputs import attach_image_output
 
 ORG_A = "aaaaaaaa-0000-0000-0000-000000000075"
 ORG_B = "bbbbbbbb-0000-0000-0000-000000000075"
@@ -307,6 +308,8 @@ def test_a_price_that_fell_holds_and_charges_the_lower_price(db):
     svc(db, "select public.start_credit_reservation(%s,%s)", [ref, org])
     svc(db, "select public.advance_creative_job(%s,'w-r','submitting')", [jid])
     svc(db, "select public.advance_creative_job(%s,'w-r','submitted','task-1')", [jid])
+    assert svc(db, "select public.advance_creative_job(%s,'w-r','processing')", [jid])[0][0] is True
+    attach_image_output(db, jid, "w-r", org)
     # The worker names no charge (or a larger one): the job pays the model's price.
     done = svc(db, "select public.finish_creative_job(%s,'w-r',true,5,'{}'::jsonb)", [jid])[0][0]
     assert float(done["charged_credits"]) == 1.5
