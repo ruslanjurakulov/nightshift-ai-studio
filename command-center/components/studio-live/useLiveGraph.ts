@@ -40,7 +40,7 @@ async function readLive(t: LiveTarget): Promise<LiveLoad> {
     return { state: "error" };
   }
   if (res.status === 401) return { state: "expired" };
-  if (res.status === 404) return { state: "notFound" };
+  if (res.status === 404 || (t.kind === "film" && res.status === 403)) return { state: "notFound" };
   if (res.status === 503) return { state: "unavailable" };
   if (!res.ok) return { state: "error" };
   const json: unknown = await res.json().catch(() => null);
@@ -159,10 +159,12 @@ export function useLiveGraph(target: LiveTarget | null) {
     };
   }, [topic]);
 
-  /** The person's "Try again" after a failed first read: one more read now. Reads only. */
+  /** Explicit refresh also works after automatic polling stopped. Reads only. */
   const retry = useCallback(() => {
     setLoad((l) => (l.state === "ready" ? l : { state: "loading" }));
-    pollRef.current?.refresh();
+    const poll = pollRef.current;
+    if (poll?.stopped) poll.restart();
+    else poll?.refresh();
   }, []);
 
   return { load, stale, retry, realtime: topic !== undefined && topic === connectedTopic };

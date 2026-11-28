@@ -566,6 +566,11 @@ export function startPolling(
     refresh() {
       void tick();
     },
+    restart() {
+      stopped = false;
+      wait = everyMs;
+      void tick();
+    },
     setInterval(ms: number) {
       if (ms === everyMs || stopped) return;
       everyMs = wait = ms;

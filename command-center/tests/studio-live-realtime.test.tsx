@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FILM, filmJson } from "./films-fixtures";
 
-const h = vi.hoisted(() => ({ channel: vi.fn(), removeChannel: vi.fn() }));
+const h = vi.hoisted(() => ({ channel: vi.fn(), removeChannel: vi.fn(), realtime: { setAuth: vi.fn() } }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => h }));
 
 import { useLiveGraph } from "../components/studio-live/useLiveGraph";
@@ -16,8 +16,8 @@ const wait = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
 let receive: () => void;
 let connection: (status: string) => void;
 let response: () => Response;
-const film = (topic: string | null = TOPIC) => new Response(JSON.stringify({
-  film: filmJson({ status: "running" }), segments: [], takes: [], realtime_topic: topic,
+const film = (topic: string | null = TOPIC, status = "running") => new Response(JSON.stringify({
+  film: filmJson({ status }), segments: [], takes: [], realtime_topic: topic,
 }));
 
 beforeEach(() => {
@@ -38,6 +38,7 @@ beforeEach(() => {
   };
   h.channel.mockReset().mockReturnValue(socket);
   h.removeChannel.mockReset().mockResolvedValue("ok");
+  h.realtime.setAuth.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", vi.fn(async () => response()));
 });
 
@@ -78,6 +79,17 @@ describe("private Film change hints", () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
+  it("loads the browser session before the private channel join", async () => {
+    let authenticated = () => {};
+    h.realtime.setAuth.mockImplementationOnce(() => new Promise<void>((resolve) => { authenticated = resolve; }));
+    renderHook(() => useLiveGraph(target));
+    await wait(0);
+    expect(h.realtime.setAuth).toHaveBeenCalledOnce();
+    expect(h.channel).not.toHaveBeenCalled();
+    await act(async () => { authenticated(); });
+    expect(h.channel).toHaveBeenCalledWith(TOPIC, { config: { private: true } });
+  });
+
   it("returns to 6-second polling when disconnected, then rereads promptly after reconnecting", async () => {
     const { result } = renderHook(() => useLiveGraph(target));
     await wait(0);
@@ -106,15 +118,15 @@ describe("private Film change hints", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves the topic when the next authenticated read ends the session", async () => {
+  it.each([[401, "expired"], [403, "notFound"], [404, "notFound"]] as const)("leaves the topic when the next authenticated read returns %i", async (status, state) => {
     const { result } = renderHook(() => useLiveGraph(target));
     await wait(0);
     act(() => connection("SUBSCRIBED"));
     await wait(160);
-    response = () => new Response(null, { status: 401 });
+    response = () => new Response(null, { status });
     receive();
     await wait(160);
-    expect(result.current.load.state).toBe("expired");
+    expect(result.current.load.state).toBe(state);
     expect(result.current.realtime).toBe(false);
     expect(h.removeChannel).toHaveBeenCalledOnce();
   });
@@ -138,5 +150,20 @@ describe("private Film change hints", () => {
     expect(h.channel).toHaveBeenCalledTimes(2);
     act(() => connection("SUBSCRIBED"));
     expect(returned.result.current.realtime).toBe(true);
+  });
+
+  it("can explicitly refresh after automatic polling has stopped", async () => {
+    response = () => film(TOPIC, "failed");
+    const { result } = renderHook(() => useLiveGraph(target));
+    await wait(0);
+    expect(result.current.load).toMatchObject({ state: "ready", graph: { settled: true } });
+    await wait(6000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    response = () => film(TOPIC, "running");
+    act(() => result.current.retry());
+    await wait(0);
+    expect(result.current.load).toMatchObject({ state: "ready", graph: { settled: false } });
+    expect(h.channel).toHaveBeenCalledOnce();
   });
 });
