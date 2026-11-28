@@ -707,7 +707,8 @@ def test_a_worker_restarted_after_one_take_resumes_and_never_pays_a_made_take_tw
     assert lab.d.film_row(fid)[0] == "ready"
 
 
-def test_a_worker_restarted_while_a_clip_is_at_the_vendor_polls_the_stored_task_and_never_submits_again(lab, a):
+@pytest.mark.parametrize("studio_off", [False, True])
+def test_a_worker_restarted_while_a_clip_is_at_the_vendor_polls_the_stored_task_and_never_submits_again(lab, a, studio_off):
     fid, seg = lab.started(a)
     before = lab.d.account(a.org)[0]
     stop = threading.Event()
@@ -724,13 +725,26 @@ def test_a_worker_restarted_while_a_clip_is_at_the_vendor_polls_the_stored_task_
                     "where t.segment_id = %s and t.kind = 'clip' and t.status = 'running'", [seg["id"]])
     assert task == [("lab-vid-clip-1", "provider_pending")], task
     _age_lease(lab, seg["id"])
+    if studio_off:
+        lab.d.su("select public.set_org_film_studio_enabled(%s, false)", [a.org])
     second = adapters()
     out = lab.worker(second, "w-2").run_once()
-    assert (out.result, out.reason) == ("settled", "completed"), (out, lab.take_rows(seg["id"]))
-    assert second["vid-clip"].polls[0] == "lab-vid-clip-1"  # the stored task, polled
-    assert len(first["vid-clip"].submits) + len(second["vid-clip"].submits) == 2  # one paid call per clip, never a second
-    assert not any(r[2] == 2 for r in lab.take_rows(seg["id"]))  # no retry planned: nothing was lost
-    settled_money_holds(lab, a, seg["id"], before)
+    reason = "film_studio_off" if studio_off else "completed"
+    rows = lab.take_rows(seg["id"])
+    assert (out.result, out.reason) == ("settled", reason), (out, rows)
+    assert second["vid-clip"].polls[0] == "lab-vid-clip-1"
+    assert not any(row[2] == 2 for row in rows)
+    _, captured = settled_money_holds(lab, a, seg["id"], before)
+    if studio_off:
+        assert all(not adapter.submits for adapter in second.values())
+        assert [(r[0], r[1], r[3]) for r in rows] == [
+            ("keyframe", 0, "completed"), ("clip", 0, "completed"), ("clip", 1, "skipped"),
+            ("narration", None, "skipped"),
+        ]
+        assert captured == Decimal(23)
+        assert lab.assembled == [] and lab.d.film_row(fid) == ("paused", reason)
+    else:
+        assert len(first["vid-clip"].submits) + len(second["vid-clip"].submits) == 2
 
 
 def test_a_lost_worker_past_the_deadline_and_grace_is_settled_by_filmrest_expire_while_its_hold_is_open(lab, a):

@@ -9,7 +9,8 @@
         narration                 one film-level take, last
       once a take failed for good (or cannot begin for a failed input) nothing new begins: P4a refuses that film, so it settles
       'takes_failed' before charging for takes no film can use (rule 6)
-      film_studio_on_for(org)     the platform's switch and the organization's (0198), asked again before every take: off = stop
+      film_studio_on_for(org)     the platform and tenant switches (0198), checked before starting new takes or assembly
+      running takes              go through film_take_job even while off, so previously submitted work can be reconciled
       film_begin_take             marked running BEFORE the billable call
       film_take_job               the take's creative job (0198): payer 'film', no hold of its own, the inputs decided by the database
       the adapter                 the take's named model and nothing else (CLAUDE.md #4: no fallback model, ever)
@@ -484,6 +485,8 @@ class FilmOrchestrator:
             if nxt is None:
                 break
             take, ready = nxt
+            if stopped == "film_studio_off" and take["status"] == "planned":
+                break
             if take["status"] == "planned":
                 if deadline is not None and self.now() >= deadline:
                     stopped = "deadline"
@@ -498,9 +501,11 @@ class FilmOrchestrator:
                     # planned attempt 2 still runs. Takes already running were driven first (_next_take) and are unaffected.
                     stopped = "takes_failed"
                     break
-            if not self.db.studio_on_for(org):
-                stopped = "film_studio_off"
-                break
+                if not self.db.studio_on_for(org):
+                    stopped = "film_studio_off"
+                    break
+            # film_begin_take is idempotent for a running take. film_take_job
+            # checks the switch and only hands back an already-submitted job while off.
             attempted.add(str(take["id"]))
             try:
                 began = self.db.begin_take(str(take["id"]), self.worker_id)
@@ -519,8 +524,8 @@ class FilmOrchestrator:
                 return DriveOutcome(sid, "settled_by_db", str(began.get("reason") or ""))
             if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id")))) == "film_studio_off":
                 stopped = "film_studio_off"
-                break
-        return self._finish(sid, stopped)
+                # Another running take may still have a task to reconcile.
+        return self._finish(sid, org, stopped)
 
     def _next_take(self, takes: Sequence[Mapping[str, Any]], scenes: Mapping[str, Mapping[str, Any]],
                    attempted: set) -> Optional[Tuple[Mapping[str, Any], bool]]:
@@ -578,11 +583,13 @@ class FilmOrchestrator:
 
     # -- the end of the takes ----------------------------------------------------
 
-    def _finish(self, sid: str, stopped: Optional[str]) -> DriveOutcome:
+    def _finish(self, sid: str, org: str, stopped: Optional[str]) -> DriveOutcome:
         takes = self.db.takes(sid)
         live = [t for t in takes if t["status"] != "superseded"]
         clips = any(t["kind"] in ("clip", "extend") and t["status"] == "completed" for t in live)
         if stopped is None and live and clips and all(t["status"] == "completed" for t in live):
+            if not self.db.studio_on_for(org):
+                return self._settle(sid, "film_studio_off")
             installed = self._assemble is not None or self._assembly_module() is not None
             if installed and not switch_on(self.env, ASSEMBLY_FLAG):
                 # The assembly is installed but switched off: it is not begun, and the segment is left as it is (its takes are
@@ -679,8 +686,8 @@ class FilmOrchestrator:
             if r.word == "lease_lost":
                 raise
             if r.word == "film_studio_disabled":
-                # Switched off between film_begin_take and the job (0198 refuses a new job): the take ends with the switch's own
-                # word, never as a provider error, and the run stops (rule 6: the remedy is the switch, not a retry).
+                # 0198 refuses a running take without a submission while off.
+                # End it with the switch's own word and leave its retry unstarted.
                 self._fail(tid, None, "film_studio_off", "Film Studio was switched off before this take was sent")
                 return "film_studio_off"
             return self._fail(tid, None, film_error_code(r.word), f"the take's job could not be made ({r.word})")

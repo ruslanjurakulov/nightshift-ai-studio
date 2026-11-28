@@ -117,11 +117,15 @@ class FakeDb:
         cap = {"keyframe": "t2i", "clip": "i2v", "extend": "i2v", "narration": "tts"}[t["kind"]]
         if t["job"]:
             j = self.jobs[t["job"]]
+            if not self.on and not (j["submitting"] or j["task"]):
+                raise fo.FilmRefused("film_studio_disabled")
             if j["status"] not in ("completed", "failed", "cancelled", "expired"):
                 j["worker"] = worker  # 0198: a live job follows the segment's lease to the worker that holds it now
             return {"ok": True, "replayed": True, "job_id": j["id"], "job_status": j["status"], "capability": cap,
                     "params": j["params"], "provider_task_id": j["task"], "submit_started": j["submitting"], "job_worker": j["worker"],
                     "inputs": j["inputs"], "narration": j["narration"]}
+        if not self.on:
+            raise fo.FilmRefused("film_studio_disabled")
         params = dict(t["params"])
         inputs = []
         if cap == "i2v":
@@ -537,6 +541,34 @@ class Crash(unittest.TestCase):
 
 
 class Resume(unittest.TestCase):
+    def test_switch_off_still_reconciles_a_paid_task_after_an_unsent_take_is_refused(self):
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        unsent, sent = db.takes_[:2]
+        unsent["status"] = sent["status"] = "running"
+        job = db.take_job(sent["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, task="task-vid-clip-9", status="provider_pending")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(unsent["status"], "superseded")
+        self.assertEqual(sent["status"], "completed")
+        self.assertEqual(h.adapters["vid-clip"].polls, 1)
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_after_all_takes_finished_releases_the_unstarted_assembly(self):
+        db = FakeDb()
+        db.on = False
+        for take in db.takes_:
+            take["status"] = "completed"
+
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin_assembly"), 0)
+
     def test_a_job_left_while_storing_is_stored_again_under_the_same_ids_not_stopped(self):
         db = FakeDb()
         h = Harness(db)
