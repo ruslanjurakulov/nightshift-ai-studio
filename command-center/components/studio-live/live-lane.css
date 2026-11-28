@@ -40,3 +40,7 @@
 .ll-root.is-phone .ll-transport { padding: 8px 10px; }
 .ll-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; }
 .ll-empty a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+.ll-master { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border-top: 1px solid var(--rule); padding: 10px 14px; }
+.ll-master .cv-kbtn { white-space: normal; height: auto; min-height: 44px; }
+.ll-master .cv-kbtn[aria-pressed="true"] { border-color: var(--ll-accent); }

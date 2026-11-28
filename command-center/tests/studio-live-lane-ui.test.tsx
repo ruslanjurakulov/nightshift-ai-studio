@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The lane under a live film (components/studio-live/LiveLane) on screen. What would break without these: a piece "flying" on the
+ * The monitor and timeline of a live film (components/studio-live/LiveLane) on screen. What would break without these: a piece showing as newly landed on the
  * first reading or after a reload (a refresh replaying every landing), a length nobody knows printed as a number, a master offering a
  * download before a file exists, a press on a piece that writes anything, the transport inventing a total, a project with no scenes
- * drawn as a blank strip, and the lane showing under a channel run (it is a film's).
+ * drawn as a blank strip, and the lane showing for a channel run (it is a film's).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -34,32 +34,41 @@ const { LiveView } = await import("../components/studio-live/LiveView");
 
 const C1 = "c1000000-0000-4000-8000-0000000000c1";
 const C2 = "c2000000-0000-4000-8000-0000000000c2";
+const STILL = "d1000000-0000-4000-8000-0000000000d1";
+const STILL2 = "d2000000-0000-4000-8000-0000000000d2";
 const MP4 = "f1000000-0000-4000-8000-0000000000f1";
 const KEY = `film:${FILM}`;
 let calls: { method: string; url: string }[] = [];
 let phone = false;
+let served = false;
+let reducedMotion = true;
 
 beforeEach(() => {
   calls = [];
   phone = false;
+  served = false;
+  reducedMotion = true;
   window.localStorage.clear();
-  // Reduced motion on: the strip still marks what landed (is-new) but flies no tag, which keeps jsdom out of layout.
-  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce") || (phone && q.includes("767")) || q.includes("1279"), media: q, addEventListener() {}, removeEventListener() {} }));
+  // The default reduced-motion case must never start a preview on its own.
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: (reducedMotion && q.includes("reduce")) || (phone && q.includes("767")) || q.includes("1279"), media: q, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ method: init?.method ?? "GET", url });
-      // The library answers each landed file with its measured length (no signed links: this server serves none).
+      // The fixture can provide (or withhold) the library’s signed URLs.
       const id = decodeURIComponent(url.split("/").pop() ?? "");
       const d = id === C1 ? 8 : id === C2 ? 6 : id === MP4 ? 14 : null;
-      return new Response(JSON.stringify({ asset: { id, kind: "video", durationS: d }, urls: {}, served: false }), { status: 200 });
+      const kind = id === STILL || id === STILL2 ? "image" : "video";
+      const urls = !served ? {} : kind === "image" ? { thumb: `/fixture/${id}.webp` } : { proxy: `/fixture/${id}.mp4` };
+      return new Response(JSON.stringify({ asset: { id, kind, durationS: d }, urls, served }), { status: 200 });
     }),
   );
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const take = (id: string, kind: string, status: string, over: Record<string, unknown> = {}) => ({
@@ -87,7 +96,7 @@ const READY: Step = { ...MORE, status: "ready", narration: [take("n1", "narratio
 const lane = (load: LiveLoad, over: Partial<Parameters<typeof LiveLane>[0]> = {}) => (
   <LiveLane load={load} planKey={KEY} stale={false} selected={null} onOpen={() => {}} retry={() => {}} {...over} />
 );
-const fresh = () => document.querySelectorAll("[data-testid=live-lane] .is-new").length;
+const fresh = () => document.querySelectorAll("[data-testid=live-lane] [data-landing]").length;
 const seg1 = () => screen.getByTestId(`lane-seg-v:${S1}:1`);
 const seg2 = () => screen.getByTestId(`lane-seg-v:${S2}:1`);
 const announced = () => screen.getByTestId("live-lane-announce").textContent;
@@ -120,17 +129,18 @@ describe("states", () => {
     expect(screen.getByTestId("live-lane-loading")).toBeTruthy();
   });
 
-  it("stale says when the last reading was; the phone width draws the phone strip", () => {
+  it("stale says when the last reading was; the phone width still shows the preview and time ruler", () => {
     phone = true;
     render(lane(loadOf(QUEUED), { stale: true }));
     expect(screen.getByTestId("live-lane-stale").textContent).toMatch(/^Last reading \d/);
-    expect(screen.getByTestId("live-lane-strip").className).toContain("is-phone");
+    expect(screen.getByTestId("live-cut-monitor")).toBeTruthy();
+    expect(screen.getByTestId("live-timeline-ruler")).toBeTruthy();
   });
 
-  it("on a phone with the strip closed, the master is still on screen", () => {
+  it("on a phone the time ruler and master are both present", () => {
     phone = true;
     render(lane(loadOf(READY)));
-    expect(screen.getByTestId("live-lane-strip").dataset.open).toBe("false");
+    expect(screen.getByTestId("live-timeline-video")).toBeTruthy();
     expect(screen.getByTestId("lane-master")).toBeTruthy();
     expect(screen.getByTestId("live-lane-download")).toBeTruthy();
   });
@@ -167,18 +177,18 @@ describe("the progress row", () => {
     expect(screen.getByTestId("live-lane-total").textContent).not.toMatch(/\d/);
   });
 
-  it("there is no play button: nothing plays until there is a file", () => {
+  it("without a served file the monitor offers no play control", () => {
     render(lane(loadOf(TWO_CLIPS)));
-    expect(within(screen.getByTestId("live-lane-transport")).queryByRole("button")).toBeNull();
+    expect(within(screen.getByTestId("live-cut-monitor")).queryByRole("button", { name: c.monitor.play })).toBeNull();
   });
 });
 
 describe("pills", () => {
-  it("say their tag on their face, with the full name in the accessible name", () => {
+  it("name the scene in the timed block and its accessible name", () => {
     render(lane(loadOf(TWO_CLIPS)));
-    expect(seg1().querySelector(".cv-pill-nm")!.textContent).toBe("clip-01");
+    expect(seg1().querySelector(".lt-piece-copy strong")?.textContent).toBeTruthy();
     expect(seg1().getAttribute("aria-label")).toContain(fmt(c.kinds.clip, { n: 1 }));
-    expect(screen.getByTestId("live-lane-strip").getAttribute("aria-label")).toBe(c.lane.label);
+    expect(screen.getByTestId("live-lane-strip").getAttribute("aria-label")).toBe(c.timeline.label);
   });
 });
 
@@ -188,8 +198,8 @@ describe("pieces landing", () => {
     expect(fresh()).toBe(0);
     expect(announced()).toBe("");
     rerender(lane(loadOf(TWO_CLIPS)));
-    await vi.waitFor(() => expect(seg1().className).toContain("is-new"));
-    expect(seg2().className).not.toContain("is-new");
+    await vi.waitFor(() => expect(seg1().hasAttribute("data-landing")).toBe(true));
+    expect(seg2().hasAttribute("data-landing")).toBe(false);
     expect(announced()).toBe(fmt(c.lane.landedSr, { names: fmt(c.kinds.clip, { n: 1 }) }));
     // A poll with nothing new (a new reading object, the same rows): nothing more lands, and the line clears.
     rerender(lane(loadOf(TWO_CLIPS)));
@@ -203,8 +213,8 @@ describe("pieces landing", () => {
     // In the same session MORE would fly scene 2; after a reload it is simply there.
     render(lane(loadOf(MORE)));
     expect(fresh()).toBe(0);
-    expect(seg2().dataset.length).not.toBe("unknown");
-    expect(seg2().className).toContain("is-made");
+    expect(seg2().dataset.basis).not.toBe("unknown");
+    expect(seg2().dataset.state).toBe("landed");
     expect(announced()).toBe("");
   });
 
@@ -231,9 +241,9 @@ describe("pieces landing", () => {
 
   it("a pending piece's planned share is drawn as 'plan', a landed clip as its measured length once the library answers", async () => {
     render(lane(loadOf(TWO_CLIPS)));
-    expect(seg2().dataset.length).toBe("planned");
+    expect(seg2().dataset.basis).toBe("planned");
     // Scene 1's only shot is landed and measured (8 s): it is where the worker cuts it.
-    await vi.waitFor(() => expect(seg1().dataset.length).toBe("measured"));
+    await vi.waitFor(() => expect(seg1().dataset.basis).toBe("measured"));
   });
 
   it("a press on a piece opens its step and writes nothing; closing the step gives focus back to that pill", () => {
@@ -292,15 +302,16 @@ describe("the master", () => {
 });
 
 describe("in the live view", () => {
-  it("a film's view mounts the lane under its steps; a channel run's does not", async () => {
+  it("a film’s view shows the monitor before the steps; channel runs have no film monitor", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => (url.includes("/live") ? new Response(JSON.stringify(body(TWO_CLIPS)), { status: 200 }) : new Response(JSON.stringify({ urls: {}, served: false }), { status: 200 }))),
     );
     const { unmount } = render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await screen.findByTestId("live-lane-strip");
-    const list = screen.getByTestId("live-list");
-    expect(list.compareDocumentPosition(screen.getByTestId("live-lane")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const steps = document.querySelector(".lv-main");
+    expect(steps).toBeTruthy();
+    expect(screen.getByTestId("live-lane").compareDocumentPosition(steps!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     unmount();
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ job: null }), { status: 200 })));
     render(<LiveView filmStudio target={{ kind: "run", id: "42" }} />);
@@ -335,5 +346,116 @@ describe("a piece and its board card (position-keyed ids)", () => {
     fireEvent.click(seg2());
     const id = onOpen.mock.calls[0][0] as string;
     expect(document.querySelector(`.lv-board [data-node-id="${id}"]`)).not.toBeNull();
+  });
+});
+
+
+describe("the live monitor", () => {
+  const withStill: Step = { status: "running", s1: [
+    take("still", "keyframe", "completed", { result_asset_id: STILL }),
+    take("t1", "clip", "running"),
+  ] };
+
+  it("shows a signed made still before the clip, then plays the real asset only on request with reduced motion", async () => {
+    served = true;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const { rerender } = render(lane(loadOf(withStill)));
+    const still = await screen.findByTestId("live-cut-still");
+    expect(still.getAttribute("src")).toBe(`/fixture/${STILL}.webp`);
+    expect(screen.queryByTestId("live-cut-video")).toBeNull();
+    rerender(lane(loadOf({ ...TWO_CLIPS, s1: [withStill.s1![0], TWO_CLIPS.s1![0]] })));
+    const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    expect(video.getAttribute("src")).toBe(`/fixture/${C1}.mp4`);
+    expect(video.muted).toBe(true);
+    expect(play).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.play }));
+    expect(play).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.soundOff }));
+    expect(video.muted).toBe(false);
+  });
+
+  it("keeps a selected shot and its playback clock through polls, and follows the available private master on request", async () => {
+    served = true;
+    const { rerender } = render(lane(loadOf(TWO_CLIPS)));
+    const first = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    fireEvent.click(seg1());
+    expect(screen.getByRole("button", { name: c.monitor.follow }).getAttribute("aria-pressed")).toBe("false");
+    first.currentTime = 2;
+    fireEvent.timeUpdate(first);
+    const position = screen.getByTestId("live-timeline-playhead").style.left;
+    expect(Number.parseFloat(position)).toBeGreaterThan(0);
+    rerender(lane(loadOf(MORE)));
+    expect(screen.getByTestId("live-cut-video")).toBe(first);
+    expect(screen.getByTestId("live-timeline-playhead").style.left).toBe(position);
+    rerender(lane(loadOf(READY)));
+    expect(screen.getByTestId("live-cut-video")).toBe(first);
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.follow }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${MP4}.mp4`));
+  });
+
+  it("follows a newly landed early clip through existing later stills", async () => {
+    served = true;
+    const queued = { ...withStill, s2: [take("still2", "keyframe", "completed", { result_asset_id: STILL2 })] };
+    const { rerender } = render(lane(loadOf(queued)));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-still").getAttribute("src")).toBe(`/fixture/${STILL2}.webp`));
+    rerender(lane(loadOf({ ...queued, s1: [queued.s1![0], TWO_CLIPS.s1![0]] })));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`));
+  });
+
+  it("can follow a genuinely out-of-order clip, keeping the same clip across identical reads", async () => {
+    served = true;
+    const lateFirst = { ...MORE, s1: [take("t1", "clip", "running")] };
+    const { rerender } = render(lane(loadOf(lateFirst)));
+    expect((await screen.findByTestId("live-cut-video")).getAttribute("src")).toBe(`/fixture/${C2}.mp4`);
+    rerender(lane(loadOf(MORE)));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`));
+    const video = screen.getByTestId("live-cut-video");
+    rerender(lane(loadOf(MORE)));
+    expect(screen.getByTestId("live-cut-video")).toBe(video);
+  });
+
+  it("continues explicit play into the adjacent playable shot and ends at the last shot", async () => {
+    served = true;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    render(lane(loadOf(MORE)));
+    fireEvent.click(seg1());
+    const first = await screen.findByTestId("live-cut-video");
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.play }));
+    await vi.waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    fireEvent.ended(first);
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C2}.mp4`));
+    const second = screen.getByTestId("live-cut-video");
+    expect(play).toHaveBeenCalledTimes(2);
+    fireEvent.ended(second);
+    expect(screen.getByTestId("live-cut-video")).toBe(second);
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops explicit playback at the unavailable adjacent shot and holds the selected clip on later reads", async () => {
+    served = true;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const { rerender } = render(lane(loadOf(TWO_CLIPS)));
+    const first = await screen.findByTestId("live-cut-video");
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.play }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: c.monitor.follow }).getAttribute("aria-pressed")).toBe("false"));
+    fireEvent.ended(first);
+    expect(screen.getByTestId("live-cut-video")).toBe(first);
+    rerender(lane(loadOf(MORE)));
+    await vi.waitFor(() => expect(calls.some((entry) => entry.url.endsWith(C2))).toBe(true));
+    expect(screen.getByTestId("live-cut-video")).toBe(first);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new clip may auto-play when following, always muted", async () => {
+    served = true;
+    reducedMotion = false;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+      expect(this.muted).toBe(true);
+      return Promise.resolve();
+    });
+    render(lane(loadOf(TWO_CLIPS)));
+    await screen.findByTestId("live-cut-video");
+    await vi.waitFor(() => expect(play).toHaveBeenCalled());
   });
 });
