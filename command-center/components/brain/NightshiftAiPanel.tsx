@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { Pencil, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { takeLandingIdea } from "@/lib/brain/handoff";
@@ -16,6 +16,8 @@ import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
 import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton";
 import { RefSheetsPanel } from "@/components/brain/RefSheetsPanel";
+import { ScenarioChoice, type ScenarioOption } from "./ScenarioChoice";
+import { StudioScenarioContext } from "@/components/studio-live/scenario-offer";
 import { StudioAiCollapseButton } from "@/components/brain/StudioAiDock";
 import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
@@ -223,6 +225,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 }) {
   const { t, fmt, locale } = useI18n();
   const c = t.aiChat;
+  const setOffer = useContext(StudioScenarioContext)?.setOffer;
   const [load, setLoad] = useState<State>({ state: "loading" });
   const [session, setSessionState] = useState<string | null>(null);
   // A mirror of `session` for the closures a Retry keeps: one made before a Start returned its id must still continue that chat.
@@ -339,6 +342,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Back to a new chat, the state only (the URL is the caller's). */
   const clear = useCallback(() => {
+    setOffer?.(null);
     setSession(null);
     setMessages([]);
     setCard(null);
@@ -355,7 +359,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     setAsking(null);
     setLive(null);
     setStreamCut(false);
-  }, [setLive, setSession]);
+  }, [setLive, setOffer, setSession]);
 
   /** A conversation that is not this person's here (gone): never continued, and taken off the URL. The canvas draws ?brain= from the
    *  page (LiveView), so it is a router replace, not history.replaceState: otherwise the canvas would keep drawing a conversation the
@@ -889,7 +893,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
   };
   const waitRef = useRef(waitForPlan);
-  const chooseRef = useRef<(index: number, rid?: string) => Promise<void>>(async () => {});
+  const chooseRef = useRef<(index: number, rid?: string, expected?: { sessionId: string; messageKey: string }) => Promise<void>>(async () => {});
   // A plan to follow on this conversation: this tab's own press (sessionStorage), or the database's lease (another tab, a refresh).
   useEffect(() => {
     waitRef.current = waitForPlan;
@@ -921,15 +925,17 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   }, [session, lease]);
 
   // `rid` is kept only when the last press's answer never arrived (the network): the server answers its repeat as a duplicate.
-  const choose = async (index: number, rid: string = pressId()) => {
+  const choose = async (index: number, rid: string = pressId(), expected?: { sessionId: string; messageKey: string }) => {
     const current = pressScope();
     if (!session || inFlight.current || !current(session)) return;
+    if (expected && (expected.sessionId !== session || expected.messageKey !== lastAssistant?.key || step !== "proposing" || disabled)) return;
+    const outline = lastAssistant?.scenarios?.[index];
+    if (expected && !outline) return;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
     setLive(null);
     setStreamCut(false);
-    const outline = [...messages].reverse().find((m) => m.role === "assistant")?.scenarios?.[index];
     // Only a short outline with no storyboard yet is written now (lib/server/brain/plan.ts); anything else answers at once.
     const writes = brief?.kind !== "long" && !!outline && !outline.scenes?.length;
     dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: writes ? "planning" : "thinking", action: "choose" } });
@@ -998,7 +1004,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       }
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     chooseRef.current = choose;
   });
   /** A start went through (S2's button): the conversation records which film it became, once, and the live view opens. A replay
@@ -1111,8 +1117,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   };
   useEffect(() => () => watch.current?.(), []);
 
-  if (load.state === "hidden") return null;
-  const lengthLabel = (s: number) => (s >= 60 ? fmt(c.minutes, { n: Math.round((s / 60) * 10) / 10 }) : fmt(c.seconds, { n: s }));
+  const lengthLabel = useCallback((s: number) =>
+    s >= 60 ? fmt(c.minutes, { n: Math.round((s / 60) * 10) / 10 }) : fmt(c.seconds, { n: s }), [c.minutes, c.seconds, fmt]);
   const ready = load.state === "ready";
   // No Brain on this plan: the lifetime trial while it lasts, then the upgrade.
   const trial = ready && load.plan.limit === null && (load.plan.trial_left ?? 0) > 0 ? load.plan.trial_left : null;
@@ -1134,6 +1140,45 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const disabled = busy || blocked;
   const plansHref = `/${encodeURIComponent(channelSlug)}/credits#plans`;
   const maxChars = ready ? load.plan.max_input_chars : 2000;
+
+  const plan = ready ? load.plan : null;
+  const heldRaw = Math.max(0, plan?.reserved ?? 0);
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
+  const outlines = lastAssistant?.scenarios;
+  const options = useMemo(() => outlines?.map((s): ScenarioOption => {
+    const len = lengthLabel(s.target_seconds);
+    const characters = s.characters?.length ?? 0;
+    const facts = s.scenes?.length
+      ? fmt(c.scenarioFacts, { len, scenes: s.scenes.length, characters })
+      : fmt(c.outlineFacts, { len, chapters: s.chapters?.length ?? 0, characters });
+    const turns = s.plan_turns;
+    let cost: ScenarioOption["cost"] = null;
+    if (turns && plan) {
+      const { about, at_most } = turns;
+      const { limit, used, trial_left } = plan;
+      const text = limit !== null && used !== null
+        ? fmt(c.planCost, { about, at_most, limit, left: pluralText(c.messagesLeft, Math.max(0, limit - used - heldRaw), locale) })
+        : limit === null && trial_left !== null
+          ? fmt(c.planCostTrial, { about, at_most, left: Math.max(0, trial_left - heldRaw) })
+          : fmt(c.planCostPlain, { about, at_most });
+      cost = { text, messages: about };
+    }
+    return { title: s.title, idea: s.idea, conflict: s.story?.conflict, facts, cost };
+  }), [c, fmt, heldRaw, lengthLabel, locale, outlines, plan]);
+  const messageKey = lastAssistant?.key;
+  const hasOffer = ready && step === "proposing" && !!options?.length;
+  useLayoutEffect(() => {
+    if (!setOffer) return;
+    if (hasOffer && session && messageKey && options) {
+      setOffer({
+        sessionId: session, messageKey, options, disabled,
+        choose: (index) => void chooseRef.current(index, undefined, { sessionId: session, messageKey }),
+      });
+      return () => setOffer(null);
+    }
+  }, [disabled, hasOffer, messageKey, options, session, setOffer]);
+
+  if (load.state === "hidden") return null;
 
   const status: ReactNode = (() => {
     if (load.state === "loading") return <p role="status" aria-busy="true">{c.loading}</p>;
@@ -1185,7 +1230,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   })();
 
   // What storyboards being written hold (0232), shown as held, never as used; never more than what was left to hold.
-  const heldRaw = ready ? Math.max(0, load.plan.reserved ?? 0) : 0;
   const held = ready && load.plan.limit !== null && load.plan.used !== null ? Math.min(heldRaw, Math.max(0, load.plan.limit - load.plan.used)) : heldRaw;
   const heldUntil = ready ? clockOf(load.plan.reserved_until) : null;
   const meter: ReactNode = ready && ((load.plan.limit !== null && load.plan.used !== null) || trial !== null) ? (
@@ -1203,7 +1247,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   ) : null;
 
   const paired = pairTurns(messages, c.history.noAnswer);
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
   // The newest ANSWER's outlines, even with the person's choice stored after it (the plan step's first turn): a failed plan must
   // still offer them again, after a reload too.
   const isLast = (m: Msg | null) => !!m && m === lastAssistant;
@@ -1289,37 +1332,18 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const turns: ChatTurn[] = paired.map((p, i) => {
     const m = p.msg;
     const last = i === paired.length - 1;
-    const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (m.scenarios ?? []) : [];
+    const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (options ?? []) : [];
     const facts = m && m.scenarios?.length ? (m.factsState === "none" ? c.factsNone : m.factsState === "unknown" ? c.factsUnknown : null) : null;
     const extra = facts || scenarios.length > 0 || (last && hasTail) ? (
       <>
         {facts && <p className="chat-note">{facts}</p>}
-        {scenarios.map((s, k) => (
-          <article key={k} className="studio-field flex flex-col gap-1 p-3">
-            <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.title}</h3>
-            <p className="text-sm">{s.idea}</p>
-            {s.story?.conflict && <p className="text-xs text-[var(--color-muted)]">{s.story.conflict}</p>}
-            <p className="text-xs text-[var(--color-muted)]">
-              {s.scenes?.length
-                ? fmt(c.scenarioFacts, { len: lengthLabel(s.target_seconds), scenes: s.scenes.length, characters: s.characters?.length ?? 0 })
-                : fmt(c.outlineFacts, { len: lengthLabel(s.target_seconds), chapters: s.chapters?.length ?? 0, characters: s.characters?.length ?? 0 })}
-            </p>
-            {/* What choosing it costs in today's messages, said before the press (the server's count, "about": a chapter asked again
-                is one more). No count, no line: never a guessed number. */}
-            {s.plan_turns && ready && (
-              <p className="text-xs text-[var(--color-muted)]" data-plan-turns={s.plan_turns.about}>
-                {load.plan.limit !== null && load.plan.used !== null
-                  ? fmt(c.planCost, { about: s.plan_turns.about, at_most: s.plan_turns.at_most, limit: load.plan.limit,
-                                      left: pluralText(c.messagesLeft, Math.max(0, load.plan.limit - load.plan.used - heldRaw), locale) })
-                  : load.plan.limit === null && load.plan.trial_left !== null
-                    ? fmt(c.planCostTrial, { about: s.plan_turns.about, at_most: s.plan_turns.at_most, left: Math.max(0, load.plan.trial_left - heldRaw) })
-                    // What is left today could not be read: the cost alone, never a "left" made up.
-                    : fmt(c.planCostPlain, { about: s.plan_turns.about, at_most: s.plan_turns.at_most })}
-              </p>
-            )}
-            <button type="button" className="btn-quiet mt-1 min-h-11 px-4 text-sm" disabled={disabled} aria-label={fmt(c.chooseThisNamed, { title: s.title })} onClick={() => void choose(k)}>{c.chooseThis}</button>
-          </article>
-        ))}
+        {scenarios.length > 0 && (
+          <div className="ns-ai-proposals grid gap-2">
+            {scenarios.map((option, k) => (
+              <ScenarioChoice key={k} option={option} disabled={disabled} onChoose={() => void choose(k)} />
+            ))}
+          </div>
+        )}
         {last && hasTail && tail}
       </>
     ) : undefined;

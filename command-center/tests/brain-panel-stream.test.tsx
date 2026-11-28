@@ -53,6 +53,7 @@ let phone = false;
 const emptyBrief = { kind: "short", status: "drafting", title: "Alpha", scenes: [] };
 /** A brand-new chat: the panel holds no conversation yet, so its first send is a start (no session id until the server makes one). */
 let noSession = false;
+let proposeOnSend = false;
 
 function stub() {
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -69,7 +70,12 @@ function stub() {
       return json(200, { sessions: [], next_before: null });
     }
     if (url.startsWith("/api/brain/turn")) {
-      sent.push(JSON.parse(String(init?.body)));
+      const press = JSON.parse(String(init?.body));
+      sent.push(press);
+      if (proposeOnSend && press.action === "start") {
+        return json(200, { session: { id: S1 }, reply: "Choose a scenario", step: "proposing", brief: emptyBrief,
+          scenarios: [{ ...outline("Alpha"), plan_turns: { about: 2, at_most: 4 } }, outline("Beta")] });
+      }
       if (answer.kind === "json") return json(answer.status, answer.body);
       const body = new ReadableStream<Uint8Array>({ start(c) { ctl = c; } });
       return new Response(body, { status: 200, headers: { "content-type": "application/x-ndjson" } });
@@ -91,6 +97,7 @@ beforeEach(() => {
   savedBrief = emptyBrief;
   phone = false;
   noSession = false;
+  proposeOnSend = false;
   answer = { kind: "stream" };
   activity.length = 0;
   briefs.length = 0;
@@ -114,7 +121,8 @@ afterEach(() => {
 });
 
 const fmt = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k]));
-const chooseAlpha = (words = dictionaries.en.aiChat) => screen.getByRole("button", { name: words.chooseThisNamed.replace("{title}", "Alpha") });
+const chooseAlpha = (words = dictionaries.en.aiChat) => within(screen.getByTestId("nightshift-ai-panel"))
+  .getByRole("button", { name: words.chooseThisNamed.replace("{title}", "Alpha") });
 
 async function openAndChoose(locale: "en" | "ru" | "uz" = "en") {
   render(<I18nProvider locale={locale}><NightshiftAiPanel channelId="c1" channelSlug="chronos" /></I18nProvider>);
@@ -303,10 +311,12 @@ const studio = (scope: string, session: string | null) => (
 async function startBoardStream({ explicitSession = true } = {}) {
   if (explicitSession) search.set("brain", S1);
   const view = render(studio("workspace-a", explicitSession ? S1 : null));
-  await waitFor(() => expect(chooseAlpha()).toBeTruthy());
-  if (explicitSession) await screen.findByTestId("plan-card-idea");
-  else if (!phone) expect(screen.getByTestId("studio-plan-column").dataset.view).toBe("canvas");
-  await act(async () => fireEvent.click(chooseAlpha()));
+  const button = await waitFor(() => {
+    const options = screen.queryByTestId("plan-scenarios");
+    return options ? within(options).getByRole("button", { name: "Choose this one: Alpha" }) : chooseAlpha();
+  });
+  if (!explicitSession && !phone) expect(screen.getByTestId("studio-plan-column").dataset.view).toBe("canvas");
+  await act(async () => fireEvent.click(button));
   await waitFor(() => expect(ctl).not.toBeNull());
   await send({ type: "phase", phase: "planning" });
   await send({ type: "plan.begun", windows: 2, chapters: 2, at_most: 2, about: 2 });
@@ -364,7 +374,7 @@ describe("the Studio board reading actual streamed plan windows", () => {
     expect(screen.queryByRole("textbox", { name: labels.label })).toBeNull();
     if (phone) expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
     await checkDawn();
-    expect(board().getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    expect(board().getByRole("heading", { name: "Alpha", level: 2 })).toBeTruthy();
 
     fireEvent.click(restore);
     expect(screen.getByRole("textbox", { name: labels.label })).toBe(textbox);
@@ -402,7 +412,7 @@ describe("the Studio board reading actual streamed plan windows", () => {
     if (scope === "conversation") {
       search = new URLSearchParams({ brain: S1 });
       view.rerender(studio("workspace-a", S1));
-      await waitFor(() => expect(board().getByRole("heading", { name: "Alpha" })).toBeTruthy());
+      await waitFor(() => expect(board().getByRole("heading", { name: "Alpha", level: 2 })).toBeTruthy());
       expect(board().queryByTestId(shot)).toBeNull();
     }
     const before = activity.length;
@@ -412,5 +422,68 @@ describe("the Studio board reading actual streamed plan windows", () => {
     expect(activity).toHaveLength(before);
     expect(board().queryByTestId(shot)).toBeNull();
     expect(sent).toHaveLength(1);
+  });
+});
+
+
+describe("server proposals on the Studio board", () => {
+  it.each(["desktop", "phone"] as const)("reveals the returned options and chooses a checked scene with the %s dock collapsed", async (viewport) => {
+    phone = viewport === "phone";
+    noSession = true;
+    proposeOnSend = true;
+    render(studio("workspace-a", null));
+    const labels = dictionaries.en.aiChat.shell;
+    const textbox = await waitFor(() => {
+      const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: labels.label });
+      expect(input.disabled).toBe(false);
+      return input;
+    });
+    expect(screen.queryByTestId("plan-scenarios")).toBeNull();
+    fireEvent.change(textbox, { target: { value: "A kite over the old city" } });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    const options = await screen.findByTestId("plan-scenarios");
+    expect(within(options).getByRole("heading", { name: "Alpha" })).toBeTruthy();
+    expect(within(options).getByText("idea Alpha")).toBeTruthy();
+    expect(within(options).getByRole("heading", { name: "Beta" })).toBeTruthy();
+    expect(options.querySelector("[data-plan-turns='2']")?.textContent).toContain("2");
+    expect(sent).toMatchObject([{ action: "start", prompt: "A kite over the old city" }]);
+
+    if (phone) fireEvent.click(screen.getByTestId("studio-tab-chat"));
+    fireEvent.click(screen.getByRole("button", { name: labels.collapse }));
+    const pick = within(options).getByRole("button", { name: "Choose this one: Beta" });
+    await act(async () => {
+      fireEvent.click(pick);
+      fireEvent.click(pick);
+    });
+    await waitFor(() => expect(ctl).not.toBeNull());
+    expect(sent).toMatchObject([{ action: "start" }, { action: "choose", session: S1, index: 1 }]);
+    expect(screen.queryByTestId("plan-scenarios")).toBeNull();
+    expect(document.activeElement).toBe(board().getByRole("heading", { level: 2 }));
+    await send({ type: "plan.begun", windows: 2, chapters: 2, at_most: 4, about: 2 });
+    await checkDawn();
+
+    fireEvent.click(screen.getByRole("button", { name: labels.expand }));
+    expect(screen.getByRole("textbox", { name: labels.label })).toBe(textbox);
+    expect(sent).toHaveLength(2);
+    await send({ type: "end", status: 200, body: DONE_BODY });
+    await act(async () => ctl!.close());
+  });
+
+  it("restores only the workspace's current offers from history", async () => {
+    const first = render(studio("workspace-a", null));
+    await waitFor(() => expect(chooseAlpha()).toBeTruthy());
+    fireEvent.click(screen.getByTestId("plan-switch-plan"));
+    expect(await screen.findByTestId("plan-scenarios")).toBeTruthy();
+    first.unmount();
+    const restored = render(studio("workspace-a", null));
+    expect(await screen.findByTestId("plan-scenarios")).toBeTruthy();
+    expect(sent).toHaveLength(0);
+
+    noSession = true;
+    restored.rerender(studio("workspace-b", null));
+    fireEvent.click(screen.getByTestId("plan-switch-plan"));
+    await waitFor(() => expect(screen.queryByTestId("plan-scenarios")).toBeNull());
+    expect(sent).toHaveLength(0);
   });
 });
