@@ -239,7 +239,7 @@ describe("the canvas", () => {
     const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
     answer = () => ({ status: 200, body: { film: filmJson(archived) } });
     canvas();
-    const opener = screen.getByRole("button", { name: t.canvas.archive, exact: true });
+    const opener = screen.getByRole("button", { name: t.canvas.archive });
     const confirm = () => within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
 
     fireEvent.click(opener);
