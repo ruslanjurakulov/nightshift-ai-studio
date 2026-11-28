@@ -464,3 +464,14 @@ class ProbeTest(unittest.TestCase):
             code, text = self.run_probe(env, heic=False)
             self.assertEqual(code, 0)
             self.assertIn("heic=false", text)
+
+
+    def test_probe_exceptions_exit_unready_without_printing_the_message(self):
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with mock.patch.object(media_worker, "probe", side_effect=RuntimeError(FAKE_KEY)), contextlib.redirect_stdout(out):
+            code = media_worker.main(["--probe"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "probe: failed error=RuntimeError\n")

@@ -59,6 +59,7 @@ from modules.worker_status import WorkerStatusReporter  # noqa: E402
 logger = logging.getLogger("media_worker")
 
 DEFAULT_POLL_SECONDS = 5.0
+PROBE_NOT_READY = 2
 
 
 def _abs_dir(name: str) -> Optional[Path]:
@@ -127,7 +128,7 @@ def probe() -> int:
     }
     print("probe: " + " ".join(f"{k}={v}" for k, v in fields.items()), flush=True)
     ready = accepted and fields["media_dir"] == "writable" and fields["staging_dir"] == "writable" and fields["ffmpeg"] == "true"
-    return 0 if ready else 2
+    return 0 if ready else PROBE_NOT_READY
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -144,7 +145,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return probe()
         except Exception as exc:  # the class name only: the deploy log is public
             print(f"probe: failed error={type(exc).__name__}", flush=True)
-            return 2
+            return PROBE_NOT_READY
 
     logging.basicConfig(level=logging.INFO, stream=sys.stdout,
                         format="%(asctime)s media_worker %(levelname)s %(message)s")
