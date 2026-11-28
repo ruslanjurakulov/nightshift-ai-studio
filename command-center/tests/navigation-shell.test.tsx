@@ -42,12 +42,12 @@ import { ShellProvider } from "@/components/shell/ShellContext";
 import {
   CUSTOMER_RAIL,
   CUSTOMER_SIDEBAR,
-  CUSTOMER_TABBAR,
   NAV_ITEMS,
   NO_NAV_FEATURES,
   RAIL_HIDDEN_KEYS,
   STUDIO_TOOLS,
   customerRail,
+  customerTabbar,
   navGroupsFor,
   navShown,
   sectionAllowed,
@@ -108,11 +108,12 @@ describe("customer sidebar model", () => {
     }
   });
 
-  it("marks the row you are on: Studio for every making screen, Library, Brain, Channels, Research, Credits and Settings", () => {
+  it("marks Studio for making screens and Library, and Brain for Channels and Research", () => {
     expect(sidebarCurrent("/home")).toBe("home");
     // Every tool and making screen lives under the one Nightshift Studio entry: no per-tool, per-desk or per-screen rows.
     expect(sidebarCurrent("/studio")).toBe("studio");
     expect(sidebarCurrent("/create")).toBe("studio");
+    expect(sidebarCurrent("/create/projects")).toBe("studio");
     expect(sidebarCurrent("/studio/look")).toBe("studio");
     expect(sidebarCurrent("/series")).toBe("studio");
     expect(sidebarCurrent("/styles")).toBe("studio");
@@ -120,10 +121,10 @@ describe("customer sidebar model", () => {
     expect(sidebarCurrent("/editor/3f2b8c1e-5d6a-4b7c-8d9e-0f1a2b3c4d5e")).toBe("studio");
     expect(sidebarCurrent("/videos/abc")).toBe("studio");
     expect(sidebarCurrent("/trends")).toBe("studio");
-    expect(sidebarCurrent("/library")).toBe("library");
+    expect(sidebarCurrent("/library")).toBe("studio");
     expect(sidebarCurrent("/brain")).toBe("brain");
-    expect(sidebarCurrent("/channels")).toBe("channels");
-    expect(sidebarCurrent("/research")).toBe("research");
+    expect(sidebarCurrent("/channels")).toBe("brain");
+    expect(sidebarCurrent("/research")).toBe("brain");
     // The Inbox is in the avatar menu: no row lights for it.
     expect(sidebarCurrent("/inbox")).toBeNull();
     expect(sidebarCurrent("/credits")).toBe("credits");
@@ -150,8 +151,8 @@ describe("no navigation list links to a 404 or a redirect-only page (audit 2026-
   const DEAD = ["/create/projects", "/character-studio", "/videos", "/editor", "/workflows"];
   it("the rails, the phone bar, the Studio tiles and the console never list them with the switches off", () => {
     const lists = [
-      ...customerRail(NO_NAV_FEATURES, true),
-      ...CUSTOMER_TABBAR,
+      ...customerRail(NO_NAV_FEATURES),
+      ...customerTabbar(),
       ...CUSTOMER_SIDEBAR.footer,
       ...studioTilesFor(false),
       ...studioTilesFor(true),
@@ -184,20 +185,12 @@ describe("prefillFromQuery from a sidebar link", () => {
 });
 
 describe("customer sidebar (rendered)", () => {
-  it("shows Nightshift Studio, Media library, Nightshift Brain, Channels and, on one channel, Research; then Credits and Settings", () => {
+  it("shows Studio and Brain, with Home in the wordmark and Credits and Settings below", () => {
     render(withI18n(<SideNav email="me@example.com" plan={PLAN} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
     const links = within(nav).getAllByRole("link");
-    // Analytics is the owner's one-channel entry too, but /analytics is an operator section a customer is redirected away
-    // from (CUSTOMER_NAV_KEYS): listing it would be a dead link, so it is not drawn until that access decision changes.
-    expect(links.map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.library, en.nav.brain, en.nav.channels, en.nav.research]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "/chronos/studio",
-      "/chronos/library",
-      "/chronos/brain",
-      "/chronos/channels",
-      "/chronos/research",
-    ]);
+    expect(links.map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/chronos/studio", "/chronos/brain"]);
     // No owner-only entry reaches a customer's sidebar, whatever the rail lists.
     const owner = ["margin", "ownerAnalytics", "customers", "billing", "providers", "portfolio", "modelKeys"] as const;
     for (const k of owner) expect(within(nav).queryByRole("link", { name: en.nav[k] }), k).toBeNull();
@@ -206,6 +199,7 @@ describe("customer sidebar (rendered)", () => {
     for (const d of DESKS) expect(within(nav).queryByRole("link", { name: en.desk.names[d] })).toBeNull();
 
     const aside = nav.closest("aside") as HTMLElement;
+    expect(within(aside).getByRole("link", { name: en.brand.name }).getAttribute("href")).toBe("/chronos/home");
     expect(within(aside).getByRole("link", { name: en.shell.plansCredits }).getAttribute("href")).toBe("/chronos/credits");
     expect(within(aside).getByRole("link", { name: en.nav.settings }).getAttribute("href")).toBe("/chronos/organization");
     const card = screen.getByRole("button", { name: en.account.open });
@@ -213,19 +207,63 @@ describe("customer sidebar (rendered)", () => {
     expect(card.textContent).toContain("Creator");
   });
 
-  it("leaves the one-channel entries out on the every-channel roll-up", () => {
+  it("keeps the same primary destinations on the every-channel roll-up", () => {
     pathname = "/all-channels/home";
     render(withI18n(<SideNav email={null} plan={null} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.library, en.nav.brain, en.nav.channels]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
   });
 
-  it("lights Nightshift Studio on a creative screen, whatever the query names", () => {
-    search = "tool=upscale";
+  it.each([
+    ["/chronos/create", "tool=upscale", "studio"],
+    ["/chronos/library", "", "studio"],
+    ["/chronos/trends", "", "studio"],
+    ["/chronos/channels/new", "", "brain"],
+    ["/chronos/research", "", "brain"],
+  ] as const)("lights the same destination in both bars on %s", (url, query, key) => {
+    pathname = url;
+    search = query;
     render(withI18n(<SideNav email={null} plan={null} />));
-    const nav = screen.getByRole("navigation", { name: en.shell.primary });
-    expect(within(nav).getByRole("link", { name: en.nav.studio }).getAttribute("aria-current")).toBe("page");
-    expect(within(nav).getByRole("link", { name: en.nav.library }).getAttribute("aria-current")).toBeNull();
+    for (const name of [en.shell.primary, en.nav.menu]) {
+      const nav = screen.getByRole("navigation", { name });
+      const current = within(nav).getAllByRole("link").filter((link) => link.hasAttribute("aria-current"));
+      expect(current.map((link) => [link.textContent, link.getAttribute("aria-current")])).toEqual([[en.nav[key], "location"]]);
+    }
+  });
+
+  it.each([
+    ["ai=new", true, "nightshiftAi"],
+    ["brain=22222222-2222-4222-8222-222222222222", true, "nightshiftAi"],
+    ["brain=invalid-session", true, "studio"],
+    ["ai=new", false, "studio"],
+    ["brain=22222222-2222-4222-8222-222222222222", false, "studio"],
+    ["shelf=projects", true, "studio"],
+    ["shelf=projects&brain=22222222-2222-4222-8222-222222222222", true, "studio"],
+    ["view=timeline&ai=new", true, "studio"],
+  ] as const)("marks the right Studio entry for %s with the AI flag set to %s", (query, aiChat, key) => {
+    pathname = "/chronos/studio";
+    search = query;
+    render(withI18n(
+      <ShellProvider operator={false} features={{ ...NO_NAV_FEATURES, aiChat }}>
+        <SideNav email={null} plan={null} />
+      </ShellProvider>,
+    ));
+    const destination = key === "nightshiftAi" ? "/chronos/studio?ai=new" : "/chronos/studio";
+    const rail = screen.getByRole("navigation", { name: en.shell.primary });
+    expect(within(rail).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      en.nav.studio,
+      ...(aiChat ? [en.nav.nightshiftAi] : []),
+      en.nav.brain,
+    ]);
+    const sidebar = rail.closest("aside") as HTMLElement;
+    expect(within(sidebar).getByRole("link", { name: en.brand.name }).getAttribute("href")).toBe("/chronos/home");
+    expect(within(sidebar).getByRole("link", { name: en.shell.plansCredits }).getAttribute("href")).toBe("/chronos/credits");
+    expect(within(sidebar).getByRole("link", { name: en.nav.settings }).getAttribute("href")).toBe("/chronos/organization");
+    for (const name of [en.shell.primary, en.nav.menu]) {
+      const nav = screen.getByRole("navigation", { name });
+      const current = within(nav).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+      expect(current.map((link) => link.getAttribute("href"))).toEqual([destination]);
+    }
   });
 
   it("puts the Owner Console in the avatar menu for the platform owner only (the server's isPlatformOwner, ownerSwitch)", () => {

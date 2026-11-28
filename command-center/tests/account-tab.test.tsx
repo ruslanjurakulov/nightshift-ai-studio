@@ -35,6 +35,7 @@ import { dictionaries } from "@/lib/i18n";
 import { SideNav } from "@/components/SideNav";
 import { Header } from "@/components/Header";
 import { AccountSection } from "@/components/account/AccountSection";
+import { ShellProvider } from "@/components/shell/ShellContext";
 
 const en = dictionaries.en;
 const EMAIL = "ana.k@example.com";
@@ -79,6 +80,18 @@ describe("the account is the customer's top-bar avatar below lg", () => {
     expect(screen.getByRole("button", { name: en.account.open })).toBeTruthy();
   });
 
+  it.each([false, true])("shows the Brain and Channels account shortcuts only in the operator frame (%s)", async (operator) => {
+    render(wrap(
+      <ShellProvider operator={operator}>
+        <Header operator={operator} credits={null} email={EMAIL} />
+      </ShellProvider>,
+    ));
+    fireEvent.click(screen.getByRole("button", { name: en.account.open }));
+    const account = within(await screen.findByRole("dialog"));
+    expect(account.queryByRole("link", { name: en.nav.brain })?.getAttribute("href") ?? null).toBe(operator ? "/chronos/brain" : null);
+    expect(account.queryByRole("link", { name: en.nav.channels })?.getAttribute("href") ?? null).toBe(operator ? "/chronos/channels" : null);
+  });
+
   it("puts + New project on the bar as a link to the projects shelf: nothing is made or spent by it", () => {
     render(wrap(<Header operator={false} credits={null} email={EMAIL} />));
     const link = screen.getByTestId("topbar-new-project");
@@ -88,13 +101,21 @@ describe("the account is the customer's top-bar avatar below lg", () => {
   });
 });
 
-describe("the bottom bar is the rail's five, with no account tab", () => {
-  it("has five tabs, Create in the centre, and draws no avatar", () => {
-    render(wrap(<SideNav email={EMAIL} plan={null} />));
-    const bar = document.querySelector("nav.ns-tabbar") as HTMLElement;
-    expect(bar.querySelectorAll("li")).toHaveLength(5);
-    expect(bar.querySelectorAll(".ns-tab-avatar")).toHaveLength(0);
-    expect(bar.querySelectorAll("li")[2].textContent).toBe(en.nav.create);
+describe("the bottom bar adds Home to the customer's rail destinations", () => {
+  it.each([false, true])("draws the expected links with the AI flag set to %s, and keeps the avatar in the header", (aiChat) => {
+    render(wrap(
+      <ShellProvider operator={false} features={{ adsFactory: false, characterStudio: false, aiChat }}>
+        <SideNav email={EMAIL} plan={null} />
+      </ShellProvider>,
+    ));
+    const bar = screen.getByRole("navigation", { name: en.nav.menu });
+    expect(within(bar).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      [en.nav.home, "/chronos/home"],
+      [en.nav.studio, "/chronos/studio"],
+      ...(aiChat ? [[en.nav.nightshiftAi, "/chronos/studio?ai=new"]] : []),
+      [en.nav.brain, "/chronos/brain"],
+    ]);
+    expect(within(bar).queryByRole("button", { name: en.account.open })).toBeNull();
     expect(bar.innerHTML).not.toContain(EMAIL);
   });
 });
