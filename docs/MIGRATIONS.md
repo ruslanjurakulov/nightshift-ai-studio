@@ -3513,3 +3513,19 @@ It replaces neither `start_film` nor `film_take_job`.
   or 0235 (the lab's `take_off_0236`, which `take_off_0235` reaches, does).
 - **Tests.** `tests/test_film_keyframe_refs_quote_migration.py`, `tests/test_film_keyframe_refs_worker.py`,
   `tests/security/test_sec_film_keyframe_refs_quote_0239.py`, `tests/security/test_sec_breach_0235_refs_take.py`.
+
+## Film Studio output preflight (0254)
+
+0254 (`0254_film_output_preflight.sql`) patches the assembly line in the current
+`film_price` definition. Initial and resume quotes share it, and both starts
+reprice under the film lock before reserving credits. Films with over 600
+seconds of scenes or an unsupported master format have no assembly price or
+quote ID. Draft targets and per-clip resolution are independent of this check.
+The worker also stops new submissions for incompatible jobs queued earlier,
+then settles through the usual release and capture rules.
+
+Apply 0254 after 0239 and any earlier updates to `film_price`. The patch
+requires the expected assembly pricing branch and leaves the other lines
+intact. The owner can restore the prior branch with
+`docs/sql/rollback_0254_film_output_preflight.sql` before replaying or rolling
+back 0239.

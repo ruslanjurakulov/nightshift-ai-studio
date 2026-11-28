@@ -405,6 +405,7 @@ ON_0156 = (*ON_0156, "0236_film_clip_sound_gate.sql")
 #: 0239 (a film's key frame quoted the way it is made) replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes
 #: and refuses any other body: a sequence that leaves 0235 (so 0236) out leaves 0239 out too, and puts it back right after 0236.
 ON_0156 = (*ON_0156, "0239_film_keyframe_refs_quote.sql")
+ON_0156 = (*ON_0156, "0254_film_output_preflight.sql")
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -461,6 +462,8 @@ ON_0139 = (*(f for f in ON_0139 if f != "0236_film_clip_sound_gate.sql"), "0236_
 ON_0139 = (*(f for f in ON_0139 if f != "0239_film_keyframe_refs_quote.sql"), "0239_film_keyframe_refs_quote.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
+#: 0254 patches only film_price's assembly pricing, after 0239's guarded replacement.
+ON_0139 = (*(f for f in ON_0139 if f != "0254_film_output_preflight.sql"), "0254_film_output_preflight.sql")
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
 #: Migrations that call 0124's model_is_available() and refuse to apply without it (0151, the Studio's probe seed; 0162, the MCP
 #: Studio tools' API functions, whose guard names it): a sequence that leaves 0124 out leaves these out too, and puts them back
@@ -496,7 +499,8 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0236 replaces 0235's film_price and 0215's film_assembly_retryable and refuses to apply without them.
            "0236_film_clip_sound_gate.sql",
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
-           "0239_film_keyframe_refs_quote.sql")
+           "0239_film_keyframe_refs_quote.sql",
+           "0254_film_output_preflight.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -974,9 +978,9 @@ FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f024164"
 
 
 def has_0236(conn_or_session) -> bool:
-    """0236's film_price is live, by itself or under 0239 (whose film_price is 0236's plus its own hunks)."""
+    """0236's film_price rules are live, including under later pricing migrations."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239)
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239, FILM_PRICE_0254)
 
 
 def take_off_0236(conn_or_session) -> None:
@@ -1697,6 +1701,10 @@ def put_back_0235(conn_or_session) -> None:
     put_back_0236(conn)
 
 
+MIGRATION_0254 = MIGRATIONS / "0254_film_output_preflight.sql"
+ROLLBACK_0254 = REPO / "docs" / "sql" / "rollback_0254_film_output_preflight.sql"
+FILM_PRICE_0254 = "ecf9e031720e9aeec54e491bd5899ad6"
+
 MIGRATION_0239 = MIGRATIONS / "0239_film_keyframe_refs_quote.sql"
 ROLLBACK_0239 = REPO / "docs" / "sql" / "rollback_0239_film_keyframe_refs_quote.sql"
 #: md5 of 0239's bodies (white space folded), the way its drift guard and end state read them.
@@ -1710,9 +1718,9 @@ _BEFORE_0239 = {"public.film_price(public.films)": FILM_PRICE_0236,
 
 
 def has_0239(conn_or_session) -> bool:
-    """0239 replaces its three bodies in one transaction: film_price holding 0239's body is the file."""
+    """0239's film_price is live, with or without the 0254 assembly guard."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0239, FILM_PRICE_0254)
 
 
 def take_off_0239(conn_or_session) -> None:
@@ -1721,6 +1729,8 @@ def take_off_0239(conn_or_session) -> None:
     and take_off_0139 reach) takes it off first with its own rollback, and put_back_0236 puts it back once every body it is written on
     is there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    if _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0254:
+        conn.execute(ROLLBACK_0254.read_text(encoding="utf-8"))
     if has_0239(conn):
         text = ROLLBACK_0239.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -1732,18 +1742,22 @@ def rollback_0239_if_on() -> str:
     text = ROLLBACK_0239.read_text(encoding="utf-8")
     body = "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
     assert "$rb0239$" not in body and "$if0239$" not in body
-    return (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+    body_0254 = ROLLBACK_0254.read_text(encoding="utf-8")
+    off_0254 = (f"do $if0254$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+                f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0254}' then "
+                f"execute $rb0254${body_0254}$rb0254$; end if; end $if0254$;")
+    return off_0254 + "\n" + (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
             f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0239}' then "
             f"execute $rb0239${body}$rb0239$; end if; end $if0239$;")
 
 
 def put_back_0239(conn_or_session) -> None:
-    """0239 again, once 0236's film_price and 0235's two save bodies are on, and only when it is not on already."""
+    """Restore the current pricing rules after replaying earlier Film migrations."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    if has_0239(conn):
-        return
     if {sig: _md5_of(conn, sig) for sig in _BEFORE_0239} == _BEFORE_0239:
         conn.execute(MIGRATION_0239.read_text(encoding="utf-8"))
+    if _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239:
+        conn.execute(MIGRATION_0254.read_text(encoding="utf-8"))
 
 
 def migration_files() -> list[Path]:

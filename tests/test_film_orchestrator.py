@@ -52,6 +52,7 @@ class FakeDb:
         self.lost = False
         self.seg = {"id": SEG, "org_id": ORG, "film_id": FILM, "status": "running", "deadline_at": deadline,
                     "assembly": {"status": "planned"}}
+        self.output = {"aspect": "16:9", "resolution": None}
         self.scenes_ = [
             {"id": SA, "position": 0, "first_frame": "keyframe", "last_frame": "none", "shot_count": 1, "planned_seconds": 10,
              "narration": "It begins."},
@@ -193,6 +194,9 @@ class FakeDb:
 
     def takes(self, segment):
         return [{k: v for k, v in t.items() if k not in ("job",)} for t in self.takes_]
+
+    def film_output(self, film):
+        return self.output.copy()
 
     def scenes(self, film):
         return copy.deepcopy(self.scenes_)
@@ -567,6 +571,38 @@ class Resume(unittest.TestCase):
 
 
 class Stops(unittest.TestCase):
+    def test_invalid_legacy_output_stops_before_beginning_any_provider_take(self):
+        for reason in ("film_too_long", "film_output_format"):
+            with self.subTest(reason=reason):
+                db = FakeDb()
+                if reason == "film_too_long":
+                    db.scenes_ = [{**db.scenes_[0], "id": tid(), "position": i, "planned_seconds": 30} for i in range(21)]
+                else:
+                    db.output["resolution"] = "4k"
+                h = Harness(db)
+                out = h.run()
+                self.assertEqual((out.result, db.settles), ("settled", [reason]))
+                self.assertEqual(db.count("begin"), 0)
+                self.assertFalse(h.resolved)
+
+    def test_invalid_legacy_output_polls_saved_tasks_but_never_submits_a_new_take(self):
+        for task in (None, "task-img-key-9"):
+            with self.subTest(task=task):
+                db = FakeDb()
+                db.output["resolution"] = "2k"
+                keyframe = db.takes_[0]
+                keyframe["status"] = "running"
+                db.seg["worker"] = "w-0"
+                job = db.take_job(keyframe["id"], "w-0")
+                db.jobs[job["job_id"]]["task"] = task
+                h = Harness(db)
+                out = h.run()
+                self.assertEqual((out.result, db.settles), ("settled", ["film_output_format"]))
+                self.assertEqual(db.count("begin"), 1)
+                self.assertEqual(h.adapters["img-key"].submits, 0)
+                self.assertEqual(h.adapters["img-key"].polls, int(task is not None))
+                self.assertEqual(db.count("begin_assembly"), 0)
+
     def test_past_the_deadline_no_take_begins_and_the_segment_settles(self):
         h = Harness(FakeDb(deadline="2000-01-01T00:00:00Z"))
         h.run()

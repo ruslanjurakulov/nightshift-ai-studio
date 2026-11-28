@@ -278,6 +278,11 @@ def frame_for(aspect: str, resolution: Optional[str]) -> Tuple[int, int]:
     return FRAMES[key]
 
 
+def check_film_duration(seconds: int) -> None:
+    if seconds > MAX_FILM_S:
+        raise FilmTimelineRefused("film_too_long", f"the film lasts {seconds} s; at most {int(MAX_FILM_S)} s")
+
+
 def caption_layout(aspect: str, width: int, height: int) -> dict:
     """Where captions go in this frame: the style the document carries and the wrap width."""
     area = SAFE_AREAS[aspect]
@@ -493,9 +498,9 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
         if n == 1 and sc.get("first_frame") == "previous":
             raise FilmTimelineRefused("invalid_scene", "scene 1 cannot continue a previous scene", n)
 
-    total_ms = sum(int(s["planned_seconds"]) * 1000 for s in ordered)
-    if total_ms > _ms(MAX_FILM_S):
-        raise FilmTimelineRefused("film_too_long", f"the film lasts {total_ms // 1000} s; at most {int(MAX_FILM_S)} s")
+    seconds = sum(s["planned_seconds"] for s in ordered)
+    check_film_duration(seconds)
+    total_ms = seconds * 1000
 
     # ── picture ──
     chosen = [_chosen_shots(sc, n, takes) for n, sc in enumerate(ordered, start=1)]

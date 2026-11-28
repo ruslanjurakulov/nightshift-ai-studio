@@ -429,9 +429,9 @@ NOT_RETRYABLE = ["review_copy_too_large", "review_copy_missing", "missing_take",
 WORD_LOST = {"deadline", "worker_lost", "assembly_failed"}
 
 
-def assembly_failed(db, o, word="render_failed"):
+def assembly_failed(db, o, word="render_failed", fid=None):
     """Every take made; the assembly ran and failed with ``word``, which the worker settles the segment with (its settle_reason)."""
-    fid = db.film(o)
+    fid = fid or db.film(o)
     seg = db.quoted_start(o, fid)
     assert db.claim()["id"] == seg["id"]
     db.finish_all(o, seg["id"])

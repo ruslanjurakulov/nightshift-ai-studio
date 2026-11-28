@@ -259,7 +259,8 @@ class FilmOperatorPreviewMigration(unittest.TestCase):
         on_0124 = on_0124[:on_0124.index(")\n")]
         # ... or on 0236, which sits on this file's film_price and comes right after it, then 0239 (on 0236's), last.
         self.assertRegex(on_0124, r'"0235_film_operator_preview\.sql"(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?'
-                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?\s*$')
+                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?'
+                                  r'(,\s*(#[^\n]*\s*)*"0254_film_output_preflight\.sql")?\s*$')
         self.assertLess(LAB.index('ON_0156 = (*(f for f in ON_0156 if f != "0230_geo_gate_allow_list.sql")'),
                         LAB.index('ON_0156 = (*ON_0156, "0235_film_operator_preview.sql")'))
 

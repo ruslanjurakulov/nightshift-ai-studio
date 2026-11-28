@@ -195,6 +195,8 @@ export const studioTimelineUz: StudioTimelineDictionary = {
       style_needs_description: "Sahnaning uslub toʻplami yoki @personajida tavsif yoʻq, kalit kadr modeli esa ularning rasmlarini qabul qilmaydi. Uslub toʻplami yoki personajga tavsif qoʻshing yoki namuna rasmlarni qabul qiladigan kalit kadr modelini tanlang.",
       source_unavailable: "Sahnaning boshlangʻich rasmi tayyor emas. Uni loyihada yarating yoki tanlang.",
       scene_too_long_for_model: "Sahna modeli yarata oladiganidan uzunroq. Uni qisqartiring yoki boshqa model tanlang.",
+      film_too_long: "Sahnalar jami film uchun belgilangan 10 daqiqalik chegaradan oshdi. Loyihada sahnalarni qisqartiring.",
+      film_output_format: "Loyiha sozlamalarida film uchun 720p, 768p yoki 1080p chiqish aniqligini tanlang.",
       prompt_too_long: "Sahna tavsifi uning modeli qabul qiladiganidan uzunroq. Uni loyihada qisqartiring yoki boshqa model tanlang.",
       negative_prompt_not_supported: "Sahnada uning modeli qabul qilmaydigan «nimadan qochish» matni bor. Uni olib tashlang yoki boshqa model tanlang.",
       seed_not_supported: "Seed hozircha ishlatib boʻlmaydi. Uni loyihadan olib tashlang.",

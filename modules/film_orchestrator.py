@@ -62,6 +62,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from modules import creative_worker as cw
 from modules import credits as credit_rules
+from modules import film_timeline as ft
 
 logger = logging.getLogger("film_worker")
 
@@ -475,7 +476,8 @@ class FilmOrchestrator:
             return self._settle(sid, "completed" if asm == "completed" else "assembly_failed")
         deadline = _parse_ts(seg.get("deadline_at"))
         scenes = {str(s["id"]): s for s in self.db.scenes(film)}
-        stopped: Optional[str] = None
+        output_problem = self._output_problem(film, scenes)
+        stopped = output_problem
         attempted: set = set()
         while True:
             self._check(lease)
@@ -485,6 +487,8 @@ class FilmOrchestrator:
                 break
             take, ready = nxt
             if take["status"] == "planned":
+                if output_problem:
+                    break
                 if deadline is not None and self.now() >= deadline:
                     stopped = "deadline"
                     break
@@ -517,10 +521,24 @@ class FilmOrchestrator:
             if began.get("began") is False:
                 # 0171 settled the segment itself (the hold is gone, or a refund waits on it): nothing more to do here.
                 return DriveOutcome(sid, "settled_by_db", str(began.get("reason") or ""))
-            if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id")))) == "film_studio_off":
+            if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id"))), output_problem) == "film_studio_off":
                 stopped = "film_studio_off"
                 break
         return self._finish(sid, stopped)
+
+    def _output_problem(self, film: str, scenes: Mapping[str, Mapping[str, Any]]) -> Optional[str]:
+        # Segments queued before the quote gate may still be leased. Resume work
+        # already sent to a provider, but don't submit new takes for an impossible cut.
+        output = self.db.film_output(film)
+        try:
+            ft.frame_for(output["aspect"], output.get("resolution"))
+        except ft.FilmTimelineRefused:
+            return "film_output_format"
+        try:
+            ft.check_film_duration(sum(s["planned_seconds"] for s in scenes.values()))
+        except ft.FilmTimelineRefused as e:
+            return e.reason
+        return None
 
     def _next_take(self, takes: Sequence[Mapping[str, Any]], scenes: Mapping[str, Mapping[str, Any]],
                    attempted: set) -> Optional[Tuple[Mapping[str, Any], bool]]:
@@ -671,7 +689,7 @@ class FilmOrchestrator:
     # -- one take ----------------------------------------------------------------
 
     def _run_take(self, seg: Mapping[str, Any], take: Mapping[str, Any], lease: _Lease,
-                  scene: Optional[Mapping[str, Any]] = None) -> str:
+                  scene: Optional[Mapping[str, Any]] = None, output_problem: Optional[str] = None) -> str:
         tid = str(take["id"])
         try:
             tj = self.db.take_job(tid, self.worker_id)
@@ -690,6 +708,8 @@ class FilmOrchestrator:
         job = str(tj["job_id"])
         lease.job_id = job
         try:
+            if output_problem and not (tj.get("provider_task_id") or tj.get("submit_started")):
+                raise _TakeFailed("bad_request", f"film assembly cannot produce this output ({output_problem})")
             return self._make(seg, take, tj, job, lease, scene)
         except _TakeFailed as f:
             return self._fail(tid, job, f.code, f.message, f.units_done)
@@ -1106,6 +1126,12 @@ class FilmRest:
     def takes(self, segment: str) -> list:
         return self._select("film_takes", {"segment_id": f"eq.{segment}",
                                            "select": "id,kind,scene_id,shot_index,attempt,status,model,params,quantity"})
+
+    def film_output(self, film: str) -> dict:
+        rows = self._select("films", {"id": f"eq.{film}", "select": "aspect,resolution"})
+        if not rows or not isinstance(rows[0], dict) or "aspect" not in rows[0]:
+            raise FilmUnavailable("films: output settings unavailable")
+        return rows[0]
 
     def scenes(self, film: str) -> list:
         return self._select("film_scenes", {"film_id": f"eq.{film}",
