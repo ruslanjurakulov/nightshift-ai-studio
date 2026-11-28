@@ -7,6 +7,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { ALL_SECTIONS, HOME } from "@/lib/navigation";
 import { PageNav } from "@/components/navigation/PageNav";
 import { SectionTabs } from "@/components/navigation/SectionTabs";
+import { CustomerStudioNav } from "@/components/navigation/CustomerStudioNav";
 import { StudioMovedNotice } from "@/components/studio-hub/StudioMovedNotice";
 import { useShell } from "@/components/shell/ShellContext";
 import { PageTransition } from "@/components/motion/PageTransition";
@@ -70,6 +71,7 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
   if (pathname === path("/studio")) {
     return (
       <>
+        <CustomerStudioNav />
         <StudioMovedNotice />
         {children}
       </>
@@ -87,6 +89,7 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
             <PageNav />
           </div>
         )}
+        <CustomerStudioNav />
         <SectionTabs />
         <StudioMovedNotice />
         {children}

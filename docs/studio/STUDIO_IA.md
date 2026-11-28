@@ -1,5 +1,28 @@
 # Nightshift Studio: information architecture
 
+## Customer navigation, 28 November 2026
+
+The customer sidebar and phone bar expose the same product destinations. Home is available through the desktop wordmark and the phone's Home link. The workspace's chat setting controls the Nightshift AI entry.
+
+| Destination | What people come here to do | Where the related work lives |
+| --- | --- | --- |
+| Nightshift AI | Discuss an idea, choose a scenario and plan with the assistant | The conversation opens beside the Studio canvas. |
+| Nightshift Studio | Create or edit media | Canvas, Create, Projects, Library and Templates have direct links. The canvas project menu retains specialist tools such as brand looks, styles, Ads and Character Studio according to availability. |
+| Nightshift Brain | Understand what is happening in a workspace or channel | The dashboard shows channel facts, spending, projects and memory. Channels opens channel management. Research opens for the selected channel. |
+
+Library holds reusable source files and outputs. Projects opens editable work. The project summary in Brain answers what the workspace has made. Credits and Settings remain account controls.
+
+### What informed the grouping
+
+| Product | Publicly documented organization | Decision for Nightshift |
+| --- | --- | --- |
+| Runway | Home leads to tools, projects and assets. Projects can contain sessions, workflows and assets. [Runway navigation](https://help.runwayml.com/hc/en-us/articles/24298206897043-Navigating-Runway) | Give the creative workspace direct links to both projects and reusable media. |
+| Canva | The editor's project picker can find a person's designs and folders, including shared content. [Find designs and folders](https://www.canva.com/help/find-designs-and-folders/) | Keep Library and Projects reachable while working, within the selected workspace. |
+| YouTube Studio | A creator can use Ask Studio with channel context and drill into detailed performance and audience information. [Ask Studio](https://support.google.com/youtube/answer/16291691) · [Channel analytics](https://support.google.com/youtube/answer/9002587?hl=en) | Keep the assistant easy to open and let the Brain dashboard lead to channel research. |
+| vidIQ | The dashboard presents a performance overview alongside dedicated AI Coach and research tools. [Dashboard navigation](https://support.vidiq.com/en/articles/9820526-navigating-your-new-dashboard) | Give research a named entry once a channel is selected. |
+
+The comparison used public product documentation. The earlier canvas proposal follows below.
+
 Status: proposal, 2026-11-14. Prototype: the prototype (kept outside the repo) (one file, mock data).
 Screenshots: `research/studio-canvas/`. Builds on `research/film-design.md` ("2200": violet is the machine,
 amber is a person's mark, light only from real state, the dock never covers content), `docs/FILM_STUDIO.md`
