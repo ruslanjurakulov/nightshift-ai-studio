@@ -78,7 +78,7 @@ on:
       - "docs/promo/**"
   workflow_dispatch:
 
-# One deploy at a time, and never cancelled halfway: an interrupted
+# One release at a time, and never cancelled halfway: an interrupted
 # `compose up` leaves the server between two versions. A newer push waits.
 concurrency:
   group: deploy-web
@@ -88,7 +88,40 @@ permissions:
   contents: read
 
 jobs:
+  invalid-ref:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo '::error::Run Deploy web from main.'
+          exit 1
+
+  # The released commit contains all four components. A pending push can be
+  # superseded in the concurrency queue, so that push's path diff is not
+  # sufficient to decide which parts the candidate changes in production.
+  # Local reusable workflows resolve from this commit and receive no secrets.
+  python:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tests.yml
+
+  frontend:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/frontend.yml
+
+  security:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/security.yml
+
+  video-engine:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/video-engine.yml
+
   deploy:
+    # GitHub requires every dependency to conclude success before this job can
+    # enter the production environment. Failed, cancelled and skipped checks
+    # keep the deploy blocked; a normal manual dispatch uses the same gate.
+    needs: [python, frontend, security, video-engine]
     runs-on: ubuntu-latest
     # A worker mid-render gets up to 15 minutes to finish (docker-compose.yml).
     timeout-minutes: 45
@@ -102,6 +135,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       # One entry per key in deploy/.env.web.example, as WEBENV_<KEY>. The

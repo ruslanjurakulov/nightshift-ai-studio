@@ -125,6 +125,8 @@ class OperatorBotServiceAddsNothingTest(unittest.TestCase):
             self.assertIn(name, seen)
         for name, line, ref, _rest in _uses_lines():
             if name in ("deploy_web.yml", "telegram_control.yml", "operator_alerts.yml"):
+                if name == "deploy_web.yml" and ref.startswith("./.github/workflows/"):
+                    continue  # repository-local suites at the caller's commit
                 self.assertRegex(ref, PINNED_USES_RE, f"{name}:{line}")
 
     def test_skipping_the_jobs_did_not_add_a_step_or_an_action(self):

@@ -328,9 +328,11 @@ bunday qiymatni nomini aytib rad etadi. `DOMAIN` — faqat nom
 ### d) Birinchi deploy
 
 GitHub → **Actions** → chapda **Deploy web** → **Run workflow** → branch: `main`
-→ **Run workflow**. Birinchi build 3–5 daqiqa oladi. Yashil belgi = `web`
-konteyneri "healthy". Qizil bo'lsa — logda xato **nomi** va nima qilish kerakligi
-yoziladi (masalan, `variable ACME_EMAIL is required and empty`).
+→ **Run workflow**. Avtomatik deploy ham, qo'lda bosilgan deploy ham shu commit uchun
+Python, Frontend, Security Lab va Video engine sinovlarini parallel bajaradi.
+To'rttalasi muvaffaqiyatli tugagachgina serverga deploy boshlanadi. Xato, bekor
+qilingan yoki o'tkazib yuborilgan sinov deploy'ni to'xtatadi. `Deploy over SSH`
+bosqichi ishlagan va muvaffaqiyatli tugagan bo'lsa, `web` konteyneri "healthy".
 
 Bundan keyin `main` ga `command-center/` yoki `deploy/` o'zgarishi tushganda
 deploy **o'zi** ishlaydi. Qiymatni o'zgartirsangiz (masalan, yangi token) —
@@ -790,7 +792,7 @@ docker image prune -f        # eski image'larni tozalash
 Yangi image build bo'lguncha eski konteyner ishlab turadi; almashish bir necha
 soniya oladi.
 
-**Server ichida oldingi versiyaga qaytish:**
+**Favqulodda holatda server ichida tekshiruvdan o'tgan oldingi versiyaga qaytish:**
 
 ```bash
 cd /opt/nightshift/app

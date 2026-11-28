@@ -27,11 +27,13 @@ on:
       # command-center/lib/creative/model-names.ts is a twin of the registry's names; its test reads this file.
       - "schemas/model_registry.json"
   workflow_dispatch:
+  workflow_call:
 
 # A second push supersedes the first: only the newest commit on a branch is
 # worth minutes, and cancelling the older run is what keeps the queue short.
 concurrency:
-  group: frontend-${{ github.ref }}
+  # A standalone check and the production caller must never cancel each other.
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Least privilege (BR-S-001): nothing in this workflow calls the GitHub API or
@@ -58,6 +60,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           # Never pushes: keeps the job token out of .git/config (BR-S-001).
           persist-credentials: false
 

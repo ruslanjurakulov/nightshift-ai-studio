@@ -19,9 +19,11 @@ on:
       - "samples/timeline_year_cases.json"
       - ".github/workflows/video-engine.yml"
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: video-engine-${{ github.ref }}
+  # A standalone check and the production caller must never cancel each other.
+  group: video-engine-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -39,6 +41,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           # Never pushes: keeps the job token out of .git/config (BR-S-001).
           persist-credentials: false
 

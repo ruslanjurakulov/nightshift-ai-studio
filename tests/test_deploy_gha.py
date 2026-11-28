@@ -164,6 +164,39 @@ class WorkflowMappingTests(unittest.TestCase):
         self.assertFalse(wf["concurrency"]["cancel-in-progress"])
         self.assertEqual(wf["jobs"]["deploy"]["environment"]["name"], "production")
 
+    def test_deploy_waits_for_success_of_all_four_checks_on_push_and_manual_runs(self):
+        jobs = workflow()["jobs"]
+        deploy = jobs["deploy"]
+        # GitHub's default needs condition holds while a dependency runs and
+        # skips deploy after a failure, cancellation or skip in any dependency.
+        self.assertEqual(set(deploy["needs"]), {"python", "frontend", "security", "video-engine"})
+        self.assertNotIn("if", deploy, "do not override the default success condition")
+        self.assertEqual(jobs["invalid-ref"]["if"], "github.ref != 'refs/heads/main'")
+        self.assertEqual(step(name="Checkout")["with"]["ref"], "${{ github.sha }}")
+
+    def test_called_checks_use_the_candidate_sha_and_have_no_production_secrets(self):
+        caller = workflow()
+        self.assertEqual(caller["permissions"], {"contents": "read"})
+        for job_id, filename in (("python", "tests.yml"), ("frontend", "frontend.yml"),
+                                 ("security", "security.yml"), ("video-engine", "video-engine.yml")):
+            with self.subTest(job=job_id):
+                self.assertEqual(caller["jobs"][job_id], {
+                    "if": "github.ref == 'refs/heads/main'",
+                    "uses": f"./.github/workflows/{filename}",
+                })
+                called = yaml.safe_load((WORKFLOW.parent / filename).read_text())
+                self.assertIsNone(called[True]["workflow_call"])
+                self.assertEqual(called["permissions"], {"contents": "read"})
+                suite, = called["jobs"].values()
+                self.assertNotIn("if", suite)
+                self.assertNotIn("continue-on-error", suite)
+                self.assertNotIn("environment", suite)
+                self.assertNotIn("secrets.", yaml.safe_dump(suite))
+                checkout, = (s for s in suite["steps"] if s["name"] == "Checkout")
+                self.assertEqual(checkout["with"]["ref"], "${{ github.sha }}")
+                if "concurrency" in called:
+                    self.assertIn("${{ github.workflow }}", called["concurrency"]["group"])
+
     def test_no_expression_is_interpolated_into_a_script(self):
         # ${{ }} inside run: is pasted into the script text before bash sees it:
         # a secret there is on disk in the script, a value there is code.
