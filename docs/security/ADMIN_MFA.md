@@ -410,7 +410,7 @@ screens behind `NIGHTSHIFT_OWNER_RPC`; the owner then switches the gate on by ha
 | `owner_add_member`, `owner_set_member_role`, `owner_remove_member` | roster changes with a last-owner guard | not called |
 | `security_events`, `owner_security_events(limit)` | append-only security trail | **fills**: three triggers log every write to `app_members`, `credit_prices` and the settings row |
 
-The triggers (and one partial index, `credit_transactions_grant_created_idx`, that keeps the 24 h grant-cap read small) are the only live effect. The triggers are `AFTER` row triggers that wrap their logging in an
+At 0107's initial rollout, the triggers and the `credit_transactions_grant_created_idx` index were the active changes. The triggers are `AFTER` row triggers that wrap their logging in an
 exception block: if a log row cannot be written the price or roster change still goes through and
 the database logs a warning. (The owner functions are the opposite on purpose: their audit row is
 written in the same transaction and is not swallowed, so an action that cannot be audited does not
@@ -419,8 +419,8 @@ price the browser deleted can be restored with `owner_restore_credit_price`.
 
 ### The gate, and why it cannot lock you out
 
-`admin_aal_ok()` is asked by every owner function (it is **not** in `platform_role()`, so every page
-and every existing write keeps working for a password-only session):
+The owner functions and the legacy credit writes covered by 0256 use `admin_aal_ok()`.
+`platform_role()` still decides role-based reads independently of this check.
 
 | Gate | The caller | Answer |
 |---|---|---|
