@@ -96,6 +96,8 @@ export const NODE_H = 300;
 export const PORT_Y = 25;
 export const ZOOM_MIN = 0.25;
 export const ZOOM_MAX = 2;
+/** The editing limit. Older layouts can contain more nodes and are restored in full. */
+export const CANVAS_NODE_LIMIT = 200;
 
 export const EMPTY_STATE: CanvasState = { nodes: [], wires: [], view: { x: 0, y: 0, k: 1 } };
 
@@ -321,76 +323,102 @@ export function layoutKey(orgId: string, channel: string, userId: string): strin
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const EFFECT_ID = /^[a-z0-9_-]{1,60}$/;
-const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e6;
-const MAX_NODES = 200;
-const DRAFT_MAX = 4000;
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
 
-/**
- * A stored layout, checked field by field: anything malformed (another version, a hand-edited value, a
- * different person's shape) is dropped rather than trusted, and a layout that cannot be read at all is
- * an empty canvas — never an error and never a half-drawn graph.
- */
-export function parseLayout(raw: unknown): CanvasState {
+function layoutRecord(raw: unknown): Record<string, unknown> | null {
   let v: unknown = raw;
   if (typeof raw === "string") {
     try {
       v = JSON.parse(raw);
     } catch {
-      return EMPTY_STATE;
+      return null;
     }
   }
-  if (!v || typeof v !== "object") return EMPTY_STATE;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
+  return o.v === undefined || o.v === 1 ? o : null;
+}
+
+/** Check each stored node and wire. Restore every valid part of an older canvas. */
+export function parseLayout(raw: unknown): CanvasState {
+  const record = layoutRecord(raw);
+  return record ? parseRecord(record) : EMPTY_STATE;
+}
+
+function parseRecord(o: Record<string, unknown>): CanvasState {
   const nodes: CanvasNode[] = [];
-  for (const r of Array.isArray(o.nodes) ? o.nodes.slice(0, MAX_NODES) : []) {
+  const byId = new Map<string, CanvasNode>();
+  for (const r of Array.isArray(o.nodes) ? o.nodes : []) {
     if (!r || typeof r !== "object") continue;
     const n = r as Record<string, unknown>;
     if (typeof n.id !== "string" || !NODE_ID.test(n.id) || !isNodeKind(n.kind) || !finite(n.x) || !finite(n.y)) continue;
-    if (nodes.some((m) => m.id === n.id)) continue;
+    if (byId.has(n.id)) continue;
     const assetId = typeof n.assetId === "string" && UUID.test(n.assetId) ? n.assetId : null;
     if (n.kind === "asset" && !assetId) continue;
     const assetKind = n.assetKind === "image" || n.assetKind === "video" || n.assetKind === "audio" ? n.assetKind : null;
-    nodes.push(
-      newNode(n.kind, n.x, n.y, n.id, {
-        jobId: typeof n.jobId === "string" && UUID.test(n.jobId) ? n.jobId : null,
-        assetId: n.kind === "asset" ? assetId : null,
-        assetKind: n.kind === "asset" ? assetKind : null,
-        draft: typeof n.draft === "string" ? n.draft.slice(0, DRAFT_MAX) : "",
-        effectId: n.kind === "effects" && typeof n.effectId === "string" && EFFECT_ID.test(n.effectId) ? n.effectId : null,
-      }),
-    );
+    const node = newNode(n.kind, n.x, n.y, n.id, {
+      jobId: typeof n.jobId === "string" && UUID.test(n.jobId) ? n.jobId : null,
+      assetId: n.kind === "asset" ? assetId : null,
+      assetKind: n.kind === "asset" ? assetKind : null,
+      draft: typeof n.draft === "string" ? n.draft : "",
+      effectId: n.kind === "effects" && typeof n.effectId === "string" && EFFECT_ID.test(n.effectId) ? n.effectId : null,
+    });
+    nodes.push(node);
+    byId.set(node.id, node);
   }
-  let state: CanvasState = { nodes, wires: [], view: { x: 0, y: 0, k: 1 } };
+  const wires: CanvasWire[] = [];
+  const wireIds = new Set<string>();
+  const incoming = new Map<string, string>();
   for (const r of Array.isArray(o.wires) ? o.wires : []) {
     if (!r || typeof r !== "object") continue;
-    const w = r as Record<string, unknown>;
-    if (typeof w.id !== "string" || !NODE_ID.test(w.id) || typeof w.from !== "string" || typeof w.to !== "string") continue;
-    // The same rules as drawing one: a stored wire that could not be drawn now is not restored.
-    state = connect(state, w.from, w.to, w.id);
+    const { id, from, to } = r as Record<string, unknown>;
+    if (typeof id !== "string" || !NODE_ID.test(id) || typeof from !== "string" || typeof to !== "string") continue;
+    const source = byId.get(from);
+    const target = byId.get(to);
+    if (!source || !target || wireIds.has(id) || incoming.has(to)) continue;
+    const accepts = KIND_SPEC[target.kind].accepts;
+    const out = source.kind === "asset" ? source.assetKind : KIND_SPEC[source.kind].out;
+    // Upscale passes through a file's type. Its output wire survives a missing or later-saved input wire.
+    if (source.kind === "enhance" ? !KIND_SPEC.enhance.accepts.some((type) => accepts.includes(type)) : !out || !accepts.includes(out)) continue;
+    let ancestor: string | undefined = from;
+    while (ancestor !== undefined && ancestor !== to) ancestor = incoming.get(ancestor);
+    if (ancestor === to) continue;
+    wires.push({ id, from, to });
+    wireIds.add(id);
+    incoming.set(to, from);
   }
+  const state: CanvasState = { nodes, wires, view: EMPTY_STATE.view };
   const view = o.view as Record<string, unknown> | undefined;
-  if (view && finite(view.x) && finite(view.y) && finite(view.k)) state = { ...state, view: { x: view.x, y: view.y, k: clampZoom(view.k) } };
-  return state;
+  return view && finite(view.x) && finite(view.y) && finite(view.k)
+    ? { ...state, view: { x: view.x, y: view.y, k: clampZoom(view.k) } }
+    : state;
 }
 
 type KV = Pick<Storage, "getItem" | "setItem">;
 
-/** Read a layout; storage that is blocked, missing or full reads as an empty canvas. */
-export function loadLayout(storage: KV | null, key: string): CanvasState {
+/** Read the layout and remember which version of its bytes this tab is editing. */
+export function loadLayout(storage: KV | null, key: string): { state: CanvasState; value: string | null } | null {
   try {
-    return storage ? parseLayout(storage.getItem(key)) : EMPTY_STATE;
+    if (!storage) return null;
+    const value = storage.getItem(key);
+    const record = layoutRecord(value);
+    if (value !== null && !record) return null;
+    return { state: record ? parseRecord(record) : EMPTY_STATE, value };
   } catch {
-    return EMPTY_STATE;
+    return null;
   }
 }
 
-/** Save a layout; a refusal (private window, quota) is swallowed: the canvas keeps working, it is just not remembered. */
-export function saveLayout(storage: KV | null, key: string, state: CanvasState): boolean {
+export type LayoutSave = { status: "saved"; value: string } | { status: "unavailable" | "changed" };
+
+/** Keep the newer saved copy when another tab changed or removed the layout. */
+export function saveLayout(storage: KV, key: string, state: CanvasState, previous: string | null): LayoutSave {
   try {
-    if (!storage) return false;
-    storage.setItem(key, JSON.stringify({ v: 1, nodes: state.nodes, wires: state.wires, view: state.view }));
-    return true;
+    if (storage.getItem(key) !== previous) return { status: "changed" };
+    const value = JSON.stringify({ v: 1, nodes: state.nodes, wires: state.wires, view: state.view });
+    storage.setItem(key, value);
+    return { status: "saved", value };
   } catch {
-    return false;
+    return { status: "unavailable" };
   }
 }

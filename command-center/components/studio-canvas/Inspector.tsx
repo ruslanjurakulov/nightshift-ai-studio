@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ExternalLink, Unplug, X } from "lucide-react";
+import { ExternalLink, Trash2, Unplug, X } from "lucide-react";
 import { GeneratePanel, type PanelQuote } from "@/components/studio/GeneratePanel";
+import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { useI18n } from "@/lib/i18n/context";
 import {
   failureReason,
@@ -127,6 +128,7 @@ export function Inspector({
   creatingBy,
   onPressing,
   onClose,
+  onRemove,
   onDraft,
   onCreated,
   onWire,
@@ -153,6 +155,7 @@ export function Inspector({
   /** A press of this form's Generate started or ended its POST (with this form's token). */
   onPressing?: (pressing: boolean, token: string) => void;
   onClose: () => void;
+  onRemove?: () => void;
   onDraft: (words: string) => void;
   onCreated: (jobId: string) => void;
   onWire: (fromId: string) => void;
@@ -163,6 +166,7 @@ export function Inspector({
 }) {
   const { t, fmt } = useI18n();
   const c = t.studioCanvas;
+  const { confirm, dialog } = useConfirm();
   const spec = KIND_SPEC[node.kind];
   const input = inputOf(state, node, jobs);
   const reading = node.jobId ? jobs.get(node.jobId) : undefined;
@@ -221,7 +225,17 @@ export function Inspector({
   const Icon = KIND_ICONS[node.kind];
 
   return (
-    <aside ref={box} className={sheet ? "cv-insp is-sheet" : "cv-insp"} aria-label={c.inspector.label} data-testid="canvas-inspector" style={dock}>
+    <aside
+      ref={box}
+      className={sheet ? "cv-insp is-sheet" : "cv-insp"}
+      aria-label={c.inspector.label}
+      data-testid="canvas-inspector"
+      style={dock}
+      onKeyDown={(event) => {
+        // The confirmation is portalled, but React bubbles its keys through this inspector to the app shortcuts.
+        if (event.target instanceof Element && event.target.closest('[role="alertdialog"]')) event.stopPropagation();
+      }}
+    >
       <header className="cv-ih">
         <span aria-hidden className={`cv-ty k-${node.kind}`}>
           <Icon className="size-4" strokeWidth={1.9} />
@@ -230,6 +244,13 @@ export function Inspector({
           <p className="cv-ih-k">{c.kinds[node.kind].name}</p>
           <h2 className="cv-ih-t">{nodeName(node)}</h2>
         </div>
+        {onRemove && (
+          <button type="button" className="cv-icon" aria-label={c.removeNode} title={c.removeNode} onClick={async () => {
+            if (await confirm({ title: c.removeNode, message: fmt(c.confirmRemoveNode, { name: nodeName(node) }), confirmLabel: c.node.remove })) onRemove();
+          }}>
+            <Trash2 aria-hidden className="size-4" />
+          </button>
+        )}
         <button type="button" className="cv-icon" onClick={onClose} aria-label={c.inspector.close} title={c.inspector.close}>
           <X aria-hidden className="size-4" />
         </button>
@@ -370,6 +391,7 @@ export function Inspector({
           )}
         </section>
       </div>
+      {dialog}
     </aside>
   );
 }
