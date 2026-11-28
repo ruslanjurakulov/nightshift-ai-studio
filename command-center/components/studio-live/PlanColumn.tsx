@@ -631,7 +631,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
                 <span className="plan-sweep" aria-hidden />
               </div>
             ) : null}
-            {making && filmKey ? (
+            {filmKey && onScreen && (making || heardFilm || briefFilm) ? (
               <div className="plan-live-below" data-testid="plan-live-below">
                 <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry} />
               </div>

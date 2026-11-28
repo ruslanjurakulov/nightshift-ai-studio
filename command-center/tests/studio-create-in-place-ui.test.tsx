@@ -114,6 +114,22 @@ const urlFilm = () => new URL(document.URL).searchParams.get("film");
 const stage = () => screen.getByTestId("plan-board-pane").getAttribute("data-stage");
 
 describe("Create in place: the board morphs", () => {
+  it("opens the media workspace immediately on handoff while the first film reading is pending", async () => {
+    const original = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    const firstReading = new Promise<Response>((resolve) => { finish = resolve; });
+    vi.stubGlobal("fetch", (url: string) =>
+      url.endsWith("/live") ? firstReading : original(url));
+    search.set("brain", SID);
+    render(ui(SID));
+    await screen.findByTestId("plan-card-idea");
+    expect(screen.queryByTestId("live-lane")).toBeNull();
+    await handoff(SID);
+    expect(await screen.findByTestId("live-lane-loading")).toBeTruthy();
+    await act(async () => finish(new Response(JSON.stringify(filmLive), { status: 200 })));
+    expect(await screen.findByTestId("live-lane-transport")).toBeTruthy();
+  });
+
   it("on the panel's handoff the same cards turn from the plan to the film: same ids, same elements, no remount", async () => {
     search = new URLSearchParams(`brain=${SID}`);
     render(ui(SID));
