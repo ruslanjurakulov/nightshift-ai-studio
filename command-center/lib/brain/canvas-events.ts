@@ -18,12 +18,13 @@ export type BrainPreviewScene = Pick<StreamWindowPart["scenes"][number],
 /**
  * What the server is doing for one conversation. session_id is null ONLY for "thinking" on a conversation's first send, before the
  * server has made the session (Atlas, 28 Nov): every other phase names a real session. No "" sentinel: an empty string reads as an id.
+ * An explicit Choose lets the board follow a restored session. Progress and lease polls leave the current view alone.
  */
 export type BrainActivity =
-  | { session_id: string; phase: BrainPhase | "end"; plan?: BrainActivityPlan; preview?: readonly BrainPreviewScene[] }
-  | { session_id: null; phase: "thinking"; reason?: never; plan?: never; preview?: never }
+  | { session_id: string; phase: BrainPhase | "end"; action?: "choose"; plan?: BrainActivityPlan; preview?: readonly BrainPreviewScene[] }
+  | { session_id: null; phase: "thinking"; reason?: never; action?: never; plan?: never; preview?: never }
   /** A first send that made no session ended without an answer (Atlas, 28 Nov): only after a null "thinking", never with a plan. */
-  | { session_id: null; phase: "end"; reason: "failed"; plan?: never; preview?: never };
+  | { session_id: null; phase: "end"; reason: "failed"; action?: never; plan?: never; preview?: never };
 
 /** The confirmed film has started. The board reads details from the film's live route. */
 export const BRAIN_HANDOFF_EVENT = "nightshift:brain-handoff";
@@ -54,6 +55,8 @@ export function isBrainActivity(d: unknown): d is BrainActivity {
   if (!d || typeof d !== "object") return false;
   const a = d as Record<string, unknown>;
   if (typeof a.phase !== "string" || !PHASES.has(a.phase)) return false;
+  if (a.action !== undefined && (a.action !== "choose" || typeof a.session_id !== "string"
+    || (a.phase !== "planning" && a.phase !== "thinking"))) return false;
   if (a.session_id === null) {
     if (a.plan !== undefined || a.preview !== undefined) return false;
     return (a.phase === "thinking" && a.reason === undefined) || (a.phase === "end" && a.reason === "failed");
@@ -108,7 +111,8 @@ export function parseBrainActivity(detail: unknown): BrainActivity | null {
     ? (Array.isArray(mapped.preview) ? mapped.preview.slice(0, FILM.maxScenes).filter((scene) =>
         scene && typeof scene === "object" && typeof scene.visual_prompt === "string") : undefined)
     : undefined;
-  return { session_id: mapped.session_id, phase: mapped.phase, ...(plan && { plan }), ...(preview?.length && { preview }) };
+  return { session_id: mapped.session_id, phase: mapped.phase, ...(mapped.action && { action: mapped.action }),
+    ...(plan && { plan }), ...(preview?.length && { preview }) };
 }
 
 /**

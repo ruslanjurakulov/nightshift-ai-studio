@@ -14,6 +14,12 @@ describe("parseBrainActivity", () => {
   it("takes S1's shape: each phase, and 'end'", () => {
     for (const phase of [...BRAIN_PHASES, "end"] as const) expect(parseBrainActivity({ session_id: SID, phase })).toEqual({ session_id: SID, phase });
   });
+  it("keeps an explicit scenario choice on its initiating phase and rejects it without a session", () => {
+    expect(parseBrainActivity({ session_id: SID, phase: "planning", action: "choose" }))
+      .toEqual({ session_id: SID, phase: "planning", action: "choose" });
+    expect(parseBrainActivity({ session_id: SID, phase: "end", action: "choose" })).toBeNull();
+    expect(parseBrainActivity({ session_id: null, phase: "thinking", action: "choose" })).toBeNull();
+  });
   it("keeps S1's plan counts on 'planning', and only well-formed ones", () => {
     expect(parseBrainActivity({ session_id: SID, phase: "planning", plan })).toEqual({ session_id: SID, phase: "planning", plan });
     for (const bad of [{ ...plan, chapters_written: 7 }, { ...plan, windows: 3 }, { ...plan, chapters: 0 }, { ...plan, of: 1.5 }, { ...plan, of: "2" }, [1, 2], null])

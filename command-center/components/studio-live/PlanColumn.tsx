@@ -193,23 +193,23 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
           if (mine && a.phase === "planning") setActivity(a);
           return;
         }
-        if (a.phase === "thinking") {
+        if (a.phase === "thinking" || a.action === "choose") {
           awaiting.current = true;
           setNoAnswer(false);
-          // Sending starts the plan: the column shows it, unless the person chose their canvas in this same conversation.
+          // A send or an explicit scenario choice shows the plan, unless the person pinned the canvas for this conversation.
           const v = viewOnSend(readMemory(), a.session_id);
           setView((was) => {
             if (was !== v && v === "plan") setAnnounce(autoShown.current);
             return v;
           });
           writeMemory({ session: a.session_id, view: v });
-          // A send never replays an entrance already shown.
           setEnter(NONE);
-          if (a.session_id === null) {
-            // A new conversation: the last one's plan is not drawn under it, and every card of the new one arrives.
-            freshStart.current = true;
-            setOwn({ sid: null });
-          } else if (!mine) setOwn({ sid: a.session_id });
+          if (a.session_id === null) freshStart.current = true;
+          if (!mine || a.session_id === null) {
+            // A restored chat may have no ?brain= yet. Accept its chapters even if they arrive before the next render.
+            sessionRef.current = a.session_id;
+            setOwn({ sid: a.session_id });
+          }
           setActivity(a);
           return;
         }
@@ -225,7 +225,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
       }),
     [],
   );
-  // A conversation's first answer names it: the column follows it before the URL does. The only other way in is a send ("thinking").
+  // A conversation's first answer names it. The column follows it before the URL does.
   useEffect(() => {
     const on = (e: Event) => {
       const sid = (e as CustomEvent<{ session_id?: unknown }>).detail?.session_id;

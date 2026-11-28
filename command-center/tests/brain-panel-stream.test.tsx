@@ -8,6 +8,7 @@ import { PlanColumn } from "@/components/studio-live/PlanColumn";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { BRAIN_ACTIVITY_EVENT, BRAIN_BRIEF_EVENT } from "@/lib/brain/canvas-events";
 import type { BrainStreamEvent } from "@/lib/brain/stream-events";
+import { VIEW_MEMORY_KEY } from "@/lib/studio/planBoard";
 
 vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" } }));
 const replace = vi.hoisted(() => vi.fn());
@@ -93,6 +94,7 @@ beforeEach(() => {
   answer = { kind: "stream" };
   activity.length = 0;
   briefs.length = 0;
+  window.history.replaceState(null, "", "/chronos/studio");
   window.sessionStorage.clear();
   window.localStorage.clear();
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -169,7 +171,7 @@ describe("Nightshift AI panel: the stream", () => {
 
     // The canvas heard the same real events, for this conversation, then the end and the brief.
     expect(activity).toEqual([
-      { session_id: S1, phase: "planning" },
+      { session_id: S1, phase: "planning", action: "choose" },
       { session_id: S1, phase: "planning", plan: { windows: 0, of: 2, chapters_written: 0, chapters: 2 } },
       { session_id: S1, phase: "planning", plan: { windows: 1, of: 2, chapters_written: 1, chapters: 2 }, preview: [scene("Dusk-1", 60)] },
       ...(["planning", "saving", "pricing"] as const).map((phase) => ({
@@ -258,7 +260,7 @@ describe("Nightshift AI panel: the stream", () => {
     answer = { kind: "json", status: 200, body: DONE_BODY };
     await openAndChoose();
     expect(await screen.findByText(dictionaries.en.aiChat.modelVideo.replace("{name}", "MiniMax H3"))).toBeTruthy();
-    expect(activity).toEqual([{ session_id: S1, phase: "planning" }, { session_id: S1, phase: "end" }]);
+    expect(activity).toEqual([{ session_id: S1, phase: "planning", action: "choose" }, { session_id: S1, phase: "end" }]);
   });
 
   it.each(["en", "ru", "uz"] as const)("says the progress, the Written label and the chapter in %s", async (locale) => {
@@ -290,7 +292,7 @@ describe("the stream's words", () => {
   });
 });
 
-const studio = (scope: string, session: string) => (
+const studio = (scope: string, session: string | null) => (
   <I18nProvider locale="en">
     <StudioSplit key={scope} dockScope={scope} dockEntry={session} initialSession={session}
       chat={<NightshiftAiPanel channelId={scope} channelSlug={scope} initialSession={session} />}
@@ -298,12 +300,14 @@ const studio = (scope: string, session: string) => (
   </I18nProvider>
 );
 
-async function startBoardStream() {
-  search.set("brain", S1);
-  const view = render(studio("workspace-a", S1));
-  await screen.findByTestId("plan-card-idea");
+async function startBoardStream({ explicitSession = true } = {}) {
+  if (explicitSession) search.set("brain", S1);
+  const view = render(studio("workspace-a", explicitSession ? S1 : null));
   await waitFor(() => expect(chooseAlpha()).toBeTruthy());
+  if (explicitSession) await screen.findByTestId("plan-card-idea");
+  else if (!phone) expect(screen.getByTestId("studio-plan-column").dataset.view).toBe("canvas");
   await act(async () => fireEvent.click(chooseAlpha()));
+  await waitFor(() => expect(ctl).not.toBeNull());
   await send({ type: "phase", phase: "planning" });
   await send({ type: "plan.begun", windows: 2, chapters: 2, at_most: 2, about: 2 });
   return view;
@@ -348,7 +352,7 @@ describe("the Studio board reading actual streamed plan windows", () => {
 
   it.each(["desktop", "phone"] as const)("keeps one live turn while the %s dock is collapsed and reopened", async (viewport) => {
     phone = viewport === "phone";
-    await startBoardStream();
+    await startBoardStream({ explicitSession: false });
     const labels = dictionaries.en.aiChat.shell;
     const textbox = screen.getByRole("textbox", { name: labels.label });
     fireEvent.click(screen.getByRole("button", { name: labels.collapse }));
@@ -366,6 +370,22 @@ describe("the Studio board reading actual streamed plan windows", () => {
     await send({ type: "end", status: 200, body: DONE_BODY });
     await act(async () => ctl!.close());
     expect(sent).toHaveLength(1);
+  });
+
+  it.each([S1, S2])("only keeps an intentional My Canvas choice for the restored conversation (%s)", async (pinnedSession) => {
+    window.localStorage.setItem(VIEW_MEMORY_KEY, JSON.stringify({ session: pinnedSession, view: "canvas" }));
+    await startBoardStream({ explicitSession: false });
+    expect(new URL(window.location.href).searchParams.get("brain")).toBeNull();
+    await send({ type: "plan.window", index: 0, n: 1, of: 2, parts: [part(1, "Dawn")] });
+    if (pinnedSession === S1) {
+      expect(screen.getByTestId("studio-plan-column").dataset.view).toBe("canvas");
+      expect(screen.queryByTestId("plan-board-pane")).toBeNull();
+      fireEvent.click(screen.getByTestId("plan-switch-plan"));
+    }
+    expect((await board().findByTestId(shot)).textContent).toContain("Dawn-1");
+    expect(sent).toHaveLength(1);
+    await send({ type: "end", status: 200, body: DONE_BODY });
+    await act(async () => ctl!.close());
   });
 
   it.each(["workspace", "conversation"] as const)("drops old previews and ignores late windows after switching %s", async (scope) => {

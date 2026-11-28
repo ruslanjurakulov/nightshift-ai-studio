@@ -922,7 +922,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   // `rid` is kept only when the last press's answer never arrived (the network): the server answers its repeat as a duplicate.
   const choose = async (index: number, rid: string = pressId()) => {
-    if (!session || inFlight.current) return;
+    const current = pressScope();
+    if (!session || inFlight.current || !current(session)) return;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
@@ -931,14 +932,13 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     const outline = [...messages].reverse().find((m) => m.role === "assistant")?.scenarios?.[index];
     // Only a short outline with no storyboard yet is written now (lib/server/brain/plan.ts); anything else answers at once.
     const writes = brief?.kind !== "long" && !!outline && !outline.scenes?.length;
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: writes ? "planning" : "thinking", action: "choose" } });
     if (writes && outline) {
       setPlanning(true);
-      dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: "planning" } });
       // The server stores this choice as the person's message: it is drawn as theirs while the storyboard is written.
       setAsking(outline.title);
       keepPlan(session, { rid, index, title: outline.title, at: Date.now() });
     }
-    const current = pressScope();
     let waiting: { title: string; index: number; until: number; other?: boolean } | null = null;
     try {
       const answer = await post({ action: "choose", session, index, request_id: rid }, current, session);

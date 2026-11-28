@@ -88,6 +88,12 @@ export function StudioSplit({
   useEffect(
     () =>
       onBrainActivity((a) => {
+        if (a.action === "choose" && !a.replayed) {
+          current.current = a.session_id;
+          setHasPlan(true);
+          setPhase(a.phase === "planning" ? "planning" : "thinking");
+          return;
+        }
         if (a.phase === "thinking" && !a.replayed) {
           current.current = a.session_id;
           setPhase("thinking");
