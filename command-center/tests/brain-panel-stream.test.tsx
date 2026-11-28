@@ -325,6 +325,9 @@ describe("the Studio board reading actual streamed plan windows", () => {
     await startBoardStream();
     await checkDawn();
     expect(screen.getByTestId("plan-board-pane").dataset.stage).toBe("planning");
+    const note = board().getByTestId("plan-storyboard").textContent;
+    expect(note).toContain(dictionaries.en.studioLive.plan.storyboardStreamNote);
+    expect(note).not.toContain(dictionaries.en.studioLive.plan.storyboardNote);
     expect((chooseAlpha() as HTMLButtonElement).disabled).toBe(true);
 
     await send({ type: "retract", what: "plan.window", index: 0 });

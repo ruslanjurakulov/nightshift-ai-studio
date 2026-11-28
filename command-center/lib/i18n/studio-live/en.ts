@@ -172,6 +172,7 @@ export const studioLiveEn = {
     saving: "Saving the plan…",
     pricing: "Pricing…",
     storyboardNote: "All scenes appear together when the storyboard is finished.",
+    storyboardStreamNote: "Scenes appear as each chapter is checked. The full storyboard is saved when ready.",
     elapsed: "{time} elapsed",
     stale: "This is the last plan that could be read. It is read again after your next message.",
     arrived: "New steps on the plan: {n}",

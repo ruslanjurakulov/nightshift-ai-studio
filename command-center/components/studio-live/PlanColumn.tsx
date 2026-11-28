@@ -605,7 +605,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
                     : p.storyboard}{" "}
                   <span className="ds-mono ds-t-caption">{fmt(p.elapsed, { time: clock(elapsed) })}</span>
                 </p>
-                <p className="ds-t-caption">{p.storyboardNote}</p>
+                <p className="ds-t-caption">{planCounts ? p.storyboardStreamNote : p.storyboardNote}</p>
                 <span className="plan-sweep" aria-hidden />
               </div>
             ) : null}
