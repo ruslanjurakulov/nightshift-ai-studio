@@ -10,6 +10,7 @@ export const assetDownloadEn = {
   preview: "Preview",
   previewHint: "A lighter copy for a quick look (480p for a video). It is not the file to publish.",
   captions: "Subtitles (SRT)",
+  captionsVtt: "Subtitles (VTT)",
   checking: "Preparing…",
   newTab: "(opens in a new tab)",
   retry: "Try again",

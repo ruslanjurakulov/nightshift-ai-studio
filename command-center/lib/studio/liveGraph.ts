@@ -55,6 +55,7 @@ export interface LiveNode {
   privacy?: string | null;
   /** final: what the finished file records about its sound (lib/studio/masterSound.ts); unknown when not recorded. */
   sound?: MasterSound;
+  hasVtt?: true;
   /** Draft nodes: the price the backend already gave for this step, or null (no number is guessed). */
   price?: number | null;
   /** Draft reference nodes: the generated reference picture, once there is one. */
@@ -132,7 +133,7 @@ export interface FilmReading {
   /** films.pause_reason: where the worker records why a segment's assembly failed (S6's contract). */
   pauseReason?: string | null;
   /** The newest master's sound record (the live route's `master`), for the final node. Undefined or null: unknown. */
-  master?: { assetId: string; sound: MasterSound } | null;
+  master?: { assetId: string; sound: MasterSound; hasVtt?: true } | null;
   /** film_json's events (0166 film_events, the newest 50) as raw rows: filmGraph numbers their scenes. */
   rawEvents?: { rows: Record<string, unknown>[]; total: number | null } | null;
 }
@@ -268,7 +269,12 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
     master: (() => {
       const m = rec(r.master);
       const assetId = m ? str(m.asset_id) : null;
-      return m && assetId ? { assetId, sound: coerceMasterSound(m.mix_format, m.sound) } : null;
+      if (!m || !assetId) return null;
+      return {
+        assetId,
+        sound: coerceMasterSound(m.mix_format, m.sound),
+        ...(m.has_vtt === true ? { hasVtt: true as const } : {}),
+      };
     })(),
     rawEvents: rows ? { rows, total } : null,
   };
@@ -519,12 +525,13 @@ export function filmGraph(r: FilmReading): LiveGraph {
   const finalAsset = seg?.assemblyAssetId ?? null;
   const final: LiveStatus = r.segments === null ? "unknown" : finalAsset ? "done" : asm === "failed" || asm === "stopped" ? "stopped" : asm === "done" ? "unknown" : "waiting";
   // The route answers null for `master` when the read failed: a file is there and what it records could not be read (Pixel M2).
-  const sound: MasterSound | undefined = finalAsset
-    ? r.master && r.master.assetId === finalAsset
-      ? r.master.sound
-      : { state: "unknown", cause: "read_failed" }
-    : undefined;
-  nodes.push({ id: "final", kind: "final", status: final, assetId: finalAsset, ...(sound ? { sound } : {}), col: 6, row: mid });
+  const master = finalAsset && r.master?.assetId === finalAsset ? r.master : null;
+  const sound: MasterSound | undefined = finalAsset ? master?.sound ?? { state: "unknown", cause: "read_failed" } : undefined;
+  nodes.push({
+    id: "final", kind: "final", status: final, assetId: finalAsset, col: 6, row: mid,
+    ...(master?.hasVtt ? { hasVtt: true } : {}),
+    ...(sound ? { sound } : {}),
+  });
   edges.push({ from: "assembly", to: "final" });
 
   const settled = ["ready", "failed", "cancelled", "archived"].includes(fs) && nodes.every((n) => TERMINAL.has(n.status) || n.status === "unknown");

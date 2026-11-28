@@ -40,7 +40,7 @@
 | :-- | :-- | :-- |
 | `original` | streams the master (`original`): `Content-Disposition: attachment`, the real `Content-Type` and `Content-Length`, Range supported, `Cache-Control: private, no-store` | session; the asset row is read under RLS first |
 | `preview` | `303` to a freshly signed `/api/media/file/{id}/proxy` link (video) or `display` (image), so a `<video>` keeps its range requests. Audio, captions and a picture without a display copy have no preview. Another variant is never substituted | session; RLS read first |
-| `captions` | `application/x-subrip` SRT built from the export's captions (`editor_exports.doc.captions` of the export that made this asset), as an attachment | session; RLS on both tables |
+| `captions` | `application/x-subrip` SRT built from the export's captions (`editor_exports.doc.captions` of the export that made this asset), as an attachment. For a generated Film master, streams its stored `text/vtt` file when the caption row matches the master's organization, film, segment and cut hash | session; RLS on both rows |
 
 Answers:
 
@@ -50,7 +50,7 @@ Answers:
 | 400 | `bad_request` | not a uuid, an unknown variant, or a stored type outside the allowed list |
 | 404 | `not_found` | no such asset in any of the caller's organizations. Another tenant's asset gets the same answer, so it cannot be probed |
 | 404 | `no_preview` | this asset has no preview copy (yet). The original is **not** served instead |
-| 404 | `no_captions` | the newest export that made this asset has no caption cues, or no export made it |
+| 404 | `no_captions` | the export has no caption cues, or the Film master has no matching WebVTT sidecar |
 | 416 | | a Range outside the file |
 | 502 | `read_failed` | the export row could not be read (never reported as "no captions") |
 | 410 | `gone` | the row exists but the file was purged |

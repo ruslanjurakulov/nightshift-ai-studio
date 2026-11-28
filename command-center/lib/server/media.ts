@@ -5,6 +5,7 @@ import { open, unlink } from "node:fs/promises";
 import { createClient } from "@/lib/supabase/server";
 import {
   LIBRARY_PAGE,
+  FILM_CAPTION_COLUMNS,
   MEDIA_ASSET_COLUMNS,
   MEDIA_ASSET_FOLDER_COLUMNS,
   MEDIA_UPLOAD_COLUMNS,
@@ -291,7 +292,8 @@ export async function loadMediaLibrary(orgId: string, opts: LibraryReadOptions =
   const supabase = await createClient();
   if (!supabase || !parseMediaId(orgId)) return empty;
   const readAssets = (withFolders: boolean) => {
-    let q = supabase.from("media_assets").select(withFolders ? MEDIA_ASSET_FOLDER_COLUMNS : MEDIA_ASSET_COLUMNS).eq("org_id", orgId);
+    const columns = withFolders ? MEDIA_ASSET_FOLDER_COLUMNS : MEDIA_ASSET_COLUMNS;
+    let q = supabase.from("media_assets").select(`${columns},${FILM_CAPTION_COLUMNS}`).eq("org_id", orgId);
     if (withFolders && folder) q = q.eq("folder_id", folder);
     if (query) q = q.ilike("original_name", ilikeContains(query));
     if (mine) q = q.eq("created_by", mine);

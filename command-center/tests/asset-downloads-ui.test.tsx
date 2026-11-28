@@ -49,6 +49,14 @@ describe("download buttons", () => {
     expect(screen.getByRole("button", { name: /Download original · 1080×1920/ })).toBeTruthy();
   });
 
+  it("offers the stored Film sidecar as VTT and downloads it through its master", async () => {
+    fetchMock.mockResolvedValue(new Response("W", { status: 206 }));
+    mount({ captions: "vtt" });
+    fireEvent.click(screen.getByRole("button", { name: td.captionsVtt }));
+    await waitFor(() => expect(clicked).toEqual([`/api/library/${ID}/download?variant=captions`]));
+    expect(screen.queryByRole("button", { name: td.captions })).toBeNull();
+  });
+
   it("the original is checked with one ranged byte, then saved from its own address", async () => {
     fetchMock.mockResolvedValue(new Response("x", { status: 206 }));
     mount();

@@ -169,6 +169,16 @@ export interface MediaAsset {
   createdAt: string | null;
   /** The folder it is in (migration 0049); null = in no folder; absent = folders not read. */
   folderId?: string | null;
+  /** The assembly master records a WebVTT sidecar for this cut. */
+  filmCaptions?: true;
+}
+
+// Project only the assembly keys needed to offer the master's subtitles in the Library.
+export const FILM_CAPTION_COLUMNS = "film_tool:provenance->>tool,film_caption:provenance->>captions_asset_id";
+
+export function filmCaptionId(row: Record<string, unknown>): string | null {
+  return row.kind === "video" && row.source === "generated" && row.film_tool === "film_assembly"
+    ? parseMediaId(row.film_caption) : null;
 }
 
 export const MEDIA_ASSET_COLUMNS =
@@ -241,6 +251,7 @@ export function coerceAssets(data: unknown): MediaAsset[] {
       version: num(r.version) ?? 1,
       createdAt: str(r.created_at),
       ...("folder_id" in r ? { folderId: parseMediaId(r.folder_id) } : {}),
+      ...(filmCaptionId(r) ? { filmCaptions: true as const } : {}),
     });
   }
   return out;

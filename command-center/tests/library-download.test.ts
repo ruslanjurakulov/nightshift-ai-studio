@@ -1,3 +1,4 @@
+import { coerceAssets } from "@/lib/media";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +18,12 @@ const OWN = "aaaaaaaa-1111-4222-8333-444444444444";
 const OTHER_TENANT = "bbbbbbbb-1111-4222-8333-444444444444";
 const NO_PROXY = "cccccccc-1111-4222-8333-444444444444";
 const PURGED = "dddddddd-1111-4222-8333-444444444444";
+const ORG = "25733ba3-6ddd-43dc-b485-2d463593891a";
+const FILM = "fa000000-f8e6-4c28-92e2-c2c9ced90281";
+const SEGMENT = "ae000000-3728-427a-b769-583b1d27029b";
+const SIDE = "cc000000-ff23-5065-9c44-c9823a9a1a98";
+const CUT = "f".repeat(64);
+const VTT = "WEBVTT\n\n00:00:00.000 --> 00:00:01.250\nToshkent\n";
 const SECRET = "s".repeat(48);
 
 const h = vi.hoisted(() => ({
@@ -59,7 +66,16 @@ function table(name: string) {
     upsert: (...a: unknown[]) => h.writes(name, "upsert", ...a),
     delete: (...a: unknown[]) => h.writes(name, "delete", ...a),
     maybeSingle: async () => {
-      if (name === "media_assets") return { data: h.rows[String(filters.id)] ?? null, error: null };
+      if (name === "media_assets") {
+        const row = h.rows[String(filters.id)];
+        const visible = row && Object.entries(filters).every(([key, value]) => {
+          if (key.startsWith("provenance->>")) {
+            return (row.provenance as Record<string, unknown> | undefined)?.[key.split("->>")[1]] === value;
+          }
+          return row[key] === value;
+        });
+        return { data: visible ? row : null, error: null };
+      }
       if (name === "editor_exports") {
         if (h.captionsError) return { data: null, error: h.captionsError };
         const c = h.captions[String(filters.asset_id)];
@@ -86,6 +102,7 @@ function put(id: string, files: Record<string, Buffer>) {
 put(OWN, { original: ORIGINAL_BYTES, "proxy.mp4": PROXY_BYTES, "thumb.jpg": Buffer.from([1]) });
 put(OTHER_TENANT, { original: ORIGINAL_BYTES, "proxy.mp4": PROXY_BYTES });
 put(NO_PROXY, { original: ORIGINAL_BYTES });
+put(SIDE, { original: Buffer.from(VTT) });
 
 function row(id: string, variants: string[], extra: Record<string, unknown> = {}) {
   return {
@@ -331,5 +348,68 @@ describe("reading never renders", () => {
     for (let i = 0; i < 5; i++) for (const v of ["original", "preview", "captions"]) await get(OWN, v);
     expect(h.rpc).not.toHaveBeenCalled();
     expect(h.writes).not.toHaveBeenCalled();
+  });
+});
+
+describe("stored Film subtitles", () => {
+  beforeEach(() => {
+    h.rows[OWN] = row(OWN, ["proxy"], {
+      source: "generated", org_id: ORG, film_tool: "film_assembly", film_caption: SIDE,
+      film_id: FILM, film_segment: SEGMENT, cut_hash: CUT,
+    });
+    h.rows[SIDE] = row(SIDE, [], { source: "generated", org_id: ORG, kind: "caption", mime: "text/vtt",
+      provenance: { tool: "film_assembly", role: "captions", film_id: FILM, film_segment_id: SEGMENT, cut_sha256: CUT },
+    });
+  });
+
+  it("serves the actual sidecar bytes of the same cut under the session and supports a one-byte probe", async () => {
+    const file = await get(OWN, "captions");
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-type")).toContain("text/vtt");
+    expect(file.headers.get("content-disposition")).toContain("export.vtt");
+    expect(file.headers.get("cache-control")).toBe("private, no-store");
+    expect(await file.text()).toBe(VTT);
+    const probe = await get(OWN, "captions", { range: "bytes=0-0" });
+    expect(probe.status).toBe(206);
+    expect(await probe.text()).toBe("W");
+    expect(h.writes).not.toHaveBeenCalled();
+  });
+
+  it("the Library offers a VTT download only when a generated Film master recorded its sidecar", () => {
+    const master = h.rows[OWN];
+    expect(coerceAssets([master])[0].filmCaptions).toBe(true);
+    for (const changes of [{ source: "upload" }, { kind: "caption" }, { film_caption: null }, { film_tool: "editor" }]) {
+      expect(coerceAssets([{ ...master, ...changes }])[0].filmCaptions).toBeUndefined();
+    }
+  });
+
+  it("reports a sidecar whose library record survived loss of its bytes", async () => {
+    h.rows[OWN].film_caption = PURGED;
+    h.rows[PURGED] = { ...h.rows[SIDE], id: PURGED };
+    const file = await get(OWN, "captions");
+    expect(file.status).toBe(410);
+    expect(await file.json()).toEqual({ error: "gone" });
+  });
+
+  it("an absent sidecar and a requested Film without one both report no captions", async () => {
+    delete h.rows[SIDE];
+    expect((await get(OWN, "captions")).status).toBe(404);
+    h.rows[OWN].film_caption = null;
+    expect(await (await get(OWN, "captions")).json()).toEqual({ error: "no_captions" });
+  });
+
+  it.each([
+    ["org_id", FILM], ["kind", "audio"], ["mime", "application/x-subrip"], ["source", "upload"],
+    ["film_segment_id", FILM], ["cut_sha256", "a".repeat(64)], ["film_id", SEGMENT], ["role", "other"],
+  ])("requires matching %s on the worker-authored caption row", async (key, value) => {
+    const sidecar = h.rows[SIDE];
+    if (key in sidecar) sidecar[key] = value;
+    else (sidecar.provenance as Record<string, unknown>)[key] = value;
+    expect(await (await get(OWN, "captions")).json()).toEqual({ error: "no_captions" });
+  });
+
+  it("does not use a worker sidecar hint on an uploaded video", async () => {
+    h.rows[OWN].source = "upload";
+    expect(await (await get(OWN, "captions")).json()).toEqual({ error: "no_captions" });
   });
 });

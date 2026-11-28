@@ -282,7 +282,12 @@ export function LiveLane({
           masterAction={
             cell?.state === "ready" ? (
               <div data-testid="live-lane-download">
-                <AssetDownloads assetId={cell.assetId} preview="ready" compact />
+                <AssetDownloads
+                  assetId={cell.assetId}
+                  preview="ready"
+                  compact
+                  captions={reading?.master?.assetId === cell.assetId && reading.master.hasVtt ? "vtt" : false}
+                />
               </div>
             ) : cell?.state === "failed" ? (
               // The remedy is words, never a key: nothing in a browser re-runs an assembly (rule 3).

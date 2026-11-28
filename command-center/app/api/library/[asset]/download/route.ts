@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { assetFilePath, mediaDir, mediaUrlSecret, parseRange, signedMediaPath } from "@/lib/server/media";
-import { MEDIA_ASSET_COLUMNS, coerceAssets, mapMediaError, parseMediaId, variantContentType } from "@/lib/media";
+import { FILM_CAPTION_COLUMNS, MEDIA_ASSET_COLUMNS, coerceAssets, filmCaptionId, mapMediaError, parseMediaId, variantContentType } from "@/lib/media";
 import {
   attachmentDisposition,
   downloadFileName,
@@ -66,7 +66,7 @@ async function refuse(request: Request, error: string, status: number) {
  *   proxy), so a <video> keeps its range requests. When there is no preview
  *   the answer says so. The original is never substituted, or "Preview" and
  *   "Download original" would quietly be the same file.
- * - captions: the SRT of the captions the export was rendered with
+ * - captions: the stored WebVTT sidecar of a Film assembly, or the SRT of the captions an Editor export was rendered with
  *   (editor_exports.doc, the revision as asked for). The burned-in picture is
  *   unchanged.
  *
@@ -82,7 +82,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
 
   const supabase = await createClient();
   if (!supabase) return refuse(request, "not_configured", 503);
-  const { data, error } = await supabase.from("media_assets").select(MEDIA_ASSET_COLUMNS).eq("id", id).maybeSingle();
+  const columns = variant === "captions"
+    ? MEDIA_ASSET_COLUMNS + "," + FILM_CAPTION_COLUMNS + ",org_id,film_id:provenance->>film_id,film_segment:provenance->>film_segment_id,cut_hash:provenance->>cut_sha256"
+    : MEDIA_ASSET_COLUMNS;
+  const { data, error } = await supabase.from("media_assets").select(columns).eq("id", id).maybeSingle();
   if (error) {
     const mapped = mapMediaError(error);
     return refuse(request, mapped.error, mapped.status);
@@ -90,7 +93,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
   const asset = coerceAssets(data ? [data] : [])[0];
   if (!asset) return refuse(request, "not_found", 404);
 
-  if (variant === "captions") {
+  let fileId = asset.id;
+  let mime = asset.mime;
+  let name = downloadFileName(asset);
+  const row = data as unknown as Record<string, unknown>;
+  if (variant === "captions" && asset.source === "generated" && asset.kind === "video" && row.film_tool === "film_assembly") {
+    const caption = filmCaptionId(row);
+    const org = parseMediaId(row.org_id);
+    const film = parseMediaId(row.film_id);
+    const segment = parseMediaId(row.film_segment);
+    if (!caption || !org || !film || !segment || typeof row.cut_hash !== "string" || !/^[a-f0-9]{64}$/.test(row.cut_hash)) {
+      return refuse(request, "no_captions", 404);
+    }
+    // Membership alone is insufficient: someone may belong to both organizations. Match the worker's
+    // caption record to this exact assembly before opening any bytes on the private media volume.
+    const sidecar = await supabase.from("media_assets").select("id").eq("id", caption)
+      .eq("org_id", org).eq("source", "generated").eq("kind", "caption").eq("mime", "text/vtt")
+      .eq("provenance->>tool", "film_assembly").eq("provenance->>role", "captions")
+      .eq("provenance->>film_id", film).eq("provenance->>film_segment_id", segment)
+      .eq("provenance->>cut_sha256", row.cut_hash).maybeSingle();
+    if (sidecar.error) return refuse(request, "read_failed", 502);
+    if (sidecar.data?.id !== caption) return refuse(request, "no_captions", 404);
+    fileId = caption;
+    mime = "text/vtt";
+    name = downloadFileName({ ...asset, width: null, height: null }, "vtt");
+  } else if (variant === "captions") {
     const { data: exp, error: expError } = await supabase
       .from("editor_exports")
       .select("captions:doc->captions")
@@ -127,8 +154,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
     return new Response(null, { status: 303, headers: { Location: location, "Cache-Control": NO_STORE } });
   }
 
-  const file = assetFilePath(dir, asset.id, "original");
-  const type = variantContentType("original", asset.mime);
+  const file = assetFilePath(dir, fileId, "original");
+  const type = variantContentType("original", mime);
   if (!file || !type) return refuse(request, "bad_request", 400);
   let size: number;
   try {
@@ -143,7 +170,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
   const headers: Record<string, string> = {
     "Content-Type": type,
     "Accept-Ranges": "bytes",
-    "Content-Disposition": attachmentDisposition(downloadFileName(asset)),
+    "Content-Disposition": attachmentDisposition(name),
     "Cache-Control": NO_STORE,
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",

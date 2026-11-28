@@ -45,8 +45,8 @@ export function AssetDownloads({
   /** "ready": the preview copy exists (a video's 480p proxy). "missing": it should exist and does not, so the button is
    *  shown disabled and says so. "none": this kind of file has no separate preview; no button. */
   preview: "ready" | "missing" | "none";
-  /** Offer the SRT of the export's captions. */
-  captions?: boolean;
+  /** true offers an Editor SRT; a Film master supplies its stored VTT. */
+  captions?: boolean | "vtt";
   width?: number | null;
   height?: number | null;
   /** Smaller buttons, for a card. */
@@ -101,7 +101,8 @@ export function AssetDownloads({
   const anyBusy = Boolean(state?.busy);
   const working = (k: Kind) => state?.kind === k && state.busy;
   const refusal = state && !state.busy ? state.refusal : null;
-  const which = state?.kind === "captions" ? td.captions : td.original;
+  const captionLabel = captions === "vtt" ? td.captionsVtt : td.captions;
+  const which = state?.kind === "captions" ? captionLabel : td.original;
   const describe = (suffix: string) => (compact ? undefined : `${id}-${suffix}`);
 
   return (
@@ -169,7 +170,7 @@ export function AssetDownloads({
             ) : (
               <FileText aria-hidden className="size-4 shrink-0" />
             )}
-            {td.captions}
+            {captionLabel}
             {working("captions") ? <span className="sr-only"> {td.checking}</span> : null}
           </button>
         ) : null}

@@ -444,7 +444,7 @@ function Details({
       {!run ? <Output node={node} /> : null}
       {node.kind === "final" && node.assetId ? (
         <div className="lv-final" data-testid="live-final">
-          <AssetDownloads assetId={node.assetId} preview="ready" />
+          <AssetDownloads assetId={node.assetId} preview="ready" captions={node.hasVtt ? "vtt" : false} />
           <FinalSound sound={node.sound ?? { state: "unknown", cause: "read_failed" }} />
           {filmId ? (
             <Link className="cv-kbtn" href={path(`/studio?view=timeline&film=${filmId}`)} data-testid="live-open-timeline">
