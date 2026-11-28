@@ -16,6 +16,9 @@ STAGE = "select public.film_record_editor_assembly(%s, %s, %s, %s)"
 PREFLIGHT = "select public.get_film_editor_cut(%s, %s, %s)"
 IMPORT = "select public.import_film_editor_cut(%s, %s, %s, %s)"
 SOURCE = "select public.get_editor_film_source(%s, %s)"
+CREATE = "select public.create_editor_project(%s, %s, %s)"
+SAVE = "select public.save_editor_project(%s, %s, null, %s)"
+EXPORT = "select public.request_editor_export(%s, %s)"
 
 
 def make_cut(db, a, root):
@@ -190,3 +193,49 @@ def test_legacy_completed_master_never_advertises_an_editable_cut(db, a, cut):
     assert db.film_row(fid)[0] == "ready"
     assert err(lambda: fetch(db, a.editor, PREFLIGHT, [a.org, fid, master]))[:2] == ("NS409", "editor_snapshot_missing")
     assert err(lambda: stage(db, cut))[:2] == ("NS409", "lease_lost")
+
+
+def test_only_imported_projects_keep_a_supported_mix_and_export_with_authorization(db, a, cut):
+    fid, segment, master, snapshot = cut
+    stage(db, cut)
+    db.settle(segment, "completed")
+    scope = [a.org, fid, master]
+    imported = fetch(db, a.editor, PREFLIGHT, scope)["doc"]
+    assert err(lambda: fetch(db, a.editor, CREATE, [a.org, "Ordinary", Jsonb(imported)]))[:2] == ("NS400", "invalid_doc")
+
+    doc = snapshot["doc"]
+    ordinary = fetch(db, a.editor, CREATE, [a.org, "Ordinary", Jsonb(doc)])
+    assert err(lambda: fetch(db, a.editor, SAVE, [ordinary, 1, Jsonb(imported)]))[:2] == ("NS400", "invalid_doc")
+    assert fetch(db, a.editor, SAVE, [ordinary, 1, Jsonb(doc)]) == 2
+    ordinary_export = fetch(db, a.editor, EXPORT, [ordinary, 2])
+
+    film_project = fetch(db, a.editor, IMPORT, [*scope, uuid4()])["project_id"]
+    for invalid in [doc, {**imported, "film_mix": None},
+                    {**imported, "film_mix": {**imported["film_mix"], "format": 3}},
+                    {**imported, "film_mix": {**imported["film_mix"], "sound": {}}}]:
+        assert err(lambda: fetch(db, a.editor, SAVE, [film_project, 1, Jsonb(invalid)]))[:2] == ("NS400", "invalid_doc")
+    muted = {**imported, "film_mix": {**imported["film_mix"], "sound": None, "dialogue": []}}
+    assert fetch(db, a.editor, SAVE, [film_project, 1, Jsonb(muted)]) == 2
+    film_export = fetch(db, a.editor, EXPORT, [film_project, 2])
+    claim = "select id, film_mix_authorized from public.claim_editor_export(%s)"
+    assert db.act("service_role", None, claim, ["editor-worker"]) == [(ordinary_export, False)]
+    assert db.act("service_role", None, claim, ["editor-worker"]) == [(film_export, True)]
+
+
+def test_pre_handoff_export_has_no_film_authorization_and_cannot_be_requeued(db, a, cut):
+    _fid, _segment, _master, snapshot = cut
+    # The older Editor persistence path accepted extra keys in a timeline.
+    old_doc = {**snapshot["doc"], "film_mix": {"format": 2, "caption_mode": "none", "sound": None, "dialogue": []}}
+    try:
+        db.su(sec_db.ROLLBACK_0257.read_text())
+        ordinary = fetch(db, a.editor, CREATE, [a.org, "Legacy", Jsonb(old_doc)])
+        queued = fetch(db, a.editor, EXPORT, [ordinary, 1])
+    finally:
+        db.su(sec_db.MIGRATION_0257.read_text())
+
+    claim = "select id, film_mix_authorized from public.claim_editor_export(%s)"
+    assert db.act("service_role", None, claim, ["editor-worker"]) == [(queued, False)]
+    assert db.svc("select public.finish_editor_export(%s, 'editor-worker', null, 'invalid_timeline')", [queued]) == "failed"
+    assert err(lambda: fetch(db, a.editor, EXPORT, [ordinary, 1]))[:2] == ("NS400", "invalid_doc")
+    assert fetch(db, a.editor, SAVE, [ordinary, 1, Jsonb(snapshot["doc"])]) == 2
+    assert fetch(db, a.editor, EXPORT, [ordinary, 2])

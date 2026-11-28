@@ -44,6 +44,128 @@ revoke all on public.film_editor_cuts, public.film_editor_import_requests from p
 
 comment on table public.film_editor_cuts is 'Immutable successful Film assembly source and its optional independent Editor project. The request and snapshot links survive Editor document saves.';
 
+-- Existing claim RPCs return the complete export row. Old queued exports have
+-- no Film authorization even if their document happens to contain the new key.
+alter table public.editor_exports add column if not exists film_mix_authorized boolean not null default false;
+
+create or replace function public.editor_film_mix_guard() returns trigger
+  language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  doc_ jsonb;
+  org uuid;
+  project uuid;
+  linked boolean;
+  mix jsonb;
+  sound jsonb;
+  fields constant text[] := array['format', 'caption_mode', 'dialogue', 'sound'];
+  sound_fields constant text[] := array['stem', 'gain_db', 'attack_s', 'release_s',
+      'ambience_duck_db', 'ambience_duck_spans', 'dialogue_duck_db', 'dialogue_duck_spans', 'music_duck_db', 'music_duck_spans'];
+begin
+  if tg_relid = 'public.editor_projects'::regclass then
+    -- Read the final revision. The import links it after create_editor_project,
+    -- and a transaction may update a newly created project before this check runs.
+    select p.org_id, p.doc into org, doc_ from public.editor_projects p where p.id = new.id;
+    if not found then
+      return null;
+    end if;
+    project := new.id;
+  else
+    org := new.org_id;
+    doc_ := new.doc;
+    project := new.project_id;
+  end if;
+
+  select exists (select 1 from public.film_editor_cuts c where c.project_id = project and c.org_id = org) into linked;
+  if linked is distinct from (doc_ ? 'film_mix') then
+    raise exception 'invalid_doc' using errcode = 'NS400';
+  end if;
+
+  if linked then
+    mix := doc_ -> 'film_mix';
+    if jsonb_typeof(mix) is distinct from 'object' then
+      raise exception 'invalid_doc' using errcode = 'NS400';
+    end if;
+    if not (mix ?& fields) or mix - fields <> '{}'::jsonb or mix -> 'format' is distinct from '2'::jsonb
+       or coalesce(mix ->> 'caption_mode', '') not in ('none', 'burn', 'sidecar', 'both')
+       or jsonb_typeof(mix -> 'dialogue') is distinct from 'array' then
+      raise exception 'invalid_doc' using errcode = 'NS400';
+    end if;
+    sound := mix -> 'sound';
+    if jsonb_array_length(mix -> 'dialogue') > 180
+       or (sound = 'null'::jsonb and mix -> 'dialogue' <> '[]'::jsonb)
+       or exists (
+         select 1 from jsonb_array_elements(mix -> 'dialogue') r
+          where case when jsonb_typeof(r) = 'object' then
+            r - array['clip', 'in_s', 'out_s'] <> '{}'::jsonb
+            or jsonb_typeof(r -> 'clip') is distinct from 'string'
+            or coalesce(r ->> 'clip', '') !~ '^[A-Za-z0-9_-]{1,64}$'
+            or jsonb_typeof(r -> 'in_s') is distinct from 'number'
+            or jsonb_typeof(r -> 'out_s') is distinct from 'number'
+            or r -> 'in_s' < '0'::jsonb or r -> 'out_s' > '14400'::jsonb or r -> 'out_s' <= r -> 'in_s'
+          else true end
+       ) then
+      raise exception 'invalid_doc' using errcode = 'NS400';
+    end if;
+    if sound <> 'null'::jsonb then
+      if jsonb_typeof(sound) is distinct from 'object' then
+        raise exception 'invalid_doc' using errcode = 'NS400';
+      end if;
+      if not (sound ?& sound_fields) or sound - sound_fields <> '{}'::jsonb
+         or jsonb_typeof(sound -> 'stem') is distinct from 'array'
+         or exists (
+           select 1 from (values ('gain_db', -60::numeric, 12::numeric), ('attack_s', 0.05, 2), ('release_s', 0.1, 5),
+               ('ambience_duck_db', 0, 40), ('dialogue_duck_db', 0, 40), ('music_duck_db', 0, 40)) r(key, lo, hi)
+            where jsonb_typeof(sound -> r.key) is distinct from 'number' or (sound -> r.key) not between to_jsonb(r.lo) and to_jsonb(r.hi)
+         ) or exists (
+           select 1 from unnest(array['ambience_duck_spans', 'dialogue_duck_spans', 'music_duck_spans']) r(key)
+            where jsonb_typeof(sound -> r.key) is distinct from 'array'
+         ) then
+        raise exception 'invalid_doc' using errcode = 'NS400';
+      end if;
+      if jsonb_array_length(sound -> 'stem') not between 1 and 180
+         or exists (
+           select 1 from jsonb_array_elements(sound -> 'stem') s
+            where case when jsonb_typeof(s) = 'object' then
+               s - array['clip', 'role'] <> '{}'::jsonb or jsonb_typeof(s -> 'clip') is distinct from 'string'
+               or coalesce(s ->> 'role', '') not in ('ambience', 'dialogue')
+               or coalesce(s ->> 'clip', '') !~ '^[A-Za-z0-9_-]{1,64}$'
+            else true end
+         ) or exists (
+           select 1 from jsonb_each(sound) as env(key, spans)
+            where key in ('ambience_duck_spans', 'dialogue_duck_spans', 'music_duck_spans')
+              and (jsonb_array_length(spans) > 180 or exists (
+                select 1 from jsonb_array_elements(spans) span
+                 where case when jsonb_typeof(span) = 'array' then
+                   jsonb_array_length(span) <> 2 or jsonb_typeof(span -> 0) is distinct from 'number'
+                   or jsonb_typeof(span -> 1) is distinct from 'number' or span -> 0 < '0'::jsonb
+                   or span -> 1 > '14400'::jsonb or span -> 1 <= span -> 0
+                 else true end
+              ))
+         ) then
+        raise exception 'invalid_doc' using errcode = 'NS400';
+      end if;
+    end if;
+  end if;
+
+  if tg_relid = 'public.editor_exports'::regclass then
+    new.film_mix_authorized := linked;
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.editor_film_mix_guard() from public, anon, authenticated, service_role;
+
+drop trigger if exists editor_projects_film_mix_guard on public.editor_projects;
+create constraint trigger editor_projects_film_mix_guard
+  after insert or update of doc, org_id on public.editor_projects
+  deferrable initially deferred for each row execute function public.editor_film_mix_guard();
+
+drop trigger if exists editor_exports_film_mix_guard on public.editor_exports;
+create trigger editor_exports_film_mix_guard
+  before insert or update of doc, org_id, project_id, film_mix_authorized on public.editor_exports
+  for each row execute function public.editor_film_mix_guard();
+
 create or replace function public.film_editor_media_ready(p_cut public.film_editor_cuts) returns boolean
   language sql stable set search_path = pg_catalog, pg_temp as $$
   select exists (
