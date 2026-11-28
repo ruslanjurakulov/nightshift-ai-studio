@@ -7,6 +7,7 @@ import type { ClipToolsDictionary } from "./en";
  */
 export const clipToolsUz: ClipToolsDictionary = {
   filmSound: {
+    raw: "Kadrning asl ovozi",
     role: "Film miksidagi kadr ovozi",
     none: "Oʻchiq",
     ambience: "Muhit ovozi",

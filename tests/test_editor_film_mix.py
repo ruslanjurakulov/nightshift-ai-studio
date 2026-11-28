@@ -87,6 +87,29 @@ class DocumentValidation(unittest.TestCase):
         self.assertEqual(norm["tracks"][0]["clips"][0]["start_s"], 0)
 
 
+class QueuedExportAuthorization(unittest.TestCase):
+    def test_an_unstamped_film_mix_never_reads_media_or_masters_audio(self):
+        cut = bought(Film(narration=False, captions="none")).build()
+        job = {"id": "30000000-0000-4000-8000-000000000001", "org_id": "10000000-0000-4000-8000-000000000001",
+               "project_id": "20000000-0000-4000-8000-000000000001", "doc": editor_doc(cut), "duration_s": cut.length_s}
+        markers = ({}, {"film_mix_authorized": False}, {"film_mix_authorized": 1}, {"film_mix_authorized": "true"})
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(film_mix, "master") as master:
+            for marker in markers:
+                with self.subTest(marker=marker):
+                    store = mock.Mock()
+                    store.finish_export.return_value = "failed"
+                    render, store_file = mock.Mock(), mock.Mock()
+                    status = editor_export.run_export({**job, **marker}, store=store, media_root=Path(tmp),
+                                                      worker_id="editor-test", tools=media_library.Tools("ffprobe", "ffmpeg"),
+                                                      render=render, store_file=store_file)
+                    self.assertEqual(status, "failed")
+                    store.export_assets.assert_not_called()
+                    store.finish_export.assert_called_once_with(job["id"], "editor-test", None, "invalid_timeline")
+                    render.assert_not_called()
+                    store_file.assert_not_called()
+            master.assert_not_called()
+
+
 @unittest.skipUnless(FFMPEG and FFPROBE, "requires ffmpeg and ffprobe")
 class ActualEditorExport(unittest.TestCase):
     ORG = "10000000-0000-4000-8000-000000000001"
@@ -127,7 +150,8 @@ class ActualEditorExport(unittest.TestCase):
             return {"id": self.RESULT}
 
         status = editor_export.run_export({"id": self.EXPORT, "org_id": self.ORG, "project_id": self.PROJECT,
-                                           "doc": doc, "duration_s": self.cut.length_s}, store=store, media_root=self.media,
+                                           "doc": doc, "duration_s": self.cut.length_s, "film_mix_authorized": True},
+                                          store=store, media_root=self.media,
                                           worker_id="editor-test", tools=media_library.Tools(FFPROBE, FFMPEG), store_file=store_file)
         self.assertEqual(status, "done", store.finish_export.call_args)
         return output

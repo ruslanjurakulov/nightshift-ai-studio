@@ -2423,7 +2423,8 @@ export function TimelineEditor({
                 />
               }
               onAudio={(a) => apply(setClipAudio(model, clip.id, a))}
-              audioLocked={(!clip.audio && audioFull) || Boolean(clip.freeze || clip.filmSoundRole)}
+              filmSoundControl={Boolean(model.film_mix) && assets[clip.asset_id]?.kind !== "image"}
+              audioLocked={(!clip.audio && audioFull) || Boolean(clip.freeze)}
               sound={
                 <>
                   {model.film_mix && assets[clip.asset_id]?.kind !== "image" && (
@@ -2684,6 +2685,7 @@ function ClipInspector({
   fx,
   onAudio,
   audioLocked,
+  filmSoundControl,
   sound,
   copy,
   crossfade,
@@ -2719,6 +2721,7 @@ function ClipInspector({
   fx?: ReactNode;
   onAudio: (a: boolean) => void;
   audioLocked: boolean;
+  filmSoundControl: boolean;
   /** The clip's own sound: volume and "Detach audio" (ClipVolumeDetach). */
   sound?: ReactNode;
   /** Duplicate / copy / paste (ClipCopyTools). */
@@ -2773,7 +2776,7 @@ function ClipInspector({
         onReset={onGradeReset}
       />
       {fx}
-      {!clip.filmSoundRole && (
+      {!filmSoundControl && (
         <label className="tap-row flex items-center gap-2 text-sm">
           <input
             type="checkbox"

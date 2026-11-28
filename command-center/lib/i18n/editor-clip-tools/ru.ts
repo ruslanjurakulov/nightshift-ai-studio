@@ -7,6 +7,7 @@ import type { ClipToolsDictionary } from "./en";
  */
 export const clipToolsRu: ClipToolsDictionary = {
   filmSound: {
+    raw: "Исходный звук клипа",
     role: "Звук кадра в миксе фильма",
     none: "Выкл.",
     ambience: "Атмосфера",

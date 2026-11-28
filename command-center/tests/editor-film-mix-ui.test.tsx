@@ -34,5 +34,10 @@ describe("Film shot sound inspector", () => {
       fireEvent.change(field, { target: { value: "" } });
       expect(saved().film_mix!.sound!.stem).toEqual([{ clip: "v02_2", role: "ambience" }]);
       expect(screen.queryByRole("slider")).toBeNull();
+      fireEvent.change(field, { target: { value: "raw" } });
+      expect(saved().tracks[0].clips[2].audio).toBe(true);
+      expect(saved().film_mix!.sound!.stem).toEqual([{ clip: "v02_2", role: "ambience" }]);
+      fireEvent.change(field, { target: { value: "" } });
+      expect(saved().tracks[0].clips[2].audio).toBe(false);
     });
 });

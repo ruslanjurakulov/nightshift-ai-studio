@@ -16,7 +16,7 @@ const original = (generation: number) => `${BASE_SOURCE}?generation=${generation
 const NARRATION = "/test/editable/n01";
 const MUSIC = "/test/editable/m1";
 const EDITOR = en.editor;
-const doc = { ...cut.doc, film_mix: { format: 2, caption_mode: "both", dialogue: [], sound: cut.sound } } as TimelineDoc;
+const doc = { ...cut.doc, film_mix: { format: 2, caption_mode: "both", dialogue: [], sound: cut.sound } } as unknown as TimelineDoc;
 const assets = Object.fromEntries(cut.doc.tracks.flatMap((track) => track.clips.map((clip): [string, EditorAsset] => [
   clip.asset_id,
   { id: clip.asset_id, kind: track.kind === "A" ? "audio" : "video", name: clip.id, durationS: 13,

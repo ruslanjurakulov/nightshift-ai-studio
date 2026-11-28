@@ -7,6 +7,7 @@
  */
 export const clipToolsEn = {
   filmSound: {
+    raw: "Original clip audio",
     role: "Shot sound in the film mix",
     none: "Off",
     ambience: "Ambience",

@@ -2,8 +2,8 @@
 
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
-import { clipVolumePct, setClipVolume, type EditorModel, type VideoClip } from "@/lib/editor";
-import { hasFilmDialogueTiming, setFilmSoundRole, type FilmSoundRole } from "@/lib/editorFilmMix";
+import { audioInputs, clipVolumePct, editorAudioLimit, setClipAudio, setClipVolume, type EditorModel, type VideoClip } from "@/lib/editor";
+import { canAddFilmStem, hasFilmDialogueTiming, setFilmSoundRole, type FilmSoundRole } from "@/lib/editorFilmMix";
 
 export function FilmClipSound({ model, clip, apply }: {
   model: EditorModel;
@@ -14,15 +14,28 @@ export function FilmClipSound({ model, clip, apply }: {
   const l = t.editor.clipTools.filmSound;
   const level = t.editor.clipTools.volume;
   const pct = clipVolumePct(clip);
+  const raw = clip.audio ? model : setFilmSoundRole(model, clip.id);
+  const canEnableStem = clip.audio || canAddFilmStem(model);
+  const canEnableRaw = clip.audio || audioInputs(raw) < editorAudioLimit(raw);
+  function change(value: string) {
+    if (value === "raw") {
+      if (canEnableRaw) apply(setClipAudio(raw, clip.id, true));
+    } else if (value === "") {
+      apply(setClipAudio(setFilmSoundRole(model, clip.id), clip.id, false));
+    } else {
+      apply(setFilmSoundRole(model, clip.id, value as FilmSoundRole));
+    }
+  }
   return (
     <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
       <label className="flex flex-col gap-1 text-sm">
         {l.role}
-        <select className="min-h-11" disabled={clip.freeze} value={clip.filmSoundRole ?? ""}
-          onChange={(e) => apply(setFilmSoundRole(model, clip.id, (e.target.value || undefined) as FilmSoundRole | undefined))}>
+        <select className="min-h-11" disabled={clip.freeze} value={clip.audio ? "raw" : clip.filmSoundRole ?? ""}
+          onChange={(e) => change(e.target.value)}>
           <option value="">{l.none}</option>
-          <option value="ambience">{l.ambience}</option>
-          <option value="dialogue" disabled={clip.speed !== 1 || !!clip.reverse || !!clip.speed_curve}>{l.dialogue}</option>
+          <option value="raw" disabled={!canEnableRaw}>{l.raw}</option>
+          <option value="ambience" disabled={!canEnableStem}>{l.ambience}</option>
+          <option value="dialogue" disabled={!canEnableStem || clip.speed !== 1 || !!clip.reverse || !!clip.speed_curve}>{l.dialogue}</option>
         </select>
       </label>
       {clip.filmSoundRole && (

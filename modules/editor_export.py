@@ -414,6 +414,9 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
             priced = export.get("quoted_credits") is not None
             try:
                 timeline_doc, mix = editor_film_mix.split_document(framed_doc(doc, frame))
+                # The queue stamps this from an authorized Film source link. Legacy jobs lack the stamp.
+                if mix is not None and export.get("film_mix_authorized") is not True:
+                    raise ExportFailed("invalid_timeline")
                 norm = tl.load(timeline_doc)
                 imported = editor_film_mix.validate(mix, norm)
                 length = tl.duration_s(norm)

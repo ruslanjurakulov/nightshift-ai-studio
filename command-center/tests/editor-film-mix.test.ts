@@ -75,6 +75,9 @@ describe("the editable Film soundtrack", () => {
     expect(toDoc(setClipReverse(model, "v02_1", true))).toEqual(toDoc(model));
     expect(setClipCurve(model, "v02_2", [{ at: 0, speed: 1 }, { at: 1, speed: 2 }])).toBe(model);
     expect(validateTimeline(toDoc(split.model))).toEqual([]);
+    const afterRemoval = removeClip(model, "v02_2");
+    expect(afterRemoval.clips.every((c) => !c.filmDialogue)).toBe(true);
+    expect(filmMixForModel(afterRemoval)?.dialogue).toEqual([]);
   });
 
   it("retains grouped tiled sounds and separates a tile with independent mix edits", () => {

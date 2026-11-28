@@ -8,6 +8,7 @@
  * The marks themselves are editor state, never saved with the project (a document field would need both
  * validators and the schema: that is the stored-markers batch, not this one).
  */
+import { canAddFilmStem, keepActiveDialogue } from "@/lib/editorFilmMix";
 import {
   editorAudioLimit,
   editorClipLimit,
@@ -199,7 +200,7 @@ export function extractRange(
   const r = cutRange(model, from, to);
   if (typeof r === "string") return { problem: r };
   const clips = layout(r.model.clips);
-  const keep = clips.filter((c) => !inside(c, r.a, r.b));
+  const keep = keepActiveDialogue(clips.filter((c) => !inside(c, r.a, r.b)));
   if (!keep.length) return { problem: "whole" };
   const len = r.b - r.a;
   const starts = keep.map((c) => (c.start_s >= r.b - 0.0005 ? c.start_s - len : c.start_s));
@@ -223,7 +224,7 @@ export function liftRange(
   const r = cutRange(model, from, to);
   if (typeof r === "string") return { problem: r };
   const clips = layout(r.model.clips);
-  const keep = clips.filter((c) => !inside(c, r.a, r.b));
+  const keep = keepActiveDialogue(clips.filter((c) => !inside(c, r.a, r.b)));
   if (!keep.length) return { problem: "whole" };
   const sounds = cutSounds(r.model, r.a, r.b, false);
   if (sounds === "sounds_full") return { problem: "sounds_full" };
@@ -250,6 +251,7 @@ export function insertAt(
   const cut = o > 0 ? { model, t: clipEnd(laid[o - 1]), before: laid[o].id } : cutAt(model, t);
   if (typeof cut === "string") return { problem: cut };
   if (!canInsertClip(cut.model)) return { problem: "clips_full" };
+  if (source.filmSoundRole && !canAddFilmStem(cut.model)) return { problem: "sounds_full" };
   const clips = layout(cut.model.clips);
   const end = clips.length ? clipEnd(clips[clips.length - 1]) : 0;
   const at0 = "before" in cut ? clips.findIndex((c) => c.id === cut.before) : clips.findIndex((c) => c.start_s >= cut.t - 0.0005);

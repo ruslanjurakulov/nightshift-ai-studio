@@ -149,9 +149,8 @@ export function setFilmSoundRole(model: EditorModel, id: string, role?: FilmSoun
       (role === "dialogue" && (selected.reverse || selected.speed_curve || selected.speed !== 1)) ||
       (role && !selected.filmSoundRole && model.clips.filter((c) => c.filmSoundRole && !c.freeze).length >= MAX_FILM_STEMS))
     return model;
-  if (role && !selected.audio && !model.clips.some((c) => c.filmSoundRole && !c.freeze) &&
-      audioInputs(model) >= MAX_FILM_AUDIO_INPUTS) return model;
-  return { ...model, clips: model.clips.map((c): VideoClip => {
+  if (role && !selected.audio && !canAddFilmStem(model)) return model;
+  const clips = model.clips.map((c): VideoClip => {
     if (c.id !== id) return c;
     const rest = { ...c };
     delete rest.filmSoundRole;
@@ -159,7 +158,25 @@ export function setFilmSoundRole(model: EditorModel, id: string, role?: FilmSoun
     if (!role) return { ...rest, audio: false };
     return { ...rest, audio: false, filmSoundRole: role,
       ...(role === "dialogue" ? { filmDialogue: [c.in_s, c.out_s] as Span } : {}) };
-  }) };
+  });
+  return { ...model, clips: keepActiveDialogue(clips) };
+}
+
+/** Some silent shots carry speech timing for the same scene as an audible dialogue shot.
+ * After deleting or muting the last dialogue source, those timing windows no longer apply. */
+export function keepActiveDialogue(clips: VideoClip[]): VideoClip[] {
+  if (clips.some((c) => c.filmSoundRole === "dialogue") || !clips.some((c) => c.filmDialogue)) return clips;
+  return clips.map((c) => {
+    if (!c.filmDialogue) return c;
+    const cleared = { ...c };
+    delete cleared.filmDialogue;
+    return cleared;
+  });
+}
+
+/** A first managed source adds one mixer input. Further shots share the same stem. */
+export function canAddFilmStem(model: EditorModel): boolean {
+  return model.clips.some((c) => c.filmSoundRole && !c.freeze) || audioInputs(model) < MAX_FILM_AUDIO_INPUTS;
 }
 
 export function hasFilmDialogueTiming(c: VideoClip): boolean {

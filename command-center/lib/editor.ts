@@ -22,7 +22,17 @@
  * no provider) and ends as a file in the library.
  */
 
-import { MAX_FILM_AUDIO_INPUTS, MAX_FILM_STEMS, filmMixForModel, filmMixProblem, hasFilmDialogueTiming, type FilmMix, type FilmSoundRole } from "@/lib/editorFilmMix";
+import {
+  MAX_FILM_AUDIO_INPUTS,
+  MAX_FILM_STEMS,
+  canAddFilmStem,
+  filmMixForModel,
+  filmMixProblem,
+  hasFilmDialogueTiming,
+  keepActiveDialogue,
+  type FilmMix,
+  type FilmSoundRole,
+} from "@/lib/editorFilmMix";
 import { CAPTION_STYLE_IDS, isCaptionStyleId } from "@/lib/captionStyleTable";
 import {
   rampAbsolute,
@@ -3846,7 +3856,7 @@ export function insertClipCopy(
   source: VideoClip,
   afterId: string | null,
 ): { model: EditorModel; id: string } | null {
-  if (!canInsertClip(model)) return null;
+  if (!canInsertClip(model) || (source.filmSoundRole && !canAddFilmStem(model))) return null;
   const id = freshId(model, "c");
   const copy: VideoClip = withoutTransition({
     ...(JSON.parse(JSON.stringify(source)) as VideoClip),
@@ -3880,7 +3890,7 @@ export function removeClip(model: EditorModel, id: string): EditorModel {
   const g = gapOf(clips[i]);
   const rest = clips.filter((c) => c.id !== id);
   if (g > 0 && i < rest.length) rest[i] = { ...rest[i], gap_s: ms(gapOf(rest[i]) + g) };
-  return { ...model, clips: layout(rest) };
+  return { ...model, clips: layout(model.film_mix ? keepActiveDialogue(rest) : rest) };
 }
 
 /** Move a clip one place earlier (-1) or later (+1). A gap stays where it is on the timeline: it belongs to the place
