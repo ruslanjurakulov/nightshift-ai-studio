@@ -44,3 +44,4 @@
 .ll-master { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border-top: 1px solid var(--rule); padding: 10px 14px; }
 .ll-master .cv-kbtn { white-space: normal; height: auto; min-height: 44px; }
 .ll-master .cv-kbtn[aria-pressed="true"] { border-color: var(--ll-accent); }
+.ll-editor-handoff { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

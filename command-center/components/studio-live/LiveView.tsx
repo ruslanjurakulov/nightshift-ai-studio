@@ -16,6 +16,7 @@ import { Details, failureText } from "./Details";
 import { useBoardModel } from "./useBoardModel";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
+import type { FilmEditorScope } from "@/lib/studio/filmEditor";
 import "@/components/studio-canvas/studio-canvas.css";
 import "./studio-live.css";
 
@@ -65,7 +66,7 @@ function RunFacts({ graph }: { graph: LiveGraph }) {
 
 /**
  * The Studio's live view of one plan (item 5): a short film or a channel video, its steps drawn as nodes whose lamps follow the real
- * rows as they change. Read-only: no drag, no wiring, no key that starts, repeats or charges anything (CLAUDE.md rule 3); a failed
+ * rows as they change. There is no key that starts, repeats or charges production (CLAUDE.md rule 3); a failed
  * step shows its reason and remedy only. At phone width the board becomes a list of the same steps.
  */
 export function LiveView({
@@ -73,12 +74,14 @@ export function LiveView({
   target: given,
   brief: givenBrief = null,
   brain = null,
+  editorScope = null,
 }: {
   filmStudio: boolean;
   target: LiveTarget | null;
   brief?: Brief | null;
   /** A Nightshift AI conversation (?brain=): its brief is drawn as a draft, and its handoff, once Create is pressed, is followed live. */
   brain?: string | null;
+  editorScope?: FilmEditorScope | null;
 }) {
   const { t } = useI18n();
   const c = t.studioLive;
@@ -259,7 +262,7 @@ export function LiveView({
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane load={load} planKey={planKey} stale={stale} selected={selected} onOpen={setSelected} retry={retry} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane load={load} planKey={planKey} stale={stale} selected={selected} onOpen={setSelected} retry={retry} editorScope={editorScope} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}

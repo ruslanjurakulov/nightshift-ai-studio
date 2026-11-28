@@ -145,9 +145,9 @@ def root():
     shutil.rmtree(r, ignore_errors=True)
 
 
-def assembling(d: Db, o, root: Path):
+def assembling(d: Db, o, root: Path, settings=SETTINGS):
     """A started film, claimed by w-1, every take made with files the cut accepts, and film_begin_assembly called."""
-    film = d.film(o, SETTINGS, SCENES)
+    film = d.film(o, settings, SCENES)
     d.quoted_start(o, film)
     seg = d.claim("w-1")
     assert seg is not None

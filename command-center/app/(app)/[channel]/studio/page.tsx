@@ -16,6 +16,7 @@ import { getChannelPath, getChannelSlug } from "@/lib/channels-path-server";
 import { getChannelContext } from "@/lib/channels-server";
 import { isScoped } from "@/lib/channels";
 import { getOrgContext } from "@/lib/orgs-server";
+import { atLeast } from "@/lib/auth/roles-shared";
 import { getUser } from "@/lib/supabase/server";
 import { viewingAsOperator } from "@/lib/server/owner-view";
 import { isOperatorOrg } from "@/lib/channel-tokens";
@@ -78,7 +79,8 @@ export default async function StudioPage({
           : null;
     // ?brain=<conversation> with no plan named: the conversation's brief as a draft, followed live once it is handed off.
     const brain = !target && typeof sp.brain === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.brain) ? sp.brain : null;
-    return <LiveView filmStudio={filmStudio} target={target} brain={brain} />;
+    const editorScope = filmStudio && (film || brain) ? await currentEditorScope() : null;
+    return <LiveView filmStudio={filmStudio} target={target} brain={brain} editorScope={editorScope} />;
   }
   if (sp.view === "timeline") {
     // The Timeline reads one project through /api/films (RLS, film_json) in the browser; the server only says whether the section is
@@ -151,9 +153,17 @@ export default async function StudioPage({
           initialPrompt={(one(sp.prompt) ?? "").slice(0, 2000) || null}
         />
       }
-      column={<PlanColumn initialSession={session}>{canvas}</PlanColumn>}
+      column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")
+        ? { orgId: org.current.id, userId: user.id, channel: slug, channelId: scopedChannel?.channel_id ?? null }
+        : null}>{canvas}</PlanColumn>}
     />
   );
+}
+
+async function currentEditorScope() {
+  const [org, user, channel, { selection }] = await Promise.all([getOrgContext(), getUser(), getChannelSlug(), getChannelContext()]);
+  if (!org.supported || !org.current || !user || !atLeast(org.current.role, "editor")) return null;
+  return { orgId: org.current.id, userId: user.id, channel, channelId: isScoped(selection) ? selection : null };
 }
 
 /** The list views behind the canvas: Videos (where /videos redirects) and the editor's projects (where /editor redirects). */

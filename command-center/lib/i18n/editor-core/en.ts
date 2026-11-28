@@ -5,6 +5,11 @@
  * native speaker read them.
  */
 export const coreEn = {
+  previewSidecar: "Show subtitle file in preview",
+  originalFilm: "Compare with original film",
+  frameAndGuides: "Frame and guides",
+  filmWorkspace: "Film editing workspace",
+  filmMixPreview: "The original film includes its final sound mix. Edited tracks are mastered on export.",
   tools: {
     label: "Timeline tool",
     trim: "Trim",

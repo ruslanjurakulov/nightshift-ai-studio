@@ -1,6 +1,6 @@
 "use client";
 
-/** The shared read-only preview, timeline and assembly result for a film’s current workspace. */
+/** The shared preview, timeline and assembly result for a film’s current workspace. */
 import { LiveFilmProgress } from "./LiveFilmProgress";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +9,8 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
 import { LiveCutPanel } from "./LiveCutPanel";
+import { FilmEditorHandoff } from "./FilmEditorHandoff";
+import { filmEditorChannelMatches, type FilmEditorScope } from "@/lib/studio/filmEditor";
 import { liveSceneStills } from "@/lib/studio/liveCut";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { liveLane, type LiveLane as Lane } from "@/lib/studio/liveLane";
@@ -78,6 +80,7 @@ export function LiveLane({
   selected,
   onOpen,
   retry,
+  editorScope = null,
 }: {
   load: LiveLoad;
   /** The plan on screen: a reading of another plan (one render after a switch) is not drawn. */
@@ -88,6 +91,7 @@ export function LiveLane({
   onOpen: (nodeId: string | null) => void;
   /** useLiveGraph's own "read again now" (a GET of the read-only route). */
   retry: () => void;
+  editorScope?: FilmEditorScope | null;
 }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -261,9 +265,15 @@ export function LiveLane({
           stills={stills} titles={titles} landedIds={fly.of === base ? fly.ids : []} onPick={pick} onError={refresh}
           masterAction={
             cell?.state === "ready" ? (
-              <div data-testid="live-lane-download">
-                <AssetDownloads assetId={cell.assetId} preview="ready" compact />
-              </div>
+              <>
+                <div data-testid="live-lane-download">
+                  <AssetDownloads assetId={cell.assetId} preview="ready" compact />
+                </div>
+                {!stale && film.status === "ready" && editorScope?.orgId === film.orgId && filmEditorChannelMatches(film.channelId, editorScope.channelId) ? (
+                  <FilmEditorHandoff key={`${editorScope.userId}:${film.id}:${cell.assetId}:${editorScope.channel}`}
+                    scope={editorScope} filmId={film.id} masterId={cell.assetId} />
+                ) : null}
+              </>
             ) : cell?.state === "failed" ? (
               // The remedy is words, never a key: nothing in a browser re-runs an assembly (rule 3).
               <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly).remedy}</p>

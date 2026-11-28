@@ -1,0 +1,25 @@
+/* Keep the preview near its tracks when the Film editing area is in view. */
+@media (min-width: 1024px) {
+  #film-edit-workspace {
+    scroll-margin-block-start: 24px;
+  }
+
+  [data-editor-film] [data-editor-preview-pin] {
+    --ns-preview-cap: clamp(180px, 28dvh, 320px);
+  }
+}
+
+.editor-film-frame-settings > summary,
+.editor-film-compare > details > summary {
+  cursor: pointer;
+  padding-block: 6px;
+  font-size: .875rem;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .editor-film-frame-settings > summary,
+  .editor-film-compare > details > summary {
+    min-block-size: 44px;
+    padding-block: 12px;
+  }
+}

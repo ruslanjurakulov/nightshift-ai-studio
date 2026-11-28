@@ -8,9 +8,10 @@
  * The marks themselves are editor state, never saved with the project (a document field would need both
  * validators and the schema: that is the stored-markers batch, not this one).
  */
+import { canAddFilmStem, keepActiveDialogue } from "@/lib/editorFilmMix";
 import {
-  MAX_AUDIO_CLIPS,
-  MAX_EDITOR_CLIPS,
+  editorAudioLimit,
+  editorClipLimit,
   MAX_EDITOR_SOUNDS,
   MIN_CLIP_S,
   audioInputs,
@@ -74,7 +75,7 @@ export type RangeProblem =
   | "curve"
   /** A mark would leave a piece under the shortest a clip may be, next to a cross-fade. */
   | "too_close"
-  /** The picture lane holds MAX_EDITOR_CLIPS clips. */
+  /** The picture lane has reached its clip limit. */
   | "clips_full"
   /** A sound runs across the whole range and cutting it in two would need a sound more than the mix holds. */
   | "sounds_full";
@@ -112,7 +113,7 @@ function cutAt(model: EditorModel, t0: number): { model: EditorModel; t: number 
   if (hit.clip.speed_curve) return "curve";
   const out = splitClip(model, hit.clip.id, t);
   if (out) return { model: out.model, t: ms(t) };
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return "clips_full";
+  if (model.clips.length >= editorClipLimit(model)) return "clips_full";
   // Too near an edge for a split: the edge it is near, when that edge is a plain cut.
   const i = hit.index;
   const toStart = t - hit.clip.start_s;
@@ -178,7 +179,8 @@ function cutSounds(model: EditorModel, a: number, b: number, ripple: boolean): S
       }
     }
   }
-  if (out.length > MAX_EDITOR_SOUNDS || audioInputs({ ...model, sounds: out }) > MAX_AUDIO_CLIPS) return "sounds_full";
+  // Splits of an imported music tile keep its track, including in longer films with many tiles.
+  if ((!model.film_mix && out.length > MAX_EDITOR_SOUNDS) || audioInputs({ ...model, sounds: out }) > editorAudioLimit(model)) return "sounds_full";
   return out;
 }
 
@@ -198,7 +200,7 @@ export function extractRange(
   const r = cutRange(model, from, to);
   if (typeof r === "string") return { problem: r };
   const clips = layout(r.model.clips);
-  const keep = clips.filter((c) => !inside(c, r.a, r.b));
+  const keep = keepActiveDialogue(clips.filter((c) => !inside(c, r.a, r.b)));
   if (!keep.length) return { problem: "whole" };
   const len = r.b - r.a;
   const starts = keep.map((c) => (c.start_s >= r.b - 0.0005 ? c.start_s - len : c.start_s));
@@ -222,7 +224,7 @@ export function liftRange(
   const r = cutRange(model, from, to);
   if (typeof r === "string") return { problem: r };
   const clips = layout(r.model.clips);
-  const keep = clips.filter((c) => !inside(c, r.a, r.b));
+  const keep = keepActiveDialogue(clips.filter((c) => !inside(c, r.a, r.b)));
   if (!keep.length) return { problem: "whole" };
   const sounds = cutSounds(r.model, r.a, r.b, false);
   if (sounds === "sounds_full") return { problem: "sounds_full" };
@@ -249,6 +251,7 @@ export function insertAt(
   const cut = o > 0 ? { model, t: clipEnd(laid[o - 1]), before: laid[o].id } : cutAt(model, t);
   if (typeof cut === "string") return { problem: cut };
   if (!canInsertClip(cut.model)) return { problem: "clips_full" };
+  if (source.filmSoundRole && !canAddFilmStem(cut.model)) return { problem: "sounds_full" };
   const clips = layout(cut.model.clips);
   const end = clips.length ? clipEnd(clips[clips.length - 1]) : 0;
   const at0 = "before" in cut ? clips.findIndex((c) => c.id === cut.before) : clips.findIndex((c) => c.start_s >= cut.t - 0.0005);
@@ -257,7 +260,7 @@ export function insertAt(
   const copy: VideoClip = {
     ...(JSON.parse(JSON.stringify(source)) as VideoClip),
     id,
-    audio: source.audio && audioInputs(cut.model) < MAX_AUDIO_CLIPS,
+    audio: source.audio && audioInputs(cut.model) < editorAudioLimit(cut.model),
   };
   delete copy.transition;
   delete copy.gap_s;

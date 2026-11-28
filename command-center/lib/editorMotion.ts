@@ -16,13 +16,14 @@
  * Every function returns the SAME model when nothing changes (not an undo
  * step) and clamps to the document's own limits, imported from lib/editor.ts.
  */
+import { hasFilmDialogueTiming } from "@/lib/editorFilmMix";
 import { shapeWorkSeconds } from "@/lib/editorShapes";
 import {
   INTERP_MAX_FRAMES,
   INTERP_MAX_FRAMES_DOC,
   INTERP_MAX_PIXELS,
   INTERP_SECONDS_PER_FRAME,
-  MAX_EDITOR_CLIPS,
+  editorClipLimit,
   MAX_PARTIAL_OPACITY_MOVES,
   MIN_CLIP_S,
   MOVE_POINT_DEFAULTS,
@@ -353,7 +354,7 @@ export function settleBudgets(model: EditorModel, id: string): EditorModel {
 /** A constant speed (it replaces a curve and, if frozen, the freeze). */
 export function setClipSpeed(model: EditorModel, id: string, speed: number): EditorModel {
   const at = model.clips.find((c) => c.id === id);
-  if (!at || at.freeze) return model;
+  if (!at || at.freeze || hasFilmDialogueTiming(at)) return model;
   const s = clamp(ms(finite(speed, at.speed)), SPEED_MIN, SPEED_MAX);
   if (s === at.speed && !at.speed_curve) return model;
   const next = setSpeed(model, id, s);
@@ -390,7 +391,7 @@ export function setClipReverse(model: EditorModel, id: string, on: boolean): Edi
     (c) => {
       if (Boolean(c.reverse) === on) return c;
       if (!on) return drop(c, "reverse");
-      if (!reverseCheck(model, c).ok) return c;
+      if (hasFilmDialogueTiming(c) || !reverseCheck(model, c).ok) return c;
       return { ...drop(c, "freeze", "speed_curve", "interpolate"), reverse: true };
     },
     true,
@@ -405,6 +406,7 @@ export function setClipFreeze(model: EditorModel, id: string, on: boolean): Edit
     (c) => {
       if (Boolean(c.freeze) === on) return c;
       if (!on) return drop(c, "freeze");
+      if (hasFilmDialogueTiming(c)) return c;
       return {
         ...drop(c, "reverse", "speed_curve", "interpolate", "stabilize"),
         freeze: true,
@@ -430,9 +432,9 @@ export function freezeAtPlayhead(
   t: number,
   hold: number = FREEZE_HOLD_S,
 ): { model: EditorModel; newId: string } | null {
-  if (model.clips.length + 2 > MAX_EDITOR_CLIPS) return null;
+  if (model.clips.length + 2 > editorClipLimit(model)) return null;
   const clip = layout(model.clips).find((c) => c.id === id);
-  if (!clip || clip.freeze || clip.reverse) return null;
+  if (!clip || clip.freeze || clip.reverse || hasFilmDialogueTiming(clip)) return null;
   const cut = splitClip(model, id, t);
   if (!cut) return null;
   const clips = layout(cut.model.clips);
@@ -522,6 +524,7 @@ export function setClipCurve(
       id,
     );
   }
+  if (hasFilmDialogueTiming(at)) return model;
   const clean = cleanCurve(points);
   if (!clean) return model;
   if (JSON.stringify(clean) === JSON.stringify(at.speed_curve)) return model;

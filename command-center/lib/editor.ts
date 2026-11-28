@@ -22,6 +22,17 @@
  * no provider) and ends as a file in the library.
  */
 
+import {
+  MAX_FILM_AUDIO_INPUTS,
+  MAX_FILM_STEMS,
+  canAddFilmStem,
+  filmMixForModel,
+  filmMixProblem,
+  hasFilmDialogueTiming,
+  keepActiveDialogue,
+  type FilmMix,
+  type FilmSoundRole,
+} from "@/lib/editorFilmMix";
 import { CAPTION_STYLE_IDS, isCaptionStyleId } from "@/lib/captionStyleTable";
 import {
   rampAbsolute,
@@ -143,6 +154,15 @@ export const MIN_CLIP_S = 0.1;
 /** The most clips the editor lets one picture track hold: each one's own
  *  sound is an input of the final mix (MAX_AUDIO_CLIPS). */
 export const MAX_EDITOR_CLIPS = MAX_AUDIO_CLIPS;
+/** The Film premaster mixes 32 inputs. Its entire shot stem consumes a single input. */
+export function editorAudioLimit(model: EditorModel): number {
+  return model.film_mix ? MAX_FILM_AUDIO_INPUTS : MAX_AUDIO_CLIPS;
+}
+
+/** Film shots share that stem, so a cut can hold up to 180 editable pictures. */
+export function editorClipLimit(model: EditorModel): number {
+  return model.film_mix ? MAX_FILM_STEMS : MAX_EDITOR_CLIPS;
+}
 /** The most texts: each is its own track, and a document has at most 32. */
 export const MAX_EDITOR_TEXTS = 24;
 /** The most music / sound-effect clips: each is its own A track too (so two
@@ -420,7 +440,7 @@ const UUID_RE =
 export const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 const DOC_REQUIRED = ["version", "width", "height", "fps", "tracks"];
-const DOC_KEYS = [...DOC_REQUIRED, "captions", "overlays", "shapes"];
+const DOC_KEYS = [...DOC_REQUIRED, "captions", "overlays", "shapes", "film_mix"];
 const TRACK_REQUIRED = ["id", "kind", "clips"];
 const TRACK_KEYS = [...TRACK_REQUIRED, "name"];
 const A_TRACK_KEYS = [...TRACK_KEYS, "role", "duck"];
@@ -573,6 +593,9 @@ export interface ClipMask {
 }
 
 export interface VideoClip {
+  /** Editor-only linked shot audio and speaking window in original file seconds. */
+  filmSoundRole?: FilmSoundRole;
+  filmDialogue?: [number, number];
   id: string;
   asset_id: string;
   start_s: number;
@@ -662,6 +685,8 @@ export interface Duck {
 
 /** A music or sound-effect clip on its own A track. */
 export interface SoundClip {
+  /** Preserve a grouped Film narration or music track across edits. */
+  filmTrackId?: string;
   id: string;
   asset_id: string;
   start_s: number;
@@ -750,6 +775,7 @@ export interface ChromaKey {
 export const OVERLAY_DEFAULTS = { x: 0.5, y: 0.5, w: 0.3, opacity: 1 } as const;
 
 export interface TimelineDoc {
+  film_mix?: FilmMix;
   version: 1;
   width: number;
   height: number;
@@ -764,6 +790,7 @@ export interface TimelineDoc {
 /** What the editor works on: the picture laid end to end, text on top, and
  *  anything else the document holds kept as it was. */
 export interface EditorModel {
+  film_mix?: FilmMix;
   width: number;
   height: number;
   fps: number;
@@ -1058,6 +1085,10 @@ export function validateTimeline(doc: unknown): string[] {
     if (tracks.length > MAX_TRACKS)
       problems.push(`timeline: at most ${MAX_TRACKS} tracks`);
   }
+  if ("film_mix" in doc) {
+    const problem = filmMixProblem(doc.film_mix, tracks, doc.captions);
+    if (problem) problems.push(`timeline: ${problem}`);
+  }
   let vTracks = 0;
   tracks.forEach((track, ti) => {
     const where0 = `tracks[${ti}]`;
@@ -1109,15 +1140,17 @@ export function validateTimeline(doc: unknown): string[] {
     (t): t is Record<string, unknown> & { clips: unknown[] } =>
       isObj(t) && Array.isArray(t.clips),
   );
-  let nAudio = 0;
+  const filmSound = isObj(doc.film_mix) && doc.film_mix.sound;
+  let nAudio = isObj(filmSound) && Array.isArray(filmSound.stem) && filmSound.stem.length ? 1 : 0;
   for (const t of counted) {
     if (t.kind === "A") nAudio += t.clips.length;
     if (t.kind === "V")
       nAudio += t.clips.filter((c) => isObj(c) && c.audio === true).length;
   }
-  if (nAudio > MAX_AUDIO_CLIPS)
+  const maxAudio = "film_mix" in doc ? MAX_FILM_AUDIO_INPUTS : MAX_AUDIO_CLIPS;
+  if (nAudio > maxAudio)
     problems.push(
-      `timeline: at most ${MAX_AUDIO_CLIPS} audio clips in one timeline`,
+      `timeline: at most ${maxAudio} audio clips in one timeline`,
     );
   if (counted.reduce((n, t) => n + t.clips.length, 0) > MAX_TOTAL_CLIPS)
     problems.push(`timeline: at most ${MAX_TOTAL_CLIPS} clips in one timeline`);
@@ -2733,6 +2766,8 @@ function shapeToDoc(s: ShapeLayer): Record<string, unknown> {
 
 export function toModel(doc: TimelineDoc): EditorModel {
   const v = doc.tracks.find((t) => t.kind === "V");
+  const roles = new Map(doc.film_mix?.sound?.stem.map((s) => [s.clip, s.role]));
+  const windows = new Map(doc.film_mix?.dialogue.map((r) => [r.clip, [r.in_s, r.out_s] as [number, number]]));
   const clips: VideoClip[] = (v?.clips ?? [])
     .map((c) => ({
       id: String(c.id),
@@ -2742,6 +2777,8 @@ export function toModel(doc: TimelineDoc): EditorModel {
       out_s: Number(c.out_s),
       speed: isNum(c.speed) ? c.speed : 1,
       audio: c.audio === true,
+      ...(roles.has(String(c.id)) ? { filmSoundRole: roles.get(String(c.id)) } : {}),
+      ...(windows.has(String(c.id)) ? { filmDialogue: windows.get(String(c.id)) } : {}),
       ...(isNum(c.gain_db) && c.gain_db !== 0 ? { gain_db: c.gain_db } : {}),
       ...(c.fit === "cover" || c.fit === "contain" || c.fit === "blur"
         ? { fit: c.fit as "cover" | "contain" | "blur" }
@@ -2787,6 +2824,7 @@ export function toModel(doc: TimelineDoc): EditorModel {
         gain_db: isNum(c.gain_db) ? c.gain_db : 0,
         fade_in_s: isNum(c.fade_in_s) ? c.fade_in_s : 0,
         fade_out_s: isNum(c.fade_out_s) ? c.fade_out_s : 0,
+        ...(doc.film_mix ? { filmTrackId: t.id } : {}),
         // Every clip of the track carries the track's own options: each
         // becomes a track of its own again in toDoc.
         ...(t.role === "music" || t.role === "speech" ? { role: t.role } : {}),
@@ -2814,6 +2852,7 @@ export function toModel(doc: TimelineDoc): EditorModel {
     width: doc.width,
     height: doc.height,
     fps: doc.fps,
+    ...(doc.film_mix ? { film_mix: doc.film_mix } : {}),
     clips,
     texts,
     sounds,
@@ -2832,12 +2871,14 @@ export function toModel(doc: TimelineDoc): EditorModel {
 export function toDoc(model: EditorModel): TimelineDoc {
   const tracks: TimelineTrack[] = [
     {
-      id: "v1",
+      id: model.film_mix ? "picture" : "v1",
       kind: "V",
       // `gap_s` is the editor's own: the document carries a gap in the clip's start_s.
       clips: layout(model.clips).map((laid) => {
         const c = { ...laid };
         delete c.gap_s;
+        delete c.filmSoundRole;
+        delete c.filmDialogue;
         return {
           ...c,
           in_s: ms(c.in_s),
@@ -2859,11 +2900,14 @@ export function toDoc(model: EditorModel): TimelineDoc {
   ]);
   let a = 1;
   const soundTracks: TimelineTrack[] = [];
+  const filmGroups = new Map<string, TimelineTrack[]>();
   for (const x of model.sounds) {
     while (used.has(`a${a}`)) a += 1;
-    used.add(`a${a}`);
-    soundTracks.push({
-      id: `a${a}`,
+    const source = x.filmTrackId;
+    const originalRole = source === "music" ? "music" : source === "narration" ? "speech" : undefined;
+    const trackId = source && !used.has(source) && (!originalRole || originalRole === x.role) ? source : `a${a}`;
+    const track: TimelineTrack = {
+      id: trackId,
       kind: "A",
       ...(x.role ? { role: x.role } : {}),
       ...(x.duck && x.role !== "speech"
@@ -2889,7 +2933,18 @@ export function toDoc(model: EditorModel): TimelineDoc {
           ...(x.loudnorm ? { loudnorm: true } : {}),
         },
       ],
-    });
+    };
+    // The original Film can tile music or narration many times on one track. Keep
+    // that group while its mix options agree and its clips can share the lane.
+    const groups = source ? filmGroups.get(source) : undefined;
+    const group = groups?.find((t) => t.role === track.role && JSON.stringify(t.duck) === JSON.stringify(track.duck) &&
+      t.clips.every((c) => x.start_s >= clipEnd(c) || ms(x.start_s + soundLength(x)) <= Number(c.start_s)));
+    if (group) group.clips.push(track.clips[0]);
+    else {
+      used.add(trackId);
+      soundTracks.push(track);
+      if (source) filmGroups.set(source, [...(groups ?? []), track]);
+    }
   }
   // Sounds go right after the picture (where a music track always sat).
   tracks.splice(1, 0, ...soundTracks);
@@ -2917,6 +2972,7 @@ export function toDoc(model: EditorModel): TimelineDoc {
     height: model.height,
     fps: model.fps,
     tracks,
+    ...(model.film_mix ? { film_mix: filmMixForModel(model) } : {}),
     ...(model.captions !== undefined ? { captions: model.captions } : {}),
     ...(model.overlays?.length
       ? {
@@ -3137,7 +3193,7 @@ export function addStill(
   model: EditorModel,
   asset: Pick<EditorAsset, "id">,
 ): EditorModel {
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return model;
+  if (model.clips.length >= editorClipLimit(model)) return model;
   const clip: VideoClip = {
     id: freshId(model, "c"),
     asset_id: asset.id,
@@ -3190,14 +3246,15 @@ export function appendAssetToDoc(
 /** How many sounds the final mix would have: every clip playing its own
  *  sound and every music / sound clip (MAX_AUDIO_CLIPS bounds them). */
 export function audioInputs(model: EditorModel): number {
-  return model.clips.filter((c) => c.audio).length + model.sounds.length;
+  const stem = model.film_mix && model.clips.some((c) => c.filmSoundRole && !c.freeze) ? 1 : 0;
+  return stem + model.clips.filter((c) => c.audio).length + model.sounds.length;
 }
 
 export function addClip(
   model: EditorModel,
   asset: Pick<EditorAsset, "id" | "durationS">,
 ): EditorModel {
-  if (!asset.durationS || model.clips.length >= MAX_EDITOR_CLIPS) return model;
+  if (!asset.durationS || model.clips.length >= editorClipLimit(model)) return model;
   const clip: VideoClip = {
     id: freshId(model, "c"),
     asset_id: asset.id,
@@ -3207,7 +3264,7 @@ export function addClip(
     speed: 1,
     // Its own sound, unless the mix is already full (it can be turned on
     // once something else is turned off).
-    audio: audioInputs(model) < MAX_AUDIO_CLIPS,
+    audio: audioInputs(model) < editorAudioLimit(model),
   };
   return { ...model, clips: layout([...model.clips, clip]) };
 }
@@ -3505,7 +3562,7 @@ export function minPieceS(c: Pick<VideoClip, "speed">, fps: number): number {
 
 /** Can clip `id` be split at timeline time `t` (both halves at least `minPieceS` of source)? */
 export function canSplit(model: EditorModel, id: string, t: number): boolean {
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return false;
+  if (model.clips.length >= editorClipLimit(model)) return false;
   const c = layout(model.clips).find((x) => x.id === id);
   if (!c) return false;
   // A clip with a speed curve is not split (the part left of the cut would
@@ -3543,7 +3600,7 @@ export function splitClipAtSource(
   id: string,
   cut: number,
 ): { model: EditorModel; newId: string } | null {
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return null;
+  if (model.clips.length >= editorClipLimit(model)) return null;
   const c = layout(model.clips).find((x) => x.id === id);
   if (!c || c.speed_curve || c.reverse || c.freeze) return null;
   const at = ms(cut);
@@ -3591,7 +3648,7 @@ function splitAt(
   fitPieceFades(second);
   fitPieceAnims(first);
   fitPieceAnims(second);
-  if (second.audio && audioInputs(model) >= MAX_AUDIO_CLIPS)
+  if (second.audio && audioInputs(model) >= editorAudioLimit(model))
     second.audio = false;
   if (c.move) {
     // The move goes on across the cut: the first half ends where the second
@@ -3658,6 +3715,7 @@ export function setSpeed(
   speed: number,
 ): EditorModel {
   const s = clamp(ms(speed), SPEED_MIN, SPEED_MAX);
+  if (model.clips.some((c) => c.id === id && hasFilmDialogueTiming(c)) && speed !== 1) return model;
   return {
     ...model,
     clips: layout(
@@ -3677,9 +3735,10 @@ export function setClipAudio(
   id: string,
   audio: boolean,
 ): EditorModel {
-  if (audio && audioInputs(model) >= MAX_AUDIO_CLIPS) return model;
+  if (audio && audioInputs(model) >= editorAudioLimit(model)) return model;
   // A frozen frame has no sound (the document refuses both).
-  if (audio && model.clips.find((c) => c.id === id)?.freeze) return model;
+  const target = model.clips.find((c) => c.id === id);
+  if (audio && (target?.freeze || target?.filmSoundRole)) return model;
   return {
     ...model,
     clips: model.clips.map((c) => (c.id === id ? { ...c, audio } : c)),
@@ -3782,7 +3841,7 @@ export function detachClipAudio(
 
 /** Can one more clip go on the picture lane? */
 export function canInsertClip(model: EditorModel): boolean {
-  return model.clips.length < MAX_EDITOR_CLIPS;
+  return model.clips.length < editorClipLimit(model);
 }
 
 /**
@@ -3797,12 +3856,12 @@ export function insertClipCopy(
   source: VideoClip,
   afterId: string | null,
 ): { model: EditorModel; id: string } | null {
-  if (!canInsertClip(model)) return null;
+  if (!canInsertClip(model) || (source.filmSoundRole && !canAddFilmStem(model))) return null;
   const id = freshId(model, "c");
   const copy: VideoClip = withoutTransition({
     ...(JSON.parse(JSON.stringify(source)) as VideoClip),
     id,
-    audio: source.audio && audioInputs(model) < MAX_AUDIO_CLIPS,
+    audio: source.audio && audioInputs(model) < editorAudioLimit(model),
   });
   // A gap belongs to a place on the lane, not to the clip that followed it.
   delete copy.gap_s;
@@ -3831,7 +3890,7 @@ export function removeClip(model: EditorModel, id: string): EditorModel {
   const g = gapOf(clips[i]);
   const rest = clips.filter((c) => c.id !== id);
   if (g > 0 && i < rest.length) rest[i] = { ...rest[i], gap_s: ms(gapOf(rest[i]) + g) };
-  return { ...model, clips: layout(rest) };
+  return { ...model, clips: layout(model.film_mix ? keepActiveDialogue(rest) : rest) };
 }
 
 /** Move a clip one place earlier (-1) or later (+1). A gap stays where it is on the timeline: it belongs to the place
@@ -3929,7 +3988,7 @@ export function soundLength(x: Pick<SoundClip, "in_s" | "out_s">): number {
 export function canAddSound(model: EditorModel): boolean {
   return (
     model.sounds.length < MAX_EDITOR_SOUNDS &&
-    audioInputs(model) < MAX_AUDIO_CLIPS
+    audioInputs(model) < editorAudioLimit(model)
   );
 }
 

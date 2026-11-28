@@ -13,7 +13,7 @@ What is faked, and only this:
   * the provider (LabAdapter, through the resolver interface the worker uses: model id -> adapter);
   * ffmpeg/ffprobe (LabMedia: the real Media.copy_input and the real media_library.store_generated, with only the probe, the
     thumbnail/proxy encode, the last-frame extract, the narration mix and the loudness faked);
-  * the assembly's render and probe (test_sec_film_assembly_worker's fakes), while the REAL modules.film_assembly.assemble_segment is
+  * the assembly's render, probe and transcription, while the REAL modules.film_assembly.assemble_segment is
     run through the orchestrator's ``assemble=`` hook with ``db=<FilmRest>`` exactly as the orchestrator calls it, so its own REST
     clients (AssemblyStore/MediaStore, built by clients_from) also go through the stand-in.
 Every row, charge, capture and release asserted below is the database's.
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import threading
 import uuid
 from decimal import Decimal
@@ -32,10 +33,13 @@ from urllib.parse import urlsplit
 import psycopg
 import pytest
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from modules import creative_worker as cw
+from modules import editor_export as ee
 from modules import film_assembly as fa
 from modules import film_orchestrator as fo
+from modules import film_timeline as ft
 from modules import media_library as ml
 
 import test_sec_film_assembly_worker as asm_lab
@@ -319,8 +323,11 @@ class LabMedia(fo.Media):
         if kind == "video":
             return VIDEO_S
         if kind == "audio":
-            return asm_lab.FILM_S if Path(path).name.startswith("narration") else SCENE_TTS_S
+            return asm_lab.FILM_S
         return None
+
+    def narration_duration(self, path, scene_seconds):
+        return SCENE_TTS_S
 
     def narration_mix(self, clips, out):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -344,21 +351,26 @@ class Lab:
         self.assembled: list = []
 
     def assemble(self, seg, *, worker_id, db, media_root, tools):
-        """The orchestrator's own call into the REAL assembly, with only its render and probe faked."""
+        """The orchestrator's own call into the real assembly with fixture render, probe and transcription."""
         self.assembled.append((seg["id"], worker_id))
-        return fa.assemble_segment(seg, worker_id=worker_id, db=db, media_root=media_root, tools=tools,
-                                   deps=asm_lab.deps(seg["org_id"]))
 
-    def worker(self, ads, worker_id="w-1", stop=None, **kw):
-        media = LabMedia(ml.MediaStore(URL, KEY, session=self.pg), self.media_root, self.tools)
+        def transcribe(path, language):
+            return [{"start": 0.30, "end": 1.2, "word": "It begins."},
+                    {"start": 10.30, "end": 11.2, "word": "It ends."}]
+
+        return fa.assemble_segment(seg, worker_id=worker_id, db=db, media_root=media_root, tools=tools,
+                                   deps=asm_lab.deps(seg["org_id"], transcribe=transcribe))
+
+    def worker(self, ads, worker_id="w-1", stop=None, *, media=None, assemble=None, **kw):
+        media = media or LabMedia(ml.MediaStore(URL, KEY, session=self.pg), self.media_root, self.tools)
         kw.setdefault("env", {fo.ASSEMBLY_FLAG: "on"})
         return fo.FilmOrchestrator(self.rest, ads.get, worker_id=worker_id, media=media, out_dir=self.root / f"out-{worker_id}",
-                                   media_root=self.media_root, tools=self.tools, assemble=self.assemble, heartbeat_seconds=0,
+                                   media_root=self.media_root, tools=self.tools, assemble=assemble or self.assemble, heartbeat_seconds=0,
                                    poll_seconds=0, sleep=lambda s: None, stop=stop, **kw)
 
     # -- the browser's side, as the org's people ---------------------------------
-    def started(self, o):
-        fid = self.d.film(o, SETTINGS, SCENES)
+    def started(self, o, *, captions_mode="none"):
+        fid = self.d.film(o, {**SETTINGS, "captions_mode": captions_mode}, SCENES)
         q = self.d.quote(o.admin, fid)
         assert q["startable"] is True, (q["blocked_by"], q["refusals"])
         seg = self.d.start(o.admin, fid, q["quote_id"], self.d.key())
@@ -412,8 +424,9 @@ def settled_money_holds(lab, o, sid, before_balance):
 
 # ── the happy path ────────────────────────────────────────────────────────────
 
-def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_the_charges(lab, a):
-    fid, seg = lab.started(a)
+@pytest.mark.parametrize("captions_mode", ["none", "sidecar", "both"])
+def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_the_charges(lab, a, captions_mode):
+    fid, seg = lab.started(a, captions_mode=captions_mode)
     before = lab.d.account(a.org)[0]
     ads = adapters()
     for ad in ads.values():
@@ -431,6 +444,21 @@ def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_
     assert lab.assembled == [(seg["id"], "w-1")]
     s = asm_lab.seg_json(lab.d, seg["id"])
     assert s["assembly"]["status"] == "completed" and s["assembly"]["asset_id"]
+    master, vtt, snapshot, editor_doc = lab.d.su(
+        "select master_asset_id::text, vtt_asset_id::text, snapshot, editor_doc from public.film_editor_cuts where segment_id = %s",
+        [seg["id"]],
+    )[0]
+    assert master == s["assembly"]["asset_id"]
+    assert snapshot["cut_sha256"] == ft.cut_hash(snapshot["doc"], snapshot["sound"])
+    assert snapshot["caption_mode"] == editor_doc["film_mix"]["caption_mode"] == captions_mode
+    if captions_mode == "none":
+        assert vtt is None and snapshot["caption_cues"] == [] and "captions" not in editor_doc
+    else:
+        assert vtt == snapshot["vtt_asset_id"]
+        assert [cue["text"] for cue in editor_doc["captions"]["cues"]] == ["It begins.", "It ends."]
+        assert snapshot["caption_cues"] == editor_doc["captions"]["cues"]
+        assert ("captions" in snapshot["doc"]) == (captions_mode == "both")
+        assert ml.asset_file(lab.media_root, vtt, "original").read_text().startswith("WEBVTT\n")
     status, captured = settled_money_holds(lab, a, seg["id"], before)
     assert status == "settled" and captured > 0
     assert lab.d.film_row(fid)[0] == "ready"
@@ -447,10 +475,104 @@ def test_happy_path_real_worker_makes_every_take_assembles_and_captures_exactly_
     called = {c[1] for c in lab.pg.calls if c[0] == "rpc"}
     assert called >= {"film_claim_segment", "film_studio_on_for", "film_begin_take", "film_take_job", "advance_creative_job",
                       "register_asset", "attach_creative_job_assets", "film_take_succeeded", "finish_creative_job",
-                      "record_creative_job_cost", "film_begin_assembly", "film_heartbeat_segment", "film_record_assembly",
+                      "record_creative_job_cost", "film_begin_assembly", "film_heartbeat_segment", "film_record_editor_assembly",
                       "film_settle_segment"}, called
+    assert not lab.pg.rpcs("film_record_assembly")
     # The worker found nothing more to do.
     assert lab.worker(adapters()).run_once() is None
+
+
+def test_an_assembled_film_exports_a_saved_edit_as_a_separate_private_video(lab, a):
+    tools = ml.find_tools()
+    if tools is None:
+        pytest.skip("local Film assembly and export need FFmpeg and FFprobe")
+
+    def encode(name, source, options):
+        file = lab.root / name
+        subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", source,
+                        *options, "-threads", "1", str(file)], check=True, capture_output=True)
+        return file.read_bytes()
+
+    ads = adapters()
+    ads["img-key"].payload = encode("frame.png", "color=c=navy:s=320x180", ["-frames:v", "1"])
+    ads["vid-clip"].payload = encode("shot.mp4", "testsrc2=s=320x180:r=24:d=10", ["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+    ads["tts-a"].payload = encode("voice.mp3", "sine=frequency=440:duration=2", ["-c:a", "libmp3lame"])
+    store = ml.MediaStore(URL, KEY, session=lab.pg)
+    media = fo.Media(store, lab.media_root, tools)
+
+    def assemble(seg, **kw):
+        def transcribe(path, language):
+            return [{"start": 0.3, "end": 1.2, "word": "It begins."}, {"start": 10.3, "end": 11.2, "word": "It ends."}]
+
+        return fa.assemble_segment(seg, deps=fa.Deps(env={fa.ENABLE_ENV: "on"}, transcribe=transcribe), **kw)
+
+    fid, seg = lab.started(a, captions_mode="sidecar")
+    filmed = lab.worker(ads, media=media, assemble=assemble).run_once()
+    assert filmed and (filmed.result, filmed.reason) == ("settled", "completed"), filmed
+    master = asm_lab.seg_json(lab.d, seg["id"])["assembly"]["asset_id"]
+    master_path = ml.asset_file(lab.media_root, master, "original")
+    original_bytes = master_path.read_bytes()
+    original = fa.probe_output(tools.ffprobe, master_path)
+    assert original.has_audio and original.duration_s == pytest.approx(18, abs=0.12)
+
+    def rpc(query, *params):
+        return lab.d.one("authenticated", a.admin, query, list(params))
+
+    before = lab.d.account(a.org)
+    scope = (a.org, fid, master)
+    get_cut = "select public.get_film_editor_cut(%s, %s, %s)"
+    imported_cut = rpc(get_cut, *scope)
+    assert imported_cut["doc"]["film_mix"]["caption_mode"] == "sidecar"
+    assert [cue["text"] for cue in imported_cut["doc"]["captions"]["cues"]] == ["It begins.", "It ends."]
+    imported = rpc("select public.import_film_editor_cut(%s, %s, %s, %s)", *scope, uuid.uuid4())
+    project = imported["project_id"]
+    assert imported["created"]
+    edited = rpc(get_cut, *scope)["doc"]
+    last_clip = edited["tracks"][0]["clips"][-1]
+    last_clip["out_s"] -= 1
+    save = "select public.save_editor_project(%s, %s, null, %s)"
+    assert rpc(save, project, 1, Jsonb(edited)) == 2
+    assert lab.d.account(a.org) == before
+
+    price = lab.d.su("select credits_per_minute_1080p from public.editor_export_hires_prices")[0][0]
+    lab.d.su("update public.editor_export_hires_prices set credits_per_minute_1080p = 2")
+    try:
+        quote = rpc("select public.quote_editor_export(%s, 2, 'project')", project)
+        assert quote["credits"] == 2 and quote["may_pay"], quote
+        export_id = str(rpc("select public.request_editor_export(%s, 2, 'project', %s::numeric)", project, quote["credits"]))
+    finally:
+        lab.d.su("update public.editor_export_hires_prices set credits_per_minute_1080p = %s", [price])
+
+    # A later save must not change what the queued worker is about to render.
+    revision_two_end = last_clip["out_s"]
+    last_clip["out_s"] -= 0.5
+    assert rpc(save, project, 2, Jsonb(edited)) == 3
+    claim = store.claim_export("editor-w-1")
+    assert (claim["id"], claim["project_id"], claim["rev"], claim["status"]) == (export_id, project, 2, "rendering")
+    assert claim["film_mix_authorized"] is True
+    assert claim["doc"]["tracks"][0]["clips"][-1]["out_s"] == revision_two_end
+    assert ee.run_export(claim, store=store, media_root=lab.media_root, worker_id="editor-w-1", tools=tools) == "done"
+
+    status, rev, asset, charge = lab.d.su("select status, rev, asset_id::text, charged_credits from public.editor_exports where id = %s",
+                                         [export_id])[0]
+    assert (status, rev, charge) == ("done", 2, 2)
+    assert asset and asset != master
+    source, provenance = lab.d.su("select source, provenance from public.media_assets where id = %s", [asset])[0]
+    assert source == "render" and provenance == {"tool": "editor", "editor_project": project, "editor_export": export_id,
+                                                  "rev": 2, "film_mix_format": 2, "caption_mode": "sidecar"}
+    export_path = ml.asset_file(lab.media_root, asset, "original")
+    rendered = fa.probe_output(tools.ffprobe, export_path)
+    assert rendered.has_audio and rendered.duration_s == pytest.approx(17, abs=0.12)
+    assert (rendered.width, rendered.height) == (original.width, original.height) == (1920, 1080)
+    assert lab.d.account(a.org) == (before[0] - 2, before[1])
+    assert [(amount, state, captured) for job, amount, state, captured in lab.d.holds(a.org)
+            if job == f"ee:{export_id}"] == [(quote["hold"], "captured", 2)]
+    assert lab.d.act("authenticated", a.viewer, "select id::text from public.media_assets where id = %s", [asset]) == [(asset,)]
+    outsider = lab.d.new_org()
+    assert lab.d.act("authenticated", outsider.viewer, "select id from public.media_assets where id = %s", [asset]) == []
+    assert master_path.read_bytes() == original_bytes
+    assert rpc(get_cut, *scope)["doc"] == imported_cut["doc"]
+    assert lab.d.film_row(fid)[0] == "ready"
 
 
 # ── provider outage, timeout ──────────────────────────────────────────────────

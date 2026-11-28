@@ -5,7 +5,7 @@ memory limit; the measured assembly peaks at 572 MB in one ffmpeg and 535 MB ano
 mark being reclaimable page cache, docs/FILM_ASSEMBLY_MEASUREMENT.md) holds the segment's lease for its whole
 life. When every take is terminal it calls ``film_begin_assembly`` (0171: ``assembly_status`` planned →
 running) and then :func:`assemble_segment` here, on the same lease and with its heartbeat still running. From
-there until ``film_record_assembly`` everything is this module's; the worker settles afterwards. The contract is
+there through recording the result everything is this module's; the worker settles afterwards. The contract is
 written out in docs/studio/NIGHTSHIFT_AI.md ("Assembly handoff").
 
 Why it is shaped this way
@@ -27,6 +27,8 @@ Why it is shaped this way
   that go into the cut are cached per narration file (Whisper at temperature 0, read back on a retry), so a
   retry computes the same cut, finds the file a crashed attempt registered and records it without rendering
   again. A retry after the record is answered by 0171 once only: no double charge.
+* **Editable source.** ``film_record_editor_assembly`` records the completed master and its original timeline,
+  caption cues, and chosen takes in the same transaction. The original completion RPC supports older schemas.
 * **No silent quality fallback (CLAUDE.md rule 4).** A missing or unfinished clip, captions asked for and not
   producible (a word the narration's segments do not place included), too little disk for the fast
   intermediates, a render that used ``render_backend``'s compact (second lossy generation) encode anyway, an
@@ -65,6 +67,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
 from modules import editor_export
+from modules import film_editor_snapshot
 from modules import film_mix
 from modules import film_timeline as ft
 from modules import media_library as ml
@@ -457,6 +460,11 @@ class AssemblyStore:
         return self._call("film_record_assembly", {"p_segment": segment_id, "p_worker": worker, "p_ok": bool(ok),
                                                    "p_result_asset": asset_id}) or {}
 
+    def record_editor(self, segment_id: str, worker: str, asset_id: str, snapshot: dict) -> Optional[dict]:
+        """Complete a master and its editable snapshot in one database transaction."""
+        return self._call("film_record_editor_assembly", {"p_segment": segment_id, "p_worker": worker,
+                                                          "p_master": asset_id, "p_snapshot": snapshot}, missing_ok=True)
+
     def assembly_progress(self, segment_id: str, worker: str, pct: Optional[float]) -> bool:
         """0246: the running assembly's measured percent. False when it is not this worker's running assembly."""
         return self._call("film_segment_assembly_progress", {"p_segment": segment_id, "p_worker": worker,
@@ -764,10 +772,27 @@ def clients_from(db) -> tuple:
     return AssemblyStore(media), media
 
 
+def _record_completed(store: AssemblyStore, segment: str, worker: str, result: Mapping) -> dict:
+    snapshot = result.get("editor_snapshot")
+    record_editor = getattr(store, "record_editor", None)
+    if snapshot is not None and record_editor is not None:
+        try:
+            recorded = record_editor(segment, worker, result["asset_id"], snapshot)
+        except DbRefused as e:
+            if e.word != "snapshot_invalid":
+                raise
+            logger.warning("film assembly %s: editable cut refused; completing the master", segment)
+        else:
+            if recorded is not None:
+                return recorded
+            # An older database can record the master without the new snapshot RPC.
+    return store.record(segment, worker, True, result["asset_id"])
+
+
 def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tools: ml.Tools,
                      db=None, store: Optional[AssemblyStore] = None, media: Optional[ml.MediaStore] = None,
                      deps: Optional[Deps] = None) -> AssemblyOutcome:
-    """Assemble one segment whose ``assembly_status`` is running, and record the outcome with 0171.
+    """Assemble one running segment and record its outcome on the current lease.
 
     The film worker calls it as ``assemble_segment(segment, worker_id=..., db=<FilmRest>, media_root=..., tools=...)``
     (modules/film_orchestrator.py); tests pass ``store`` and ``media`` instead. Returns the outcome. A decision is always
@@ -804,7 +829,7 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
                            media_root=Path(media_root), tools=tools, deps=deps, registered=registered)
         sha = result["sha"]
         try:
-            rec = store.record(seg_id, worker_id, True, result["asset_id"])
+            rec = _record_completed(store, seg_id, worker_id, result)
         except DbRefused as e:
             if e.word == "lease_lost":
                 raise _LeaseLost() from None
@@ -878,6 +903,35 @@ def _fail(store: AssemblyStore, seg_id: str, worker: str, reason: str, detail: s
             return AssemblyOutcome(False, reason=reason, detail=detail, cut_sha256=sha)
         raise
     return AssemblyOutcome(False, reason=reason, detail=detail, cut_sha256=sha, recorded=True, segment=rec)
+
+
+def _editor_snapshot(
+    cut: ft.Cut, segment_id: str, vtt_id: Optional[str], narration_take: Optional[Mapping],
+) -> Optional[dict]:
+    try:
+        return film_editor_snapshot.build_snapshot(
+            cut, mix_format=MIX_FORMAT, vtt_asset_id=vtt_id,
+            narration_take_id=(narration_take or {}).get("id"),
+        )
+    except (KeyError, TypeError, ValueError) as e:
+        logger.warning("film assembly %s: editable cut could not be built (%s)", segment_id, type(e).__name__)
+        return None
+
+
+def _same_registered_cut(previous: Mapping, expected: Mapping, srt: Optional[str], vtt_id: Optional[str], media_root: Path) -> bool:
+    if any(previous.get(key) != value for key, value in expected.items()) or previous.get("captions_asset_id") != vtt_id:
+        return False
+    if vtt_id is None:
+        return True
+    if not srt:
+        return False
+    # The sidecar text is outside the picture/sound hash. Confirm that these
+    # re-derived cues describe the VTT the original attempt actually stored.
+    try:
+        with ml.asset_file(media_root, vtt_id, "original").open("rb") as f:
+            return f.read(ml.CAPTION_MAX_BYTES + 1) == vtt_text(srt).encode("utf-8")
+    except OSError:
+        return False
 
 
 def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, *, store: AssemblyStore,
@@ -960,6 +1014,8 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
     width, height = norm["width"], norm["height"]
     aid = master_asset_id(seg_id, sha)
     vtt_id = captions_asset_id(seg_id, sha) if cut.srt else None
+    prov = {"film_segment_id": seg_id, "film_id": film_id, "film_version": segment.get("film_version"),
+            "cut_sha256": sha, "cut_format": ft.FORMAT_VERSION, "mix_format": MIX_FORMAT, "tool": "film_assembly"}
 
     # Idempotent per cut: a crashed attempt that registered this very file hands it in instead of a new render.
     prev = {ml.canonical_id(r["id"]): r for r in store.assets(org, [aid])}.get(aid)
@@ -968,8 +1024,10 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
         _check_master(prev, media_root, aid, cut.length_s)
         # The loudness it was recorded with goes on the outcome, as on a fresh render (never "not measured" for a measured file).
         loud = _as_dict(prev_prov.get("sound")).get("master_loudness")
+        snapshot = (_editor_snapshot(cut, seg_id, vtt_id, narr_take)
+                    if _same_registered_cut(prev_prov, prov, cut.srt, vtt_id, media_root) else None)
         return {"asset_id": aid, "sha": sha, "length_s": cut.length_s, "rendered": False, "captions_asset_id": vtt_id,
-                "loudness": loud if isinstance(loud, dict) else None}
+                "loudness": loud if isinstance(loud, dict) else None, "editor_snapshot": snapshot}
     # A master an earlier mix registered under this id is not this mix's: it is rendered again, never handed in.
 
     need = disk_needed_mb(width, height, cut.length_s, len((cut.sound or {}).get("stem") or []))
@@ -1033,15 +1091,12 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
     if not store.heartbeat(seg_id, worker):
         raise _LeaseLost()
 
-    prov = {"film_segment_id": seg_id, "film_id": film_id, "film_version": segment.get("film_version"),
-            "cut_sha256": sha, "cut_format": ft.FORMAT_VERSION, "tool": "film_assembly"}
     if dropped_words:
         # Recorded on the film itself (its library row), so "we dropped these" survives into what a person reads. At most
         # 50 listed (0038 caps provenance at 16 KB); the count is always the whole number.
         prov["captions_dropped_words"] = {"count": len(dropped_words), "words": dropped_words[:50],
                                           "reason": "outside every scene's narration: a transcription artefact"}
     # The film's QC record a person reads (its library row, shown on the finished film), as the dropped caption words are.
-    prov["mix_format"] = MIX_FORMAT
     prov["sound"] = sound_record(cut, mixed)
     if vtt_id:
         vtt = work / "captions.vtt"
@@ -1066,7 +1121,8 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
                              "(deleted meanwhile?): retry the assembly")
     _check_master(row, media_root, aid, cut.length_s)
     return {"asset_id": aid, "sha": sha, "length_s": cut.length_s, "rendered": True, "captions_asset_id": vtt_id,
-            "dropped_words": dropped_words, "loudness": mixed.loudness}
+            "dropped_words": dropped_words, "loudness": mixed.loudness,
+            "editor_snapshot": _editor_snapshot(cut, seg_id, vtt_id, narr_take)}
 
 
 def sound_record(cut: ft.Cut, mixed: film_mix.Mixed) -> dict:

@@ -12,6 +12,7 @@ import { adoptSession, enteringIds, initialView, parseViewMemory, VIEW_MEMORY_KE
 import { planItems } from "@/lib/studio/planGrid";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
+import type { FilmEditorScope } from "@/lib/studio/filmEditor";
 import { ScenarioChoice } from "@/components/brain/ScenarioChoice";
 import { StudioScenarioContext } from "./scenario-offer";
 import { CanvasActiveContext } from "@/components/studio-canvas/canvasActive";
@@ -127,7 +128,11 @@ const cardOf = (nodeId: string) => (/^scene#\d+:(keyframe|clip)$/.test(nodeId) ?
  * Below 1024 px the page's own three-way tabs (StudioSplit: Chat · Plan · My canvas) choose the view, and this column's switch is
  * not drawn.
  */
-export function PlanColumn({ initialSession, children }: { initialSession: string | null; children: ReactNode }) {
+export function PlanColumn({ initialSession, children, editorScope = null }: {
+  initialSession: string | null;
+  children: ReactNode;
+  editorScope?: FilmEditorScope | null;
+}) {
   const { t } = useI18n();
   const c = t.studioLive;
   const p = c.plan;
@@ -633,7 +638,7 @@ export function PlanColumn({ initialSession, children }: { initialSession: strin
             ) : null}
             {filmKey && onScreen && (making || heardFilm || briefFilm) ? (
               <div className="plan-live-below" data-testid="plan-live-below">
-                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry} />
+                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry} editorScope={editorScope} />
               </div>
             ) : null}
             {body}

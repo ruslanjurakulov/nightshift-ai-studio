@@ -328,6 +328,86 @@ class FlagTest(Base):
         self.assertEqual(len(self.render_calls), 1)
 
 
+class EditorSnapshotTest(Base):
+    def record_editor(self, db, seg, worker, asset, snapshot):
+        return db.record(seg, worker, True, asset)
+
+    def test_the_master_record_uses_the_exact_rendered_sources_and_sidecar_cues(self):
+        film = self.film(captions="sidecar")
+        film.scenes[1].update(transition_in="crossfade", sound_role="dialogue")
+        db = film.db()
+        db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+        deps = self.fake_deps(db, has_audio=lambda path, mime: True)
+
+        outcome = run(db, self.root, deps=deps)
+        self.assertTrue(outcome.ok, outcome)
+        args = db.record_editor.call_args.args
+        self.assertEqual(args[:3], (SEG, "w-1", outcome.asset_id))
+        snapshot = args[3]
+        cut = deps.mix.calls[0]
+        self.assertEqual(snapshot["doc"], cut.doc)
+        self.assertEqual(snapshot["sound"], cut.sound)
+        self.assertEqual(snapshot["cut_sha256"], ft.cut_hash(snapshot["doc"], snapshot["sound"]))
+        self.assertEqual(snapshot["vtt_asset_id"], outcome.captions_asset_id)
+        self.assertEqual(snapshot["caption_mode"], "sidecar")
+        self.assertNotIn("captions", snapshot["doc"])
+        self.assertEqual(snapshot["caption_cues"], list(cut.caption_cues))
+        self.assertEqual(len(snapshot["caption_cues"]), 2)
+        self.assertEqual(snapshot["caption_cues"][0]["text"], "Scene 1 speaks.")
+        self.assertEqual(snapshot["dialogue_regions"], [{
+            "scene_id": film.scenes[1]["id"], "start_s": 3.25, "end_s": 5.75,
+        }])
+        self.assertEqual(snapshot["plan"]["audio"]["narration"]["take_id"], film.takes[-1]["id"])
+        for scene, take, clip in zip(snapshot["plan"]["scenes"], film.takes, cut.doc["tracks"][0]["clips"]):
+            self.assertEqual(scene["shots"][0]["take_id"], take["id"])
+            self.assertEqual(scene["shots"][0]["timeline_clip_id"], clip["id"])
+        self.assertEqual(snapshot["asset_ids"], sorted(film.assets))
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+
+    def test_a_snapshot_refusal_or_missing_rpc_still_records_the_master_exactly_once(self):
+        for refusal in (None, fa.DbRefused("film_record_editor_assembly", 400, "snapshot_invalid")):
+            with self.subTest(refusal=refusal):
+                db = self.film().db()
+                db.record_editor = mock.Mock(return_value=None, side_effect=refusal)
+                outcome = run(db, self.root, deps=self.fake_deps(db))
+                self.assertTrue(outcome.ok, outcome)
+                db.record_editor.assert_called_once()
+                self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+
+    def test_a_retry_uses_the_registered_master_and_checks_the_saved_sidecar_before_staging(self):
+        for changed_sidecar in (False, True):
+            with self.subTest(changed_sidecar=changed_sidecar):
+                db = self.film(captions="sidecar").db()
+                db.record_editor = mock.Mock(side_effect=fa.DbUnavailable("timeout recording editable cut"))
+                deps = self.fake_deps(db)
+                original_store = deps.store_captions
+                original_path = []
+
+                def persist_caption(path, *, asset_id, **kwargs):
+                    registered = original_store(path, asset_id=asset_id, **kwargs)
+                    target = ml.asset_file(self.root, asset_id, "original")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(path.read_bytes())
+                    original_path.append(target)
+                    return registered
+
+                deps.store_captions = persist_caption
+                with self.assertRaises(fa.DbUnavailable):
+                    run(db, self.root, deps=deps)
+                original_args = db.record_editor.call_args.args
+                if changed_sidecar:
+                    original_path[0].write_text("WEBVTT\n\n", encoding="utf-8")
+                db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+                outcome = run(db, self.root, deps=deps)
+                self.assertTrue(outcome.ok, outcome)
+                self.assertFalse(outcome.rendered)
+                self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+                if changed_sidecar:
+                    db.record_editor.assert_not_called()
+                else:
+                    db.record_editor.assert_called_once_with(*original_args)
+
+
 # ── money and retries ────────────────────────────────────────────────────────
 
 class MoneyTest(Base):

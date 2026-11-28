@@ -3574,3 +3574,13 @@ private WebSocket deployment separately before rollout. Supabase checks topic ac
 Every reread applies Film Studio authorization again, and the application leaves the topic after a denied read.
 Run the 0247 rollback first if removing 0198 or an earlier Film Studio migration.
 See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [the rollback](sql/rollback_0247_film_realtime.sql).
+
+## 0257 — Open a completed Film cut in Editor
+
+Apply in one transaction after 0054, 0171 and 0198. The assembly worker records a validated cut and its completed master in one transaction on the segment lease. The stored source includes the canonical cut and sound plan, scene, shot and take identity, captions and media references. Legacy assembly completion continues to work and leaves no editable source. A source is eligible when the exact current segment has settled with the recorded master and the Film is ready.
+
+The Film route scopes the request to the active workspace. The database requires the workspace's Film switch and editor membership. Import rechecks all original media, the master and the VTT, and creates one Editor project per cut through the existing project quota and validation. Request keys replay that project. Saving or importing a cut leaves the Film and its credit ledger unchanged. The Editor can still read the source identity and play the approved master after editing its own copy.
+
+Only imported projects may carry the Film mix, and their revisions keep its supported format. The export queue stamps authorization from the private import link. Older queued jobs have the authorization off by default.
+
+Rollback disables the handoff and retains the private snapshot and request tables, all Editor projects, and the authorization already recorded on queued export revisions. Reapply 0257 to restore the existing project links and guards. Run the [rollback](sql/rollback_0257_film_editor_handoff.sql) before removing 0198 or an earlier Film migration. [Film to Editor contract](studio/FILM_EDITOR_HANDOFF.md)

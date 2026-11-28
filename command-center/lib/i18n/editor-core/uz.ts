@@ -6,6 +6,11 @@ import type { CoreDictionary } from "./en";
  * QORALAMASI: ona tili egasi oʻqib chiqishi kerak.
  */
 export const coreUz: CoreDictionary = {
+  previewSidecar: "Alohida subtitrni oldindan koʻrishda chiqarish",
+  originalFilm: "Asl film bilan solishtirish",
+  frameAndGuides: "Kadr va yoʻriqchalar",
+  filmWorkspace: "Filmni montaj qilish maydoni",
+  filmMixPreview: "Asl filmda yakuniy ovoz eshitiladi. Tahrirlangan ovoz yoʻllari eksport vaqtida yakuniy ishlovdan oʻtadi.",
   tools: {
     label: "Taymlayn asbobi",
     trim: "Qirqish",

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CanvasActiveContext } from "./canvasActive";
-import { AlignLeft, Check, ChevronDown, Film, GitBranch, Hand, Layers, LayoutGrid, Maximize, Minus, MousePointer2, Palette, Plus, Projector, RotateCcw, Search, X, ZoomIn, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, Check, ChevronDown, Film, GitBranch, Hand, Layers, LayoutGrid, Maximize, Minus, MousePointer2, Palette, Plus, Projector, RotateCcw, Search, X, ZoomIn, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { useShell } from "@/components/shell/ShellContext";
@@ -1212,7 +1212,7 @@ export function ProjectBar({
   filmStudio: boolean;
   onSearch?: () => void;
   inline: boolean;
-  view: "canvas" | "timeline";
+  view: "canvas" | "timeline" | "live";
   /** The Timeline names the project it shows; the canvas is the person's sketch. */
   title?: string;
   sub?: string;
@@ -1238,6 +1238,7 @@ export function ProjectBar({
   }, []);
   const film = filmId ?? lastFilm;
   const timelineHref = path(film ? `/studio?view=timeline&film=${film}` : "/studio?view=timeline");
+  const liveHref = path(film ? `/studio?view=live&film=${film}` : "/studio?view=live");
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1257,6 +1258,7 @@ export function ProjectBar({
   // The Timeline view answers "not open yet" unless projects are on (studio/page.tsx passes the same switch), so the way in is
   // offered only then. On the Timeline itself it stays, or the person would have no way back from that page.
   const timelineOpen = filmStudio || view === "timeline";
+  const liveOpen = filmStudio || view === "live";
   return (
     <div className={inline ? "cv-pbar is-inline" : "cv-pbar"}>
       <div className="relative min-w-0" ref={menu}>
@@ -1271,6 +1273,7 @@ export function ProjectBar({
           <div className="cv-pop" role="menu" aria-label={c.switcher}>
             <p className="cv-pop-h">{c.views}</p>
             <MenuLink href={path("/studio")} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
+            {liveOpen && <MenuLink href={liveHref} icon={<Activity aria-hidden className="size-4" />} label={t.studioLive.label} current={view === "live"} testid="menu-live" />}
             {/* The Canvas|Timeline toggle is desk-only; on a phone the Timeline is reached from here. */}
             {timelineOpen && <MenuLink href={timelineHref} icon={<AlignLeft aria-hidden className="size-4" />} label={c.timeline} current={view === "timeline"} testid="menu-timeline" />}
             <MenuLink href={path("/studio?shelf=videos")} icon={<Film aria-hidden className="size-4" />} label={c.viewVideos} />
@@ -1284,14 +1287,17 @@ export function ProjectBar({
           </div>
         )}
       </div>
-      {timelineOpen && (
+      {(timelineOpen || liveOpen) && (
         <div className="cv-seg cv-deskonly" role="group" aria-label={c.views}>
           <Link href={path("/studio")} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
             <GitBranch aria-hidden className="size-4" /> {c.viewCanvas}
           </Link>
-          <Link href={timelineHref} aria-current={view === "timeline" ? "page" : undefined} data-testid="view-timeline">
+          {liveOpen && <Link href={liveHref} aria-current={view === "live" ? "page" : undefined} data-testid="view-live">
+            <Activity aria-hidden className="size-4" /> {t.studioLive.label}
+          </Link>}
+          {timelineOpen && <Link href={timelineHref} aria-current={view === "timeline" ? "page" : undefined} data-testid="view-timeline">
             <AlignLeft aria-hidden className="size-4" /> {c.timeline}
-          </Link>
+          </Link>}
         </div>
       )}
       {/* Brand look, one click from where its old bookmark lands (STUDIO_IA.md §9.1). */}
