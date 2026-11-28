@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import copy
 import logging
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -29,6 +31,7 @@ from unittest import mock
 from modules import creative_worker as cw
 from modules import film_orchestrator as fo
 from modules import credits as credit_rules
+from modules import media_library as ml
 
 ORG = "0a000000-0000-4000-8000-00000000000a"
 FILM = "0f000000-0000-4000-8000-00000000000f"
@@ -272,6 +275,9 @@ class FakeMedia:
     def duration(self, path):
         return 2.0
 
+    def narration_duration(self, path, scene_seconds):
+        return 2.0
+
     def narration_mix(self, clips, out):
         self.mixed = list(clips)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -404,11 +410,29 @@ class TakeKinds(unittest.TestCase):
 
     def test_a_narration_that_does_not_fit_its_scene_fails_whole_and_names_the_fix(self):
         h = Harness()
-        h.media.duration = lambda path: 9.9  # 0.25 + 9.9 + 0.25 > the 8 s scene B
+        h.media.narration_duration = lambda path, scene_seconds: 9.9  # The voice and margins exceed scene B.
         h.run()
         fails = [f for f in h.db.failed if f[0] == "narration"]
         self.assertEqual(fails[0][2], "bad_request")
         self.assertIn("shorten its narration", fails[0][3])
+
+
+class NarrationAudioTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and ml.find_tools(), "requires native Linux FFmpeg tools")
+    def test_mp3_measures_the_same_speech_as_the_mixed_narration_file(self):
+        tools = ml.find_tools()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            voice = root / "voice.mp3"
+            subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(voice)], check=True, capture_output=True)
+            media = fo.Media(None, root, tools)
+            self.assertGreater(media.duration(voice), 2.02)
+            self.assertEqual(media.narration_duration(voice, 8), 2)
+            self.assertEqual(media.narration_duration(voice, 1), 1)
+            mixed = media.narration_mix([(voice, 0.25), (voice, 10.25)], root / "mixed.m4a")
+            self.assertGreaterEqual(media.duration(mixed), 12.25)
+            self.assertAlmostEqual(media.duration(mixed), 12.25, places=3)
 
 
 class NoFallback(unittest.TestCase):
