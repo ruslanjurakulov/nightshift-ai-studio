@@ -1,5 +1,5 @@
 // The same hard deadline covers the configuration route and the anonymous page.
-const origin = `http://127.0.0.1:${process.env.PORT || 3000}`;
+const origin = `http://127.0.0.1:${process.argv[2] || 3000}`;
 const options = { redirect: "manual", signal: AbortSignal.timeout(4_000) };
 
 try {

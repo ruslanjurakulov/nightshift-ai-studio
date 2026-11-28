@@ -128,6 +128,6 @@ EXPOSE 3000
 # when that service is enabled.
 COPY --chmod=0444 --from=builder /app/scripts/web-healthcheck.mjs ./web-healthcheck.mjs
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "/app/web-healthcheck.mjs"]
+  CMD node /app/web-healthcheck.mjs "${PORT:-3000}"
 
 CMD ["node", "server.js"]

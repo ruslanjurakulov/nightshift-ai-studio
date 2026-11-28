@@ -43,9 +43,8 @@ async function probe(config: number, login: number, contentType: string) {
   try {
     const address = server.address();
     if (!address || typeof address === "string") throw Error("Could not bind the local probe fixture");
-    return await run(process.execPath, [new URL("../scripts/web-healthcheck.mjs", import.meta.url).pathname], {
-      env: { ...process.env, PORT: String(address.port) },
-    }).then(() => 0, (error: {code: number}) => error.code);
+    const script = new URL("../scripts/web-healthcheck.mjs", import.meta.url).pathname;
+    return await run(process.execPath, [script, String(address.port)]).then(() => 0, (error: { code: number }) => error.code);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
@@ -58,6 +57,7 @@ describe("Docker web health command against a local HTTP server", () => {
     [204, 404, "text/html", 1],
     [204, 200, "application/json", 1],
     [503, 200, "text/html", 1],
+    [200, 200, "text/html", 1],
   ])("config %s, sign-in %s and %s produce exit %s", async (config, login, contentType, code) => {
     expect(await probe(config, login, contentType)).toBe(code);
   });
