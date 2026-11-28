@@ -36,6 +36,7 @@ const AUTH_CALLS = [
   "filmGate(",          // Studio → Projects (lib/server/films): NIGHTSHIFT_FILM_STUDIO, then getUser, then the admins-only check, then the member's own client; tests/films-routes.test.ts proves the order
   "sheetContext(",      // Nightshift AI's character sheets (lib/server/brain/ref-sheets): the flag, getUser, the conversation's own author, editor, age; tests/security-brain-sheets.test.ts proves it
   "filmGateFor(",       // the same gate for a route that names a project, plus the project's own workspace switch under `on` (tests/films-routes.test.ts)
+  "filmGateForWrite(",  // authenticates through filmGate and checks that the named project belongs to the selected workspace
   "startSocialConnect(", // social connect: getUser + org role inside
   "finishSocialConnect(",
   "runApi(",             // the public API: a bearer key, checked by api_auth

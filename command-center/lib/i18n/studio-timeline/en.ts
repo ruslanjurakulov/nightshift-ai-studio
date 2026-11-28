@@ -52,6 +52,7 @@ export const studioTimelineEn = {
   previewLoading: "Loading the preview…",
   notFound: "This project is not here",
   notFoundBody: "It was deleted, or it belongs to another workspace. Pick a project to open.",
+  otherWorkspace: "This project is open for viewing. To edit or assemble it, switch to its workspace in the header.",
   previewUnavailable: "Preview unavailable on this server",
   plannedLength: "{t} planned",
   moveEarlier: "Move scene earlier",

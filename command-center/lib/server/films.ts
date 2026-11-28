@@ -140,32 +140,30 @@ function filmOrgUnknown(filmId: string, code: string) {
   console.error("films: the project's workspace could not be read (film %s, %s); it is closed", filmId, code);
 }
 
-/**
- * Is the workspace that owns this project switched on? The project's org_id under films RLS (0166 grants members that column), then
- * that workspace's switch. A project that is missing, of a workspace the caller is not in (RLS: no row), unreadable, or whose
- * workspace is off: false. The open workspace's switch is not enough, because a person in two workspaces can name a project of the
- * other one, and save_film / archive_film / film_json check membership, never a switch.
- */
-async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+/** Look up the project's workspace with the member's own client. RLS hides rows the caller cannot read. */
+async function filmProjectOrg(supabase: Client | null, id: unknown): Promise<string | null> {
   const filmId = parseFilmId(id);
-  if (!filmId || !supabase) return false;
+  if (!filmId || !supabase) return null;
   try {
     const { data, error } = await supabase.from("films").select("org_id").eq("id", filmId).maybeSingle();
     if (error) {
       filmOrgUnknown(filmId, typeof error.code === "string" && error.code ? error.code : "error");
-      return false;
+      return null;
     }
-    if (data === null) return false;
-    const org = (data as { org_id?: unknown }).org_id;
-    if (typeof org !== "string") {
-      filmOrgUnknown(filmId, "unexpected_shape");
-      return false;
-    }
-    return filmStudioOrgOn(supabase, [org]);
+    if (data === null) return null;
+    const org = parseFilmId((data as { org_id?: unknown }).org_id);
+    if (!org) filmOrgUnknown(filmId, "unexpected_shape");
+    return org;
   } catch {
     filmOrgUnknown(filmId, "threw");
-    return false;
+    return null;
   }
+}
+
+/** A permitted read of a named project also needs the project's own workspace switch. */
+async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+  const orgId = await filmProjectOrg(supabase, id);
+  return orgId !== null && filmStudioOrgOn(supabase, [orgId]);
 }
 
 /** filmStudioOpen for a page about one project: under `on`, the open workspace AND the project's own workspace are switched on. */
@@ -215,6 +213,16 @@ export async function filmGateFor(id: string, mode: FilmStudioMode = filmStudioM
   const gate = await filmGate(mode);
   if (!gate.ok || mode !== "on") return gate;
   if (!(await filmOrgOnFor(gate.supabase, id))) return { ok: false, response: filmFail("not_found", 404) };
+  return gate;
+}
+
+/** Saves and paid actions must still target the open workspace when the request arrives, even from a stale browser tab. */
+export async function filmGateForWrite(id: string, mode: FilmStudioMode = filmStudioMode()): Promise<FilmGate> {
+  const gate = await filmGate(mode);
+  if (!gate.ok) return gate;
+  const current = await currentFilmOrg();
+  // Under `on`, filmGate already checked this workspace's switch. The database still checks the caller's role on every write.
+  if (!current || await filmProjectOrg(gate.supabase, id) !== current.id) return { ok: false, response: filmFail("not_found", 404) };
   return gate;
 }
 

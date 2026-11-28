@@ -65,10 +65,11 @@ let libraryFails = false;
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
 import { ShellProvider } from "@/components/shell/ShellContext";
-import { StudioCanvas } from "@/components/studio-canvas/StudioCanvas";
+import { ProjectBar, StudioCanvas } from "@/components/studio-canvas/StudioCanvas";
 import { JUST_FINISHED_MS } from "@/components/studio-canvas/parts";
 import { UNKNOWN_TOOLS, type ToolAvailability } from "@/lib/tool-availability";
 import { COMPOSER_W, layoutKey } from "@/lib/studio/canvas";
+import { timelineFilmKey } from "@/lib/studio/timeline-film";
 import { refreshCredits } from "@/lib/credits-live";
 
 const en = dictionaries.en;
@@ -191,6 +192,45 @@ beforeEach(() => {
   mockFetch();
 });
 afterEach(cleanup);
+
+describe("Timeline context", () => {
+  const film = "0f000000-0000-4000-8000-00000000000f";
+  const otherFilm = "0e000000-0000-4000-8000-00000000000e";
+  const openTimeline = "/chronos/studio?view=timeline";
+  const remembered = timelineFilmKey(ORG, "chronos", "u1")!;
+
+  it("ignores the old browser-wide entry, then resumes a verified project in this canvas's scope", () => {
+    window.localStorage.setItem("ns.studio.timeline.film", film);
+    const empty = mount({ filmStudio: true });
+    expect(screen.getByTestId("view-timeline").getAttribute("href")).toBe(openTimeline);
+    empty.unmount();
+    window.localStorage.setItem(remembered, film);
+    mount({ filmStudio: true });
+    expect(screen.getByTestId("view-timeline").getAttribute("href")).toBe(`${openTimeline}&film=${film}`);
+    fireEvent.click(screen.getByTestId("project-switcher"));
+    expect(screen.getByTestId("menu-timeline").getAttribute("href")).toBe(`${openTimeline}&film=${film}`);
+  });
+
+  it("updates the link across workspace, channel and account changes, with explicit film IDs first", () => {
+    const bar = (key: string | null, filmId?: string) => (
+      <I18nProvider locale="en">
+        <ShellProvider operator={false}>
+          <ProjectBar filmStudio inline view="canvas" filmKey={key} filmId={filmId} />
+        </ShellProvider>
+      </I18nProvider>
+    );
+    const href = () => screen.getByTestId("view-timeline").getAttribute("href");
+    window.localStorage.setItem(remembered, film);
+    const screenView = render(bar(remembered));
+    expect(href()).toBe(`${openTimeline}&film=${film}`);
+    for (const key of [timelineFilmKey("other-org", "chronos", "u1"), timelineFilmKey(ORG, "second", "u1"), timelineFilmKey(ORG, "chronos", "u2"), null]) {
+      screenView.rerender(bar(key));
+      expect(href()).toBe(openTimeline);
+    }
+    screenView.rerender(bar(remembered, otherFilm));
+    expect(href()).toBe(`${openTimeline}&film=${otherFilm}`);
+  });
+});
 
 describe("first run", () => {
   it("asks what we make: four tiles and one idea box; Finished video leads to projects only while its switch is on", async () => {

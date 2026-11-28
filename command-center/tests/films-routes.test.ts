@@ -201,6 +201,25 @@ describe("the workspace switch under `on` (org_film_settings.film_studio_enabled
     expect(h.from).not.toHaveBeenCalled();
   });
 
+  it.each(["on", "admins"])("%s: a project deep link can still be read after switching workspaces, but changes and charges are refused", async (mode) => {
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", mode);
+    h.admin.mockResolvedValue(true);
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: OTHER, role: "owner" } });
+    orgSwitch.mockReturnValue({ data: [{ org_id: ORG, film_studio_enabled: true }, { org_id: OTHER, film_studio_enabled: true }], error: null });
+
+    const url = `/api/films/${FILM}`;
+    expect((await one.GET(req(url), params(FILM))).status).toBe(200);
+    h.rpc.mockClear();
+    const responses = await Promise.all([
+      one.PATCH(req(url, "PATCH", { version: 3, patch: { title: "Another edit" } }), params(FILM)),
+      quote.POST(req(`${url}/quote`, "POST", { version: 3 }), params(FILM)),
+      start.POST(req(`${url}/start`, "POST", { quote_id: QID, idem: IDEM }), params(FILM)),
+    ]);
+    for (const response of responses) expect(response.status).toBe(404);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.rate).not.toHaveBeenCalled();
+  });
+
   it("live, quote and start in a workspace that is off: 404, with no project read", async () => {
     orgSwitch.mockReturnValue({ data: [{ org_id: ORG, film_studio_enabled: false }], error: null });
     for (const r of await everyNamed()) expect(r.status).toBe(404);

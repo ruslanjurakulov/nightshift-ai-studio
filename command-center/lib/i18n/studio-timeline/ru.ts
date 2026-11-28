@@ -47,6 +47,7 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   previewLoading: "Загружаем превью…",
   notFound: "Этого проекта здесь нет",
   notFoundBody: "Он удалён или принадлежит другому пространству. Выберите проект.",
+  otherWorkspace: "Проект открыт для просмотра. Чтобы редактировать или собрать его, переключитесь в его пространство в верхнем меню.",
   previewUnavailable: "Превью недоступно на этом сервере",
   plannedLength: "план {t}",
   moveEarlier: "Сдвинуть сцену раньше",
