@@ -411,6 +411,41 @@ describe("the desktop panels: pointer", () => {
     expect(openTriggers()).toEqual([solutions]);
   });
 
+  it("retains the focused panel link while the pointer crosses another trigger", () => {
+    renderShell();
+    const studio = trigger("Studio");
+    studio.focus();
+    fireEvent.keyDown(studio, { key: "ArrowDown" });
+    const focused = links(studio)[0];
+    const solutions = trigger("Solutions");
+
+    enter(solutions);
+
+    expect(openTriggers()).toEqual([studio]);
+    expect(document.activeElement).toBe(focused);
+    fireEvent.keyDown(focused, { key: "Escape" });
+    expect(openTriggers()).toEqual([]);
+    expect(document.activeElement).toBe(studio);
+  });
+
+  it("keeps a hover-opened panel available when the pointer leaves but keyboard focus stays inside", () => {
+    vi.useFakeTimers();
+    renderShell();
+    const studio = trigger("Studio");
+    enter(studio);
+    act(() => vi.advanceTimersByTime(OPEN_DELAY_MS));
+    studio.focus();
+    fireEvent.keyDown(studio, { key: "Tab" });
+    const focused = links(studio)[0];
+    enter(frame());
+
+    leave(frame());
+    act(() => vi.advanceTimersByTime(CLOSE_DELAY_MS));
+
+    expect(isOpen(studio)).toBe(true);
+    expect(document.activeElement).toBe(focused);
+  });
+
   it("a click on the trigger the hover already opened keeps it open (pinned: leaving no longer closes it)", () => {
     vi.useFakeTimers();
     renderShell();

@@ -91,6 +91,17 @@ export function CanvasView({
   const [showProblems, setShowProblems] = useState(false);
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
+  const archiveOpener = useRef<HTMLButtonElement | null>(null);
+
+  function askArchive(opener: HTMLButtonElement | null) {
+    archiveOpener.current = opener;
+    setArchiveAsk(true);
+  }
+
+  function keepProject() {
+    setArchiveAsk(false);
+    archiveOpener.current?.focus({ preventScroll: true });
+  }
 
   const total = draft.scenes.reduce((s, x) => s + x.plannedSeconds, 0);
   const selIndex = draft.scenes.findIndex((s) => s.key === selected);
@@ -294,7 +305,7 @@ export function CanvasView({
     { id: "undo", label: t.canvas.undo, keys: `${mod} Z`, disabledReason: or(ro, !p.canUndo && t.canvas.nothingToUndo), run: undo },
     { id: "redo", label: t.canvas.redo, keys: `${mod} ⇧ Z`, disabledReason: or(ro, !p.canRedo && t.canvas.nothingToRedo), run: redo },
     { id: "save", label: t.canvas.save, keys: `${mod} S`, disabledReason: or(ro, conflict && t.canvas.saveState.elsewhere, !dirty && t.canvas.saveState.saved), run: () => void save() },
-    { id: "archive", label: t.canvas.archive, disabledReason: or(ro), run: () => setArchiveAsk(true) },
+    { id: "archive", label: t.canvas.archive, disabledReason: or(ro), run: () => askArchive(commandsButton.current) },
     { id: "help", label: t.shortcuts.title, keys: "?", run: () => setHelp(true) },
     { id: "app", label: t.palette.appSearch, run: () => window.dispatchEvent(new Event("chronos:palette-open")) },
   ];
@@ -417,7 +428,7 @@ export function CanvasView({
                     <Keyboard aria-hidden className="size-4" />
                   </button>
                   {!readOnly && (
-                    <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => setArchiveAsk(true)} data-testid="fs-archive">
+                    <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={(e) => askArchive(e.currentTarget)} data-testid="fs-archive">
                       {t.canvas.archive}
                     </button>
                   )}
@@ -433,6 +444,9 @@ export function CanvasView({
                     {t.canvas.archiveBody} {dirty ? t.canvas.archiveDirty : ""}
                   </p>
                   <div className="fs-row">
+                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={keepProject} disabled={p.archiving} autoFocus>
+                      {t.canvas.archiveNo}
+                    </button>
                     <button
                       type="button"
                       className="btn-primary min-h-11 px-4 text-sm"
@@ -441,12 +455,8 @@ export function CanvasView({
                         setArchiveAsk(false);
                       }}
                       disabled={p.archiving}
-                      autoFocus
                     >
                       {p.archiving ? t.canvas.archiving : t.canvas.archiveYes}
-                    </button>
-                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => setArchiveAsk(false)} disabled={p.archiving}>
-                      {t.canvas.archiveNo}
                     </button>
                   </div>
                 </div>

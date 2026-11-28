@@ -136,8 +136,8 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       if (e.pointerType === "touch" || !canHover()) return;
       clearTimeout(closeTimer.current);
       if (openRef.current) {
-        // Switching from one open panel to the next is instant: the visitor is already reading the menu.
-        if (openRef.current !== id) open(id, "hover");
+        // Keep the panel with keyboard focus available even if the pointer crosses another trigger.
+        if (openRef.current !== id && !frame.current?.contains(document.activeElement)) open(id, "hover");
         return;
       }
       clearTimeout(openTimer.current);
@@ -153,7 +153,9 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       // A panel the visitor clicked or opened from the keyboard stays until they close it, click away or tab away.
       if (!openRef.current || openedBy.current !== "hover") return;
       clearTimeout(closeTimer.current);
-      closeTimer.current = setTimeout(() => close(false), CLOSE_DELAY_MS);
+      closeTimer.current = setTimeout(() => {
+        if (!frame.current?.contains(document.activeElement)) close(false);
+      }, CLOSE_DELAY_MS);
     },
     [close],
   );

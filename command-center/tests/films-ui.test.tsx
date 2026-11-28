@@ -235,6 +235,29 @@ describe("the canvas", () => {
     expect(screen.queryByTestId("fs-add")).toBeNull();
   });
 
+  it("focuses the safe archive action first and returns focus when the project is kept", async () => {
+    const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
+    answer = () => ({ status: 200, body: { film: filmJson(archived) } });
+    canvas();
+    const opener = screen.getByRole("button", { name: t.canvas.archive, exact: true });
+    const confirm = () => within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+
+    fireEvent.click(opener);
+    const keep = confirm().getByRole("button", { name: t.canvas.archiveNo });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(opener);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(calls).toEqual([]);
+
+    fireEvent.click(opener);
+    fireEvent.click(confirm().getByRole("button", { name: t.canvas.archiveYes }));
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([
+      { method: "POST", url: `/api/films/${FILM}/archive`, body: {} },
+    ]);
+  });
+
   it("a stale save says someone else changed it, overwrites nothing, stops autosave, and loads the latest on request", async () => {
     answer = (url, method) =>
       method === "PATCH" ? { status: 409, body: { error: "film_changed" } } : { status: 200, body: { film: filmJson({ title: "Their title", version: 5 }) } };
