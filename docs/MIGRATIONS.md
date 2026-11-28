@@ -3572,4 +3572,5 @@ When the schema is absent at application time, 0247 leaves the topic lookup inac
 available. The disposable PostgreSQL test uses the Supabase `messages`/`topic()`/`send()` contract. Exercise the hosted
 private WebSocket deployment separately before rollout. Supabase checks topic access at join and reauthentication.
 Every reread applies Film Studio authorization again, and the application leaves the topic after a denied read.
+Run the 0247 rollback first if removing 0198 or an earlier Film Studio migration.
 See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [the rollback](sql/rollback_0247_film_realtime.sql).
