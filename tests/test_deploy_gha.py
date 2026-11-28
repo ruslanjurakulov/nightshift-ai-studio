@@ -320,6 +320,9 @@ FAKE_DOCKER = textwrap.dedent(
           reload) [[ "$body" == *RELOAD_FAILS* ]] && exit 1; printf '%s' "$body" >"$FAKE_CADDY_LIVE"; exit 0 ;;
         esac
         exit 0 ;;
+      *" exec -T media-worker python tools/media_worker.py --probe")
+        printf '%s\\n' "${FAKE_MEDIA_PROBE-probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204}"
+        exit "${FAKE_MEDIA_PROBE_RC:-0}" ;;
       *" up "*creative-worker) exit "${FAKE_CREATIVE_UP_RC:-0}" ;;
       *" up "*marketing-worker) exit "${FAKE_MARKETING_UP_RC:-0}" ;;
       *" up "*brand-scan-worker) exit "${FAKE_BRANDSCAN_UP_RC:-0}" ;;
@@ -1846,17 +1849,43 @@ class RemoteDeployWorkerTests(_RemoteDeployFixture):
         # Log text is only ever matched against a fixed phrase list, never printed.
         self.assertTrue(all("--tail 200 media-worker" in c for c in calls if " logs" in f" {c}"))
 
-    def test_the_media_worker_probe_runs_after_start_and_never_fails_the_deploy(self):
+    def test_the_media_worker_probe_runs_in_the_started_container(self):
         proc = self.deploy(self.worker_payload())
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        runs = [c for c in self.docker_calls() if " run " in f" {c} " and "--probe" in c]
-        self.assertEqual(len(runs), 1)
-        self.assertTrue(runs[0].endswith("run --rm --no-deps -T media-worker python tools/media_worker.py --probe"))
+        calls = self.docker_calls()
+        up = next(i for i, c in enumerate(calls) if c.endswith("up -d --no-deps media-worker"))
+        probe = next(i for i, c in enumerate(calls) if c.endswith("exec -T media-worker python tools/media_worker.py --probe"))
+        self.assertLess(up, probe)
 
-    def test_a_probe_that_prints_nothing_is_reported_with_its_exit_code_only(self):
-        proc = self.deploy(self.worker_payload())
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("probe: no result exit=0 error=none", proc.stdout)
+    def test_a_probe_that_prints_nothing_blocks_success(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=0", proc.stdout)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+        self.assertFalse(any(c.startswith("STDIN reload") for c in self.docker_calls()))
+
+    def test_probe_rejects_legacy_exit_zero_with_failed_required_checks(self):
+        good = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"
+        for field in ("media_dir=not_writable", "staging_dir=missing", "ffmpeg=false", "report=503", "key_set=false"):
+            with self.subTest(field=field):
+                name = field.split("=")[0]
+                broken = " ".join(field if word.startswith(name + "=") else word for word in good.split())
+                proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=broken)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(field, proc.stdout)
+                self.assertIn("media-worker readiness failed", proc.stderr)
+
+    def test_a_nonzero_probe_blocks_success_even_if_it_prints_an_old_healthy_result(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+
+    def test_unrecognized_probe_text_stays_out_of_the_public_log(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=f"probe: private message {self.SECRET}", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=2", proc.stdout)
+        self.assertNotIn(self.SECRET, proc.stdout + proc.stderr)
 
     def test_log_hints_name_known_phrases_and_never_print_the_log_text(self):
         text = f"2026 media_worker ERROR NIGHTSHIFT_MEDIA_DIR is not a writable directory: /app/{self.SECRET}"

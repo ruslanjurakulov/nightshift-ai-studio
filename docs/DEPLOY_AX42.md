@@ -865,3 +865,26 @@ buzilgan serverdan emas — backup'ni serverdan **tashqarida** ham saqlang
 
 Port 3000 tashqariga **ochilmagan** — bu ataylab: Docker ochgan portlar ufw'ni
 chetlab o'tadi, shuning uchun faqat Caddy (80/443) internetga qaraydi.
+
+### Deploy tayyorligini tekshirish
+
+Web konteyneri `/api/health` dan 204 va akkauntsiz `/login` sahifasidan
+200 HTML javobini olganda tayyor hisoblanadi. Bu tekshiruv veb-ilovaning
+lokal ishlashini va Supabase ulanish sozlamalarining shaklini tekshiradi.
+
+`NIGHTSHIFT_WORKER=on` bo‘lsa, deploy ishga tushgan media-worker ichida
+`python tools/media_worker.py --probe` buyrug‘ini bajaradi. Har ikkala media
+papkasi yozish uchun ochiq, ffmpeg va ffprobe mavjud, Supabase’dagi status
+RPC javobi 2xx bo‘lishi kerak. HEIC holati axborot sifatida chiqadi.
+Probe media faylni yuklamaydi yoki navbatdagi vazifani olmaydi.
+
+Media tekshiruvi xato bersa, deploy muvaffaqiyatsiz deb belgilanadi.
+Egasi `dc ps media-worker` va `dc logs --tail 100 media-worker` orqali
+serverda sababini tekshiradi. Nomzod allaqachon ishga tushirilgan bo‘lishi
+mumkin. Oldingi web reliziga qaytish uchun egasi oldingi tasdiqlangan
+commitni va unga mos saqlangan sozlamalarni qo‘llaydi. Caddy konfiguratsiyasi
+uchun yuqoridagi tiklash tartibi amal qiladi.
+
+SSH serverda joriy checkoutdagi deploy skriptini ishga tushiradi. Shu
+o‘zgarish ilk bor deploy qilingach, media tekshiruvining yangi talabi
+**Deploy web** keyingi ishga tushirilganda qo‘llanadi.

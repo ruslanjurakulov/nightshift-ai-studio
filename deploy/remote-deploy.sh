@@ -1075,26 +1075,27 @@ main() {
         "$DOCKER" inspect -f "$svc after ${WORKER_SETTLE_SECONDS}s: state={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}" "$cid" || true
       fi
     done
-    # Why does the media worker stop? Its exit code says only "2". Run its own
-    # probe in its own configuration (same uid, env file, volumes): yes/no
-    # checks and one HTTP status, nothing else. Only "probe:" lines are kept
-    # (the output is public), and a probe that fails never fails the deploy.
-    # No "probe:" line at all means the run itself failed: say so with the exit
-    # code and, if there is one, only the name of the exception class.
-    probe_out="$(compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" \
-      && probe_rc=0 || probe_rc=$?
-    if ! printf '%s\n' "$probe_out" | grep '^probe: '; then
-      probe_err="$(printf '%s\n' "$probe_out" | grep -oE '^[A-Za-z_.]*(Error|Exception)\b' | tail -n 1 || true)"
-      echo "probe: no result exit=${probe_rc} error=${probe_err:-none}"
-      # Which known phrases appear in the output? The phrases come from this
-      # list, never from the output, so no value, path or message gets out.
-      probe_hints="$(hint_words "$probe_out")"
-      echo "probe: output_hints=${probe_hints:-none}"
+    # Check the actual media worker container's user, configuration and mounts.
+    # Only a complete diagnostic made of the probe's fixed words is public.
+    local probe_out probe_rc=0 probe_report probe_pattern probe_ready
+    probe_out="$(compose exec -T media-worker python tools/media_worker.py --probe 2>&1)" || probe_rc=$?
+    local dir_state='(unset|relative|missing|not_writable|writable)'
+    probe_pattern="^probe: uid=[0-9]{1,10} url_set=(true|false) key_set=(true|false) media_dir=${dir_state} staging_dir=${dir_state} ffmpeg=(true|false) heic=(true|false) report=([1-5][0-9]{2}|unknown|skipped|error)$"
+    probe_ready='^probe: uid=[0-9]{1,10} url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=(true|false) report=2[0-9]{2}$'
+    probe_report="$(grep -E "$probe_pattern" <<<"$probe_out" || true)"
+    if [[ -n "$probe_report" && "$probe_report" != *$'\n'* ]]; then
+      printf '%s\n' "$probe_report"
+    else
+      echo "probe: no valid result exit=${probe_rc}"
+      echo "probe: output_hints=$(hint_words "$probe_out")"
     fi
     # The same question for the media worker's own log: which known phrases
     # does its recent output contain (why it exits with 2)?
     media_log="$(compose logs --no-color --tail 200 media-worker 2>&1 || true)"
     echo "media-worker log hints: $(hint_words "$media_log" || true)"
+    if (( probe_rc != 0 )) || [[ ! "$probe_report" =~ $probe_ready ]]; then
+      die "media-worker readiness failed; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
+    fi
     if [[ "$creative" == on ]]; then
       creative_log="$(compose logs --no-color --tail 200 creative-worker 2>&1 || true)"
       echo "creative-worker log hints: $(hint_words "$creative_log" || true)"

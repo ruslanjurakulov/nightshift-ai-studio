@@ -123,10 +123,11 @@ RUN mkdir -p /data/media /data/media-staging && chown 1000:1000 /data/media /dat
 USER node
 EXPOSE 3000
 
-# /login is the one page that renders for an anonymous caller (every other path
-# redirects there). Any answer below 500 means the server is up and routing;
-# `fetch` is built into Node 22, so no curl in the image.
+# Check the local runtime configuration and the actual sign-in page without
+# following redirects. Supabase reachability is checked by the media probe
+# when that service is enabled.
+COPY --chmod=0444 --from=builder /app/scripts/web-healthcheck.mjs ./web-healthcheck.mjs
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/login',{redirect:'manual',signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+  CMD ["node", "/app/web-healthcheck.mjs"]
 
 CMD ["node", "server.js"]

@@ -401,7 +401,7 @@ class ProbeTest(unittest.TestCase):
     """`media_worker.py --probe`: one line of words and numbers for the deploy
     log. The log is public, so no value, path or message may ever be in it."""
 
-    def run_probe(self, env, status="204"):
+    def run_probe(self, env, status="204", *, ffmpeg=True, heic=True):
         import contextlib
         import io
 
@@ -411,14 +411,14 @@ class ProbeTest(unittest.TestCase):
 
             def report(self, state, detail=None):
                 self.last_status = status
-                return True
+                return status.startswith("2")
 
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(media_worker, "WorkerStatusReporter", Reporter), \
                 mock.patch.object(media_worker, "make_scrubber", return_value=None), \
-                mock.patch.object(media_worker.media_library, "find_tools", return_value=("ffmpeg", "ffprobe")), \
-                mock.patch.object(media_worker.media_library, "heic_available", return_value=True), \
+                mock.patch.object(media_worker.media_library, "find_tools", return_value=(("ffmpeg", "ffprobe") if ffmpeg else None)), \
+                mock.patch.object(media_worker.media_library, "heic_available", return_value=heic), \
                 contextlib.redirect_stdout(out):
             code = media_worker.main(["--probe"])
         return code, out.getvalue()
@@ -439,7 +439,7 @@ class ProbeTest(unittest.TestCase):
             code, text = self.run_probe({"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
                                          "NIGHTSHIFT_MEDIA_DIR": a + "/missing",
                                          "NIGHTSHIFT_MEDIA_STAGING_DIR": "relative/path"}, status="401")
-            self.assertEqual(code, 0)
+            self.assertEqual(code, 2)
             self.assertIn("media_dir=missing", text)
             self.assertIn("staging_dir=relative", text)
             self.assertIn("report=401", text)
@@ -448,8 +448,19 @@ class ProbeTest(unittest.TestCase):
 
     def test_without_url_or_key_nothing_is_sent(self):
         code, text = self.run_probe({})
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         self.assertIn("url_set=false", text)
         self.assertIn("key_set=false", text)
         self.assertIn("report=skipped", text)
         self.assertIn("media_dir=unset", text)
+
+
+    def test_the_status_rpc_and_ffmpeg_are_required_and_heic_is_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
+                   "NIGHTSHIFT_MEDIA_DIR": directory, "NIGHTSHIFT_MEDIA_STAGING_DIR": directory}
+            self.assertEqual(self.run_probe(env, status="503")[0], 2)
+            self.assertEqual(self.run_probe(env, ffmpeg=False)[0], 2)
+            code, text = self.run_probe(env, heic=False)
+            self.assertEqual(code, 0)
+            self.assertIn("heic=false", text)
