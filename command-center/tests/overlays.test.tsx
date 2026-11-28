@@ -63,7 +63,7 @@ describe("mobile navigation", () => {
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     const bar = screen.getAllByRole("navigation", { name: "Menu" }).at(-1)!;
     const labels = Array.from(bar.querySelectorAll("a")).map((a) => a.textContent);
-    expect(labels).toEqual(["Home", "Nightshift Studio", "Nightshift Brain"]);
+    expect(labels).toEqual(["Home", "Studio", "Brain"]);
     expect(Array.from(bar.querySelectorAll("a")).map((a) => a.getAttribute("href"))).toEqual(["/chronos/home", "/chronos/studio", "/chronos/brain"]);
   });
 

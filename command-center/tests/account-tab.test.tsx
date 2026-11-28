@@ -109,11 +109,15 @@ describe("the bottom bar adds Home to the customer's rail destinations", () => {
       </ShellProvider>,
     ));
     const bar = screen.getByRole("navigation", { name: en.nav.menu });
-    expect(within(bar).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    const links = within(bar).getAllByRole("link");
+    const names = [en.nav.home, en.nav.studio, ...(aiChat ? [en.nav.nightshiftAi] : []), en.nav.brain];
+    expect(links).toEqual(names.map((name) => within(bar).getByRole("link", { name })));
+    const rail = en.studioCanvas.rail;
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       [en.nav.home, "/chronos/home"],
-      [en.nav.studio, "/chronos/studio"],
-      ...(aiChat ? [[en.nav.nightshiftAi, "/chronos/studio?ai=new"]] : []),
-      [en.nav.brain, "/chronos/brain"],
+      [rail.studio, "/chronos/studio"],
+      ...(aiChat ? [[rail.nightshiftAi, "/chronos/studio?ai=new"]] : []),
+      [rail.brain, "/chronos/brain"],
     ]);
     expect(within(bar).queryByRole("button", { name: en.account.open })).toBeNull();
     expect(bar.innerHTML).not.toContain(EMAIL);

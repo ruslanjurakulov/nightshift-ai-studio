@@ -227,7 +227,9 @@ describe("customer sidebar (rendered)", () => {
     for (const name of [en.shell.primary, en.nav.menu]) {
       const nav = screen.getByRole("navigation", { name });
       const current = within(nav).getAllByRole("link").filter((link) => link.hasAttribute("aria-current"));
-      expect(current.map((link) => [link.textContent, link.getAttribute("aria-current")])).toEqual([[en.nav[key], "location"]]);
+      const destination = within(nav).getByRole("link", { name: en.nav[key] });
+      expect(current).toEqual([destination]);
+      expect(destination.getAttribute("aria-current")).toBe("location");
     }
   });
 
