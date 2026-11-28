@@ -1,28 +1,62 @@
-import { test, expect, type Page, type BrowserContext } from "@playwright/test";
+import { test as base, expect, type Page, type BrowserContext, type ConsoleMessage, type Request, type Response } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-
-// Read-only smoke over the LIVE public site. Nothing here may spend, publish, sign up or submit a
-// form: the suite only navigates (GET) and reads the DOM. As a belt-and-braces guard every
-// non-GET request to the site is aborted before it leaves the browser, so even a page that fires
-// a mutation on load cannot create anything on the live system.
+import { siteEn } from "../../lib/i18n/site/en";
+import { siteRu } from "../../lib/i18n/site/ru";
+import { siteUz } from "../../lib/i18n/site/uz";
+import { getLegalTexts } from "../../lib/legal-docs";
+import { PAGE_VIEW_ENDPOINT } from "../../lib/page-views";
 
 const BASE_URL = (process.env.BASE_URL || "https://nightshift-ai.studio").replace(/\/+$/, "");
-const LOCALE_COOKIE = "chronos_locale"; // lib/i18n/core.ts
-
-const PAGES = [
-  { name: "home", path: "/", status: 200 },
-  { name: "pricing", path: "/pricing", status: 200 },
-  { name: "models", path: "/models", status: 200 },
-  { name: "login", path: "/login", status: 200 },
-  { name: "data-deletion", path: "/data-deletion", status: 200 },
-  { name: "privacy", path: "/privacy", status: 200 },
-  { name: "terms", path: "/terms", status: 200 },
-  { name: "404", path: "/this-page-does-not-exist-e2e-probe", status: 404 },
-] as const;
+const ORIGIN = new URL(BASE_URL).origin;
+const LOCALE_COOKIE = "chronos_locale";
 
 const LANGS = ["en", "uz"] as const;
-type Lang = (typeof LANGS)[number];
+type Lang = (typeof LANGS)[number] | "ru";
+const site = { en: siteEn, ru: siteRu, uz: siteUz };
+
+type PageCase = {
+  name: string;
+  path: string;
+  status: number;
+  redirectTo?: string;
+} & ({ marker: string } | { heading: (lang: Lang) => string });
+
+const HOME: PageCase = { name: "home", path: "/", status: 200, marker: "#hm-hero-title" };
+
+const PAGES: readonly PageCase[] = [
+  HOME,
+  { name: "pricing", path: "/pricing", status: 200, marker: "#pricing-title" },
+  { name: "models", path: "/models", status: 200, redirectTo: "/login", heading: (lang) => site[lang].auth.signInTitle },
+  { name: "login", path: "/login", status: 200, heading: (lang) => site[lang].auth.signInTitle },
+  { name: "data-deletion", path: "/data-deletion", status: 200, heading: (lang) => getLegalTexts(lang).dataDeletion.title },
+  { name: "privacy", path: "/privacy", status: 200, heading: (lang) => getLegalTexts(lang).privacy.title },
+  { name: "terms", path: "/terms", status: 200, heading: (lang) => getLegalTexts(lang).terms.title },
+  { name: "404", path: "/this-page-does-not-exist-e2e-probe", status: 404, marker: "#nf-title" },
+];
+
+const test = base.extend<{ readonlyGuard: void }>({
+  readonlyGuard: [async ({ context }, use) => {
+    const blocked: string[] = [];
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const method = request.method();
+      // Fulfil the app's exact anonymous telemetry POST in the browser. It never reaches the server.
+      if (method === "POST" && url.origin === ORIGIN && url.pathname === PAGE_VIEW_ENDPOINT && !url.search) {
+        return route.fulfill({ status: 204 });
+      }
+      if (method === "GET" || method === "HEAD" || method === "OPTIONS") return route.continue();
+      // Do not include credentials, query strings or a request body in a test failure.
+      blocked.push(`${method} ${url.origin}${url.pathname}`);
+      return route.abort("blockedbyclient");
+    });
+    await use();
+    expect(blocked, "unexpected non-read requests blocked before they reached a server").toEqual([]);
+  }, { auto: true }],
+});
+
+test.use({ serviceWorkers: "block" });
 
 const VIEWPORTS = [
   { name: "1440", width: 1440, height: 900 },
@@ -36,70 +70,73 @@ async function setLang(context: BrowserContext, lang: Lang) {
   await context.addCookies([{ name: LOCALE_COOKIE, value: lang, url: BASE_URL }]);
 }
 
-type Visit = { status: number; consoleErrors: string[]; failed: string[]; blockedWrites: string[] };
-
-async function visit(page: Page, p: string): Promise<Visit> {
-  const origin = new URL(BASE_URL).origin;
-  const url = BASE_URL + p;
+async function visit(page: Page, pg: PageCase, lang: Lang) {
+  const url = BASE_URL + pg.path;
   const consoleErrors: string[] = [];
   const failed: string[] = [];
-  const blockedWrites: string[] = [];
-
-  await page.route("**/*", (route) => {
-    const req = route.request();
-    if (req.url().startsWith(origin) && !["GET", "HEAD", "OPTIONS"].includes(req.method())) {
-      blockedWrites.push(`${req.method()} ${req.url()}`);
-      return route.abort();
-    }
-    return route.continue();
-  });
-  page.on("console", (m) => {
+  const consoleMessage = (m: ConsoleMessage) => {
     if (m.type() !== "error") return;
-    // A deliberate 404 makes the browser log "Failed to load resource" for the document itself.
-    if (m.location().url === url && /404/.test(m.text())) return;
+    // The deliberate missing document is allowed to report its own 404.
+    if (pg.status === 404 && m.location().url === url && /404/.test(m.text())) return;
     consoleErrors.push(m.text());
-  });
-  page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  page.on("requestfailed", (r) => {
-    if (r.url().startsWith(origin) && r.failure()?.errorText !== "net::ERR_ABORTED") {
-      failed.push(`${r.url()} ${r.failure()?.errorText}`);
+  };
+  const pageError = (error: Error) => consoleErrors.push(`pageerror: ${error.message}`);
+  const requestFailed = (request: Request) => {
+    const error = request.failure()?.errorText;
+    if (new URL(request.url()).origin === ORIGIN && error !== "net::ERR_ABORTED" && error !== "net::ERR_BLOCKED_BY_CLIENT") {
+      failed.push(`${request.url()} ${error}`);
     }
-  });
-  page.on("response", (r) => {
-    if (r.url().startsWith(origin) && r.status() >= 400 && r.url() !== url) {
-      failed.push(`${r.status()} ${r.url()}`);
+  };
+  const responseReceived = (response: Response) => {
+    if (new URL(response.url()).origin === ORIGIN && response.status() >= 400 && response.url() !== url) {
+      failed.push(`${response.status()} ${response.url()}`);
     }
-  });
+  };
 
-  const res = await page.goto(url, { waitUntil: "networkidle" });
-  return { status: res?.status() ?? 0, consoleErrors, failed, blockedWrites };
-}
-
-async function heading(page: Page): Promise<string> {
-  const h = page.locator("h1").first();
-  await h.waitFor({ state: "visible", timeout: 15_000 });
-  return (await h.innerText()).trim();
+  page.on("console", consoleMessage);
+  page.on("pageerror", pageError);
+  page.on("requestfailed", requestFailed);
+  page.on("response", responseReceived);
+  try {
+    const response = await page.goto(url, { waitUntil: "networkidle" });
+    expect(response?.status(), "document status").toBe(pg.status);
+    await expect(page).toHaveURL(BASE_URL + (pg.redirectTo ?? pg.path));
+    const source = response?.request().redirectedFrom();
+    if (pg.redirectTo) {
+      expect(source?.url(), "protected route redirects from the requested document").toBe(url);
+      expect(source?.redirectedFrom(), "protected route redirects directly").toBeNull();
+      expect((await source?.response())?.status(), "protected document redirect status").toBe(307);
+    } else {
+      expect(source, "the requested document renders directly").toBeNull();
+    }
+    const heading = "marker" in pg ? page.locator(pg.marker) : page.getByRole("heading", { level: 1, name: pg.heading(lang), exact: true });
+    await expect(heading).toBeVisible();
+    expect(consoleErrors, "console errors").toEqual([]);
+    expect(failed, "failed same-origin requests").toEqual([]);
+    return (await heading.innerText()).trim();
+  } finally {
+    page.off("console", consoleMessage);
+    page.off("pageerror", pageError);
+    page.off("requestfailed", requestFailed);
+    page.off("response", responseReceived);
+  }
 }
 
 for (const pg of PAGES) {
   for (const vp of VIEWPORTS) {
-    test.describe(`${pg.name} @ ${vp.name}px`, () => {
+    test.describe(`${pg.name}${pg.redirectTo ? " (protected)" : ""} @ ${vp.name}px`, () => {
       test.use({ viewport: { width: vp.width, height: vp.height } });
 
       for (const lang of LANGS) {
         test(`[${pg.name}] [${vp.name}px] [${lang}] renders cleanly`, async ({ page, context }) => {
           await setLang(context, lang);
-          const v = await visit(page, pg.path);
+          await visit(page, pg, lang);
 
           fs.mkdirSync(ARTIFACTS, { recursive: true });
           await page.screenshot({
             path: path.join(ARTIFACTS, `${pg.name}-${lang}-${vp.name}.png`),
             fullPage: true,
           });
-
-          expect(v.status, "HTTP status").toBe(pg.status);
-          expect(v.consoleErrors, "console errors").toEqual([]);
-          expect(v.failed, "failed same-origin requests").toEqual([]);
 
           if (vp.width <= 390) {
             const m = await page.evaluate(() => ({
@@ -136,18 +173,14 @@ for (const pg of PAGES) {
             });
             expect(cta, "visible link/button above the fold at 1440px").toBeGreaterThan(0);
           }
-
-          expect(v.blockedWrites, "page tried to write on load (aborted by the suite)").toEqual([]);
         });
       }
 
       test(`[${pg.name}] [${vp.name}px] language switch changes the heading`, async ({ page, context }) => {
         await setLang(context, "en");
-        await visit(page, pg.path);
-        const en = await heading(page);
+        const en = await visit(page, pg, "en");
         await setLang(context, "uz");
-        await visit(page, pg.path);
-        const uz = await heading(page);
+        const uz = await visit(page, pg, "uz");
         expect(uz, `en heading "${en}" must differ in uz`).not.toBe(en);
       });
     });
@@ -162,8 +195,7 @@ for (const lang of ["en", "ru", "uz"] as const) {
     await page.setViewportSize({ width: 360, height: 780 });
     await context.clearCookies();
     await context.addCookies([{ name: LOCALE_COOKIE, value: lang, url: BASE_URL }]);
-    const v = await visit(page, "/");
-    expect(v.status, "HTTP status").toBe(200);
+    await visit(page, HOME, lang);
     const sw = await page.evaluate(() => (document.scrollingElement ?? document.documentElement).scrollWidth);
     expect(sw, `page width at 360px (${lang})`).toBeLessThanOrEqual(360);
   });
