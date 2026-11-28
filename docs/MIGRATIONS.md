@@ -3513,3 +3513,14 @@ It replaces neither `start_film` nor `film_take_job`.
   or 0235 (the lab's `take_off_0236`, which `take_off_0235` reaches, does).
 - **Tests.** `tests/test_film_keyframe_refs_quote_migration.py`, `tests/test_film_keyframe_refs_worker.py`,
   `tests/security/test_sec_film_keyframe_refs_quote_0239.py`, `tests/security/test_sec_breach_0235_refs_take.py`.
+
+## 0256 — Database MFA for legacy credit grants and price writes
+
+`grant_credits` and the `credit_prices` write policies use 0107's `admin_aal_ok()` for signed-in administrators.
+With the database gate enabled, an enrolled administrator needs `aal2` and a current authenticator code under
+0107's freshness rules. The switch and enrolment rules remain in [Admin MFA](security/ADMIN_MFA.md).
+The trusted service-key and SQL-editor grant path keeps its existing privileges. Accepted writes continue to use
+the credit ledger and the price history and security-event triggers.
+
+Apply 0256 in one transaction after 0020, 0084 and 0107. Apply [the rollback](sql/rollback_0256_legacy_finance_mfa.sql)
+before rolling back 0107. The PostgreSQL coverage is in `tests/security/test_sec_owner_safety.py`.

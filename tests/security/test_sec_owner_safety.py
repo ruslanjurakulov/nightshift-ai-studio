@@ -28,6 +28,8 @@ from psycopg import sql
 from sec_db import ANON, SERVICE, REPO, Session, as_superuser, take_off_0233
 
 MIGRATION = REPO / "supabase" / "migrations" / "0107_owner_safety.sql"
+FINANCE_MFA = REPO / "supabase" / "migrations" / "0256_legacy_finance_mfa.sql"
+FINANCE_MFA_ROLLBACK = REPO / "docs" / "sql" / "rollback_0256_legacy_finance_mfa.sql"
 GOOD = "A reason that is long enough"
 
 OWNER_FUNCTIONS = {  # name -> a call with harmless arguments
@@ -388,19 +390,67 @@ def test_an_admin_with_a_factor_and_a_password_only_session_is_refused_with_a_do
         assert grant(t.as_(sc.operator, extra=aal2(1), aal="aal2"), sc.bob.org, 10, "key-aal2-0001")["ok"] is True
 
 
-def test_with_the_gate_on_existing_paths_are_not_touched(conn, sc):
-    # The gate lives only in the new functions: a password-only admin with a factor keeps every old right.
+@pytest.mark.parametrize("gate,factor,claims,allowed", [
+    (False, True, {}, True),
+    (True, False, {}, True),
+    (True, True, {}, False),
+    (True, True, aal2(1), True),
+    (True, True, aal2(600), False),
+], ids=["gate-off", "gate-on-no-factor", "aal1", "fresh-aal2", "stale-aal2"])
+def test_legacy_finance_uses_the_same_gate_and_preserves_reads_and_audit(conn, sc, gate, factor, claims, allowed):
     with tx(conn) as t:
-        gate_on(t)
-        factors(t, sc.operator, 2)
-        s = t.as_(sc.operator)  # aal1
+        # Seed before setting the gate, through the same price table's audited write path.
+        t.as_(sc.operator).rows("insert into public.credit_prices (unit, credits_per_unit) values ('legacy_finance_unit', 1)")
+        before = balance(t, sc.bob.org)
+        if gate:
+            gate_on(t)
+        if factor:
+            factors(t, sc.operator, 2)
+        s = t.as_(sc.operator, extra=claims)
         assert s.value("select public.platform_role()") == "owner"
         assert s.value("select public.is_platform_admin()") is True
         assert s.value("select count(*) from public.app_members") >= 1
         assert s.value("select count(*) from public.accessible_org_ids('viewer')") >= 3
-        assert s.value("select public.grant_credits(%s, 1, 'old path')", [sc.bob.org]) is not None
-        assert s.run("insert into public.credit_prices (unit, credits_per_unit) values ('old_path_unit', 1)").ok
-        assert s.run("delete from public.credit_prices where unit = 'old_path_unit'").ok
+        assert s.value("select credits_per_unit from public.credit_prices where unit = 'legacy_finance_unit'") == 1
+
+        grant = s.run("select public.grant_credits(%s, 1, 'legacy MFA test')", [sc.bob.org])
+        insert = s.run("insert into public.credit_prices (unit, credits_per_unit) values ('legacy_finance_extra', 1)")
+        update = s.run("update public.credit_prices set credits_per_unit = 2 where unit = 'legacy_finance_unit'")
+        delete = s.run("delete from public.credit_prices where unit = 'legacy_finance_unit'")
+        assert grant.ok is allowed
+        assert insert.ok is allowed
+        assert update.rowcount == delete.rowcount == int(allowed)
+        assert balance(t, sc.bob.org) == before + int(allowed)
+        assert t.sup("select created_by::text from public.credit_transactions where org_id = %s and note = 'legacy MFA test'", [sc.bob.org]) == (
+            [(str(sc.operator.uid),)] if allowed else [])
+        assert [row[0] for row in t.sup("select action from public.credit_price_history where unit = 'legacy_finance_unit' order by id")] == (
+            ["set", "set", "delete"] if allowed else ["set"])
+        if not allowed:
+            assert grant.sqlstate == insert.sqlstate == "42501"
+            assert grant.error == "mfa_required"
+
+
+def test_the_trusted_billing_and_sql_editor_paths_still_work_with_the_gate_on(conn, sc):
+    with tx(conn) as t:
+        gate_on(t)
+        before = balance(t, sc.bob.org)
+        service = t.as_(SERVICE)
+        assert service.value("select public.grant_credits(%s, 1, 'service grant')", [sc.bob.org]) == before + 1
+        assert service.value("select public.add_purchased_credits(%s, 2, 'legacy-finance-purchase', 'service purchase')", [sc.bob.org])["balance"] == before + 3
+        assert t.trusted("select public.grant_credits(%s, 1, 'sql editor grant')", [sc.bob.org])[0][0] == before + 4
+
+
+def test_the_legacy_finance_gate_replay_and_rollback(conn):
+    with tx(conn) as t:
+        gate_on(t)
+        for _ in range(2):
+            t.conn.execute(FINANCE_MFA.read_text(encoding="utf-8"))
+        assert t.sup("select admin_aal2_required from public.owner_security_settings") == [(True,)]
+        assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(3,)]
+        rollback = FINANCE_MFA_ROLLBACK.read_text(encoding="utf-8")
+        t.conn.execute("\n".join(line for line in rollback.splitlines() if line.strip() not in ("begin;", "commit;")))
+        assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(0,)]
+        assert "admin_aal_ok" not in t.sup("select prosrc from pg_proc where oid = 'public.grant_credits(uuid,numeric,text)'::regprocedure")[0][0]
 
 
 def test_the_owner_function_family_only_reads_with_the_gate_off(conn, sc):
@@ -1289,6 +1339,8 @@ def test_the_rollback_file_removes_exactly_what_the_migration_added_and_the_migr
     assert "begin;" in rollback and "commit;" in rollback
     with tx(conn) as t:
         roster_open(t)  # "the old paths" include the direct roster write that 0233 closed
+        finance_rollback = FINANCE_MFA_ROLLBACK.read_text(encoding="utf-8")
+        t.conn.execute("\n".join(ln for ln in finance_rollback.splitlines() if ln.strip() not in ("begin;", "commit;")))
         before_fn = {r[0] for r in t.sup("select proname from pg_proc where pronamespace = 'public'::regnamespace")}
         t.conn.execute(body)
         after_fn = {r[0] for r in t.sup("select proname from pg_proc where pronamespace = 'public'::regnamespace")}

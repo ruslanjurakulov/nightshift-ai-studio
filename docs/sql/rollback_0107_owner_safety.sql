@@ -6,6 +6,7 @@
 --     update public.owner_security_settings set admin_aal2_required = false;
 -- Use this file only to remove the objects completely. It DELETES the security trail and the price
 -- history (copy them first if you want them: select * from public.security_events;).
+-- If 0256 is installed, run rollback_0256_legacy_finance_mfa.sql first.
 --
 -- WHAT IT DOES. Drops the two triggers 0107 put on app_members and credit_prices, the three tables
 -- (their own triggers go with them), every function 0107 added, and puts audit_action_allowed(text) back

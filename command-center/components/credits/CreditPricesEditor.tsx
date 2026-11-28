@@ -158,8 +158,10 @@ export function CreditPricesEditor({
       ],
       successMessage: fmt(t.ownerSafety.priceDeleted, { name }),
       run: async () => {
-        const { error: e, status } = await supabase.from("credit_prices").delete().eq("unit", p.unit);
-        return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
+        const { error: e, status, count } = await supabase.from("credit_prices").delete({ count: "exact" }).eq("unit", p.unit);
+        if (e) return operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError);
+        // A row filtered out by RLS can answer successfully without deleting anything.
+        return count === 1 ? true : t.ownerTruth.forbidden;
       },
     });
     setBusy(false);

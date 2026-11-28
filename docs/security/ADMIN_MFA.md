@@ -450,8 +450,8 @@ Do the two real-token checks in the next section first.
    code. The answer lists who is missing when it refuses. Doing it by hand in the SQL editor is
    possible (`update public.owner_security_settings set admin_aal2_required = true;`) but skips
    those checks.
-4. From then on a stolen password (an `aal1` token) gets `mfa_required` from every owner function.
-   Note what this does **not** yet do: the browser still writes the old paths directly (see below).
+4. An enrolled administrator's password-only session gets `mfa_required` from the owner functions.
+   After migration 0256, the same database decision applies to legacy credit grants and price writes.
 
 ### Two checks with a real token, BEFORE switching the gate on
 
@@ -522,11 +522,12 @@ update public.owner_security_settings set grant_max_per_call = 20000, grant_max_
 
 ### What 0107 does NOT do
 
-* It does not close the old paths. The Credits page still writes `credit_prices`
-  (the Team page and its `app_members` writes were removed and closed by 0233) and call `grant_credits` straight from the browser, uncapped; they are only
-  observed (`security_events`, and the ledger's `created_by`). Closing them (flag-governed
-  restrictive policies, `revoke execute on grant_credits from authenticated`) is a later migration,
-  after the screens use the owner functions and have been used for a while.
+* Migration 0256 extends `admin_aal_ok()` to `grant_credits` and adds restrictive policies for
+  `credit_prices` inserts, updates and deletes. The legacy forms can still be used during the
+  `NIGHTSHIFT_OWNER_RPC` rollout. Accepted grants retain their ledger actor and price changes
+  retain their history and security events. The owner RPCs provide grant caps, idempotency,
+  and transaction-bound audits. Retiring legacy writes depends on validating that rollout.
+  The Team page and its `app_members` writes were removed by 0233.
 * It does not gate an admin who has no factor: the lockout rule. That account is protected by
   enrolling (BR-S-023), not by the database. This includes **an admin added after the gate is
   switched on**: until they enrol they are not gated, so add admins only after they have enrolled.
@@ -574,29 +575,22 @@ same order of checks), gated by its own switch `NIGHTSHIFT_MARKETING_POSTS` (exa
 two switches are independent. Because approving a post makes it public, re-arm the poster (`owner_marketing_kill(false, reason)`)
 only after the database gate (`enable_admin_mfa()`) is on.
 
-What it deliberately does **not** do: there is no button that switches the database gate
-(`enable_admin_mfa`); the browser can still write `credit_prices` (no longer `app_members`: 0233) and call
-`grant_credits` directly (the 0107 triggers observe those writes, they do not block them); and with
-the flag on, the Billing page still reads the raw cost rows for what the aggregate has no room for
-(unit economics per video, the ElevenLabs per-video runway, the top-up ledger balance).
+Enabling the database gate remains a separate operator action. With the owner RPC flag off, the
+legacy grant and price forms use the same database MFA policy through migration 0256. The Billing
+page reads raw cost rows for per-video unit economics, the ElevenLabs runway and the top-up ledger.
 
 ### Taking it out again
 
-`docs/sql/rollback_0107_owner_safety.sql` removes every object (and the security trail) and puts the
+To undo both migrations, apply `docs/sql/rollback_0256_legacy_finance_mfa.sql` first.
+`docs/sql/rollback_0107_owner_safety.sql` removes its objects (including the security trail) and puts the
 audit list back to 0093's. Nothing needs it for the gate to be off: the flag is already false.
 
 ## What this does NOT do
 
-- **It does not stop a person with the password from calling the database
-  directly.** Supabase's REST API accepts an `aal1` token. The roster, the price
-  list, provider billing and credit grants are written by the browser straight to
-  Supabase under row-level security, which does not look at the assurance level.
-  Closing that needs the database backstop. Migration 0107 ships its first half,
-  dormant (see "The database backstop (migration 0107)" above: `admin_aal_ok()` and
-  audited, capped owner functions, flag off by default); the second half (the screens
-  using them, then restrictive policies on the old direct paths) is a later change.
-  Until then `enforce` protects the site and the server routes, not the
-  database.
+- The application-level `NIGHTSHIFT_ADMIN_MFA` and the database's `admin_aal2_required`
+  are separate switches. Credit grants and base credit price changes need the database switch
+  on to enforce MFA in SQL. Provider billing settings and top-up rows still have their own
+  platform-role policies.
 - It does not stop a stolen *aal2* session cookie (see CSP, BR-S-008).
 - It does not stop real-time phishing of a code.
 - The MCP/OAuth and public API doors authenticate by their own tokens.

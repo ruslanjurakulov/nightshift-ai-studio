@@ -82,6 +82,7 @@ export function GrantCreditsForm({
           p_note: note.trim().slice(0, 500) || null,
         });
         if (!error) return true;
+        if (error.code === "42501" && error.message === "mfa_required") return t.ownerRpc.err.mfa_required;
         // Why it failed, in its own words: an ended session and a refusal are not the same advice as a server error,
         // and only the last one may have gone through (grant_credits has no request id).
         const kind = supabaseFailureKind(error, status);

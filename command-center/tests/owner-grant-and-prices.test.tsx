@@ -40,7 +40,7 @@ import { CreditPricesEditor } from "../components/credits/CreditPricesEditor";
 beforeEach(() => {
   h.rpc.mockReset().mockResolvedValue({ error: null });
   h.upsert.mockReset().mockResolvedValue({ error: null });
-  h.del.mockReset().mockResolvedValue({ error: null });
+  h.del.mockReset().mockResolvedValue({ error: null, count: 1 });
   h.refresh.mockReset();
   h.toast.mockReset();
 });
@@ -115,6 +115,16 @@ describe("GrantCreditsForm", () => {
     expect(h.rpc).toHaveBeenCalledTimes(2);
   });
 
+  it("asks for a fresh code when the database requires MFA for a legacy grant", async () => {
+    h.rpc.mockResolvedValueOnce({ error: { message: "mfa_required", code: "42501" }, status: 403 });
+    show();
+    type(en.credits.grantAmount, "10");
+    await tap(screen.getByRole("button", { name: en.credits.grant }));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.grantConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerRpc.err.mfa_required);
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+
   it("a large grant must be typed back before the key works", async () => {
     show();
     type(en.credits.grantAmount, "6000");
@@ -175,6 +185,16 @@ describe("CreditPricesEditor", () => {
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
     expect(h.refresh).not.toHaveBeenCalled();
     expect(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a zero-row delete does not confirm success or refresh the price list", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
+    expect(h.refresh).not.toHaveBeenCalled();
+    expect(h.toast).not.toHaveBeenCalled();
   });
 
   it("saving shows old → new for the rate and the charge, writes only on confirm, and once on a double tap", async () => {
