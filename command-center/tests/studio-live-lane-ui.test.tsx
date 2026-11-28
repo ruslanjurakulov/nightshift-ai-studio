@@ -312,7 +312,7 @@ describe("the master", () => {
     first.unmount();
     render(lane(loadOf(READY), { editorScope: scope }));
     fireEvent.click(await screen.findByTestId("film-open-editor"));
-    await vi.waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/alpha/editor/${PROJECT}`));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledExactlyOnceWith(`/alpha/editor/${PROJECT}#film-edit-workspace`));
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toMatchObject({ org_id: ORG, channel: "alpha", master_id: MP4, request_id: expect.any(String) });
     expect(bodies[1]).toEqual(bodies[0]);

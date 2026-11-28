@@ -150,6 +150,8 @@ import type { CoreAction } from "./useEditorShortcuts";
 import { DraftBanner } from "./DraftBanner";
 import { useEditorDraft } from "./useEditorDraft";
 import { FilmOriginalPlayer, FilmOriginalSound } from "./FilmOriginal";
+import { FILM_EDITOR_WORKSPACE } from "@/lib/studio/filmEditor";
+import "./editor-film-workspace.css";
 import { filmPreviewSounds } from "./filmPreviewSounds";
 import { FilmPictureTransition } from "./FilmPictureTransition";
 import { SoundPreview, previewVolume } from "./SoundPreview";
@@ -1434,8 +1436,19 @@ export function TimelineEditor({
     </div>
   );
 
+  const filmWorkspace = Boolean(doc.film_mix);
+  const frameAndGuides = (
+    <>
+      <FramePicker width={model.width} height={model.height} onChange={(id) => apply(setFrame(model, id))} />
+      <GuidesControls frame={model} value={guides} onChange={(g) => {
+        setGuides(g);
+        saveGuides(g);
+      }} />
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-4" data-editor-root="">
+    <div className="flex flex-col gap-4" data-editor-root="" data-editor-film={filmWorkspace ? "" : undefined}>
       {offerAssetId && offer !== "closed" && (offer === "added" || !inModel) ? (
         <section
           aria-label={fmt(t.improveAi.offerTitle, { name: offered?.name ?? t.improveAi.unnamed })}
@@ -1704,7 +1717,9 @@ export function TimelineEditor({
           and the preview becomes a child of the flex column that also holds the
           inspector: a pinned child stays pinned all the way down the inspector,
           where the colour sliders are. From lg the two columns sit side by side. */}
-      <div className="flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-4">
+      <div className="flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-4"
+        id={filmWorkspace ? FILM_EDITOR_WORKSPACE : undefined}
+        role={filmWorkspace ? "region" : undefined} aria-label={filmWorkspace ? te.core.filmWorkspace : undefined}>
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-3">
           {/* preview: pinned under the top bar below lg, capped to 30dvh (the box keeps its ratio, see previewFrameStyle) */}
           <div
@@ -1870,25 +1885,13 @@ export function TimelineEditor({
               {te.core.previewSidecar}
             </label>
           )}
-          {sourceUrl && <FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} />}
+          {sourceUrl && <div className="editor-film-compare"><FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} /></div>}
           <CaptionReviewHints cues={captionsOf(model)?.cues ?? []} pictureEnd={picture} />
           {/* The header panel's note about free export and nothing being published, here below the picture on a phone so the controls above start higher. */}
           <p className="m-0 text-center text-xs text-[var(--color-muted)] sm:hidden">
             {soldUpTo1080 ? te.soldNote : te.freeNote} {te.publishNote}
           </p>
-          <FramePicker
-            width={model.width}
-            height={model.height}
-            onChange={(id) => apply(setFrame(model, id))}
-          />
-          <GuidesControls
-            frame={model}
-            value={guides}
-            onChange={(g) => {
-              setGuides(g);
-              saveGuides(g);
-            }}
-          />
+          {!filmWorkspace && frameAndGuides}
           {approvedSound ? (
             <FilmOriginalSound url={approvedSound} time={playhead} playing={playing && shuttle === 1}
               onError={refreshMaster} />
@@ -1961,6 +1964,12 @@ export function TimelineEditor({
             onTrimEnd={onTrimEnd}
             beats={model.sounds.flatMap((x) => (beatsBySound[x.id] ? beatTimes(x, beatsBySound[x.id]) : []))}
           />
+          {filmWorkspace && (
+            <details className="editor-film-frame-settings">
+              <summary>{te.core.frameAndGuides}</summary>
+              <div className="flex flex-col gap-3 pt-1">{frameAndGuides}</div>
+            </details>
+          )}
           <MarksBar
             range={range}
             marks={marks}

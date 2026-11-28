@@ -6,7 +6,7 @@ import { channelPath } from "@/lib/channels";
 import { loadDocument } from "@/lib/editor-nav";
 import { parseFilmId } from "@/lib/films";
 import { useI18n } from "@/lib/i18n/context";
-import { filmEditorError, type FilmEditorError, type FilmEditorScope } from "@/lib/studio/filmEditor";
+import { FILM_EDITOR_WORKSPACE, filmEditorError, type FilmEditorError, type FilmEditorScope } from "@/lib/studio/filmEditor";
 
 type Availability = "checking" | "ready" | FilmEditorError;
 
@@ -81,7 +81,7 @@ export function FilmEditorHandoff({ scope, filmId, masterId }: { scope: FilmEdit
         setError(error);
         return;
       }
-      loadDocument(channelPath(channel, `/editor/${id}`));
+      loadDocument(channelPath(channel, `/editor/${id}#${FILM_EDITOR_WORKSPACE}`));
       leaving = true;
     } catch {
       if (!write.signal.aborted) setError("failed");

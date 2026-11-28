@@ -1,6 +1,8 @@
 /** The Studio URL context that can offer a film handoff. Every request repeats these checks on the server. */
 export type FilmEditorScope = { orgId: string; userId: string; channel: string; channelId: string | null };
 
+export const FILM_EDITOR_WORKSPACE = "film-edit-workspace";
+
 /** Workspace-wide films have no channel restriction. A selected channel cannot act on another channel's film. */
 export function filmEditorChannelMatches(filmChannelId: string | null, channelId: string | null): boolean {
   return filmChannelId === null || channelId === null || filmChannelId === channelId;
