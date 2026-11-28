@@ -2467,6 +2467,8 @@ export function TimelineEditor({
       {/* auto-captions: the transcript is the one paid step (0072); the rest is free */}
       <CaptionsPanel
         orgId={orgId}
+        userId={userId}
+        projectId={projectId}
         projectTitle={title}
         model={model}
         assets={assets}

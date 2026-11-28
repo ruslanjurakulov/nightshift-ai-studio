@@ -3785,6 +3785,8 @@ export const uz: Dictionary = {
     },
   },
   creative: {
+    startUnconfirmed: "Server ish boshlanganini tasdiqlamadi. Xuddi shu soʻrovni takrorlash uchun sozlamalarni oʻzgartirmay qayta urining.",
+    startUnconfirmedUnavailable: "Oldingi soʻrov boshlangan boʻlishi mumkin. Uning modeli yoki sozlamalari endi mavjud emas. Yangisini boshlashdan oldin generatsiyalar tarixini tekshiring.",
     title: "Generatsiyalar",
     errors: {
       unauthorized: "Generatsiya qilish uchun tizimga kiring.",

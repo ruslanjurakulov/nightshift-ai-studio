@@ -3806,6 +3806,8 @@ export const en = {
   },
   creative: {
     title: "Generations",
+    startUnconfirmed: "The server did not confirm whether the job started. Try again with the same settings to repeat the same request.",
+    startUnconfirmedUnavailable: "An earlier request may have started. The original model or settings can no longer be used. Check the generation history before starting again.",
     errors: {
       unauthorized: "Sign in to generate.",
       not_configured: "This deployment is not connected to its database.",

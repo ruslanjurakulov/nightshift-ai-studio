@@ -348,6 +348,7 @@ export function Inspector({
             <GeneratePanel
               key={panelKey}
               orgId={data.orgId}
+              intentId={node.id}
               models={data.models}
               initial={prefill}
               defaultStyleKitId={data.defaultStyleKitId}

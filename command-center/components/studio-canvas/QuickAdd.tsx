@@ -196,6 +196,7 @@ export function InlineComposer({
         key={keyRef.current}
         layout="composer"
         orgId={data.orgId}
+        intentId={node.id}
         models={data.models}
         initial={prefill}
         defaultStyleKitId={data.defaultStyleKitId}

@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { NO_NAV_FEATURES, type NavFeatures } from "@/lib/navigation";
 import { UNKNOWN_TOOLS, type ToolAvailability } from "@/lib/tool-availability";
+import { allowAttemptStorage } from "@/lib/create-attempt-store";
 
 /**
  * Which frame the signed-in app is drawn in: the operator's console or the
@@ -16,6 +17,7 @@ import { UNKNOWN_TOOLS, type ToolAvailability } from "@/lib/tool-availability";
  */
 interface Shell {
   operator: boolean;
+  userId: string | null;
   /** The platform operator, whichever frame they are drawn in: the avatar menu offers them the Owner mode switch. */
   ownerSwitch: boolean;
   features: NavFeatures;
@@ -23,7 +25,7 @@ interface Shell {
   tools: ToolAvailability;
 }
 
-const ShellContext = createContext<Shell>({ operator: true, ownerSwitch: false, features: NO_NAV_FEATURES, tools: UNKNOWN_TOOLS });
+const ShellContext = createContext<Shell>({ operator: true, userId: null, ownerSwitch: false, features: NO_NAV_FEATURES, tools: UNKNOWN_TOOLS });
 
 /**
  * `features` are the switches the SERVER read for this request (lib/navigation NavFeatures): which optional sections are listed.
@@ -34,18 +36,23 @@ const ShellContext = createContext<Shell>({ operator: true, ownerSwitch: false, 
  */
 export function ShellProvider({
   operator,
+  userId = null,
   ownerSwitch = false,
   features = NO_NAV_FEATURES,
   tools = UNKNOWN_TOOLS,
   children,
 }: {
   operator: boolean;
+  userId?: string | null;
   ownerSwitch?: boolean;
   features?: NavFeatures;
   tools?: ToolAvailability;
   children: React.ReactNode;
 }) {
-  return <ShellContext.Provider value={{ operator, ownerSwitch, features, tools }}>{children}</ShellContext.Provider>;
+  useEffect(() => {
+    if (userId) allowAttemptStorage();
+  }, [userId]);
+  return <ShellContext.Provider value={{ operator, userId, ownerSwitch, features, tools }}>{children}</ShellContext.Provider>;
 }
 
 export function useShell(): Shell {

@@ -42,6 +42,7 @@ import {
 import { IMPORT_MAX_BYTES, addCue, captionsFromImport, parseCaptionFile } from "@/lib/captionCues";
 import { isCaptionStyleId } from "@/lib/captionStyleTable";
 import { CaptionStylesPicker } from "./CaptionStylesPicker";
+import { creativeReceiptModel, creativeReceiptName, creativeReceiptParams, rememberCreativeStart, useCreativeStartReceipt } from "@/lib/creative/start-receipt";
 import {
   apiErrorMessage,
   asCreativeError,
@@ -54,6 +55,18 @@ import {
 
 const QUOTE_DELAY_MS = 400;
 const POLL_MS = 3000;
+type CaptionIntent = {
+  scope: string;
+  receiptName: string | null;
+  order: {
+    org_id: string;
+    capability: "captions";
+    model: string;
+    params: Record<string, string>;
+    idempotency_key: string;
+    max_credits: number;
+  };
+};
 /** The cue list shows this many at a time: a half-hour talk has hundreds. */
 const CUES_SHOWN = 40;
 
@@ -272,6 +285,8 @@ function download(name: string, mime: string, body: string): void {
  */
 export function CaptionsPanel({
   orgId,
+  userId,
+  projectId,
   projectTitle,
   model,
   assets,
@@ -282,6 +297,8 @@ export function CaptionsPanel({
   preselect = null,
 }: {
   orgId: string;
+  userId?: string;
+  projectId?: string;
   projectTitle: string;
   model: EditorModel;
   assets: Record<string, EditorAsset>;
@@ -313,13 +330,15 @@ export function CaptionsPanel({
   }, [preselectNonce, preselectId]);
   const picked = recordings.find((r) => r.id === sourceId) ?? recordings.find((r) => recordingProblem(r) === null) ?? recordings[0] ?? null;
   const [language, setLanguage] = useState<CaptionLanguage | "detect">(() => defaultCaptionLanguage(locale));
-  const [modelId, setModelId] = useState<string>(models[0]?.id ?? "");
+  const [modelId, setModelId] = useState("");
   const [preset, setPreset] = useState<CaptionPresetId>(
     () => presetMatching(captionsOf(model)?.style, model.width, model.height) ?? DEFAULT_PRESET,
   );
-  const [quote, setQuote] = useState<QuoteState>({ status: "idle" });
+  const [observedQuote, setQuote] = useState<QuoteState>({ status: "idle" });
   const [requote, setRequote] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const pressing = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlyMap<string, CaptionIntent>>(() => new Map());
   const [job, setJob] = useState<CaptionJob | null>(null);
   // Captions being made in this organization for recordings that are not in this project:
   // found here too, so a started job is never a job nobody can see or stop.
@@ -346,6 +365,34 @@ export function CaptionsPanel({
   const curved = Boolean(picked?.curved);
   const canQuote = Boolean(picked && chosen && problem === null && orgId && !curved);
   const paramsKey = picked ? JSON.stringify(captionParams(picked.id, spoken)) : "";
+  const intentScope = JSON.stringify([userId, orgId, projectId, "captions", modelId, picked?.id, language]);
+  const receiptName = userId && orgId && projectId && canQuote ? creativeReceiptName(intentScope) : null;
+  const { receipt, forget } = useCreativeStartReceipt(receiptName);
+  const scopeRef = useRef(intentScope);
+  scopeRef.current = intentScope;
+  const restoredIntent = receipt && receiptName && chosen && picked && receipt.modelHash === creativeReceiptModel(receiptName, chosen.id)
+    && receipt.paramsHash === creativeReceiptParams(receiptName, captionParams(picked.id, spoken))
+    ? makeIntent(receipt.ceiling, receipt.key)
+    : null;
+  const retryIntent = unconfirmed.get(intentScope) ?? restoredIntent;
+  const unresolvedReceipt = Boolean(receipt && !retryIntent);
+  const quote: QuoteState = retryIntent ? { status: "ready", credits: retryIntent.order.max_credits } : observedQuote;
+
+  function makeIntent(ceiling: number, key: string): CaptionIntent | null {
+    if (!chosen || !picked) return null;
+    return {
+      scope: intentScope,
+      receiptName,
+      order: {
+        org_id: orgId,
+        capability: "captions",
+        model: chosen.id,
+        params: captionParams(picked.id, spoken),
+        idempotency_key: key,
+        max_credits: ceiling,
+      },
+    };
+  }
 
   // ── the price (asked of the database; nothing is held) ──────────────────────
   useEffect(() => {
@@ -378,10 +425,11 @@ export function CaptionsPanel({
   }, [canQuote, chosen, paramsKey, orgId, requote]);
 
   // ── transcripts already made for this recording (free to read) ───────────────
-  const loadTracks = useCallback(async (assetId: string, signal?: AbortSignal) => {
+  const loadTracks = useCallback(async (assetId: string, signal?: AbortSignal, stillCurrent?: () => boolean) => {
     try {
       const res = await fetch(`/api/captions/tracks?asset_id=${encodeURIComponent(assetId)}`, { signal, cache: "no-store" });
       const body = (await res.json().catch(() => ({}))) as { tracks?: unknown };
+      if (signal?.aborted || stillCurrent?.() === false) return;
       if (!res.ok) {
         setTracksError(true);
         setTracks([]);
@@ -390,7 +438,7 @@ export function CaptionsPanel({
       setTracksError(false);
       setTracks((Array.isArray(body.tracks) ? body.tracks : []).flatMap((r) => coerceTrackSummary(r) ?? []));
     } catch {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && stillCurrent?.() !== false) {
         setTracksError(true);
         setTracks([]);
       }
@@ -408,19 +456,20 @@ export function CaptionsPanel({
     return () => ctrl.abort();
   }, [pickedId, orgId, loadTracks]);
 
-  async function pickTrack(id: string) {
+  async function pickTrack(id: string, stillCurrent?: () => boolean) {
     setLoadingTrack(id);
     setNotice(null);
     try {
       const res = await fetch(`/api/captions/tracks/${encodeURIComponent(id)}`, { cache: "no-store" });
       const body = (await res.json().catch(() => ({}))) as { track?: unknown };
+      if (stillCurrent?.() === false) return;
       const next = res.ok ? coerceTrack(body.track) : null;
       if (next) setTrack(next);
       else setNotice(tc.transcriptFailed);
     } catch {
-      setNotice(tc.transcriptFailed);
+      if (stillCurrent?.() !== false) setNotice(tc.transcriptFailed);
     } finally {
-      setLoadingTrack(null);
+      setLoadingTrack((cur) => cur === id ? null : cur);
     }
   }
 
@@ -523,34 +572,60 @@ export function CaptionsPanel({
 
   // ── the priced press: the only thing here that spends ────────────────────────
   async function start() {
-    if (quote.status !== "ready" || submitting || !chosen || !picked || problem !== null || curved) return;
+    if (quote.status !== "ready" || pressing.current || jobActive || unresolvedReceipt || !chosen || !picked || !canQuote) return;
+    const intent = retryIntent ?? makeIntent(quote.credits, newIdempotencyKey());
+    if (!intent) return;
+    const { order } = intent;
+    const wasUnconfirmed = retryIntent?.order.idempotency_key === order.idempotency_key;
+    const stillCurrent = () => scopeRef.current === intent.scope;
+    const noAnswer = () => setUnconfirmed((prev) => new Map(prev).set(intent.scope, intent));
+    const answered = () => {
+      forget(intent.receiptName, order.idempotency_key);
+      setUnconfirmed((prev) => {
+        if (prev.get(intent.scope)?.order.idempotency_key !== order.idempotency_key) return prev;
+        const next = new Map(prev);
+        next.delete(intent.scope);
+        return next;
+      });
+    };
+    pressing.current = true;
     setSubmitting(true);
     setErrorCode(null);
     setNotice(null);
+    rememberCreativeStart(intent.receiptName, order.idempotency_key, order.max_credits, order.model, order.params);
     try {
       const res = await fetch("/api/creative/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          org_id: orgId,
-          capability: "captions",
-          model: chosen.id,
-          params: captionParams(picked.id, spoken),
-          idempotency_key: newIdempotencyKey(),
-          max_credits: quote.credits,
-        }),
+        body: JSON.stringify(order),
       });
       const body = (await res.json().catch(() => ({}))) as { job?: unknown; error?: unknown };
-      const made = res.ok ? coerceCaptionJobs([body.job])[0] : undefined;
-      if (made) setJob(made);
-      else {
-        const code = asCreativeError(body.error);
+      const made = res.status === 200 || res.status === 201 ? coerceCaptionJobs([body?.job])[0] : undefined;
+      const code = asCreativeError(body?.error);
+      if (made) {
+        answered();
+        if (!stillCurrent()) return;
+        setJob(made);
+        // Replay can be terminal already, so the active-job poll would never open this transcript.
+        if (made.status === "completed" && made.trackId) {
+          const trackId = made.trackId;
+          void loadTracks(picked.id, undefined, stillCurrent);
+          void pickTrack(trackId, stillCurrent);
+        }
+      } else if (res.ok || (res.status >= 500 && code !== "model_temporarily_off") || res.status === 408 || !body || typeof body.error !== "string") {
+        noAnswer();
+      } else {
+        if (!wasUnconfirmed || code === "price_changed" || code === "insufficient_credits" || code === "model_temporarily_off") {
+          answered();
+        }
+        if (!stillCurrent()) return;
         setErrorCode(code);
         if (code === "price_changed") setRequote((n) => n + 1);
       }
     } catch {
-      setErrorCode("failed");
+      noAnswer();
     } finally {
+      pressing.current = false;
       setSubmitting(false);
     }
   }
@@ -767,14 +842,21 @@ export function CaptionsPanel({
             <button
               type="button"
               onClick={() => void start()}
-              disabled={quote.status !== "ready" || submitting || jobActive}
+              disabled={quote.status !== "ready" || submitting || jobActive || unresolvedReceipt}
               aria-busy={submitting || quote.status === "quoting"}
               className="btn-sky is-solid pill self-start px-4 py-2 text-sm"
             >
               {submitting ? tc.starting : priceLabel}
             </button>
             <p className="m-0 text-xs text-[var(--color-muted)]">{tc.priceNote}</p>
-            {quoteErrorCode ? (
+            {unresolvedReceipt ? (
+              <p role="status" className="text-sm text-[var(--color-warn)]">{t.creative.startUnconfirmedUnavailable}</p>
+            ) : retryIntent && !submitting ? (
+              <p role="status" className="text-sm text-[var(--color-warn)]">
+                {quoteErrorCode === "unauthorized" || quoteErrorCode === "forbidden" ? `${apiErrorMessage(t, quoteErrorCode)} ` : ""}
+                {t.creative.startUnconfirmed}
+              </p>
+            ) : quoteErrorCode ? (
               <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-fail)]">
                 <span>{apiErrorMessage(t, quoteErrorCode)}</span>
                 {action === "credits" ? (
