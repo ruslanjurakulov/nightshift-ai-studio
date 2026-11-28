@@ -68,7 +68,7 @@ import { ShellProvider } from "@/components/shell/ShellContext";
 import { StudioCanvas } from "@/components/studio-canvas/StudioCanvas";
 import { JUST_FINISHED_MS } from "@/components/studio-canvas/parts";
 import { UNKNOWN_TOOLS, type ToolAvailability } from "@/lib/tool-availability";
-import { COMPOSER_W, layoutKey } from "@/lib/studio/canvas";
+import { CANVAS_NODE_LIMIT, COMPOSER_W, layoutKey } from "@/lib/studio/canvas";
 import { refreshCredits } from "@/lib/credits-live";
 
 const en = dictionaries.en;
@@ -161,20 +161,24 @@ function mockFetch() {
   }) as typeof fetch;
 }
 
-function mount({ tools = UNKNOWN_TOOLS, filmStudio = false, operator = false }: { tools?: ToolAvailability; filmStudio?: boolean; operator?: boolean } = {}) {
-  return render(
+type MountOptions = { tools?: ToolAvailability; filmStudio?: boolean; operator?: boolean; orgId?: string; channel?: string; userId?: string };
+
+function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, operator = false, orgId = ORG, channel = "chronos", userId = "u1" }: MountOptions = {}) {
+  return (
     <I18nProvider locale="en">
       <ShellProvider operator={operator} tools={tools}>
         <StudioCanvas
-          data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
-          userId="u1"
-          channel="chronos"
+          data={{ orgId, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
+          userId={userId}
+          channel={channel}
           filmStudio={filmStudio}
         />
       </ShellProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
+
+const mount = (options?: MountOptions) => render(canvasTree(options));
 
 const store = (layout: unknown) => window.localStorage.setItem(KEY, JSON.stringify(layout));
 const node = (id: string, kind: string, x = 0, extra: Record<string, unknown> = {}) => ({ id, kind, x, y: 0, ...extra });
@@ -190,7 +194,131 @@ beforeEach(() => {
   window.matchMedia = ((q: string) => ({ matches: narrow && q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} })) as never;
   mockFetch();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("canvas persistence", () => {
+  const withWords = (draft: string) => ({ nodes: [node("p", "prompt", 0, { draft })], wires: [], view: { x: 1, y: 2, k: 1 } });
+  const wordsAt = (key = KEY) => JSON.parse(window.localStorage.getItem(key)!).nodes[0].draft;
+
+  async function editWords(words: string) {
+    await screen.findByTestId("canvas-board");
+    openNode("p");
+    const box = await screen.findByTestId("prompt-words");
+    vi.useFakeTimers();
+    fireEvent.change(box, { target: { value: words } });
+  }
+
+  it.each(["pagehide", "visibilitychange", "navigation"] as const)("keeps the last keystroke before %s without waiting for the debounce", async (exit) => {
+    store(withWords("Previous text"));
+    const view = mount();
+    await editWords("Last keystroke");
+    expect(wordsAt()).toBe("Previous text");
+    if (exit === "navigation") view.unmount();
+    else if (exit === "visibilitychange") {
+      const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      act(() => { document.dispatchEvent(new Event(exit)); });
+      hidden.mockRestore();
+    } else act(() => { window.dispatchEvent(new Event(exit)); });
+    expect(wordsAt()).toBe("Last keystroke");
+  });
+
+  it.each([
+    { orgId: "0a000000-0000-4000-8000-00000000000b", channel: "chronos", userId: "u1" },
+    { orgId: ORG, channel: "other", userId: "u1" },
+    { orgId: ORG, channel: "chronos", userId: "u2" },
+  ])("saves to the outgoing key when context changes to $orgId/$channel/$userId", async (nextScope) => {
+    store(withWords("Old space"));
+    const nextKey = layoutKey(nextScope.orgId, nextScope.channel, nextScope.userId);
+    window.localStorage.setItem(nextKey, JSON.stringify(withWords("Other space")));
+    const view = mount();
+    await editWords("Last edit in old space");
+
+    view.rerender(canvasTree(nextScope));
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(wordsAt()).toBe("Last edit in old space");
+    expect(wordsAt(nextKey)).toBe("Other space");
+    expect(document.body.textContent).toContain("Other space");
+    expect(document.body.textContent).not.toContain("Last edit in old space");
+    expect(screen.queryByTestId("canvas-inspector")).toBeNull();
+  });
+
+  it("leaves saved sketches isolated on logout, including a newer edit from another tab", async () => {
+    store(withWords("Opening copy"));
+    const anonKey = layoutKey(ORG, "chronos", "anon");
+    const priorAnon = JSON.stringify(withWords("Old shared record"));
+    window.localStorage.setItem(anonKey, priorAnon);
+    const view = mount();
+    await editWords("This tab's unsaved copy");
+
+    store(withWords("Newer saved copy"));
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(screen.getByText(c.saveChanged)).toBeTruthy();
+    view.rerender(canvasTree({ userId: "anon" }));
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(wordsAt()).toBe("Newer saved copy");
+    expect(window.localStorage.getItem(anonKey)).toBe(priorAnon);
+    expect(screen.getByTestId("canvas-first-run")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Old shared record");
+  });
+
+  it("adds the final supported node, explains the limit and opens room again on a phone", async () => {
+    narrow = true;
+    const nodes = Array.from({ length: CANVAS_NODE_LIMIT - 1 }, (_, i) => node(`p${i}`, "prompt", i * 300));
+    store({ nodes, wires: [], view: { x: 1, y: 2, k: 1 } });
+    const view = mount();
+    expect(await screen.findAllByTestId("flow-node-prompt")).toHaveLength(CANVAS_NODE_LIMIT - 1);
+
+    const add = () => fireEvent.click(screen.getByTestId("dock-add"));
+    add();
+    fireEvent.click(within(screen.getByTestId("canvas-palette")).getByTestId("add:image"));
+    fireEvent.click(within(screen.getByTestId("canvas-inspector")).getByRole("button", { name: c.inspector.close }));
+    expect(screen.getByTestId("canvas-status").textContent).toContain(c.nodeLimit.replace("{n}", String(CANVAS_NODE_LIMIT)));
+    add();
+    const palette = screen.getByTestId("canvas-palette");
+    expect(within(palette).getByText(c.nodeLimit.replace("{n}", String(CANVAS_NODE_LIMIT)))).toBeTruthy();
+    const capped = within(palette).getByTestId("add:prompt");
+    expect(capped.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(capped);
+    expect(screen.getAllByTestId("flow-node-prompt")).toHaveLength(CANVAS_NODE_LIMIT - 1);
+    fireEvent.keyDown(palette, { key: "Escape" });
+
+    const first = screen.getAllByTestId("flow-node-prompt")[0];
+    fireEvent.click(first);
+    const remove = within(screen.getByTestId("canvas-inspector")).getByRole("button", { name: c.removeNode });
+    remove.focus();
+    fireEvent.click(remove);
+    const confirm = await screen.findByRole("alertdialog", { name: c.removeNode });
+    const cancel = within(confirm).getByRole("button", { name: en.ux.confirmCancel });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    const confirmButton = within(confirm).getByRole("button", { name: c.node.remove });
+    confirmButton.focus();
+    fireEvent.keyDown(confirmButton, { key: "Tab" });
+    expect(document.activeElement).toBe(cancel);
+    const appShortcut = vi.fn();
+    window.addEventListener("keydown", appShortcut);
+    fireEvent.keyDown(cancel, { key: "k", metaKey: true });
+    window.removeEventListener("keydown", appShortcut);
+    expect(appShortcut).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("canvas-palette")).toBeNull();
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByTestId("canvas-inspector")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(remove));
+    expect(screen.getAllByTestId("flow-node-prompt")).toHaveLength(CANVAS_NODE_LIMIT - 1);
+
+    fireEvent.click(remove);
+    const confirmation = await screen.findByRole("alertdialog", { name: c.removeNode });
+    fireEvent.click(within(confirmation).getByRole("button", { name: c.node.remove }));
+    await waitFor(() => expect(screen.getAllByTestId("flow-node-prompt")).toHaveLength(CANVAS_NODE_LIMIT - 2));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("dock-add")));
+    expect(screen.getByTestId("canvas-status").textContent).not.toContain(c.nodeLimit.replace("{n}", String(CANVAS_NODE_LIMIT)));
+    view.unmount();
+    expect(JSON.parse(window.localStorage.getItem(KEY)!).nodes).toHaveLength(CANVAS_NODE_LIMIT - 1);
+  }, 15_000);
+});
 
 describe("first run", () => {
   it("asks what we make: four tiles and one idea box; Finished video leads to projects only while its switch is on", async () => {

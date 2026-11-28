@@ -7,7 +7,7 @@
  * is blocked or full breaking the canvas instead of just not remembering it; zoom that jumps under the
  * cursor or past its limits; and two people sharing one sketch.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   EMPTY_STATE,
   NODE_H,
@@ -185,15 +185,42 @@ describe("persistence (this browser only)", () => {
     const kv = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     let s = connect(graph(), "img", "clip", "w1");
     s = { ...s, nodes: s.nodes.map((x) => (x.id === "img" ? { ...x, jobId: J, draft: "a fox at dawn" } : x)), view: { x: 10, y: 20, k: 0.5 } };
-    expect(saveLayout(kv, "k", s)).toBe(true);
-    const back = loadLayout(kv, "k");
+    expect(saveLayout(kv, "k", s, null).status).toBe("saved");
+    const back = loadLayout(kv, "k")!.state;
     expect(back.nodes).toEqual(s.nodes);
     expect(back.wires).toEqual(s.wires);
     expect(back.view).toEqual(s.view);
   });
 
-  it("an empty, blocked or full storage is an empty canvas, never an error", () => {
-    expect(loadLayout(null, "k")).toEqual(EMPTY_STATE);
+  it.each([0, 1, 199, 200, 201, 350])("round-trips every saved node and wire with a %i-node canvas", (count) => {
+    const memory = new Map<string, string>();
+    const kv = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) };
+    const nodes = Array.from({ length: count }, (_, i) => newNode(i === 0 ? "prompt" : "image", 1_000_000 + i, i, `n${i}`, { draft: `Draft ${i}` }));
+    const wires = nodes.slice(1).map((target, i) => ({ id: `w${i}`, from: nodes[0].id, to: target.id }));
+    const state = { nodes, wires, view: { x: -1_100_000, y: 10.25, k: 0.5 } };
+    expect(saveLayout(kv, "k", state, null).status).toBe("saved");
+    expect(loadLayout(kv, "k")!.state).toEqual(state);
+  });
+
+  it("preserves wire order after replacing an upscale input and its downstream wire when the input is removed", () => {
+    const state = graph();
+    const staged = connect(connect(state, "img", "enh", "old"), "enh", "clip", "out");
+    const rewired = connect(staged, "pic", "enh", "new");
+    expect(rewired.wires.map((w) => w.id)).toEqual(["out", "new"]);
+    expect(parseLayout(JSON.stringify(rewired))).toEqual(rewired);
+    const waiting = disconnect(rewired, "enh");
+    expect(parseLayout(JSON.stringify(waiting))).toEqual(waiting);
+  });
+
+  it.each([null, "changed in another tab"])("keeps newer storage when the opening value has since become %s", (current) => {
+    const setItem = vi.fn();
+    const kv = { getItem: () => current, setItem };
+    expect(saveLayout(kv, "k", graph(), "older layout")).toEqual({ status: "changed" });
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes an empty layout from blocked, unreadable or full storage", () => {
+    expect(loadLayout(null, "k")).toBeNull();
     const blocked = {
       getItem: () => {
         throw new Error("SecurityError");
@@ -202,9 +229,12 @@ describe("persistence (this browser only)", () => {
         throw new Error("QuotaExceededError");
       },
     };
-    expect(loadLayout(blocked, "k")).toEqual(EMPTY_STATE);
-    expect(saveLayout(blocked, "k", graph())).toBe(false);
-    expect(loadLayout({ getItem: () => null, setItem: () => {} }, "k")).toEqual(EMPTY_STATE);
+    expect(loadLayout(blocked, "k")).toBeNull();
+    expect(saveLayout({ ...blocked, getItem: () => null }, "k", graph(), null)).toEqual({ status: "unavailable" });
+    const setItem = () => {};
+    expect(loadLayout({ getItem: () => null, setItem }, "k")).toEqual({ state: EMPTY_STATE, value: null });
+    expect(loadLayout({ getItem: () => "not json", setItem }, "k")).toBeNull();
+    expect(loadLayout({ getItem: () => '{"v":2,"nodes":[]}', setItem }, "k")).toBeNull();
   });
 
   it("drops what it cannot trust: junk, unknown kinds, bad ids, a file node without a file, and wires that could not be drawn", () => {

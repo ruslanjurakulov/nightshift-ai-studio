@@ -12,10 +12,10 @@ import { UPSELL_LINKS } from "@/lib/upsell";
 import { ICONS } from "@/components/navigation/navIcons";
 import { useLibraryImages, type LibraryPreview } from "@/components/studio/useLibraryImages";
 import { refreshCredits } from "@/lib/credits-live";
-import { coerceJobs, isActiveStatus, type StudioJob } from "@/lib/creative/studio";
+import { coerceJobs, isActiveStatus, PROMPT_MAX, type StudioJob } from "@/lib/creative/studio";
 import { studioTilesFor } from "@/lib/navigation";
 import {
-  EMPTY_STATE,
+  CANVAS_NODE_LIMIT,
   KIND_SPEC,
   COMPOSER_H,
   COMPOSER_W,
@@ -28,13 +28,11 @@ import {
   fitView,
   flowOrder,
   layoutKey,
-  loadLayout,
   newNode,
   nextSpot,
   outputType,
   recipeState,
   removeNode,
-  saveLayout,
   tidy,
   toCanvas,
   wireInto,
@@ -56,6 +54,7 @@ import { AnimatedGradient, BorderBeam } from "@/components/ui/effects";
 import { Board } from "./FlowBoard";
 import { CanvasLane } from "./CanvasLane";
 import { LAMP, inputOf, jobAsset, kindOpen, nodeAsset, nodeStatus, resultView, type JobReading, type NodeStatus } from "./nodeState";
+import { useCanvasLayout } from "./useCanvasLayout";
 import "./studio-canvas.css";
 
 export { KIND_ICONS };
@@ -97,14 +96,6 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-function storage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 type Snapshot = Pick<CanvasState, "nodes" | "wires">;
 
 /** Groups of the phone's flow, by what a node is (not by depth): words and files, then making, then finishing. */
@@ -128,28 +119,28 @@ const FLOW_GROUP: Record<NodeKind, "sources" | "make" | "finish"> = {
  * another model in place of one that is off (rule 4), or show a state it did not read (rule 5). The layout lives
  * in this browser only, per organization, channel and person, until a studio_layouts table exists.
  */
-export function StudioCanvas({
-  data,
-  userId,
-  channel,
-  filmStudio,
-}: {
+type CanvasProps = {
   data: PanelData;
   userId: string;
   channel: string;
   /** NIGHTSHIFT_FILM_STUDIO, resolved for this viewer by the server: the Projects entry is listed only then. */
   filmStudio: boolean;
-}) {
+};
+
+export function StudioCanvas(props: CanvasProps) {
+  const { data: { orgId }, channel, userId } = props;
+  const scope = layoutKey(orgId ?? "", channel, userId);
+  const storageKey = orgId && userId && userId !== "anon" ? scope : null;
+  return <CanvasWorkspace key={scope} {...props} storageKey={storageKey} />;
+}
+
+function CanvasWorkspace({ data, filmStudio, storageKey }: CanvasProps & { storageKey: string | null }) {
   const { t, fmt } = useI18n();
   const c = t.studioCanvas;
   const { tools: availability } = useShell();
   const narrow = useNarrow();
   const orgId = data.orgId;
-  const key = orgId ? layoutKey(orgId, channel, userId) : null;
-
-  const [canvas, setCanvas] = useState<CanvasState>(EMPTY_STATE);
-  const [loaded, setLoaded] = useState(false);
-  const [saved, setSaved] = useState(true);
+  const { canvas, canvasRef, setCanvas, loaded, saveStatus } = useCanvasLayout(storageKey);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedWire, setSelectedWire] = useState<string | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -197,20 +188,6 @@ export function StudioCanvas({
   const library = useLibraryImages(orgId ?? "", { enabled: !!orgId });
   const libraryRef = useRef(library);
   libraryRef.current = library;
-  const canvasRef = useRef(canvas);
-  canvasRef.current = canvas;
-
-  // ── layout: read once, then saved on every change (this browser only) ──────
-  useEffect(() => {
-    setCanvas(key ? loadLayout(storage(), key) : EMPTY_STATE);
-    setLoaded(true);
-  }, [key]);
-  useEffect(() => {
-    if (!loaded || !key) return;
-    const id = setTimeout(() => setSaved(saveLayout(storage(), key, canvas)), 250);
-    return () => clearTimeout(id);
-  }, [canvas, loaded, key]);
-
   const say = useCallback((text: string) => {
     setNotice(text);
     window.setTimeout(() => setNotice((n) => (n === text ? null : n)), 3200);
@@ -224,13 +201,13 @@ export function StudioCanvas({
     past.current.push(snap(canvasRef.current));
     if (past.current.length > HISTORY_MAX) past.current.shift();
     future.current = [];
-  }, []);
+  }, [canvasRef]);
   const edit = useCallback(
     (fn: (s: CanvasState) => CanvasState) => {
       record();
       setCanvas(fn);
     },
-    [record],
+    [record, setCanvas],
   );
   /** Restoring an edit keeps what happened since (a job started, words typed): only the person's layout goes back. */
   const restore = (target: Snapshot, now: CanvasState): CanvasState => ({
@@ -434,7 +411,15 @@ export function StudioCanvas({
   const measured = useMemo(() => new Map(library.recordings.map((r) => [r.id, r.durationS] as const)), [library.recordings]);
 
   // ── edits (all free: they move boxes and draw lines) ─────────────────────────
+  const nodeLimit = fmt(c.nodeLimit, { n: CANVAS_NODE_LIMIT });
+  const full = canvas.nodes.length >= CANVAS_NODE_LIMIT;
+  const canAddNode = () => {
+    if (canvasRef.current.nodes.length < CANVAS_NODE_LIMIT) return true;
+    say(nodeLimit);
+    return false;
+  };
   const boardRef = useRef<HTMLDivElement>(null);
+  const addNodeRef = useRef<HTMLButtonElement>(null);
   const boardSize = () => {
     const r = boardRef.current?.getBoundingClientRect();
     return { w: r?.width ?? 1200, h: r?.height ?? 700 };
@@ -473,7 +458,7 @@ export function StudioCanvas({
   /** "+" picked a next step: a new card to the right of the source (or where the wire was dropped), wired from it, with its own composer. */
   const quickAdd = (from: string, kind: ToolKind, at?: { x: number; y: number }) => {
     const src = canvas.nodes.find((n) => n.id === from);
-    if (!src || !kindOpen(availability, kind)) return;
+    if (!src || !kindOpen(availability, kind) || !canAddNode()) return;
     // The new card opens with its composer (COMPOSER_W x COMPOSER_H), so all of that must be clear, not just a card's size;
     // the source itself may be showing its composer too.
     const w = kind === "effects" ? NODE_W : COMPOSER_W;
@@ -499,6 +484,7 @@ export function StudioCanvas({
     }
   };
   const addNode = (kind: NodeKind, at?: { x: number; y: number }, extra: Partial<CanvasNode> = {}) => {
+    if (!canAddNode()) return null;
     if (!kindOpen(availability, kind)) {
       say(c.wire.closed);
       return null;
@@ -528,6 +514,7 @@ export function StudioCanvas({
     return true;
   };
   const dropAsset = (a: DroppedAsset, at?: { x: number; y: number }, onto?: string) => {
+    if (!canAddNode()) return;
     const target = onto ? canvas.nodes.find((n) => n.id === onto) : undefined;
     if (target && KIND_SPEC[target.kind].accepts.includes(a.kind) && kindOpen(availability, target.kind)) {
       // Onto a node's input: the file sits beside it, wired in at once.
@@ -562,16 +549,18 @@ export function StudioCanvas({
     if (r === "photoClip") setDrawer(true);
     requestAnimationFrame(() => fit(next.nodes));
   };
+  const deleteNode = (id: string) => {
+    edit((s) => removeNode(s, id));
+    setSelected(null);
+    setInspecting(false);
+  };
   const deleteSelected = () => {
     if (selectedWire) {
       edit((s) => ({ ...s, wires: s.wires.filter((w) => w.id !== selectedWire) }));
       setSelectedWire(null);
       return;
     }
-    if (!selected) return;
-    edit((s) => removeNode(s, selected));
-    setSelected(null);
-    setInspecting(false);
+    if (selected) deleteNode(selected);
   };
   const setView = (v: Viewport | ((v: Viewport) => Viewport)) => setCanvas((s) => ({ ...s, view: typeof v === "function" ? v(s.view) : v }));
   const fit = (nodes: readonly CanvasNode[] = canvas.nodes) => {
@@ -644,7 +633,7 @@ export function StudioCanvas({
       setCanvas((s) => ({ ...s, view: { x: Math.round(r.width / 2 - (n.x + NODE_W / 2) * k), y: Math.round(r.height / 2 - (n.y + FOCUS_Y) * k), k } }));
     });
     return () => cancelAnimationFrame(id);
-  }, [inspecting, selected, narrow]);
+  }, [inspecting, selected, narrow, canvasRef, setCanvas]);
 
   // ── keys: ⌘K searches, N adds, Delete removes, ⌘Z undoes, + / − / 0 zoom, Escape closes ──
   const [space, setSpace] = useState(false);
@@ -656,6 +645,8 @@ export function StudioCanvas({
       return !!e && (e.tagName === "INPUT" || e.tagName === "TEXTAREA" || e.tagName === "SELECT" || e.isContentEditable);
     };
     function onKey(e: KeyboardEvent) {
+      // A shared confirmation owns Escape, Tab and shortcuts while it is above the Canvas inspector.
+      if (document.querySelector('[role="alertdialog"][aria-modal="true"]')) return;
       // ⌘K belongs to the canvas while it is open: it adds and opens, like the prototype's bar. Caught before the app's palette.
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -783,7 +774,10 @@ export function StudioCanvas({
           {!!counts.closed && <Lamp tone="idle" label={fmt(c.statusClosed, { n: counts.closed })} />}
         </>
       )}
-      <span className="cv-strip-warn" role="status" aria-live="polite" aria-atomic="true">{!saved ? c.notSaved : null}</span>
+      <span className="cv-strip-warn" role="status" aria-live="polite" aria-atomic="true">
+        {saveStatus === "changed" ? c.saveChanged : saveStatus === "unavailable" ? c.notSaved : null}
+      </span>
+      {full && <span className="cv-strip-warn" role="status">{nodeLimit}</span>}
     </div>
   );
 
@@ -808,8 +802,13 @@ export function StudioCanvas({
         onRetried={() => setRetryFor(null)}
         sheet={narrow}
         onClose={() => setInspecting(false)}
+        onRemove={full ? () => {
+          deleteNode(sel.id);
+          cancelAnimationFrame(focusFrame.current);
+          focusFrame.current = requestAnimationFrame(() => addNodeRef.current?.focus());
+        } : undefined}
         onDraft={(words) => {
-          if (words !== sel.draft) patchNode(sel.id, { draft: words.slice(0, 4000) });
+          if (words !== sel.draft) patchNode(sel.id, { draft: words });
         }}
         onCreated={(jobId) => attachJob(sel.id, jobId)}
         onWire={(from) => wire(from, sel.id)}
@@ -854,6 +853,7 @@ export function StudioCanvas({
     <CanvasPalette
       mode={palette}
       filmStudio={filmStudio}
+      limit={full ? nodeLimit : null}
       onClose={() => setPalette(null)}
       onAdd={(k) => {
         if (addNode(k)) setPalette(null);
@@ -940,13 +940,15 @@ export function StudioCanvas({
             previews={previews}
             selected={selected}
             onOpen={open}
-            onPlus={(from, el) => setQuick({ from, x: 0, y: 0, opener: el, sheet: true })}
+            onPlus={(from, el) => {
+              if (canAddNode()) setQuick({ from, x: 0, y: 0, opener: el, sheet: true });
+            }}
             resultPending={resultPending}
             onReload={reloadResults}
           />
         )}
         <div className="cv-flow-dock" role="toolbar" aria-label={c.dock.label}>
-          <button type="button" className="cv-kbtn" onClick={() => setPalette("add")}>
+          <button ref={addNodeRef} type="button" className="cv-kbtn" onClick={() => setPalette("add")} aria-haspopup="dialog" data-testid="dock-add">
             <Plus aria-hidden className="size-4" /> {c.dock.add}
           </button>
           <button type="button" className="cv-kbtn is-icon" onClick={() => setDrawer(true)} aria-label={c.dock.library} title={c.dock.library}>
@@ -1028,7 +1030,7 @@ export function StudioCanvas({
                 jobs={jobs}
                 data={data}
                 onDraft={(words) => {
-                  if (words !== n.draft) patchNode(n.id, { draft: words.slice(0, 4000) });
+                  if (words !== n.draft) patchNode(n.id, { draft: words });
                 }}
                 onCreated={(jobId) => {
                   attachJob(n.id, jobId);
@@ -1043,6 +1045,7 @@ export function StudioCanvas({
             ) : null
           }
           onPlus={(from, p) => {
+            if (!canAddNode()) return;
             const r = boardRef.current?.getBoundingClientRect();
             const w = p.dropped && r ? toCanvas(canvas.view, p.clientX - r.left, p.clientY - r.top) : null;
             setQuick({ from, x: p.clientX, y: p.clientY, opener: p.el ?? null, at: w ? { x: Math.round(w.x), y: Math.round(w.y - 25) } : undefined });
@@ -1058,7 +1061,7 @@ export function StudioCanvas({
           {/* The dock floats over the board's foot (Fit keeps that band clear); the Library pushes it right, never under it. */}
           <div className="cv-dockwrap" data-drawer={drawer ? "" : undefined}>
             <div className="cv-deck" role="toolbar" aria-label={c.dock.label}>
-              <button type="button" className="cv-kbtn" onClick={() => setPalette("add")} aria-haspopup="dialog" aria-label={c.dock.add} title={c.dock.add} data-testid="dock-add">
+              <button ref={addNodeRef} type="button" className="cv-kbtn" onClick={() => setPalette("add")} aria-haspopup="dialog" aria-label={c.dock.add} title={c.dock.add} data-testid="dock-add">
                 <Plus aria-hidden className="size-4" /> <span className="cv-klabel">{c.dock.add}</span>
               </button>
               <button type="button" className="cv-kbtn" aria-pressed={drawer} onClick={() => setDrawer((d) => !d)} aria-label={c.dock.library} title={c.dock.library} data-testid="dock-library">
@@ -1293,7 +1296,7 @@ function MenuLink({ href, icon, label, sub, current = false, testid }: { href: s
 
 // ── palette and the add menu ───────────────────────────────────────────────────
 
-function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "add"; filmStudio: boolean; onClose: () => void; onAdd: (k: ToolKind) => void }) {
+function CanvasPalette({ mode, filmStudio, limit, onClose, onAdd }: { mode: "all" | "add"; filmStudio: boolean; limit: string | null; onClose: () => void; onAdd: (k: ToolKind) => void }) {
   const { t } = useI18n();
   const c = t.studioCanvas;
   const path = useChannelPath();
@@ -1317,7 +1320,7 @@ function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "ad
         group: "add" as const,
         label: c.kinds[k].name,
         sub: closed ? c.node.notAvailable : c.kinds[k].desc,
-        closed,
+        closed: closed || !!limit,
         run: () => onAdd(k),
         Icon: KIND_ICONS[k],
       };
@@ -1397,6 +1400,7 @@ function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "ad
             <X aria-hidden className="size-4" />
           </button>
         </div>
+        {limit && <p className="cv-note px-3 py-2">{limit}</p>}
         <ul className="cv-pal-list" role="listbox" aria-label={c.palette.label}>
           {shown.length === 0 && <li className="cv-note px-3 py-2">{c.palette.empty}</li>}
           {shown.map((i, n) => (
@@ -1407,7 +1411,7 @@ function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "ad
                 role="option"
                 aria-selected={n === active}
                 aria-disabled={i.closed ? "true" : undefined}
-                title={i.closed ? c.palette.closedWhy : undefined}
+                title={i.closed ? limit ?? c.palette.closedWhy : undefined}
                 className="cv-pal-o"
                 onMouseEnter={() => setActive(n)}
                 onClick={() => pick(i)}
@@ -1470,7 +1474,8 @@ function FirstRun({ filmStudio, phone, onRecipe, onBlank }: { filmStudio: boolea
         <textarea
           className="cv-inp cv-ask"
           value={words}
-          onChange={(e) => setWords(e.target.value.slice(0, 4000))}
+          onChange={(e) => setWords(e.target.value.slice(0, PROMPT_MAX))}
+          maxLength={PROMPT_MAX}
           placeholder={c.askPlaceholder}
           aria-label={c.ask}
           data-testid="first-run-words"
