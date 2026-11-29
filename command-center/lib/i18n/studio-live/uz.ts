@@ -233,7 +233,7 @@ export const studioLiveUz: StudioLiveDictionary = {
     pricedAtCreate: "Narx «Yaratish» tugmasini bosganingizda hisoblanadi.",
     answered: "Nightshift AI javob berdi: hikoya qilish usulini suhbatda tanlang",
     openChat: "Suhbatni ochish",
-    reviewPrice: "Narxni suhbatda ko‘rish",
+    reviewPrice: "Narxni suhbatda koʻrish",
     autoShown: "Reja koʻrsatilmoqda",
     views: { label: "Studiya boʻlimlari", chat: "Suhbat", plan: "Reja", unread: "yangi javob" },
     chip: { planning: "Reja · Rejalashtirilmoqda…", storyboard: "Reja · Raskadrovka yozilmoqda…", open: "Rejani ochish" },
