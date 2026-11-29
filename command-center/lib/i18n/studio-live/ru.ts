@@ -20,6 +20,8 @@ export const studioLiveRu: StudioLiveDictionary = {
   typicalYours: "обычно ~{n} с",
   typicalNightshift: "обычно ~{n} с в Nightshift",
   sceneMedia: { keyframe: "Кадр", clip: "Клип" },
+  compareScene: "Сравнить кадр и клип",
+  sceneNav: { label: "Переход между сценами", previous: "Предыдущая сцена", next: "Следующая сцена" },
   making: {
     active: "Текущая работа",
     opening: "Создание первого кадра сцены {scene}",

@@ -20,6 +20,8 @@ export const studioLiveUz: StudioLiveDictionary = {
   typicalYours: "odatda ~{n} soniya",
   typicalNightshift: "Nightshiftʼda odatda ~{n} soniya",
   sceneMedia: { keyframe: "Kadr", clip: "Klip" },
+  compareScene: "Kadr va klipni solishtirish",
+  sceneNav: { label: "Sahnalar boʻylab oʻtish", previous: "Oldingi sahna", next: "Keyingi sahna" },
   making: {
     active: "Hozir bajarilayotgan ish",
     opening: "{scene}-sahnaning boshlangʻich kadri yaratilmoqda",

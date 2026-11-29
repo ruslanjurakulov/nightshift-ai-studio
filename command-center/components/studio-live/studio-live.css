@@ -57,6 +57,9 @@
 .lv-details { display: grid; align-content: start; gap: 10px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); min-width: 0; }
 .lv-details-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lv-details-head h2 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.lv-output-pair { display: grid; gap: .625rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.lv-output-stage { min-width: 0; margin: 0; }
+.lv-output-stage figcaption { margin-block-end: .25rem; font-size: .8rem; font-weight: 600; }
 .lv-fail { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--tally-soft); color: var(--text); font-size: 13px; }
 .lv-fail p { margin: 0; }
 .lv-text { margin: 0; font-size: 13px; white-space: pre-wrap; max-height: 280px; overflow: auto; }
@@ -65,6 +68,10 @@
 /* 44px targets in the panel, and a long label wraps instead of overflowing (Pixel: .cv-kbtn is a fixed 40px, nowrap). */
 .lv-details .cv-kbtn { height: auto; min-height: 44px; white-space: normal; text-align: center; }
 .lv-scene-media { display: flex; flex-wrap: wrap; gap: 6px; }
+.lv-scene-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.lv-scene-browse { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; }
+.lv-scene-browse .cv-kbtn { width: 44px; }
+.lv-scene-browse [aria-disabled="true"] { opacity: .45; cursor: default; }
 .lv-scene-media .cv-kbtn[aria-pressed="true"] { border-color: var(--run); color: var(--text); font-weight: 600; }
 /* The Activity log: a read-only list of what the plan's own log recorded, newest first. */
 .lv-activity { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); min-width: 0; }

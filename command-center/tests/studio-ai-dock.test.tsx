@@ -82,6 +82,25 @@ describe("the Studio AI dock", () => {
     expect(document.activeElement).toBe(close);
   });
 
+  it.each(["en", "ru", "uz"] as const)("fills an editable brief in %s without submitting it", async (locale) => {
+    const { turn } = installFetch();
+    render(studio(null, scope, locale));
+    const { aiChat, home } = dictionaries[locale];
+    const draft = await readyDraft(aiChat.shell.label);
+    const product = { title: aiChat.shell.productDemo, starter: aiChat.shell.productBrief };
+    for (const item of [product, home.formats.explainer, home.formats.story]) {
+      fireEvent.click(screen.getByRole("button", { name: item.title }));
+      expect(draft.value).toBe(item.starter);
+      expect(document.activeElement).toBe(draft);
+      expect(draft.value.slice(draft.selectionStart, draft.selectionEnd)).toMatch(/^\[[^\]]+\]$/);
+      expect(screen.queryByRole("group", { name: aiChat.shell.starters })).toBeNull();
+      fireEvent.change(draft, { target: { value: "" } });
+    }
+    fireEvent.change(draft, { target: { value: "My own brief" } });
+    expect(screen.queryByRole("button", { name: aiChat.shell.productDemo })).toBeNull();
+    expect(turn).not.toHaveBeenCalled();
+  });
+
   it.each([null, "new"])("keeps an in-flight first turn hidden when its session id arrives from entry %s", async (entry) => {
     const { reply, turn } = installFetch();
     if (entry) history.replaceState(null, "", "/chronos/studio?ai=new");
@@ -90,6 +109,7 @@ describe("the Studio AI dock", () => {
     fireEvent.change(draft, { target: { value: "Plan a film" } });
     fireEvent.keyDown(draft, { key: "Enter" });
     await waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
+    fireEvent.change(draft, { target: { value: "Keep the opening shot short" } });
     fireEvent.click(screen.getByRole("button", { name: "Collapse Nightshift AI" }));
     await act(async () => { reply.resolve(); });
     await waitFor(() => expect(new URL(location.href).searchParams.get("brain")).toBe(session));
@@ -102,6 +122,7 @@ describe("the Studio AI dock", () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Your storyboard is ready")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: dictionaries.en.aiChat.shell.label })).toBe(draft);
+    expect(draft.value).toBe("Keep the opening shot short");
     expect(new URL(location.href).searchParams.get("brain")).toBe(session);
     expect(turn).toHaveBeenCalledTimes(1);
   });

@@ -13,6 +13,7 @@ import { type Brief, type BriefHandoff, type LiveGraph, type LiveStatus, type Ac
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
 import { nodeName, StoryBoard } from "./StoryBoard";
 import { Details, failureText } from "./Details";
+import { useInspectorSelection } from "./useInspectorSelection";
 import { useBoardModel } from "./useBoardModel";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
 import { nsMarkOnce } from "@/lib/studio/nsMark";
@@ -95,7 +96,7 @@ export function LiveView({
   const run = target?.kind === "run" || target?.kind === "window" || (!target && brief?.kind === "long");
   const shown = filmStudio || run ? target : null;
   const { load, stale, retry, realtime } = useLiveGraph(shown);
-  const [selected, setSelected] = useState<string | null>(null);
+  const { selected, setSelected, open, openedAt } = useInspectorSelection();
   // Before Create there is no target: the brief so far is drawn as DRAFT steps (no lamp, a price only where the backend gave one).
   // After Create the same position-keyed ids light from the database (boardModel: proposing/planning/ready, then making/assembled),
   // and the brief's character, place and prop cards stay until the film has its own.
@@ -133,8 +134,9 @@ export function LiveView({
   // Closing the details gives focus back to the step it was opened from, not to the page (Pixel M2). The card is focused before the
   // panel unmounts: focusing it after, the browser has already dropped focus to <body>.
   const close = () => {
-    const id = selected;
-    if (id) [...document.querySelectorAll<HTMLElement>(".lv-card")].find((el) => el.dataset.testid === `live-node-${id}`)?.focus({ preventScroll: true });
+    const cards = [...document.querySelectorAll<HTMLElement>(".lv-card")];
+    const find = (id: string | null) => cards.find((el) => el.dataset.nodeId === id);
+    (find(openedAt.current) ?? find(selected))?.focus({ preventScroll: true });
     setSelected(null);
   };
   // Escape closes the details wherever focus is: after a click on another card focus is on that card, not in the panel (Lens).
@@ -262,11 +264,11 @@ export function LiveView({
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane load={load} planKey={planKey} stale={stale} selected={selected} onOpen={setSelected} retry={retry} editorScope={editorScope} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane load={load} planKey={planKey} stale={stale} selected={selected} onOpen={open} retry={retry} editorScope={editorScope} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
-          <StoryBoard graph={graph} selected={selected} onOpen={setSelected} lit={lit} visibleOnly />
+          <StoryBoard graph={graph} selected={selected} onOpen={open} lit={lit} visibleOnly />
           {sel ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={run} filmId={target?.kind === "film" ? target.id : null} video={graph.video} onClose={close} /> : null}
         </div>
       ) : null}

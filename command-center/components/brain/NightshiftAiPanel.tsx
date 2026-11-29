@@ -479,12 +479,17 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
       if (!sid) return;
-      const r = await loadSession(sid);
-      if (r.ok) return;
-      // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
-      if (r.gone) forget(sid);
-      // One that could not be read is said, with a Retry when another try could go differently: never a silent empty chat.
-      else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      setOpening(true);
+      try {
+        const r = await loadSession(sid);
+        if (r.ok) return;
+        // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
+        if (r.gone) forget(sid);
+        // One that could not be read is said, with a Retry when another try could go differently: never a silent empty chat.
+        else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      } finally {
+        setOpening(false);
+      }
     } catch {
       setLoad({ state: "failed" });
     }
@@ -1442,6 +1447,14 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       status={status}
       meter={meter}
       prefill={prefill}
+      starters={!opening && !session ? {
+        label: c.shell.starters,
+        items: [
+          { title: c.shell.productDemo, starter: c.shell.productBrief },
+          t.home.formats.explainer,
+          t.home.formats.story,
+        ],
+      } : undefined}
     />
   );
 
