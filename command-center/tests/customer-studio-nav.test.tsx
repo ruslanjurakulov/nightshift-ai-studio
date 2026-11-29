@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CustomerStudioNav } from "@/components/navigation/CustomerStudioNav";
 import { ShellProvider } from "@/components/shell/ShellContext";
@@ -15,11 +15,11 @@ vi.mock("next/navigation", () => ({
 
 afterEach(cleanup);
 
-function open(page: string, operator = false, aiChat = false) {
+function open(page: string, operator = false, aiChat = false, filmStudio = false) {
   url = new URL(page, "https://example.com");
   render(
     <I18nProvider locale="en">
-      <ShellProvider operator={operator} features={{ ...NO_NAV_FEATURES, aiChat }}>
+      <ShellProvider operator={operator} features={{ ...NO_NAV_FEATURES, aiChat, filmStudio }}>
         <CustomerStudioNav />
       </ShellProvider>
     </I18nProvider>,
@@ -47,6 +47,69 @@ describe("Studio section navigation", () => {
   ])("highlights the destination for %s", (page, expected) => {
     open(page);
     expect(screen.getByRole("link", { current: "page" }).getAttribute("href")).toBe(expected);
+  });
+
+  const film = "17000000-0000-4000-8000-000000000009";
+  it.each([
+    [`/nova/studio?view=timeline&film=${film}`, "Timeline"],
+    [`/nova/studio?view=live&film=${film}`, "Live view"],
+    [`/nova/studio?film=${film}`, "Canvas"],
+  ])("keeps the same project across workspaces at %s", (url, current) => {
+    open(url, false, false, true);
+    const nav = within(screen.getByRole("navigation"));
+    expect(nav.getByRole("link", { current: "page" }).textContent).toBe(current);
+    expect(nav.getByRole("link", { name: "Canvas" }).getAttribute("href")).toBe(`/nova/studio?film=${film}`);
+    expect(nav.getByRole("link", { name: "Live view" }).getAttribute("href")).toBe(`/nova/studio?view=live&film=${film}`);
+    expect(nav.getByRole("link", { name: "Timeline" }).getAttribute("href")).toBe(`/nova/studio?view=timeline&film=${film}`);
+  });
+
+  it("leaves the storyboard's save-aware project links in charge of opening another view", () => {
+    open(`/nova/create/projects/${film}`, false, false, true);
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Projects");
+    expect(screen.queryByRole("link", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Live view" })).toBeNull();
+  });
+
+  it("allows a channel-run viewer to return to Live from Canvas with film projects switched off", () => {
+    open("/nova/studio?run=31");
+    expect(screen.getByRole("link", { name: "Live view" }).getAttribute("href")).toBe("/nova/studio?view=live&run=31");
+    expect(screen.queryByRole("link", { name: "Timeline" })).toBeNull();
+  });
+
+  it.each([
+    ["run=456", "run=456"],
+    ["channel=qa&since=2026-11-28T01:00:00Z&hold=run-3", "channel=qa&since=2026-11-28T01%3A00%3A00Z&hold=run-3"],
+    [`brain=${film}`, `brain=${film}`],
+  ])("preserves the Live target %s without carrying a prompt into another view", (target, encoded) => {
+    open(`/nova/studio?view=live&${target}&prompt=private`, false, true, true);
+    expect(screen.getByRole("link", { name: "Timeline" }).getAttribute("href")).toBe(`/nova/studio?view=timeline&${encoded}`);
+  });
+
+  it("returns from a live brief to the canvas and keeps a way back to the same conversation's Live view", () => {
+    open(`/nova/studio?view=live&brain=${film}`, false, true);
+    const canvas = screen.getByRole("link", { name: "Canvas" }).getAttribute("href")!;
+    expect(canvas).toBe(`/nova/studio?liveBrief=${film}`);
+    cleanup();
+    open(canvas, false, true);
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Canvas");
+    expect(screen.getByRole("link", { name: "Live view" }).getAttribute("href")).toBe(`/nova/studio?view=live&brain=${film}`);
+  });
+
+  it("does not offer a closed film studio and keeps a directly opened Live run identifiable", () => {
+    open("/nova/studio?view=live&run=11");
+    expect(screen.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/nova/studio?view=live&run=11");
+    expect(screen.queryByRole("link", { name: "Timeline" })).toBeNull();
+  });
+
+  it("makes all destinations reachable in the compact navigator and closes it with Escape", async () => {
+    open("/nova/library", false, false, true);
+    const trigger = screen.getByRole("button", { name: /Library.*Studio navigation/ });
+    fireEvent.click(trigger);
+    const popup = await screen.findByRole("dialog", { name: "Studio navigation" });
+    expect(within(popup).getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
+    expect(within(popup).getByRole("link", { name: "Templates" }).getAttribute("href")).toBe("/nova/trends");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it.each([

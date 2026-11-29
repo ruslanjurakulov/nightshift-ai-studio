@@ -179,7 +179,7 @@ async function currentEditorScope() {
 async function ShelfView({ shelf }: { shelf: StudioShelf }) {
   const { t } = await getDictionary();
   const path = await getChannelPath();
-  const name: Record<StudioShelf, string> = { projects: t.studioCanvas.viewEditor, videos: t.studioHub.shelfVideos };
+  const name: Record<StudioShelf, string> = { projects: t.nav.projects, videos: t.studioHub.shelfVideos };
   return (
     <div className="rhythm ns-open studio-shelf-view" data-studio-home="">
       <Link href={path("/studio")} className="studio-back-link" data-testid="back-to-canvas">
@@ -187,8 +187,7 @@ async function ShelfView({ shelf }: { shelf: StudioShelf }) {
       </Link>
       <PageHeader
         icon="studio"
-        title={t.studioHub.title}
-        subtitle={t.studioHub.subtitle}
+        title={name[shelf]}
         actions={
           <Link href={path("/studio/look")} className="studio-look-chip" data-testid="channel-look-chip">
             <Palette aria-hidden className="size-4" strokeWidth={1.9} />
