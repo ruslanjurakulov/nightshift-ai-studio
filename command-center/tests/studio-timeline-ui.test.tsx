@@ -146,6 +146,24 @@ describe("scene navigation", () => {
     expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
+  it("updates a manual choice only in the active film URL", async () => {
+    const original = window.location.href;
+    try {
+      history.replaceState(null, "", `/alpha/studio?view=timeline&film=${FILM}&scene=${S2}`);
+      const length = history.length;
+      render(<StudioTimeline filmStudio filmId={FILM} initialSceneId={S2} />);
+      const library = await screen.findByRole("complementary", { name: c.tabLibrary });
+      fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S1);
+      expect(history.length).toBe(length);
+      history.replaceState(null, "", `/alpha/studio?view=timeline&film=${S1}&scene=${S2}`);
+      fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S2);
+    } finally {
+      history.replaceState(null, "", original);
+    }
+  });
+
   it("finds and selects a scene by number in the mobile sheet, restores focus and marks the current scene", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     await open();

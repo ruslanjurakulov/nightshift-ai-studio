@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { filmSceneFromSearch, replaceFilmScene } from "@/lib/studio/workspaceNavigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -89,6 +91,9 @@ export function LiveView({
   const { t } = useI18n();
   const c = t.studioLive;
   const studioPath = useChannelPath();
+  const routedFilm = given?.kind === "film" ? given.id : null;
+  const routeScene = filmSceneFromSearch(useSearchParams(), "live", routedFilm);
+  const handoffScene = routeScene === undefined ? initialSceneId : routeScene;
   const brainRead = useBrainBrief(given || givenBrief ? null : brain);
   const brief = givenBrief ?? (brainRead.load.state === "ready" ? brainRead.load.brief : null);
   // After Create the brief names what was made; the view follows it in place. The scene cards keep their ids because both graphs key
@@ -114,6 +119,10 @@ export function LiveView({
   const { selected, setSelected, open, openedAt } = useInspectorSelection(boardPlan);
   const model = useBoardModel(boardInput, boardPlan);
   const graph = model?.graph ?? null;
+  function inspectNode(id: string | null, enter: (id: string | null) => void) {
+    if (routedFilm && id) replaceFilmScene(studioPath("/studio"), "live", routedFilm, graph?.nodes.find((node) => node.id === id)?.sceneId ?? null);
+    enter(id);
+  }
   const sel = graph?.nodes.find((n) => n.id === selected) ?? null;
   // The Activity lines. A film's reading gives the log's newest 50, so lines read earlier stay on screen (gathered by line id); a
   // run's routes answer the whole window, so its lines are replaced. Only a reading of THIS plan counts: for one render after a
@@ -266,12 +275,12 @@ export function LiveView({
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={given?.kind === "film" ? initialSceneId : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={open} retry={retry} editorScope={editorScope} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={routedFilm ? handoffScene : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={(id) => inspectNode(id, open)} retry={retry} editorScope={editorScope} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
-          <StoryBoard graph={graph} selected={selected} onOpen={open} lit={lit} visibleOnly />
-          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={run} filmId={target?.kind === "film" ? target.id : null} video={graph.video} onClose={close} /> : null}
+          <StoryBoard graph={graph} selected={selected} onOpen={(id) => inspectNode(id, open)} lit={lit} visibleOnly />
+          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={(id) => inspectNode(id, setSelected)} run={run} filmId={target?.kind === "film" ? target.id : null} video={graph.video} onClose={close} /> : null}
         </div>
       ) : null}
       {graph && activity ? (

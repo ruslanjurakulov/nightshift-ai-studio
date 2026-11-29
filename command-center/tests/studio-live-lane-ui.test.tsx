@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/alpha${p}` }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useRouter: () => ({ refresh() {} }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ refresh() {} }) }));
 
 const { LiveLane, nodeOfPiece } = await import("../components/studio-live/LiveLane");
 const { LiveView } = await import("../components/studio-live/LiveView");
@@ -370,6 +370,33 @@ describe("in the live view", () => {
     expect(picker.options.length).toBe(4);
     expect(picker.value).toBe(`v:${S2}:1`);
     expect(screen.queryByTestId("live-details")).toBeNull();
+  });
+
+  it("replaces only the current film's scene in history and preserves the chosen shot within it", async () => {
+    const reading = body(TWO_CLIPS);
+    reading.film.scenes[1].shot_count = 3;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/live") ? reading : { urls: {}, served: false })));
+    const original = window.location.href;
+    history.replaceState(null, "", `/alpha/studio?view=live&film=${FILM}&scene=${S1}#monitor`);
+    try {
+      const length = history.length;
+      const view = <LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S1} />;
+      const { rerender } = render(view);
+      const picker = await screen.findByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: `v:${S2}:2` } });
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S2);
+      rerender(<LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S1} />);
+      expect(picker.value).toBe(`v:${S2}:2`);
+      fireEvent.click(screen.getByRole("button", { name: c.monitor.follow }));
+      expect(new URL(location.href).searchParams.has("scene")).toBe(false);
+      expect(history.length).toBe(length);
+      expect(location.hash).toBe("#monitor");
+      history.replaceState(null, "", `/another/studio?view=live&film=${FILM}&scene=${S1}`);
+      fireEvent.change(picker, { target: { value: `v:${S2}:1` } });
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S1);
+    } finally {
+      history.replaceState(null, "", original);
+    }
   });
 
   it("a film’s view shows the monitor before the steps; channel runs have no film monitor", async () => {

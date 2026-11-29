@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { filmSceneFromSearch, replaceFilmScene } from "@/lib/studio/workspaceNavigation";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -99,6 +101,7 @@ export function StudioTimeline({ filmStudio, filmId, actors, userId = null, init
   const title = film?.view.film.title ?? c.timeline;
   const n = film?.view.scenes.length ?? 0;
   const sub = film ? `${n === 1 ? c.sceneCountOne : c.sceneCount.replace("{n}", String(n))} · ${film.view.film.aspect}` : c.label;
+  const routeScene = filmSceneFromSearch(useSearchParams(), "timeline", filmId);
   const bar = <ProjectBar filmStudio={filmStudio} inline={!slot} view="timeline" title={title} sub={sub} filmId={filmId} />;
   const barEl = slot ? createPortal(bar, slot) : bar;
   const toPicker = (
@@ -115,7 +118,7 @@ export function StudioTimeline({ filmStudio, filmId, actors, userId = null, init
   else if (load.state === "expired") body = <Empty title={c.sessionExpired} testid="timeline-expired" />;
   else if (load.state === "notFound") body = <Empty title={c.notFound} body={c.notFoundBody} testid="timeline-not-found" action={toPicker} />;
   else if (load.state === "error") body = <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={() => void reload()}>{c.retry}</button>} />;
-  else body = <Editor key={`${userId ?? ""}:${filmId}`} film={load.film} userId={userId} initialSceneId={initialSceneId} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
+  else body = <Editor key={`${userId ?? ""}:${filmId}`} film={load.film} userId={userId} initialSceneId={routeScene === undefined ? initialSceneId : routeScene} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
 
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
@@ -208,8 +211,16 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
       el.scrollLeft = Math.max(0, x - Math.max(8, el.clientWidth / 5));
     }
   }, [pps]);
-  const seekAndReveal = (seconds: number) => {
+  const writtenScene = useRef<string | null | undefined>(undefined);
+  function pinScene(id: string | null) {
+    if (replaceFilmScene(path("/studio"), "timeline", view.film.id, id)) writtenScene.current = id;
+  }
+  const seekFromControl = (seconds: number) => {
     p.seek(seconds);
+    pinScene(sceneAt(clips, Math.max(0, Math.min(duration, seconds)))?.sceneId ?? null);
+  };
+  const seekAndReveal = (seconds: number) => {
+    seekFromControl(seconds);
     revealTime(seconds);
   };
   const seekPrecisely = (seconds: number) => {
@@ -217,7 +228,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     seekAndReveal(seconds);
   };
   const seek = p.seek;
-  const pickClip = useCallback((clip: TimelineClip) => {
+  const showClip = useCallback((clip: TimelineClip) => {
     setSelected(clip.id);
     seek(clip.start);
     revealTime(clip.start, clip.length);
@@ -228,10 +239,13 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     // The editor mounts only after its project is loaded. Polling must never move someone away from a later manual choice.
     if (initialSceneId === lastHandoff.current) return;
     lastHandoff.current = initialSceneId;
-    if (!initialSceneId) return;
+    const local = writtenScene.current;
+    writtenScene.current = undefined;
+    // A manual selection already placed the viewer, possibly mid-scene. Do not seek back to its first frame.
+    if (!initialSceneId || initialSceneId === local) return;
     const target = clips.find((clip) => clip.track === "V1" && clip.sceneId === initialSceneId);
-    if (target) pickClip(target);
-  }, [initialSceneId, clips, pickClip]);
+    if (target) showClip(target);
+  }, [initialSceneId, clips, showClip]);
 
   const sel = clips.find((x) => x.id === selected) ?? null;
   const cur = sceneAt(clips, p.t);
@@ -242,6 +256,8 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
   const inspectorRef = useRef<HTMLElement>(null);
   const pRef = useRef(p);
   pRef.current = p;
+  const manualSeek = useRef(seekFromControl);
+  manualSeek.current = seekFromControl;
   const addMarker = useRef(markerModel.add);
   addMarker.current = markerModel.add;
   // Added in the commit that draws the page (a layout effect), so a key pressed the moment it is on screen is heard: as a passive
@@ -260,9 +276,9 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
       if (a === "toggle") p.toggle();
       else if (a === "pause") p.pause();
       else if (a === "forward") p.play();
-      else if (a === "back") p.seek(p.tRef.current - 1);
-      else if (a === "prevFrame") p.seek(p.tRef.current - 1 / FPS);
-      else if (a === "nextFrame") p.seek(p.tRef.current + 1 / FPS);
+      else if (a === "back") manualSeek.current(p.tRef.current - 1);
+      else if (a === "prevFrame") manualSeek.current(p.tRef.current - 1 / FPS);
+      else if (a === "nextFrame") manualSeek.current(p.tRef.current + 1 / FPS);
       else if (a === "markIn") setMarks((m) => ({ ...m, in: p.tRef.current }));
       else if (a === "markOut") setMarks((m) => ({ ...m, out: p.tRef.current }));
       else if (a === "addMarker") addMarker.current(p.tRef.current);
@@ -368,6 +384,10 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
   const caption = clips.find((x) => x.track === "C1" && cur && x.sceneId === cur.sceneId)?.label ?? null;
   const selIndex = sel?.track === "V1" ? vClips.indexOf(sel) : -1;
 
+  const pickClip = (clip: TimelineClip) => {
+    showClip(clip);
+    pinScene(clip.sceneId ?? null);
+  };
   const library = { film, clips, media: media.urls, selected, onPick: pickClip, onThumbError: media.refresh };
   const scenePosition = curIndex >= 0 ? fmt(c.sceneOf, { n: pad(curIndex + 1), m: pad(vClips.length) }) : c.noScenes;
 
@@ -510,8 +530,11 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
           media={media.urls}
           film={film}
           reorderable={reorderable}
-          onSelect={setSelected}
-          onSeek={p.seek}
+          onSelect={(id) => {
+            setSelected(id);
+            pinScene(clips.find((clip) => clip.id === id)?.sceneId ?? null);
+          }}
+          onSeek={seekFromControl}
           onMove={(from, to) => void moveScene(from, to)}
           onLocked={() => say(fmt(c.reorderLocked, { status: statusWord(view.film.status) }))}
           onThumbError={media.refresh}
