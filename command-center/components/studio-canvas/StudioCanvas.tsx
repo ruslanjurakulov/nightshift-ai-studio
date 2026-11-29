@@ -982,15 +982,17 @@ export function StudioCanvas({
             onReload={reloadResults}
           />
         )}
-        <div className="cv-flow-dock" role="toolbar" aria-label={c.dock.label}>
-          <button type="button" className="cv-kbtn" onClick={() => setPalette("add")}>
-            <Plus aria-hidden className="size-4" /> {c.dock.add}
-          </button>
-          <button type="button" className="cv-kbtn is-icon" onClick={() => setDrawer(true)} aria-label={c.dock.library} title={c.dock.library}>
-            <Layers aria-hidden className="size-4" />
-          </button>
-          {quote}
-        </div>
+        {!showFirstRun && (
+          <div className="cv-flow-dock" role="toolbar" aria-label={c.dock.label}>
+            <button type="button" className="cv-kbtn" onClick={() => setPalette("add")}>
+              <Plus aria-hidden className="size-4" /> {c.dock.add}
+            </button>
+            <button type="button" className="cv-kbtn is-icon" onClick={() => setDrawer(true)} aria-label={c.dock.library} title={c.dock.library}>
+              <Layers aria-hidden className="size-4" />
+            </button>
+            {quote}
+          </div>
+        )}
         {overlay(
           inspector || drawerEl ? (
             <>

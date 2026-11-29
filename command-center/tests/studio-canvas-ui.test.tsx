@@ -802,6 +802,15 @@ describe("keys and the palette", () => {
 });
 
 describe("the phone", () => {
+  it("keeps the canvas tools clear of first-run tiles and restores them on the blank canvas", async () => {
+    narrow = true;
+    mount();
+    const first = await screen.findByTestId("canvas-first-run");
+    expect(screen.queryByRole("toolbar", { name: c.dock.label })).toBeNull();
+    fireEvent.click(within(first).getByTestId("recipe-blank"));
+    expect(screen.getByRole("toolbar", { name: c.dock.label })).toBeTruthy();
+  });
+
   it("draws the graph as a vertical flow with inputs as chips, and no board", async () => {
     narrow = true;
     store({ nodes: [node("img", "image"), node("clip", "animate", 400)], wires: [{ id: "w1", from: "img", to: "clip" }] });
