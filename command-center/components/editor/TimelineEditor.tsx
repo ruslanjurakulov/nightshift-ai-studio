@@ -159,6 +159,8 @@ import { nextShuttle } from "@/lib/editor-shortcuts";
 import type { CoreAction } from "./useEditorShortcuts";
 import { DraftBanner } from "./DraftBanner";
 import { useEditorDraft } from "./useEditorDraft";
+import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { SentenceEditPlan } from "./SentenceEditPlan";
 import { FilmOriginalPlayer, FilmOriginalSound } from "./FilmOriginal";
 import { FILM_EDITOR_WORKSPACE } from "@/lib/studio/filmEditor";
 import "./editor-film-workspace.css";
@@ -485,6 +487,7 @@ export function TimelineEditor({
   // The editing core: the timeline tool, the in / out marks (editor state, never saved), the shuttle's rate
   // (J / K / L; 1 = normal play) and the preview's guides (this browser only).
   const [tool, setTool] = useState<EditTool>("trim");
+  const [proposal, setProposal] = useState<SentenceProposal | null>(null);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [coreStatus, setCoreStatus] = useState<string | null>(null);
   const [shuttle, setShuttle] = useState(1);
@@ -1956,7 +1959,11 @@ export function TimelineEditor({
               {te.core.previewSidecar}
             </label>
           )}
-          {sourceUrl && <div className="editor-film-compare"><FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} /></div>}
+          {sourceUrl ? <div className="editor-film-compare"><FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} /></div>
+            : !filmWorkspace && src && !still && <div className="editor-film-compare">
+              <FilmOriginalPlayer key={at?.clip.asset_id} url={src} label={core.sentencePlan.original} sourceTime={at?.sourceS}
+                editingPlays={playing} stopEdit={() => setPlaying(false)} onError={() => refreshPreviewLinks(src)} />
+            </div>}
           <CaptionReviewHints cues={captionsOf(model)?.cues ?? []} pictureEnd={picture} />
           {/* The header panel's note about free export and nothing being published, here below the picture on a phone so the controls above start higher. */}
           <p className="m-0 text-center text-xs text-[var(--color-muted)] sm:hidden">
@@ -2063,10 +2070,26 @@ export function TimelineEditor({
             <TimelineViewBar view={view} />
             <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
           </div>
+          <SentenceEditPlan onProposal={setProposal} model={model} files={soundFiles} assets={assets} selectedClipId={clip?.id}
+            storageKey={userId ? `ns.sentence-plan:${userId}:${orgId}:${projectId}:${rev}` : null}
+            onSeek={(at, id) => { seekToTime(at); setSelected({ kind: "clip", id }); }}
+            onCaptions={() => {
+              const panel = document.querySelector<HTMLElement>("[data-captions-panel]");
+              panel?.focus();
+              panel?.scrollIntoView({ block: "start" });
+            }}
+            onApply={(next, seconds, asset) => {
+              if (asset) setAssets(a => ({ ...a, [asset.id]: asset }));
+              apply(next);
+              seekToTime(seconds);
+              const hit = clipAt(next, seconds);
+              if (hit) setSelected({ kind: "clip", id: hit.clip.id });
+            }} />
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
             playhead={playhead} total={total} onFollowPlayback={view.followPlayback} />
           <TimelineStrip
+            proposal={proposal}
             rulerScrub={scrub}
             tool={tool}
             marks={marks}
@@ -2086,7 +2109,10 @@ export function TimelineEditor({
             playhead={playhead}
             selected={selected}
             assets={assets}
-            onSelect={setSelected}
+            onSelect={selection => {
+              setSelected(selection);
+              if (selection?.kind === "clip") showClip(selection.id);
+            }}
             onTrim={onTrim}
             onTrimEnd={onTrimEnd}
             beats={model.sounds.flatMap((x) => (beatsBySound[x.id] ? beatTimes(x, beatsBySound[x.id]) : []))}

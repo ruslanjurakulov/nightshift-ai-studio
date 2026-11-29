@@ -5,6 +5,32 @@
  * native speaker read them.
  */
 export const coreEn = {
+  sentencePlan: {
+    "pause": "Cut the gap before this sentence instead",
+    "gapImpact": "Gap between captions. Listen first. Picture and sound in the interval will be removed; the sentence and later material move earlier.",
+    "pending": "Proposed on timeline",
+    "original": "Compare with original clip",
+    "title": "Transcript edit plan",
+    "sentence": "Sentence in the selected clip",
+    "choose": "Choose a sentence",
+    "getCaptions": "Add or import timed captions",
+    "cut": "Cut this sentence",
+    "effect": "Sound effect from your library",
+    "none": "No sound effect",
+    "uploadSound": "Import an audio file into the library to place it here.",
+    "locate": "Go to this frame",
+    "cutImpact": "Cut picture, audio and caption. Later material moves earlier by this interval.",
+    "audio": "Audio",
+    "price": "Local edit · 0 credits",
+    "apply": "Apply selected edits",
+    "applied": "Applied. Use Undo to restore the previous edit.",
+    "problems": {
+      "empty": "Select a cut or sound effect.",
+      "range": "The exact interval cannot be cut here. Adjust the caption times or use manual trim.",
+      "layers": "This interval crosses another clip or authored layer. Use the manual timeline tools.",
+      "audio": "The sound does not fit at this frame. Choose a shorter file or another sentence."
+    }
+  },
   previewLoading: "Loading preview…",
   previewFailed: "This clip’s preview could not be loaded.",
   retryPreview: "Retry preview",
