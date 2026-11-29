@@ -114,6 +114,16 @@ describe("zoom keeps its anchor even when the playhead is off-screen", () => {
     expect(el.scrollLeft).toBeGreaterThan(0);
   });
 
+  it("reveals a cut beyond the viewport at Fit when minimum clip widths cause overflow", () => {
+    const out: { view?: TimelineView; el?: HTMLDivElement } = {};
+    const { rerender } = render(<Probe total={100} playhead={0} out={out} />);
+    expect(out.view!.zoom).toBe(1);
+    rerender(<Probe total={100} playhead={95} out={out} />);
+    expect(out.el!.scrollLeft).toBeGreaterThan(425);
+    rerender(<Probe total={100} playhead={0} out={out} />);
+    expect(out.el!.scrollLeft).toBe(0);
+  });
+
   it("several wheel events in one frame accumulate (the next starts from the zoom the last one set)", () => {
     const out: { view?: TimelineView; el?: HTMLDivElement } = {};
     render(<Probe total={100} playhead={0} out={out} />);

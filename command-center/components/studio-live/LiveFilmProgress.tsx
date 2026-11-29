@@ -2,7 +2,7 @@
 
 import { fmt } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/context";
-import { filmPhase, pickSlot, type FilmReading } from "@/lib/studio/liveGraph";
+import { filmPhase, pickSlot, sceneNodeId, type FilmReading } from "@/lib/studio/liveGraph";
 import type { TakeMedia } from "@/lib/studio/timeline";
 
 type Step = {
@@ -53,8 +53,23 @@ function activeSteps(reading: FilmReading): Step[] {
   return steps;
 }
 
+/** Captions have measured progress but do not yet have a storyboard node. */
+function stageNode(step: Step): string | null {
+  switch (step.stage) {
+    case "opening": return sceneNodeId(step.scene, "keyframe");
+    case "shot": return sceneNodeId(step.scene, "clip");
+    case "narration": return "voice";
+    case "assembly": return "assembly";
+    case "captions": return null;
+  }
+}
+
 /** The current cut's running work. The lane already supplies overall status and completed counts. */
-export function LiveFilmProgress({ reading, stale }: { reading: FilmReading; stale: boolean }) {
+export function LiveFilmProgress({ reading, stale, onInspect }: {
+  reading: FilmReading;
+  stale: boolean;
+  onInspect: (nodeId: string, trigger: HTMLButtonElement) => void;
+}) {
   const { t, locale } = useI18n();
   const steps = stale ? [] : activeSteps(reading);
   if (!steps.length) return null;
@@ -66,9 +81,14 @@ export function LiveFilmProgress({ reading, stale }: { reading: FilmReading; sta
       {steps.map((step) => {
         const label = fmt(words[step.stage], { scene: step.scene, shot: step.shot });
         const time = step.at ? Date.parse(step.at) : NaN;
+        const nodeId = stageNode(step);
         return (
           <li key={step.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-medium text-[var(--color-text)]">{label}</span>
+            {nodeId ? (
+              <button type="button" className="ll-inspect-progress" title={t.studioLive.details} onClick={(event) => onInspect(nodeId, event.currentTarget)}>
+                {label}<span aria-hidden="true"> ›</span>
+              </button>
+            ) : <span className="font-medium text-[var(--color-text)]">{label}</span>}
             {step.queued ? <span>{words.queued}</span> : null}
             {step.percent !== null ? (
               <>

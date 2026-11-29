@@ -1,4 +1,82 @@
 /* Keep the preview near its tracks when the Film editing area is in view. */
+[data-editor-film] {
+  container: film-editor / inline-size;
+}
+
+.editor-media-title {
+  display: none;
+}
+
+.btn-primary.editor-play-toggle { padding: 0; }
+
+.editor-clip-thumb {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  height: 100%;
+  width: min(40%, 6rem);
+  object-fit: cover;
+  opacity: .65;
+  mask-image: linear-gradient(to right, transparent, black 45%);
+  pointer-events: none;
+}
+
+/* Size against the space left by the app sidebar. Each tool keeps its mounted
+   state when the sidebar or device orientation changes the arrangement. */
+@container film-editor (min-width: 55rem) {
+  #film-edit-workspace {
+    display: grid;
+    grid-template-columns: minmax(11rem, .65fr) minmax(0, 1.8fr) minmax(16rem, 1fr);
+    grid-template-areas: "media monitor inspector" "tracks tracks tracks";
+    align-items: stretch;
+    gap: .75rem;
+  }
+
+  #film-edit-workspace > .editor-main-column {
+    display: contents;
+  }
+
+  #film-edit-workspace :is(.editor-media-group, .editor-monitor-group, .editor-tracks-group) {
+    display: flex;
+    min-inline-size: 0;
+    flex-direction: column;
+    gap: .625rem;
+    padding: .75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-panel);
+    background: var(--color-panel);
+  }
+
+  #film-edit-workspace .editor-media-group { grid-area: media; }
+  #film-edit-workspace .editor-monitor-group { grid-area: monitor; }
+  #film-edit-workspace .editor-inspector { grid-area: inspector; padding: .75rem; }
+  #film-edit-workspace .editor-tracks-group { grid-area: tracks; }
+
+  #film-edit-workspace :is(.editor-media-group, .editor-inspector, .editor-monitor-group) {
+    max-block-size: clamp(19rem, 46dvh, 32rem);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  #film-edit-workspace .editor-media-title {
+    display: block;
+    margin: 0;
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  #film-edit-workspace .editor-media-group ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #film-edit-workspace [data-editor-preview-pin] {
+    position: static;
+    padding: 0;
+    background: transparent;
+    --ns-preview-cap: clamp(9rem, 23dvh, 17rem);
+  }
+}
+
 @media (min-width: 1024px) {
   #film-edit-workspace {
     scroll-margin-block-start: 24px;

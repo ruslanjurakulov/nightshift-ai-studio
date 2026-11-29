@@ -273,6 +273,19 @@ describe("the editor", () => {
     expect(screen.getByText(te.trimKeys)).toBeTruthy();
   });
 
+  it("filters the video bin by name and adds the matching asset to the timeline", () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: te.addVideo }));
+    const bin = within(screen.getByRole("region", { name: te.addVideoTitle }));
+    const search = bin.getByRole("searchbox", { name: en.media.search });
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(bin.getByRole("status").textContent).toBe(en.media.noMatches);
+    fireEvent.change(search, { target: { value: " CITY " } });
+    expect(bin.queryByRole("button", { name: /beach\.mp4/ })).toBeNull();
+    fireEvent.click(bin.getByRole("button", { name: /city\.mp4/ }));
+    expect(clipButtons()[1].getAttribute("aria-label")).toContain("city.mp4");
+  });
+
   it("trims with numbers too, and the clips after it ripple", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: te.addVideo }));

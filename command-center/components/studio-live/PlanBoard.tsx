@@ -66,24 +66,40 @@ export function planCards(
   });
   return [
     ...items.top.map(step),
-    ...items.scenes.map<LiveNodeProps>((s) => ({
-      id: s.id,
-      kind: "scene",
-      scene: s.n,
-      state: cardState(s.keyframe),
-      stateWord: word(cardState(s.keyframe)),
-      title: s.title ?? fmt(t.studioLive.plan.card.scene, { n: s.n }),
-      summary: s.summary,
-      durationS: s.seconds,
-      durationBasis: s.seconds ? "planned" : undefined,
-      cast: s.cast.map((n) => n || t.studioLive.plan.card.unnamed),
-      selected: opts.selected === s.keyframe.id || (!!s.clip && opts.selected === s.clip.id),
-      onOpen: opts.onOpen,
-      order: opts.enter.get(s.id),
-      headingLevel: 3,
-    })),
+    ...items.scenes.map<LiveNodeProps>((s) => {
+      const stage = sceneStage(s);
+      const state = cardState(stage);
+      const status = word(state);
+      return {
+        id: s.id,
+        openId: stage.id,
+        kind: "scene",
+        scene: s.n,
+        state,
+        stateWord: status ? `${t.studioLive.sceneMedia[stage.kind === "clip" ? "clip" : "keyframe"]} · ${status}` : null,
+        title: s.title ?? fmt(t.studioLive.plan.card.scene, { n: s.n }),
+        summary: s.summary,
+        durationS: s.seconds,
+        durationBasis: s.seconds ? "planned" : undefined,
+        cast: s.cast.map((n) => n || t.studioLive.plan.card.unnamed),
+        selected: opts.selected === s.keyframe.id || (!!s.clip && opts.selected === s.clip.id),
+        onOpen: opts.onOpen,
+        order: opts.enter.get(s.id),
+        headingLevel: 3,
+      };
+    }),
     ...items.footer.map(step),
   ];
+}
+
+/** A folded scene card opens the step its status describes. Keep the picture first in a draft. */
+function sceneStage({ keyframe, clip }: PlanItems["scenes"][number]): LiveNode {
+  if (!clip || clip.status === "none") return keyframe;
+  for (const status of ["failed", "working", "retried"] as const) {
+    if (keyframe.status === status) return keyframe;
+    if (clip.status === status) return clip;
+  }
+  return keyframe.status === "done" || keyframe.status === "none" || keyframe.status === "skipped" || clip.status === "done" ? clip : keyframe;
 }
 
 function Inner({ cards, items, width, height, fitOn }: { cards: LiveNodeProps[]; items: PlanItems; width: number; height: number; fitOn?: string | null }) {

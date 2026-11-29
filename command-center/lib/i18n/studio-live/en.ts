@@ -1,6 +1,7 @@
 /** The Studio's live view of a plan (components/studio-live). Source of truth for ./ru and ./uz. */
 export const studioLiveEn = {
   label: "Live view",
+  sceneMedia: { keyframe: "Picture", clip: "Clip" },
   filmTitle: "Project",
   runTitle: "Channel video",
   loading: "Reading the plan…",

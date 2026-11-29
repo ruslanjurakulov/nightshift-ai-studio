@@ -64,6 +64,8 @@
 .lv-audio { width: 100%; }
 /* 44px targets in the panel, and a long label wraps instead of overflowing (Pixel: .cv-kbtn is a fixed 40px, nowrap). */
 .lv-details .cv-kbtn { height: auto; min-height: 44px; white-space: normal; text-align: center; }
+.lv-scene-media { display: flex; flex-wrap: wrap; gap: 6px; }
+.lv-scene-media .cv-kbtn[aria-pressed="true"] { border-color: var(--run); color: var(--text); font-weight: 600; }
 /* The Activity log: a read-only list of what the plan's own log recorded, newest first. */
 .lv-activity { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--console); min-width: 0; }
 .lv-activity h2 { margin: 0; font-size: 16px; font-weight: 600; }

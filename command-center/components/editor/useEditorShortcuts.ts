@@ -6,7 +6,6 @@ import {
   clipAt,
   duplicateClip,
   insertClipCopy,
-  nextEditPoint,
   removeClip,
   removeSound,
   removeText,
@@ -46,6 +45,7 @@ export function useEditorShortcuts(p: {
   playhead: number;
   total: number;
   togglePlay: () => void;
+  seekCut: (direction: -1 | 1) => void;
   setPlayhead: (t: number) => void;
   setPlaying: (on: boolean) => void;
   apply: (next: EditorModel) => void;
@@ -187,13 +187,9 @@ export function useEditorShortcuts(p: {
           s.view.fit();
           break;
         case "prevEdit":
-        case "nextEdit": {
-          const to = nextEditPoint(s.model, s.playhead, action === "nextEdit" ? 1 : -1);
-          if (to === null) break;
-          s.setPlaying(false);
-          s.setPlayhead(Math.min(to, s.total));
+        case "nextEdit":
+          s.seekCut(action === "nextEdit" ? 1 : -1);
           break;
-        }
         default:
           if (!s.onCore) return;
           s.onCore(action);

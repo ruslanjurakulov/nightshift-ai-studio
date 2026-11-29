@@ -22,6 +22,8 @@ import {
   Redo2,
   Scissors,
   Shapes,
+  SkipBack,
+  SkipForward,
   Mic,
   Music,
   Trash2,
@@ -30,6 +32,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { Chip } from "@/components/ui/Chip";
+import { EditorAssetList } from "./EditorAssetList";
 import { FilmClipSound } from "./FilmClipSound";
 import { hasFilmDialogueTiming } from "@/lib/editorFilmMix";
 import { Timecode } from "@/components/ui/Timecode";
@@ -88,6 +91,7 @@ import {
   formatTime,
   layout,
   maxCrossfade,
+  nextEditPoint,
   modelDuration,
   moveClip,
   positionOf,
@@ -845,8 +849,14 @@ export function TimelineEditor({
 
   // Timeline zoom and snapping, the single-key shortcuts, the playhead slider's snapping.
   const view = useTimelineView({ total, playhead });
-  useEditorShortcuts({ model, selected, playhead, total, togglePlay, setPlayhead, setPlaying, apply, view, onOverlayRemoved: () => { overlayFocus.current = "add"; }, onShapeRemoved: () => { shapeFocus.current = "add"; }, clipboard, setClipboard, onClipInserted: (id) => setSelected({ kind: "clip", id }), onCore: (a) => onCore(a) });
+  useEditorShortcuts({ model, selected, playhead, total, togglePlay, seekCut, setPlayhead, setPlaying, apply, view, onOverlayRemoved: () => { overlayFocus.current = "add"; }, onShapeRemoved: () => { shapeFocus.current = "add"; }, clipboard, setClipboard, onClipInserted: (id) => setSelected({ kind: "clip", id }), onCore: (a) => onCore(a) });
   const scrub = usePlayheadScrub({ clips, model, view, setPlayhead, setPlaying });
+  function seekCut(direction: -1 | 1) {
+    const cut = nextEditPoint(model, playhead, direction);
+    if (cut === null) return;
+    setPlaying(false);
+    setPlayhead(Math.min(cut, total));
+  }
 
   async function refreshLinks() {
     const out = await fetchProject(projectId);
@@ -1720,7 +1730,8 @@ export function TimelineEditor({
       <div className="flex min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-4"
         id={filmWorkspace ? FILM_EDITOR_WORKSPACE : undefined}
         role={filmWorkspace ? "region" : undefined} aria-label={filmWorkspace ? te.core.filmWorkspace : undefined}>
-        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-3">
+        <div className="editor-main-column contents lg:flex lg:min-w-0 lg:flex-col lg:gap-3">
+          <div className="editor-monitor-group contents">
           {/* preview: pinned under the top bar below lg, capped to 30dvh (the box keeps its ratio, see previewFrameStyle) */}
           <div
             ref={pinned}
@@ -1902,18 +1913,42 @@ export function TimelineEditor({
 
           {/* transport */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={playing ? te.pause : te.play}
-              className="btn-primary inline-flex size-11 items-center justify-center p-0"
-            >
-              {playing ? (
-                <Pause className="size-4" aria-hidden />
-              ) : (
-                <Play className="size-4" aria-hidden />
-              )}
-            </button>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                className="ns-chip size-11 justify-center p-0"
+                aria-label={core.previousCut}
+                title={core.previousCut}
+                aria-keyshortcuts="ArrowUp"
+                disabled={!clips.length || playhead <= clips[0].start_s + 0.0005}
+                onClick={() => seekCut(-1)}
+              >
+                <SkipBack className="size-4" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={playing ? te.pause : te.play}
+                className="btn-primary editor-play-toggle inline-flex size-11 items-center justify-center"
+              >
+                {playing ? (
+                  <Pause className="size-4" aria-hidden />
+                ) : (
+                  <Play className="size-4" aria-hidden />
+                )}
+              </button>
+              <button
+                type="button"
+                className="ns-chip size-11 justify-center p-0"
+                aria-label={core.nextCut}
+                title={core.nextCut}
+                aria-keyshortcuts="ArrowDown"
+                disabled={!clips.length || playhead >= picture - 0.0005}
+                onClick={() => seekCut(1)}
+              >
+                <SkipForward className="size-4" aria-hidden />
+              </button>
+            </div>
             <input
               type="range"
               min={0}
@@ -1940,9 +1975,12 @@ export function TimelineEditor({
             </span>
           </div>
 
+          </div>
+          <div className="editor-tracks-group contents">
           <TimelineViewBar view={view} />
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineStrip
+            rulerScrub={scrub}
             tool={tool}
             marks={marks}
             onToolEdit={onToolEdit}
@@ -1985,6 +2023,9 @@ export function TimelineEditor({
             onInsert={onInsert}
           />
 
+          </div>
+          <div className="editor-media-group contents">
+          {filmWorkspace && <h2 className="editor-media-title">{te.core.mediaAndLayers}</h2>}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -2156,24 +2197,7 @@ export function TimelineEditor({
                   </Link>
                 </p>
               ) : (
-                <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
-                  {soundFiles.map((a) => (
-                    <li key={a.id}>
-                      <button
-                        type="button"
-                        onClick={() => onAddSound(a)}
-                        className="flex w-full min-w-0 items-center justify-between gap-2 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-2 text-left text-xs"
-                      >
-                        <span className="truncate text-[var(--color-fg)]">
-                          {a.name ?? te.untitledSound}
-                        </span>
-                        <span className="shrink-0 text-[var(--color-muted)]">
-                          <Timecode value={a.durationS} format="duration" />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <EditorAssetList assets={soundFiles} untitled={te.untitledSound} onPick={onAddSound} />
               )}
             </section>
           ) : null}
@@ -2209,32 +2233,16 @@ export function TimelineEditor({
                   {te.noVideos}
                 </p>
               ) : (
-                <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-3">
-                  {videos.map((v) => (
-                    <li key={v.id}>
-                      <button
-                        type="button"
-                        onClick={() => onAddVideo(v)}
-                        className="flex w-full min-w-0 flex-col gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-2 text-left text-xs"
-                      >
-                        <span className="truncate text-[var(--color-fg)]">
-                          {v.name ?? te.untitledVideo}
-                        </span>
-                        <span className="text-[var(--color-muted)]">
-                          <Timecode value={v.durationS} format="duration" />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <EditorAssetList assets={videos} untitled={te.untitledVideo} onPick={onAddVideo} />
               )}
             </section>
           ) : null}
         </div>
 
+        </div>
         {/* inspector */}
         <aside
-          className="panel flex min-w-0 flex-col gap-3 p-5 sm:p-6"
+          className="editor-inspector panel flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           aria-label={
             clip
               ? te.trim

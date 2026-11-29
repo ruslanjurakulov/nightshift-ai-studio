@@ -15,6 +15,8 @@ import type { CardState } from "@/lib/studio/planGrid";
 
 export interface LiveNodeProps {
   id: string;
+  /** The step to inspect when a scene card folds two steps together. */
+  openId?: string;
   /** "scene" folds a scene's picture and clip into one card; the other kinds are the plan's steps (liveGraph LiveNodeKind). */
   kind: string;
   /** A scene's place in the plan, 1-based: read as "SCENE 04". */
@@ -68,7 +70,7 @@ export const PlanSceneCard = memo(function PlanSceneCard(p: LiveNodeProps) {
           data-node-id={p.id}
           data-testid={`plan-card-${p.id}`}
           aria-pressed={p.selected ?? false}
-          onClick={() => p.onOpen?.(p.id)}
+          onClick={() => p.onOpen?.(p.openId ?? p.id)}
         >
           {label ? <span className="ds-t-label psc-label">{label}</span> : null}
           <span className="ds-t-body-sm psc-title">{p.title}</span>

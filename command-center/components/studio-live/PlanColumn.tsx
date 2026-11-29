@@ -383,10 +383,8 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   }, [phase]);
   const elapsed = phaseAt !== null ? now - phaseAt : 0;
 
-  // A card's id is the step it opens: a scene card (`scene#n`) opens its picture step.
-  const onOpen = useCallback((id: string) => setSelected(/^scene#\d+$/.test(id) ? `${id}:keyframe` : id), []);
   const sel = graph?.nodes.find((n) => n.id === selected) ?? null;
-  const cards = useMemo(() => (items ? planCards(t, items, { selected, onOpen, enter, live: making }) : []), [t, items, selected, onOpen, enter, making]);
+  const cards = useMemo(() => (items ? planCards(t, items, { selected, onOpen: setSelected, enter, live: making }) : []), [t, items, selected, enter, making]);
 
   // The timing harness's marks (tools/visual-qa/timing): taken once the state that draws the thing is committed.
   const hasCards = cards.length > 0;
@@ -512,7 +510,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     body = (
       <div className={`lv-main plan-stage${sel ? " has-details" : ""}`} data-stage={model?.stage}>
         {phone ? <PlanList cards={cards} /> : <PlanBoard cards={cards} items={items} fitOn={making ? filmKey : null} />}
-        {sel ? <Details node={sel} run={false} filmId={making ? filmId : null} video={making ? graph?.video : undefined} onClose={close} /> : null}
+        {sel && graph ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={false} filmId={making ? filmId : null} video={making ? graph.video : undefined} onClose={close} /> : null}
       </div>
     );
   } else if (phase === "thinking") body = planning;

@@ -215,6 +215,27 @@ describe("Q / W and Up / Down", () => {
     key("ArrowUp");
     expect(Number(playhead().value)).toBe(4);
   });
+
+  it("seeks from the ruler and steps to either cut with the transport, without changing the edit", () => {
+    mount();
+    const ruler = screen.getByRole("slider", { name: core.seekRuler }) as HTMLInputElement;
+    const previous = screen.getByRole("button", { name: core.previousCut }) as HTMLButtonElement;
+    const next = screen.getByRole("button", { name: core.nextCut }) as HTMLButtonElement;
+    expect(previous.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: te.play }));
+    fireEvent.change(ruler, { target: { value: "2.5" } });
+    expect(Number(playhead().value)).toBe(2.5);
+    expect(screen.getByRole("button", { name: te.play })).toBeTruthy();
+    fireEvent.click(next);
+    expect(Number(ruler.value)).toBe(4);
+    fireEvent.click(next);
+    expect(Number(ruler.value)).toBe(8);
+    expect(next.disabled).toBe(true);
+    fireEvent.click(previous);
+    expect(Number(ruler.value)).toBe(4);
+    expect(clipButtons()).toHaveLength(2);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
+  });
 });
 
 describe("J / K / L and Ctrl + K", () => {
