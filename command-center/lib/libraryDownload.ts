@@ -27,6 +27,13 @@ export function libraryDownloadUrl(assetId: string, variant: LibraryDownloadVari
   return id ? `/api/library/${id}/download?variant=${variant}` : null;
 }
 
+/** A subtitle attachment pinned to the revision the worker rendered into this asset. */
+export function exportSubtitleUrl(assetId: string, exportId: string, format: "srt" | "vtt"): string | null {
+  const base = libraryDownloadUrl(assetId, "captions");
+  const id = parseMediaId(exportId);
+  return base && id ? `${base}&export=${id}&format=${format}` : null;
+}
+
 /**
  * Which stored file a preview is: a video's 480p proxy, an image's display
  * JPEG. Null means there is no separate preview (audio, captions, a picture

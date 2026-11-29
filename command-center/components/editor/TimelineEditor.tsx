@@ -254,7 +254,7 @@ import {
   type ClipGrade,
 } from "@/lib/editorGrade";
 
-import { ExportStatusPanel } from "./ExportStatusPanel";
+import { ExportStatusPanel, ExportSubtitleLink } from "./ExportStatusPanel";
 import { useExportPoll } from "./useExportPoll";
 
 import { TimelineViewBar } from "./TimelineViewBar";
@@ -1709,7 +1709,6 @@ export function TimelineEditor({
               onRetry={() => startFrameExports(isExportFrameChoice(choice) ? [choice] : [])}
               onCheckNow={poll.checkNow}
               quietRetry={draft.resume.kind === "restore"}
-              captions={(captionsOf(model)?.cues.length ?? 0) > 0}
               heading={fmt(te.exportRatios.panelFor, {
                 name: x.frame
                   ? `${frameName(choice)} · ${fmt(te.exportRatios.size, { w: x.frame.width, h: x.frame.height })}`
@@ -1736,7 +1735,6 @@ export function TimelineEditor({
           onRetry={startExport}
           onCheckNow={poll.checkNow}
           quietRetry={draft.resume.kind === "restore"}
-          captions={(captionsOf(model)?.cues.length ?? 0) > 0}
         />
       ) : null}
 
@@ -2626,6 +2624,7 @@ export function TimelineEditor({
                           {te.watch}
                         </a>
                       ) : null}
+                      {out ? <ExportSubtitleLink item={x} /> : null}
                       <Link
                         href={path("/library")}
                         className="inline-flex min-h-11 items-center text-[var(--color-primary)] underline-offset-4 hover:underline"

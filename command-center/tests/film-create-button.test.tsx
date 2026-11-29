@@ -331,6 +331,14 @@ describe("FilmCreateButton", () => {
     expect(blockRemedy({ kind: "block", block: "insufficient_credits" })).toBe("add_credits");
   });
 
+  it("opens the model picker for an unavailable saved model without creating another draft", () => {
+    const href = "/synthetic-channel/create/projects/synthetic?panel=models";
+    const quote = q({ priced: false, total: null, quote_id: null, startable: false, refusals: [{ reason: "model_not_available" }] });
+    render(<FilmCreateButton filmId="synthetic" quote={quote} onStarted={started} modelSettingsHref={href} />);
+    expect(screen.getByRole("link", { name: k.openToFix }).getAttribute("href")).toBe(href);
+    expect(starts).toHaveLength(0);
+  });
+
   it("a model that is down is said as unavailable, not substituted, with support when no other model can be chosen here", () => {
     mount(q({ priced: false, total: null, quote_id: null, startable: false, refusals: [{ reason: "model_not_available" }] }));
     expect(screen.getByRole("alert").textContent).toBe(k.providerDown);

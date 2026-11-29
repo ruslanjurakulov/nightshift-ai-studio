@@ -209,13 +209,20 @@ export async function loadEditorProject(
     // (migration 0129); a database that does not have the columns yet says so, and the editor then offers the plain
     // export only, instead of failing to open.
     const wantFrames = multiRatioExportEnabled();
-    const readExports = (columns: string) =>
-      supabase
+    const readExports = async (columns: string) => {
+      const select = (fields: string) => supabase
         .from("editor_exports")
-        .select(columns)
+        .select(fields)
         .eq("project_id", pid)
         .order("created_at", { ascending: false })
         .limit(10);
+      const result = await select(`${columns}, film_mix_authorized`);
+      // Before 0257 a saved caption track can still be downloaded as SRT. Keep any
+      // supported frame columns; the caller handles missing 0129 columns separately.
+      if (isMissingColumn(result.error) && !/frame_(preset|width|height)/i.test(result.error?.message ?? ""))
+        return select(columns);
+      return result;
+    };
     const [project, firstExports] = await Promise.all([
       supabase
         .from("editor_projects")

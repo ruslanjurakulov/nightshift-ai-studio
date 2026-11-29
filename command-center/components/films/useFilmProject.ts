@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   draftProblems,
   filmsApi,
+  isFilmVoice,
   newSceneDraft,
   refToDraft,
   refsPatch,
@@ -43,7 +44,10 @@ export interface Snapshot {
 
 export function snapshotOf(view: FilmView): Snapshot {
   return {
-    settings: { title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds },
+    settings: {
+      title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds,
+      keyframeModel: view.film.keyframeModel, clipModel: view.film.clipModel, voice: view.film.voice,
+    },
     scenes: view.scenes.map(sceneToDraft),
     refs: view.refs.map(refToDraft),
   };
@@ -59,7 +63,7 @@ export function buildPatch(draft: Snapshot, view: FilmView): Record<string, unkn
   const patch: Record<string, unknown> = {};
   const now = settingsPatch(draft.settings);
   const was = settingsPatch(saved.settings);
-  for (const k of Object.keys(now)) if (now[k] !== was[k]) patch[k] = now[k];
+  for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) patch[k] = now[k];
   const scenes = scenesPatch(draft.scenes, savedMap);
   if (JSON.stringify(scenes) !== JSON.stringify(scenesPatch(saved.scenes, savedMap))) patch.scenes = scenes;
   const refs = refsPatch(draft.refs);
@@ -117,17 +121,32 @@ interface Pending {
   draft: Snapshot;
 }
 
+function validDraftRefs(refs: unknown): boolean {
+  return Array.isArray(refs) && refs.every((ref) => ref && typeof ref === "object" && typeof ref.kind === "string"
+    && (ref.characterId === null || typeof ref.characterId === "string") && (ref.assetId === null || typeof ref.assetId === "string"));
+}
+
+function validSceneRecipe(value: unknown): boolean {
+  if (value === undefined) return true; // New scenes and drafts saved by older clients.
+  if (!value || typeof value !== "object") return false;
+  const r = value as Record<string, unknown>;
+  return [r.keyframeModel, r.clipModel, r.transitionIn].every((v) => v === null || typeof v === "string")
+    && !!r.clipParams && typeof r.clipParams === "object" && !Array.isArray(r.clipParams) && validDraftRefs(r.refs);
+}
+
 function isSnapshot(x: unknown): x is Snapshot {
   if (!x || typeof x !== "object") return false;
   const d = x as Record<string, unknown>;
   const st = d.settings as Record<string, unknown> | undefined;
   if (!st || typeof st.title !== "string" || typeof st.language !== "string" || typeof st.aspect !== "string" || typeof st.targetSeconds !== "number") return false;
-  if (!Array.isArray(d.refs) || !Array.isArray(d.scenes)) return false;
+  if ([st.keyframeModel, st.clipModel].some((model) => model != null && typeof model !== "string")) return false;
+  if (st.voice != null && !isFilmVoice(st.voice)) return false;
+  if (!validDraftRefs(d.refs) || !Array.isArray(d.scenes)) return false;
   return d.scenes.every((s: unknown) => {
     const c = s as Record<string, unknown>;
     return !!c && typeof c.key === "string" && typeof c.title === "string" && typeof c.narration === "string" && typeof c.visualPrompt === "string"
       && typeof c.negativePrompt === "string" && typeof c.plannedSeconds === "number" && typeof c.shotCount === "number"
-      && typeof c.firstFrame === "string" && typeof c.lastFrame === "string";
+      && typeof c.firstFrame === "string" && typeof c.lastFrame === "string" && validSceneRecipe(c.recipe);
   });
 }
 
@@ -420,20 +439,26 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
         setView(fresh);
         setFailure(null);
         setStopped(false);
-        // New scenes got their ids: give them to the draft by their position in what was sent, keeping the screen's own keys, so an
-        // edit made while the save was in flight is kept and saved next.
+        // A scene patch replaces the ordered list. The response names the new row for each restored scene, while a
+        // removed row must lose its id in history too. The screen key stays stable across undo and in-flight edits.
         const idOf = new Map<string, string>();
-        sent.scenes.forEach((s, i) => {
-          if (!s.id && fresh.scenes[i]) idOf.set(s.key, fresh.scenes[i].id);
-        });
+        if (body.scenes) {
+          sent.scenes.forEach((s, i) => {
+            const row = fresh.scenes[i];
+            if (row) idOf.set(s.key, row.id);
+          });
+        }
+        // Older browser drafts may lack a recipe. Keep the last known one even when the row was just removed.
+        const recipes = new Map([...view.scenes, ...fresh.scenes].map((s) => [s.id, sceneToDraft(s).recipe]));
         const savedOf = new Map(fresh.scenes.map((s) => [s.id, s]));
         const unchanged = draftRef.current === sent;
         const rebase = (d: Snapshot): Snapshot => ({
           ...d,
           scenes: d.scenes.map((s) => {
-            const id = s.id ?? idOf.get(s.key) ?? null;
+            const id = idOf.get(s.key) ?? s.id;
             const row = id ? savedOf.get(id) : undefined;
-            return { ...s, id, status: row?.status ?? s.status, hasTakes: row ? row.takes.length > 0 : s.hasTakes };
+            const recipe = (id ? recipes.get(id) : undefined) ?? s.recipe;
+            return { ...s, id: row?.id ?? null, status: row?.status ?? "draft", hasTakes: !!row?.takes.length, recipe };
           }),
           refs: unchanged && d === sent ? fresh.refs.map(refToDraft) : d.refs,
         });
@@ -476,8 +501,8 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
     if (pending.version === view.film.version) {
       const server = draftRef.current;
       updateStack(stacks, setTick, "undo", (u) => [...u, server]);
-      draftRef.current = pending.draft;
-      setDraftState(pending.draft);
+      const restored = { ...pending.draft, settings: { ...server.settings, ...pending.draft.settings } };
+      setDraft(restored);
       setRecovered("restored");
     } else {
       setRecovered({ stale: pending.draft });
@@ -495,7 +520,8 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
   /** Apply edits left from an older version: the person's explicit choice, and the next save replaces the newer version. */
   const applyStale = useCallback(() => {
     if (!recovered || recovered === "restored") return;
-    edit("recovered", () => recovered.stale, false);
+    const stale = recovered.stale;
+    edit("recovered", (current) => ({ ...stale, settings: { ...current.settings, ...stale.settings } }), false);
     setRecovered("restored");
   }, [recovered, edit]);
   const discardRecovered = useCallback(() => {

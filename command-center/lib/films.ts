@@ -104,6 +104,13 @@ export interface FilmTake {
   errorCode: string | null;
 }
 
+interface SceneRenderSettings {
+  keyframeModel: string | null;
+  clipModel: string | null;
+  clipParams: Record<string, unknown>;
+  transitionIn: string | null;
+}
+
 export interface FilmScene {
   id: string;
   position: number;
@@ -120,10 +127,21 @@ export interface FilmScene {
   status: SceneStatus;
   /** Null until a take is chosen: "never shot" is not version 0 of anything. */
   currentVersion: number | null;
+  renderSettings: SceneRenderSettings;
   firstFrameMissing: boolean;
   lastFrameMissing: boolean;
   refs: FilmRef[];
   takes: FilmTake[];
+}
+
+export type FilmVoice = { source: "channel" } | { source: "creative_tts"; model: string; voice_id: string };
+
+export function isFilmVoice(value: unknown): value is FilmVoice {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  if (v.source === "channel") return Object.keys(v).length === 1;
+  return v.source === "creative_tts" && typeof v.model === "string" && v.model.length > 0
+    && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v.voice_id) && Object.keys(v).length === 3;
 }
 
 export interface Film {
@@ -136,6 +154,9 @@ export interface Film {
   language: FilmLanguage;
   aspect: FilmAspect;
   targetSeconds: number;
+  keyframeModel: string | null;
+  clipModel: string | null;
+  voice: FilmVoice | null;
   status: FilmStatus;
   version: number;
   createdAt: string | null;
@@ -259,6 +280,12 @@ function coerceScene(raw: unknown): FilmScene | null {
     // A status this build does not know reads as the draft it most resembles only when it is literally unknown; a real one is kept.
     status: oneOf(SCENE_STATUSES, r.status) ?? "draft",
     currentVersion: int(r.current_version),
+    renderSettings: {
+      keyframeModel: str(r.keyframe_model),
+      clipModel: str(r.clip_model),
+      clipParams: r.clip_params && typeof r.clip_params === "object" && !Array.isArray(r.clip_params) ? r.clip_params as Record<string, unknown> : {},
+      transitionIn: str(r.transition_in),
+    },
     firstFrameMissing: r.first_frame_missing === true,
     lastFrameMissing: r.last_frame_missing === true,
     refs: list(r.refs, coerceRef),
@@ -278,6 +305,8 @@ function coerceFilm(raw: unknown): Film | null {
   const targetSeconds = int(r.target_seconds);
   const sourceKind = oneOf(["topic", "script", "storyboard"] as const, r.source_kind);
   if (!id || !orgId || !language || !aspect || !status || version === null || targetSeconds === null || !sourceKind) return null;
+  const voice = r.voice ?? null;
+  if (voice !== null && !isFilmVoice(voice)) return null;
   return {
     id,
     orgId,
@@ -288,6 +317,9 @@ function coerceFilm(raw: unknown): Film | null {
     language,
     aspect,
     targetSeconds,
+    keyframeModel: str(r.keyframe_model),
+    clipModel: str(r.clip_model),
+    voice,
     status,
     version,
     createdAt: str(r.created_at),
@@ -480,6 +512,8 @@ export interface SceneDraft {
   /** Read-only, from the database: what the saved scene is. A new scene is a draft. */
   status: SceneStatus;
   hasTakes: boolean;
+  /** Settings and references to carry into a new row when a saved scene is restored or copied. */
+  recipe?: SceneRenderSettings & { refs: RefDraft[] };
 }
 
 export interface RefDraft {
@@ -494,6 +528,10 @@ export interface SettingsDraft {
   language: FilmLanguage;
   aspect: FilmAspect;
   targetSeconds: number;
+  /** Older drafts in local storage predate these fields. A missing key leaves the saved value alone. */
+  keyframeModel?: string | null;
+  clipModel?: string | null;
+  voice?: FilmVoice | null;
 }
 
 // The characters 0166's film_clean_text removes (control characters and every character nobody sees). Kept in the migration's order.
@@ -532,6 +570,7 @@ export function sceneToDraft(s: FilmScene): SceneDraft {
     lastFrameMissing: s.lastFrameMissing,
     status: s.status,
     hasTakes: s.takes.length > 0,
+    recipe: { ...s.renderSettings, refs: s.refs.map(refToDraft) },
   };
 }
 
@@ -564,20 +603,29 @@ export function newSceneDraft(key: string, limits: Pick<FilmLimits, "scene_secon
 
 /**
  * save_film's `scenes`: the whole ordered list. A saved scene names its id (it keeps the fields this screen does not edit: models,
- * clip parameters, its own references); a new one has none. A picture id is sent only while its mode uses it AND it is new or changed:
+ * clip parameters, its own references). A restored or copied scene carries those settings into its new row. A picture id is sent only while its mode uses it AND it is new or changed:
  * the database clears it when the mode no longer uses it, and keeps a saved one when it is not sent, so an unchanged picture that has
  * since been deleted from the library is not re-checked into a refusal on an unrelated edit (the scene shows it as missing instead).
  */
 export function scenesPatch(
   scenes: readonly SceneDraft[],
-  saved: ReadonlyMap<string, Pick<FilmScene, "firstFrame" | "firstFrameAssetId" | "lastFrame" | "lastFrameAssetId">> = new Map(),
+  saved?: ReadonlyMap<string, Pick<FilmScene, "firstFrame" | "firstFrameAssetId" | "lastFrame" | "lastFrameAssetId">>,
 ): Record<string, unknown>[] {
   return scenes.map((s) => {
-    const was = s.id ? saved.get(s.id) : undefined;
+    const was = s.id ? saved?.get(s.id) : undefined;
+    const id = saved && !was ? null : s.id;
+    const recipe = id ? undefined : s.recipe;
     const sendFirst = s.firstFrame === "asset" && !(was && was.firstFrame === "asset" && was.firstFrameAssetId === s.firstFrameAssetId);
     const sendLast = s.lastFrame === "asset" && !(was && was.lastFrame === "asset" && was.lastFrameAssetId === s.lastFrameAssetId);
     return {
-      ...(s.id ? { id: s.id } : {}),
+      ...(id ? { id } : {}),
+      ...(recipe ? {
+        keyframe_model: recipe.keyframeModel,
+        clip_model: recipe.clipModel,
+        clip_params: recipe.clipParams,
+        transition_in: recipe.transitionIn,
+        refs: refsPatch(recipe.refs),
+      } : {}),
       title: cleanText(s.title, false),
       narration: cleanText(s.narration, true),
       visual_prompt: cleanText(s.visualPrompt, true),
@@ -598,7 +646,16 @@ export function refsPatch(refs: readonly RefDraft[]): Record<string, unknown>[] 
 }
 
 export function settingsPatch(s: SettingsDraft): Record<string, unknown> {
-  return { title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds };
+  const patch: Record<string, unknown> = {
+    title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds,
+  };
+  if (s.keyframeModel !== undefined) patch.keyframe_model = s.keyframeModel;
+  if (s.clipModel !== undefined) patch.clip_model = s.clipModel;
+  if (s.voice !== undefined) {
+    const v = s.voice;
+    patch.voice = v?.source === "creative_tts" ? { source: v.source, model: v.model, voice_id: v.voice_id } : v;
+  }
+  return patch;
 }
 
 /** Every key a browser may send in a save (0166's save_film accepts these and refuses any other). */
