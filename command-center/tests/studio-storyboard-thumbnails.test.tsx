@@ -44,8 +44,8 @@ it("loads visible storyboard images, falls back to a real poster, and keeps the 
     : response("video", { thumb: "/poster.webp", original: "/original.mp4" }));
   vi.stubGlobal("fetch", fetch);
   const open = vi.fn();
-  const { container, rerender } = render(<List film={reading(FRAME, CLIP)} onOpen={open} />);
-  await waitFor(() => expect(container.querySelector(".psc-thumb-slot")).toBeTruthy());
+  const { rerender } = render(<List film={reading(FRAME, CLIP)} onOpen={open} />);
+  await waitFor(() => expect(visible).toBeTypeOf("function"));
   const button = screen.getByTestId("plan-card-scene#1");
   const thumb = () => button.querySelector("img");
   expect(thumb()).toBeNull();
