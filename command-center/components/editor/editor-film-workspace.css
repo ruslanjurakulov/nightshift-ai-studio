@@ -222,3 +222,16 @@
     color: var(--color-primary);
   }
 }
+
+@container film-editor (min-width: 55rem) {
+  #film-edit-workspace .editor-inspector:has(.editor-clip-nav) {
+    scroll-padding-block-start: 7rem;
+  }
+  #film-edit-workspace .editor-clip-nav {
+    position: sticky;
+    inset-block-start: -.75rem;
+    z-index: 2;
+    padding-block: .5rem .25rem;
+    background: var(--color-panel);
+  }
+}

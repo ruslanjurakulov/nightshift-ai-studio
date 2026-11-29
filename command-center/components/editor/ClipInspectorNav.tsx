@@ -39,7 +39,7 @@ export function ClipInspectorNav({ asset, n, section, onSection }: {
         ) : <span className="editor-clip-icon"><Film aria-hidden size={18} /></span>}
         <div className="min-w-0">
           <h2 className="m-0 text-xs text-[var(--color-muted)]">{fmt(t.editor.clipHeading, { n })}</h2>
-          <p className="m-0 truncate text-sm font-semibold" title={asset?.name}>{asset?.name || t.editor.untitledVideo}</p>
+          <p className="m-0 truncate text-sm font-semibold" title={asset?.name ?? undefined}>{asset?.name || t.editor.untitledVideo}</p>
         </div>
         <button type="button" className="editor-clip-return" aria-label={labels.back} title={labels.back}
           onClick={(e) => focusEditorControl(e.currentTarget, "[data-editor-selected-clip]")}>
