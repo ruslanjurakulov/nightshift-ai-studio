@@ -43,7 +43,8 @@ import {
   type TimelineFilm,
   type TrackId,
 } from "@/lib/studio/timeline";
-import { useFilmList, useMediaUrls, usePeaks, useTimelineFilm, type MediaUrls, type Peaks } from "./useTimelineData";
+import { StudioProjectPicker } from "@/components/studio-hub/StudioProjectPicker";
+import { useMediaUrls, usePeaks, useTimelineFilm, type MediaUrls, type Peaks } from "./useTimelineData";
 import { AssemblePanel } from "./AssemblePanel";
 import "@/components/studio-canvas/studio-canvas.css";
 import "./studio-timeline.css";
@@ -101,7 +102,6 @@ export function StudioTimeline({ filmStudio, filmId, actors, userId = null }: { 
   useEffect(() => setSlot(document.getElementById(BAR_SLOT_ID)), []);
 
   const { load, stale, reload, replace } = useTimelineFilm(filmStudio ? filmId : null);
-  const list = useFilmList(filmStudio && !filmId);
   const film = load.state === "ready" && load.film.view.film.id === filmId ? load.film : null;
   const readyFilmId = film?.view.film.id;
   useEffect(() => {
@@ -120,7 +120,7 @@ export function StudioTimeline({ filmStudio, filmId, actors, userId = null }: { 
 
   let body: ReactNode;
   if (!filmStudio) body = <Empty title={c.closed} body={c.closedBody} testid="timeline-closed" />;
-  else if (!filmId) body = <Picker load={list.load} onRetry={() => void list.reload()} />;
+  else if (!filmId) body = <StudioProjectPicker view="timeline" />;
   else if (load.state === "loading" || (load.state === "ready" && load.film.view.film.id !== filmId)) body = <p className="cv-loading" role="status">{c.loading}</p>;
   else if (load.state === "missing") body = <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
   else if (load.state === "expired") body = <Empty title={c.sessionExpired} testid="timeline-expired" />;
@@ -142,33 +142,6 @@ function Empty({ title, body, action, testid }: { title: string; body?: string; 
       <h1>{title}</h1>
       {body && <p>{body}</p>}
       {action}
-    </div>
-  );
-}
-
-function Picker({ load, onRetry }: { load: ReturnType<typeof useFilmList>["load"]; onRetry: () => void }) {
-  const { t, fmt } = useI18n();
-  const c = t.studioTimeline;
-  const path = useChannelPath();
-  if (load.state === "loading") return <p className="cv-loading" role="status">{c.loading}</p>;
-  if (load.state === "missing") return <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
-  if (load.state === "expired") return <Empty title={c.sessionExpired} testid="timeline-expired" />;
-  if (load.state === "error") return <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={onRetry}>{c.retry}</button>} />;
-  if (load.films.length === 0)
-    return <Empty title={c.pickTitle} body={c.pickEmpty} testid="timeline-pick-empty" action={<Link className="cv-kbtn" href={path("/create/projects")}>{c.pickOpen}</Link>} />;
-  return (
-    <div className="tl-empty" data-testid="timeline-pick">
-      <h1>{c.pickTitle}</h1>
-      <ul className="tl-pick">
-        {load.films.map((f) => (
-          <li key={f.id}>
-            <Link href={path(`/studio?view=timeline&film=${f.id}`)} className="tl-pick-row">
-              <b>{f.title}</b>
-              <span>{fmt("{a} · {t}", { a: f.aspect, t: clock(f.targetSeconds) })}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

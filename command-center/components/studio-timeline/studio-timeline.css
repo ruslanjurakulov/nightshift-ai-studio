@@ -40,10 +40,6 @@
 .tl-empty { margin: auto; max-width: 560px; padding: 32px 20px; text-align: center; display: grid; gap: 10px; justify-items: center; }
 .tl-empty h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .tl-empty p { margin: 0; color: var(--dim); }
-.tl-pick { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; width: min(480px, 100%); }
-.tl-pick-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--rule); background: var(--console); color: var(--text); text-decoration: none; }
-.tl-pick-row:hover { background: var(--key); }
-.tl-pick-row span { color: var(--dim); font-size: 13px; }
 
 /* upper: library | viewer | inspector */
 .tl-upper { display: grid; grid-template-columns: var(--lib-w) minmax(0, 1fr) var(--insp-w); min-height: 0; border-bottom: 1px solid var(--rule); }

@@ -8,6 +8,7 @@ import { LiveView } from "@/components/studio-live/LiveView";
 import { PlanColumn } from "@/components/studio-live/PlanColumn";
 import { StudioSplit } from "@/components/studio-live/StudioSplit";
 import { parseFilmId } from "@/lib/films";
+import { StudioProjectPicker } from "@/components/studio-hub/StudioProjectPicker";
 import { VideosShelf } from "@/components/studio-hub/VideosShelf";
 import { ProjectsShelf } from "@/components/studio-hub/ProjectsShelf";
 import { isSupabaseConfigured } from "@/lib/config";
@@ -79,6 +80,10 @@ export default async function StudioPage({
           : null;
     // ?brain=<conversation> with no plan named: the conversation's brief as a draft, followed live once it is handed off.
     const brain = !target && typeof sp.brain === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.brain) ? sp.brain : null;
+    // A bare Live destination opens the chooser. A supplied but invalid plan must still get its own not-found state.
+    if (filmStudio && ["film", "run", "brain", "channel", "since", "hold"].every((key) => sp[key] === undefined)) {
+      return <div className="cv-root lv-root" data-studio-live=""><StudioProjectPicker view="live" /></div>;
+    }
     const editorScope = filmStudio && (film || brain) ? await currentEditorScope() : null;
     return <LiveView filmStudio={filmStudio} target={target} brain={brain} editorScope={editorScope} />;
   }
