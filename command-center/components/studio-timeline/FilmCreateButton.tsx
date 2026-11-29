@@ -39,7 +39,7 @@ export interface FilmCreateButtonProps {
   /** The caller shows the progress itself, beside this button (Nightshift AI's Plan column): once started, the note says so and no
    *  key leads away to another page. `progressHref` is still the way on for a project that had already been started. */
   inPlace?: boolean;
-  /** A model is down: let the person pick another (it is never swapped automatically). Without it, the way forward is support. */
+  /** Open the caller’s model picker when a saved model is unavailable. */
   onChooseAnother?: () => void;
   /**
    * The project editor. A refusal the person fixes in the project (model_not_set, prompt_missing…) then links there as its primary
@@ -103,7 +103,9 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     onChooseAnother ? <ProviderUnavailable key="provider" provider="" onChooseAnother={onChooseAnother} compact /> : (
       <div key="provider" className="flex flex-col gap-2">
         <ProviderUnavailable provider="" compact />
-        {supportLink(secondary ? "secondary" : "primary")}
+        {modelSettingsHref ? (
+          <Link href={modelSettingsHref} className={keyClass(secondary ? "secondary" : "primary")}>{k.openToFix}</Link>
+        ) : supportLink(secondary ? "secondary" : "primary")}
       </div>
     );
 

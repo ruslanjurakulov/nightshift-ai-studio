@@ -1350,8 +1350,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
               onFilmQuote={(q, version) => setFilm((f) => (f && f.id === film.id ? { ...f, quote: coerceQuote(q), version } : f))} />
           ) : null}
           create={brief.kind === "short" && film ? (
-            // No `requote`: S2's own requoteFilm prices the film's CURRENT version and writes nothing (Lens H1). No
-            // `onChooseAnother`: choosing again here would draft the same models again (Lens M1); S2 offers support instead.
+            // Requote the saved film; use its own model picker when the earlier choice is unavailable.
             <>
               <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
                 progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} modelSettingsHref={editorHref(film.id) + "?panel=models"} onReviewTarget={registerReview ? reportReview : undefined} />
