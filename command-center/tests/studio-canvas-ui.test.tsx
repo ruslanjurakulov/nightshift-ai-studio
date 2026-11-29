@@ -191,6 +191,7 @@ beforeEach(() => {
   panel.generateClicks = 0;
   gates = null;
   window.localStorage.clear();
+  window.sessionStorage.clear();
   panel.props = [];
   window.matchMedia = ((q: string) => ({ matches: narrow && q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} })) as never;
   mockFetch();
@@ -224,6 +225,41 @@ describe("first run", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(idea + "?");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("restores the unfinished idea in this tab and transfers it to an editable prompt on the canvas", async () => {
+    const words = "Samarqand tongda";
+    const page = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: words } });
+    page.unmount();
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+    await waitFor(() => {
+      const layout = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      expect(layout?.nodes).toHaveLength(1);
+      expect(layout.nodes[0]).toMatchObject({ kind: "prompt", draft: words });
+    });
+    expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
+    expect(panel.generateClicks).toBe(0);
+  });
+
+  it("does not recover another member's tab draft", async () => {
+    sessionStorage.setItem(layoutKey(ORG, "chronos", "someone-else") + ":brief", "Another member's idea");
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("keeps a long script from a cancelled video draft intact for the project", async () => {
+    const words = "A".repeat(4100);
+    mount({ filmStudio: true, draftChannel: null });
+    fireEvent.click(await screen.findByTestId("tile-project"));
+    fireEvent.change(screen.getByRole("textbox", { name: "What is the video about?" }), { target: { value: words } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("tile-project"));
+    expect((screen.getByRole("textbox", { name: "What is the video about?" }) as HTMLTextAreaElement).value).toBe(words);
   });
 
   it("the Video tile lays out Prompt → Image → Image → Video, and starts nothing", async () => {
