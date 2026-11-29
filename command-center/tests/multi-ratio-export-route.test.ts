@@ -364,7 +364,7 @@ describe("the editor's read of export rows", () => {
     const out = await loadEditorProject(PID);
     expect(out.state).toBe("ok");
     expect(selected()).toEqual([EDITOR_EXPORT_COLUMNS]);
-    expect(EDITOR_EXPORT_COLUMNS).toBe("id, rev, status, reason, duration_s, asset_id, created_at, finished_at");
+    expect(EDITOR_EXPORT_COLUMNS).toContain("first_cue:doc->captions->cues->0->>start_s, caption_mode:doc->film_mix->>caption_mode");
     if (out.state === "ok") expect(out.value.multiRatio).toBe(false);
   });
 

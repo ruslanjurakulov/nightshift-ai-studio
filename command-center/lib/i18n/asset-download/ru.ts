@@ -7,6 +7,7 @@ export const assetDownloadRu: AssetDownloadDictionary = {
   preview: "Предпросмотр",
   previewHint: "Облегчённая копия для быстрого просмотра (у видео — 480p). Для публикации она не подходит.",
   captions: "Субтитры (SRT)",
+  webvtt: "Субтитры (WebVTT)",
   checking: "Готовим…",
   newTab: "(откроется в новой вкладке)",
   retry: "Повторить",

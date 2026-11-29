@@ -40,7 +40,7 @@
 | :-- | :-- | :-- |
 | `original` | streams the master (`original`): `Content-Disposition: attachment`, the real `Content-Type` and `Content-Length`, Range supported, `Cache-Control: private, no-store` | session; the asset row is read under RLS first |
 | `preview` | `303` to a freshly signed `/api/media/file/{id}/proxy` link (video) or `display` (image), so a `<video>` keeps its range requests. Audio, captions and a picture without a display copy have no preview. Another variant is never substituted | session; RLS read first |
-| `captions` | `application/x-subrip` SRT built from the export's captions (`editor_exports.doc.captions` of the export that made this asset), as an attachment | session; RLS on both tables |
+| `captions` | SRT from the finished export's saved caption cues. The editor pins the download with `export={id}`. For an authorized Film cut using sidecar or both, `export={id}&format=vtt` returns the same revision's WebVTT attachment. | Session and RLS on the asset and export |
 
 Answers:
 

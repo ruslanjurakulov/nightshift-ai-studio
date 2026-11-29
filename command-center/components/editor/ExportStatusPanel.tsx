@@ -15,6 +15,7 @@ import {
   tookSeconds,
 } from "@/lib/editorExportStatus";
 import type { PollHalt } from "./useExportPoll";
+import { exportSubtitleUrl } from "@/lib/libraryDownload";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
 
 /** A second-by-second clock, only while an export runs and only after mount (the server cannot know the time). */
@@ -34,6 +35,19 @@ function useNow(on: boolean): number | null {
 
 const libraryLink =
   "inline-flex min-h-11 items-center justify-center rounded-[var(--ns-r-key)] border border-[var(--color-border)] px-4 text-sm font-medium text-[var(--color-primary)] no-underline hover:bg-[var(--color-hover)]";
+
+/** One exact revision, also when reached through the history after more edits. */
+export function ExportSubtitleLink({ item }: { item: EditorExport }) {
+  const { t } = useI18n();
+  const url = item.status === "done" && item.assetId && item.subtitleFormat
+    ? exportSubtitleUrl(item.assetId, item.id, item.subtitleFormat) : null;
+  if (!url) return null;
+  return (
+    <a href={url} className={libraryLink}>
+      {item.subtitleFormat === "vtt" ? t.assetDownload.webvtt : t.assetDownload.captions}
+    </a>
+  );
+}
 
 /**
  * Where the latest export of this project stands, in words: waiting, rendering
@@ -60,7 +74,6 @@ export function ExportStatusPanel({
   quietRetry = false,
   heading,
   notice = null,
-  captions = false,
 }: {
   /** The newest export of the project. */
   latest: EditorExport;
@@ -86,8 +99,6 @@ export function ExportStatusPanel({
   heading?: string;
   /** A warning about the finished file, in words (its size is not the size that was asked for). */
   notice?: string | null;
-  /** The project has captions: offer their SRT next to the video (the route answers for the export's own captions). */
-  captions?: boolean;
 }) {
   const { t } = useI18n();
   const path = useChannelPath();
@@ -258,7 +269,8 @@ export function ExportStatusPanel({
             <AssetDownloads
               assetId={latest.assetId}
               preview={video.preview === false ? "missing" : "ready"}
-              captions={captions}
+              captions={Boolean(latest.subtitleFormat)}
+              captionExportId={latest.id}
               width={video.width}
               height={video.height}
             />
@@ -277,6 +289,7 @@ export function ExportStatusPanel({
               </button>
             </>
           )}
+          {video && (latest.subtitleFormat === "vtt" || !video.viewUrl) ? <ExportSubtitleLink item={latest} /> : null}
           <Link href={path("/library")} className={libraryLink}>
             {te.viewInLibrary}
           </Link>

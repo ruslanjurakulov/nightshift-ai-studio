@@ -4269,13 +4269,16 @@ export interface EditorExport {
   assetId: string | null;
   createdAt: string | null;
   finishedAt: string | null;
+  /** Subtitle download of this completed revision. Film sidecars use WebVTT. */
+  subtitleFormat?: "srt" | "vtt";
   /** The frame it was asked in. ABSENT for the project's own frame (and when the columns were not read: before 0129,
    *  or with the switch off), so a plain export is the object it always was. */
   frame?: ExportFrame;
 }
 
 export const EDITOR_EXPORT_COLUMNS =
-  "id, rev, status, reason, duration_s, asset_id, created_at, finished_at";
+  "id, rev, status, reason, duration_s, asset_id, created_at, finished_at, " +
+  "first_cue:doc->captions->cues->0->>start_s, caption_mode:doc->film_mix->>caption_mode";
 /** The same, with the frame an export was asked in (migration 0129). Read only while the switch is on; a database
  *  without 0129 answers "no such column" and the reader falls back to the columns above (lib/server/editor.ts). */
 export const EDITOR_EXPORT_FRAME_COLUMNS = `${EDITOR_EXPORT_COLUMNS}, frame_preset, frame_width, frame_height`;
@@ -4316,13 +4319,19 @@ export function coerceExports(rows: unknown): EditorExport[] {
       typeof preset === "string" && /^[a-z0-9_]{1,32}$/.test(preset) && isInt(fw) && isInt(fh) && fw > 0 && fh > 0
         ? { preset, width: fw, height: fh }
         : null;
+    const assetId = str(r.asset_id, r.assetId);
+    const hasCues = typeof r.first_cue === "string" && r.first_cue.length > 0;
+    // PostgREST projects two scalars from the export snapshot; the polling route returns subtitleFormat.
+    const subtitleFormat = r.subtitleFormat === "vtt" || r.subtitleFormat === "srt" ? r.subtitleFormat
+      : hasCues ? (r.caption_mode === "sidecar" || r.caption_mode === "both" ? "vtt" : "srt") : undefined;
     out.push({
       id: r.id,
       rev: Number(r.rev) || 0,
       status,
       reason,
       durationS: Number.isFinite(dur) && dur > 0 ? dur : null,
-      assetId: str(r.asset_id, r.assetId),
+      assetId,
+      ...(status === "done" && assetId && subtitleFormat ? { subtitleFormat } : {}),
       createdAt: str(r.created_at, r.createdAt),
       finishedAt: str(r.finished_at, r.finishedAt),
       ...(frame ? { frame } : {}),

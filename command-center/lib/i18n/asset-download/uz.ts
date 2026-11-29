@@ -7,6 +7,7 @@ export const assetDownloadUz: AssetDownloadDictionary = {
   preview: "Koʻrib chiqish",
   previewHint: "Tez koʻrish uchun yengil nusxa (videoda 480p). Eʼlon qilish uchun emas.",
   captions: "Subtitrlar (SRT)",
+  webvtt: "Subtitrlar (WebVTT)",
   checking: "Tayyorlanmoqda…",
   newTab: "(yangi oynada ochiladi)",
   retry: "Qayta urinish",
