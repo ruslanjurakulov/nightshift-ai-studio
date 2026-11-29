@@ -19,6 +19,7 @@ import { CanvasActiveContext } from "@/components/studio-canvas/canvasActive";
 import { useBrainBrief } from "./useBrainBrief";
 import { useBoardModel } from "./useBoardModel";
 import { Details } from "./Details";
+import { useInspectorSelection } from "./useInspectorSelection";
 import { LiveLane } from "./LiveLane";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
 import { PlanBoard, PlanList, planCards } from "./PlanBoard";
@@ -278,13 +279,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     return () => cancelAnimationFrame(id);
   }, [focusTitle]);
 
-  const [selected, setSelected] = useState<string | null>(null);
-  // Another conversation is a first reading (nothing "new" on it) unless this column started it from a send.
-  const [seenFor, setSeenFor] = useState(session);
-  if (seenFor !== session) {
-    setSeenFor(session);
-    setSelected(null);
-  }
+  const { selected, setSelected, open, openedAt } = useInspectorSelection(session);
   useLayoutEffect(() => {
     if (session === null) {
       seen.current = new Set();
@@ -384,7 +379,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   const elapsed = phaseAt !== null ? now - phaseAt : 0;
 
   const sel = graph?.nodes.find((n) => n.id === selected) ?? null;
-  const cards = useMemo(() => (items ? planCards(t, items, { selected, onOpen: setSelected, enter, live: making }) : []), [t, items, selected, enter, making]);
+  const cards = useMemo(() => (items ? planCards(t, items, { selected, onOpen: open, enter, live: making }) : []), [t, items, selected, open, enter, making]);
 
   // The timing harness's marks (tools/visual-qa/timing): taken once the state that draws the thing is committed.
   const hasCards = cards.length > 0;
@@ -407,9 +402,12 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   // closes it wherever focus is, and is taken, so nothing else on the page reads it as "leave" (Pixel H5).
   const close = useCallback(() => {
     if (!selected) return setSelected(null);
-    const card = cardOf(selected);
-    const focusCard = () =>
-      [...document.querySelectorAll<HTMLElement>("[data-node-id]")].find((el) => el.dataset.nodeId === card)?.focus({ preventScroll: true });
+    const opener = cardOf(openedAt ?? selected);
+    const focusCard = () => {
+      const cards = [...document.querySelectorAll<HTMLElement>("[data-node-id]")];
+      const find = (id: string) => cards.find((el) => el.dataset.nodeId === id);
+      (find(opener) ?? find(cardOf(selected)))?.focus({ preventScroll: true });
+    };
     focusCard();
     setSelected(null);
     // The details are a drawer over the board (the grid never reflows), but React Flow may re-render the card as they go: if focus
@@ -419,7 +417,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
         if (document.activeElement === document.body || !document.activeElement) focusCard();
       }),
     );
-  }, [selected]);
+  }, [selected, openedAt, setSelected]);
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
@@ -636,7 +634,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
             ) : null}
             {filmKey && onScreen && (making || heardFilm || briefFilm) ? (
               <div className="plan-live-below" data-testid="plan-live-below">
-                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={setSelected} retry={live.retry} editorScope={editorScope} />
+                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={open} retry={live.retry} editorScope={editorScope} />
               </div>
             ) : null}
             {body}

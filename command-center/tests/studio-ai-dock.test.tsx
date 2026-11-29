@@ -82,6 +82,25 @@ describe("the Studio AI dock", () => {
     expect(document.activeElement).toBe(close);
   });
 
+  it.each(["en", "ru", "uz"] as const)("fills an editable brief in %s without submitting it", async (locale) => {
+    const { turn } = installFetch();
+    render(studio(null, scope, locale));
+    const { aiChat, home } = dictionaries[locale];
+    const draft = await readyDraft(aiChat.shell.label);
+    const product = { title: aiChat.shell.productDemo, starter: aiChat.shell.productBrief };
+    for (const item of [product, home.formats.explainer, home.formats.story]) {
+      fireEvent.click(screen.getByRole("button", { name: item.title }));
+      expect(draft.value).toBe(item.starter);
+      expect(document.activeElement).toBe(draft);
+      expect(draft.value.slice(draft.selectionStart, draft.selectionEnd)).toMatch(/^\[[^\]]+\]$/);
+      expect(screen.queryByRole("group", { name: aiChat.shell.starters })).toBeNull();
+      fireEvent.change(draft, { target: { value: "" } });
+    }
+    fireEvent.change(draft, { target: { value: "My own brief" } });
+    expect(screen.queryByRole("button", { name: aiChat.shell.productDemo })).toBeNull();
+    expect(turn).not.toHaveBeenCalled();
+  });
+
   it.each([null, "new"])("keeps an in-flight first turn hidden when its session id arrives from entry %s", async (entry) => {
     const { reply, turn } = installFetch();
     if (entry) history.replaceState(null, "", "/chronos/studio?ai=new");
@@ -90,6 +109,7 @@ describe("the Studio AI dock", () => {
     fireEvent.change(draft, { target: { value: "Plan a film" } });
     fireEvent.keyDown(draft, { key: "Enter" });
     await waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
+    fireEvent.change(draft, { target: { value: "Keep the opening shot short" } });
     fireEvent.click(screen.getByRole("button", { name: "Collapse Nightshift AI" }));
     await act(async () => { reply.resolve(); });
     await waitFor(() => expect(new URL(location.href).searchParams.get("brain")).toBe(session));
@@ -102,8 +122,62 @@ describe("the Studio AI dock", () => {
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Your storyboard is ready")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: dictionaries.en.aiChat.shell.label })).toBe(draft);
+    expect(draft.value).toBe("Keep the opening shot short");
     expect(new URL(location.href).searchParams.get("brain")).toBe(session);
     expect(turn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the draft editable while the session restores and sends it only to the restored conversation", async () => {
+    const historyReply = deferred();
+    const turn = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/brain/turn") {
+        turn(JSON.parse(String(init?.body)));
+        return Response.json({ session: { id: session }, reply: "Continued" });
+      }
+      if (url.includes("session=")) {
+        await historyReply.promise;
+        return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: "Earlier brief" }] });
+      }
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : status);
+    }));
+    render(studio(session));
+    const c = dictionaries.en.aiChat;
+    const draft = await readyDraft(c.shell.label);
+    fireEvent.change(draft, { target: { value: "More close-ups" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: c.send }).disabled).toBe(true);
+    for (const button of screen.getAllByRole<HTMLButtonElement>("button", { name: c.shell.newChat })) {
+      expect(button.disabled).toBe(true);
+    }
+    fireEvent.keyDown(draft, { key: "Enter" });
+    fireEvent.submit(draft.closest("form")!);
+    expect(turn).not.toHaveBeenCalled();
+    await act(async () => { historyReply.resolve(); });
+    expect(screen.getByText("Earlier brief")).toBeTruthy();
+    expect(draft.value).toBe("More close-ups");
+    fireEvent.click(screen.getByRole("button", { name: c.send }));
+    await screen.findByText("Continued");
+    expect(turn.mock.calls).toEqual([[expect.objectContaining({ action: "turn", session, text: "More close-ups" })]]);
+  });
+
+  it("ignores a late history response after the URL switches to another conversation", async () => {
+    const historyReply = deferred();
+    const next = "5cbf46a3-c85b-4e74-89b7-6adc49fbb2fe";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const selected = new URL(url, "https://example.test").searchParams.get("session");
+      if (selected) {
+        if (selected === session) await historyReply.promise;
+        return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: selected }] });
+      }
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : status);
+    }));
+    const view = render(studio(session));
+    await readyDraft(dictionaries.en.aiChat.shell.label);
+    view.rerender(studio(next));
+    await screen.findByText(next);
+    await act(async () => { historyReply.resolve(); });
+    expect(screen.queryByText(session)).toBeNull();
+    expect(screen.getByText(next)).toBeTruthy();
   });
 
   it("remembers collapse for the account and workspace, while an explicit AI entry opens its panel", async () => {

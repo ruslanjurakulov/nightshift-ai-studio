@@ -5,8 +5,8 @@
  * Its own file so the Studio's Plan column can open it without bundling LiveView.
  */
 import Link from "next/link";
-import { useEffect, useMemo, useRef } from "react";
-import { X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -36,7 +36,7 @@ export function failureText(t: T, n: LiveNode, run: boolean): { reason: string; 
 function Output({ node }: { node: LiveNode }) {
   const { t } = useI18n();
   const ids = useMemo(() => (node.assetId ? [node.assetId] : []), [node.assetId]);
-  const { urls } = useMediaUrls(ids);
+  const { urls, refresh } = useMediaUrls(ids);
   // A failed step has nothing coming: "nothing to show yet" would promise otherwise.
   if (!node.assetId) return node.text ? <p className="lv-text">{node.text}</p> : node.status === "failed" ? null : <p className="lv-muted">{t.studioLive.noOutput}</p>;
   const m = urls.get(node.assetId);
@@ -45,9 +45,33 @@ function Output({ node }: { node: LiveNode }) {
   const src = m.kind === "image" ? (m.thumb ?? m.play) : m.play;
   if (m.failed || m.unavailable || !src) return <p className="lv-muted">{t.studioLive.outputUnavailable}</p>;
   // eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived library link
-  if (m.kind === "image") return <img className="lv-media" src={src} alt="" />;
-  if (m.kind === "audio") return <audio className="lv-audio" src={src} controls preload="none" />;
-  return <video className="lv-media" src={src} poster={m.thumb ?? undefined} controls preload="metadata" playsInline />;
+  if (m.kind === "image") return <img className="lv-media" src={src} alt="" onError={() => refresh(ids[0])} />;
+  if (m.kind === "audio") return <audio className="lv-audio" src={src} controls preload="none" onError={() => refresh(ids[0])} />;
+  return <video className="lv-media" src={src} poster={m.thumb ?? undefined} controls preload="metadata" playsInline onError={() => refresh(ids[0])} />;
+}
+
+/** Review the scene's saved first frame beside the motion it produced. The
+ * companion asset is requested only after the viewer opens the comparison. */
+function SceneOutput({ node, stages }: { node: LiveNode; stages: readonly LiveNode[] }) {
+  const { t } = useI18n();
+  const c = t.studioLive;
+  const [compare, setCompare] = useState(false);
+  const picture = stages.find(stage => stage.kind === "keyframe" && stage.assetId && stage.status === "done");
+  const clip = stages.find(stage => stage.kind === "clip" && stage.assetId && stage.status === "done");
+  if (!picture || !clip) return <Output node={node} />;
+  return <>
+    <button type="button" className="cv-kbtn" aria-pressed={compare} onClick={() => setCompare(value => !value)}>
+      {c.compareScene}
+    </button>
+    <div className={compare ? "lv-output-pair" : undefined}>
+      {(compare ? [picture, clip] : [node]).map(stage => (
+        <figure key={stage.id} className="lv-output-stage">
+          {compare && <figcaption>{c.sceneMedia[stage.kind === "clip" ? "clip" : "keyframe"]}</figcaption>}
+          <Output node={stage} />
+        </figure>
+      ))}
+    </div>
+  </>;
 }
 
 /**
@@ -130,9 +154,31 @@ export function Details({
   const path = useChannelPath();
   const closeRef = useRef<HTMLButtonElement>(null);
   const stagesRef = useRef<HTMLDivElement>(null);
-  const stages = (node.kind === "clip" || node.kind === "keyframe") && node.scene != null
-    ? nodes.filter((n) => n.scene === node.scene && (n.kind === "clip" || n.kind === "keyframe") && n.status !== "none")
-    : [];
+  const previousRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const scenes = useMemo(() => {
+    const byScene = new Map<number, LiveNode[]>();
+    for (const n of nodes) {
+      if (n.scene == null || (n.kind !== "clip" && n.kind !== "keyframe")) continue;
+      const steps = byScene.get(n.scene) ?? [];
+      steps.push(n);
+      byScene.set(n.scene, steps);
+    }
+    return [...byScene].sort(([a], [b]) => a - b).filter(([, steps]) => steps.some((step) => step.status !== "none"));
+  }, [nodes]);
+  const index = node.kind === "clip" || node.kind === "keyframe" ? scenes.findIndex(([scene]) => scene === node.scene) : -1;
+  const stages = scenes[index]?.[1].filter((stage) => stage.status !== "none") ?? [];
+  function neighbor(offset: number) {
+    const steps = scenes[index + offset]?.[1].filter((step) => step.status !== "none");
+    return steps?.find((step) => step.kind === node.kind) ?? steps?.[0];
+  }
+  const previous = index >= 0 ? neighbor(-1) : undefined;
+  const next = index >= 0 ? neighbor(1) : undefined;
+  function browse(step: LiveNode | undefined, button: HTMLButtonElement | null) {
+    if (!step) return;
+    button?.focus({ preventScroll: true });
+    onSelect(step.id);
+  }
   // preventScroll: focusing the close key must not scroll the page and hide the plan's title (S4 MEDIUM 4).
   useEffect(() => {
     if (!stagesRef.current?.contains(document.activeElement)) closeRef.current?.focus({ preventScroll: true });
@@ -142,15 +188,38 @@ export function Details({
       className="lv-details"
       aria-label={c.details}
       data-testid="live-details"
+      onKeyDown={(event) => {
+        if (index < 0 || scenes.length < 2 || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        // Native player keys and sliders (including picture comparison) belong to the focused control.
+        if (event.target !== closeRef.current && !stagesRef.current?.contains(event.target as Node)) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "ArrowLeft") browse(previous, previousRef.current);
+        else browse(next, nextRef.current);
+      }}
     >
       <div className="lv-details-head">
-        <h2>{nodeName(t, node)}</h2>
+        <h2 aria-live="polite">{nodeName(t, node)}</h2>
         <button type="button" ref={closeRef} className="cv-kbtn" onClick={onClose} aria-label={c.close}>
           <X aria-hidden className="size-4" />
         </button>
       </div>
-      {stages.length > 1 && (
-        <div ref={stagesRef} role="group" aria-label={fmt(c.plan.card.scene, { n: node.scene ?? "" })} className="lv-scene-media">
+      {(index >= 0 && scenes.length > 1 || stages.length > 1) && <div ref={stagesRef} className="lv-scene-tools">
+        {index >= 0 && scenes.length > 1 && (
+          <div className="lv-scene-browse" role="group" aria-label={c.sceneNav.label}>
+            <button ref={previousRef} type="button" className="cv-kbtn" data-inspect-scene="" aria-label={c.sceneNav.previous}
+              title={c.sceneNav.previous} aria-keyshortcuts="ArrowLeft" aria-disabled={!previous} onClick={() => browse(previous, previousRef.current)}>
+              <ChevronLeft aria-hidden className="size-4" />
+            </button>
+            <span className="ds-mono">{index + 1} / {scenes.length}</span>
+            <button ref={nextRef} type="button" className="cv-kbtn" data-inspect-scene="" aria-label={c.sceneNav.next}
+              title={c.sceneNav.next} aria-keyshortcuts="ArrowRight" aria-disabled={!next} onClick={() => browse(next, nextRef.current)}>
+              <ChevronRight aria-hidden className="size-4" />
+            </button>
+          </div>
+        )}
+        {stages.length > 1 && <div role="group" aria-label={fmt(c.plan.card.scene, { n: node.scene ?? "" })} className="lv-scene-media">
           {stages.map((stage) => (
             <button key={stage.id} type="button" className="cv-kbtn" data-inspect-stage={stage.id} aria-pressed={stage.id === node.id}
               onClick={(event) => {
@@ -160,8 +229,8 @@ export function Details({
               {c.sceneMedia[stage.kind === "clip" ? "clip" : "keyframe"]}
             </button>
           ))}
-        </div>
-      )}
+        </div>}
+      </div>}
       <Lamp tone={TONE[node.status]} live={node.status === "working"} label={c.status[node.status]} />
       {node.status === "failed" ? (
         (() => {
@@ -211,7 +280,7 @@ export function Details({
       ) : node.at ? (
         <p className="lv-muted">{fmt(c.recordedAt, { time: utc(node.at).toLocaleString(locale === "uz" ? "uz-Latn-UZ" : locale) })}</p>
       ) : null}
-      {!run ? <Output node={node} /> : null}
+      {!run ? <SceneOutput key={node.scene ?? node.id} node={node} stages={stages} /> : null}
       {node.kind === "final" && node.assetId ? (
         <div className="lv-final" data-testid="live-final">
           <AssetDownloads assetId={node.assetId} preview="ready" />

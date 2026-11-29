@@ -306,6 +306,30 @@ describe("Plan column: the plan", () => {
 });
 
 describe("Plan column: details and Escape", () => {
+  it("browses neighboring scenes with the same media selected, stops at the ends, and closes back to the opening card", async () => {
+    await openOn(A, withScenes(3));
+    const opener = card("scene#1");
+    fireEvent.click(opener);
+    const inspector = within(screen.getByTestId("live-details"));
+    const prev = inspector.getByRole("button", { name: c.sceneNav.previous });
+    const next = inspector.getByRole("button", { name: c.sceneNav.next });
+    expect(prev.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(inspector.getByRole("button", { name: c.sceneMedia.clip }));
+    fireEvent.click(next);
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 2 · clip");
+    expect(document.activeElement).toBe(next);
+    fireEvent.keyDown(next, { key: "ArrowRight" });
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 3 · clip");
+    expect(next.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(next);
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 3 · clip");
+    fireEvent.keyDown(next, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(prev);
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 2 · clip");
+    fireEvent.keyDown(prev, { key: "Escape" });
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("a card opens its step; Escape closes it, is taken (preventDefault), and focus goes back to the card", async () => {
     await openOn(A, withScenes(1));
     fireEvent.click(card("scene#1"));

@@ -2,6 +2,8 @@
 export const studioLiveEn = {
   label: "Live view",
   sceneMedia: { keyframe: "Picture", clip: "Clip" },
+  compareScene: "Compare picture and clip",
+  sceneNav: { label: "Browse scenes", previous: "Previous scene", next: "Next scene" },
   filmTitle: "Project",
   runTitle: "Channel video",
   loading: "Reading the plan…",

@@ -92,9 +92,11 @@ export function ChatShell({
   lead,
   headerAction,
   disabled = false,
+  switchingSession = false,
   status,
   meter,
   prefill,
+  starters,
   contained = false,
   titleAs: Title = "h1",
 }: {
@@ -118,12 +120,16 @@ export function ChatShell({
   headerAction?: ReactNode;
   /** The box cannot be used at all (a cap reached, a plan without it, a viewer): `status` says why and what the remedy is. */
   disabled?: boolean;
+  /** The destination thread is loading. Keep the draft editable while Send and New chat wait. */
+  switchingSession?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
   meter?: ReactNode;
   /** Words put in the box for the person to send (or not); never sent on their behalf, never over what they already typed. */
   prefill?: string | null;
+  /** Editable briefs offered by Studio before the first message. */
+  starters?: { label: string; items: readonly { title: string; starter: string }[] };
   /** Inside a fixed-height column (the Studio's side panel): the thread scrolls inside the shell, not the page. */
   contained?: boolean;
   /** The title's level: h1 on its own page, h2 where the page already has its heading (the Studio's side panel). */
@@ -134,6 +140,7 @@ export function ChatShell({
   const [copied, setCopied] = useState<number | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const pickedStarter = useRef<string | null>(null);
   const tail = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -153,6 +160,11 @@ export function ChatShell({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, BOX_MAX_PX)}px`;
+    if (pickedStarter.current === question && document.activeElement === el) {
+      const field = /\[[^\]]+\]/.exec(question);
+      if (field) el.setSelectionRange(field.index, field.index + field[0].length);
+    }
+    pickedStarter.current = null;
   }, [question, l.placeholder]);
 
   // The newest exchange (or the thinking dots, or the notice) is brought into view: with a floating composer the answer would
@@ -164,9 +176,9 @@ export function ChatShell({
   }, [turns.length, pending, hasNotice]);
 
   async function submit() {
-    if (pending || disabled || question.trim() === "") return;
+    if (pending || disabled || switchingSession || question.trim() === "") return;
     const ok = await onSend(question);
-    if (ok) setQuestion("");
+    if (ok) setQuestion((draft) => draft === question ? "" : draft);
     // Back to the box only when focus is still in the chat (or was dropped to the page): a person who moved on to a field
     // elsewhere while the answer was on its way keeps their place (Lens 14 on #843).
     const now = typeof document === "undefined" ? null : document.activeElement;
@@ -194,7 +206,8 @@ export function ChatShell({
     });
 
   const empty = turns.length === 0 && !pending && !pendingQuestion && !notice;
-  const canSend = !pending && !disabled && question.trim() !== "";
+  const choices = empty && !disabled && question === "" ? starters?.items.filter((item) => item.starter.length <= maxLength) : undefined;
+  const canSend = !pending && !disabled && !switchingSession && question.trim() !== "";
   const near = question.length >= counterFrom;
   const lastId = turns.length > 0 ? turns[turns.length - 1].id : null;
 
@@ -209,7 +222,7 @@ export function ChatShell({
       <header className="chat-head">
         {lead}
         <Title className="chat-title">{l.title}</Title>
-        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || empty}>
+        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || empty}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
         {headerAction}
@@ -221,6 +234,17 @@ export function ChatShell({
             <div className="chat-empty">
               <Wordmark mark className="chat-empty-mark" />
               <p className="chat-greeting">{l.greeting}</p>
+              {choices && choices.length > 0 && (
+                <div className="chat-starters" role="group" aria-label={starters?.label}>
+                  {choices.map(({ title, starter }) => (
+                    <button key={title} type="button" className="btn-quiet" onClick={() => {
+                      pickedStarter.current = starter;
+                      setQuestion((draft) => draft || starter);
+                      box.current?.focus();
+                    }}>{title}</button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             turns.map((t) => (

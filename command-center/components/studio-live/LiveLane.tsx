@@ -166,8 +166,8 @@ export function LiveLane({
       opened.current = null;
       if (from.trigger?.isConnected) from.trigger.focus({ preventScroll: true });
       else if (document.activeElement === document.body) laneRef.current?.focus({ preventScroll: true });
-    } else if (selected && (document.activeElement as HTMLElement | null)?.dataset?.inspectStage === selected) {
-      // Switching from picture to clip inside the inspector keeps the same return point.
+    } else if (selected && (document.activeElement?.hasAttribute("data-inspect-scene") || document.activeElement?.getAttribute("data-inspect-stage") === selected)) {
+      // Changing the inspected scene or media inside this panel keeps the same return point.
       from.node = selected;
     } else if (selected !== from.node) opened.current = null;
   }, [selected]);
