@@ -387,6 +387,12 @@ describe("the first decoded preview frame", () => {
     mount(videoDoc());
     const video = document.querySelector<HTMLVideoElement>("[data-editor-preview-pin] video")!;
     expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    const overlay = document.createElement("video");
+    video.parentElement!.append(overlay);
+    fireEvent.loadedData(overlay);
+    fireEvent.error(overlay);
+    overlay.remove();
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
     fireEvent.loadedMetadata(video);
     expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
     fireEvent.loadedData(video);

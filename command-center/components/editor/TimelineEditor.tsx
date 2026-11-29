@@ -1788,36 +1788,37 @@ export function TimelineEditor({
             <GradeFilterDefs clip={at?.clip} still={still} />
             <LookFilterDefs clip={at?.clip} />
             {src ? (
-              <PreviewFeedback key={src} video={video} still={still} onRetry={() => {
-                failedPreviews.current.delete(src);
-                video.current?.load();
-                playButton.current?.focus({ preventScroll: true });
-              }}>
-                <ClipPicture
-                  clip={at?.clip}
-                  still={still}
-                  src={src}
-                  frame={model}
-                  source={at ? (assets[at.clip.asset_id] ?? null) : null}
-                  progress={at ? (playhead - at.clip.start_s) / Math.max(0.001, clipLength(at.clip)) : 0}
-                  videoRef={video}
-                  onLoadedMetadata={() => {
-                    const v = video.current;
-                    if (v && at) {
-                      v.currentTime = at.sourceS;
-                      setRate(v, shuttleRateFor(at.clip.speed, shuttle));
-                      if (playing)
-                        void v.play?.()?.catch?.(() => setPlaying(false));
-                    }
-                  }}
-                  onError={() => refreshPreviewLinks(src)}
-                />
-              </PreviewFeedback>
+              <ClipPicture
+                clip={at?.clip}
+                still={still}
+                src={src}
+                frame={model}
+                source={at ? (assets[at.clip.asset_id] ?? null) : null}
+                progress={at ? (playhead - at.clip.start_s) / Math.max(0.001, clipLength(at.clip)) : 0}
+                videoRef={video}
+                onLoadedMetadata={() => {
+                  const v = video.current;
+                  if (v && at) {
+                    v.currentTime = at.sourceS;
+                    setRate(v, shuttleRateFor(at.clip.speed, shuttle));
+                    if (playing)
+                      void v.play?.()?.catch?.(() => setPlaying(false));
+                  }
+                }}
+                onError={() => refreshPreviewLinks(src)}
+              />
             ) : !at && clips.length && playhead < picture ? null : (
               // In a gap (a lift's black) the frame is black, as the export renders it; this note is for a missing picture.
               <p className="absolute inset-0 m-0 flex items-center justify-center p-4 text-center text-xs text-[var(--ns-on-film)]">
                 {te.noPreview}
               </p>
+            )}
+            {src && !still && (
+              <PreviewFeedback key={src} monitor={pinned} video={video} onRetry={() => {
+                failedPreviews.current.delete(src);
+                video.current?.load();
+                playButton.current?.focus({ preventScroll: true });
+              }} />
             )}
             {at && model.film_mix && (
               <FilmPictureTransition clips={clips} index={at.index} time={playhead} assets={assets} frame={model}
