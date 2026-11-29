@@ -255,7 +255,7 @@ describe("first run", () => {
     mount({ filmStudio: true, draftChannel: null });
     fireEvent.click(await screen.findByTestId("tile-project"));
     fireEvent.change(screen.getByRole("textbox", { name: "What is the video about?" }), { target: { value: words } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
     expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId("tile-project"));
