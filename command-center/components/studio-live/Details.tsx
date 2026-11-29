@@ -152,7 +152,11 @@ export function Details({
       {stages.length > 1 && (
         <div ref={stagesRef} role="group" aria-label={fmt(c.plan.card.scene, { n: node.scene ?? "" })} className="lv-scene-media">
           {stages.map((stage) => (
-            <button key={stage.id} type="button" className="cv-kbtn" aria-pressed={stage.id === node.id} onClick={() => onSelect(stage.id)}>
+            <button key={stage.id} type="button" className="cv-kbtn" data-inspect-stage={stage.id} aria-pressed={stage.id === node.id}
+              onClick={(event) => {
+                event.currentTarget.focus({ preventScroll: true });
+                onSelect(stage.id);
+              }}>
               {c.sceneMedia[stage.kind === "clip" ? "clip" : "keyframe"]}
             </button>
           ))}

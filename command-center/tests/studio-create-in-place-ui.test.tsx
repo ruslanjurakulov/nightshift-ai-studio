@@ -203,7 +203,10 @@ describe("Create in place: the board morphs", () => {
     if (status === "running") {
       const progress = screen.getByRole("button", { name: "Generating scene 1, shot 1" });
       fireEvent.click(progress);
-      expect(within(screen.getByTestId("live-details")).getByRole("heading").textContent).toBe("Scene 1 · clip");
+      const fromProgress = within(screen.getByTestId("live-details"));
+      expect(fromProgress.getByRole("heading").textContent).toBe("Scene 1 · clip");
+      fireEvent.click(fromProgress.getByRole("button", { name: c.sceneMedia.keyframe }));
+      expect(fromProgress.getByRole("heading").textContent).toBe("Scene 1 · picture");
       fireEvent.keyDown(document.activeElement!, { key: "Escape" });
       expect(document.activeElement).toBe(progress);
     }

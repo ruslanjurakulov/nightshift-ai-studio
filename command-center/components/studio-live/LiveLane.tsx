@@ -142,6 +142,7 @@ export function LiveLane({
 
   // Progress rows and timeline pieces open the same inspector. On close, return to the control that opened it if still present.
   const opened = useRef<{ trigger: HTMLElement | undefined; node: string } | null>(null);
+  const laneRef = useRef<HTMLElement>(null);
   const inspect = useCallback((node: string, trigger: HTMLElement | undefined, scroll = true) => {
     opened.current = { trigger, node };
     onOpen(node);
@@ -164,6 +165,10 @@ export function LiveLane({
     if (selected === null && was === from.node) {
       opened.current = null;
       if (from.trigger?.isConnected) from.trigger.focus({ preventScroll: true });
+      else if (document.activeElement === document.body) laneRef.current?.focus({ preventScroll: true });
+    } else if (selected && (document.activeElement as HTMLElement | null)?.dataset?.inspectStage === selected) {
+      // Switching from picture to clip inside the inspector keeps the same return point.
+      from.node = selected;
     } else if (selected !== from.node) opened.current = null;
   }, [selected]);
   if (!reading || !lane) {
@@ -213,7 +218,7 @@ export function LiveLane({
   const staleAt = fly.at !== null ? new Date(fly.at).toLocaleTimeString(locale === "uz" ? "uz-Latn-UZ" : locale, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 
   return (
-    <section className={`ll-root${phone ? " is-phone" : ""}`} aria-labelledby={`live-lane-h-${film.id}`} data-testid="live-lane" data-stale={stale ? "true" : undefined}>
+    <section ref={laneRef} tabIndex={-1} className={`ll-root${phone ? " is-phone" : ""}`} aria-labelledby={`live-lane-h-${film.id}`} data-testid="live-lane" data-stale={stale ? "true" : undefined}>
       <h2 className="sr-only" id={`live-lane-h-${film.id}`}>
         {w.heading}
       </h2>
