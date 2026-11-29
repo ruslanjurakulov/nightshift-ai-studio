@@ -73,6 +73,18 @@ describe("ProjectBar's workspace navigation", () => {
       expect(screen.getByTestId(name).getAttribute("href")).toBe("/alpha/studio?view=timeline&" + target);
   });
 
+  it("keeps the same film's scene in its menu and drops the scene when a different film is opened", () => {
+    const film = "00000000-0000-4000-8000-000000000001";
+    const scene = "00000000-0000-4000-8000-000000000002";
+    const otherFilm = "00000000-0000-4000-8000-000000000003";
+    search = new URLSearchParams({ film, scene });
+    const { rerender } = render(<ProjectBar filmStudio inline view="timeline" filmId={film} />);
+    fireEvent.click(screen.getByTestId("project-switcher"));
+    expect(screen.getByTestId("menu-live").getAttribute("href")).toBe(`/alpha/studio?view=live&film=${film}&scene=${scene}`);
+    rerender(<ProjectBar filmStudio inline view="timeline" filmId={otherFilm} />);
+    expect(screen.getByTestId("view-live").getAttribute("href")).toBe(`/alpha/studio?view=live&film=${otherFilm}`);
+  });
+
   it("keeps Live, Timeline and Canvas together when Film Studio is open", () => {
     const film = "00000000-0000-4000-8000-000000000001";
     render(<ProjectBar filmStudio inline view="timeline" filmId={film} />);

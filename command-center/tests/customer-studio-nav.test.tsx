@@ -37,6 +37,18 @@ describe("Studio section navigation", () => {
     expect(nav.getByRole("link", { name: "Templates" }).getAttribute("href")).toBe("/chronos/trends");
   });
 
+  it("keeps a pinned scene visible in all three primary destinations, but never on a channel run", () => {
+    const scene = "a0000000-0000-4000-8000-000000000024";
+    open(`/nova/studio?view=live&film=${film}&scene=${scene}`, false, true, true);
+    for (const name of ["Canvas", "Live view", "Timeline"]) {
+      const href = screen.getByRole("link", { name }).getAttribute("href")!;
+      expect(new URL(href, url).searchParams.get("scene")).toBe(scene);
+    }
+    cleanup();
+    open(`/nova/studio?view=live&run=56&scene=${scene}`, false, true, true);
+    expect(screen.getByRole("link", { name: "Timeline" }).getAttribute("href")).toBe("/nova/studio?view=timeline&run=56");
+  });
+
   it.each([
     ["/nova/studio", "/nova/studio"],
     ["/nova/studio?shelf=projects", "/nova/studio?shelf=projects"],

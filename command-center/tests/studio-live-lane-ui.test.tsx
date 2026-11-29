@@ -28,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/alpha${p}` }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useRouter: () => ({ refresh() {} }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ refresh() {} }) }));
 
 const { LiveLane, nodeOfPiece } = await import("../components/studio-live/LiveLane");
 const { LiveView } = await import("../components/studio-live/LiveView");
@@ -43,6 +43,7 @@ let calls: { method: string; url: string }[] = [];
 let phone = false;
 let served = false;
 let reducedMotion = true;
+let streamSuffix = "";
 let editorReply: (init?: RequestInit) => Response | Promise<Response>;
 
 beforeEach(() => {
@@ -50,6 +51,7 @@ beforeEach(() => {
   phone = false;
   served = false;
   reducedMotion = true;
+  streamSuffix = "";
   editorReply = () => Response.json({ available: true });
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -65,7 +67,7 @@ beforeEach(() => {
       const id = decodeURIComponent(url.split("/").pop() ?? "");
       const d = id === C1 ? 8 : id === C2 ? 6 : id === MP4 ? 14 : null;
       const kind = id === STILL || id === STILL2 ? "image" : "video";
-      const urls = !served ? {} : kind === "image" ? { thumb: `/fixture/${id}.webp` } : { proxy: `/fixture/${id}.mp4` };
+      const urls = !served ? {} : kind === "image" ? { thumb: `/fixture/${id}.webp` } : { proxy: `/fixture/${id}.mp4${streamSuffix}` };
       return new Response(JSON.stringify({ asset: { id, kind, durationS: d }, urls, served }), { status: 200 });
     }),
   );
@@ -359,6 +361,44 @@ describe("the master", () => {
 });
 
 describe("in the live view", () => {
+  it("opens the matching scene's first shot on the standalone film view before its media arrives", async () => {
+    const reading = body(TWO_CLIPS);
+    reading.film.scenes[1].shot_count = 3;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/live") ? reading : { urls: {}, served: false })));
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S2} />);
+    const picker = await screen.findByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    expect(picker.options.length).toBe(4);
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(screen.queryByTestId("live-details")).toBeNull();
+  });
+
+  it("replaces only the current film's scene in history and preserves the chosen shot within it", async () => {
+    const reading = body(TWO_CLIPS);
+    reading.film.scenes[1].shot_count = 3;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/live") ? reading : { urls: {}, served: false })));
+    const original = window.location.href;
+    history.replaceState(null, "", `/alpha/studio?view=live&film=${FILM}&scene=${S1}#monitor`);
+    try {
+      const length = history.length;
+      const view = <LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S1} />;
+      const { rerender } = render(view);
+      const picker = await screen.findByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: `v:${S2}:2` } });
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S2);
+      rerender(<LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S1} />);
+      expect(picker.value).toBe(`v:${S2}:2`);
+      fireEvent.click(screen.getByRole("button", { name: c.monitor.follow }));
+      expect(new URL(location.href).searchParams.has("scene")).toBe(false);
+      expect(history.length).toBe(length);
+      expect(location.hash).toBe("#monitor");
+      history.replaceState(null, "", `/another/studio?view=live&film=${FILM}&scene=${S1}`);
+      fireEvent.change(picker, { target: { value: `v:${S2}:1` } });
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S1);
+    } finally {
+      history.replaceState(null, "", original);
+    }
+  });
+
   it("a film’s view shows the monitor before the steps; channel runs have no film monitor", async () => {
     vi.stubGlobal(
       "fetch",
@@ -429,6 +469,159 @@ describe("the live monitor", () => {
     expect(play).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: c.monitor.soundOff }));
     expect(video.muted).toBe(false);
+  });
+
+  it("waits for decoded frames on the current paused video, including a renewed URL, without flickering on seek", async () => {
+    served = true;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    render(lane(loadOf(MORE), { initialSceneId: S2 }));
+    const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    const preview = within(screen.getByTestId("live-cut-screen"));
+    expect(video.preload).toBe("auto");
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+    fireEvent.loadedMetadata(video);
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.loadedData(video);
+    fireEvent.waiting(video);
+    fireEvent.seeking(video);
+    expect(preview.queryByRole("status")).toBeNull();
+    streamSuffix = "?new=1";
+    fireEvent.error(video);
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.unavailable);
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toContain(streamSuffix));
+    const renewed = screen.getByTestId("live-cut-video");
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.canPlay(renewed);
+    expect(preview.queryByRole("status")).toBeNull();
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved poster instead of a loading message and decodes the video if the poster cannot be displayed", async () => {
+    served = true;
+    render(lane(loadOf({ ...TWO_CLIPS, s1: [withStill.s1![0], TWO_CLIPS.s1![0]] }), { initialSceneId: S1 }));
+    const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    const preview = screen.getByTestId("live-cut-screen");
+    const poster = await within(preview).findByRole("presentation");
+    expect(poster.getAttribute("src")).toBe(`/fixture/${STILL}.webp`);
+    expect(video.preload).toBe("metadata");
+    expect(within(preview).queryByRole("status")).toBeNull();
+    fireEvent.error(poster);
+    expect(video.preload).toBe("auto");
+    expect(within(preview).getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.loadedData(video);
+    expect(within(preview).queryByRole("status")).toBeNull();
+  });
+
+  it("honours Save-Data and explains the Play action until the viewer requests the current frame", async () => {
+    served = true;
+    reducedMotion = false;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const client = window.navigator as Navigator & { connection?: { saveData?: boolean } };
+    Object.defineProperty(client, "connection", { value: { saveData: true }, configurable: true });
+    try {
+      render(lane(loadOf(TWO_CLIPS)));
+      const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+      const preview = within(screen.getByTestId("live-cut-screen"));
+      expect(video.preload).toBe("metadata");
+      expect(preview.getByRole("status").textContent).toBe(c.monitor.loadOnPlay);
+      expect(play).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: c.monitor.play }));
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+      fireEvent.loadedData(video);
+      expect(preview.queryByRole("status")).toBeNull();
+    } finally {
+      delete client.connection;
+    }
+  });
+
+  it("browses a named pending shot at the monitor, holds it across a poll, and returns to Follow without opening details", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const { rerender } = render(lane(loadOf(TWO_CLIPS), { onOpen }));
+    await screen.findByTestId("live-cut-video");
+    const picker = screen.getByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    expect(picker.options[1].text).toContain(fmt(c.kinds.clip, { n: 2 }));
+    expect(picker.options[1].text).toContain(c.lane.state.working);
+    picker.focus();
+    fireEvent.change(picker, { target: { value: `v:${S2}:1` } });
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(screen.getByTestId("live-cut-screen").textContent).toContain(c.monitor.waiting);
+    expect(document.activeElement).toBe(picker);
+    rerender(lane(loadOf(MORE), { onOpen }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C2}.mp4`));
+    expect(document.activeElement).toBe(picker);
+    const previous = screen.getByRole("button", { name: c.monitor.previous });
+    previous.focus();
+    fireEvent.click(previous);
+    expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`);
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(previous);
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.skip }));
+    expect(picker.value).toBe(`v:${S2}:1`);
+    rerender(lane(loadOf(READY), { onOpen }));
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.follow }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${MP4}.mp4`));
+    expect(picker.selectedOptions[0].textContent).toContain(c.lane.master.name);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("keeps scrubbing in the monitor and returns focus to the exact control used to inspect", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const load = loadOf(MORE);
+    const { rerender } = render(lane(load, { onOpen }));
+    await screen.findByTestId("live-cut-video");
+    const ruler = screen.getByRole("slider", { name: c.timeline.seek });
+    ruler.focus();
+    fireEvent.change(ruler, { target: { value: "3" } });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(ruler);
+    const details = screen.getByRole("button", { name: c.monitor.details });
+    fireEvent.click(details);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("scene#1:clip");
+    rerender(lane(load, { onOpen, selected: "scene#1:clip" }));
+    rerender(lane(load, { onOpen, selected: null }));
+    expect(document.activeElement).toBe(details);
+  });
+
+  it("honours the explicit film scene on arrival, preserves a manual shot on refresh, and follows for foreign or cleared handoffs", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const { rerender } = render(lane({ state: "loading" }, { onOpen, initialSceneId: S2 }));
+    rerender(lane(loadOf(TWO_CLIPS), { onOpen, initialSceneId: S2 }));
+    const picker = screen.getByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    const follow = screen.getByRole("button", { name: c.monitor.follow });
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(follow.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(document.body);
+    picker.focus();
+    fireEvent.change(picker, { target: { value: `v:${S1}:1` } });
+    rerender(lane(loadOf(READY), { onOpen, initialSceneId: S2 }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`));
+    const load = loadOf(READY);
+    rerender(lane(load, { onOpen, initialSceneId: FILM }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${MP4}.mp4`));
+    rerender(lane(load, { onOpen, initialSceneId: S2 }));
+    expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C2}.mp4`);
+    rerender(lane(load, { onOpen, initialSceneId: null }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(picker);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+    rerender(lane(load, { onOpen, initialSceneId: S2 }));
+    const changed = body(TWO_CLIPS);
+    changed.film.scenes.pop();
+    const film = coerceFilmLive(changed)!;
+    rerender(lane({ state: "ready", key: KEY, film, graph: filmGraph(film) }, { onOpen, initialSceneId: S2 }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("live-cut-monitor").dataset.pieceId).toBe(`v:${S1}:1`);
   });
 
   it("keeps a selected shot and its playback clock through polls, and follows the available private master on request", async () => {

@@ -81,6 +81,9 @@ export const studioLiveRu: StudioLiveDictionary = {
     pause: "Поставить на паузу",
     soundOff: "Без звука",
     soundOn: "Со звуком",
+    loadOnPlay: "Нажмите кнопку воспроизведения, чтобы загрузить видео.",
+    browseShots: "Перейти к кадру",
+    previous: "Предыдущий доступный кадр",
     skip: "Следующий доступный кадр",
     details: "Подробности кадра",
     waiting: "Ожидаем первый кадр.",
@@ -267,6 +270,7 @@ export const studioLiveRu: StudioLiveDictionary = {
   openVideo: "Открыть видео: опубликовать на платформах",
   videoAfterSync: "Страница видео появится, когда события запуска синхронизируются.",
   download: "Скачать",
+  openSceneTimeline: "Открыть эту сцену на таймлайне",
   openTimeline: "Открыть в таймлайне",
   sound: {
     title: "Звук",

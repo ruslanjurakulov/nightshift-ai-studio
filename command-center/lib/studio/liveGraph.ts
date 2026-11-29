@@ -43,6 +43,8 @@ export interface LiveNode {
   status: LiveStatus;
   /** 1-based scene number for keyframe and clip nodes. */
   scene?: number;
+  /** Saved film scene, stable when the storyboard is reordered. Brief-only scenes have no id yet. */
+  sceneId?: string;
   sceneTitle?: string;
   /** The file this step made (a picture, a clip, the narration, the final video). */
   assetId?: string | null;
@@ -529,6 +531,7 @@ export function filmGraph(r: FilmReading): LiveGraph {
       kind: "keyframe",
       status: kfStatus,
       scene: i + 1,
+      sceneId: scene.id,
       sceneTitle: scene.title,
       assetId: scene.firstFrame === "asset" ? (scene.firstFrameMissing ? null : scene.firstFrameAssetId) : (kfDone?.resultAssetId ?? kf?.resultAssetId ?? null),
       text: scene.visualPrompt || null,
@@ -550,6 +553,7 @@ export function filmGraph(r: FilmReading): LiveGraph {
       kind: "clip",
       status: clipStatus,
       scene: i + 1,
+      sceneId: scene.id,
       sceneTitle: scene.title,
       // film_scenes.current_version is never written by any migration yet (Lens M2): without it, the newest finished first shot.
       assetId: chosenClip(scene, takes)?.resultAssetId ?? shots.find((t) => t.shotIndex === 1 && t.status === "completed")?.resultAssetId ?? null,

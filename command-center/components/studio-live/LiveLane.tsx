@@ -75,6 +75,7 @@ function pillEl(id: string): HTMLElement | undefined {
 
 interface LiveLaneProps {
   load: LiveLoad;
+  initialSceneId?: string | null;
   /** The plan on screen: a reading of another plan (one render after a switch) is not drawn. */
   planKey: string | null;
   stale: boolean;
@@ -123,7 +124,7 @@ export function LiveLane(props: LiveLaneProps) {
 }
 
 export function LiveLaneWithMedia({
-  load, stale, selected, onOpen, retry, editorScope = null, media,
+  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId,
 }: LiveLaneProps & { media: ReturnType<typeof useLiveLaneMedia> }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -161,18 +162,18 @@ export function LiveLaneWithMedia({
   const sceneNo = useMemo(() => new Map((lane?.video ?? []).map((p) => [p.sceneId, p.scene] as const)), [lane]);
 
   // Progress rows and timeline pieces open the same inspector. On close, return to the control that opened it if still present.
-  const opened = useRef<{ trigger: HTMLElement | undefined; node: string } | null>(null);
+  const opened = useRef<{ trigger: HTMLElement | undefined; node: string; scroll: boolean } | null>(null);
   const laneRef = useRef<HTMLElement>(null);
   const inspect = useCallback((node: string, trigger: HTMLElement | undefined, scroll = true) => {
-    opened.current = { trigger, node };
+    opened.current = { trigger, node, scroll };
     onOpen(node);
     if (scroll) requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=live-details]")?.scrollIntoView?.({ block: "nearest", behavior: reduced() ? "auto" : "smooth" }));
   }, [onOpen]);
   const pick = useCallback(
-    (id: string, scroll = true) => {
+    (id: string, scroll: boolean, trigger?: HTMLElement) => {
       const node = nodeOfPiece(id, cell, sceneNo);
       if (!node) return;
-      inspect(node, pillEl(id), scroll);
+      inspect(node, trigger ?? pillEl(id), scroll);
     },
     [inspect, cell, sceneNo],
   );
@@ -184,7 +185,10 @@ export function LiveLaneWithMedia({
     if (!from) return;
     if (selected === null && was === from.node) {
       opened.current = null;
-      if (from.trigger?.isConnected) from.trigger.focus({ preventScroll: true });
+      if (from.trigger?.isConnected) {
+        from.trigger.focus({ preventScroll: true });
+        if (from.scroll) from.trigger.scrollIntoView?.({ block: "nearest" });
+      }
       else if (document.activeElement === document.body) laneRef.current?.focus({ preventScroll: true });
     } else if (selected && (document.activeElement?.hasAttribute("data-inspect-scene") || document.activeElement?.getAttribute("data-inspect-stage") === selected)) {
       // Changing the inspected scene or media inside this panel keeps the same return point.
@@ -287,7 +291,7 @@ export function LiveLaneWithMedia({
           </Link>
         </p>
       ) : (
-        <LiveCutPanel key={film.id} lane={lane} rows={rows} master={master} aspect={film.aspect} stale={stale} urls={urls}
+        <LiveCutPanel key={film.id} initialSceneId={initialSceneId} lane={lane} rows={rows} master={master} aspect={film.aspect} stale={stale} urls={urls}
           musicId={musicId} hasNarration={!!scenes?.some((scene) => scene.narration.trim())}
           stills={stills} titles={titles} landedIds={fly.of === base ? fly.ids : []} onPick={pick} onError={refresh}
           masterAction={

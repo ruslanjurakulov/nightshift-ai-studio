@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AudioLines, Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { AudioLines, ChevronLeft, ChevronRight, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useReducedMotionSafe } from "@/components/motion/hooks";
 import { useI18n } from "@/lib/i18n/context";
 import type { CutMedia, CutPiece } from "@/lib/studio/liveCut";
@@ -14,10 +14,11 @@ export interface CutSeek {
 }
 
 export function LiveCutMonitor({
-  aspect, piece, label, following, stale, seek, stop, continued, onFollow, onSkip, onTime, onError, onInspect, onPlayCut, onPauseCut, onAdvance,
+  aspect, piece, poster, label, shots, onChoose, following, stale, seek, stop, continued, onFollow, onTime, onError, onInspect, onPlayCut, onPauseCut, onAdvance,
 }: {
   aspect: string;
   piece: CutPiece | null;
+  poster?: string | null;
   label: string | null;
   following: boolean;
   stale: boolean;
@@ -25,10 +26,11 @@ export function LiveCutMonitor({
   stop: number;
   continued: boolean;
   onFollow: () => void;
-  onSkip?: () => void;
+  shots: readonly { id: string; label: string; available: boolean }[];
+  onChoose: (id: string) => void;
   onTime: (id: string, time: number) => void;
   onError: (assetId: string) => void;
-  onInspect?: () => void;
+  onInspect?: (trigger: HTMLButtonElement) => void;
   onPlayCut: (id: string) => void;
   onPauseCut: () => void;
   onAdvance: (id: string) => void;
@@ -41,11 +43,12 @@ export function LiveCutMonitor({
   const brokenImage = !!piece?.still && piece.still.url === imageError;
   const still = brokenImage ? null : piece?.still;
   const playable = piece?.media;
-  const actions = onSkip || (piece && onInspect) ? (
-    <>
-      {onSkip ? <button type="button" className="cv-kbtn" onClick={onSkip}><SkipForward aria-hidden className="size-4" />{w.skip}</button> : null}
-      {piece && onInspect ? <button type="button" className="cv-kbtn" onClick={onInspect}>{w.details}</button> : null}
-    </>
+  const shotIndex = shots.findIndex((shot) => shot.id === piece?.id);
+  const previous = shots.slice(0, shotIndex >= 0 ? shotIndex : shots.length).findLast((shot) => shot.available);
+  const next = shotIndex >= 0 ? shots.slice(shotIndex + 1).find((shot) => shot.available) : undefined;
+  const showBrowser = shots.length > 1 || (shots.length > 0 && shotIndex < 0);
+  const actions = piece && onInspect ? (
+    <button type="button" className="cv-kbtn" onClick={(event) => onInspect(event.currentTarget)}>{w.details}</button>
   ) : null;
   const status = piece?.waiting ? w.loading : piece?.unavailable || brokenImage ? w.unavailable : w.waiting;
 
@@ -54,16 +57,33 @@ export function LiveCutMonitor({
       <header className="lcm-header">
         <div>
           <h3 id={heading}>{w.title}</h3>
-          {label ? <p className="lcm-label" data-testid="live-cut-label">{label}</p> : null}
+          {label && !showBrowser ? <p className="lcm-label" data-testid="live-cut-label">{label}</p> : null}
         </div>
         <button type="button" className="cv-kbtn" aria-pressed={following} onClick={() => {
           if (!following) setAutoplay(true);
           onFollow();
         }}>{w.follow}</button>
       </header>
+      {showBrowser && (
+        <div className="lcm-shot-browser" role="group" aria-label={w.browseShots}>
+          <button type="button" className="cv-kbtn" aria-label={w.previous} title={w.previous}
+            aria-disabled={!previous} onClick={() => { if (previous) onChoose(previous.id); }}>
+            <ChevronLeft aria-hidden className="size-4" />
+          </button>
+          <select className="lv-scene-select" aria-label={w.browseShots} value={shotIndex >= 0 ? shots[shotIndex].id : ""}
+            onChange={(event) => onChoose(event.currentTarget.value)}>
+            {shotIndex < 0 && <option value="" disabled>{label ?? w.browseShots}</option>}
+            {shots.map((shot) => <option key={shot.id} value={shot.id}>{shot.label}</option>)}
+          </select>
+          <button type="button" className="cv-kbtn" aria-label={w.skip} title={w.skip}
+            aria-disabled={!next} onClick={() => { if (next) onChoose(next.id); }}>
+            <ChevronRight aria-hidden className="size-4" />
+          </button>
+        </div>
+      )}
       {piece && playable ? (
         <CutPlayer key={`${piece.id}:${playable.assetId}`} piece={piece} file={playable} label={label ?? w.title} aspect={aspect} actions={actions}
-          stale={stale} autoplay={following && autoplay} seek={seek} stop={stop} continued={continued} still={still?.url}
+          stale={stale} autoplay={following && autoplay} seek={seek} stop={stop} continued={continued} still={still?.url ?? poster ?? undefined}
           onManualPlay={() => setAutoplay(true)} onManualPause={() => { setAutoplay(false); onPauseCut(); }}
           onTime={onTime} onError={onError} onPlayCut={onPlayCut} onAdvance={onAdvance} />
       ) : (
@@ -112,6 +132,9 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [decodedUrl, setDecodedUrl] = useState<string | null>(null);
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
+  const [requestedUrl, setRequestedUrl] = useState<string | null>(null);
   const savedOffset = useRef(0);
   const autoPlaying = useRef(false);
   const explicit = useRef(continued);
@@ -122,6 +145,14 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
   const bind = (node: HTMLMediaElement | null) => { media.current = node; };
   const url = file.url;
   const isAudio = piece.kind === "audio";
+  const saveData = typeof navigator !== "undefined" && !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  const poster = still && still !== failedPoster ? still : null;
+  const frameReady = decodedUrl === url;
+
+  useEffect(() => {
+    // A cached source can already have its first frame when the listeners attach.
+    if (!isAudio && media.current && media.current.readyState >= 2) setDecodedUrl(url);
+  }, [isAudio, url]);
 
   function setOffset(node: HTMLMediaElement, seconds: number, end: number | null) {
     const sampled = Number.isFinite(node.duration) ? Math.max(0, node.duration - piece.inPoint) : null;
@@ -191,7 +222,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
       if (!stale && el.paused) void Promise.resolve(el.play()).catch(() => undefined);
       return;
     }
-    if (stale || reduced || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (stale || saveData || reduced || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       if (autoPlaying.current && !el.paused) el.pause();
       return;
     }
@@ -200,7 +231,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
     el.muted = true;
     setMuted(true);
     void Promise.resolve(el.play()).catch(() => undefined);
-  }, [autoplay, continued, isAudio, reduced, stale, url]);
+  }, [autoplay, continued, isAudio, reduced, saveData, stale, url]);
 
   const handlers = {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => metadata(e.currentTarget),
@@ -228,6 +259,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
     finished.current = false;
     explicit.current = piece.id.startsWith("v:");
     if (explicit.current) onPlayCut(piece.id);
+    setRequestedUrl(url);
     onManualPlay();
     void Promise.resolve(el.play()).catch(() => { explicit.current = false; });
   };
@@ -243,9 +275,24 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
               <AudioLines aria-hidden className="lcm-audio-symbol" />
               <audio src={url} ref={bind} preload="metadata" aria-label={label} {...handlers} />
             </>
-          ) : <video src={url} ref={bind} preload="metadata" playsInline muted={muted} poster={still}
-              aria-label={label} data-testid="live-cut-video" {...handlers} />}
-          {failed === url ? <p className="lcm-empty lcm-failed" role="status">{w.unavailable}</p> : null}
+          ) : (
+            <>
+              <video key={url} src={url} ref={bind} preload={poster || saveData ? "metadata" : "auto"} playsInline muted={muted}
+                aria-label={label} data-testid="live-cut-video" {...handlers}
+                onLoadStart={() => setDecodedUrl(null)} onLoadedData={() => setDecodedUrl(url)} onCanPlay={() => setDecodedUrl(url)} />
+              {poster && !frameReady && (
+                // This signed image can fail independently of the playable video. Fall back to decoding its first frame.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={poster} alt="" onError={() => setFailedPoster(poster)} />
+              )}
+            </>
+          )}
+          {failed === url ? <p className="lcm-empty lcm-failed" role="status">{w.unavailable}</p> :
+            !isAudio && !poster && !frameReady ? (
+              <p className="lcm-empty lcm-loading" role="status">
+                {saveData && requestedUrl !== url && !continued ? w.loadOnPlay : w.loading}
+              </p>
+            ) : null}
         </div>
       </div>
       <div className="lcm-player" data-testid="live-cut-transport">

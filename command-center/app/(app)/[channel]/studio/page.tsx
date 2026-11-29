@@ -85,7 +85,7 @@ export default async function StudioPage({
       return <div className="cv-root lv-root" data-studio-live=""><StudioProjectPicker view="live" /></div>;
     }
     const editorScope = filmStudio && (film || brain) ? await currentEditorScope() : null;
-    return <LiveView filmStudio={filmStudio} target={target} brain={brain} editorScope={editorScope} />;
+    return <LiveView filmStudio={filmStudio} target={target} initialSceneId={target?.kind === "film" ? parseFilmId(sp.scene) : null} brain={brain} editorScope={editorScope} />;
   }
   if (sp.view === "timeline") {
     // The Timeline reads one project through /api/films (RLS, film_json) in the browser. An open project also receives the
@@ -95,7 +95,7 @@ export default async function StudioPage({
     // 404 is the Timeline's "not found" state with a way on. A bare view opens its project picker.
     const filmStudio = await filmStudioOpen();
     const user = filmStudio && timelineFilm ? await getUser() : null;
-    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} userId={user?.id ?? null} />;
+    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} initialSceneId={timelineFilm ? parseFilmId(sp.scene) : null} userId={user?.id ?? null} />;
   }
 
   const { selection, channels } = await getChannelContext();

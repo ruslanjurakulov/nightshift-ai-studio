@@ -50,7 +50,10 @@ export const studioTimelineEn = {
   effectsSoon: "Sound effects are coming",
   effectsSoonBody: "No effect or ambience clip can be stored yet, so none is listed and none can be dropped on a lane.",
   // Viewer.
+  sceneInLive: "Open {scene} in Live view",
   viewer: "Viewer",
+  jumpToScene: "Jump to scene",
+  findScene: "Search by scene name or number",
   sceneOf: "Scene {n} of {m}",
   noScenes: "No scenes yet",
   draftScreen: "Draft · no clip yet",

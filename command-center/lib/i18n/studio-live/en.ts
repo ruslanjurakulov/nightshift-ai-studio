@@ -81,6 +81,9 @@ export const studioLiveEn = {
     pause: "Pause preview",
     soundOff: "Sound off",
     soundOn: "Sound on",
+    loadOnPlay: "Press Play to load the preview.",
+    browseShots: "Browse shots",
+    previous: "Previous available shot",
     skip: "Skip to next available shot",
     details: "Shot details",
     waiting: "Waiting for the first frame.",
@@ -270,6 +273,7 @@ export const studioLiveEn = {
   openVideo: "Open video: Publish to platforms",
   videoAfterSync: "The video's page appears once the run's events sync.",
   download: "Download",
+  openSceneTimeline: "Open this scene in Timeline",
   openTimeline: "Open in Timeline",
   // S2: what the finished file records about its sound (provenance.sound). Never "normal" without that record (rule 5).
   sound: {

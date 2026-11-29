@@ -263,6 +263,7 @@ import {
 import { ExportStatusPanel, ExportSubtitleLink } from "./ExportStatusPanel";
 import { useExportPoll } from "./useExportPoll";
 
+import { TimelineOverview } from "./TimelineOverview";
 import { TimelineViewBar } from "./TimelineViewBar";
 import { TimelineMarkers, useTimelineMarkers } from "@/components/timeline/TimelineMarkers";
 import { useTimelineView } from "./useTimelineView";
@@ -871,7 +872,7 @@ export function TimelineEditor({
   };
 
   // Timeline zoom and snapping, the single-key shortcuts, the playhead slider's snapping.
-  const view = useTimelineView({ total, playhead });
+  const view = useTimelineView({ total, playhead, playing });
   const canSplitAtPlayhead = at !== null && canSplit(model, at.clip.id, playhead);
   function splitAtPlayhead() {
     if (!at || !canSplitAtPlayhead) return;
@@ -2068,6 +2069,8 @@ export function TimelineEditor({
             <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
           </div>
           <ToolPicker tool={tool} onTool={setTool} />
+          <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
+            playhead={playhead} total={total} onFollowPlayback={view.followPlayback} />
           <TimelineStrip
             rulerScrub={scrub}
             tool={tool}

@@ -341,12 +341,18 @@ export function TimelineStrip({
             className="ns-ruler"
             style={{ height: "var(--ns-lane-h)", "--ruler-major": `${(ticks.step / span) * 100}%`, "--ruler-div": ticks.div } as CSSProperties}
           >
-            {ticks.marks.map((m) => (
+            {ticks.marks.map((m, index) => (
               <span
                 key={m}
                 aria-hidden
                 className="absolute top-0 whitespace-nowrap pl-1 text-xs leading-[12px] text-[var(--color-muted)]"
-                style={{ left: pct(m) }}
+                style={{
+                  left: pct(m),
+                  // Keep the last timecode legible at the right edge without adding time beyond the cut.
+                  transform: index === ticks.marks.length - 1
+                    ? `translateX(min(0px, calc(${width * (1 - m / span)}px - 100%)))`
+                    : undefined,
+                }}
               >
                 <Timecode value={m} format="duration" />
               </span>

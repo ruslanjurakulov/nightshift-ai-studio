@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { replaceFilmScene } from "@/lib/studio/workspaceNavigation";
+import { useChannelPath } from "@/lib/channels-client";
 import { useI18n } from "@/lib/i18n/context";
 import type { MediaUrls } from "@/components/studio-timeline/useTimelineData";
 import type { LaneRow } from "@/lib/studio/lane";
@@ -10,9 +12,10 @@ import { LiveCutMonitor, type CutSeek } from "./LiveCutMonitor";
 import { LiveTimeline } from "./LiveTimeline";
 
 export function LiveCutPanel({
-  lane, rows, master, masterAction, stills, titles, musicId, hasNarration, aspect, stale, urls, landedIds, onPick, onError,
+  lane, rows, master, masterAction, stills, titles, musicId, hasNarration, aspect, stale, urls, landedIds, onPick, onError, initialSceneId = null,
 }: {
   lane: LiveLane;
+  initialSceneId?: string | null;
   rows: readonly LaneRow[];
   master: LaneRow | null;
   masterAction?: ReactNode;
@@ -24,22 +27,53 @@ export function LiveCutPanel({
   stale: boolean;
   urls: ReadonlyMap<string, MediaUrls>;
   landedIds: readonly string[];
-  onPick: (id: string, scroll?: boolean) => void;
+  onPick: (id: string, scroll: boolean, trigger?: HTMLElement) => void;
   onError: (assetId: string) => void;
 }) {
   const { t } = useI18n();
-  const [selection, setSelection] = useState<string | null>(null);
+  const path = useChannelPath();
+  // This panel mounts only after the current film is read. Resolve a handoff against its own saved scene IDs.
+  const firstShot = () => initialSceneId ? lane.video.find((shot) => shot.sceneId === initialSceneId)?.id ?? null : null;
+  const [openedSceneId, setOpenedSceneId] = useState(initialSceneId);
+  const [selection, setSelection] = useState<string | null>(firstShot);
   const [head, setHead] = useState<{ id: string; time: number } | null>(null);
   const [seek, setSeek] = useState<CutSeek | null>(null);
   const [continued, setContinued] = useState<string | null>(null);
   const [stop, setStop] = useState(0);
   const [arrivals, setArrivals] = useState<CutArrivals>(() => new Map());
   const pieces = useMemo(() => liveCutPieces(lane, stills, musicId, urls), [lane, stills, musicId, urls]);
+  const selectedPiece = selection ? pieces.find((piece) => piece.id === selection) : null;
+  const newHandoff = openedSceneId !== initialSceneId;
+  if (newHandoff || (selection !== null && !selectedPiece)) {
+    // A new URL opens its scene once. Later readings keep the viewer's choice unless the shot itself was removed.
+    setOpenedSceneId(initialSceneId);
+    // Changing shots within a scene keeps the precise shot, its playhead, and the active monitor mode.
+    const currentScene = lane.video.find((shot) => shot.id === selection)?.sceneId ?? null;
+    if (!newHandoff || currentScene !== initialSceneId) {
+      setSelection(newHandoff ? firstShot() : null);
+      setHead(null);
+      setSeek(null);
+      setContinued(null);
+      setStop((previous) => previous + 1);
+    }
+  }
   const observed = recordCutArrivals(arrivals, pieces);
   if (observed !== arrivals) setArrivals(observed);
   const following = selection === null;
-  const active = following ? automaticCut(pieces, observed) : pieces.find((piece) => piece.id === selection) ?? null;
-  const next = active ? pieces.slice(pieces.indexOf(active) + 1).find((p) => p.kind === "video" && (p.media || p.still)) : null;
+  const active = following ? automaticCut(pieces, observed) : selectedPiece ?? null;
+  const shots = useMemo(() => {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const cutById = new Map(pieces.map((cut) => [cut.id, cut]));
+    return lane.video.map((shot) => {
+      const row = byId.get(shot.id);
+      const cut = cutById.get(shot.id);
+      return {
+        id: shot.id,
+        label: [titles.get(shot.sceneId), row?.name, row?.statusWords].filter(Boolean).join(" · "),
+        available: !!(cut?.media || cut?.still),
+      };
+    });
+  }, [lane.video, pieces, rows, titles]);
   const clip = active && lane.video.find((p) => p.id === active.id);
   const row = active?.id === master?.id ? master : rows.find((r) => r.id === active?.id);
   const name = clip && titles.get(clip.sceneId);
@@ -58,7 +92,16 @@ export function LiveCutPanel({
       setHead(null);
       setSeek(null);
     }
-    onPick(id, false);
+  }
+
+  function pin(id: string | null) {
+    const sceneId = lane.video.find((shot) => shot.id === id)?.sceneId ?? null;
+    replaceFilmScene(path("/studio"), "live", lane.film, sceneId);
+  }
+
+  function pick(id: string, stopPlayback = true) {
+    choose(id, stopPlayback);
+    pin(id);
   }
 
   function seekFilm(time: number) {
@@ -66,7 +109,7 @@ export function LiveCutPanel({
     const target = activeTrack ?? pieces.find((p) => p.id.startsWith("v:") && p.start !== null && p.length !== null
       && time >= p.start && (time < p.start + p.length || (p === finalShot && time === p.start + p.length)));
     if (!target || target.start === null) return;
-    choose(target.id, target.id !== active?.id);
+    pick(target.id, target.id !== active?.id);
     if (target.media) {
       setSeek({ id: target.id, seconds: time - target.start });
       setHead({ id: target.id, time });
@@ -84,25 +127,31 @@ export function LiveCutPanel({
 
   return (
     <>
-      <LiveCutMonitor aspect={aspect} piece={active} label={label} following={following} stale={stale} seek={seek} stop={stop} continued={continued === active?.id}
+      <LiveCutMonitor aspect={aspect} piece={active} poster={active?.media ? urls.get(active.media.assetId)?.thumbnailVariant : null} label={label} following={following} stale={stale} seek={seek} stop={stop} continued={continued === active?.id}
         onFollow={() => {
-          setSelection(following ? active?.id ?? null : null);
+          const pinned = following ? active?.id ?? null : null;
+          setSelection(pinned);
+          pin(pinned);
           setContinued(null);
           setSeek(null);
         }}
-        onSkip={next ? () => choose(next.id) : undefined}
-        onInspect={active && active.id !== MUSIC_PIECE ? () => onPick(active.id) : undefined}
+        shots={shots} onChoose={pick}
+        onInspect={active && active.id !== MUSIC_PIECE ? (trigger) => {
+          pick(active.id);
+          onPick(active.id, true, trigger);
+        } : undefined}
         onPlayCut={(id) => {
           setSelection(id);
+          pin(id);
           setContinued(null);
         }}
         onPauseCut={() => setContinued(null)} onAdvance={advance} onTime={(id, time) => setHead({ id, time })} onError={onError} />
       <LiveTimeline lane={lane} rows={rows} music={music} hasNarration={hasNarration} titlesBySceneId={titles}
-        selected={active?.id ?? null} position={cursor} onSeek={canSeek ? seekFilm : undefined} onPick={(id) => choose(id)} landedIds={landedIds} />
+        selected={active?.id ?? null} position={cursor} onSeek={canSeek ? seekFilm : undefined} onPick={(id) => { pick(id); onPick(id, false); }} landedIds={landedIds} />
       {master ? (
         <div className="ll-master" data-testid="lane-master">
           <button type="button" className="cv-kbtn" data-testid={`lane-seg-${master.id}`} data-lane-master={master.id}
-            data-length={master.length?.basis ?? "unknown"} onClick={() => choose(master.id)} aria-pressed={active?.id === master.id}
+            data-length={master.length?.basis ?? "unknown"} onClick={() => { pick(master.id); onPick(master.id, false); }} aria-pressed={active?.id === master.id}
             aria-label={`${master.name} · ${master.statusWords}`}>
             {master.name} <span className="ll-note">{master.statusWords}</span>
           </button>
