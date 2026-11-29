@@ -89,6 +89,9 @@ export function ChannelCard({
   const [reviewBusy, setReviewBusy] = useState(false);
   // "Publish when approved" (migration 0116). Absent before that migration is applied: then there is no switch to show.
   const [publishOn, setPublishOn] = useState(channel.publish_on_approve === true);
+  const [niche, setNiche] = useState(channel.niche ?? "");
+  const [nicheBusy, setNicheBusy] = useState(false);
+  const [nicheFeedback, setNicheFeedback] = useState<"saved" | "failed" | "empty" | null>(null);
   // Released: shown whenever the column exists. Not released: shown only while it is on (the way to turn it off), and it is gone
   // again the moment it is off, so there is never a control to turn it on.
   const showPublishSwitch = typeof channel.publish_on_approve === "boolean" && (publishReleased || publishOn);
@@ -221,6 +224,35 @@ export function ChannelCard({
       return;
     }
     startTransition(() => router.refresh());
+  }
+
+  async function saveNiche() {
+    if (nicheBusy || !canEdit) return;
+    const value = niche.trim();
+    if (!value) {
+      setNicheFeedback("empty");
+      return;
+    }
+    setNicheBusy(true);
+    setNicheFeedback(null);
+    try {
+      const result = await createClient()?.from("channels")
+        .update({ niche: value, updated_at: new Date().toISOString() })
+        .eq("channel_id", channel.channel_id)
+        .select("niche")
+        .single();
+      if (result?.error || result?.data?.niche !== value) {
+        setNicheFeedback("failed");
+        return;
+      }
+      setNiche(value);
+      setNicheFeedback("saved");
+      startTransition(() => router.refresh());
+    } catch {
+      setNicheFeedback("failed");
+    } finally {
+      setNicheBusy(false);
+    }
   }
 
   /** Runs `go` after the person has agreed, once at a time. No sheet (`ask` null) is the safe direction: one tap. */
@@ -361,6 +393,35 @@ export function ChannelCard({
       </header>
 
       {!verified && <p className="g2-warn">{t.channels.verifyRequired}</p>}
+
+      <div className="g2-sub-block mb-4">
+        <div className="g2-sub-head">
+          <h3 className="g2-label">{t.channels.niche}</h3>
+          {canEdit && <span className="g2-note">{t.channels.nicheHint}</span>}
+        </div>
+        {canEdit ? (
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
+            <input
+              aria-label={t.channels.niche}
+              value={niche}
+              onChange={(event) => { setNiche(event.target.value); setNicheFeedback(null); }}
+              maxLength={500}
+              disabled={nicheBusy}
+              className="ns-field min-w-0 flex-1"
+              placeholder={t.channels.nichePlaceholder}
+            />
+            <button type="submit" className="btn-quiet" disabled={nicheBusy || pending}>
+              {nicheBusy ? t.channels.saving : t.channels.save}
+            </button>
+          </form>
+        ) : (
+          <p className="g2-note">{channel.niche || "—"}</p>
+        )}
+        {nicheFeedback === "saved" && <p role="status" className="g2-note">{t.channels.saved}</p>}
+        {(nicheFeedback === "empty" || nicheFeedback === "failed") && (
+          <p role="alert" className="g2-fail">{nicheFeedback === "empty" ? t.channels.nicheRequired : t.channels.saveFailed}</p>
+        )}
+      </div>
 
       <div className="g2-cols">
         <div className="flex flex-col">

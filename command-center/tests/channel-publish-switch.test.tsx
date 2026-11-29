@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   refresh: vi.fn(),
+  single: vi.fn(),
   writes: [] as { table: string; op: string; args: unknown[] }[],
 }));
 
@@ -33,7 +34,7 @@ vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     rpc: h.rpc,
     from(table: string) {
-      const b: Record<string, unknown> = {};
+      const b: Record<string, unknown> = { single: h.single };
       for (const name of ["select", "update", "insert", "delete", "eq", "order", "limit", "maybeSingle"]) {
         b[name] = (...args: unknown[]) => {
           if (name === "update" || name === "insert" || name === "delete") h.writes.push({ table, op: name, args });
@@ -72,7 +73,7 @@ function channel(over: Partial<ChannelRow> = {}): ChannelRow {
   };
 }
 
-function card(over: Partial<ChannelRow> = {}, opts: { canControl?: boolean; locale?: Locale; released?: boolean } = {}) {
+function card(over: Partial<ChannelRow> = {}, opts: { canControl?: boolean; canEdit?: boolean; locale?: Locale; released?: boolean } = {}) {
   return render(
     <I18nProvider locale={opts.locale ?? "en"}>
       <ChannelCard
@@ -82,6 +83,7 @@ function card(over: Partial<ChannelRow> = {}, opts: { canControl?: boolean; loca
         queued={0}
         videos={3}
         canControl={opts.canControl ?? true}
+        canEdit={opts.canEdit}
         publishReleased={opts.released ?? true}
       />
     </I18nProvider>,
@@ -92,9 +94,40 @@ beforeEach(() => {
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({ data: { ok: true, channel_id: "UC-chronos", publish_on_approve: true, changed: true }, error: null });
   h.refresh.mockReset();
+  h.single.mockReset();
   h.writes.length = 0;
 });
 afterEach(cleanup);
+
+describe("saving an existing channel's niche", () => {
+  it("refreshes only after the database returns the edited niche", async () => {
+    card({ niche: "" }, { canEdit: true });
+    const field = screen.getByRole("textbox", { name: en.channels.niche });
+    const submit = within(field.closest("form")!).getByRole("button");
+    fireEvent.change(field, { target: { value: "   " } });
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.channels.nicheRequired);
+    expect(h.writes).toHaveLength(0);
+
+    h.single.mockResolvedValueOnce({ data: null, error: null });
+    fireEvent.change(field, { target: { value: " video editing " } });
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.channels.saveFailed);
+    expect(h.refresh).not.toHaveBeenCalled();
+
+    h.single.mockResolvedValueOnce({ data: { niche: "video editing" }, error: null });
+    fireEvent.click(submit);
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
+    expect((field as HTMLInputElement).value).toBe("video editing");
+    expect(h.writes[1]).toMatchObject({ table: "channels", op: "update", args: [{ niche: "video editing" }] });
+  });
+
+  it("shows a read-only niche to a viewer", () => {
+    card({ niche: "video editing" });
+    expect(screen.queryByRole("textbox", { name: en.channels.niche })).toBeNull();
+    expect(screen.getByText("video editing")).toBeTruthy();
+  });
+});
 
 const publishSwitch = () => screen.getByRole("switch", { name: new RegExp(en.channels.publishOnLabel) });
 async function settle() {
