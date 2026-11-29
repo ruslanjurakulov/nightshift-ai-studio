@@ -359,6 +359,17 @@ describe("the master", () => {
 });
 
 describe("in the live view", () => {
+  it("opens the matching scene's first shot on the standalone film view before its media arrives", async () => {
+    const reading = body(TWO_CLIPS);
+    reading.film.scenes[1].shot_count = 3;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/live") ? reading : { urls: {}, served: false })));
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} initialSceneId={S2} />);
+    const picker = await screen.findByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    expect(picker.options.length).toBe(4);
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(screen.queryByTestId("live-details")).toBeNull();
+  });
+
   it("a film’s view shows the monitor before the steps; channel runs have no film monitor", async () => {
     vi.stubGlobal(
       "fetch",
@@ -482,6 +493,41 @@ describe("the live monitor", () => {
     rerender(lane(load, { onOpen, selected: "scene#1:clip" }));
     rerender(lane(load, { onOpen, selected: null }));
     expect(document.activeElement).toBe(details);
+  });
+
+  it("honours the explicit film scene on arrival, preserves a manual shot on refresh, and follows for foreign or cleared handoffs", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const { rerender } = render(lane({ state: "loading" }, { onOpen, initialSceneId: S2 }));
+    rerender(lane(loadOf(TWO_CLIPS), { onOpen, initialSceneId: S2 }));
+    const picker = screen.getByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    const follow = screen.getByRole("button", { name: c.monitor.follow });
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(follow.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(document.body);
+    picker.focus();
+    fireEvent.change(picker, { target: { value: `v:${S1}:1` } });
+    rerender(lane(loadOf(READY), { onOpen, initialSceneId: S2 }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`));
+    const load = loadOf(READY);
+    rerender(lane(load, { onOpen, initialSceneId: FILM }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${MP4}.mp4`));
+    rerender(lane(load, { onOpen, initialSceneId: S2 }));
+    expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C2}.mp4`);
+    rerender(lane(load, { onOpen, initialSceneId: null }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(picker);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+    rerender(lane(load, { onOpen, initialSceneId: S2 }));
+    const changed = body(TWO_CLIPS);
+    changed.film.scenes.pop();
+    const film = coerceFilmLive(changed)!;
+    rerender(lane({ state: "ready", key: KEY, film, graph: filmGraph(film) }, { onOpen, initialSceneId: S2 }));
+    expect(follow.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("live-cut-monitor").dataset.pieceId).toBe(`v:${S1}:1`);
   });
 
   it("keeps a selected shot and its playback clock through polls, and follows the available private master on request", async () => {

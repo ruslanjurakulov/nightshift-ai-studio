@@ -10,9 +10,10 @@ import { LiveCutMonitor, type CutSeek } from "./LiveCutMonitor";
 import { LiveTimeline } from "./LiveTimeline";
 
 export function LiveCutPanel({
-  lane, rows, master, masterAction, stills, titles, musicId, hasNarration, aspect, stale, urls, landedIds, onPick, onError,
+  lane, rows, master, masterAction, stills, titles, musicId, hasNarration, aspect, stale, urls, landedIds, onPick, onError, initialSceneId = null,
 }: {
   lane: LiveLane;
+  initialSceneId?: string | null;
   rows: readonly LaneRow[];
   master: LaneRow | null;
   masterAction?: ReactNode;
@@ -28,17 +29,31 @@ export function LiveCutPanel({
   onError: (assetId: string) => void;
 }) {
   const { t } = useI18n();
-  const [selection, setSelection] = useState<string | null>(null);
+  // This panel mounts only after the current film is read. Resolve a handoff against its own saved scene IDs.
+  const firstShot = () => initialSceneId ? lane.video.find((shot) => shot.sceneId === initialSceneId)?.id ?? null : null;
+  const [openedSceneId, setOpenedSceneId] = useState(initialSceneId);
+  const [selection, setSelection] = useState<string | null>(firstShot);
   const [head, setHead] = useState<{ id: string; time: number } | null>(null);
   const [seek, setSeek] = useState<CutSeek | null>(null);
   const [continued, setContinued] = useState<string | null>(null);
   const [stop, setStop] = useState(0);
   const [arrivals, setArrivals] = useState<CutArrivals>(() => new Map());
   const pieces = useMemo(() => liveCutPieces(lane, stills, musicId, urls), [lane, stills, musicId, urls]);
+  const selectedPiece = selection ? pieces.find((piece) => piece.id === selection) : null;
+  const newHandoff = openedSceneId !== initialSceneId;
+  if (newHandoff || (selection !== null && !selectedPiece)) {
+    // A new URL opens its scene once. Later readings keep the viewer's choice unless the shot itself was removed.
+    setOpenedSceneId(initialSceneId);
+    setSelection(newHandoff ? firstShot() : null);
+    setHead(null);
+    setSeek(null);
+    setContinued(null);
+    setStop((previous) => previous + 1);
+  }
   const observed = recordCutArrivals(arrivals, pieces);
   if (observed !== arrivals) setArrivals(observed);
   const following = selection === null;
-  const active = following ? automaticCut(pieces, observed) : pieces.find((piece) => piece.id === selection) ?? null;
+  const active = following ? automaticCut(pieces, observed) : selectedPiece ?? null;
   const shots = useMemo(() => {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const cutById = new Map(pieces.map((cut) => [cut.id, cut]));

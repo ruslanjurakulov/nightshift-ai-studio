@@ -75,6 +75,7 @@ function pillEl(id: string): HTMLElement | undefined {
 
 interface LiveLaneProps {
   load: LiveLoad;
+  initialSceneId?: string | null;
   /** The plan on screen: a reading of another plan (one render after a switch) is not drawn. */
   planKey: string | null;
   stale: boolean;
@@ -123,7 +124,7 @@ export function LiveLane(props: LiveLaneProps) {
 }
 
 export function LiveLaneWithMedia({
-  load, stale, selected, onOpen, retry, editorScope = null, media,
+  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId,
 }: LiveLaneProps & { media: ReturnType<typeof useLiveLaneMedia> }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -290,7 +291,7 @@ export function LiveLaneWithMedia({
           </Link>
         </p>
       ) : (
-        <LiveCutPanel key={film.id} lane={lane} rows={rows} master={master} aspect={film.aspect} stale={stale} urls={urls}
+        <LiveCutPanel key={film.id} initialSceneId={initialSceneId} lane={lane} rows={rows} master={master} aspect={film.aspect} stale={stale} urls={urls}
           musicId={musicId} hasNarration={!!scenes?.some((scene) => scene.narration.trim())}
           stills={stills} titles={titles} landedIds={fly.of === base ? fly.ids : []} onPick={pick} onError={refresh}
           masterAction={

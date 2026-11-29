@@ -73,12 +73,14 @@ function RunFacts({ graph }: { graph: LiveGraph }) {
 export function LiveView({
   filmStudio,
   target: given,
+  initialSceneId = null,
   brief: givenBrief = null,
   brain = null,
   editorScope = null,
 }: {
   filmStudio: boolean;
   target: LiveTarget | null;
+  initialSceneId?: string | null;
   brief?: Brief | null;
   /** A Nightshift AI conversation (?brain=): its brief is drawn as a draft, and its handoff, once Create is pressed, is followed live. */
   brain?: string | null;
@@ -264,7 +266,7 @@ export function LiveView({
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane load={load} planKey={planKey} stale={stale} selected={selected} onOpen={open} retry={retry} editorScope={editorScope} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={given?.kind === "film" ? initialSceneId : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={open} retry={retry} editorScope={editorScope} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
