@@ -161,7 +161,7 @@ function mockFetch() {
   }) as typeof fetch;
 }
 
-function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, operator = false, active }: { tools?: ToolAvailability; filmStudio?: boolean; operator?: boolean; active?: boolean } = {}) {
+function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, draftChannel, operator = false, active }: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
   return (
     <I18nProvider locale="en">
       <ShellProvider operator={operator} tools={tools}>
@@ -170,13 +170,14 @@ function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, operator = fals
           userId="u1"
           channel="chronos"
           filmStudio={filmStudio}
+          draftChannel={draftChannel}
           active={active}
         />
       </ShellProvider>
     </I18nProvider>
   );
 }
-function mount(o: { tools?: ToolAvailability; filmStudio?: boolean; operator?: boolean; active?: boolean } = {}) {
+function mount(o: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
   return render(canvasTree(o));
 }
 
@@ -208,6 +209,21 @@ describe("first run", () => {
     cleanup();
     mount({ filmStudio: true });
     expect((await screen.findByTestId("tile-project")).getAttribute("href")).toBe("/chronos/create/projects");
+  });
+
+  it("opens a free editable film draft with the canvas idea, preserving it on cancel without creating a project", async () => {
+    mount({ filmStudio: true, draftChannel: { id: "chronos", name: "Chronos" } });
+    const idea = "Bir soat mexanizmining qanday ishlashi";
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: idea } });
+    fireEvent.click(screen.getByTestId("tile-project"));
+    const form = await screen.findByTestId("fs-composer");
+    const topic = within(form).getByRole("textbox", { name: "What is the video about?" });
+    expect((topic as HTMLTextAreaElement).value).toBe(idea);
+    expect(form.textContent).toContain("Chronos");
+    fireEvent.change(topic, { target: { value: idea + "?" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(idea + "?");
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
   });
 
   it("the Video tile lays out Prompt → Image → Image → Video, and starts nothing", async () => {

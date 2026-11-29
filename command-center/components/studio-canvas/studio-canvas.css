@@ -920,6 +920,8 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 
 /* ── first run ────────────────────────────────────────────────────────────── */
 .cv-empty { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 24px 24px 88px; overflow-y: auto; touch-action: auto; }
+.cv-film-draft { display: flex; flex-direction: column; align-items: center; }
+.cv-film-draft .fs-composer { flex: none; width: min(640px, 100%); margin-block: auto; }
 .cv-ecard {
   display: grid;
   gap: 14px;
