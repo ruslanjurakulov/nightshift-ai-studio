@@ -78,3 +78,34 @@
    at 1440x900 the primary key, wrapped onto the line below it, stayed half under the composer (docs/studio/S3_LIVE_MEASURE.md,
    frame L8_w2_r0/f0044). Room below Cancel brings the key and the panel's edge in with it. */
 .ns-ai-dock [data-testid="film-create-cancel"] { scroll-margin-bottom: 5rem; }
+
+
+/* The desktop divider uses the gap between surfaces; Chat, Plan and Canvas use their tab bar on a phone. */
+.ns-ai-divider { display: none; }
+@media (min-width: 64rem) {
+  .ns-ai-split {
+    grid-template-columns: min(var(--studio-ai-width, 360px), 50%) 24px minmax(0, 1fr);
+    gap: 0;
+  }
+  .ns-ai-divider {
+    display: block;
+    position: relative;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    border-radius: var(--ds-r-chip);
+  }
+  .ns-ai-divider::before {
+    content: "";
+    display: block;
+    position: sticky;
+    top: calc(var(--ns-shell-h, 4rem) + 36vh);
+    width: 4px;
+    height: 36px;
+    margin-inline: auto;
+    border-radius: 4px;
+    background: var(--ds-border-strong);
+  }
+  .ns-ai-divider:is(:hover, :active, :focus-visible)::before { background: var(--ds-focus); }
+  .ns-ai-divider:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+}

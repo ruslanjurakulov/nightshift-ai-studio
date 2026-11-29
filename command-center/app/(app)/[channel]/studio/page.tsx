@@ -8,6 +8,7 @@ import { LiveView } from "@/components/studio-live/LiveView";
 import { PlanColumn } from "@/components/studio-live/PlanColumn";
 import { StudioSplit } from "@/components/studio-live/StudioSplit";
 import { parseFilmId } from "@/lib/films";
+import { StudioProjectPicker } from "@/components/studio-hub/StudioProjectPicker";
 import { VideosShelf } from "@/components/studio-hub/VideosShelf";
 import { ProjectsShelf } from "@/components/studio-hub/ProjectsShelf";
 import { isSupabaseConfigured } from "@/lib/config";
@@ -63,7 +64,7 @@ export default async function StudioPage({
     const film = parseFilmId(sp.film);
     // The section is open by the open workspace's switch. A named project's own workspace is checked by the live routes it reads
     // (filmGateFor: a 404, which the view shows as its "not found, pick another" state). Asking it here instead would turn a stale
-    // film id (kept in this browser from another workspace) into "projects are switched off for this workspace", which is false.
+    // film id in a saved link to another workspace into "projects are switched off for this workspace", which is false.
     const filmStudio = await filmStudioOpen();
     const run = typeof sp.run === "string" && /^[1-9][0-9]{0,14}$/.test(sp.run) ? sp.run : null;
     // The Actions backend gives no run id: its run is the channel's events since the dispatch (/api/agent/run's dispatched_at).
@@ -79,6 +80,10 @@ export default async function StudioPage({
           : null;
     // ?brain=<conversation> with no plan named: the conversation's brief as a draft, followed live once it is handed off.
     const brain = !target && typeof sp.brain === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.brain) ? sp.brain : null;
+    // A bare Live destination opens the chooser. A supplied but invalid plan must still get its own not-found state.
+    if (filmStudio && ["film", "run", "brain", "channel", "since", "hold"].every((key) => sp[key] === undefined)) {
+      return <div className="cv-root lv-root" data-studio-live=""><StudioProjectPicker view="live" /></div>;
+    }
     const editorScope = filmStudio && (film || brain) ? await currentEditorScope() : null;
     return <LiveView filmStudio={filmStudio} target={target} brain={brain} editorScope={editorScope} />;
   }
@@ -87,8 +92,7 @@ export default async function StudioPage({
     // signed-in user id to keep personal timeline markers separate on a shared device.
     const timelineFilm = parseFilmId(sp.film) ?? null;
     // As for the live view: the open workspace decides the section; the project's own workspace is /api/films/[id]'s (filmGateFor), whose
-    // 404 is the Timeline's "not found" state with a way on. The Canvas/Timeline links carry a film id from localStorage, which is per
-    // browser, not per workspace.
+    // 404 is the Timeline's "not found" state with a way on. A bare view opens its project picker.
     const filmStudio = await filmStudioOpen();
     const user = filmStudio && timelineFilm ? await getUser() : null;
     return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} userId={user?.id ?? null} />;
@@ -174,7 +178,7 @@ async function currentEditorScope() {
 async function ShelfView({ shelf }: { shelf: StudioShelf }) {
   const { t } = await getDictionary();
   const path = await getChannelPath();
-  const name: Record<StudioShelf, string> = { projects: t.studioCanvas.viewEditor, videos: t.studioHub.shelfVideos };
+  const name: Record<StudioShelf, string> = { projects: t.nav.projects, videos: t.studioHub.shelfVideos };
   return (
     <div className="rhythm ns-open studio-shelf-view" data-studio-home="">
       <Link href={path("/studio")} className="studio-back-link" data-testid="back-to-canvas">
@@ -182,8 +186,7 @@ async function ShelfView({ shelf }: { shelf: StudioShelf }) {
       </Link>
       <PageHeader
         icon="studio"
-        title={t.studioHub.title}
-        subtitle={t.studioHub.subtitle}
+        title={name[shelf]}
         actions={
           <Link href={path("/studio/look")} className="studio-look-chip" data-testid="channel-look-chip">
             <Palette aria-hidden className="size-4" strokeWidth={1.9} />

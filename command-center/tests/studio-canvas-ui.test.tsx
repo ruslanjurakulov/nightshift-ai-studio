@@ -191,6 +191,7 @@ beforeEach(() => {
   panel.generateClicks = 0;
   gates = null;
   window.localStorage.clear();
+  window.sessionStorage.clear();
   panel.props = [];
   window.matchMedia = ((q: string) => ({ matches: narrow && q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {} })) as never;
   mockFetch();
@@ -224,6 +225,64 @@ describe("first run", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(idea + "?");
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("restores the unfinished idea in this tab and transfers it to an editable prompt on the canvas", async () => {
+    const words = "Samarqand tongda";
+    const page = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: words } });
+    page.unmount();
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+    await waitFor(() => {
+      const layout = JSON.parse(localStorage.getItem(KEY) ?? "null");
+      expect(layout?.nodes).toHaveLength(1);
+      expect(layout.nodes[0]).toMatchObject({ kind: "prompt", draft: words });
+    });
+    expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
+    expect(panel.generateClicks).toBe(0);
+  });
+
+  it("does not recover another member's tab draft", async () => {
+    sessionStorage.setItem(layoutKey(ORG, "chronos", "someone-else") + ":brief", "Another member's idea");
+    mount();
+    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("accepts a longer idea directly in the launcher, opens it as a script and retains it on Cancel", async () => {
+    const words = "A".repeat(4100);
+    mount({ filmStudio: true, draftChannel: null });
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    expect(brief.hasAttribute("maxlength")).toBe(false);
+    fireEvent.change(brief, { target: { value: words } });
+    expect(screen.getByText(c.firstRun.briefLimitProject)).toBeTruthy();
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("tile-project"));
+    expect((screen.getByRole("textbox", { name: "Script" }) as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("lets a member select overflowing text and continue using the canvas when projects are closed", async () => {
+    mount({ filmStudio: false });
+    const allowed = "A".repeat(3999);
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    fireEvent.change(brief, { target: { value: allowed + "🌃B" } });
+    expect(brief.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(c.firstRun.briefLimit)).toBeTruthy();
+    expect(screen.queryByText(c.firstRun.briefLimitProject)).toBeNull();
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.selectExcess }));
+    expect(document.activeElement).toBe(brief);
+    expect(brief.value.substring(brief.selectionStart, brief.selectionEnd)).toBe("🌃B");
+    fireEvent.change(brief, { target: { value: allowed + "A" } });
+    expect(brief.hasAttribute("aria-invalid")).toBe(false);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the Video tile lays out Prompt → Image → Image → Video, and starts nothing", async () => {

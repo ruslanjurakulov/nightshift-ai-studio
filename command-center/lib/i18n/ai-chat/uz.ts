@@ -102,6 +102,8 @@ export const aiChatUz: AiChatDictionary = {
   openFilm: "Filmni ochish",
   confirmAge: "Yoshni tasdiqlash",
   shell: {
+    resize: "Nightshift AI paneli kengligini oʻzgartirish",
+    panelWidth: "{n} piksel",
     collapse: "Nightshift AI panelini yigʻish",
     expand: "Nightshift AI panelini ochish",
     greeting: "Salom, {name}",

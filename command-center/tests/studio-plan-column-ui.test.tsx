@@ -11,6 +11,7 @@ import { Profiler, useContext, useState, type ReactNode } from "react";
 import { CanvasActiveContext } from "../components/studio-canvas/canvasActive";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { clearBrainActivity, dispatchBrainCanvas, type BrainActivity } from "../lib/brain/canvas-events";
+import { revealHiddenStudioAi } from "../lib/brain/dock-nav";
 import { VIEW_MEMORY_KEY } from "../lib/studio/planBoard";
 
 vi.mock("@/lib/i18n/context", async () => {
@@ -439,11 +440,16 @@ describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => 
     expect(chatTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
     expect(screen.getByTestId("col").closest("[hidden]")).not.toBeNull();
+    screen.getByTestId("box").focus();
     await activity(null, "thinking");
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: c.plan.views.plan }));
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
     expect(screen.getByTestId("col").closest("[hidden]")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
-    fireEvent.click(chatTab);
+    const preventDefault = vi.fn();
+    act(() => revealHiddenStudioAi({ preventDefault }));
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(chatTab);
     await activity(A, "thinking");
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
     // Both kept mounted: the half-typed words are still there.
@@ -470,6 +476,7 @@ describe("below 1024 px: one three-way tablist, New chat, unread, an answer wait
     await splitUi();
     expect(screen.queryByTestId("plan-switch-plan")).toBeNull();
     fireEvent.click(screen.getByTestId("studio-tab-canvas"));
+    expect(screen.getByRole("tabpanel", { name: c.plan.canvas })).toBeTruthy();
     expect(tab()).toBe("canvas");
     expect(canvasPane().hasAttribute("inert")).toBe(false);
     fireEvent.keyDown(screen.getByTestId("studio-tab-canvas"), { key: "ArrowLeft" });

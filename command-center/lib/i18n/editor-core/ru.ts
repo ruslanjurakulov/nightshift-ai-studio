@@ -6,6 +6,25 @@ import type { CoreDictionary } from "./en";
  * ПЕРЕВОДА: нужна вычитка носителем.
  */
 export const coreRu: CoreDictionary = {
+  previewLoading: "Загрузка предпросмотра…",
+  previewFailed: "Не удалось загрузить предпросмотр клипа.",
+  retryPreview: "Загрузить ещё раз",
+  workareas: {
+    label: "Области монтажа",
+    tracks: "Дорожки",
+    media: "Медиа",
+    inspector: "Свойства",
+    captions: "Субтитры",
+  },
+  clipInspector: {
+    tools: "Инструменты клипа",
+    back: "Вернуться к выбранному клипу",
+    all: "Все",
+    edit: "Монтаж",
+    picture: "Кадр",
+    audio: "Звук",
+    transition: "Переход",
+  },
   timecode: {
     label: "Перейти по таймкоду",
     open: "Перейти по таймкоду, сейчас {time}",

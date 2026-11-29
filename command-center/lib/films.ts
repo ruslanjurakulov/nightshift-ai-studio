@@ -81,7 +81,11 @@ export const CREATE_LIMITS = {
   target_seconds_min: 10,
   target_seconds_max: 1200,
   max_open_drafts: 50,
+  max_films_total: 500,
 } as const;
+
+export const FILM_LIST_LIMIT = 100;
+export type FilmListScope = "recent" | "all";
 
 export interface FilmRef {
   id: string | null;
@@ -817,11 +821,16 @@ const viewOf = (j: unknown) => coerceFilmView((j as { film?: unknown } | null)?.
 export function filmsApi(f?: Fetch) {
   const go: Fetch = (...a) => (f ?? fetch)(...a);
   return {
-    list: (archived = false) =>
-      call(go, "GET", `/api/films${archived ? "?archived=1" : ""}`, undefined, (j) => {
+    list: (archived = false, scope: FilmListScope = "recent") => {
+      const query = new URLSearchParams();
+      if (archived) query.set("archived", "1");
+      if (scope === "all") query.set("scope", "all");
+      const params = query.toString();
+      return call(go, "GET", params ? `/api/films?${params}` : "/api/films", undefined, (j) => {
         const films = (j as { films?: unknown } | null)?.films;
         return Array.isArray(films) ? coerceFilmListItems(films) : null;
-      }),
+      });
+    },
     create: (input: CreateFilmInput) => call(go, "POST", "/api/films", input, viewOf),
     get: (id: string) => call(go, "GET", `/api/films/${encodeURIComponent(id)}`, undefined, viewOf),
     save: (id: string, version: number, patch: Record<string, unknown>) =>

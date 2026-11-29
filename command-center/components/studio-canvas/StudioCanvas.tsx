@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CanvasActiveContext } from "./canvasActive";
-import { Activity, AlignLeft, Check, ChevronDown, Film, GitBranch, Hand, Layers, LayoutGrid, Maximize, Minus, MousePointer2, Palette, Plus, Projector, RotateCcw, Search, X, ZoomIn, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, ArrowRight, Check, ChevronDown, Film, GitBranch, Hand, Layers, LayoutGrid, Maximize, Minus, MousePointer2, Palette, Plus, Projector, RotateCcw, Search, X, ZoomIn, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
+import { hasLiveTarget, workspaceContext, workspaceHref } from "@/lib/studio/workspaceNavigation";
 import { useShell } from "@/components/shell/ShellContext";
 import { creditUnit, formatCredits } from "@/lib/credits";
 import { UPSELL_LINKS } from "@/lib/upsell";
@@ -16,6 +18,7 @@ import { refreshCredits } from "@/lib/credits-live";
 import { coerceJobs, isActiveStatus, type StudioJob } from "@/lib/creative/studio";
 import { studioTilesFor } from "@/lib/navigation";
 import {
+  CANVAS_DRAFT_MAX,
   EMPTY_STATE,
   KIND_SPEC,
   COMPOSER_H,
@@ -75,8 +78,6 @@ const DOCK_ROOM = 80;
 const FOCUS_Y = 120;
 /** Where the app's header offers this page its bar (components/Header.tsx, Studio only). */
 export const BAR_SLOT_ID = "studio-bar-slot";
-/** The project last opened on the Timeline, in this browser (localStorage), so the view toggle can return to it. */
-export const TIMELINE_FILM_KEY = "ns.studio.timeline.film";
 
 const makeId = () => {
   try {
@@ -171,6 +172,7 @@ export function StudioCanvas({
   const [mode, setMode] = useState<"select" | "hand">("select");
   const [mapOpen, setMapOpen] = useState(true);
   const [firstRunDone, setFirstRunDone] = useState(false);
+  const transferredBrief = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** The node whose Retry chip was pressed: its inspector refills from the failed job once, then clears this. */
   const [retryFor, setRetryFor] = useState<string | null>(null);
@@ -228,7 +230,14 @@ export function StudioCanvas({
   }, [key]);
   useEffect(() => {
     if (!loaded || !key) return;
-    const id = setTimeout(() => setSaved(saveLayout(storage(), key, canvas)), 250);
+    const id = setTimeout(() => {
+      const persisted = saveLayout(storage(), key, canvas);
+      setSaved(persisted);
+      if (persisted && transferredBrief.current === key && canvas.nodes.length) {
+        transferredBrief.current = null;
+        try { sessionStorage.removeItem(key + ":brief"); } catch { /* Storage is optional. */ }
+      }
+    }, 250);
     return () => clearTimeout(id);
   }, [canvas, loaded, key]);
 
@@ -846,7 +855,7 @@ export function StudioCanvas({
         sheet={narrow}
         onClose={() => setInspecting(false)}
         onDraft={(words) => {
-          if (words !== sel.draft) patchNode(sel.id, { draft: words.slice(0, 4000) });
+          if (words !== sel.draft) patchNode(sel.id, { draft: words.slice(0, CANVAS_DRAFT_MAX) });
         }}
         onCreated={(jobId) => attachJob(sel.id, jobId)}
         onWire={(from) => wire(from, sel.id)}
@@ -916,7 +925,18 @@ export function StudioCanvas({
     />
   );
   const firstRun = showFirstRun ? (
-    <FirstRun key={key} filmStudio={filmStudio} draftChannel={draftChannel} phone={narrow} onRecipe={startRecipe} onBlank={() => setFirstRunDone(true)} />
+    <FirstRun key={key} storageKey={key} filmStudio={filmStudio} draftChannel={draftChannel} phone={narrow}
+      onRecipe={(recipe, words) => {
+        transferredBrief.current = key;
+        startRecipe(recipe, words);
+      }}
+      onBlank={(idea) => {
+        if (idea) {
+          transferredBrief.current = key;
+          addNode("prompt", undefined, { draft: idea });
+        }
+        else setFirstRunDone(true);
+      }} />
   ) : null;
   const live = (
     <div className="sr-only" role="status" aria-live="polite">
@@ -1067,7 +1087,7 @@ export function StudioCanvas({
                 jobs={jobs}
                 data={data}
                 onDraft={(words) => {
-                  if (words !== n.draft) patchNode(n.id, { draft: words.slice(0, 4000) });
+                  if (words !== n.draft) patchNode(n.id, { draft: words.slice(0, CANVAS_DRAFT_MAX) });
                 }}
                 onCreated={(jobId) => {
                   attachJob(n.id, jobId);
@@ -1233,19 +1253,10 @@ export function ProjectBar({
   const c = t.studioCanvas;
   const path = useChannelPath();
   const { operator, features } = useShell();
-  // The Timeline opens the project last opened there (this browser only) when the canvas has none of its own.
-  const [lastFilm, setLastFilm] = useState<string | null>(null);
-  useEffect(() => {
-    try {
-      const v = window.localStorage.getItem(TIMELINE_FILM_KEY);
-      setLastFilm(v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
-    } catch {
-      setLastFilm(null);
-    }
-  }, []);
-  const film = filmId ?? lastFilm;
-  const timelineHref = path(film ? `/studio?view=timeline&film=${film}` : "/studio?view=timeline");
-  const liveHref = path(film ? `/studio?view=live&film=${film}` : "/studio?view=live");
+  const context = workspaceContext(useSearchParams(), filmId);
+  const canvasHref = path(workspaceHref("canvas", context));
+  const timelineHref = path(workspaceHref("timeline", context));
+  const liveHref = path(workspaceHref("live", context));
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1265,7 +1276,7 @@ export function ProjectBar({
   // The Timeline view answers "not open yet" unless projects are on (studio/page.tsx passes the same switch), so the way in is
   // offered only then. On the Timeline itself it stays, or the person would have no way back from that page.
   const timelineOpen = filmStudio || view === "timeline";
-  const liveOpen = filmStudio || view === "live";
+  const liveOpen = filmStudio || view === "live" || hasLiveTarget(context, features.aiChat);
   return (
     <div className={inline ? "cv-pbar is-inline" : "cv-pbar"}>
       <div className="relative min-w-0" ref={menu}>
@@ -1279,7 +1290,7 @@ export function ProjectBar({
         {open && (
           <div className="cv-pop" role="menu" aria-label={c.switcher}>
             <p className="cv-pop-h">{c.views}</p>
-            <MenuLink href={path("/studio")} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
+            <MenuLink href={canvasHref} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
             {liveOpen && <MenuLink href={liveHref} icon={<Activity aria-hidden className="size-4" />} label={t.studioLive.label} current={view === "live"} testid="menu-live" />}
             {/* The Canvas|Timeline toggle is desk-only; on a phone the Timeline is reached from here. */}
             {timelineOpen && <MenuLink href={timelineHref} icon={<AlignLeft aria-hidden className="size-4" />} label={c.timeline} current={view === "timeline"} testid="menu-timeline" />}
@@ -1296,7 +1307,7 @@ export function ProjectBar({
       </div>
       {(timelineOpen || liveOpen) && (
         <div className="cv-seg cv-deskonly" role="group" aria-label={c.views}>
-          <Link href={path("/studio")} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
+          <Link href={canvasHref} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
             <GitBranch aria-hidden className="size-4" /> {c.viewCanvas}
           </Link>
           {liveOpen && <Link href={liveHref} aria-current={view === "live" ? "page" : undefined} data-testid="view-live">
@@ -1490,97 +1501,125 @@ function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "ad
 type DraftChannel = { id: string; name: string } | null;
 
 type Tile = "image" | "video" | "voice" | "project";
-const TILES: readonly Tile[] = ["image", "video", "voice", "project"];
+const TILES: readonly Tile[] = ["project", "image", "video", "voice"];
 /** What each tile lays out: fixed chains, no planning call (a server-side planner comes later). */
 const TILE_RECIPE: Record<Exclude<Tile, "project">, Recipe> = { image: "promptImage", video: "promptVideo", voice: "promptVoice" };
 const TILE_ICON: Record<Tile, LucideIcon> = { image: KIND_ICONS.image, video: KIND_ICONS.video, voice: KIND_ICONS.voice, project: Projector };
 
-/**
- * The empty canvas: "What shall we make?" with one idea box and four big tiles. Nightshift lays out the chain (the person does
- * not wire anything), fits it, and opens the first making step with the idea in it. A tile whose tools are not on sale, or
- * "Finished video" while projects are off, is shown and refused.
- */
-function FirstRun({ filmStudio, draftChannel, phone, onRecipe, onBlank }: { filmStudio: boolean; draftChannel?: DraftChannel; phone: boolean; onRecipe: (r: Recipe, words?: string) => void; onBlank: () => void }) {
+/** Keep an unfinished idea in this tab across reloads and changes between the phone and desktop layouts. */
+function FirstRun({ storageKey, filmStudio, draftChannel, phone, onRecipe, onBlank }: {
+  storageKey: string | null; filmStudio: boolean; draftChannel?: DraftChannel; phone: boolean;
+  onRecipe: (r: Recipe, words: string) => void; onBlank: (idea: string) => void;
+}) {
   const { t } = useI18n();
   const c = t.studioCanvas.firstRun;
   const path = useChannelPath();
   const { tools: availability } = useShell();
-  const [words, setWords] = useState("");
+  const briefKey = storageKey ? storageKey + ":brief" : null;
+  const [words, setWords] = useState(() => {
+    try { return briefKey ? (sessionStorage.getItem(briefKey) ?? "") : ""; }
+    catch { return ""; }
+  });
   const [composing, setComposing] = useState(false);
   const filmTile = useRef<HTMLButtonElement>(null);
+  const briefField = useRef<HTMLTextAreaElement>(null);
+  const updateBrief = (idea: string) => {
+    setWords(idea);
+    if (!briefKey) return;
+    try {
+      if (idea) sessionStorage.setItem(briefKey, idea);
+      else sessionStorage.removeItem(briefKey);
+    } catch { /* The brief remains editable when browser storage is unavailable. */ }
+  };
   if (composing && filmStudio && draftChannel !== undefined) {
     return (
       <div className="cv-empty cv-film-draft fs-root">
         <NewFilmProject initialTopic={words} channel={draftChannel}
           onCancel={(source) => {
-            setWords(source);
+            updateBrief(source);
             setComposing(false);
             requestAnimationFrame(() => filmTile.current?.focus());
           }}
-          onCreated={() => setComposing(false)}
+          onCreated={() => { updateBrief(""); setComposing(false); }}
         />
       </div>
     );
   }
-  const closedIn = (r: Recipe) => recipeState(r, () => "x").nodes.some((n) => !kindOpen(availability, n.kind));
-  const closed = (tile: Tile) => (tile === "project" ? !filmStudio : closedIn(TILE_RECIPE[tile]));
+
+  const available = TILES.filter((tile) => tile === "project" ? filmStudio
+    : recipeState(TILE_RECIPE[tile], () => "x").nodes.every((node) => kindOpen(availability, node.kind)));
+  const unavailable = TILES.filter((tile) => !available.includes(tile));
+  const idea = words.trim();
+  const longBrief = idea.length > CANVAS_DRAFT_MAX;
+  const canOpenProjectWithIdea = filmStudio && draftChannel !== undefined;
+  const selectOverflow = () => {
+    const field = briefField.current;
+    if (!field) return;
+    const start = words.indexOf(idea);
+    const limit = start + CANVAS_DRAFT_MAX;
+    // Keep the whole character selected when a surrogate pair crosses the node's storage limit.
+    const from = /[\uD800-\uDBFF]/.test(words[limit - 1]) ? limit - 1 : limit;
+    field.focus();
+    field.setSelectionRange(from, start + idea.length);
+  };
+
   return (
-    <section className="cv-empty" aria-labelledby="cv-empty-title" data-testid="canvas-first-run">
-      {/* A slow wash of the studio's colours behind the first question: decoration, says nothing, still under reduced motion. */}
+    <section className="cv-empty cv-launcher" aria-labelledby="cv-empty-title" data-testid="canvas-first-run">
       <AnimatedGradient className="cv-empty-glow" duration={14} />
       <div className="cv-ecard">
-        <h2 id="cv-empty-title">{c.ask}</h2>
-        <textarea
-          className="cv-inp cv-ask"
-          value={words}
-          onChange={(e) => setWords(e.target.value.slice(0, 4000))}
-          placeholder={c.askPlaceholder}
-          aria-label={c.ask}
-          data-testid="first-run-words"
-        />
-        <p className="cv-note">{c.askNote}</p>
-        <ul className="cv-tiles">
-          {TILES.map((tile) => {
-            const Icon = TILE_ICON[tile];
-            const off = closed(tile);
-            const body = (
-              <>
-                <span className="cv-tile-ic" aria-hidden>
-                  <Icon className="size-6" strokeWidth={1.7} />
-                </span>
-                <b>{c.tiles[tile].name}</b>
-                <span>{off ? t.studioCanvas.node.notAvailable : c.tiles[tile].desc}</span>
-              </>
-            );
-            return (
-              <li key={tile}>
-                {tile === "project" && !off && draftChannel === undefined ? (
-                  <Link href={path("/create/projects")} className="cv-tile" data-testid="tile-project">
-                    {body}
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    className="cv-tile"
-                    ref={tile === "project" ? filmTile : undefined}
-                    aria-disabled={off ? "true" : undefined}
-                    title={off ? t.studioCanvas.palette.closedWhy : undefined}
-                    onClick={() => {
-                      if (off) return;
-                      if (tile === "project") setComposing(true);
-                      else onRecipe(TILE_RECIPE[tile], words.trim());
-                    }}
-                    data-testid={`tile-${tile}`}
-                  >
-                    {body}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        <button type="button" className="cv-link" onClick={onBlank} data-testid="recipe-blank" title={(phone ? c.blankPhone : c.blank).desc}>
-          {c.blankLink}
+        <h2 id="cv-empty-title"><label htmlFor="cv-brief">{c.ask}</label></h2>
+        <textarea ref={briefField} id="cv-brief" className="cv-inp cv-ask" rows={2} value={words}
+          onChange={(e) => updateBrief(e.target.value)} placeholder={c.askPlaceholder}
+          aria-describedby="cv-start-hint" aria-invalid={longBrief && !canOpenProjectWithIdea ? true : undefined} data-testid="first-run-words" />
+        <p className="cv-note" id="cv-start-hint" aria-live="polite">
+          {longBrief ? (canOpenProjectWithIdea ? c.briefLimitProject : c.briefLimit) : c.askNote}
+        </p>
+        {longBrief && <button className="cv-brief-fix" type="button" onClick={selectOverflow}>{c.selectExcess}</button>}
+        {available.length > 0 && (
+          <ul className="cv-tiles">
+            {available.map((tile, index) => {
+              const Icon = TILE_ICON[tile];
+              const featured = index === 0;
+              const contents = (
+                <>
+                  <span className="cv-tile-mark" aria-hidden><Icon size={21} strokeWidth={1.7} /></span>
+                  <span className="cv-tile-label"><b>{c.tiles[tile].name}</b><span>{c.tiles[tile].desc}</span></span>
+                  <ArrowRight className="cv-tile-next" aria-hidden size={18} />
+                </>
+              );
+              return (
+                <li key={tile} className={featured ? "cv-tile-feature" : undefined} data-medium={tile}>
+                  {tile === "project" && draftChannel === undefined ? (
+                    <Link href={path("/create/projects")} className="cv-tile" data-testid="tile-project">{contents}</Link>
+                  ) : (
+                    <button type="button" className="cv-tile" data-testid={`tile-${tile}`}
+                      disabled={longBrief && tile !== "project"}
+                      ref={tile === "project" ? filmTile : undefined} onClick={() => {
+                        if (tile === "project") setComposing(true);
+                        else onRecipe(TILE_RECIPE[tile], idea);
+                      }}>{contents}</button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {unavailable.length > 0 && (
+          <div className="cv-unavailable">
+            <span>{t.studioCanvas.node.notAvailable}</span>
+            <ul aria-label={t.studioCanvas.node.notAvailable}>
+              {unavailable.map((tile) => (
+                <li key={tile}><button type="button" disabled aria-disabled="true" title={tile === "project" ? t.studioCanvas.node.notAvailable : t.studioCanvas.palette.closedWhy} data-testid={`tile-${tile}`}>
+                  {c.tiles[tile].name}<span className="sr-only"> · {t.studioCanvas.node.notAvailable}</span>
+                </button></li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <button type="button" className="cv-start-blank" disabled={longBrief} data-testid="recipe-blank"
+          title={idea ? c.keepIdea : (phone ? c.blankPhone : c.blank).desc}
+          onClick={() => onBlank(idea)}>
+          <LayoutGrid size={16} aria-hidden /> {idea ? c.keepIdea : c.blankLink}
         </button>
       </div>
     </section>

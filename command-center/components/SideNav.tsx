@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Ellipsis } from "lucide-react";
 import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
-import { reopenCollapsedStudioAi } from "@/lib/brain/dock-nav";
+import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { ICONS } from "@/components/navigation/navIcons";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
@@ -188,7 +188,7 @@ function BottomBar() {
             const shortLabel = key === "studio" || key === "nightshiftAi" || key === "brain" ? t.studioCanvas.rail[key] : label;
             return (
               <li key={key} className="flex min-w-0 justify-center">
-                <Link href={path(href)} onNavigate={key === "nightshiftAi" ? reopenCollapsedStudioAi : undefined}
+                <Link href={path(href)} onNavigate={key === "nightshiftAi" ? revealHiddenStudioAi : undefined}
                   aria-current={active ? (pathname === path(href.split("?")[0]) ? "page" : "location") : undefined}
                   className="ns-tab w-full min-w-0" aria-label={label}>
                   <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>

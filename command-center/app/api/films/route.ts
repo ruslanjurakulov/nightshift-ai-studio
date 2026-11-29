@@ -24,15 +24,17 @@ const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => type
 const chars = (s: string) => [...s].length;
 
 /**
- * GET: the open workspace's projects (`?archived=1` for the archived ones), read through RLS as the member. Nothing is written.
+ * GET: the open workspace's newest projects (`?archived=1` for archived ones). The picker's `scope=all` reads every
+ * matching project up to the workspace limit. Both reads use the member's RLS scope.
  */
 export async function GET(request: Request) {
   const gate = await filmGate();
   if (!gate.ok) return gate.response;
   const org = await currentFilmOrg();
   if (!org) return filmFail("org_required", 400);
-  const archived = new URL(request.url).searchParams.get("archived") === "1";
-  const read = await listFilms(gate.supabase, org.id, archived);
+  const query = new URL(request.url).searchParams;
+  const archived = query.get("archived") === "1";
+  const read = await listFilms(gate.supabase, org.id, archived, query.get("scope") === "all" ? "all" : "recent");
   if (!read.ok) return read.error === "not_available" ? filmFail("not_available", 503) : filmFail("failed", 502);
   return NextResponse.json({ films: read.films }, { headers: NO_STORE });
 }

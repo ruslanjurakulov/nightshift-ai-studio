@@ -350,3 +350,68 @@ describe("in every language", () => {
     }
   });
 });
+
+describe("clip inspector navigation", () => {
+  it("moves between the preview, clip controls and the selected timeline clip without changing the draft", () => {
+    const doc = videoDoc();
+    const original = doc.tracks[0].clips[0];
+    doc.tracks[0].clips.push({ ...original, id: "clip-two" });
+    mount(doc);
+    const { clipInspector: labels, workareas } = te.core;
+    const areas = within(screen.getByRole("navigation", { name: workareas.label }));
+    fireEvent.click(areas.getByRole("button", { name: workareas.inspector }));
+    const controls = () => within(screen.getByRole("group", { name: labels.tools }));
+    expect(document.activeElement).toBe(controls().getByRole("button", { name: labels.edit }));
+    expect(screen.queryByRole("region", { name: labels.audio })).toBeNull();
+    fireEvent.click(controls().getByRole("button", { name: labels.audio }));
+    expect(screen.getByRole("region", { name: labels.audio }).contains(volume())).toBe(true);
+    expect(screen.queryByRole("region", { name: labels.edit })).toBeNull();
+    const track = within(screen.getByRole("list", { name: te.clipsTrack }));
+    const second = track.getAllByRole("button", { name: /beach\.mp4/ })[1];
+    fireEvent.click(second);
+    expect(controls().getByRole("button", { name: labels.audio }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: labels.back }));
+    expect(document.activeElement).toBe(second);
+    fireEvent.click(areas.getByRole("button", { name: workareas.media }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: te.core.mediaAndLayers }));
+    fireEvent.click(areas.getByRole("button", { name: workareas.captions }));
+    expect(document.activeElement?.hasAttribute("data-captions-panel")).toBe(true);
+    fireEvent.click(controls().getByRole("button", { name: labels.all }));
+    expect(screen.getByRole("region", { name: labels.edit })).toBeTruthy();
+    expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
+  });
+});
+
+describe("the first decoded preview frame", () => {
+  it("shows loading, waits for real video data, and stays ready while scrubbing the same clip", () => {
+    mount(videoDoc());
+    const video = document.querySelector<HTMLVideoElement>("[data-editor-preview-pin] video")!;
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    const overlay = document.createElement("video");
+    video.parentElement!.append(overlay);
+    fireEvent.loadedData(overlay);
+    fireEvent.error(overlay);
+    overlay.remove();
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    fireEvent.loadedMetadata(video);
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(te.core.previewLoading)).toBeNull();
+    fireEvent.seeking(video);
+    fireEvent.waiting(video);
+    expect(screen.queryByText(te.core.previewLoading)).toBeNull();
+  });
+
+  it("offers a retry for a failed stream and returns keyboard focus to playback", () => {
+    const reload = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    mount(videoDoc());
+    const video = document.querySelector<HTMLVideoElement>("[data-editor-preview-pin] video")!;
+    fireEvent.error(video);
+    expect(screen.getByText(te.core.previewFailed)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: te.core.retryPreview }));
+    expect(reload).toHaveBeenCalledOnce();
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: te.play }));
+    expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
+  });
+});

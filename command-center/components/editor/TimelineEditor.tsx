@@ -15,6 +15,9 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  Captions,
+  Clapperboard,
+  PanelsTopLeft,
   Pause,
   Play,
   Layers,
@@ -22,6 +25,7 @@ import {
   Redo2,
   Scissors,
   Shapes,
+  SlidersHorizontal,
   SkipBack,
   SkipForward,
   Mic,
@@ -32,6 +36,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { Chip } from "@/components/ui/Chip";
+import { ClipInspectorNav, focusEditorControl, type ClipInspectorSection } from "./ClipInspectorNav";
 import { EditorAssetList } from "./EditorAssetList";
 import { FilmClipSound } from "./FilmClipSound";
 import { hasFilmDialogueTiming } from "@/lib/editorFilmMix";
@@ -229,6 +234,7 @@ import {
 } from "@/lib/editorShapeModel";
 import { MAX_SHAPES, type ShapeKind } from "@/lib/editorShapes";
 import { ClipGradePanel, GradeFilterDefs } from "./ClipGradePanel";
+import { PreviewFeedback } from "./PreviewFeedback";
 import { ClipPicture, LookFilterDefs } from "./ClipPicture";
 import { ClipFxSections } from "./ClipFxSections";
 import { SoundBeatsSection } from "./ClipFxPackSections";
@@ -438,6 +444,11 @@ export function TimelineEditor({
   });
   const [playhead, setPlayhead] = useState(0);
   // The editor's own clipboard: one picture clip of this project (copy / paste), never the system's.
+  const [clipSection, setClipSection] = useState<ClipInspectorSection | null>(null);
+  // Compact layouts open on essentials. A later resize or a different clip keeps the editor's choice.
+  useEffect(() => {
+    if (window.matchMedia?.("(max-width: 1023.98px)").matches) setClipSection((current) => current ?? "edit");
+  }, []);
   const [clipboard, setClipboard] = useState<VideoClip | null>(null);
   const [playing, setPlaying] = useState(false);
   const [showSidecar, setShowSidecar] = useState(false);
@@ -719,6 +730,7 @@ export function TimelineEditor({
 
   // ── preview ────────────────────────────────────────────────────────────────
   const video = useRef<HTMLVideoElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
   useStickyOffsets(pinned);
   const at = clipAt(model, Math.min(playhead, Math.max(0, picture - 0.001)));
@@ -1470,6 +1482,16 @@ export function TimelineEditor({
   );
 
   const filmWorkspace = Boolean(doc.film_mix);
+  function openInspector(from: HTMLElement) {
+    if (!clip) {
+      focusEditorControl(from, ".editor-inspector");
+      return;
+    }
+    const next = clipSection ?? "edit";
+    setClipSection(next);
+    focusEditorControl(from, `[data-editor-inspector-section="${next}"]`);
+  }
+
   const frameAndGuides = (
     <>
       <FramePicker width={model.width} height={model.height} onChange={(id) => apply(setFrame(model, id))} />
@@ -1791,6 +1813,13 @@ export function TimelineEditor({
                 {te.noPreview}
               </p>
             )}
+            {src && !still && (
+              <PreviewFeedback key={src} monitor={pinned} video={video} onRetry={() => {
+                failedPreviews.current.delete(src);
+                video.current?.load();
+                playButton.current?.focus({ preventScroll: true });
+              }} />
+            )}
             {at && model.film_mix && (
               <FilmPictureTransition clips={clips} index={at.index} time={playhead} assets={assets} frame={model}
                 playing={playing} shuttle={shuttle} onError={refreshPreviewLinks} />
@@ -1900,6 +1929,21 @@ export function TimelineEditor({
             })}
             <PreviewGuides frame={model} value={guides} />
           </div>
+          <nav className="editor-mobile-areas" aria-label={core.workareas.label}>
+            <button type="button" onClick={(e) => focusEditorControl(e.currentTarget,
+              clip ? "[data-editor-selected-clip]" : "[data-editor-split]")}>
+              <Clapperboard aria-hidden size={16} />{core.workareas.tracks}
+            </button>
+            <button type="button" onClick={(e) => focusEditorControl(e.currentTarget, "[data-editor-media-controls]")}>
+              <PanelsTopLeft aria-hidden size={16} />{core.workareas.media}
+            </button>
+            <button type="button" onClick={(e) => openInspector(e.currentTarget)}>
+              <SlidersHorizontal aria-hidden size={16} />{core.workareas.inspector}
+            </button>
+            <button type="button" onClick={(e) => focusEditorControl(e.currentTarget, "[data-captions-panel]")}>
+              <Captions aria-hidden size={16} />{core.workareas.captions}
+            </button>
+          </nav>
           </div>
           <p className="m-0 text-center text-xs text-[var(--color-muted)]">
             {te.previewNote}
@@ -1948,6 +1992,7 @@ export function TimelineEditor({
               </button>
               <button
                 type="button"
+                ref={playButton}
                 onClick={togglePlay}
                 aria-label={playing ? te.pause : te.play}
                 className="btn-primary editor-play-toggle inline-flex size-11 items-center justify-center"
@@ -2003,6 +2048,7 @@ export function TimelineEditor({
               type="button"
               className="ns-chip min-h-11 justify-center aria-disabled:opacity-55"
               data-editor-timeline=""
+              data-editor-split=""
               aria-label={`${te.split} (S)`}
               aria-keyshortcuts="S"
               aria-disabled={!canSplitAtPlayhead || undefined}
@@ -2012,6 +2058,12 @@ export function TimelineEditor({
               {te.split}
               <kbd aria-hidden className="text-xs text-[var(--color-muted)]">S</kbd>
             </button>
+            {clip && (
+              <button type="button" className="ns-chip min-h-11"
+                onClick={(e) => openInspector(e.currentTarget)}>
+                <SlidersHorizontal aria-hidden className="size-4" />{core.clipInspector.tools}
+              </button>
+            )}
             <TimelineViewBar view={view} />
             <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
           </div>
@@ -2065,7 +2117,7 @@ export function TimelineEditor({
           </div>
           <div className="editor-media-group contents">
           {filmWorkspace && <h2 className="editor-media-title">{te.core.mediaAndLayers}</h2>}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="group" aria-label={core.mediaAndLayers} tabIndex={-1} data-editor-media-controls="">
             <button
               type="button"
               onClick={() => setAdding((a) => !a)}
@@ -2281,6 +2333,7 @@ export function TimelineEditor({
         </div>
         {/* inspector */}
         <aside
+          tabIndex={-1}
           className="editor-inspector panel flex min-w-0 flex-col gap-3 p-5 sm:p-6"
           aria-label={
             clip
@@ -2430,6 +2483,9 @@ export function TimelineEditor({
             <>
             <ClipInspector
               key={clip.id}
+              asset={assets[clip.asset_id]}
+              section={clipSection ?? "all"}
+              onSection={setClipSection}
               n={clipIndex + 1}
               clip={clip}
               sourceS={srcLen(clip)}
@@ -2723,6 +2779,9 @@ function NumberField({
 }
 
 function ClipInspector({
+  asset,
+  section,
+  onSection,
   n,
   clip,
   sourceS,
@@ -2756,6 +2815,9 @@ function ClipInspector({
   onMove,
   onDelete,
 }: {
+  asset?: EditorAsset;
+  section: ClipInspectorSection;
+  onSection: (s: ClipInspectorSection) => void;
   n: number;
   clip: VideoClip;
   sourceS: number | null;
@@ -2803,184 +2865,190 @@ function ClipInspector({
   const id = useId();
   return (
     <>
-      <h2 className="m-0 text-sm font-semibold">
-        {fmt(te.clipHeading, { n })}
-      </h2>
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField
-          label={te.trimIn}
-          value={clip.in_s}
-          min={0}
-          max={clip.out_s}
-          step={0.1}
-          onCommit={onIn}
-        />
-        <NumberField
-          label={te.trimOut}
-          value={clip.out_s}
-          min={clip.in_s}
-          // a frozen clip's end is its hold length, not a place in the file
-          max={clip.freeze ? MAX_DURATION_S : (sourceS ?? undefined)}
-          step={0.1}
-          onCommit={onOut}
-        />
-      </div>
-      {speed}
-      <FitPicker fit={fit} still={still} onChange={onFit} />
-      <ClipGradePanel
-        grade={grade}
-        onChange={onGrade}
-        onReset={onGradeReset}
-      />
-      {fx}
-      {!filmSoundControl && (
-        <label className="tap-row flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={clip.audio}
-            disabled={audioLocked}
-            onChange={(e) => onAudio(e.target.checked)}
-            className="size-4 accent-[var(--color-primary)]"
-          />
-          {te.sound}
-        </label>
-      )}
-      {sound}
-      <fieldset
-        className="m-0 flex flex-col gap-1.5 border-0 p-0"
-        aria-describedby={`${id}-xf`}
-      >
-        <legend className="mb-1 p-0 text-xs text-[var(--color-muted)]">
-          {te.transition}
-        </legend>
-        <div className="flex flex-wrap gap-1.5">
-          {(["cut", "crossfade"] as const).map((kind) => {
-            const on = kind === "cut" ? crossfade <= 0 : crossfade > 0;
-            const disabled = kind === "crossfade" && !maxX && crossfade <= 0;
-            return (
-              <label
-                key={kind}
-                className="ns-chip"
-                data-radio=""
-                data-on={on ? "true" : undefined}
-                data-disabled={disabled ? "true" : undefined}
-              >
-                <input
-                  type="radio"
-                  name={`${id}-xf`}
-                  value={kind}
-                  checked={on}
-                  disabled={disabled}
-                  onChange={() =>
-                    onCrossfade(
-                      kind === "cut" ? 0 : Math.min(XFADE_DEFAULT_S, maxX),
-                    )
-                  }
-                  className="sr-only"
-                />
-                {kind === "cut" ? te.cut : te.crossfade}
-              </label>
-            );
-          })}
-        </div>
-        {crossfade > 0 && maxX ? (
+      <ClipInspectorNav asset={asset} n={n} section={section} onSection={onSection} />
+      <section className="editor-clip-section" aria-label={te.core.clipInspector.edit} hidden={section !== "all" && section !== "edit"}>
+        <div className="grid grid-cols-2 gap-2">
           <NumberField
-            label={te.crossfadeLength}
-            value={crossfade}
-            min={XFADE_MIN_S}
-            max={maxX}
+            label={te.trimIn}
+            value={clip.in_s}
+            min={0}
+            max={clip.out_s}
             step={0.1}
-            onCommit={onCrossfade}
+            onCommit={onIn}
           />
-        ) : null}
-        {crossfade > 0 && maxX ? (
-          <TransitionStylePicker
-            value={crossfadeStyle}
-            onChange={onCrossfadeStyle}
+          <NumberField
+            label={te.trimOut}
+            value={clip.out_s}
+            min={clip.in_s}
+            // a frozen clip's end is its hold length, not a place in the file
+            max={clip.freeze ? MAX_DURATION_S : (sourceS ?? undefined)}
+            step={0.1}
+            onCommit={onOut}
           />
-        ) : null}
-        {crossfade > 0 && onCrossfadeAll ? (
+        </div>
+        {speed}
+        <div className="flex flex-col gap-1">
           <button
             type="button"
-            onClick={onCrossfadeAll}
-            data-testid="crossfade-all"
-            className="btn-quiet inline-flex min-h-11 items-center self-start px-3 py-1.5 text-xs"
+            onClick={onSplit}
+            disabled={!canSplitHere}
+            aria-describedby={canSplitHere ? undefined : `${id}-split`}
+            className={`${quietBtn} self-start`}
           >
-            {t.editor.parity2b.transitionAll.button}
+            <Scissors className="size-3.5" aria-hidden />
+            {te.split}
           </button>
-        ) : null}
-        {crossfadeAllNote ? (
-          <p role="status" className="m-0 text-xs" data-testid="crossfade-all-note">
-            {crossfadeAllNote}
-          </p>
-        ) : null}
-        <p id={`${id}-xf`} className="m-0 text-xs text-[var(--color-muted)]">
-          {first
-            ? te.crossfadeFirst
-            : !maxX && crossfade <= 0
-              ? fmt(te.crossfadeTooShort, { min: XFADE_MIN_S })
-              : te.crossfadeHint}
-        </p>
-      </fieldset>
-      <div className="flex flex-col gap-1">
-        <button
-          type="button"
-          onClick={onSplit}
-          disabled={!canSplitHere}
-          aria-describedby={canSplitHere ? undefined : `${id}-split`}
-          className={`${quietBtn} self-start`}
-        >
-          <Scissors className="size-3.5" aria-hidden />
-          {te.split}
-        </button>
-        {!canSplitHere ? (
-          <p
-            id={`${id}-split`}
-            className="m-0 text-xs text-[var(--color-muted)]"
+          {!canSplitHere ? (
+            <p
+              id={`${id}-split`}
+              className="m-0 text-xs text-[var(--color-muted)]"
+            >
+              {clip.speed_curve ? te.fx.speed.splitCurve : te.splitHint}
+            </p>
+          ) : clip.reverse || clip.freeze ? (
+            <p className="m-0 text-xs text-[var(--color-muted)]">
+              {clip.reverse ? te.fx.speed.splitReversed : te.fx.speed.splitFrozen}
+            </p>
+          ) : null}
+        </div>
+        {copy}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => onMove(-1)}
+            disabled={first}
+            className={quietBtn}
           >
-            {clip.speed_curve ? te.fx.speed.splitCurve : te.splitHint}
-          </p>
-        ) : clip.reverse || clip.freeze ? (
+            <ArrowLeft className="size-3.5" aria-hidden />
+            {te.moveEarlier}
+          </button>
+          <button
+            type="button"
+            onClick={() => onMove(1)}
+            disabled={last}
+            className={quietBtn}
+          >
+            <ArrowRight className="size-3.5" aria-hidden />
+            {te.moveLater}
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            disabled={onlyClip}
+            className={`${quietBtn} text-[var(--color-fail)]`}
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+            {te.deleteClip}
+          </button>
+        </div>
+        {onlyClip ? (
           <p className="m-0 text-xs text-[var(--color-muted)]">
-            {clip.reverse ? te.fx.speed.splitReversed : te.fx.speed.splitFrozen}
+            {te.lastClip}
           </p>
         ) : null}
-      </div>
-      {copy}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => onMove(-1)}
-          disabled={first}
-          className={quietBtn}
+      </section>
+      <section className="editor-clip-section" aria-label={te.core.clipInspector.picture} hidden={section !== "all" && section !== "picture"}>
+        <FitPicker fit={fit} still={still} onChange={onFit} />
+        <ClipGradePanel
+          grade={grade}
+          onChange={onGrade}
+          onReset={onGradeReset}
+        />
+        {fx}
+      </section>
+      <section className="editor-clip-section" aria-label={te.core.clipInspector.audio} hidden={section !== "all" && section !== "audio"}>
+        {!filmSoundControl && (
+          <label className="tap-row flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={clip.audio}
+              disabled={audioLocked}
+              onChange={(e) => onAudio(e.target.checked)}
+              className="size-4 accent-[var(--color-primary)]"
+            />
+            {te.sound}
+          </label>
+        )}
+        {sound}
+      </section>
+      <section className="editor-clip-section" aria-label={te.core.clipInspector.transition} hidden={section !== "all" && section !== "transition"}>
+        <fieldset
+          className="m-0 flex flex-col gap-1.5 border-0 p-0"
+          aria-describedby={`${id}-xf`}
         >
-          <ArrowLeft className="size-3.5" aria-hidden />
-          {te.moveEarlier}
-        </button>
-        <button
-          type="button"
-          onClick={() => onMove(1)}
-          disabled={last}
-          className={quietBtn}
-        >
-          <ArrowRight className="size-3.5" aria-hidden />
-          {te.moveLater}
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={onlyClip}
-          className={`${quietBtn} text-[var(--color-fail)]`}
-        >
-          <Trash2 className="size-3.5" aria-hidden />
-          {te.deleteClip}
-        </button>
-      </div>
-      {onlyClip ? (
-        <p className="m-0 text-xs text-[var(--color-muted)]">
-          {te.lastClip}
-        </p>
-      ) : null}
+          <legend className="mb-1 p-0 text-xs text-[var(--color-muted)]">
+            {te.transition}
+          </legend>
+          <div className="flex flex-wrap gap-1.5">
+            {(["cut", "crossfade"] as const).map((kind) => {
+              const on = kind === "cut" ? crossfade <= 0 : crossfade > 0;
+              const disabled = kind === "crossfade" && !maxX && crossfade <= 0;
+              return (
+                <label
+                  key={kind}
+                  className="ns-chip"
+                  data-radio=""
+                  data-on={on ? "true" : undefined}
+                  data-disabled={disabled ? "true" : undefined}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-xf`}
+                    value={kind}
+                    checked={on}
+                    disabled={disabled}
+                    onChange={() =>
+                      onCrossfade(
+                        kind === "cut" ? 0 : Math.min(XFADE_DEFAULT_S, maxX),
+                      )
+                    }
+                    className="sr-only"
+                  />
+                  {kind === "cut" ? te.cut : te.crossfade}
+                </label>
+              );
+            })}
+          </div>
+          {crossfade > 0 && maxX ? (
+            <NumberField
+              label={te.crossfadeLength}
+              value={crossfade}
+              min={XFADE_MIN_S}
+              max={maxX}
+              step={0.1}
+              onCommit={onCrossfade}
+            />
+          ) : null}
+          {crossfade > 0 && maxX ? (
+            <TransitionStylePicker
+              value={crossfadeStyle}
+              onChange={onCrossfadeStyle}
+            />
+          ) : null}
+          {crossfade > 0 && onCrossfadeAll ? (
+            <button
+              type="button"
+              onClick={onCrossfadeAll}
+              data-testid="crossfade-all"
+              className="btn-quiet inline-flex min-h-11 items-center self-start px-3 py-1.5 text-xs"
+            >
+              {t.editor.parity2b.transitionAll.button}
+            </button>
+          ) : null}
+          {crossfadeAllNote ? (
+            <p role="status" className="m-0 text-xs" data-testid="crossfade-all-note">
+              {crossfadeAllNote}
+            </p>
+          ) : null}
+          <p id={`${id}-xf`} className="m-0 text-xs text-[var(--color-muted)]">
+            {first
+              ? te.crossfadeFirst
+              : !maxX && crossfade <= 0
+                ? fmt(te.crossfadeTooShort, { min: XFADE_MIN_S })
+                : te.crossfadeHint}
+          </p>
+        </fieldset>
+      </section>
     </>
   );
 }
