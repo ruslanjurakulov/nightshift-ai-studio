@@ -873,10 +873,14 @@ export function TimelineEditor({
 
   // Timeline zoom and snapping, the single-key shortcuts, the playhead slider's snapping.
   const view = useTimelineView({ total, playhead, playing });
-  const canSplitAtPlayhead = at !== null && canSplit(model, at.clip.id, playhead);
+  const clip =
+    selected?.kind === "clip"
+      ? (clips.find((c) => c.id === selected.id) ?? null)
+      : null;
+  const canSplitAtPlayhead = clip !== null && canSplit(model, clip.id, playhead);
   function splitAtPlayhead() {
-    if (!at || !canSplitAtPlayhead) return;
-    const out = splitClip(model, at.clip.id, playhead);
+    if (!clip) return;
+    const out = splitClip(model, clip.id, playhead);
     if (out) apply(out.model);
   }
   useEditorShortcuts({ model, selected, playhead, total, togglePlay, seekCut, splitAtPlayhead, setPlayhead, setPlaying, apply, view, onOverlayRemoved: () => { overlayFocus.current = "add"; }, onShapeRemoved: () => { shapeFocus.current = "add"; }, clipboard, setClipboard, onClipInserted: (id) => setSelected({ kind: "clip", id }), onCore: (a) => onCore(a) });
@@ -1081,10 +1085,6 @@ export function TimelineEditor({
   }
 
   // ── tools ─────────────────────────────────────────────────────────────────
-  const clip =
-    selected?.kind === "clip"
-      ? (clips.find((c) => c.id === selected.id) ?? null)
-      : null;
   const clipIndex = clip ? clips.findIndex((c) => c.id === clip.id) : -1;
   const text =
     selected?.kind === "text"
@@ -1264,12 +1264,6 @@ export function TimelineEditor({
       case "toolSlide":
         return setTool("slide");
     }
-  }
-
-  function onSplit() {
-    if (!clip) return;
-    const out = splitClip(model, clip.id, playhead);
-    if (out) apply(out.model);
   }
 
   function onAddText() {
@@ -2052,6 +2046,7 @@ export function TimelineEditor({
               data-editor-split=""
               aria-label={`${te.split} (S)`}
               aria-keyshortcuts="S"
+              title={canSplitAtPlayhead ? te.split : (clip?.speed_curve ? te.fx.speed.splitCurve : te.splitSelectionHint)}
               aria-disabled={!canSplitAtPlayhead || undefined}
               onClick={splitAtPlayhead}
             >
@@ -2492,7 +2487,7 @@ export function TimelineEditor({
               n={clipIndex + 1}
               clip={clip}
               sourceS={srcLen(clip)}
-              canSplitHere={clip.id === at?.clip.id ? canSplitAtPlayhead : canSplit(model, clip.id, playhead)}
+              canSplitHere={canSplitAtPlayhead}
               onlyClip={model.clips.length <= 1}
               first={clipIndex === 0}
               last={clipIndex === clips.length - 1}
@@ -2590,7 +2585,7 @@ export function TimelineEditor({
                 setCrossfadeAllNote(r.changed ? fmt(ta.done[countForm(r.changed, locale)], { n: r.changed }) : ta.none);
               }}
               crossfadeAllNote={crossfadeAllNote}
-              onSplit={onSplit}
+              onSplit={splitAtPlayhead}
               onMove={(by) => apply(moveClip(model, clip.id, by))}
               onDelete={() => apply(removeClip(model, clip.id))}
             />

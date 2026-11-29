@@ -130,7 +130,7 @@ export const coreEn = {
     verticalOnly: "App areas are drawn on a 9:16 frame.",
   },
   keys: {
-    splitMod: "Split at the playhead while the timeline has focus (elsewhere it opens the command palette)",
+    splitMod: "Split the selected clip at the playhead while the timeline has focus (elsewhere it opens the command palette)",
     shuttleBack: "Play backwards (again: faster)",
     shuttleStop: "Stop",
     shuttleForward: "Play forwards (again: faster)",
