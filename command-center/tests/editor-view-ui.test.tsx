@@ -18,6 +18,7 @@ import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 import { fmt } from "@/lib/i18n";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
+import { TimelineOverview } from "@/components/editor/TimelineOverview";
 import { newDocForAsset, type EditorAsset } from "@/lib/editor";
 
 /** The zoom readout lives in the timeline-view toolbar; the clip colour panel also shows "N%" readouts. */
@@ -176,6 +177,23 @@ describe("zoom and snap", () => {
     });
     expect(ev.defaultPrevented).toBe(true);
     expect(Number((level() ?? "").replace(/\D/g, ""))).toBeGreaterThan(100);
+  });
+
+  it("measures the clip lane on initial mount without waiting for resize or counting a label past the last frame", () => {
+    const scroller = document.createElement("div");
+    const lane = scroller.appendChild(document.createElement("div"));
+    Object.defineProperty(scroller, "clientWidth", { value: 250, configurable: true });
+    Object.defineProperty(scroller, "scrollWidth", { value: 1020 });
+    Object.defineProperty(lane, "clientWidth", { value: 1000 });
+    const ui = <I18nProvider locale="en">
+      <TimelineOverview scroller={scroller} clips={[]} playhead={0} total={10} onFollowPlayback={() => {}} />
+    </I18nProvider>;
+    const first = render(ui);
+    expect(screen.getByRole("slider", { name: te.core.overview.pan }).getAttribute("max")).toBe("750");
+    first.unmount();
+    Object.defineProperty(scroller, "clientWidth", { value: 1000 });
+    render(ui);
+    expect(screen.queryByRole("slider", { name: te.core.overview.pan })).toBeNull();
   });
 
   it("pans the full-cut overview at Fit without seeking, and returns to a paused frame at the same zoom", () => {

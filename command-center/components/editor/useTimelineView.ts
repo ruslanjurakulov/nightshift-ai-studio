@@ -32,6 +32,11 @@ export interface TimelineView {
   setScroller: (el: HTMLDivElement | null) => void;
 }
 
+/** The clip lane is the project clock. Labels and edge handles can contribute to native scrollWidth beyond it. */
+export function timelineStripWidth(scroller: HTMLElement): number {
+  return scroller.firstElementChild?.clientWidth || scroller.scrollWidth;
+}
+
 export function useTimelineView({
   total,
   playhead,
@@ -53,7 +58,7 @@ export function useTimelineView({
   live.current = { zoom, total, playhead, viewport };
   /** The strip's real width: its own measure (it is at least 44px a clip, so it can be wider than zoom x window), else the formula. */
   const stripWidth = useCallback(
-    (el: HTMLElement) => el.scrollWidth || contentWidth(el.clientWidth, live.current.zoom),
+    (el: HTMLElement) => timelineStripWidth(el) || contentWidth(el.clientWidth, live.current.zoom),
     [],
   );
 

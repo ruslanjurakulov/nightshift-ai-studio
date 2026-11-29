@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } 
 import { LocateFixed } from "lucide-react";
 import { clipLength, formatTime, type VideoClip } from "@/lib/editor";
 import { useI18n } from "@/lib/i18n/context";
+import { timelineStripWidth } from "./useTimelineView";
 
 export function TimelineOverview({ scroller, clips, selectedClipId, playhead, total, onFollowPlayback }: {
   scroller: HTMLDivElement | null;
@@ -21,7 +22,7 @@ export function TimelineOverview({ scroller, clips, selectedClipId, playhead, to
     if (!scroller) return;
     const measure = () => {
       const viewport = scroller.clientWidth;
-      const content = scroller.scrollWidth;
+      const content = timelineStripWidth(scroller);
       const left = Math.max(0, Math.min(scroller.scrollLeft, content - viewport));
       setMetrics(old => old.left === left && old.viewport === viewport && old.content === content
         ? old : { left, viewport, content });
