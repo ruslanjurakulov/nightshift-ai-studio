@@ -7,29 +7,29 @@ import type { CoreDictionary } from "./en";
  */
 export const coreUz: CoreDictionary = {
   sentencePlan: {
-    "pause": "Jumla o‘rniga undan oldingi oraliqni kesish",
+    "pause": "Jumla oʻrniga undan oldingi oraliqni kesish",
     "gapImpact": "Subtitrlar orasidagi oraliqni avval tinglang. Shu oraliqdagi tasvir va ovoz kesiladi, jumla va keyingi materiallar oldinga suriladi.",
     "pending": "Taymlayndagi taklif",
     "original": "Asl klip bilan solishtirish",
-    "title": "Transkript bo‘yicha tahrir rejasi",
+    "title": "Transkript boʻyicha tahrir rejasi",
     "sentence": "Tanlangan klipdagi jumla",
     "choose": "Jumlani tanlang",
-    "getCaptions": "Vaqtli subtitr qo‘shish yoki import qilish",
+    "getCaptions": "Vaqtli subtitr qoʻshish yoki import qilish",
     "cut": "Shu jumlani kesish",
     "effect": "Kutubxonadagi ovoz effekti",
-    "none": "Ovoz effekti qo‘shilmasin",
-    "uploadSound": "Bu yerga ovoz qo‘yish uchun kutubxonaga audio fayl yuklang.",
-    "locate": "Shu kadrga o‘tish",
+    "none": "Ovoz effekti qoʻshilmasin",
+    "uploadSound": "Bu yerga ovoz qoʻyish uchun kutubxonaga audio fayl yuklang.",
+    "locate": "Shu kadrga oʻtish",
     "cutImpact": "Tasvir, ovoz va subtitr kesiladi. Keyingi materiallar shu oraliq davomiyligicha oldinga suriladi.",
     "audio": "Ovoz",
     "price": "Mahalliy montaj · 0 kredit",
-    "apply": "Tanlangan amallarni qo‘llash",
-    "applied": "Qo‘llandi. Avvalgi montajga qaytish uchun Bekor qilishni bosing.",
+    "apply": "Tanlangan amallarni qoʻllash",
+    "applied": "Qoʻllandi. Avvalgi montajga qaytish uchun Bekor qilishni bosing.",
     "problems": {
       "empty": "Kesishni yoki ovoz effektini tanlang.",
-      "range": "Bu oraliqni aynan ko‘rsatilgan joydan kesib bo‘lmaydi. Subtitr vaqtini o‘zgartiring yoki qo‘lda kesing.",
-      "layers": "Bu oraliq boshqa klip yoki qatlamga ham tegadi. Taymlaynda qo‘lda tahrirlang.",
-      "audio": "Ovoz shu kadrga sig‘maydi. Qisqaroq fayl yoki boshqa jumlani tanlang."
+      "range": "Bu oraliqni aynan koʻrsatilgan joydan kesib boʻlmaydi. Subtitr vaqtini oʻzgartiring yoki qoʻlda kesing.",
+      "layers": "Bu oraliq boshqa klip yoki qatlamga ham tegadi. Taymlaynda qoʻlda tahrirlang.",
+      "audio": "Ovoz shu kadrga sigʻmaydi. Qisqaroq fayl yoki boshqa jumlani tanlang."
     }
   },
   previewLoading: "Klip yuklanmoqda…",
