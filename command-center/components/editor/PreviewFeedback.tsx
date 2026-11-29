@@ -37,7 +37,7 @@ export function PreviewFeedback({ video, still, children, onRetry }: {
       {children}
       {phase !== "ready" && (
         <div className="editor-preview-message" data-phase={phase}>
-          <p className="m-0" role="status">{phase === "failed" ? t.editor.core.previewFailed : t.editor.core.previewLoading}</p>
+          <p className="m-0" aria-live="polite">{phase === "failed" ? t.editor.core.previewFailed : t.editor.core.previewLoading}</p>
           {phase === "failed" && <button type="button" onClick={() => {
             setPhase("loading");
             onRetry();
