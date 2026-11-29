@@ -6,7 +6,7 @@
  * "not enough credits" without the way to add them; and Space playing the film while a person types in the Library search.
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { studioTimelineEn as c } from "../lib/i18n/studio-timeline/en";
 import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
@@ -107,6 +107,69 @@ describe("honest states", () => {
     answer = () => ({ status: 200, body: { film: film() } });
     fireEvent.click(screen.getByRole("button", { name: c.retry }));
     await screen.findByTestId("lanes");
+  });
+});
+
+describe("scene navigation", () => {
+  it("reveals an offscreen selection from the desktop library and follows the transport back to start", async () => {
+    await open();
+    const lanes = screen.getByTestId("lanes");
+    Object.defineProperty(lanes, "clientWidth", { value: 80 });
+    const library = screen.getByRole("complementary", { name: c.tabLibrary });
+    fireEvent.click(within(library).getByRole("button", { name: /Light/ }));
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(lanes.scrollLeft).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: c.start })[0]);
+    expect(lanes.scrollLeft).toBe(0);
+  });
+
+  it("opens a linked scene once, respects later manual picks, and ignores IDs from other films", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
+    const timeline = (scene: string) => <StudioTimeline filmStudio filmId={FILM} initialSceneId={scene} />;
+    const { rerender } = render(timeline(S2));
+    const lanes = await screen.findByTestId("lanes");
+    expect(lanes.scrollLeft).toBeGreaterThan(0);
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    const library = screen.getByRole("complementary", { name: c.tabLibrary });
+    fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+    rerender(timeline(S2));
+    expect(screen.getByTestId(`clip-v1:${S1}`).getAttribute("aria-pressed")).toBe("true");
+    rerender(timeline(crypto.randomUUID()));
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:00:00");
+    rerender(timeline(S2));
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("finds and selects a scene by number in the mobile sheet, restores focus and marks the current scene", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    await open();
+    const trigger = await screen.findByRole("button", { name: new RegExp(c.jumpToScene) });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: c.jumpToScene });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: /Stadium/ })));
+    const search = within(dialog).getByRole("searchbox", { name: c.findScene });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    expect(within(dialog).getByText(c.noMatches)).toBeTruthy();
+    fireEvent.change(search, { target: { value: "2" } });
+    expect(within(dialog).queryByRole("button", { name: /Stadium/ })).toBeNull();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: /Light/ }));
+    search.focus();
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger.textContent).toContain("02");
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: c.jumpToScene });
+    await waitFor(() => expect(document.activeElement).toBe(within(reopened).getByRole("button", { name: /Light/ })));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 });
 

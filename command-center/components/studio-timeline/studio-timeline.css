@@ -76,7 +76,7 @@
 .tl-draftscreen span { font-size: 13px; color: #8fa3c4; }
 .tl-sc { position: absolute; left: 10px; top: 10px; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 12px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-cap { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); max-width: 90%; padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 14px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-vmeta { display: flex; justify-content: center; gap: 14px; margin: 0; color: var(--dim); font-size: 13px; }
+.tl-vmeta { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0; color: var(--dim); font-size: 13px; }
 .tl-trans { display: flex; justify-content: center; gap: 6px; }
 .tl-tkey { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; border: 1px solid var(--rule); background: var(--key); color: var(--text); }
 .tl-tkey.is-play { background: var(--grad); color: #fff; border-color: transparent; }
@@ -197,6 +197,30 @@
 .tl-stale { position: absolute; right: 12px; bottom: 12px; z-index: 7; padding: 4px 10px; border-radius: 99px; background: var(--glass); border: 1px solid var(--rule); font-size: 12px; color: var(--caution); }
 
 .tl-phonebar { display: none; }
+
+/* The scene count opens the existing library as a mobile sheet; the same rows and times drive both layouts. */
+.tl-scene-trigger { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding-inline: 8px; background: var(--key); color: var(--text); border: 1px solid var(--rule); border-radius: 10px; font: inherit; }
+.tl-scene-dialog {
+  --text: var(--ds-text);
+  --dim: var(--ds-muted);
+  --faint: var(--ds-muted);
+  --key: var(--ds-surface-2);
+  --rule: var(--ds-border-strong);
+  --film: var(--ds-surface-3);
+  --t-video: var(--ds-accent);
+  height: min(65dvh, 480px);
+}
+.tl-scene-dialog h2 { flex: none; margin: 0; padding: 18px 60px 4px 16px; font-size: 18px; }
+.tl-scene-library { min-height: 0; display: flex; flex: 1; flex-direction: column; }
+.tl-scene-library .tl-libtools { padding-inline: 12px; }
+.tl-scene-library .tl-search, .tl-scene-library .tl-sq { min-height: 44px; }
+.tl-scene-library .tl-search input { font-size: 16px; }
+.tl-scene-library .tl-sq { display: grid; place-items: center; width: 44px; background: var(--key); border: 1px solid var(--rule); border-radius: 10px; color: var(--dim); }
+.tl-scene-library .tl-libitem { min-height: 50px; }
+.tl-scene-library .tl-libitem[aria-current="true"] { box-shadow: inset 3px 0 var(--t-video); }
+.tl-scene-library :focus-visible, .tl-search:focus-within { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+.tl-scene-library .tl-search input:focus-visible { outline: 0; }
+.tl-scene-library .tl-liblist { overscroll-behavior: contain; }
 
 /* A laptop: the side panels narrow before anything overflows. */
 @media (max-width: 1240px) {

@@ -46,6 +46,8 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   effectsSoon: "Звуковые эффекты скоро появятся",
   effectsSoonBody: "Клипы эффектов и фона пока негде хранить, поэтому их нет в списке и их нельзя положить на дорожку.",
   viewer: "Просмотр",
+  jumpToScene: "Перейти к сцене",
+  findScene: "Поиск по названию или номеру сцены",
   sceneOf: "Сцена {n} из {m}",
   noScenes: "Сцен пока нет",
   draftScreen: "Черновик · клипа ещё нет",
