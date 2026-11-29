@@ -43,6 +43,7 @@ let calls: { method: string; url: string }[] = [];
 let phone = false;
 let served = false;
 let reducedMotion = true;
+let streamSuffix = "";
 let editorReply: (init?: RequestInit) => Response | Promise<Response>;
 
 beforeEach(() => {
@@ -50,6 +51,7 @@ beforeEach(() => {
   phone = false;
   served = false;
   reducedMotion = true;
+  streamSuffix = "";
   editorReply = () => Response.json({ available: true });
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -65,7 +67,7 @@ beforeEach(() => {
       const id = decodeURIComponent(url.split("/").pop() ?? "");
       const d = id === C1 ? 8 : id === C2 ? 6 : id === MP4 ? 14 : null;
       const kind = id === STILL || id === STILL2 ? "image" : "video";
-      const urls = !served ? {} : kind === "image" ? { thumb: `/fixture/${id}.webp` } : { proxy: `/fixture/${id}.mp4` };
+      const urls = !served ? {} : kind === "image" ? { thumb: `/fixture/${id}.webp` } : { proxy: `/fixture/${id}.mp4${streamSuffix}` };
       return new Response(JSON.stringify({ asset: { id, kind, durationS: d }, urls, served }), { status: 200 });
     }),
   );
@@ -440,6 +442,71 @@ describe("the live monitor", () => {
     expect(play).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: c.monitor.soundOff }));
     expect(video.muted).toBe(false);
+  });
+
+  it("waits for decoded frames on the current paused video, including a renewed URL, without flickering on seek", async () => {
+    served = true;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    render(lane(loadOf(MORE), { initialSceneId: S2 }));
+    const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    const preview = within(screen.getByTestId("live-cut-screen"));
+    expect(video.preload).toBe("auto");
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+    fireEvent.loadedMetadata(video);
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.loadedData(video);
+    fireEvent.waiting(video);
+    fireEvent.seeking(video);
+    expect(preview.queryByRole("status")).toBeNull();
+    streamSuffix = "?new=1";
+    fireEvent.error(video);
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.unavailable);
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toContain(streamSuffix));
+    const renewed = screen.getByTestId("live-cut-video");
+    expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.canPlay(renewed);
+    expect(preview.queryByRole("status")).toBeNull();
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved poster instead of a loading message and decodes the video if the poster cannot be displayed", async () => {
+    served = true;
+    render(lane(loadOf({ ...TWO_CLIPS, s1: [withStill.s1![0], TWO_CLIPS.s1![0]] }), { initialSceneId: S1 }));
+    const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+    const preview = screen.getByTestId("live-cut-screen");
+    const poster = await within(preview).findByRole("presentation");
+    expect(poster.getAttribute("src")).toBe(`/fixture/${STILL}.webp`);
+    expect(video.preload).toBe("metadata");
+    expect(within(preview).queryByRole("status")).toBeNull();
+    fireEvent.error(poster);
+    expect(video.preload).toBe("auto");
+    expect(within(preview).getByRole("status").textContent).toBe(c.monitor.loading);
+    fireEvent.loadedData(video);
+    expect(within(preview).queryByRole("status")).toBeNull();
+  });
+
+  it("honours Save-Data and explains the Play action until the viewer requests the current frame", async () => {
+    served = true;
+    reducedMotion = false;
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const client = window.navigator as Navigator & { connection?: { saveData?: boolean } };
+    Object.defineProperty(client, "connection", { value: { saveData: true }, configurable: true });
+    try {
+      render(lane(loadOf(TWO_CLIPS)));
+      const video = await screen.findByTestId("live-cut-video") as HTMLVideoElement;
+      const preview = within(screen.getByTestId("live-cut-screen"));
+      expect(video.preload).toBe("metadata");
+      expect(preview.getByRole("status").textContent).toBe(c.monitor.loadOnPlay);
+      expect(play).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: c.monitor.play }));
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(preview.getByRole("status").textContent).toBe(c.monitor.loading);
+      fireEvent.loadedData(video);
+      expect(preview.queryByRole("status")).toBeNull();
+    } finally {
+      delete client.connection;
+    }
   });
 
   it("browses a named pending shot at the monitor, holds it across a poll, and returns to Follow without opening details", async () => {

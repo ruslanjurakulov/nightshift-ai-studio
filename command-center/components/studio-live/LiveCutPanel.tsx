@@ -110,7 +110,7 @@ export function LiveCutPanel({
 
   return (
     <>
-      <LiveCutMonitor aspect={aspect} piece={active} label={label} following={following} stale={stale} seek={seek} stop={stop} continued={continued === active?.id}
+      <LiveCutMonitor aspect={aspect} piece={active} poster={active?.media ? urls.get(active.media.assetId)?.thumbnailVariant : null} label={label} following={following} stale={stale} seek={seek} stop={stop} continued={continued === active?.id}
         onFollow={() => {
           setSelection(following ? active?.id ?? null : null);
           setContinued(null);

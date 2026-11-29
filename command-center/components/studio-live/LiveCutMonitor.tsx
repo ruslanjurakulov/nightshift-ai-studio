@@ -14,10 +14,11 @@ export interface CutSeek {
 }
 
 export function LiveCutMonitor({
-  aspect, piece, label, shots, onChoose, following, stale, seek, stop, continued, onFollow, onTime, onError, onInspect, onPlayCut, onPauseCut, onAdvance,
+  aspect, piece, poster, label, shots, onChoose, following, stale, seek, stop, continued, onFollow, onTime, onError, onInspect, onPlayCut, onPauseCut, onAdvance,
 }: {
   aspect: string;
   piece: CutPiece | null;
+  poster?: string | null;
   label: string | null;
   following: boolean;
   stale: boolean;
@@ -82,7 +83,7 @@ export function LiveCutMonitor({
       )}
       {piece && playable ? (
         <CutPlayer key={`${piece.id}:${playable.assetId}`} piece={piece} file={playable} label={label ?? w.title} aspect={aspect} actions={actions}
-          stale={stale} autoplay={following && autoplay} seek={seek} stop={stop} continued={continued} still={still?.url}
+          stale={stale} autoplay={following && autoplay} seek={seek} stop={stop} continued={continued} still={still?.url ?? poster ?? undefined}
           onManualPlay={() => setAutoplay(true)} onManualPause={() => { setAutoplay(false); onPauseCut(); }}
           onTime={onTime} onError={onError} onPlayCut={onPlayCut} onAdvance={onAdvance} />
       ) : (
@@ -131,6 +132,9 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [decodedUrl, setDecodedUrl] = useState<string | null>(null);
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
+  const [requestedUrl, setRequestedUrl] = useState<string | null>(null);
   const savedOffset = useRef(0);
   const autoPlaying = useRef(false);
   const explicit = useRef(continued);
@@ -141,6 +145,14 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
   const bind = (node: HTMLMediaElement | null) => { media.current = node; };
   const url = file.url;
   const isAudio = piece.kind === "audio";
+  const saveData = typeof navigator !== "undefined" && !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  const poster = still && still !== failedPoster ? still : null;
+  const frameReady = decodedUrl === url;
+
+  useEffect(() => {
+    // A cached source can already have its first frame when the listeners attach.
+    if (!isAudio && media.current && media.current.readyState >= 2) setDecodedUrl(url);
+  }, [isAudio, url]);
 
   function setOffset(node: HTMLMediaElement, seconds: number, end: number | null) {
     const sampled = Number.isFinite(node.duration) ? Math.max(0, node.duration - piece.inPoint) : null;
@@ -210,7 +222,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
       if (!stale && el.paused) void Promise.resolve(el.play()).catch(() => undefined);
       return;
     }
-    if (stale || reduced || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (stale || saveData || reduced || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       if (autoPlaying.current && !el.paused) el.pause();
       return;
     }
@@ -219,7 +231,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
     el.muted = true;
     setMuted(true);
     void Promise.resolve(el.play()).catch(() => undefined);
-  }, [autoplay, continued, isAudio, reduced, stale, url]);
+  }, [autoplay, continued, isAudio, reduced, saveData, stale, url]);
 
   const handlers = {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => metadata(e.currentTarget),
@@ -247,6 +259,7 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
     finished.current = false;
     explicit.current = piece.id.startsWith("v:");
     if (explicit.current) onPlayCut(piece.id);
+    setRequestedUrl(url);
     onManualPlay();
     void Promise.resolve(el.play()).catch(() => { explicit.current = false; });
   };
@@ -262,9 +275,24 @@ function CutPlayer({ piece, file, label, aspect, actions, still, autoplay, stale
               <AudioLines aria-hidden className="lcm-audio-symbol" />
               <audio src={url} ref={bind} preload="metadata" aria-label={label} {...handlers} />
             </>
-          ) : <video src={url} ref={bind} preload="metadata" playsInline muted={muted} poster={still}
-              aria-label={label} data-testid="live-cut-video" {...handlers} />}
-          {failed === url ? <p className="lcm-empty lcm-failed" role="status">{w.unavailable}</p> : null}
+          ) : (
+            <>
+              <video key={url} src={url} ref={bind} preload={poster || saveData ? "metadata" : "auto"} playsInline muted={muted}
+                aria-label={label} data-testid="live-cut-video" {...handlers}
+                onLoadStart={() => setDecodedUrl(null)} onLoadedData={() => setDecodedUrl(url)} onCanPlay={() => setDecodedUrl(url)} />
+              {poster && !frameReady && (
+                // This signed image can fail independently of the playable video. Fall back to decoding its first frame.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={poster} alt="" onError={() => setFailedPoster(poster)} />
+              )}
+            </>
+          )}
+          {failed === url ? <p className="lcm-empty lcm-failed" role="status">{w.unavailable}</p> :
+            !isAudio && !poster && !frameReady ? (
+              <p className="lcm-empty lcm-loading" role="status">
+                {saveData && requestedUrl !== url && !continued ? w.loadOnPlay : w.loading}
+              </p>
+            ) : null}
         </div>
       </div>
       <div className="lcm-player" data-testid="live-cut-transport">

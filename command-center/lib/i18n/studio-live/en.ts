@@ -81,6 +81,7 @@ export const studioLiveEn = {
     pause: "Pause preview",
     soundOff: "Sound off",
     soundOn: "Sound on",
+    loadOnPlay: "Press Play to load the preview.",
     browseShots: "Browse shots",
     previous: "Previous available shot",
     skip: "Skip to next available shot",
