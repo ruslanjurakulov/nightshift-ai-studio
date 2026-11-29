@@ -104,6 +104,13 @@ export interface FilmTake {
   errorCode: string | null;
 }
 
+interface SceneRenderSettings {
+  keyframeModel: string | null;
+  clipModel: string | null;
+  clipParams: Record<string, unknown>;
+  transitionIn: string | null;
+}
+
 export interface FilmScene {
   id: string;
   position: number;
@@ -120,6 +127,7 @@ export interface FilmScene {
   status: SceneStatus;
   /** Null until a take is chosen: "never shot" is not version 0 of anything. */
   currentVersion: number | null;
+  renderSettings: SceneRenderSettings;
   firstFrameMissing: boolean;
   lastFrameMissing: boolean;
   refs: FilmRef[];
@@ -272,6 +280,12 @@ function coerceScene(raw: unknown): FilmScene | null {
     // A status this build does not know reads as the draft it most resembles only when it is literally unknown; a real one is kept.
     status: oneOf(SCENE_STATUSES, r.status) ?? "draft",
     currentVersion: int(r.current_version),
+    renderSettings: {
+      keyframeModel: str(r.keyframe_model),
+      clipModel: str(r.clip_model),
+      clipParams: r.clip_params && typeof r.clip_params === "object" && !Array.isArray(r.clip_params) ? r.clip_params as Record<string, unknown> : {},
+      transitionIn: str(r.transition_in),
+    },
     firstFrameMissing: r.first_frame_missing === true,
     lastFrameMissing: r.last_frame_missing === true,
     refs: list(r.refs, coerceRef),
@@ -498,6 +512,8 @@ export interface SceneDraft {
   /** Read-only, from the database: what the saved scene is. A new scene is a draft. */
   status: SceneStatus;
   hasTakes: boolean;
+  /** Settings and references to carry into a new row when a saved scene is restored or copied. */
+  recipe?: SceneRenderSettings & { refs: RefDraft[] };
 }
 
 export interface RefDraft {
@@ -554,6 +570,7 @@ export function sceneToDraft(s: FilmScene): SceneDraft {
     lastFrameMissing: s.lastFrameMissing,
     status: s.status,
     hasTakes: s.takes.length > 0,
+    recipe: { ...s.renderSettings, refs: s.refs.map(refToDraft) },
   };
 }
 
@@ -586,20 +603,29 @@ export function newSceneDraft(key: string, limits: Pick<FilmLimits, "scene_secon
 
 /**
  * save_film's `scenes`: the whole ordered list. A saved scene names its id (it keeps the fields this screen does not edit: models,
- * clip parameters, its own references); a new one has none. A picture id is sent only while its mode uses it AND it is new or changed:
+ * clip parameters, its own references). A restored or copied scene carries those settings into its new row. A picture id is sent only while its mode uses it AND it is new or changed:
  * the database clears it when the mode no longer uses it, and keeps a saved one when it is not sent, so an unchanged picture that has
  * since been deleted from the library is not re-checked into a refusal on an unrelated edit (the scene shows it as missing instead).
  */
 export function scenesPatch(
   scenes: readonly SceneDraft[],
-  saved: ReadonlyMap<string, Pick<FilmScene, "firstFrame" | "firstFrameAssetId" | "lastFrame" | "lastFrameAssetId">> = new Map(),
+  saved?: ReadonlyMap<string, Pick<FilmScene, "firstFrame" | "firstFrameAssetId" | "lastFrame" | "lastFrameAssetId">>,
 ): Record<string, unknown>[] {
   return scenes.map((s) => {
-    const was = s.id ? saved.get(s.id) : undefined;
+    const was = s.id ? saved?.get(s.id) : undefined;
+    const id = saved && !was ? null : s.id;
+    const recipe = id ? undefined : s.recipe;
     const sendFirst = s.firstFrame === "asset" && !(was && was.firstFrame === "asset" && was.firstFrameAssetId === s.firstFrameAssetId);
     const sendLast = s.lastFrame === "asset" && !(was && was.lastFrame === "asset" && was.lastFrameAssetId === s.lastFrameAssetId);
     return {
-      ...(s.id ? { id: s.id } : {}),
+      ...(id ? { id } : {}),
+      ...(recipe ? {
+        keyframe_model: recipe.keyframeModel,
+        clip_model: recipe.clipModel,
+        clip_params: recipe.clipParams,
+        transition_in: recipe.transitionIn,
+        refs: refsPatch(recipe.refs),
+      } : {}),
       title: cleanText(s.title, false),
       narration: cleanText(s.narration, true),
       visual_prompt: cleanText(s.visualPrompt, true),
