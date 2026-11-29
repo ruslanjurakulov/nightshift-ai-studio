@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveFilmProgress } from "@/components/studio-live/LiveFilmProgress";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -20,11 +20,20 @@ function reading(takes: ReturnType<typeof take>[], reports: Record<string, unkno
     segments: [segment], takes: reports, ...extra,
   })!;
 }
-function view(r: ReturnType<typeof reading>, stale = false) {
-  return <I18nProvider locale="en"><LiveFilmProgress reading={r} stale={stale} /></I18nProvider>;
+function view(r: ReturnType<typeof reading>, stale = false, onInspect = vi.fn()) {
+  return <I18nProvider locale="en"><LiveFilmProgress reading={r} stale={stale} onInspect={onInspect} /></I18nProvider>;
 }
 
 describe("measured progress in the current Film cut", () => {
+  it("inspects the exact stage only when the user selects its active work row", () => {
+    const inspect = vi.fn();
+    const { rerender } = render(view(reading([take("shot")], [report("shot", 10)]), false, inspect));
+    rerender(view(reading([take("shot")], [report("shot", 20)]), false, inspect));
+    expect(inspect).not.toHaveBeenCalled();
+    const button = screen.getByRole("button", { name: "Generating scene 1, shot 1" });
+    fireEvent.click(button);
+    expect(inspect).toHaveBeenCalledWith("scene#1:clip", button);
+  });
   it("shows the active scene/shot and its last reported number, including 0", () => {
     const a = reading([take("shot")], [report("shot", 0)]);
     const { rerender } = render(view(a));
@@ -61,6 +70,7 @@ describe("measured progress in the current Film cut", () => {
     ] };
     render(view(reading([], [report("subs", 66)], { film })));
     expect(screen.getByText("Generating narration")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Creating captions" })).toBeNull();
     expect(screen.getByRole("progressbar", { name: "Creating captions" }).getAttribute("value")).toBe("66");
   });
 

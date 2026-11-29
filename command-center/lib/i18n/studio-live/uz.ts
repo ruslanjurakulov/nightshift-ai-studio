@@ -19,6 +19,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   closed: "Bu ish maydoni uchun loyihalar hali ochilmagan.",
   typicalYours: "odatda ~{n} soniya",
   typicalNightshift: "Nightshiftʼda odatda ~{n} soniya",
+  sceneMedia: { keyframe: "Kadr", clip: "Klip" },
   making: {
     active: "Hozir bajarilayotgan ish",
     opening: "{scene}-sahnaning boshlangʻich kadri yaratilmoqda",

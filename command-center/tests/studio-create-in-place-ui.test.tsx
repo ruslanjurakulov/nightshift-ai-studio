@@ -7,7 +7,7 @@
  * another conversation's film drawn under this one, and the timing marks throwing or firing more than once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { clearBrainActivity, dispatchBrainCanvas, isBrainHandoff } from "../lib/brain/canvas-events";
@@ -172,7 +172,41 @@ describe("Create in place: the board morphs", () => {
     await flush();
     expect(art().textContent).toContain("Aziza");
     expect(art().textContent).toContain("planned 3 s");
-    expect(screen.getByTestId("plan-card-state-scene#1").textContent).toBe(c.plan.card.states.working);
+    expect(screen.getByTestId("plan-card-state-scene#1").textContent).toBe(`${c.sceneMedia.keyframe} · ${c.plan.card.states.working}`);
+  });
+
+  it.each(["running", "failed"])("shows the %s clip on the folded scene and opens that stage", async (status) => {
+    const live = {
+      ...filmLive,
+      film: filmJson({ status: "running" }, [sceneJson(S1, 0, { current_version: 1, takes: [
+        { id: "k1", kind: "keyframe", status: "completed", version: 1, shot_index: 0, attempt: 1 },
+        { id: "v1", kind: "clip", status, version: 1, shot_index: 1, attempt: 1 },
+      ] })]),
+    };
+    route = (url) => url.endsWith("/live") ? { status: 200, body: live } : { status: 200, body: { brief: brief() } };
+    search.set("brain", SID);
+    render(ui(SID));
+    await flush();
+    await handoff(SID);
+    await flush();
+    expect(screen.getByTestId("plan-card-state-scene#1").textContent).toBe(`${c.sceneMedia.clip} · ${c.plan.card.states[status === "running" ? "working" : "failed"]}`);
+    fireEvent.click(card("scene#1"));
+    const details = within(screen.getByTestId("live-details"));
+    expect(details.getByRole("button", { name: c.sceneMedia.clip }).getAttribute("aria-pressed")).toBe("true");
+    const picture = details.getByRole("button", { name: c.sceneMedia.keyframe });
+    picture.focus();
+    fireEvent.click(picture);
+    expect(details.getByRole("heading").textContent).toBe("Scene 1 · picture");
+    expect(document.activeElement).toBe(picture);
+    fireEvent.keyDown(picture, { key: "Escape" });
+    expect(document.activeElement).toBe(card("scene#1"));
+    if (status === "running") {
+      const progress = screen.getByRole("button", { name: "Generating scene 1, shot 1" });
+      fireEvent.click(progress);
+      expect(within(screen.getByTestId("live-details")).getByRole("heading").textContent).toBe("Scene 1 · clip");
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(document.activeElement).toBe(progress);
+    }
   });
 
   it("a made film's idea card is not Unknown (Pixel H2)", async () => {

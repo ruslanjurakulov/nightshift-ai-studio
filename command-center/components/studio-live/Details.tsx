@@ -109,12 +109,16 @@ function FinalSound({ sound }: { sound: MasterSound }) {
 
 export function Details({
   node,
+  nodes,
+  onSelect,
   run,
   filmId,
   video,
   onClose,
 }: {
   node: LiveNode;
+  nodes: readonly LiveNode[];
+  onSelect: (id: string) => void;
   run: boolean;
   filmId: string | null;
   /** undefined: the route did not say (an older answer); null: no video row readable for this run yet. */
@@ -125,8 +129,14 @@ export function Details({
   const c = t.studioLive;
   const path = useChannelPath();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const stagesRef = useRef<HTMLDivElement>(null);
+  const stages = (node.kind === "clip" || node.kind === "keyframe") && node.scene != null
+    ? nodes.filter((n) => n.scene === node.scene && (n.kind === "clip" || n.kind === "keyframe") && n.status !== "none")
+    : [];
   // preventScroll: focusing the close key must not scroll the page and hide the plan's title (S4 MEDIUM 4).
-  useEffect(() => closeRef.current?.focus({ preventScroll: true }), [node.id]);
+  useEffect(() => {
+    if (!stagesRef.current?.contains(document.activeElement)) closeRef.current?.focus({ preventScroll: true });
+  }, [node.id]);
   return (
     <aside
       className="lv-details"
@@ -139,6 +149,15 @@ export function Details({
           <X aria-hidden className="size-4" />
         </button>
       </div>
+      {stages.length > 1 && (
+        <div ref={stagesRef} role="group" aria-label={fmt(c.plan.card.scene, { n: node.scene ?? "" })} className="lv-scene-media">
+          {stages.map((stage) => (
+            <button key={stage.id} type="button" className="cv-kbtn" aria-pressed={stage.id === node.id} onClick={() => onSelect(stage.id)}>
+              {c.sceneMedia[stage.kind === "clip" ? "clip" : "keyframe"]}
+            </button>
+          ))}
+        </div>
+      )}
       <Lamp tone={TONE[node.status]} live={node.status === "working"} label={c.status[node.status]} />
       {node.status === "failed" ? (
         (() => {

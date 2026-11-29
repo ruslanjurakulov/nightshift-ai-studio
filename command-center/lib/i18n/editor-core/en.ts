@@ -5,10 +5,14 @@
  * native speaker read them.
  */
 export const coreEn = {
+  previousCut: "Previous cut",
+  nextCut: "Next cut",
+  seekRuler: "Seek on timeline ruler",
   previewSidecar: "Show subtitle file in preview",
   originalFilm: "Compare with original film",
   frameAndGuides: "Frame and guides",
   filmWorkspace: "Film editing workspace",
+  mediaAndLayers: "Media and layers",
   filmMixPreview: "The original film includes its final sound mix. Edited tracks are mastered on export.",
   tools: {
     label: "Timeline tool",

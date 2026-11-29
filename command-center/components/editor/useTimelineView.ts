@@ -128,8 +128,10 @@ export function useTimelineView({
   // Deliberately not keyed on zoom: a zoom keeps its anchor (the pointer) even when the playhead is off-screen.
   useEffect(() => {
     const el = scroller;
-    if (!el || live.current.zoom <= ZOOM_FIT || !(total > 0)) return;
+    if (!el || !(total > 0)) return;
     const contentPx = stripWidth(el);
+    // A long cut can overflow even at Fit because clip handles need room on a phone.
+    if (contentPx <= el.clientWidth) return;
     const x = (Math.min(playhead, total) / total) * contentPx;
     const left = scrollToReveal({ scrollLeft: el.scrollLeft, viewportPx: el.clientWidth, contentPx, x });
     if (Math.abs(left - el.scrollLeft) > 0.5) el.scrollLeft = left;

@@ -19,6 +19,7 @@ export const studioLiveRu: StudioLiveDictionary = {
   closed: "Проекты для этого пространства пока не открыты.",
   typicalYours: "обычно ~{n} с",
   typicalNightshift: "обычно ~{n} с в Nightshift",
+  sceneMedia: { keyframe: "Кадр", clip: "Клип" },
   making: {
     active: "Текущая работа",
     opening: "Создание первого кадра сцены {scene}",

@@ -6,10 +6,14 @@ import type { CoreDictionary } from "./en";
  * ПЕРЕВОДА: нужна вычитка носителем.
  */
 export const coreRu: CoreDictionary = {
+  previousCut: "Предыдущая склейка",
+  nextCut: "Следующая склейка",
+  seekRuler: "Перейти по шкале времени",
   previewSidecar: "Показать отдельные субтитры в предпросмотре",
   originalFilm: "Сравнить с исходным фильмом",
   frameAndGuides: "Формат кадра и направляющие",
   filmWorkspace: "Монтаж фильма",
+  mediaAndLayers: "Медиа и слои",
   filmMixPreview: "В исходном фильме слышен итоговый микс. Изменённые дорожки проходят мастеринг при экспорте.",
   tools: {
     label: "Инструмент таймлайна",

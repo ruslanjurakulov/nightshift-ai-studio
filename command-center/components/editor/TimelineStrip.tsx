@@ -7,6 +7,7 @@ import { SoundWave } from "./SoundWave";
 import { Timecode } from "@/components/ui/Timecode";
 import { snapTargets, snapTrimValue } from "@/lib/editor-timeline-view";
 import type { TimelineView } from "./useTimelineView";
+import type { usePlayheadScrub } from "./usePlayheadScrub";
 import type { ShapeLayer } from "@/lib/editorShapes";
 import type { Marks } from "@/lib/editorRange";
 import type { EditTool } from "./EditCore";
@@ -114,6 +115,7 @@ export function TimelineStrip({
   onToolEdit,
   onToolEditEnd,
   onCloseGap,
+  rulerScrub,
 }: {
   clips: readonly VideoClip[];
   texts: readonly TextClip[];
@@ -151,6 +153,7 @@ export function TimelineStrip({
   onToolEditEnd?: () => void;
   /** Close the gap before clip `id` (a ripple delete of the black a lift left). */
   onCloseGap?: (id: string) => void;
+  rulerScrub?: ReturnType<typeof usePlayheadScrub>;
 }) {
   const { t } = useI18n();
   const te = t.editor;
@@ -314,19 +317,32 @@ export function TimelineStrip({
         {ticks && (
           // Seconds ticks under which the lanes sit: the same scale as the clips below.
           <div
-            aria-hidden
             className="ns-ruler"
-            style={{ height: 24, "--ruler-major": `${(ticks.step / span) * 100}%`, "--ruler-div": ticks.div } as CSSProperties}
+            style={{ height: "var(--ns-lane-h)", "--ruler-major": `${(ticks.step / span) * 100}%`, "--ruler-div": ticks.div } as CSSProperties}
           >
             {ticks.marks.map((m) => (
               <span
                 key={m}
+                aria-hidden
                 className="absolute top-0 whitespace-nowrap pl-1 text-xs leading-[12px] text-[var(--color-muted)]"
                 style={{ left: pct(m) }}
               >
                 <Timecode value={m} format="duration" />
               </span>
             ))}
+            {rulerScrub && (
+              <input
+                type="range"
+                min={0}
+                max={total}
+                step={frame}
+                value={Math.min(playhead, total)}
+                aria-label={te.core.seekRuler}
+                aria-valuetext={fmt(te.timeOf, { now: formatTime(playhead), total: formatTime(total) })}
+                className="ns-ruler-seek"
+                {...rulerScrub}
+              />
+            )}
           </div>
         )}
         <div
@@ -368,6 +384,7 @@ export function TimelineStrip({
             const len = clipLength(c);
             const on = selected?.kind === "clip" && selected.id === c.id;
             const name = assets[c.asset_id]?.name ?? te.untitledVideo;
+            const thumb = assets[c.asset_id]?.thumbUrl;
             const src = assets[c.asset_id]?.durationS ?? undefined;
             const x = crossfadeOf(c);
             const label = fmt(te.clipLabel, {
@@ -397,6 +414,10 @@ export function TimelineStrip({
                       : "border-[var(--color-border)] bg-[var(--color-panel-2)] text-[var(--color-muted)]"
                   }`}
                 >
+                  {thumb && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={thumb} alt="" draggable={false} loading="lazy" className="editor-clip-thumb" />
+                  )}
                   {x > 0 ? (
                     // The cross-fade: the part of this clip that overlaps
                     // the end of the one before it.
@@ -406,9 +427,9 @@ export function TimelineStrip({
                       style={{ width: `${(x / len) * 100}%` }}
                     />
                   ) : null}
-                  <span className="truncate">{name}</span>
+                  <span className="relative max-w-full truncate">{name}</span>
                   {c.speed !== 1 ? (
-                    <span className="font-semibold text-[var(--color-primary)]">
+                    <span className="relative font-semibold text-[var(--color-primary)]">
                       {fmt(te.speedValue, { x: c.speed })}
                     </span>
                   ) : null}
