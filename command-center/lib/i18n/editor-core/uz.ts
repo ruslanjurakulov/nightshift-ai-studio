@@ -131,7 +131,7 @@ export const coreUz: CoreDictionary = {
     verticalOnly: "Ilova hududlari 9:16 kadrda chiziladi.",
   },
   keys: {
-    splitMod: "Fokus taymlaynda boʻlsa, kursor joyida boʻlish (boshqa joyda buyruqlar palitrasi ochiladi)",
+    splitMod: "Fokus taymlaynda boʻlsa, tanlangan klipni kursor joyida boʻlish (boshqa joyda buyruqlar palitrasi ochiladi)",
     shuttleBack: "Orqaga ijro etish (yana bossangiz — tezroq)",
     shuttleStop: "Toʻxtatish",
     shuttleForward: "Oldinga ijro etish (yana bossangiz — tezroq)",

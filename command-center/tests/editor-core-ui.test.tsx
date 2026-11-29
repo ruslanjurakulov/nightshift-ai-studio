@@ -276,7 +276,7 @@ describe("marks and range edits from the keyboard", () => {
 });
 
 describe("Q / W and Up / Down", () => {
-  it("the timeline Split button cuts the picture under the playhead with another clip selected, in one undo step", async () => {
+  it("the split controls cut only the selected clip at the playhead, in one undo step", async () => {
     mount();
     const split = screen.getByRole("button", { name: `${te.split} (S)` });
     for (const boundary of [0, 4, 8]) {
@@ -288,6 +288,15 @@ describe("Q / W and Up / Down", () => {
     seek(6);
     expect(clipButtons()[0].getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: te.split }).disabled).toBe(true);
+    expect(split.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(split);
+    key("s");
+    key("k", { ctrlKey: true }, clipButtons()[0]);
+    expect(clipButtons()).toHaveLength(2);
+
+    fireEvent.click(clipButtons()[1]);
+    seek(6);
+    expect(split.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(split);
     expect(vclips(await save()).map((c) => [c.start_s, c.in_s, c.out_s])).toEqual([[0, 0, 4], [4, 2, 4], [6, 4, 6]]);
     undo();
