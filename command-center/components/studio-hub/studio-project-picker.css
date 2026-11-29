@@ -48,3 +48,14 @@
   .sfp-status { max-width: 34%; line-height: 1.3; }
   .sfp-search input { font-size: 16px; }
 }
+.sfp-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.sfp-tools .sfp-search { flex: 1 1 200px; min-width: 0; }
+.sfp-filter { min-height: 44px; max-width: 100%; padding-inline: 10px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--console); color: var(--text); font: inherit; }
+.sfp-format { flex: none; width: 38px; height: 38px; display: grid; place-items: center; background: var(--key); border-radius: 9px; color: var(--run); }
+.sfp-format i { display: block; width: 23px; aspect-ratio: 16 / 9; border: 2px solid currentColor; border-radius: 3px; }
+.sfp-format[data-aspect="9:16"] i { width: 13px; aspect-ratio: 9 / 16; }
+.sfp-format[data-aspect="1:1"] i { width: 19px; aspect-ratio: 1; }
+@media (max-width: 480px) {
+  .sfp-filter { font-size: 16px; }
+  .sfp-format { width: 30px; }
+}

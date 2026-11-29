@@ -55,6 +55,44 @@ describe("choosing a Studio project", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("includes older projects when a status filter is used without typing", async () => {
+    const recent = Array.from({ length: FILM_LIST_LIMIT }, (_, i) => ({
+      ...first, id: "30000000-0000-4000-8000-" + String(i).padStart(12, "0"),
+    }));
+    const fetcher = vi.fn(async (url: string) => Response.json({
+      films: url.endsWith("?scope=all") ? [...recent, second] : recent,
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    mount("live");
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "draft" } });
+    expect((await screen.findByRole("link", { name: /Atlas/ })).getAttribute("href")).toContain(second.id);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("combines status with Uzbek title search and opens a unique result from the keyboard", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ films: [
+      { ...first, title: "Togʻ filmi", updatedAt: "2026-11-01T10:00:00Z" }, { ...second, title: "Togʻ filmi" },
+    ] })));
+    mount("timeline");
+    const search = await screen.findByRole("textbox");
+    fireEvent.change(search, { target: { value: "tog' filmi" } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(screen.getByRole("combobox", { name: c.filterStatus }), { target: { value: "ready" } });
+    const row = within(screen.getByRole("list")).getByRole("link");
+    expect(row.getAttribute("href")).toContain(first.id);
+    expect(row.querySelector("time")?.dateTime).toBe("2026-11-01T10:00:00Z");
+    const click = vi.spyOn(row, "click").mockImplementation(() => {});
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    expect(click).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(click).toHaveBeenCalledOnce();
+    fireEvent.change(search, { target: { value: "other" } });
+    fireEvent.click(screen.getByRole("button", { name: c.resetFilters }));
+    expect(document.activeElement).toBe(search);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("distinguishes an unreadable list from a workspace with no projects and retries the read", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 502 })).mockResolvedValueOnce(Response.json({ films: [] }));
     vi.stubGlobal("fetch", fetcher);
