@@ -91,6 +91,7 @@ export function ChannelCard({
   const [publishOn, setPublishOn] = useState(channel.publish_on_approve === true);
   const [niche, setNiche] = useState(channel.niche ?? "");
   const [nicheBusy, setNicheBusy] = useState(false);
+  const [nicheFeedback, setNicheFeedback] = useState<"saved" | "failed" | "empty" | null>(null);
   // Released: shown whenever the column exists. Not released: shown only while it is on (the way to turn it off), and it is gone
   // again the moment it is off, so there is never a control to turn it on.
   const showPublishSwitch = typeof channel.publish_on_approve === "boolean" && (publishReleased || publishOn);
@@ -226,26 +227,32 @@ export function ChannelCard({
   }
 
   async function saveNiche() {
-    const supabase = createClient();
-    if (!supabase || !canEdit) return;
-    const value = niche.trim().slice(0, 500);
+    if (nicheBusy || !canEdit) return;
+    const value = niche.trim();
     if (!value) {
-      setError(t.channels.nicheRequired ?? t.channels.saveFailed);
+      setNicheFeedback("empty");
       return;
     }
     setNicheBusy(true);
-    setError(null);
-    const { error: err } = await supabase
-      .from("channels")
-      .update({ niche: value, updated_at: new Date().toISOString() })
-      .eq("channel_id", channel.channel_id);
-    setNicheBusy(false);
-    if (err) {
-      setError(err.message);
-      return;
+    setNicheFeedback(null);
+    try {
+      const result = await createClient()?.from("channels")
+        .update({ niche: value, updated_at: new Date().toISOString() })
+        .eq("channel_id", channel.channel_id)
+        .select("niche")
+        .single();
+      if (result?.error || result?.data?.niche !== value) {
+        setNicheFeedback("failed");
+        return;
+      }
+      setNiche(value);
+      setNicheFeedback("saved");
+      startTransition(() => router.refresh());
+    } catch {
+      setNicheFeedback("failed");
+    } finally {
+      setNicheBusy(false);
     }
-    setNiche(value);
-    startTransition(() => router.refresh());
   }
 
   /** Runs `go` after the person has agreed, once at a time. No sheet (`ask` null) is the safe direction: one tap. */
@@ -393,21 +400,26 @@ export function ChannelCard({
           {canEdit && <span className="g2-note">{t.channels.nicheHint}</span>}
         </div>
         {canEdit ? (
-          <div className="flex gap-2">
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
             <input
               aria-label={t.channels.niche}
               value={niche}
-              onChange={(event) => setNiche(event.target.value)}
+              onChange={(event) => { setNiche(event.target.value); setNicheFeedback(null); }}
               maxLength={500}
-              className="g2-input min-w-0 flex-1"
+              disabled={nicheBusy}
+              className="ns-field min-w-0 flex-1"
               placeholder={t.channels.nichePlaceholder}
             />
-            <button type="button" className="btn-quiet" onClick={saveNiche} disabled={nicheBusy || pending}>
+            <button type="submit" className="btn-quiet" disabled={nicheBusy || pending}>
               {nicheBusy ? t.channels.saving : t.channels.save}
             </button>
-          </div>
+          </form>
         ) : (
           <p className="g2-note">{channel.niche || "—"}</p>
+        )}
+        {nicheFeedback === "saved" && <p role="status" className="g2-note">{t.channels.saved}</p>}
+        {(nicheFeedback === "empty" || nicheFeedback === "failed") && (
+          <p role="alert" className="g2-fail">{nicheFeedback === "empty" ? t.channels.nicheRequired : t.channels.saveFailed}</p>
         )}
       </div>
 
