@@ -15,7 +15,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
+import { Activity, ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/Sheet";
 import { TimecodeSeek } from "@/components/editor/TimecodeSeek";
 import { TimelineMarkers, useTimelineMarkers, type TimelineMarkerScope } from "@/components/timeline/TimelineMarkers";
@@ -144,6 +144,7 @@ const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: 
 type Busy = null | "reorder" | "gain";
 
 function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; initialSceneId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+  const path = useChannelPath();
   const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const statusWord = (s: string) => (filmStudioStrings(locale).status as Record<string, string>)[s] ?? s;
@@ -426,6 +427,12 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
             {narrow && vClips.length > 0
               ? <MobileScenePicker library={library} position={scenePosition} currentClip={cur?.id} />
               : <span>{scenePosition}</span>}
+            {cur?.sceneId && (
+              <Link className="tl-live-scene" href={path(`/studio?view=live&film=${view.film.id}&scene=${cur.sceneId}`)}
+                aria-label={fmt(c.sceneInLive, { scene: cur.label })} title={fmt(c.sceneInLive, { scene: cur.label })}>
+                <Activity aria-hidden size={16} />{t.studioLive.label}
+              </Link>
+            )}
           </div>
           {transport}
         </section>

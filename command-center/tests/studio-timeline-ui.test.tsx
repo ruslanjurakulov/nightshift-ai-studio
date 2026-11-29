@@ -128,12 +128,15 @@ describe("scene navigation", () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
     const timeline = (scene: string) => <StudioTimeline filmStudio filmId={FILM} initialSceneId={scene} />;
     const { rerender } = render(timeline(S2));
+    const currentLiveLink = () => within(screen.getByTestId("viewer-meta")).getByRole("link").getAttribute("href");
     const lanes = await screen.findByTestId("lanes");
+    expect(currentLiveLink()).toBe(`/alpha/studio?view=live&film=${FILM}&scene=${S2}`);
     expect(lanes.scrollLeft).toBeGreaterThan(0);
     expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
     const library = screen.getByRole("complementary", { name: c.tabLibrary });
     fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+    expect(currentLiveLink()).toBe(`/alpha/studio?view=live&film=${FILM}&scene=${S1}`);
     rerender(timeline(S2));
     expect(screen.getByTestId(`clip-v1:${S1}`).getAttribute("aria-pressed")).toBe("true");
     rerender(timeline(crypto.randomUUID()));

@@ -45,6 +45,7 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   noMatches: "Ничего не найдено",
   effectsSoon: "Звуковые эффекты скоро появятся",
   effectsSoonBody: "Клипы эффектов и фона пока негде хранить, поэтому их нет в списке и их нельзя положить на дорожку.",
+  sceneInLive: "Открыть сцену «{scene}» в разделе «Ход работы»",
   viewer: "Просмотр",
   jumpToScene: "Перейти к сцене",
   findScene: "Поиск по названию или номеру сцены",

@@ -76,7 +76,9 @@
 .tl-draftscreen span { font-size: 13px; color: #8fa3c4; }
 .tl-sc { position: absolute; left: 10px; top: 10px; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 12px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-cap { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); max-width: 90%; padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 14px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-vmeta { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0; color: var(--dim); font-size: 13px; }
+.tl-vmeta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; margin: 0; color: var(--dim); font-size: 13px; }
+.tl-live-scene { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding-inline: 4px; color: var(--run); font: inherit; text-decoration: none; }
+.tl-live-scene:hover, .tl-live-scene:focus-visible { text-decoration: underline; }
 .tl-trans { display: flex; justify-content: center; gap: 6px; }
 .tl-tkey { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; border: 1px solid var(--rule); background: var(--key); color: var(--text); }
 .tl-tkey.is-play { background: var(--grad); color: #fff; border-color: transparent; }
