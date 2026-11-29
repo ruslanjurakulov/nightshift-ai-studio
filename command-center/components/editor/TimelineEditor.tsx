@@ -872,7 +872,7 @@ export function TimelineEditor({
   };
 
   // Timeline zoom and snapping, the single-key shortcuts, the playhead slider's snapping.
-  const view = useTimelineView({ total, playhead });
+  const view = useTimelineView({ total, playhead, playing });
   const canSplitAtPlayhead = at !== null && canSplit(model, at.clip.id, playhead);
   function splitAtPlayhead() {
     if (!at || !canSplitAtPlayhead) return;
@@ -2070,7 +2070,7 @@ export function TimelineEditor({
           </div>
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
-            playhead={playhead} total={total} />
+            playhead={playhead} total={total} onFollowPlayback={view.followPlayback} />
           <TimelineStrip
             rulerScrub={scrub}
             tool={tool}

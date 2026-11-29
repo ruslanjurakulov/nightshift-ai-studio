@@ -27,6 +27,7 @@ export interface TimelineView {
   zoomIn: () => void;
   zoomOut: () => void;
   fit: () => void;
+  followPlayback: (on: boolean) => void;
   scroller: HTMLDivElement | null;
   setScroller: (el: HTMLDivElement | null) => void;
 }
@@ -34,9 +35,11 @@ export interface TimelineView {
 export function useTimelineView({
   total,
   playhead,
+  playing = false,
 }: {
   total: number;
   playhead: number;
+  playing?: boolean;
 }): TimelineView {
   const [zoom, setZoomState] = useState(ZOOM_FIT);
   const [snap, setSnap] = useState(true);
@@ -45,6 +48,7 @@ export function useTimelineView({
   // The zoom the strip was last laid out at, and where to hold it while it changes.
   const laidOut = useRef({ zoom: ZOOM_FIT, width: 0 });
   const anchor = useRef<number | null>(null);
+  const browsingDuringPlayback = useRef(false);
   const live = useRef({ zoom, total, playhead, viewport });
   live.current = { zoom, total, playhead, viewport };
   /** The strip's real width: its own measure (it is at least 44px a clip, so it can be wider than zoom x window), else the formula. */
@@ -125,11 +129,17 @@ export function useTimelineView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [scroller, setZoom]);
 
+  // Browsing a different part of a running cut lasts until Locate or the end of this playback session.
+  // Clearing the flag alone leaves the visible window where the user parked it when they pause.
+  useEffect(() => {
+    if (!playing) browsingDuringPlayback.current = false;
+  }, [playing]);
+
   // A playhead that MOVES out of the window (playing, a step, a drag) is brought back into it.
   // Deliberately not keyed on zoom: a zoom keeps its anchor (the pointer) even when the playhead is off-screen.
   useEffect(() => {
     const el = scroller;
-    if (!el || !(total > 0)) return;
+    if (!el || !(total > 0) || browsingDuringPlayback.current) return;
     const contentPx = stripWidth(el);
     // A long cut can overflow even at Fit because clip handles need room on a phone.
     if (contentPx <= el.clientWidth) return;
@@ -149,6 +159,7 @@ export function useTimelineView({
       anchor.current = 0;
       setZoom(ZOOM_FIT, 0);
     },
+    followPlayback: (on) => { browsingDuringPlayback.current = playing && !on; },
     scroller,
     setScroller,
   };

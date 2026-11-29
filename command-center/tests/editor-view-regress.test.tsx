@@ -46,8 +46,8 @@ afterEach(() => {
 // ── the hook against a scroll box with real-looking geometry ─────────────────
 
 /** A 1000px window whose strip is 1000 x zoom + 500px (the 44px-a-clip minimum makes it wider than zoom x window). */
-function Probe({ total, playhead, out }: { total: number; playhead: number; out: { view?: TimelineView; el?: HTMLDivElement } }) {
-  const view = useTimelineView({ total, playhead });
+function Probe({ total, playhead, playing = false, out }: { total: number; playhead: number; playing?: boolean; out: { view?: TimelineView; el?: HTMLDivElement } }) {
+  const view = useTimelineView({ total, playhead, playing });
   out.view = view;
   useEffect(() => {
     out.view = view;
@@ -102,6 +102,26 @@ describe("zoom keeps its anchor even when the playhead is off-screen", () => {
     // anchored at the window's centre (500px), not pulled back to the playhead
     const expected = ((900 + 500) / 2000) * (1000 * z + 500) - 500;
     expect(el.scrollLeft).toBeCloseTo(expected, 3);
+  });
+
+  it("lets a running preview continue while browsing and follows again after Locate or a paused seek", () => {
+    const out: { view?: TimelineView; el?: HTMLDivElement } = {};
+    const probe = (time: number, playing: boolean) => <Probe total={100} playhead={time} playing={playing} out={out} />;
+    const { rerender } = render(probe(0, true));
+    const el = out.el!;
+    act(() => out.view!.followPlayback(false));
+    el.scrollLeft = 450;
+    rerender(probe(1, true));
+    expect(el.scrollLeft).toBe(450);
+    act(() => out.view!.followPlayback(true));
+    rerender(probe(2, true));
+    expect(el.scrollLeft).toBeLessThan(450);
+    act(() => out.view!.followPlayback(false));
+    el.scrollLeft = 450;
+    rerender(probe(2, false));
+    expect(el.scrollLeft).toBe(450);
+    rerender(probe(3, false));
+    expect(el.scrollLeft).toBeLessThan(450);
   });
 
   it("a playhead that MOVES out of the window is still brought back", () => {

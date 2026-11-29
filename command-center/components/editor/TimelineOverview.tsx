@@ -5,12 +5,13 @@ import { LocateFixed } from "lucide-react";
 import { clipLength, formatTime, type VideoClip } from "@/lib/editor";
 import { useI18n } from "@/lib/i18n/context";
 
-export function TimelineOverview({ scroller, clips, selectedClipId, playhead, total }: {
+export function TimelineOverview({ scroller, clips, selectedClipId, playhead, total, onFollowPlayback }: {
   scroller: HTMLDivElement | null;
   clips: readonly VideoClip[];
   selectedClipId?: string;
   playhead: number;
   total: number;
+  onFollowPlayback: (on: boolean) => void;
 }) {
   const { t, fmt } = useI18n();
   const copy = t.editor.core.overview;
@@ -49,8 +50,9 @@ export function TimelineOverview({ scroller, clips, selectedClipId, playhead, to
   const from = formatTime(total * left / content);
   const to = formatTime(total * (left + viewport) / content);
 
-  function pan(offset: number) {
+  function pan(offset: number, followPlayback = false) {
     if (!scroller) return;
+    onFollowPlayback(followPlayback);
     scroller.scrollLeft = Math.max(0, Math.min(offset, maxLeft));
     const actual = scroller.scrollLeft;
     setMetrics(old => old.left === actual ? old : { ...old, left: actual });
@@ -87,7 +89,7 @@ export function TimelineOverview({ scroller, clips, selectedClipId, playhead, to
           min={0} max={maxLeft} step="any" value={left} onChange={e => pan(e.currentTarget.valueAsNumber)} onKeyDown={onKeyDown} />
       </div>
       <button type="button" className="ns-chip editor-overview-locate" data-editor-locate-playhead=""
-        title={copy.locate} onClick={() => pan(playhead / total * content - viewport / 2)}>
+        title={copy.locate} onClick={() => pan(playhead / total * content - viewport / 2, true)}>
         <LocateFixed size={16} aria-hidden /><span>{copy.locate}</span>
       </button>
     </div>
