@@ -6,6 +6,9 @@ import type { CoreDictionary } from "./en";
  * ПЕРЕВОДА: нужна вычитка носителем.
  */
 export const coreRu: CoreDictionary = {
+  previewLoading: "Загрузка предпросмотра…",
+  previewFailed: "Не удалось загрузить предпросмотр клипа.",
+  retryPreview: "Загрузить ещё раз",
   workareas: {
     label: "Области монтажа",
     tracks: "Дорожки",

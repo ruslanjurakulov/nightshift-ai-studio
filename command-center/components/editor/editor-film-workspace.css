@@ -235,3 +235,33 @@
     background: var(--color-panel);
   }
 }
+
+.editor-preview-message {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-end: .5rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .375rem;
+  padding-inline: .5rem;
+  color: var(--ns-on-film);
+  font-size: .75rem;
+  pointer-events: none;
+}
+.editor-preview-message p,
+.editor-preview-message button {
+  border-radius: var(--ns-r-key);
+  background: rgb(10 13 20 / 90%);
+  padding: .35rem .65rem;
+}
+.editor-preview-message button {
+  min-height: 44px;
+  border: 1px solid currentColor;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .editor-preview-message[data-phase="loading"] { animation: editor-preview-feedback .3s ease-out; }
+  @keyframes editor-preview-feedback { from { opacity: 0; } to { opacity: 1; } }
+}

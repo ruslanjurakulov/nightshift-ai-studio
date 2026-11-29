@@ -234,6 +234,7 @@ import {
 } from "@/lib/editorShapeModel";
 import { MAX_SHAPES, type ShapeKind } from "@/lib/editorShapes";
 import { ClipGradePanel, GradeFilterDefs } from "./ClipGradePanel";
+import { PreviewFeedback } from "./PreviewFeedback";
 import { ClipPicture, LookFilterDefs } from "./ClipPicture";
 import { ClipFxSections } from "./ClipFxSections";
 import { SoundBeatsSection } from "./ClipFxPackSections";
@@ -729,6 +730,7 @@ export function TimelineEditor({
 
   // ── preview ────────────────────────────────────────────────────────────────
   const video = useRef<HTMLVideoElement>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
   useStickyOffsets(pinned);
   const at = clipAt(model, Math.min(playhead, Math.max(0, picture - 0.001)));
@@ -1786,25 +1788,31 @@ export function TimelineEditor({
             <GradeFilterDefs clip={at?.clip} still={still} />
             <LookFilterDefs clip={at?.clip} />
             {src ? (
-              <ClipPicture
-                clip={at?.clip}
-                still={still}
-                src={src}
-                frame={model}
-                source={at ? (assets[at.clip.asset_id] ?? null) : null}
-                progress={at ? (playhead - at.clip.start_s) / Math.max(0.001, clipLength(at.clip)) : 0}
-                videoRef={video}
-                onLoadedMetadata={() => {
-                  const v = video.current;
-                  if (v && at) {
-                    v.currentTime = at.sourceS;
-                    setRate(v, shuttleRateFor(at.clip.speed, shuttle));
-                    if (playing)
-                      void v.play?.()?.catch?.(() => setPlaying(false));
-                  }
-                }}
-                onError={() => refreshPreviewLinks(src)}
-              />
+              <PreviewFeedback key={src} video={video} still={still} onRetry={() => {
+                failedPreviews.current.delete(src);
+                video.current?.load();
+                playButton.current?.focus({ preventScroll: true });
+              }}>
+                <ClipPicture
+                  clip={at?.clip}
+                  still={still}
+                  src={src}
+                  frame={model}
+                  source={at ? (assets[at.clip.asset_id] ?? null) : null}
+                  progress={at ? (playhead - at.clip.start_s) / Math.max(0.001, clipLength(at.clip)) : 0}
+                  videoRef={video}
+                  onLoadedMetadata={() => {
+                    const v = video.current;
+                    if (v && at) {
+                      v.currentTime = at.sourceS;
+                      setRate(v, shuttleRateFor(at.clip.speed, shuttle));
+                      if (playing)
+                        void v.play?.()?.catch?.(() => setPlaying(false));
+                    }
+                  }}
+                  onError={() => refreshPreviewLinks(src)}
+                />
+              </PreviewFeedback>
             ) : !at && clips.length && playhead < picture ? null : (
               // In a gap (a lift's black) the frame is black, as the export renders it; this note is for a missing picture.
               <p className="absolute inset-0 m-0 flex items-center justify-center p-4 text-center text-xs text-[var(--ns-on-film)]">
@@ -1983,6 +1991,7 @@ export function TimelineEditor({
               </button>
               <button
                 type="button"
+                ref={playButton}
                 onClick={togglePlay}
                 aria-label={playing ? te.pause : te.play}
                 className="btn-primary editor-play-toggle inline-flex size-11 items-center justify-center"

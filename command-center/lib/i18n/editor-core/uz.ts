@@ -6,6 +6,9 @@ import type { CoreDictionary } from "./en";
  * QORALAMASI: ona tili egasi oʻqib chiqishi kerak.
  */
 export const coreUz: CoreDictionary = {
+  previewLoading: "Klip yuklanmoqda…",
+  previewFailed: "Klipni oldindan koʻrish uchun yuklab boʻlmadi.",
+  retryPreview: "Qayta yuklash",
   workareas: {
     label: "Montaj boʻlimlari",
     tracks: "Treklar",

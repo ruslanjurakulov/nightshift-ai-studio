@@ -381,3 +381,31 @@ describe("clip inspector navigation", () => {
     expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
   });
 });
+
+describe("the first decoded preview frame", () => {
+  it("shows loading, waits for real video data, and stays ready while scrubbing the same clip", () => {
+    mount(videoDoc());
+    const video = document.querySelector<HTMLVideoElement>("[data-editor-preview-pin] video")!;
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    fireEvent.loadedMetadata(video);
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    fireEvent.loadedData(video);
+    expect(screen.queryByText(te.core.previewLoading)).toBeNull();
+    fireEvent.seeking(video);
+    fireEvent.waiting(video);
+    expect(screen.queryByText(te.core.previewLoading)).toBeNull();
+  });
+
+  it("offers a retry for a failed stream and returns keyboard focus to playback", () => {
+    const reload = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+    mount(videoDoc());
+    const video = document.querySelector<HTMLVideoElement>("[data-editor-preview-pin] video")!;
+    fireEvent.error(video);
+    expect(screen.getByText(te.core.previewFailed)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: te.core.retryPreview }));
+    expect(reload).toHaveBeenCalledOnce();
+    expect(screen.getByText(te.core.previewLoading)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: te.play }));
+    expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
+  });
+});

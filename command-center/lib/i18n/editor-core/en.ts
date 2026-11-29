@@ -5,6 +5,9 @@
  * native speaker read them.
  */
 export const coreEn = {
+  previewLoading: "Loading preview…",
+  previewFailed: "This clip’s preview could not be loaded.",
+  retryPreview: "Retry preview",
   workareas: {
     label: "Editing areas",
     tracks: "Tracks",
