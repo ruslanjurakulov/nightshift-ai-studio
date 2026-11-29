@@ -48,6 +48,7 @@ vi.mock("@/lib/channels-server", () => ({ getChannelContext: h.ctx }));
 const { I18nProvider } = await import("../lib/i18n/context");
 const { ShellProvider } = await import("../components/shell/ShellContext");
 const { DeskBar } = await import("../components/studio/Desks");
+const { default: StudioPage } = await import("../app/(app)/[channel]/studio/page");
 const { STUDIO_PROJECTS } = await import("../lib/navigation");
 const { UNKNOWN_TOOLS } = await import("../lib/tool-availability");
 
@@ -260,19 +261,22 @@ describe("the workspace switch under `on` (org_film_settings, 0198)", () => {
   });
 
   it("the Studio's live and timeline views follow the open workspace; a project's own workspace is left to its routes", async () => {
-    const { default: StudioPage } = await import("../app/(app)/[channel]/studio/page");
     const FILM_ID = "0f000000-0000-4000-8000-00000000000f";
     const open = async (sp: Record<string, string>) =>
-      ((await StudioPage({ searchParams: Promise.resolve(sp) })) as ReactElement<{ filmStudio: boolean }>).props.filmStudio;
+      ((await StudioPage({ searchParams: Promise.resolve(sp) })) as ReactElement<{ filmStudio: boolean; userId?: string | null }>).props;
     for (const view of ["live", "timeline"]) {
       // The open workspace off: closed, whatever the project.
       h.client.mockResolvedValue(switchClient(() => rows([ORG_A, false])).client);
-      expect(await open({ view, film: FILM_ID }), view).toBe(false);
+      const closed = await open({ view, film: FILM_ID });
+      expect(closed.filmStudio, view).toBe(false);
+      if (view === "timeline") expect(closed.userId).toBeNull();
       // The open workspace on, a stale project id from another workspace that is off: the section is open (no false "switched off for
       // this workspace"); /api/films/[id] answers 404 for the project, which the view shows as "not found" with a way on.
       const s = switchClient(() => rows([ORG_A, true], [ORG_B, false]), () => ({ data: { org_id: ORG_B }, error: null }));
       h.client.mockResolvedValue(s.client);
-      expect(await open({ view, film: FILM_ID }), view).toBe(true);
+      const permitted = await open({ view, film: FILM_ID });
+      expect(permitted.filmStudio, view).toBe(true);
+      if (view === "timeline") expect(permitted.userId).toBe("u1");
     }
   });
 

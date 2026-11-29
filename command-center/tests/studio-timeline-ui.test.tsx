@@ -326,6 +326,54 @@ describe("Assemble", () => {
 });
 
 describe("keyboard", () => {
+  function seek(code: string) {
+    fireEvent.click(screen.getByRole("button", { name: /^Go to timecode,/ }));
+    const field = screen.getByRole("textbox", { name: "Go to timecode" });
+    fireEvent.change(field, { target: { value: code } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  }
+
+  it("precise seek moves the paused video itself one frame at a time and reveals an offscreen frame", async () => {
+    const asset = "a1000000-0000-4000-8000-000000000077";
+    const film = filmJson({}, [sceneJson(S1, 0, { current_version: 1, takes: [
+      { id: "take", kind: "clip", status: "completed", shot_index: 1, version: 1, attempt: 1, result_asset_id: asset },
+    ] })]);
+    answer = (url) => url.startsWith("/api/films/") ? { status: 200, body: { film } }
+      : { status: 200, body: { asset: { kind: "video", durationS: 8 }, urls: { proxy: "/fixture/shot.mp4" }, served: true } };
+    await open();
+    const player = screen.getByTestId("viewer").querySelector("video")!;
+    await waitFor(() => expect(player.src).toContain("shot.mp4"));
+    const scroll = screen.getByTestId("lanes");
+    Object.defineProperty(scroll, "clientWidth", { value: 60 });
+    fireEvent.click(screen.getAllByTestId("play")[0]);
+    seek("00:00:04:01");
+    const first = player.currentTime;
+    seek("00:00:04:02");
+    expect(player.currentTime - first).toBeCloseTo(1 / 25, 6);
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:04:02");
+    expect(scroll.scrollLeft).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("play").every((control) => control.getAttribute("aria-pressed") === "false")).toBe(true);
+  });
+
+  it("marks a frame with M and revisits it from the personal marker list without changing the film", async () => {
+    const userId = "61000000-0000-4000-8000-000000000001";
+    render(<StudioTimeline filmStudio filmId={FILM} userId={userId} />);
+    const ruler = await screen.findByTestId("ruler");
+    seek("00:00:01:12");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Go to timecode,/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "m" });
+    expect(ruler.querySelector('[data-personal-marker="37"]')).toBeTruthy();
+    expect(ruler.querySelector(".tl-marker.is-in")).toBeNull();
+    seek("00:00:05:00");
+    ruler.focus();
+    fireEvent.keyDown(ruler, { key: "m" });
+    expect(ruler.querySelector('[data-personal-marker="125"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Markers" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Jump to marker at 00:00:01:12/i }));
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:01:12");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("Space plays on the page, but not while typing in the Library search or with focus in the inspector", async () => {
     await open();
     const play = () => screen.getAllByTestId("play")[0];

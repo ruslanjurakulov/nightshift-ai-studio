@@ -13,8 +13,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { ArrowDownUp, ChevronLeft, ChevronRight, Flag, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
+import { ArrowDownUp, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
+import { TimecodeSeek } from "@/components/editor/TimecodeSeek";
+import { TimelineMarkers, useTimelineMarkers, type TimelineMarkerScope } from "@/components/timeline/TimelineMarkers";
 import { useI18n } from "@/lib/i18n/context";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
@@ -90,7 +93,7 @@ function remember(filmId: string) {
  * and the project's music levels through save_film), and assembling is the server's quote → the person's confirmation → start_film.
  * No demo cursors, no sample clips, no client price.
  */
-export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boolean; filmId: string | null; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+export function StudioTimeline({ filmStudio, filmId, actors, userId = null }: { filmStudio: boolean; filmId: string | null; actors?: ReadonlyMap<string, TimelineActor[]>; userId?: string | null }) {
   const { t } = useI18n();
   const c = t.studioTimeline;
   const path = useChannelPath();
@@ -99,11 +102,11 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
 
   const { load, stale, reload, replace } = useTimelineFilm(filmStudio ? filmId : null);
   const list = useFilmList(filmStudio && !filmId);
+  const film = load.state === "ready" && load.film.view.film.id === filmId ? load.film : null;
+  const readyFilmId = film?.view.film.id;
   useEffect(() => {
-    if (filmId && load.state === "ready") remember(filmId);
-  }, [filmId, load.state]);
-
-  const film = load.state === "ready" ? load.film : null;
+    if (readyFilmId) remember(readyFilmId);
+  }, [readyFilmId]);
   const title = film?.view.film.title ?? c.timeline;
   const n = film?.view.scenes.length ?? 0;
   const sub = film ? `${n === 1 ? c.sceneCountOne : c.sceneCount.replace("{n}", String(n))} · ${film.view.film.aspect}` : c.label;
@@ -118,12 +121,12 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
   let body: ReactNode;
   if (!filmStudio) body = <Empty title={c.closed} body={c.closedBody} testid="timeline-closed" />;
   else if (!filmId) body = <Picker load={list.load} onRetry={() => void list.reload()} />;
-  else if (load.state === "loading") body = <p className="cv-loading" role="status">{c.loading}</p>;
+  else if (load.state === "loading" || (load.state === "ready" && load.film.view.film.id !== filmId)) body = <p className="cv-loading" role="status">{c.loading}</p>;
   else if (load.state === "missing") body = <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
   else if (load.state === "expired") body = <Empty title={c.sessionExpired} testid="timeline-expired" />;
   else if (load.state === "notFound") body = <Empty title={c.notFound} body={c.notFoundBody} testid="timeline-not-found" action={toPicker} />;
   else if (load.state === "error") body = <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={() => void reload()}>{c.retry}</button>} />;
-  else body = <Editor film={load.film} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
+  else body = <Editor key={`${userId ?? ""}:${filmId}`} film={load.film} userId={userId} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
 
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
@@ -178,7 +181,7 @@ const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: 
 /** What a save to the project is doing: one at a time, so a level and a reorder never race on the same version (Lens M5). */
 type Busy = null | "reorder" | "gain";
 
-function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+function Editor({ film, userId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
   const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const statusWord = (s: string) => (filmStudioStrings(locale).status as Record<string, string>)[s] ?? s;
@@ -225,8 +228,22 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   }, []);
   const [marks, setMarks] = useState<{ in: number | null; out: number | null }>({ in: null, out: null });
   const pps = ZOOMS[zoom];
+  const scroller = useRef<HTMLDivElement>(null);
+  const markerScope = useMemo<TimelineMarkerScope | null>(() => userId && view.film.orgId ? {
+    kind: "film", projectId: view.film.id, orgId: view.film.orgId, userId,
+  } : null, [userId, view.film.id, view.film.orgId]);
+  const markerModel = useTimelineMarkers(markerScope, FPS, duration);
 
   const p = usePlayback({ clips, duration, film, media: media.urls, mix, onMediaError: media.refresh });
+  const seekPrecisely = (seconds: number) => {
+    p.pause();
+    p.seek(seconds);
+    const el = scroller.current;
+    if (!el || !el.clientWidth) return;
+    const x = 8 + seconds * pps;
+    if (x < el.scrollLeft + 8) el.scrollLeft = Math.max(0, x - 8);
+    else if (x > el.scrollLeft + el.clientWidth - 8) el.scrollLeft = x - el.clientWidth + 8;
+  };
 
   const sel = clips.find((x) => x.id === selected) ?? null;
   const cur = sceneAt(clips, p.t);
@@ -237,13 +254,19 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   const inspectorRef = useRef<HTMLElement>(null);
   const pRef = useRef(p);
   pRef.current = p;
+  const addMarker = useRef(markerModel.add);
+  addMarker.current = markerModel.add;
   // Added in the commit that draws the page (a layout effect), so a key pressed the moment it is on screen is heard: as a passive
   // effect it could be added after that press (the CI flakes on #824).
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!shortcutAllowed(e.target, inspectorRef.current)) return;
+      if (e.defaultPrevented) return;
       const a = keyAction(e);
       if (!a) return;
+      // Scrubbing or committing a timecode leaves focus on its control. M can mark that position directly.
+      const markingPosition = a === "addMarker" && e.target instanceof Element && e.target.matches(".tl-ruler, .tl-tc [data-timecode-trigger]");
+      if (!markingPosition && !shortcutAllowed(e.target, inspectorRef.current)) return;
+      if (a === "addMarker" && (e.repeat || !markerScope || duration <= 0)) return;
       e.preventDefault();
       const p = pRef.current;
       if (a === "toggle") p.toggle();
@@ -254,10 +277,11 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
       else if (a === "nextFrame") p.seek(p.tRef.current + 1 / FPS);
       else if (a === "markIn") setMarks((m) => ({ ...m, in: p.tRef.current }));
       else if (a === "markOut") setMarks((m) => ({ ...m, out: p.tRef.current }));
+      else if (a === "addMarker") addMarker.current(p.tRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [markerScope, duration]);
 
   const [busy, setBusy] = useState<Busy>(null);
   const busyRef = useRef<Busy>(null);
@@ -417,7 +441,9 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
       </div>
 
       <div className="tl-trow">
-        <span className="tl-tc" data-testid="timecode">{timecode(p.t)}</span>
+        <div className="tl-tc" data-testid="timecode">
+          <TimecodeSeek value={p.t} total={duration} fps={FPS} onSeek={seekPrecisely} />
+        </div>
         <div className="tl-tools" role="toolbar" aria-label={c.tools}>
           <ToolKey label={c.toolSelect} pressed onClick={() => undefined}>
             <MousePointer2 aria-hidden className="size-4" />
@@ -431,9 +457,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
           <ToolKey label={`${c.toolLink} · ${c.notAvailable}`} soon onClick={soon}>
             <Link2 aria-hidden className="size-4" />
           </ToolKey>
-          <ToolKey label={`${c.toolMarker} · ${c.notAvailable}`} soon onClick={soon}>
-            <Flag aria-hidden className="size-4" />
-          </ToolKey>
+          <TimelineMarkers model={markerModel} locale={locale} position={p.t} onSeek={seekPrecisely} />
           <ToolKey label={c.toolZoom} onClick={() => setZoom((z) => (z + 1) % ZOOMS.length)}>
             <ZoomIn aria-hidden className="size-4" />
           </ToolKey>
@@ -479,6 +503,8 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
           pps={pps}
           t={p.t}
           marks={marks}
+          pointMarkers={markerModel.markers}
+          scroller={scroller}
           selected={selected}
           media={media.urls}
           film={film}
@@ -609,7 +635,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   const curUrl = curSeg ? (media.get(curSeg.assetId)?.play ?? null) : null;
 
   const syncMedia = useCallback(
-    (at: number, play: boolean) => {
+    (at: number, play: boolean, precise = !play) => {
       const v = videoRef.current;
       const seg = segmentAt(sceneAt(clips, at), at);
       const url = seg ? (media.get(seg.assetId)?.play ?? null) : null;
@@ -617,7 +643,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
         if (url && seg) {
           const abs = new URL(url, location.href).href;
           if (v.src !== abs) v.src = url;
-          if (Math.abs(v.currentTime - seg.offset) > 0.25) {
+          if (Math.abs(v.currentTime - seg.offset) > (precise ? 1e-6 : 0.25)) {
             try {
               v.currentTime = seg.offset;
             } catch {
@@ -640,7 +666,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
           el.pause();
           continue;
         }
-        if (Math.abs(el.currentTime - local) > 0.3) {
+        if (Math.abs(el.currentTime - local) > (precise ? 1e-6 : 0.3)) {
           try {
             el.currentTime = local;
           } catch {
@@ -686,7 +712,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
       const at = Math.min(Math.max(0, to), Math.max(0, duration));
       tRef.current = at;
       setT(at);
-      syncMedia(at, playingRef.current);
+      syncMedia(at, playingRef.current, true);
     },
     [duration, syncMedia],
   );
@@ -771,6 +797,10 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   // A newly signed link for the shot under the playhead: load it at the playhead.
   useEffect(() => {
     syncMedia(tRef.current, playingRef.current);
+    const video = videoRef.current;
+    const onReady = () => { if (!playingRef.current) syncMedia(tRef.current, false); };
+    video?.addEventListener("loadedmetadata", onReady);
+    return () => video?.removeEventListener("loadedmetadata", onReady);
   }, [curUrl, narrUrl, musicUrl, syncMedia]);
 
   useEffect(
@@ -1039,6 +1069,8 @@ function Lanes({
   pps,
   t,
   marks,
+  pointMarkers,
+  scroller,
   selected,
   media,
   film,
@@ -1055,6 +1087,8 @@ function Lanes({
   pps: number;
   t: number;
   marks: { in: number | null; out: number | null };
+  pointMarkers: ReadonlyArray<{ frame: number; seconds: number; inRange: boolean }>;
+  scroller: RefObject<HTMLDivElement | null>;
   selected: string | null;
   media: ReadonlyMap<string, MediaUrls>;
   film: TimelineFilm;
@@ -1069,7 +1103,6 @@ function Lanes({
   const { t: tr, fmt } = useI18n();
   const c = tr.studioTimeline;
   const width = Math.max(duration * pps + 120, 600);
-  const scroller = useRef<HTMLDivElement>(null);
   const tickEvery = pps >= 36 ? 1 : pps >= 14 ? 5 : 10;
   const ticks: number[] = [];
   for (let s = 0; s <= duration + tickEvery; s += tickEvery) ticks.push(s);
@@ -1146,6 +1179,10 @@ function Lanes({
           ))}
           {marks.in !== null && <span className="tl-marker is-in" style={{ left: 8 + marks.in * pps }} title={c.markIn} />}
           {marks.out !== null && <span className="tl-marker is-out" style={{ left: 8 + marks.out * pps }} title={c.markOut} />}
+          {pointMarkers.filter((mark) => mark.inRange).map((mark) => (
+            <span key={mark.frame} className="tl-point-marker" data-personal-marker={mark.frame}
+              aria-hidden="true" style={{ left: 8 + mark.seconds * pps }} title={`${c.toolMarker} · ${timecode(mark.seconds)}`} />
+          ))}
         </div>
         {TRACKS.map((id) => {
           const lane = clips.filter((x) => x.track === id);

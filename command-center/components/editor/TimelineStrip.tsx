@@ -5,6 +5,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { SoundWave } from "./SoundWave";
 import { Timecode } from "@/components/ui/Timecode";
+import { Flag } from "lucide-react";
+import { markerTimecode } from "@/components/timeline/TimelineMarkers";
 import { snapTargets, snapTrimValue } from "@/lib/editor-timeline-view";
 import type { TimelineView } from "./useTimelineView";
 import type { usePlayheadScrub } from "./usePlayheadScrub";
@@ -112,6 +114,8 @@ export function TimelineStrip({
   beats = [],
   tool = "trim",
   marks,
+  markerTimes = [],
+  onSeekMarker,
   onToolEdit,
   onToolEditEnd,
   onCloseGap,
@@ -147,6 +151,8 @@ export function TimelineStrip({
   tool?: EditTool;
   /** The in / out marks, drawn over the lanes (editor state, never saved). */
   marks?: Marks;
+  markerTimes?: readonly number[];
+  onSeekMarker?: (seconds: number) => void;
   /** A roll, slip or slide gesture: `commit` false while dragging (the editor keeps one undo step for it). */
   onToolEdit?: (op: ToolOp, commit: boolean) => void;
   /** A roll, slip or slide drag ended. */
@@ -235,7 +241,7 @@ export function TimelineStrip({
       speed: c.speed,
       // The clip's end is what moves on the timeline for either handle (the in handle shrinks the clip from its end side); clips after this one ripple, so they are no target.
       baseTime: clipEnd(c),
-      targets: snapTargets({ clips, texts, sounds, playhead, skipClipsAfter: c.id, beats }),
+      targets: snapTargets({ clips, texts, sounds, playhead, skipClipsAfter: c.id, beats, markers: markerTimes }),
       touch: e.pointerType === "touch",
     };
   }
@@ -314,6 +320,21 @@ export function TimelineStrip({
         className="ns-lanes-root relative flex flex-col gap-1.5"
         style={{ minWidth: `max(${(view?.zoom ?? 1) * 100}%, ${clips.length * 122}px)` }}
       >
+        {onSeekMarker && markerTimes.length > 0 && (
+          <div className="editor-marker-lane" role="group" aria-label={t.studioTimeline.toolMarker}>
+            {markerTimes.map(seconds => {
+              const frameNumber = Math.round(seconds * fps);
+              const label = `${t.studioTimeline.toolMarker} · ${markerTimecode(frameNumber, fps)}`;
+              return (
+                <button key={frameNumber} type="button" data-testid="timeline-marker-pin" className="editor-marker-pin"
+                  style={{ left: `clamp(0px, calc(${pct(seconds)} - var(--pin-w) / 2), calc(100% - var(--pin-w)))` }}
+                  aria-label={label} title={label} onClick={() => onSeekMarker(seconds)}>
+                  <Flag aria-hidden className="size-3.5" />
+                </button>
+              );
+            })}
+          </div>
+        )}
         {ticks && (
           // Seconds ticks under which the lanes sit: the same scale as the clips below.
           <div

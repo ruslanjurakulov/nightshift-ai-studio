@@ -7,7 +7,7 @@
   --lib-w: 280px;
   --insp-w: 340px;
   --hdr-w: 236px;
-  --mix-w: 156px;
+  --mix-w: 172px;
   --t-video: #2f8bff;
   --t-narr: #3dff8a;
   --t-music: #ffd23f;
@@ -32,7 +32,7 @@
 .tl-page {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 50%) 56px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 50%) minmax(56px, auto) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -185,16 +185,17 @@
 .tl-playhead::before { content: ""; position: absolute; top: 0; left: -6px; width: 14px; height: 12px; border-radius: 3px; background: var(--play); }
 .tl-marker { position: absolute; top: 2px; width: 10px; height: 14px; margin-left: -5px; clip-path: polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%); z-index: 5; background: var(--sel); }
 .tl-marker.is-out { background: var(--t-sfx); }
+.tl-point-marker { position: absolute; bottom: 1px; width: 7px; height: 7px; margin-left: -3.5px; transform: rotate(45deg); background: var(--t-video); pointer-events: none; }
 
-.tl-mix { border-left: 1px solid var(--rule); background: var(--console); display: grid; grid-template-rows: 30px minmax(0, 1fr) auto; min-height: 0; }
+.tl-mix { border-left: 1px solid var(--rule); background: var(--console); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 30px minmax(0, 1fr) auto; min-height: 0; }
 .tl-mh { display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--rule); }
-.tl-strips { display: grid; grid-template-columns: repeat(5, 1fr) 1.3fr; gap: 6px; padding: 10px 8px 6px; min-height: 0; }
+.tl-strips { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 4px; padding: 10px 8px 6px; min-height: 0; }
 .tl-strip { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; justify-items: center; min-height: 0; }
 .tl-meter { position: relative; width: 8px; height: 100%; border-radius: 4px; background: var(--key); overflow: hidden; }
 .tl-strip.is-main .tl-meter { width: 12px; }
 .tl-meter i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(0deg, var(--go) 0 60%, var(--t-music) 60% 85%, var(--tally) 85%); background-size: 100% var(--meter-h, 100%); }
 .tl-sl { font-size: 10px; color: var(--dim); }
-.tl-gains { display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; margin: 0; padding: 6px 10px 10px; font-size: 11px; border-top: 1px solid var(--rule); }
+.tl-gains { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); gap: 2px 6px; margin: 0; padding: 6px 10px 10px; font-size: 11px; overflow-wrap: anywhere; border-top: 1px solid var(--rule); }
 .tl-gains dt { color: var(--dim); }
 .tl-gains dd { margin: 0; font-weight: 600; }
 .tl-stale { position: absolute; right: 12px; bottom: 12px; z-index: 7; padding: 4px 10px; border-radius: 99px; background: var(--glass); border: 1px solid var(--rule); font-size: 12px; color: var(--caution); }
@@ -203,7 +204,7 @@
 
 /* A laptop: the side panels narrow before anything overflows. */
 @media (max-width: 1240px) {
-  .tl-root { --lib-w: 240px; --insp-w: 300px; --hdr-w: 220px; --mix-w: 132px; }
+  .tl-root { --lib-w: 240px; --insp-w: 300px; --hdr-w: 220px; --mix-w: 156px; }
 }
 
 /* The phone (390): viewer, tools, a vertical list of tracks with a timeline that scrolls sideways, a bottom bar. */

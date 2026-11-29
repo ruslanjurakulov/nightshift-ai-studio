@@ -375,7 +375,7 @@ export function reorder<T>(list: readonly T[], from: number, to: number): T[] {
 
 /** Elements that own their keys: a shortcut never takes Space or an arrow from them. */
 const OWNS_KEYS =
-  "input, textarea, select, button, a[href], summary, [contenteditable=''], [contenteditable='true'], [role='textbox'], [role='button'], [role='tab'], [role='slider'], [role='menuitem'], [role='dialog'], [data-no-shortcuts]";
+  "input, textarea, select, button, a[href], audio, video, summary, [contenteditable=''], [contenteditable='true'], [role='textbox'], [role='button'], [role='tab'], [role='slider'], [role='menuitem'], [role='dialog'], [data-no-shortcuts]";
 
 /**
  * May a Timeline shortcut act on this key press? Only when focus is on the page itself or on the timeline's own surfaces (the viewer,
@@ -393,7 +393,7 @@ export function shortcutAllowed(target: EventTarget | null, inspector: Element |
   return Boolean(el.closest?.("[data-tl-surface]"));
 }
 
-export type TimelineKey = "toggle" | "back" | "pause" | "forward" | "prevFrame" | "nextFrame" | "markIn" | "markOut";
+export type TimelineKey = "toggle" | "back" | "pause" | "forward" | "prevFrame" | "nextFrame" | "markIn" | "markOut" | "addMarker";
 
 export function keyAction(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey">): TimelineKey | null {
   if (e.metaKey || e.ctrlKey || e.altKey) return null;
@@ -409,6 +409,8 @@ export function keyAction(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "c
       return "markIn";
     case "o":
       return "markOut";
+    case "m":
+      return "addMarker";
   }
   if (e.key === "ArrowLeft") return "prevFrame";
   if (e.key === "ArrowRight") return "nextFrame";

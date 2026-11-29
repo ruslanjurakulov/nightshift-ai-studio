@@ -5,6 +5,12 @@
  * native speaker read them.
  */
 export const coreEn = {
+  timecode: {
+    label: "Go to timecode",
+    open: "Go to timecode, currently {time}",
+    apply: "Go to frame",
+    format: "Use HH:MM:SS:FF up to {end}, with frames from 00 to {lastFrame}.",
+  },
   previousCut: "Previous cut",
   nextCut: "Next cut",
   seekRuler: "Seek on timeline ruler",
@@ -106,6 +112,7 @@ export const coreEn = {
     edits: "Playhead to the previous or next cut",
     markIn: "Mark in at the playhead",
     markOut: "Mark out at the playhead",
+    addMarker: "Add a personal marker at the playhead",
     extract: "Ripple delete between the marks",
     lift: "Lift between the marks (black, nothing moves)",
     insert: "Insert the copied clip at the playhead",

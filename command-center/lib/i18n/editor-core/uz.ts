@@ -6,6 +6,12 @@ import type { CoreDictionary } from "./en";
  * QORALAMASI: ona tili egasi oʻqib chiqishi kerak.
  */
 export const coreUz: CoreDictionary = {
+  timecode: {
+    label: "Vaqt kodi orqali oʻtish",
+    open: "Vaqt kodi orqali oʻtish, hozir {time}",
+    apply: "Kadrga oʻtish",
+    format: "HH:MM:SS:FF shaklida {end} gacha kiriting. Kadr raqami 00 dan {lastFrame} gacha.",
+  },
   previousCut: "Oldingi kesim",
   nextCut: "Keyingi kesim",
   seekRuler: "Vaqt chizigʻida joy tanlash",
@@ -107,6 +113,7 @@ export const coreUz: CoreDictionary = {
     edits: "Kursorni oldingi yoki keyingi kesimga oʻtkazish",
     markIn: "Kursor joyida kirish belgisi",
     markOut: "Kursor joyida chiqish belgisi",
+    addMarker: "Kursor joyiga shaxsiy belgi qoʻyish",
     extract: "Belgilar orasini surib oʻchirish",
     lift: "Belgilar orasini koʻtarish (qora, hech narsa siljimaydi)",
     insert: "Nusxalangan klipni kursor joyiga qoʻyish",
