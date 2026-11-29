@@ -24,7 +24,7 @@ export function LiveCutPanel({
   stale: boolean;
   urls: ReadonlyMap<string, MediaUrls>;
   landedIds: readonly string[];
-  onPick: (id: string, scroll?: boolean) => void;
+  onPick: (id: string, scroll: boolean, trigger?: HTMLElement) => void;
   onError: (assetId: string) => void;
 }) {
   const { t } = useI18n();
@@ -39,7 +39,19 @@ export function LiveCutPanel({
   if (observed !== arrivals) setArrivals(observed);
   const following = selection === null;
   const active = following ? automaticCut(pieces, observed) : pieces.find((piece) => piece.id === selection) ?? null;
-  const next = active ? pieces.slice(pieces.indexOf(active) + 1).find((p) => p.kind === "video" && (p.media || p.still)) : null;
+  const shots = useMemo(() => {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const cutById = new Map(pieces.map((cut) => [cut.id, cut]));
+    return lane.video.map((shot) => {
+      const row = byId.get(shot.id);
+      const cut = cutById.get(shot.id);
+      return {
+        id: shot.id,
+        label: [titles.get(shot.sceneId), row?.name, row?.statusWords].filter(Boolean).join(" · "),
+        available: !!(cut?.media || cut?.still),
+      };
+    });
+  }, [lane.video, pieces, rows, titles]);
   const clip = active && lane.video.find((p) => p.id === active.id);
   const row = active?.id === master?.id ? master : rows.find((r) => r.id === active?.id);
   const name = clip && titles.get(clip.sceneId);
@@ -58,7 +70,6 @@ export function LiveCutPanel({
       setHead(null);
       setSeek(null);
     }
-    onPick(id, false);
   }
 
   function seekFilm(time: number) {
@@ -90,19 +101,22 @@ export function LiveCutPanel({
           setContinued(null);
           setSeek(null);
         }}
-        onSkip={next ? () => choose(next.id) : undefined}
-        onInspect={active && active.id !== MUSIC_PIECE ? () => onPick(active.id) : undefined}
+        shots={shots} onChoose={choose}
+        onInspect={active && active.id !== MUSIC_PIECE ? (trigger) => {
+          choose(active.id);
+          onPick(active.id, true, trigger);
+        } : undefined}
         onPlayCut={(id) => {
           setSelection(id);
           setContinued(null);
         }}
         onPauseCut={() => setContinued(null)} onAdvance={advance} onTime={(id, time) => setHead({ id, time })} onError={onError} />
       <LiveTimeline lane={lane} rows={rows} music={music} hasNarration={hasNarration} titlesBySceneId={titles}
-        selected={active?.id ?? null} position={cursor} onSeek={canSeek ? seekFilm : undefined} onPick={(id) => choose(id)} landedIds={landedIds} />
+        selected={active?.id ?? null} position={cursor} onSeek={canSeek ? seekFilm : undefined} onPick={(id) => { choose(id); onPick(id, false); }} landedIds={landedIds} />
       {master ? (
         <div className="ll-master" data-testid="lane-master">
           <button type="button" className="cv-kbtn" data-testid={`lane-seg-${master.id}`} data-lane-master={master.id}
-            data-length={master.length?.basis ?? "unknown"} onClick={() => choose(master.id)} aria-pressed={active?.id === master.id}
+            data-length={master.length?.basis ?? "unknown"} onClick={() => { choose(master.id); onPick(master.id, false); }} aria-pressed={active?.id === master.id}
             aria-label={`${master.name} · ${master.statusWords}`}>
             {master.name} <span className="ll-note">{master.statusWords}</span>
           </button>

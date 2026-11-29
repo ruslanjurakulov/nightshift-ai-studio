@@ -81,6 +81,8 @@ export const studioLiveRu: StudioLiveDictionary = {
     pause: "Поставить на паузу",
     soundOff: "Без звука",
     soundOn: "Со звуком",
+    browseShots: "Перейти к кадру",
+    previous: "Предыдущий доступный кадр",
     skip: "Следующий доступный кадр",
     details: "Подробности кадра",
     waiting: "Ожидаем первый кадр.",

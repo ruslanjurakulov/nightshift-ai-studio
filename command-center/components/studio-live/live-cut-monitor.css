@@ -3,6 +3,10 @@
 .lcm-header { justify-content: space-between; }
 .lcm-header h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .lcm-label { margin: 3px 0 0; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.lcm-shot-browser { display: grid; align-items: center; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 6px; min-width: 0; }
+.lcm-shot-browser .cv-kbtn { padding: 0; justify-content: center; }
+.lcm-shot-browser [aria-disabled="true"] { opacity: .45; cursor: default; }
+.lcm-shot-browser select { width: 100%; }
 .lcm-body { display: grid; place-items: center; min-width: 0; border-radius: 10px; background: #0d1016; }
 .lcm-screen { position: relative; display: grid; place-items: center; width: min(100%, 640px); min-width: 0; max-height: clamp(180px, 48dvh, 410px); overflow: hidden; color: #f0f2f5; }
 .lcm-screen[data-aspect="9:16"] { width: min(100%, clamp(100px, 27dvh, 231px)); }
@@ -20,6 +24,7 @@
   .lcm-screen { max-height: clamp(180px, 28dvh, 300px); }
 }
 @media (max-width: 480px) {
+  .lcm-shot-browser select { font-size: 16px; }
   .lcm-root { padding: 10px; }
   .lcm-screen { max-height: 34dvh; }
   .lcm-screen[data-aspect="9:16"] { width: min(100%, 19dvh); }

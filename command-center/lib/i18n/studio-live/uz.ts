@@ -81,6 +81,8 @@ export const studioLiveUz: StudioLiveDictionary = {
     pause: "Previewʼni toʻxtatish",
     soundOff: "Ovoz oʻchiq",
     soundOn: "Ovoz yoqilgan",
+    browseShots: "Kadrni tanlash",
+    previous: "Oldingi tayyor kadrga oʻtish",
     skip: "Keyingi tayyor kadrga oʻtish",
     details: "Kadr tafsilotlari",
     waiting: "Birinchi kadr kutilmoqda.",

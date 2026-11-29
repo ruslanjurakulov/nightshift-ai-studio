@@ -431,6 +431,59 @@ describe("the live monitor", () => {
     expect(video.muted).toBe(false);
   });
 
+  it("browses a named pending shot at the monitor, holds it across a poll, and returns to Follow without opening details", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const { rerender } = render(lane(loadOf(TWO_CLIPS), { onOpen }));
+    await screen.findByTestId("live-cut-video");
+    const picker = screen.getByRole("combobox", { name: c.monitor.browseShots }) as HTMLSelectElement;
+    expect(picker.options[1].text).toContain(fmt(c.kinds.clip, { n: 2 }));
+    expect(picker.options[1].text).toContain(c.lane.state.working);
+    picker.focus();
+    fireEvent.change(picker, { target: { value: `v:${S2}:1` } });
+    expect(picker.value).toBe(`v:${S2}:1`);
+    expect(screen.getByTestId("live-cut-screen").textContent).toContain(c.monitor.waiting);
+    expect(document.activeElement).toBe(picker);
+    rerender(lane(loadOf(MORE), { onOpen }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C2}.mp4`));
+    expect(document.activeElement).toBe(picker);
+    const previous = screen.getByRole("button", { name: c.monitor.previous });
+    previous.focus();
+    fireEvent.click(previous);
+    expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${C1}.mp4`);
+    expect(previous.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(previous);
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.skip }));
+    expect(picker.value).toBe(`v:${S2}:1`);
+    rerender(lane(loadOf(READY), { onOpen }));
+    fireEvent.click(screen.getByRole("button", { name: c.monitor.follow }));
+    await vi.waitFor(() => expect(screen.getByTestId("live-cut-video").getAttribute("src")).toBe(`/fixture/${MP4}.mp4`));
+    expect(picker.selectedOptions[0].textContent).toContain(c.lane.master.name);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("keeps scrubbing in the monitor and returns focus to the exact control used to inspect", async () => {
+    served = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const onOpen = vi.fn();
+    const load = loadOf(MORE);
+    const { rerender } = render(lane(load, { onOpen }));
+    await screen.findByTestId("live-cut-video");
+    const ruler = screen.getByRole("slider", { name: c.timeline.seek });
+    ruler.focus();
+    fireEvent.change(ruler, { target: { value: "3" } });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(ruler);
+    const details = screen.getByRole("button", { name: c.monitor.details });
+    fireEvent.click(details);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("scene#1:clip");
+    rerender(lane(load, { onOpen, selected: "scene#1:clip" }));
+    rerender(lane(load, { onOpen, selected: null }));
+    expect(document.activeElement).toBe(details);
+  });
+
   it("keeps a selected shot and its playback clock through polls, and follows the available private master on request", async () => {
     served = true;
     const { rerender } = render(lane(loadOf(TWO_CLIPS)));
