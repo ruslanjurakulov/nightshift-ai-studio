@@ -4,8 +4,8 @@
  * one neon per track. A draft block is dashed (a plan, not a picture); an empty lane says why it is empty; meters rest at zero.
  */
 .tl-root {
-  --lib-w: 280px;
-  --insp-w: 340px;
+  --lib-w: clamp(150px, 22%, 280px);
+  --insp-w: clamp(175px, 25%, 340px);
   --hdr-w: 236px;
   --mix-w: 172px;
   --t-video: #2f8bff;
@@ -27,6 +27,13 @@
     --t-video: #1f6fe5; --t-narr: #0a7a3a; --t-music: #8a6d00; --t-sfx: #c2186f; --t-amb: #0a7fa0; --t-cap: #8a6d00;
     --sel: #5a8f00; --sel-soft: rgb(90 143 0 / 0.14); --play: #d1182e;
   }
+}
+
+/* Fit the editor between the actual workspace header and the app navigation, including when titles wrap. */
+main:has(> .tl-root) { display: flex; flex-direction: column; min-height: 0; }
+main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
+@media (max-width: 1023px) {
+  main:has(> .tl-root) { padding-bottom: calc(72px + env(safe-area-inset-bottom)) !important; }
 }
 
 .tl-page {
@@ -69,7 +76,11 @@
 .tl-libsoon p { margin: 0; font-size: 13px; color: var(--dim); }
 
 .tl-viewer { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; padding: 12px 14px 10px; gap: 8px; min-height: 0; min-width: 0; background: var(--canvas); }
-.tl-screen { position: relative; max-height: 100%; max-width: 100%; height: 100%; margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--film); box-shadow: var(--lift-2); }
+.tl-monitor-stage { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; container-type: size; border-radius: 10px; background: var(--film); }
+/* Keep captions inside the actual picture even when side panels or a short screen constrain it. */
+.tl-screen { position: relative; width: min(100cqw, calc(100cqh * var(--tl-frame-ratio))); aspect-ratio: var(--tl-frame-ratio); overflow: hidden; background: var(--film); }
+.tl-screen[data-empty] { position: static; overflow: visible; }
+@container (max-height: 150px) { .tl-draftscreen span { display: none; } }
 .tl-video, .tl-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--film); }
 .tl-draftscreen { position: absolute; inset: 14px; display: grid; place-content: center; gap: 6px; text-align: center; border: 1.5px dashed color-mix(in srgb, var(--t-video) 55%, transparent); border-radius: 10px; color: #c9d6ee; padding: 12px; }
 .tl-draftscreen.is-shot { border-style: solid; border-color: var(--rule); }
@@ -226,18 +237,19 @@
 
 /* A laptop: the side panels narrow before anything overflows. */
 @media (max-width: 1240px) {
-  .tl-root { --lib-w: 240px; --insp-w: 300px; --hdr-w: 220px; --mix-w: 156px; }
+  .tl-root { --hdr-w: 220px; --mix-w: 156px; }
 }
 
 /* The phone (390): viewer, tools, a vertical list of tracks with a timeline that scrolls sideways, a bottom bar. */
 @media (max-width: 760px) {
   /* The app's tab bar (72px) sits under the page on a phone, as on the canvas. */
   .tl-root { --hdr-w: 110px; height: calc(100dvh - var(--cv-top, 60px) - 72px - env(safe-area-inset-bottom)); min-height: 0; }
-  .tl-page { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+  .tl-page { grid-template-rows: minmax(0, 48%) auto minmax(0, 1fr) auto; }
   .tl-upper { grid-template-columns: minmax(0, 1fr); border-bottom: 0; }
   .tl-lib, .tl-insp, .tl-viewer .tl-trans { display: none; }
-  .tl-viewer { padding: 10px 10px 6px; }
-  .tl-screen { width: 100%; height: auto; }
+  .tl-viewer { grid-template-rows: minmax(0, 1fr) auto; padding: 10px 10px 6px; }
+  /* The editable timecode is directly below the preview on phones. */
+  .tl-vmeta > span:first-child { display: none; }
   .tl-trow { grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 6px 8px; }
   .tl-tc { padding-left: 4px; font-size: 20px; }
   .tl-tools { justify-self: end; overflow-x: auto; max-width: 100%; }

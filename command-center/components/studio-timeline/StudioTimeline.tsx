@@ -401,25 +401,27 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
       <div className="tl-upper">
         {!narrow && <LibraryPanel {...library} />}
         <section className="tl-viewer" aria-label={c.viewer} data-tl-surface="">
-          <div className="tl-screen" style={{ aspectRatio: view.film.aspect.replace(":", " / ") } as CSSProperties} data-testid="viewer">
-            <video ref={p.videoRef} className="tl-video" playsInline preload="auto" hidden={!curUrls?.play} onError={() => seg && media.refresh(seg.assetId)} />
-            {/* A signed, short-lived link to the project's own file: nothing for next/image to optimise or cache. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb} alt="" onError={() => { const id = thumbAssetOf(curScene, film, media.urls); if (id) media.refresh(id); }} />}
-            {/* A shot scene whose file cannot be shown here is said so; it is never called a draft. */}
-            {!curUrls?.play && !curThumb && cur && !cur.draft && (
-              <div className="tl-draftscreen is-shot" data-testid="viewer-unavailable">
-                <b>{curUrls?.failed ? c.previewFailed : curUrls?.unavailable ? c.previewUnavailable : c.previewLoading}</b>
-              </div>
-            )}
-            {!curUrls?.play && !curThumb && (!cur || cur.draft) && (
-              <div className="tl-draftscreen" data-testid="viewer-draft">
-                <b>{vClips.length === 0 ? c.noScenes : c.draftScreen}</b>
-                {vClips.length > 0 && <span>{c.draftScreenBody}</span>}
-              </div>
-            )}
-            {cur && <span className="tl-sc">{cur.label}</span>}
-            {caption && <span className="tl-cap">{caption}</span>}
+          <div className="tl-monitor-stage">
+            <div className="tl-screen" data-empty={!curUrls?.play && !curThumb ? "" : undefined} style={{ "--tl-frame-ratio": view.film.aspect.replace(":", " / ") } as CSSProperties} data-testid="viewer">
+              <video ref={p.videoRef} className="tl-video" playsInline preload="auto" hidden={!curUrls?.play} onError={() => seg && media.refresh(seg.assetId)} />
+              {/* A signed, short-lived link to the project's own file: nothing for next/image to optimise or cache. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb} alt="" onError={() => { const id = thumbAssetOf(curScene, film, media.urls); if (id) media.refresh(id); }} />}
+              {/* A shot scene whose file cannot be shown here is said so; it is never called a draft. */}
+              {!curUrls?.play && !curThumb && cur && !cur.draft && (
+                <div className="tl-draftscreen is-shot" data-testid="viewer-unavailable">
+                  <b>{curUrls?.failed ? c.previewFailed : curUrls?.unavailable ? c.previewUnavailable : c.previewLoading}</b>
+                </div>
+              )}
+              {!curUrls?.play && !curThumb && (!cur || cur.draft) && (
+                <div className="tl-draftscreen" data-testid="viewer-draft">
+                  <b>{vClips.length === 0 ? c.noScenes : c.draftScreen}</b>
+                  {vClips.length > 0 && <span>{c.draftScreenBody}</span>}
+                </div>
+              )}
+              {cur && <span className="tl-sc">{cur.label}</span>}
+              {caption && <span className="tl-cap">{caption}</span>}
+            </div>
           </div>
           <div className="tl-vmeta" data-testid="viewer-meta">
             <span>{timecode(p.t)}</span>
