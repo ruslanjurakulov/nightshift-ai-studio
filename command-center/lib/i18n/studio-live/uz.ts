@@ -267,6 +267,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   openVideo: "Videoni ochish: platformalarga joylash",
   videoAfterSync: "Video sahifasi ishga tushirish voqealari sinxronlangach paydo boʻladi.",
   download: "Yuklab olish",
+  openSceneTimeline: "Shu sahnani taymlaynda ochish",
   openTimeline: "Taymlaynda ochish",
   sound: {
     title: "Ovoz",

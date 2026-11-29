@@ -95,7 +95,7 @@ export default async function StudioPage({
     // 404 is the Timeline's "not found" state with a way on. A bare view opens its project picker.
     const filmStudio = await filmStudioOpen();
     const user = filmStudio && timelineFilm ? await getUser() : null;
-    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} userId={user?.id ?? null} />;
+    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} initialSceneId={timelineFilm ? parseFilmId(sp.scene) : null} userId={user?.id ?? null} />;
   }
 
   const { selection, channels } = await getChannelContext();

@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -292,6 +292,11 @@ export function Details({
         <p className="lv-muted">{fmt(c.recordedAt, { time: utc(node.at).toLocaleString(locale === "uz" ? "uz-Latn-UZ" : locale) })}</p>
       ) : null}
       {!run ? <SceneOutput key={node.scene ?? node.id} node={node} stages={stages} /> : null}
+      {!run && filmId && node.sceneId && (
+        <Link className="cv-kbtn" href={path(`/studio?view=timeline&film=${encodeURIComponent(filmId)}&scene=${encodeURIComponent(node.sceneId)}`)}>
+          <SlidersHorizontal size={16} aria-hidden />{c.openSceneTimeline}
+        </Link>
+      )}
       {node.kind === "final" && node.assetId ? (
         <div className="lv-final" data-testid="live-final">
           <AssetDownloads assetId={node.assetId} preview="ready" />

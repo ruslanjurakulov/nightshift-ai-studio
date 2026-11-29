@@ -267,6 +267,7 @@ export const studioLiveRu: StudioLiveDictionary = {
   openVideo: "Открыть видео: опубликовать на платформах",
   videoAfterSync: "Страница видео появится, когда события запуска синхронизируются.",
   download: "Скачать",
+  openSceneTimeline: "Открыть эту сцену на таймлайне",
   openTimeline: "Открыть в таймлайне",
   sound: {
     title: "Звук",

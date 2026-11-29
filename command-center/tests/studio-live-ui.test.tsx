@@ -504,7 +504,10 @@ describe("the board", () => {
     const opener = node("scene#1:keyframe");
     fireEvent.click(opener);
     const inspector = within(screen.getByTestId("live-details"));
+    const timelineLink = () => inspector.getByRole("link", { name: c.openSceneTimeline }).getAttribute("href");
+    expect(timelineLink()).toBe(`/alpha/studio?view=timeline&film=${FILM}&scene=${S1}`);
     fireEvent.click(inspector.getByRole("button", { name: c.sceneNav.next }));
+    expect(timelineLink()).toBe(`/alpha/studio?view=timeline&film=${FILM}&scene=${S2}`);
     expect(inspector.getByRole("heading").textContent).toBe("Scene 2 · clip");
     fireEvent.click(inspector.getByRole("button", { name: c.close }));
     expect(document.activeElement).toBe(opener);
