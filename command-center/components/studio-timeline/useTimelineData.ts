@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { filmErrorFromResponse, filmsApi, type FilmListItem } from "@/lib/films";
+import { filmErrorFromResponse, filmsApi, type FilmListItem, type FilmListScope } from "@/lib/films";
 import { coerceTimelineFilm, startPolling, type PollVerdict, type TimelineFilm } from "@/lib/studio/timeline";
 
 export const FILM_POLL_MS = 6000;
@@ -127,14 +127,14 @@ export function useTimelineFilm(filmId: string | null) {
 export type ListLoad = { state: "loading" } | { state: "missing" } | { state: "expired" } | { state: "error" } | { state: "ready"; films: FilmListItem[] };
 
 /** The workspace's open projects, for the picker shown when the Timeline is opened without one. */
-export function useFilmList(enabled: boolean) {
+export function useFilmList(enabled: boolean, scope: FilmListScope = "recent") {
   const [load, setLoad] = useState<ListLoad>({ state: "loading" });
   const read = useCallback(async () => {
     setLoad({ state: "loading" });
-    const r = await filmsApi().list(false);
+    const r = await filmsApi().list(false, scope);
     if (r.ok) setLoad({ state: "ready", films: r.data });
     else setLoad({ state: r.error === "not_available" ? "missing" : r.error === "session_expired" ? "expired" : "error" });
-  }, []);
+  }, [scope]);
   useEffect(() => {
     if (enabled) void read();
   }, [enabled, read]);

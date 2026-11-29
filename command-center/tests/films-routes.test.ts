@@ -405,6 +405,12 @@ describe("read and archive", () => {
     expect(r.status).toBe(200);
     expect(q.eq).toHaveBeenCalledWith("org_id", ORG);
     expect(q.eq).toHaveBeenCalledWith("status", "archived");
+    expect(q.limit).toHaveBeenLastCalledWith(100);
+    r = await list.GET(req("/api/films?scope=all&org_id=another-org"));
+    expect(r.status).toBe(200);
+    expect(q.limit).toHaveBeenLastCalledWith(500);
+    expect(q.eq).toHaveBeenLastCalledWith("org_id", ORG);
+    expect(q.neq).toHaveBeenLastCalledWith("status", "archived");
     q.limit.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });
     r = await list.GET(req("/api/films"));
     expect(r.status).toBe(502);

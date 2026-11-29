@@ -6,7 +6,7 @@ import { Activity, ArrowUpRight, ChevronRight, Clapperboard, Search, X } from "l
 import { useI18n } from "@/lib/i18n/context";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
-import { clock } from "@/lib/films";
+import { clock, FILM_LIST_LIMIT } from "@/lib/films";
 import { useFilmList } from "@/components/studio-timeline/useTimelineData";
 import "./studio-project-picker.css";
 
@@ -15,7 +15,10 @@ export function StudioProjectPicker({ view }: { view: "live" | "timeline" }) {
   const c = t.studioTimeline;
   const filmCopy = filmStudioStrings(locale);
   const path = useChannelPath();
-  const { load, reload } = useFilmList(true);
+  const recent = useFilmList(true);
+  const [searchAll, setSearchAll] = useState(false);
+  const complete = useFilmList(searchAll, "all");
+  const { load, reload } = searchAll ? complete : recent;
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -23,6 +26,11 @@ export function StudioProjectPicker({ view }: { view: "live" | "timeline" }) {
   const Icon = view === "live" ? Activity : Clapperboard;
   const term = query.trim().normalize("NFC").toLocaleLowerCase(locale);
   const matches = rows.filter((f) => f.title.normalize("NFC").toLocaleLowerCase(locale).includes(term));
+  function changeQuery(value: string) {
+    setQuery(value);
+    // Most workspaces fit in the initial list. For larger ones read every title once, when search is first used.
+    if (value.trim() && recent.load.state === "ready" && recent.load.films.length >= FILM_LIST_LIMIT) setSearchAll(true);
+  }
   const clear = () => {
     setQuery("");
     search.current?.focus();
@@ -39,9 +47,9 @@ export function StudioProjectPicker({ view }: { view: "live" | "timeline" }) {
             {c.pickOpen}<ArrowUpRight size={16} aria-hidden />
           </Link>}
         </header>
-        {load.state === "ready" && rows.length > 1 && <div className="sfp-search" role="search" aria-label={c.findProject}>
+        {recent.load.state === "ready" && recent.load.films.length > 1 && <div className="sfp-search" role="search" aria-label={c.findProject}>
           <Search size={18} aria-hidden />
-          <input ref={search} aria-label={c.findProject} placeholder={c.findProject} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input ref={search} aria-label={c.findProject} placeholder={c.findProject} value={query} onChange={(e) => changeQuery(e.target.value)} />
           {query && <button type="button" aria-label={c.clearProjectSearch} onClick={clear}><X size={16} aria-hidden /></button>}
         </div>}
         {load.state === "ready" && matches.length > 0 ? (

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n/context";
 import { StudioProjectPicker } from "../components/studio-hub/StudioProjectPicker";
+import { FILM_LIST_LIMIT } from "../lib/films";
 import { studioTimelineEn as c } from "../lib/i18n/studio-timeline/en";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
@@ -28,6 +29,30 @@ describe("choosing a Studio project", () => {
     expect(document.activeElement).toBe(search);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["live", "timeline"] as const)("finds a project outside the newest 100 in %s, then reuses that search list", async (view) => {
+    const recent = Array.from({ length: FILM_LIST_LIMIT }, (_, i) => ({
+      ...first, id: "30000000-0000-4000-8000-" + String(i).padStart(12, "0"), title: "Toshkent " + i,
+    }));
+    let release!: (value: Response) => void;
+    const complete = new Promise<Response>((resolve) => { release = resolve; });
+    const fetcher = vi.fn(async (url: string) => url === "/api/films?scope=all" ? complete : Response.json({ films: recent }));
+    vi.stubGlobal("fetch", fetcher);
+    mount(view);
+    const search = await screen.findByRole("textbox", { name: c.findProject });
+    search.focus();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fireEvent.change(search, { target: { value: "atlas" } });
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(c.pickNoResults)).toBeNull();
+    expect(document.activeElement).toBe(search);
+    release(Response.json({ films: [...recent, second] }));
+    const old = await screen.findByRole("link", { name: /Atlas/ });
+    expect(old.getAttribute("href")).toBe(`/alpha/studio?view=${view}&film=${second.id}`);
+    fireEvent.change(search, { target: { value: "no match" } });
+    expect(screen.getByRole("status").textContent).toBe(c.pickNoResults);
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it("distinguishes an unreadable list from a workspace with no projects and retries the read", async () => {
