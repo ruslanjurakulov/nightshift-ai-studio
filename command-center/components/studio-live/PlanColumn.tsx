@@ -322,8 +322,8 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   // Read only while the plan is on screen: behind My canvas or the Chat tab nothing is polled; the last reading stays, and reading
   // resumes when the plan is shown again (useLiveGraph keeps a reading of the same film across the pause).
   const onScreen = split ? split.tab === "plan" : view === "plan";
-  const target = useMemo<LiveTarget | null>(() => (filmId && onScreen ? { kind: "film", id: filmId } : null), [filmId, onScreen]);
-  const live = useLiveGraph(target);
+  const target = useMemo<LiveTarget | null>(() => (filmId ? { kind: "film", id: filmId } : null), [filmId]);
+  const live = useLiveGraph(target, onScreen);
   const filmKey = filmId ? `film:${filmId}` : null;
   // A film from the URL is read at once, beside the brief, but drawn only once the brief has had its say (Lens M1, M3): a reading of a
   // film the brief does not name never reaches the board, and the brief's cast is there when the film is drawn. A brief that cannot be

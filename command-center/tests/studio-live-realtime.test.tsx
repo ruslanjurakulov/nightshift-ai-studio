@@ -52,6 +52,23 @@ afterEach(async () => {
 });
 
 describe("private Film change hints", () => {
+  it("pauses a hidden plan without losing its reading or displaying it for a different target", async () => {
+    const { result, rerender } = renderHook(({ id, enabled }) => useLiveGraph({ kind: "film", id }, enabled), {
+      initialProps: { id: FILM, enabled: true },
+    });
+    await wait(0);
+    const previous = result.current.load;
+    expect(previous.state).toBe("ready");
+    rerender({ id: FILM, enabled: false });
+    expect(result.current.load).toBe(previous);
+    expect(h.removeChannel).toHaveBeenCalledOnce();
+    await wait(30_001);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    rerender({ id: "0f000000-0000-4000-8000-0000000000f2", enabled: false });
+    expect(result.current.load.state).toBe("loading");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("joins only after the authenticated read, debounces hints and reconciles at a slower rate", async () => {
     const { result, unmount } = renderHook(() => useLiveGraph(target));
     expect(h.channel).not.toHaveBeenCalled();
