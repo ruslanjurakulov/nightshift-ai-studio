@@ -163,11 +163,13 @@ export const studioCanvasEn = {
   firstRun: {
     tiles: {
       image: { name: "Image", desc: "Your idea as a picture" },
-      video: { name: "Video", desc: "A picture, then a moving clip" },
+      video: { name: "Animate an image", desc: "Create a still, then turn it into a clip" },
       voice: { name: "Voice", desc: "Your words, spoken" },
       project: { name: "Video project", desc: "Plan and edit your scenes" },
     },
-    briefLimit: "Canvas steps support up to 4,000 characters. Shorten this idea or keep the full text in a video project.",
+    briefLimit: "Canvas steps accept up to 4,000 characters. Shorten the idea to use it on the canvas.",
+    briefLimitProject: "Canvas steps accept up to 4,000 characters. A video project accepts scripts up to 40,000.",
+    selectExcess: "Select extra text",
     keepIdea: "Open idea on canvas",
     blankLink: "Open blank canvas",
     ask: "What shall we make?",

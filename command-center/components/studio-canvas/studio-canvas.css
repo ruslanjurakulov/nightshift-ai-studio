@@ -957,6 +957,17 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   font-size: 16px;
 }
 .cv-ecard .cv-note { margin: 8px 0 18px; font-size: 13px; line-height: 1.45; }
+.cv-brief-fix {
+  display: block;
+  min-height: 44px;
+  margin: -12px 0 7px;
+  color: var(--violet-ink);
+  font-size: 13px;
+  font-weight: 550;
+  text-align: start;
+}
+.cv-brief-fix:hover { text-decoration: underline; }
+.cv-tile:disabled, .cv-start-blank:disabled { opacity: .65; cursor: not-allowed; }
 .cv-tiles {
   display: grid;
   grid-template-columns: 1fr;

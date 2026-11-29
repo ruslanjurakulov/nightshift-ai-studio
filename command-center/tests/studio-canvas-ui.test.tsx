@@ -250,16 +250,39 @@ describe("first run", () => {
     expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe("");
   });
 
-  it("keeps a long script from a cancelled video draft intact for the project", async () => {
+  it("accepts a longer idea directly in the launcher, opens it as a script and retains it on Cancel", async () => {
     const words = "A".repeat(4100);
     mount({ filmStudio: true, draftChannel: null });
-    fireEvent.click(await screen.findByTestId("tile-project"));
-    fireEvent.change(screen.getByRole("textbox", { name: "What is the video about?" }), { target: { value: words } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect((await screen.findByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    expect(brief.hasAttribute("maxlength")).toBe(false);
+    fireEvent.change(brief, { target: { value: words } });
+    expect(screen.getByText(c.firstRun.briefLimitProject)).toBeTruthy();
     expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByTestId("tile-project"));
-    expect((screen.getByRole("textbox", { name: "What is the video about?" }) as HTMLTextAreaElement).value).toBe(words);
+    expect((screen.getByRole("textbox", { name: "Script" }) as HTMLTextAreaElement).value).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((screen.getByTestId("first-run-words") as HTMLTextAreaElement).value).toBe(words);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/films"))).toBe(false);
+  });
+
+  it("lets a member select overflowing text and continue using the canvas when projects are closed", async () => {
+    mount({ filmStudio: false });
+    const allowed = "A".repeat(3999);
+    const brief = await screen.findByTestId("first-run-words") as HTMLTextAreaElement;
+    fireEvent.change(brief, { target: { value: allowed + "🌃B" } });
+    expect(brief.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(c.firstRun.briefLimit)).toBeTruthy();
+    expect(screen.queryByText(c.firstRun.briefLimitProject)).toBeNull();
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.selectExcess }));
+    expect(document.activeElement).toBe(brief);
+    expect(brief.value.substring(brief.selectionStart, brief.selectionEnd)).toBe("🌃B");
+    fireEvent.change(brief, { target: { value: allowed + "A" } });
+    expect(brief.hasAttribute("aria-invalid")).toBe(false);
+    expect((screen.getByTestId("tile-image") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("recipe-blank") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the Video tile lays out Prompt → Image → Image → Video, and starts nothing", async () => {

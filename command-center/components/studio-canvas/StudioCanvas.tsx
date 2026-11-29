@@ -18,6 +18,7 @@ import { refreshCredits } from "@/lib/credits-live";
 import { coerceJobs, isActiveStatus, type StudioJob } from "@/lib/creative/studio";
 import { studioTilesFor } from "@/lib/navigation";
 import {
+  CANVAS_DRAFT_MAX,
   EMPTY_STATE,
   KIND_SPEC,
   COMPOSER_H,
@@ -854,7 +855,7 @@ export function StudioCanvas({
         sheet={narrow}
         onClose={() => setInspecting(false)}
         onDraft={(words) => {
-          if (words !== sel.draft) patchNode(sel.id, { draft: words.slice(0, 4000) });
+          if (words !== sel.draft) patchNode(sel.id, { draft: words.slice(0, CANVAS_DRAFT_MAX) });
         }}
         onCreated={(jobId) => attachJob(sel.id, jobId)}
         onWire={(from) => wire(from, sel.id)}
@@ -1086,7 +1087,7 @@ export function StudioCanvas({
                 jobs={jobs}
                 data={data}
                 onDraft={(words) => {
-                  if (words !== n.draft) patchNode(n.id, { draft: words.slice(0, 4000) });
+                  if (words !== n.draft) patchNode(n.id, { draft: words.slice(0, CANVAS_DRAFT_MAX) });
                 }}
                 onCreated={(jobId) => {
                   attachJob(n.id, jobId);
@@ -1521,6 +1522,7 @@ function FirstRun({ storageKey, filmStudio, draftChannel, phone, onRecipe, onBla
   });
   const [composing, setComposing] = useState(false);
   const filmTile = useRef<HTMLButtonElement>(null);
+  const briefField = useRef<HTMLTextAreaElement>(null);
   const updateBrief = (idea: string) => {
     setWords(idea);
     if (!briefKey) return;
@@ -1548,17 +1550,31 @@ function FirstRun({ storageKey, filmStudio, draftChannel, phone, onRecipe, onBla
     : recipeState(TILE_RECIPE[tile], () => "x").nodes.every((node) => kindOpen(availability, node.kind)));
   const unavailable = TILES.filter((tile) => !available.includes(tile));
   const idea = words.trim();
-  const longBrief = idea.length > 4000;
+  const longBrief = idea.length > CANVAS_DRAFT_MAX;
+  const canOpenProjectWithIdea = filmStudio && draftChannel !== undefined;
+  const selectOverflow = () => {
+    const field = briefField.current;
+    if (!field) return;
+    const start = words.indexOf(idea);
+    const limit = start + CANVAS_DRAFT_MAX;
+    // Keep the whole character selected when a surrogate pair crosses the node's storage limit.
+    const from = /[\uD800-\uDBFF]/.test(words[limit - 1]) ? limit - 1 : limit;
+    field.focus();
+    field.setSelectionRange(from, start + idea.length);
+  };
 
   return (
     <section className="cv-empty cv-launcher" aria-labelledby="cv-empty-title" data-testid="canvas-first-run">
       <AnimatedGradient className="cv-empty-glow" duration={14} />
       <div className="cv-ecard">
         <h2 id="cv-empty-title"><label htmlFor="cv-brief">{c.ask}</label></h2>
-        <textarea id="cv-brief" className="cv-inp cv-ask" rows={2} maxLength={4000} value={words}
+        <textarea ref={briefField} id="cv-brief" className="cv-inp cv-ask" rows={2} value={words}
           onChange={(e) => updateBrief(e.target.value)} placeholder={c.askPlaceholder}
-          aria-describedby="cv-start-hint" data-testid="first-run-words" />
-        <p className="cv-note" id="cv-start-hint">{longBrief ? c.briefLimit : c.askNote}</p>
+          aria-describedby="cv-start-hint" aria-invalid={longBrief && !canOpenProjectWithIdea ? true : undefined} data-testid="first-run-words" />
+        <p className="cv-note" id="cv-start-hint" aria-live="polite">
+          {longBrief ? (canOpenProjectWithIdea ? c.briefLimitProject : c.briefLimit) : c.askNote}
+        </p>
+        {longBrief && <button className="cv-brief-fix" type="button" onClick={selectOverflow}>{c.selectExcess}</button>}
         {available.length > 0 && (
           <ul className="cv-tiles">
             {available.map((tile, index) => {

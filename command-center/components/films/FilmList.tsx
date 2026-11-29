@@ -234,7 +234,7 @@ export function NewFilmProject({
   const path = useChannelPath();
   const router = useRouter();
   const id = useId();
-  const [kind, setKind] = useState<SourceKind>("topic");
+  const [kind, setKind] = useState<SourceKind>(() => charCount(initialTopic) > CREATE_LIMITS.max_topic_chars ? "script" : "topic");
   const [source, setSource] = useState(initialTopic);
   const [title, setTitle] = useState("");
   const [seconds, setSeconds] = useState<number>(300);

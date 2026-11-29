@@ -323,7 +323,7 @@ const NODE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const EFFECT_ID = /^[a-z0-9_-]{1,60}$/;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 1e6;
 const MAX_NODES = 200;
-const DRAFT_MAX = 4000;
+export const CANVAS_DRAFT_MAX = 4000;
 
 /**
  * A stored layout, checked field by field: anything malformed (another version, a hand-edited value, a
@@ -355,7 +355,7 @@ export function parseLayout(raw: unknown): CanvasState {
         jobId: typeof n.jobId === "string" && UUID.test(n.jobId) ? n.jobId : null,
         assetId: n.kind === "asset" ? assetId : null,
         assetKind: n.kind === "asset" ? assetKind : null,
-        draft: typeof n.draft === "string" ? n.draft.slice(0, DRAFT_MAX) : "",
+        draft: typeof n.draft === "string" ? n.draft.slice(0, CANVAS_DRAFT_MAX) : "",
         effectId: n.kind === "effects" && typeof n.effectId === "string" && EFFECT_ID.test(n.effectId) ? n.effectId : null,
       }),
     );

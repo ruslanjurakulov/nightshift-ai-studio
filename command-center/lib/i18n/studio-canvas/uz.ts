@@ -154,11 +154,13 @@ export const studioCanvasUz: StudioCanvasDictionary = {
   firstRun: {
     tiles: {
       image: { name: "Rasm", desc: "Gʻoyangiz rasmda" },
-      video: { name: "Video", desc: "Avval rasm, keyin harakatli klip" },
+      video: { name: "Rasmni jonlantirish", desc: "Rasm yarating va uni klipga aylantiring" },
       voice: { name: "Ovoz", desc: "Soʻzlaringiz ovozda" },
       project: { name: "Video loyiha", desc: "Sahnalarni rejalang va tahrirlang" },
     },
-    briefLimit: "Holstdagi qadam uchun 4 000 tagacha belgi kiriting. Toʻliq matnni video loyihada saqlash mumkin.",
+    briefLimit: "Holst qadami 4 000 tagacha belgini qabul qiladi. Gʻoyani holstga oʻtkazish uchun matnni qisqartiring.",
+    briefLimitProject: "Holst qadami 4 000 tagacha, video loyiha ssenariysi esa 40 000 tagacha belgini qabul qiladi.",
+    selectExcess: "Ortiqcha matnni belgilash",
     keepIdea: "Gʻoyani holstda ochish",
     blankLink: "Boʻsh holstni ochish",
     ask: "Nima yaratamiz?",
