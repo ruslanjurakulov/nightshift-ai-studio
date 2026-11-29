@@ -40,7 +40,7 @@ function ModelField({ t, label, value, choices, empty, disabled, onPick, savedLa
         onChange={(e) => onPick(e.target.value)}
       >
         <option value="">{t.unset}</option>
-        {savedOutsideList && <option value={value} disabled>{savedLabel ?? (choices ? t.unavailable : t.savedChoice)}</option>}
+        {savedOutsideList && <option value={value} disabled>{savedLabel ?? `${value} · ${choices ? t.unavailable : t.savedChoice}`}</option>}
         {choices?.map((m) => (
           <option key={m.id} value={m.id} disabled={Boolean(m.lock)}>
             {m.displayName}{m.lock ? " · " + t.locks[m.lock] : ""}{m.preview ? " · " + t.preview : ""}

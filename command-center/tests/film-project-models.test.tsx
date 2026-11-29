@@ -53,11 +53,11 @@ describe("project production models", () => {
     const view = render(<FilmModelSettings {...props} models={null} />);
     const image = screen.getByLabelText(t.models.keyframe) as HTMLSelectElement;
     expect(image.disabled).toBe(true);
-    expect(image.selectedOptions[0].textContent).toBe(t.models.savedChoice);
+    expect(image.selectedOptions[0].textContent).toBe(`retired · ${t.models.savedChoice}`);
     expect(screen.queryByText(t.models.noClip)).toBeNull();
     expect(screen.getByText(t.models.loadFailed)).toBeTruthy();
     view.rerender(<FilmModelSettings {...props} models={[]} />);
-    expect(image.selectedOptions[0].textContent).toBe(t.models.unavailable);
+    expect(image.selectedOptions[0].textContent).toBe(`retired · ${t.models.unavailable}`);
     expect(screen.getByText(t.models.noClip)).toBeTruthy();
     expect(screen.getByText(t.models.channelHint)).toBeTruthy();
     expect(onSettings).not.toHaveBeenCalled();
