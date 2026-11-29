@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   draftProblems,
   filmsApi,
+  isFilmVoice,
   newSceneDraft,
   refToDraft,
   refsPatch,
@@ -43,7 +44,10 @@ export interface Snapshot {
 
 export function snapshotOf(view: FilmView): Snapshot {
   return {
-    settings: { title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds },
+    settings: {
+      title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds,
+      keyframeModel: view.film.keyframeModel, clipModel: view.film.clipModel, voice: view.film.voice,
+    },
     scenes: view.scenes.map(sceneToDraft),
     refs: view.refs.map(refToDraft),
   };
@@ -59,7 +63,7 @@ export function buildPatch(draft: Snapshot, view: FilmView): Record<string, unkn
   const patch: Record<string, unknown> = {};
   const now = settingsPatch(draft.settings);
   const was = settingsPatch(saved.settings);
-  for (const k of Object.keys(now)) if (now[k] !== was[k]) patch[k] = now[k];
+  for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) patch[k] = now[k];
   const scenes = scenesPatch(draft.scenes, savedMap);
   if (JSON.stringify(scenes) !== JSON.stringify(scenesPatch(saved.scenes, savedMap))) patch.scenes = scenes;
   const refs = refsPatch(draft.refs);
@@ -122,6 +126,8 @@ function isSnapshot(x: unknown): x is Snapshot {
   const d = x as Record<string, unknown>;
   const st = d.settings as Record<string, unknown> | undefined;
   if (!st || typeof st.title !== "string" || typeof st.language !== "string" || typeof st.aspect !== "string" || typeof st.targetSeconds !== "number") return false;
+  if ([st.keyframeModel, st.clipModel].some((model) => model != null && typeof model !== "string")) return false;
+  if (st.voice != null && !isFilmVoice(st.voice)) return false;
   if (!Array.isArray(d.refs) || !Array.isArray(d.scenes)) return false;
   return d.scenes.every((s: unknown) => {
     const c = s as Record<string, unknown>;
@@ -476,8 +482,8 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
     if (pending.version === view.film.version) {
       const server = draftRef.current;
       updateStack(stacks, setTick, "undo", (u) => [...u, server]);
-      draftRef.current = pending.draft;
-      setDraftState(pending.draft);
+      const restored = { ...pending.draft, settings: { ...server.settings, ...pending.draft.settings } };
+      setDraft(restored);
       setRecovered("restored");
     } else {
       setRecovered({ stale: pending.draft });
@@ -495,7 +501,8 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
   /** Apply edits left from an older version: the person's explicit choice, and the next save replaces the newer version. */
   const applyStale = useCallback(() => {
     if (!recovered || recovered === "restored") return;
-    edit("recovered", () => recovered.stale, false);
+    const stale = recovered.stale;
+    edit("recovered", (current) => ({ ...stale, settings: { ...current.settings, ...stale.settings } }), false);
     setRecovered("restored");
   }, [recovered, edit]);
   const discardRecovered = useCallback(() => {

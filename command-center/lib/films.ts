@@ -126,6 +126,16 @@ export interface FilmScene {
   takes: FilmTake[];
 }
 
+export type FilmVoice = { source: "channel" } | { source: "creative_tts"; model: string; voice_id: string };
+
+export function isFilmVoice(value: unknown): value is FilmVoice {
+  if (!value || typeof value !== "object") return false;
+  const v = value as Record<string, unknown>;
+  if (v.source === "channel") return Object.keys(v).length === 1;
+  return v.source === "creative_tts" && typeof v.model === "string" && v.model.length > 0
+    && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v.voice_id) && Object.keys(v).length === 3;
+}
+
 export interface Film {
   id: string;
   orgId: string;
@@ -136,6 +146,9 @@ export interface Film {
   language: FilmLanguage;
   aspect: FilmAspect;
   targetSeconds: number;
+  keyframeModel: string | null;
+  clipModel: string | null;
+  voice: FilmVoice | null;
   status: FilmStatus;
   version: number;
   createdAt: string | null;
@@ -278,6 +291,8 @@ function coerceFilm(raw: unknown): Film | null {
   const targetSeconds = int(r.target_seconds);
   const sourceKind = oneOf(["topic", "script", "storyboard"] as const, r.source_kind);
   if (!id || !orgId || !language || !aspect || !status || version === null || targetSeconds === null || !sourceKind) return null;
+  const voice = r.voice ?? null;
+  if (voice !== null && !isFilmVoice(voice)) return null;
   return {
     id,
     orgId,
@@ -288,6 +303,9 @@ function coerceFilm(raw: unknown): Film | null {
     language,
     aspect,
     targetSeconds,
+    keyframeModel: str(r.keyframe_model),
+    clipModel: str(r.clip_model),
+    voice,
     status,
     version,
     createdAt: str(r.created_at),
@@ -494,6 +512,10 @@ export interface SettingsDraft {
   language: FilmLanguage;
   aspect: FilmAspect;
   targetSeconds: number;
+  /** Older drafts in local storage predate these fields. A missing key leaves the saved value alone. */
+  keyframeModel?: string | null;
+  clipModel?: string | null;
+  voice?: FilmVoice | null;
 }
 
 // The characters 0166's film_clean_text removes (control characters and every character nobody sees). Kept in the migration's order.
@@ -598,7 +620,16 @@ export function refsPatch(refs: readonly RefDraft[]): Record<string, unknown>[] 
 }
 
 export function settingsPatch(s: SettingsDraft): Record<string, unknown> {
-  return { title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds };
+  const patch: Record<string, unknown> = {
+    title: cleanText(s.title, false), language: s.language, aspect: s.aspect, target_seconds: s.targetSeconds,
+  };
+  if (s.keyframeModel !== undefined) patch.keyframe_model = s.keyframeModel;
+  if (s.clipModel !== undefined) patch.clip_model = s.clipModel;
+  if (s.voice !== undefined) {
+    const v = s.voice;
+    patch.voice = v?.source === "creative_tts" ? { source: v.source, model: v.model, voice_id: v.voice_id } : v;
+  }
+  return patch;
 }
 
 /** Every key a browser may send in a save (0166's save_film accepts these and refuses any other). */
