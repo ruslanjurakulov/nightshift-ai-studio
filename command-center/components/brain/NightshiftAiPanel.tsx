@@ -297,6 +297,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [lease, setLease] = useState<PlanLease | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [opening, setOpening] = useState(false);
+  const openingRequest = useRef<symbol | null>(null);
+  const beginOpen = useCallback(() => {
+    const request = Symbol();
+    const scope = selectedSession.current;
+    const signal = life.current?.signal;
+    openingRequest.current = request;
+    setOpening(true);
+    return {
+      current: () => openingRequest.current === request && selectedSession.current === scope && !signal?.aborted,
+      finish: () => {
+        if (openingRequest.current !== request) return;
+        openingRequest.current = null;
+        if (!signal?.aborted) setOpening(false);
+      },
+    };
+  }, []);
   // A ref, not state: two presses before the re-render must not both pass (each would be a turn on the meter).
   const inFlight = useRef(false);
   /** The film whose start this conversation already recorded (the handoff): a replayed start, or a second one, records nothing. */
@@ -436,15 +452,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     [c.history.busy, historyCall, historyUrl, setLive, setSession],
   );
 
-  /** Retry of a conversation that could not be read: the same scoped read, in the turn's lock so it cannot race a message. */
+  /** Retry under the same history guard as a first open. */
   const reopen = useRef<(sid: string) => Promise<void>>(async () => {});
   reopen.current = async (sid: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
+    if (inFlight.current || openingRequest.current) return;
+    const restore = beginOpen();
     setProblem(null);
     try {
-      const r = await loadSession(sid);
+      const r = await loadSession(sid, restore.current);
+      if (!restore.current()) return;
       if (r.ok) {
         // The words a duplicate press left on screen are in the conversation now.
         setAsking(null);
@@ -456,19 +472,21 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       }
       setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      restore.finish();
     }
   };
 
   const read = useCallback(async () => {
+    const restore = beginOpen();
     setLoad({ state: "loading" });
     try {
       const res = await fetch(`/api/brain${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`, { cache: "no-store" });
+      if (!restore.current()) return;
       if (res.status === 404) return setLoad({ state: "hidden" });
       // An expired sign-in is said as such, with the way back; a Retry would only meet the same 401.
       if (res.status === 401) return setLoad({ state: "session_ended" });
       const d = await res.json().catch(() => ({}));
+      if (!restore.current()) return;
       if (res.status === 503 && d.error === "not_enabled") return setLoad({ state: "not_enabled" });
       if (!res.ok) return setLoad({ state: "failed" });
       // GET /api/brain's `gate` (#898): read-only, the same check a turn runs. Only a verdict in the gate's own vocabulary is taken;
@@ -479,21 +497,17 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
       if (!sid) return;
-      setOpening(true);
-      try {
-        const r = await loadSession(sid);
-        if (r.ok) return;
-        // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
-        if (r.gone) forget(sid);
-        // One that could not be read is said, with a Retry when another try could go differently: never a silent empty chat.
-        else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
-      } finally {
-        setOpening(false);
-      }
+      const r = await loadSession(sid, restore.current);
+      if (!restore.current() || r.ok) return;
+      // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
+      if (r.gone) forget(sid);
+      else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
     } catch {
-      setLoad({ state: "failed" });
+      if (restore.current()) setLoad({ state: "failed" });
+    } finally {
+      restore.finish();
     }
-  }, [channelId, initialSession, fresh, loadSession, forget]);
+  }, [channelId, initialSession, fresh, loadSession, forget, beginOpen]);
 
   // The panel writes its own session URL after a turn. Reading that same chat again remounts the composer through the loading state.
   const readWith = useRef<{ initialSession: string | null; channelId: string | null } | null>(null);
@@ -721,7 +735,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One turn. `label` is the person's words for it (their message, the option they picked); it stays on screen if the turn fails. */
   const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
-    if (inFlight.current) return false;
+    if (inFlight.current || openingRequest.current) return false;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
@@ -932,7 +946,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   // `rid` is kept only when the last press's answer never arrived (the network): the server answers its repeat as a duplicate.
   const choose = async (index: number, rid: string = pressId(), expected?: { sessionId: string; messageKey: string }) => {
     const current = pressScope();
-    if (!session || inFlight.current || !current(session)) return;
+    if (!session || inFlight.current || openingRequest.current || !current(session)) return;
     if (expected && (expected.sessionId !== session || expected.messageKey !== lastAssistant?.key || step !== "proposing" || disabled)) return;
     const outline = lastAssistant?.scenarios?.[index];
     if (expected && !outline) return;
@@ -1048,6 +1062,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
    *  there for every refusal the person fixes in the project (fixHref), and plan_superseded opens it. */
   const editorHref = (filmId: string) => `/${encodeURIComponent(channelSlug)}/create/projects/${encodeURIComponent(filmId)}`;
   const newChat = () => {
+    if (openingRequest.current || inFlight.current) return;
     const was = sessionRef.current;
     clear();
     if (was) dispatchBrainCanvas({ kind: "activity", detail: { session_id: was, phase: "end" } });
@@ -1085,19 +1100,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   async function openSession(id: string): Promise<HistoryResult<null>> {
     // An answer on its way belongs to the chat on screen: the pick is refused and said, never taken as opened.
-    if (inFlight.current) return { ok: false, message: c.history.busy };
-    setOpening(true);
-    const r = await loadSession(id);
-    setOpening(false);
-    if (!r.ok) {
-      // The chat on screen is no longer this person's here: the next message must not try to continue it.
-      if (r.gone) forget(id);
+    if (inFlight.current || openingRequest.current) return { ok: false, message: c.history.busy };
+    const read = beginOpen();
+    try {
+      const r = await loadSession(id, read.current);
+      if (!read.current()) return { ok: false, message: c.history.busy };
+      if (!r.ok) {
+        if (r.gone) forget(id);
+        return r;
+      }
+      setProblem(null);
+      setAsking(null);
+      announce(id, null);
       return r;
+    } finally {
+      read.finish();
     }
-    setProblem(null);
-    setAsking(null);
-    announce(id, null);
-    return r;
   }
 
   // On a phone the canvas's dock and the keyboard cover the bottom of the screen: the box and Send are brought into view when the
@@ -1142,7 +1160,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   // and choosing are closed up front, with the remedy, instead of a press that could only be refused.
   const gated = ready ? load.gate : null;
   const blocked = !ready || capped || noBrain || down || viewer || closed || !!gated;
-  const disabled = busy || blocked;
+  const disabled = busy || blocked || opening;
   const plansHref = `/${encodeURIComponent(channelSlug)}/credits#plans`;
   const maxChars = ready ? load.plan.max_input_chars : 2000;
 
@@ -1186,7 +1204,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   if (load.state === "hidden") return null;
 
   const status: ReactNode = (() => {
-    if (load.state === "loading") return <p role="status" aria-busy="true">{c.loading}</p>;
+    if (load.state === "loading" || opening) return <p role="status" aria-busy="true">{c.loading}</p>;
     if (load.state === "failed")
       return (
         <div role="alert" className="flex flex-wrap items-center gap-2">
@@ -1444,6 +1462,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       onSend={send}
       onNewChat={newChat}
       disabled={blocked}
+      switchingSession={opening}
       status={status}
       meter={meter}
       prefill={prefill}

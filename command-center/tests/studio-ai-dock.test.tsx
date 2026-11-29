@@ -127,6 +127,59 @@ describe("the Studio AI dock", () => {
     expect(turn).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the draft editable while the session restores and sends it only to the restored conversation", async () => {
+    const historyReply = deferred();
+    const turn = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/brain/turn") {
+        turn(JSON.parse(String(init?.body)));
+        return Response.json({ session: { id: session }, reply: "Continued" });
+      }
+      if (url.includes("session=")) {
+        await historyReply.promise;
+        return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: "Earlier brief" }] });
+      }
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : status);
+    }));
+    render(studio(session));
+    const c = dictionaries.en.aiChat;
+    const draft = await readyDraft(c.shell.label);
+    fireEvent.change(draft, { target: { value: "More close-ups" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: c.send }).disabled).toBe(true);
+    for (const button of screen.getAllByRole<HTMLButtonElement>("button", { name: c.shell.newChat })) {
+      expect(button.disabled).toBe(true);
+    }
+    fireEvent.keyDown(draft, { key: "Enter" });
+    fireEvent.submit(draft.closest("form")!);
+    expect(turn).not.toHaveBeenCalled();
+    await act(async () => { historyReply.resolve(); });
+    expect(screen.getByText("Earlier brief")).toBeTruthy();
+    expect(draft.value).toBe("More close-ups");
+    fireEvent.click(screen.getByRole("button", { name: c.send }));
+    await screen.findByText("Continued");
+    expect(turn.mock.calls).toEqual([[expect.objectContaining({ action: "turn", session, text: "More close-ups" })]]);
+  });
+
+  it("ignores a late history response after the URL switches to another conversation", async () => {
+    const historyReply = deferred();
+    const next = "5cbf46a3-c85b-4e74-89b7-6adc49fbb2fe";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const selected = new URL(url, "https://example.test").searchParams.get("session");
+      if (selected) {
+        if (selected === session) await historyReply.promise;
+        return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: selected }] });
+      }
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : status);
+    }));
+    const view = render(studio(session));
+    await readyDraft(dictionaries.en.aiChat.shell.label);
+    view.rerender(studio(next));
+    await screen.findByText(next);
+    await act(async () => { historyReply.resolve(); });
+    expect(screen.queryByText(session)).toBeNull();
+    expect(screen.getByText(next)).toBeTruthy();
+  });
+
   it("remembers collapse for the account and workspace, while an explicit AI entry opens its panel", async () => {
     installFetch();
     const first = render(studio());

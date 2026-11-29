@@ -96,7 +96,6 @@ export function LiveView({
   const run = target?.kind === "run" || target?.kind === "window" || (!target && brief?.kind === "long");
   const shown = filmStudio || run ? target : null;
   const { load, stale, retry, realtime } = useLiveGraph(shown);
-  const { selected, setSelected, open, openedAt } = useInspectorSelection();
   // Before Create there is no target: the brief so far is drawn as DRAFT steps (no lamp, a price only where the backend gave one).
   // After Create the same position-keyed ids light from the database (boardModel: proposing/planning/ready, then making/assembled),
   // and the brief's character, place and prop cards stay until the film has its own.
@@ -110,6 +109,7 @@ export function LiveView({
   }, [target, brief, load]);
   // A conversation stays one plan across its Create (its film is the same plan); otherwise the plan is the target.
   const boardPlan = brain && !given ? `brain:${brain}` : target ? (target.kind === "window" ? `window:${target.channel}:${target.since}` : `${target.kind}:${target.id}`) : null;
+  const { selected, setSelected, open, openedAt } = useInspectorSelection(boardPlan);
   const model = useBoardModel(boardInput, boardPlan);
   const graph = model?.graph ?? null;
   const sel = graph?.nodes.find((n) => n.id === selected) ?? null;
@@ -136,7 +136,7 @@ export function LiveView({
   const close = () => {
     const cards = [...document.querySelectorAll<HTMLElement>(".lv-card")];
     const find = (id: string | null) => cards.find((el) => el.dataset.nodeId === id);
-    (find(openedAt.current) ?? find(selected))?.focus({ preventScroll: true });
+    (find(openedAt) ?? find(selected))?.focus({ preventScroll: true });
     setSelected(null);
   };
   // Escape closes the details wherever focus is: after a click on another card focus is on that card, not in the panel (Lens).

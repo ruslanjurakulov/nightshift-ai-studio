@@ -384,7 +384,7 @@ describe("Activity, across readings and plans (Lens)", () => {
   const W = { window: { since: "2026-11-21T10:00:00Z", now: "2026-11-21T10:05:00Z" }, workflow: null, hold: null };
   const ev = (event: string, ts: string) => ({ ts, event, status: "ok", agent: null });
 
-  it("a different plan never shows the previous plan's lines", async () => {
+  it("a different film starts with its own activity and a closed inspector, even with identical scene positions", async () => {
     const F2 = "0f000000-0000-4000-8000-0000000000f2";
     answer = (url) => {
       const fj = film("running") as Record<string, unknown>;
@@ -393,8 +393,12 @@ describe("Activity, across readings and plans (Lens)", () => {
     };
     const { rerender } = render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await waitFor(() => expect(screen.getAllByTestId("live-activity-item").map((li) => li.getAttribute("data-word"))).toEqual(["started"]));
+    fireEvent.click(node("scene#1:clip"));
+    expect(screen.getByTestId("live-details")).toBeTruthy();
     rerender(<LiveView filmStudio target={{ kind: "film", id: F2 }} />);
     await waitFor(() => expect(screen.getAllByTestId("live-activity-item").map((li) => li.getAttribute("data-word"))).toEqual(["assembly_completed"]));
+    expect(screen.queryByTestId("live-details")).toBeNull();
+    expect(node("scene#1:clip").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("a run's event that syncs late with an earlier time takes its place, and no line shows twice", async () => {
@@ -542,14 +546,19 @@ describe("a Nightshift AI conversation (?brain=)", () => {
     expect(calls.every((x) => x.method === "GET" && x.url === `/api/brain/session/${SESSION}`)).toBe(true);
   });
 
-  it("after Create the view follows the handoff: the film is read live, in place", async () => {
+  it("after Create the view follows the same conversation's handoff with its inspected scene still open", async () => {
+    let brief = brainBrief();
     answer = (url) =>
       url.includes("/api/brain/session/")
-        ? { status: 200, body: { brief: brainBrief({ status: "created", handoff: { kind: "film", film_id: FILM } }) } }
+        ? { status: 200, body: { brief } }
         : { status: 200, body: { film: film("running"), segments: [seg()], takes: [] } };
     render(<LiveView filmStudio target={null} brain={SESSION} />);
+    fireEvent.click(await screen.findByTestId("live-node-scene#1:clip"));
+    brief = brainBrief({ status: "created", handoff: { kind: "film", film_id: FILM } });
+    act(() => { window.dispatchEvent(new CustomEvent("nightshift:brain-brief", { detail: { session_id: SESSION } })); });
     await waitFor(() => expect(calls.some((x) => x.url === `/api/films/${FILM}/live`)).toBe(true));
     await waitFor(() => expect(node(`scene#1:clip`).getAttribute("data-status")).not.toBe("draft"));
+    expect(within(screen.getByTestId("live-details")).getByRole("heading").textContent).toBe("Scene 1 · clip");
     expect(calls.every((x) => x.method === "GET")).toBe(true);
   });
 

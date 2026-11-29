@@ -279,13 +279,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     return () => cancelAnimationFrame(id);
   }, [focusTitle]);
 
-  const { selected, setSelected, open, openedAt } = useInspectorSelection();
-  // Another conversation is a first reading (nothing "new" on it) unless this column started it from a send.
-  const [seenFor, setSeenFor] = useState(session);
-  if (seenFor !== session) {
-    setSeenFor(session);
-    setSelected(null);
-  }
+  const { selected, setSelected, open, openedAt } = useInspectorSelection(session);
   useLayoutEffect(() => {
     if (session === null) {
       seen.current = new Set();
@@ -408,7 +402,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   // closes it wherever focus is, and is taken, so nothing else on the page reads it as "leave" (Pixel H5).
   const close = useCallback(() => {
     if (!selected) return setSelected(null);
-    const opener = cardOf(openedAt.current ?? selected);
+    const opener = cardOf(openedAt ?? selected);
     const focusCard = () => {
       const cards = [...document.querySelectorAll<HTMLElement>("[data-node-id]")];
       const find = (id: string) => cards.find((el) => el.dataset.nodeId === id);

@@ -92,6 +92,7 @@ export function ChatShell({
   lead,
   headerAction,
   disabled = false,
+  switchingSession = false,
   status,
   meter,
   prefill,
@@ -119,6 +120,8 @@ export function ChatShell({
   headerAction?: ReactNode;
   /** The box cannot be used at all (a cap reached, a plan without it, a viewer): `status` says why and what the remedy is. */
   disabled?: boolean;
+  /** The destination thread is loading. Keep the draft editable while Send and New chat wait. */
+  switchingSession?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
@@ -173,7 +176,7 @@ export function ChatShell({
   }, [turns.length, pending, hasNotice]);
 
   async function submit() {
-    if (pending || disabled || question.trim() === "") return;
+    if (pending || disabled || switchingSession || question.trim() === "") return;
     const ok = await onSend(question);
     if (ok) setQuestion((draft) => draft === question ? "" : draft);
     // Back to the box only when focus is still in the chat (or was dropped to the page): a person who moved on to a field
@@ -204,7 +207,7 @@ export function ChatShell({
 
   const empty = turns.length === 0 && !pending && !pendingQuestion && !notice;
   const choices = empty && !disabled && question === "" ? starters?.items.filter((item) => item.starter.length <= maxLength) : undefined;
-  const canSend = !pending && !disabled && question.trim() !== "";
+  const canSend = !pending && !disabled && !switchingSession && question.trim() !== "";
   const near = question.length >= counterFrom;
   const lastId = turns.length > 0 ? turns[turns.length - 1].id : null;
 
@@ -219,7 +222,7 @@ export function ChatShell({
       <header className="chat-head">
         {lead}
         <Title className="chat-title">{l.title}</Title>
-        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || empty}>
+        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || empty}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
         {headerAction}
