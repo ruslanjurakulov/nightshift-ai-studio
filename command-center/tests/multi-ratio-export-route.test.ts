@@ -355,6 +355,7 @@ describe("the gates in front of the database are the plain export's", () => {
 
 describe("the editor's read of export rows", () => {
   const PROJECT_ROW = { id: PID, org_id: ORG, title: "Trip", rev: 2, doc: { version: 1, width: 1920, height: 1080, fps: 30, tracks: [] }, updated_at: "t" };
+  const withFilmStamp = (columns: string) => `${columns}, film_mix_authorized`;
   const selected = () => h.calls.filter((c) => c.kind === "from" && c.name === "editor_exports").map((c) => c.chain.find((x) => x.m === "select")!.a[0]);
 
   it("with the switch off reads the columns it always read, and offers no sizes", async () => {
@@ -363,7 +364,7 @@ describe("the editor's read of export rows", () => {
     h.table.editor_exports = { data: [{ id: "e1", rev: 2, status: "done", frame_preset: "square_1080", frame_width: 1080, frame_height: 1080 }], error: null };
     const out = await loadEditorProject(PID);
     expect(out.state).toBe("ok");
-    expect(selected()).toEqual([EDITOR_EXPORT_COLUMNS]);
+    expect(selected()).toEqual([withFilmStamp(EDITOR_EXPORT_COLUMNS)]);
     expect(EDITOR_EXPORT_COLUMNS).toContain("first_cue:doc->captions->cues->0->>start_s, caption_mode:doc->film_mix->>caption_mode");
     if (out.state === "ok") expect(out.value.multiRatio).toBe(false);
   });
@@ -372,12 +373,29 @@ describe("the editor's read of export rows", () => {
     h.table.editor_projects = { data: PROJECT_ROW, error: null };
     h.table.editor_exports = { data: [{ id: "e1", rev: 2, status: "queued", frame_preset: "vertical_1080p", frame_width: 1080, frame_height: 1920 }], error: null };
     const out = await loadEditorProject(PID);
-    expect(selected()).toEqual([EDITOR_EXPORT_FRAME_COLUMNS]);
+    expect(selected()).toEqual([withFilmStamp(EDITOR_EXPORT_FRAME_COLUMNS)]);
     expect(EDITOR_EXPORT_FRAME_COLUMNS).toBe(`${EDITOR_EXPORT_COLUMNS}, frame_preset, frame_width, frame_height`);
     expect(out.state).toBe("ok");
     if (out.state === "ok") {
       expect(out.value.multiRatio).toBe(true);
       expect(out.value.exports[0].frame).toEqual({ preset: "vertical_1080p", width: 1080, height: 1920 });
+    }
+  });
+
+  it.each([true, false])("before 0257 keeps the available frame picker (%s) and offers SRT for legacy Film metadata", async (frames) => {
+    vi.stubEnv("NIGHTSHIFT_MULTI_RATIO_EXPORT", frames ? "on" : "");
+    h.table.editor_projects = { data: PROJECT_ROW, error: null };
+    h.table.media_assets = { data: [], error: null };
+    const columns = frames ? EDITOR_EXPORT_FRAME_COLUMNS : EDITOR_EXPORT_COLUMNS;
+    h.table.editor_exports = (chain) => String(chain.find(x => x.m === "select")!.a[0]).includes("film_mix_authorized")
+      ? { data: null, error: { code: "42703", message: "column editor_exports.film_mix_authorized does not exist" } }
+      : { data: [{ id: E(1), rev: 2, status: "done", asset_id: PID, caption_mode: "sidecar", first_cue: "0" }], error: null };
+    const out = await loadEditorProject(PID);
+    expect(selected()).toEqual([withFilmStamp(columns), columns]);
+    expect(out.state).toBe("ok");
+    if (out.state === "ok") {
+      expect(out.value.multiRatio).toBe(frames);
+      expect(out.value.exports[0].subtitleFormat).toBe("srt");
     }
   });
 
@@ -391,7 +409,7 @@ describe("the editor's read of export rows", () => {
         ? { data: null, error }
         : { data: [{ id: "e1", rev: 2, status: "done", asset_id: null }], error: null };
     const out = await loadEditorProject(PID);
-    expect(selected()).toEqual([EDITOR_EXPORT_FRAME_COLUMNS, EDITOR_EXPORT_COLUMNS]);
+    expect(selected()).toEqual([withFilmStamp(EDITOR_EXPORT_FRAME_COLUMNS), withFilmStamp(EDITOR_EXPORT_COLUMNS)]);
     expect(out.state).toBe("ok");
     if (out.state === "ok") {
       expect(out.value.multiRatio).toBe(false);
@@ -403,7 +421,7 @@ describe("the editor's read of export rows", () => {
     h.table.editor_projects = { data: PROJECT_ROW, error: null };
     h.table.editor_exports = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
     expect((await loadEditorProject(PID)).state).toBe("read_failed");
-    expect(selected()).toEqual([EDITOR_EXPORT_FRAME_COLUMNS]);
+    expect(selected()).toEqual([withFilmStamp(EDITOR_EXPORT_FRAME_COLUMNS)]);
   });
 });
 

@@ -4321,9 +4321,10 @@ export function coerceExports(rows: unknown): EditorExport[] {
         : null;
     const assetId = str(r.asset_id, r.assetId);
     const hasCues = typeof r.first_cue === "string" && r.first_cue.length > 0;
-    // PostgREST projects two scalars from the export snapshot; the polling route returns subtitleFormat.
+    const filmSidecar = r.film_mix_authorized === true && (r.caption_mode === "sidecar" || r.caption_mode === "both");
+    // The polling route returns this format after the server has checked the Film import stamp.
     const subtitleFormat = r.subtitleFormat === "vtt" || r.subtitleFormat === "srt" ? r.subtitleFormat
-      : hasCues ? (r.caption_mode === "sidecar" || r.caption_mode === "both" ? "vtt" : "srt") : undefined;
+      : hasCues ? (filmSidecar ? "vtt" : "srt") : undefined;
     out.push({
       id: r.id,
       rev: Number(r.rev) || 0,
