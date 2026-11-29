@@ -47,7 +47,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
   effectsSoonBody: "Effekt va fon kliplarini hali saqlab boʻlmaydi, shuning uchun ular roʻyxatda yoʻq va yoʻlakka qoʻyib boʻlmaydi.",
   sceneInLive: "{scene} sahnasini Jonli koʻrinishda ochish",
   viewer: "Koʻrish oynasi",
-  jumpToScene: "Sahnaga o‘tish",
+  jumpToScene: "Sahnaga oʻtish",
   findScene: "Sahna nomi yoki raqamini qidiring",
   sceneOf: "Sahna {n} / {m}",
   noScenes: "Hali sahnalar yoʻq",
