@@ -24,6 +24,12 @@ export const coreEn = {
     audio: "Audio",
     transition: "Transition",
   },
+  overview: {
+    title: "Timeline overview",
+    pan: "Pan the visible timeline",
+    range: "Visible from {from} to {to}",
+    locate: "Show playhead",
+  },
   timecode: {
     label: "Go to timecode",
     open: "Go to timecode, currently {time}",

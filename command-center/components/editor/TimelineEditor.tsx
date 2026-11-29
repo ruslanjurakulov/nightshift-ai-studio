@@ -263,6 +263,7 @@ import {
 import { ExportStatusPanel, ExportSubtitleLink } from "./ExportStatusPanel";
 import { useExportPoll } from "./useExportPoll";
 
+import { TimelineOverview } from "./TimelineOverview";
 import { TimelineViewBar } from "./TimelineViewBar";
 import { TimelineMarkers, useTimelineMarkers } from "@/components/timeline/TimelineMarkers";
 import { useTimelineView } from "./useTimelineView";
@@ -2068,6 +2069,8 @@ export function TimelineEditor({
             <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
           </div>
           <ToolPicker tool={tool} onTool={setTool} />
+          <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
+            playhead={playhead} total={total} />
           <TimelineStrip
             rulerScrub={scrub}
             tool={tool}

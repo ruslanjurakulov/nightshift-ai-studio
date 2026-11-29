@@ -25,6 +25,12 @@ export const coreRu: CoreDictionary = {
     audio: "Звук",
     transition: "Переход",
   },
+  overview: {
+    title: "Обзор таймлайна",
+    pan: "Прокрутить таймлайн",
+    range: "Видимый участок от {from} до {to}",
+    locate: "К курсору",
+  },
   timecode: {
     label: "Перейти по таймкоду",
     open: "Перейти по таймкоду, сейчас {time}",

@@ -25,6 +25,12 @@ export const coreUz: CoreDictionary = {
     audio: "Ovoz",
     transition: "Oʻtish",
   },
+  overview: {
+    title: "Taymlayn koʻrinishi",
+    pan: "Taymlaynni surish",
+    range: "{from} dan {to} gacha koʻrinadi",
+    locate: "Kursorga qaytish",
+  },
   timecode: {
     label: "Vaqt kodi orqali oʻtish",
     open: "Vaqt kodi orqali oʻtish, hozir {time}",

@@ -178,6 +178,41 @@ describe("zoom and snap", () => {
     expect(Number((level() ?? "").replace(/\D/g, ""))).toBeGreaterThan(100);
   });
 
+  it("pans the full-cut overview at Fit without seeking, and returns to a paused frame at the same zoom", () => {
+    mount();
+    const scroller = screen.getByRole("group", { name: te.timeline });
+    const copy = te.core.overview;
+    expect(screen.queryByRole("slider", { name: copy.pan })).toBeNull();
+    // A cut with multiple tracks can overflow even before the user zooms.
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 250 });
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1000 });
+    fireEvent.scroll(scroller);
+    const overview = screen.getByRole("slider", { name: copy.pan });
+    fireEvent.change(playhead(), { target: { value: "4" } });
+    const selection = screen.getByRole("button", { name: /beach.mp4/, pressed: true });
+    overview.focus();
+    key("End", {}, overview);
+    expect(scroller.scrollLeft).toBe(750);
+    expect(Number(playhead().value)).toBe(4);
+    expect(overview.getAttribute("aria-valuetext")).toBe(fmt(copy.range, { from: "0:07.5", to: "0:10.0" }));
+    key("PageUp", {}, overview);
+    expect(scroller.scrollLeft).toBe(500);
+    key("ArrowLeft", {}, overview);
+    expect(scroller.scrollLeft).toBe(475);
+    key("Home", {}, overview);
+    expect(scroller.scrollLeft).toBe(0);
+    fireEvent.change(overview, { target: { value: "700" } });
+    expect(scroller.scrollLeft).toBe(700);
+    fireEvent.click(screen.getByRole("button", { name: copy.locate }));
+    expect(scroller.scrollLeft).toBe(275);
+    expect(Number(playhead().value)).toBe(4);
+    expect(selection.getAttribute("aria-pressed")).toBe("true");
+    expect(zoomText(/%$/).textContent).toBe(fmt(tv.zoomLevel, { pct: 100 }));
+    Object.defineProperty(scroller, "clientWidth", { value: 1000 });
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole("slider", { name: copy.pan })).toBeNull();
+  });
+
   it("the snap switch is a toggle button that starts on", () => {
     mount();
     const snap = screen.getByRole("button", { name: tv.snap });

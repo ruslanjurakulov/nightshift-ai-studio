@@ -27,6 +27,7 @@ export interface TimelineView {
   zoomIn: () => void;
   zoomOut: () => void;
   fit: () => void;
+  scroller: HTMLDivElement | null;
   setScroller: (el: HTMLDivElement | null) => void;
 }
 
@@ -148,6 +149,7 @@ export function useTimelineView({
       anchor.current = 0;
       setZoom(ZOOM_FIT, 0);
     },
+    scroller,
     setScroller,
   };
 }
