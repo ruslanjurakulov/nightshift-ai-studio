@@ -35,7 +35,7 @@ function IncomingPicture({ clip, asset, frame, time, playing, shuttle, onError }
     element.muted = true;
     if (element.readyState < 1) return;
     if (!advancing || element.paused || Math.abs(element.currentTime - sourceTime) > 0.12) {
-      if (Math.abs(element.currentTime - sourceTime) > 0.015) element.currentTime = sourceTime;
+      if (Math.abs(element.currentTime - sourceTime) > (playing ? 0.015 : 0.0005)) element.currentTime = sourceTime;
     }
     if (advancing) {
       try { element.playbackRate = clip.speed * shuttle; } catch { /* the preview clock still seeks the source */ }

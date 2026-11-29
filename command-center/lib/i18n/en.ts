@@ -5628,7 +5628,7 @@ export const en = {
       fitLabel: "Fit the timeline to the window",
       zoomLevel: "Zoom {pct}%",
       snap: "Snap",
-      snapDesc: "When on, a trim handle snaps to the edges of clips, texts and sounds and to the playhead. The playhead snaps to those edges too.",
+      snapDesc: "The playhead and trim handles snap to clip, text and sound edges and to personal markers. A trim handle also snaps to the playhead.",
       shortcuts: "Shortcuts",
       shortcutsTitle: "Keyboard shortcuts",
       shortcutsNote: "These keys work unless the text cursor is in a text field. On a Mac, use Cmd instead of Ctrl.",

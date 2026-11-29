@@ -908,14 +908,15 @@ export function clipLength(c: VideoClip): number {
 export function sourceTimeAt(c: VideoClip, t: number): number {
   // A frozen clip shows the frame at in_s throughout; a reversed one walks the
   // range from its end back to its start.
-  if (c.freeze) return ms(c.in_s);
+  if (c.freeze) return c.in_s;
   const curve = usableCurve(c.speed_curve);
   if (!curve) {
     const run = clamp((t - c.start_s) * c.speed, 0, c.out_s - c.in_s);
-    return ms(c.reverse ? c.out_s - run : c.in_s + run);
+    // This is a playback clock. Rounding a 30fps boundary to milliseconds can seek into the preceding frame.
+    return c.reverse ? c.out_s - run : c.in_s + run;
   }
   const range = ms(c.out_s) - ms(c.in_s);
-  return ms(c.in_s + rampSourceAt(rampAbsolute(curve, range), t - c.start_s));
+  return c.in_s + rampSourceAt(rampAbsolute(curve, range), t - c.start_s);
 }
 
 // ── validation: the twin of modules/timeline.py validate() ──────────────────

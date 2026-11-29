@@ -2,6 +2,16 @@
 
 2026-11-29. Tekshirilgan yoʻl — gʻoyani kiritish, sahnani koʻrib chiqish va montajda aniq kesimga qaytish.
 
+## Kadrni topish va kesish
+
+CapCutʼda kesish joyini ijro kursori belgilaydi. Krea Agent’da klip chetlari bir-biriga yopishadi va tanlangan kadrni chatga uzatish mumkin. Siz yuborgan uchta videoda ham monitor va montaj yoʻlaklari bir paytning oʻzida koʻrinadi. Nightshift uchun qabul mezoni shundan kelib chiqadi. Pauzada bir kadr oldinga oʻtilsa, monitordagi video ham aynan bir kadrga siljishi kerak. [CapCut kesish tartibi](https://www.capcut.com/features/how-to-split-a-video-capcut-workflow) · [Krea Agent muharriri](https://www.krea.ai/blog/how-to-edit-video-with-krea-agent)
+
+Buzzy klipning kerakli qismini tanlab, uni chatda tahrirlash va natijani koʻrib chiqishni koʻrsatadi. Higgsfield Cinema Studio’da foydalanuvchi taklif qilingan sahnalarni koʻrib chiqadi. Nightshift’da muallif tayyor sahnani storyboard’dan topgach, montaj vaqt kodini yozib shu sahnaning kerakli joyiga boradi va keyin qaytish uchun shaxsiy belgi qoʻya oladi. [Buzzy Video Editor](https://www.buzzy.now/ai-video-editor) · [Higgsfield Cinema Studio](https://higgsfield.ai/creator-hub/help-center/tools/how-do-i-use-cinema-studio)
+
+Kdenliveʼning ochiq kodida markerlar uchun alohida roʻyxat bor. Monitor qoʻllanmasida marker joyiga va montaj kesimiga oʻtish alohida amallar sifatida berilgan. Nightshift’da ham kesim tugmalari klip chegaralariga olib boradi. `M` esa koʻrsatilgan vaqtga shaxsiy belgi qoʻyadi. Muharrirda qirqish tutqichini shu belgiga yopishtirish mumkin. Belgilar aʼzo va loyiha boʻyicha brauzerda saqlanadi. [Kdenlive monitor qoʻllanmasi](https://docs.kdenlive.org/en/user_interface/monitors/project_monitor.html) · [GitHub’dagi marker modeli](https://github.com/KDE/kdenlive/blob/master/src/bin/model/markerlistmodel.cpp)
+
+## Gʻoyadan montajgacha
+
 | Mahsulot | Ochiq manbada koʻrinadigan ish tartibi | Nightshift uchun qaror |
 | --- | --- | --- |
 | [Buzzy AI Film Maker](https://www.buzzy.now/ai-film-maker) | Brief yoki ssenariydan bir nechta rakursli storyboard yaratadi. [Ads Studio](https://www.buzzy.now/ads-studio) foydalanuvchidan reklama usuli, mahsulot yoki namuna va briefni oladi. | Birinchi gʻoyani yozishni yengillashtirish. Tayyor reja ochilganda sahnalarni ketma-ket koʻrib chiqish. |

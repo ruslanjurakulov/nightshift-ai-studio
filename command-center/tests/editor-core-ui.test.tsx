@@ -20,7 +20,7 @@ import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 import { fmt } from "@/lib/i18n";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
-import { validateTimeline, type EditorAsset, type TimelineDoc } from "@/lib/editor";
+import { toDoc, toModel, validateTimeline, type EditorAsset, type TimelineDoc } from "@/lib/editor";
 
 const te = en.editor;
 const core = te.core;
@@ -63,10 +63,11 @@ const twoClips = (w = 1920, h = 1080): TimelineDoc => ({
     },
   ],
 });
-function mount(doc: TimelineDoc = twoClips(), locale: "en" | "ru" | "uz" = "en") {
+function mount(doc: TimelineDoc = twoClips(), locale: "en" | "ru" | "uz" = "en",
+  ids = { projectId: PID, userId: "user-1", orgId: "" }) {
   return render(
     <I18nProvider locale={locale}>
-      <TimelineEditor projectId={PID} title="Trip" rev={1} doc={doc} exports={[]} assets={{ [A]: VIDEO }} videos={[VIDEO]} userId="user-1" />
+      <TimelineEditor {...ids} title="Trip" rev={1} doc={doc} exports={[]} assets={{ [A]: VIDEO }} videos={[VIDEO]} />
     </I18nProvider>,
   );
 }
@@ -84,6 +85,98 @@ const save = async () => {
 };
 const vclips = (d: TimelineDoc) => d.tracks.find((t) => t.kind === "V")!.clips as Record<string, unknown>[];
 const status = () => screen.getByTestId("core-status").textContent;
+
+const markerOwner = {
+  userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  orgId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  projectId: PID,
+};
+const openMarkers = () => fireEvent.click(screen.getByRole("button", { name: "Markers" }));
+
+describe("editor navigation markers", () => {
+  it("keeps M shortcuts, marker jumps and removal out of the saved video document", async () => {
+    const doc = twoClips();
+    mount(doc, "en", markerOwner);
+    seek(2);
+    key("m", {}, screen.getByLabelText(te.projectTitle));
+    seek(3);
+    key("m");
+    key("m"); // A repeated press at this frame must not create another list entry.
+    const pin = screen.getByTestId("timeline-marker-pin");
+    seek(1);
+    fireEvent.click(pin);
+    expect(Number(playhead().value)).toBe(3);
+    openMarkers();
+    const jumps = screen.getAllByRole("button", { name: /jump to marker at/i });
+    expect(jumps).toHaveLength(1);
+    expect(jumps[0].getAttribute("aria-label") ?? jumps[0].textContent).toMatch(/03:00/);
+    seek(6);
+    fireEvent.click(jumps[0]);
+    expect(Number(playhead().value)).toBe(3);
+    expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText(te.projectTitle), { target: { value: "Revised title" } });
+    expect(await save()).toEqual(toDoc(toModel(doc)));
+    openMarkers();
+    fireEvent.click(screen.getByRole("button", { name: /remove marker at/i }));
+    expect(screen.queryByRole("button", { name: /jump to marker at/i })).toBeNull();
+    expect(screen.queryByTestId("timeline-marker-pin")).toBeNull();
+  });
+
+  it("reopens a marker only for the same viewer, workspace and editor project", () => {
+    const renderFor = (ids: typeof markerOwner) => mount(twoClips(), "en", ids);
+    let editor = renderFor(markerOwner);
+    seek(2);
+    key("m");
+    expect(screen.getByTestId("timeline-marker-pin")).toBeTruthy();
+    editor.unmount();
+    const other = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    for (const key of ["userId", "orgId", "projectId"] as const) {
+      editor = renderFor({ ...markerOwner, [key]: other });
+      expect(screen.queryByTestId("timeline-marker-pin")).toBeNull();
+      editor.unmount();
+    }
+    renderFor(markerOwner);
+    expect(screen.getByTestId("timeline-marker-pin")).toBeTruthy();
+  });
+
+  it("snaps a pointer seek to the marker but lets the keyboard step away one frame", () => {
+    mount(twoClips(), "en", markerOwner);
+    seek(2);
+    key("m");
+    seek(5);
+    const ruler = screen.getByRole("slider", { name: core.seekRuler });
+    vi.spyOn(ruler, "getBoundingClientRect").mockReturnValue({ width: 400 } as DOMRect);
+    fireEvent.pointerDown(ruler, { pointerType: "mouse" });
+    fireEvent.change(ruler, { target: { value: String(2 + 1 / 30) } });
+    fireEvent.pointerUp(ruler);
+    expect(Number(playhead().value)).toBe(2);
+    key("ArrowRight");
+    expect(Number(playhead().value)).toBeCloseTo(2 + 1 / 30, 3);
+    fireEvent.click(screen.getByRole("button", { name: te.view.snap }));
+    seek(5);
+    fireEvent.pointerDown(ruler, { pointerType: "mouse" });
+    fireEvent.change(ruler, { target: { value: String(2 + 1 / 30) } });
+    fireEvent.pointerUp(ruler);
+    expect(Number(playhead().value)).toBeCloseTo(2 + 1 / 30, 3);
+  });
+
+  it("snaps a dragged clip end to a personal marker even after moving the playhead away", () => {
+    mount(twoClips(), "en", markerOwner);
+    seek(3);
+    key("m");
+    seek(0);
+    const end = screen.getByRole("slider", { name: fmt(te.trimEnd, { n: 1 }) });
+    const strip = end.closest(".ns-lanes-root")!;
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue({ width: 400 } as DOMRect);
+    // At 50px/s a 47px drag would end the first clip at 3.06s without a snap target.
+    const drag = (type: string, clientX: number) =>
+      fireEvent(end, new MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
+    drag("pointerdown", 200);
+    drag("pointermove", 153);
+    drag("pointerup", 153);
+    expect(end.getAttribute("aria-valuenow")).toBe("3");
+  });
+});
 
 describe("marks and range edits from the keyboard", () => {
   it("I and O mark a range, ' takes it out in one undo step, and the saved document is valid", async () => {
@@ -181,6 +274,39 @@ describe("marks and range edits from the keyboard", () => {
 });
 
 describe("Q / W and Up / Down", () => {
+  it("the timeline Split button cuts the picture under the playhead with another clip selected, in one undo step", async () => {
+    mount();
+    const split = screen.getByRole("button", { name: `${te.split} (S)` });
+    for (const boundary of [0, 4, 8]) {
+      seek(boundary);
+      expect(split.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(split);
+    }
+    expect(clipButtons()).toHaveLength(2);
+    seek(6);
+    expect(clipButtons()[0].getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: te.split }).disabled).toBe(true);
+    fireEvent.click(split);
+    expect(vclips(await save()).map((c) => [c.start_s, c.in_s, c.out_s])).toEqual([[0, 0, 4], [4, 2, 4], [6, 4, 6]]);
+    undo();
+    expect(clipButtons()).toHaveLength(2);
+  });
+
+  it("leaves a gap intact when Split is pressed in the timeline", () => {
+    mount();
+    seek(2);
+    key("i");
+    seek(6);
+    key("o");
+    key(";");
+    seek(3);
+    const split = screen.getByRole("button", { name: `${te.split} (S)` });
+    expect(split.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(split);
+    expect(screen.getByTestId("timeline-gap")).toBeTruthy();
+    expect(clipButtons().filter((item) => item.hasAttribute("aria-pressed"))).toHaveLength(2);
+  });
+
   it("W trims the clip's end to the playhead and Q its start, closing up; one undo each", async () => {
     mount();
     seek(3);
@@ -235,6 +361,27 @@ describe("Q / W and Up / Down", () => {
     expect(Number(ruler.value)).toBe(4);
     expect(clipButtons()).toHaveLength(2);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(0);
+  });
+
+  it("a timecode jump stops the shuttle on the requested frame", () => {
+    mount();
+    key("l");
+    key("l");
+    expect(screen.getByTestId("shuttle-rate")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Go to timecode/ }));
+    const field = screen.getByRole("textbox", { name: core.timecode.label });
+    fireEvent.change(field, { target: { value: "00:00:03:15" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(Number(playhead().value)).toBe(3.5);
+    expect(screen.getByRole("button", { name: te.play })).toBeTruthy();
+    expect(screen.queryByTestId("shuttle-rate")).toBeNull();
+    const video = document.querySelector("video")!;
+    expect(video.currentTime).toBe(3.5);
+    fireEvent.click(screen.getByRole("button", { name: /Go to timecode/ }));
+    const edit = screen.getByRole("textbox", { name: core.timecode.label });
+    fireEvent.change(edit, { target: { value: "00:00:03:16" } });
+    fireEvent.keyDown(edit, { key: "Enter" });
+    expect(video.currentTime).toBeCloseTo(3 + 16 / 30, 8);
   });
 });
 

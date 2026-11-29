@@ -36,6 +36,7 @@ import { EditorAssetList } from "./EditorAssetList";
 import { FilmClipSound } from "./FilmClipSound";
 import { hasFilmDialogueTiming } from "@/lib/editorFilmMix";
 import { Timecode } from "@/components/ui/Timecode";
+import { TimecodeSeek } from "./TimecodeSeek";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { ImproveWithAi } from "@/components/ai/ImproveWithAi";
@@ -257,6 +258,7 @@ import { ExportStatusPanel } from "./ExportStatusPanel";
 import { useExportPoll } from "./useExportPoll";
 
 import { TimelineViewBar } from "./TimelineViewBar";
+import { TimelineMarkers, useTimelineMarkers } from "@/components/timeline/TimelineMarkers";
 import { useTimelineView } from "./useTimelineView";
 import { useEditorShortcuts } from "./useEditorShortcuts";
 import { usePlayheadScrub } from "./usePlayheadScrub";
@@ -484,6 +486,14 @@ export function TimelineEditor({
 
   const clips = useMemo(() => layout(model.clips), [model.clips]);
   const total = useMemo(() => modelDuration(model), [model]);
+  const markerScope = useMemo(() => userId && orgId
+    ? { kind: "editor" as const, projectId, userId, orgId }
+    : null, [projectId, userId, orgId]);
+  const markerModel = useTimelineMarkers(markerScope, model.fps, total);
+  const markerTimes = useMemo(
+    () => markerModel.markers.filter(marker => marker.inRange).map(marker => marker.seconds),
+    [markerModel.markers],
+  );
   const picture = pictureEnd(clips);
   const current = useMemo(() => JSON.stringify(toDoc(model)), [model]);
   const dirty = current !== saved || title.trim() !== savedTitle;
@@ -756,7 +766,7 @@ export function TimelineEditor({
       // Backwards, frozen or ramped (or the shuttle going backwards): the element cannot play it, so it is stepped to the frame the playhead is at.
       v.muted = true;
       v.pause?.();
-      if (Math.abs((v.currentTime || 0) - at.sourceS) > 0.03) {
+      if (Math.abs((v.currentTime || 0) - at.sourceS) > (playing ? 0.03 : 0.0005)) {
         try {
           v.currentTime = at.sourceS;
         } catch {
@@ -766,7 +776,8 @@ export function TimelineEditor({
       return;
     }
     if (!playing || switched) {
-      if (Math.abs((v.currentTime || 0) - at.sourceS) > 0.05) {
+      // A paused jump can be just one frame. The larger playback tolerance would leave the old picture on screen.
+      if (Math.abs((v.currentTime || 0) - at.sourceS) > (playing ? 0.05 : 0.0005)) {
         try {
           v.currentTime = at.sourceS;
         } catch {
@@ -849,13 +860,22 @@ export function TimelineEditor({
 
   // Timeline zoom and snapping, the single-key shortcuts, the playhead slider's snapping.
   const view = useTimelineView({ total, playhead });
-  useEditorShortcuts({ model, selected, playhead, total, togglePlay, seekCut, setPlayhead, setPlaying, apply, view, onOverlayRemoved: () => { overlayFocus.current = "add"; }, onShapeRemoved: () => { shapeFocus.current = "add"; }, clipboard, setClipboard, onClipInserted: (id) => setSelected({ kind: "clip", id }), onCore: (a) => onCore(a) });
-  const scrub = usePlayheadScrub({ clips, model, view, setPlayhead, setPlaying });
+  const canSplitAtPlayhead = at !== null && canSplit(model, at.clip.id, playhead);
+  function splitAtPlayhead() {
+    if (!at || !canSplitAtPlayhead) return;
+    const out = splitClip(model, at.clip.id, playhead);
+    if (out) apply(out.model);
+  }
+  useEditorShortcuts({ model, selected, playhead, total, togglePlay, seekCut, splitAtPlayhead, setPlayhead, setPlaying, apply, view, onOverlayRemoved: () => { overlayFocus.current = "add"; }, onShapeRemoved: () => { shapeFocus.current = "add"; }, clipboard, setClipboard, onClipInserted: (id) => setSelected({ kind: "clip", id }), onCore: (a) => onCore(a) });
+  const scrub = usePlayheadScrub({ clips, model, view, markers: markerTimes, setPlayhead, setPlaying });
+  function seekToTime(seconds: number) {
+    setPlaying(false);
+    setShuttle(1);
+    setPlayhead(clamp(seconds, 0, total));
+  }
   function seekCut(direction: -1 | 1) {
     const cut = nextEditPoint(model, playhead, direction);
-    if (cut === null) return;
-    setPlaying(false);
-    setPlayhead(Math.min(cut, total));
+    if (cut !== null) seekToTime(cut);
   }
 
   async function refreshLinks() {
@@ -1189,6 +1209,9 @@ export function TimelineEditor({
   }
   function onCore(action: CoreAction) {
     switch (action) {
+      case "addMarker":
+        markerModel.add(playhead);
+        return;
       case "shuttleBack":
       case "shuttleStop":
       case "shuttleForward": {
@@ -1970,19 +1993,37 @@ export function TimelineEditor({
               </span>
             ) : null}
             <span className="shrink-0 basis-full text-right text-xs text-[var(--color-muted)] sm:basis-auto">
-              <Timecode value={playhead} format="frames" fps={model.fps} label={formatTime(playhead)} /> /{" "}
+              <TimecodeSeek value={playhead} total={total} fps={model.fps} onSeek={seekToTime} /> /{" "}
               <Timecode value={total} format="frames" fps={model.fps} label={formatTime(total)} />
             </span>
           </div>
 
           </div>
           <div className="editor-tracks-group contents">
-          <TimelineViewBar view={view} />
+          <div className="flex flex-wrap items-start gap-2">
+            <button
+              type="button"
+              className="ns-chip min-h-11 justify-center aria-disabled:opacity-55"
+              data-editor-timeline=""
+              aria-label={`${te.split} (S)`}
+              aria-keyshortcuts="S"
+              aria-disabled={!canSplitAtPlayhead || undefined}
+              onClick={splitAtPlayhead}
+            >
+              <Scissors className="size-4" aria-hidden />
+              {te.split}
+              <kbd aria-hidden className="text-xs text-[var(--color-muted)]">S</kbd>
+            </button>
+            <TimelineViewBar view={view} />
+            <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
+          </div>
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineStrip
             rulerScrub={scrub}
             tool={tool}
             marks={marks}
+            markerTimes={markerTimes}
+            onSeekMarker={seekToTime}
             onToolEdit={onToolEdit}
             onToolEditEnd={onToolEditEnd}
             onCloseGap={(id) => apply(closeGap(model, id))}
@@ -2394,7 +2435,7 @@ export function TimelineEditor({
               n={clipIndex + 1}
               clip={clip}
               sourceS={srcLen(clip)}
-              canSplitHere={canSplit(model, clip.id, playhead)}
+              canSplitHere={clip.id === at?.clip.id ? canSplitAtPlayhead : canSplit(model, clip.id, playhead)}
               onlyClip={model.clips.length <= 1}
               first={clipIndex === 0}
               last={clipIndex === clips.length - 1}

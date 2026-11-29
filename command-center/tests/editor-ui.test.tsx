@@ -301,9 +301,10 @@ describe("the editor", () => {
     fireEvent.change(out, { target: { value: "6" } });
     fireEvent.blur(out);
     expect(clipButtons()[0].getAttribute("aria-label")).toContain("0:06.0");
-    // The readout is counter-face timecode with a spoken form that keeps tenths.
+    // The current frame is addressable, while the total retains its spoken duration.
+    expect(screen.getByRole("button", { name: te.core.timecode.open.replace("{time}", "00:00:00:00") })).toBeTruthy();
     const readout = Array.from(document.querySelectorAll(".ns-tc .sr-only")).map((n) => n.textContent);
-    expect(readout).toEqual(["0:00.0", "0:10.0"]);
+    expect(readout).toEqual(["0:10.0"]);
   });
 
   it("adds text at the playhead, edits it, and shows it on the preview", async () => {

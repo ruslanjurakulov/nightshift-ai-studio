@@ -112,7 +112,7 @@ function OverlayVideo({
     };
     if (!playing) {
       v.pause?.();
-      if (Math.abs((v.currentTime || 0) - target) > 0.05) seek(target);
+      if (Math.abs((v.currentTime || 0) - target) > 0.0005) seek(target);
     } else {
       if (Math.abs((v.currentTime || 0) - target) > 0.4) seek(target);
       if (v.paused) void v.play?.()?.catch?.(() => {});

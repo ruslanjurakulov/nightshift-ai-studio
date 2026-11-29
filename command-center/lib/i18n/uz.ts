@@ -5603,7 +5603,7 @@ export const uz: Dictionary = {
       fitLabel: "Taymlaynni oynaga sigʻdirish",
       zoomLevel: "Masshtab {pct}%",
       snap: "Yopishish",
-      snapDesc: "Yoqilganda qirqish belgisi klip, matn va tovush chetlariga hamda kursorga yopishadi. Kursorning oʻzi ham shu chetlarga yopishadi.",
+      snapDesc: "Kursor va qirqish tutqichlari klip, matn va ovoz chegaralariga hamda shaxsiy belgilarga yopishadi. Qirqish tutqichlari kursorga ham yopishadi.",
       shortcuts: "Tezkor tugmalar",
       shortcutsTitle: "Tezkor tugmalar",
       shortcutsNote: "Tugmalar matn kursori yozish maydonida boʻlmaganda ishlaydi. Mac kompyuterida Ctrl oʻrniga Cmd ishlating.",

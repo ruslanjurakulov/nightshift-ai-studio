@@ -83,14 +83,15 @@ export default async function StudioPage({
     return <LiveView filmStudio={filmStudio} target={target} brain={brain} editorScope={editorScope} />;
   }
   if (sp.view === "timeline") {
-    // The Timeline reads one project through /api/films (RLS, film_json) in the browser; the server only says whether the section is
-    // open for this viewer, so a switched-off workspace sees "not open yet" and no project is read at all.
+    // The Timeline reads one project through /api/films (RLS, film_json) in the browser. An open project also receives the
+    // signed-in user id to keep personal timeline markers separate on a shared device.
     const timelineFilm = parseFilmId(sp.film) ?? null;
     // As for the live view: the open workspace decides the section; the project's own workspace is /api/films/[id]'s (filmGateFor), whose
     // 404 is the Timeline's "not found" state with a way on. The Canvas/Timeline links carry a film id from localStorage, which is per
     // browser, not per workspace.
     const filmStudio = await filmStudioOpen();
-    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} />;
+    const user = filmStudio && timelineFilm ? await getUser() : null;
+    return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} userId={user?.id ?? null} />;
   }
 
   const { selection, channels } = await getChannelContext();

@@ -14,12 +14,14 @@ export function usePlayheadScrub({
   clips,
   model,
   view,
+  markers,
   setPlayhead,
   setPlaying,
 }: {
   clips: EditorModel["clips"];
   model: Pick<EditorModel, "texts" | "sounds">;
   view: TimelineView;
+  markers?: readonly number[];
   setPlayhead: (t: number) => void;
   setPlaying: (on: boolean) => void;
 }) {
@@ -48,7 +50,7 @@ export function usePlayheadScrub({
       const w = e.target.getBoundingClientRect().width;
       setPlayhead(
         pointer.current && max > 0 && w > 0
-          ? snapPlayhead(raw, { clips, texts: model.texts, sounds: model.sounds }, w / max, view.snap, pointer.current === "touch")
+          ? snapPlayhead(raw, { clips, texts: model.texts, sounds: model.sounds, markers }, w / max, view.snap, pointer.current === "touch")
           : raw,
       );
     },

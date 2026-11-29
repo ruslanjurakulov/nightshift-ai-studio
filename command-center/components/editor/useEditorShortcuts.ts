@@ -2,14 +2,11 @@
 
 import { useEffect, useRef } from "react";
 import {
-  canSplit,
-  clipAt,
   duplicateClip,
   insertClipCopy,
   removeClip,
   removeSound,
   removeText,
-  splitClip,
   type EditorModel,
   type VideoClip,
 } from "@/lib/editor";
@@ -45,6 +42,7 @@ export function useEditorShortcuts(p: {
   playhead: number;
   total: number;
   togglePlay: () => void;
+  splitAtPlayhead: () => void;
   seekCut: (direction: -1 | 1) => void;
   setPlayhead: (t: number) => void;
   setPlaying: (on: boolean) => void;
@@ -86,16 +84,6 @@ export function useEditorShortcuts(p: {
       );
       return { keyLike, focus };
     };
-    /** S and Ctrl / Cmd + K: the clip under the playhead is what a cut means; the selection (often a stale first
-     *  clip) is only the fallback. */
-    const split = () => {
-      const s = ref.current;
-      const picked =
-        clipAt(s.model, s.playhead)?.clip.id ?? (s.selected?.kind === "clip" ? s.selected.id : null);
-      if (!picked || !canSplit(s.model, picked, s.playhead)) return;
-      const out = splitClip(s.model, picked, s.playhead);
-      if (out) s.apply(out.model);
-    };
     // Ctrl / Cmd + K is also the app's command palette (a listener on window too). It splits only while the timeline
     // (the strip, its tools and marks: [data-editor-timeline]) has focus, taken in the capture phase before the palette
     // sees it; anywhere else on the page, the editor's inspector and preview included, it still opens the palette.
@@ -105,7 +93,7 @@ export function useEditorShortcuts(p: {
       if (!r || resolveModShortcut(r.keyLike, r.focus) !== "split") return;
       e.preventDefault();
       e.stopPropagation();
-      split();
+      ref.current.splitAtPlayhead();
     };
     const onKey = (e: KeyboardEvent) => {
       const r = read(e);
@@ -141,7 +129,7 @@ export function useEditorShortcuts(p: {
           s.togglePlay();
           break;
         case "split":
-          split();
+          s.splitAtPlayhead();
           break;
         case "remove": {
           const sel = s.selected;

@@ -9,6 +9,28 @@
 
 .btn-primary.editor-play-toggle { padding: 0; }
 
+.editor-marker-lane {
+  --pin-w: 28px;
+  position: relative;
+  height: var(--pin-w);
+  border-bottom: 1px solid var(--color-border);
+}
+.editor-marker-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--pin-w);
+  height: 100%;
+  color: var(--color-primary);
+  border-radius: var(--ns-r-key);
+  cursor: pointer;
+}
+.editor-marker-pin:hover, .editor-marker-pin:focus-visible { background: var(--color-accent-soft); z-index: 1; }
+.editor-marker-pin:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .editor-marker-lane { --pin-w: 44px; }
+}
+
 .editor-clip-thumb {
   position: absolute;
   inset-block: 0;
