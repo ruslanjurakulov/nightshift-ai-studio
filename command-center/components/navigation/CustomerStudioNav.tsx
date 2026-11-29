@@ -9,34 +9,12 @@ import { useShell } from "@/components/shell/ShellContext";
 import { useChannelPath } from "@/lib/channels-client";
 import { useI18n } from "@/lib/i18n/context";
 import { parseFilmId } from "@/lib/films";
+import { hasLiveTarget, workspaceContext, workspaceHref } from "@/lib/studio/workspaceNavigation";
 import { PROJECTS, TRENDS } from "@/lib/navigation";
 import { useCustomerCurrent } from "./useCustomerCurrent";
 import "./studio-workspace-nav.css";
 
 type Destination = { href: string; label: string; icon: LucideIcon; current: boolean };
-
-/** Only carry context used by Studio. A channel run or brief can return to Live even after visiting the film picker. */
-function workspaceContext(search: Pick<URLSearchParams, "getAll">, project: string | null) {
-  const one = (key: string) => {
-    const values = search.getAll(key);
-    return values.length === 1 ? values[0] : null;
-  };
-  const params = new URLSearchParams();
-  const film = project ?? parseFilmId(one("film"));
-  const run = one("run");
-  const channel = one("channel");
-  const since = one("since");
-  const hold = one("hold");
-  const brain = parseFilmId(one("brain")) ?? parseFilmId(one("liveBrief"));
-  if (film) params.set("film", film);
-  else if (run && /^[1-9][0-9]{0,14}$/.test(run)) params.set("run", run);
-  else if (channel && /^[a-z0-9][a-z0-9-]{0,63}$/.test(channel) && since && Number.isFinite(Date.parse(since))) {
-    params.set("channel", channel);
-    params.set("since", since);
-    if (hold && /^[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$/.test(hold)) params.set("hold", hold);
-  } else if (brain) params.set("brain", brain);
-  return params;
-}
 
 function StudioLinks() {
   const pathname = usePathname();
@@ -54,23 +32,14 @@ function StudioLinks() {
   const view = workbench ? (requested === "timeline" || requested === "live" ? requested : "canvas") : null;
   const project = section === "create" && detail === "projects" ? parseFilmId(id) : null;
   const context = workbench || project ? workspaceContext(search, project) : new URLSearchParams();
-  const liveTarget = context.has("run") || context.has("channel") || (features.aiChat && context.has("brain"));
-  const href = (viewName: "canvas" | "live" | "timeline") => {
-    const query = new URLSearchParams();
-    if (viewName !== "canvas") query.set("view", viewName);
-    // On Canvas, ?brain= opens the assistant. Keep the brief for returning to Live without reopening chat.
-    context.forEach((value, key) => query.set(key === "brain" && viewName === "canvas" ? "liveBrief" : key, value));
-    const params = query.toString();
-    return path(params ? `/studio?${params}` : "/studio");
-  };
   const modes: Destination[] = [
-    { href: href("canvas"), label: t.studioCanvas.viewCanvas, icon: Workflow, current: view === "canvas" },
+    { href: path(workspaceHref("canvas", context)), label: t.studioCanvas.viewCanvas, icon: Workflow, current: view === "canvas" },
   ];
   // The storyboard has its own project links, which keep pending edits open while opening the saved film.
-  if (!project && (features.filmStudio || view === "live" || liveTarget))
-    modes.push({ href: href("live"), label: t.studioLive.label, icon: Activity, current: view === "live" });
+  if (!project && (features.filmStudio || view === "live" || hasLiveTarget(context, features.aiChat)))
+    modes.push({ href: path(workspaceHref("live", context)), label: t.studioLive.label, icon: Activity, current: view === "live" });
   if (!project && (features.filmStudio || view === "timeline"))
-    modes.push({ href: href("timeline"), label: t.studioCanvas.timeline, icon: SlidersHorizontal, current: view === "timeline" });
+    modes.push({ href: path(workspaceHref("timeline", context)), label: t.studioCanvas.timeline, icon: SlidersHorizontal, current: view === "timeline" });
 
   const projects = section === "videos" || (section === "editor" && detail !== "image") ||
     (section === "create" && detail === "projects") || (section === "studio" && !detail && shelf);

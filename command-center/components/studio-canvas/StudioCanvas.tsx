@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CanvasActiveContext } from "./canvasActive";
 import { Activity, AlignLeft, ArrowRight, Check, ChevronDown, Film, GitBranch, Hand, Layers, LayoutGrid, Maximize, Minus, MousePointer2, Palette, Plus, Projector, RotateCcw, Search, X, ZoomIn, type LucideIcon } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
+import { hasLiveTarget, workspaceContext, workspaceHref } from "@/lib/studio/workspaceNavigation";
 import { useShell } from "@/components/shell/ShellContext";
 import { creditUnit, formatCredits } from "@/lib/credits";
 import { UPSELL_LINKS } from "@/lib/upsell";
@@ -75,8 +77,6 @@ const DOCK_ROOM = 80;
 const FOCUS_Y = 120;
 /** Where the app's header offers this page its bar (components/Header.tsx, Studio only). */
 export const BAR_SLOT_ID = "studio-bar-slot";
-/** The project last opened on the Timeline, in this browser (localStorage), so the view toggle can return to it. */
-export const TIMELINE_FILM_KEY = "ns.studio.timeline.film";
 
 const makeId = () => {
   try {
@@ -1252,19 +1252,10 @@ export function ProjectBar({
   const c = t.studioCanvas;
   const path = useChannelPath();
   const { operator, features } = useShell();
-  // The Timeline opens the project last opened there (this browser only) when the canvas has none of its own.
-  const [lastFilm, setLastFilm] = useState<string | null>(null);
-  useEffect(() => {
-    try {
-      const v = window.localStorage.getItem(TIMELINE_FILM_KEY);
-      setLastFilm(v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
-    } catch {
-      setLastFilm(null);
-    }
-  }, []);
-  const film = filmId ?? lastFilm;
-  const timelineHref = path(film ? `/studio?view=timeline&film=${film}` : "/studio?view=timeline");
-  const liveHref = path(film ? `/studio?view=live&film=${film}` : "/studio?view=live");
+  const context = workspaceContext(useSearchParams(), filmId);
+  const canvasHref = path(workspaceHref("canvas", context));
+  const timelineHref = path(workspaceHref("timeline", context));
+  const liveHref = path(workspaceHref("live", context));
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1284,7 +1275,7 @@ export function ProjectBar({
   // The Timeline view answers "not open yet" unless projects are on (studio/page.tsx passes the same switch), so the way in is
   // offered only then. On the Timeline itself it stays, or the person would have no way back from that page.
   const timelineOpen = filmStudio || view === "timeline";
-  const liveOpen = filmStudio || view === "live";
+  const liveOpen = filmStudio || view === "live" || hasLiveTarget(context, features.aiChat);
   return (
     <div className={inline ? "cv-pbar is-inline" : "cv-pbar"}>
       <div className="relative min-w-0" ref={menu}>
@@ -1298,7 +1289,7 @@ export function ProjectBar({
         {open && (
           <div className="cv-pop" role="menu" aria-label={c.switcher}>
             <p className="cv-pop-h">{c.views}</p>
-            <MenuLink href={path("/studio")} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
+            <MenuLink href={canvasHref} icon={<Check aria-hidden className="size-4" />} label={c.viewCanvas} current={view === "canvas"} />
             {liveOpen && <MenuLink href={liveHref} icon={<Activity aria-hidden className="size-4" />} label={t.studioLive.label} current={view === "live"} testid="menu-live" />}
             {/* The Canvas|Timeline toggle is desk-only; on a phone the Timeline is reached from here. */}
             {timelineOpen && <MenuLink href={timelineHref} icon={<AlignLeft aria-hidden className="size-4" />} label={c.timeline} current={view === "timeline"} testid="menu-timeline" />}
@@ -1315,7 +1306,7 @@ export function ProjectBar({
       </div>
       {(timelineOpen || liveOpen) && (
         <div className="cv-seg cv-deskonly" role="group" aria-label={c.views}>
-          <Link href={path("/studio")} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
+          <Link href={canvasHref} aria-current={view === "canvas" ? "page" : undefined} data-testid="view-canvas">
             <GitBranch aria-hidden className="size-4" /> {c.viewCanvas}
           </Link>
           {liveOpen && <Link href={liveHref} aria-current={view === "live" ? "page" : undefined} data-testid="view-live">

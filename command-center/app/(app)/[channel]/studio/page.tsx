@@ -64,7 +64,7 @@ export default async function StudioPage({
     const film = parseFilmId(sp.film);
     // The section is open by the open workspace's switch. A named project's own workspace is checked by the live routes it reads
     // (filmGateFor: a 404, which the view shows as its "not found, pick another" state). Asking it here instead would turn a stale
-    // film id (kept in this browser from another workspace) into "projects are switched off for this workspace", which is false.
+    // film id in a saved link to another workspace into "projects are switched off for this workspace", which is false.
     const filmStudio = await filmStudioOpen();
     const run = typeof sp.run === "string" && /^[1-9][0-9]{0,14}$/.test(sp.run) ? sp.run : null;
     // The Actions backend gives no run id: its run is the channel's events since the dispatch (/api/agent/run's dispatched_at).
@@ -92,8 +92,7 @@ export default async function StudioPage({
     // signed-in user id to keep personal timeline markers separate on a shared device.
     const timelineFilm = parseFilmId(sp.film) ?? null;
     // As for the live view: the open workspace decides the section; the project's own workspace is /api/films/[id]'s (filmGateFor), whose
-    // 404 is the Timeline's "not found" state with a way on. The Canvas/Timeline links carry a film id from localStorage, which is per
-    // browser, not per workspace.
+    // 404 is the Timeline's "not found" state with a way on. A bare view opens its project picker.
     const filmStudio = await filmStudioOpen();
     const user = filmStudio && timelineFilm ? await getUser() : null;
     return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} userId={user?.id ?? null} />;

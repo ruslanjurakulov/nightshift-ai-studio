@@ -21,7 +21,7 @@ import { TimelineMarkers, useTimelineMarkers, type TimelineMarkerScope } from "@
 import { useI18n } from "@/lib/i18n/context";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
-import { BAR_SLOT_ID, ProjectBar, TIMELINE_FILM_KEY } from "@/components/studio-canvas/StudioCanvas";
+import { BAR_SLOT_ID, ProjectBar } from "@/components/studio-canvas/StudioCanvas";
 import { clock, scenesPatch, sceneToDraft, filmErrorFromResponse, type FilmScene } from "@/lib/films";
 import {
   FPS,
@@ -78,14 +78,6 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-function remember(filmId: string) {
-  try {
-    window.localStorage.setItem(TIMELINE_FILM_KEY, filmId);
-  } catch {
-    // Storage blocked: the toggle simply opens the project picker.
-  }
-}
-
 /**
  * Nightshift Studio's Timeline (prototype docs/studio/prototype/studio-timeline-prototype.html): one project as an edit page.
  * Everything drawn is read: the scenes in their saved order (film_json); a scene whose every shot of the chosen version finished is as
@@ -103,10 +95,6 @@ export function StudioTimeline({ filmStudio, filmId, actors, userId = null }: { 
 
   const { load, stale, reload, replace } = useTimelineFilm(filmStudio ? filmId : null);
   const film = load.state === "ready" && load.film.view.film.id === filmId ? load.film : null;
-  const readyFilmId = film?.view.film.id;
-  useEffect(() => {
-    if (readyFilmId) remember(readyFilmId);
-  }, [readyFilmId]);
   const title = film?.view.film.title ?? c.timeline;
   const n = film?.view.scenes.length ?? 0;
   const sub = film ? `${n === 1 ? c.sceneCountOne : c.sceneCount.replace("{n}", String(n))} · ${film.view.film.aspect}` : c.label;
