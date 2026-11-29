@@ -327,6 +327,9 @@ export interface StudioModel {
   displayName: string;
   capabilities: string[];
   beta: boolean;
+  /** Speech models use their own provider's voice catalogue and verified languages. */
+  voiceProvider?: string;
+  voiceLanguages?: string[];
   /**
    * The registry's own 1–5 marks (spec.quality_tier / spec.speed_tier, the
    * public half sellable_models() returns). Absent or null when the registry
@@ -637,6 +640,8 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
   if (!Array.isArray(sellable)) return models;
   type Marks = Pick<
     StudioModel,
+    | "voiceProvider"
+    | "voiceLanguages"
     | "qualityTier"
     | "speedTier"
     | "entitlement"
@@ -707,6 +712,9 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     // Only what the spec states: a model that says nothing about the video
     // tools carries nothing for them (absent reads as "no").
     marks.set(row.id, {
+      ...(Array.isArray(row.capabilities) && row.capabilities.includes("tts")
+        ? { voiceProvider: typeof row.provider === "string" ? row.provider : undefined, voiceLanguages: strList(spec.languages) ?? [] }
+        : {}),
       qualityTier: tier(spec.quality_tier),
       speedTier: tier(spec.speed_tier),
       entitlement: typeof row.entitlement === "string" && row.entitlement ? row.entitlement : null,

@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
+import type { FilmModelChoice } from "@/lib/films-models";
 import { clock, type FilmView } from "@/lib/films";
 import { StationTrack } from "@/components/films/StationTrack";
 import { FilmTimeline } from "@/components/films/FilmTimeline";
@@ -45,11 +46,13 @@ export function FilmCanvas({
   initial,
   canEdit,
   pictures,
+  models = null,
   characters,
   listHref,
 }: {
   initial: FilmView;
   canEdit: boolean;
+  models?: FilmModelChoice[] | null;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -57,19 +60,21 @@ export function FilmCanvas({
   const { locale } = useI18n();
   const t = filmStudioStrings(locale);
   const p = useFilmProject(initial, canEdit);
-  return <CanvasView t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
+  return <CanvasView models={models} t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
 }
 
 export function CanvasView({
   t,
   p,
   pictures,
+  models = null,
   characters,
   listHref,
   canEdit,
 }: {
   t: FilmStudioDictionary;
   p: FilmProject;
+  models?: FilmModelChoice[] | null;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -369,6 +374,7 @@ export function CanvasView({
 
   const project = (
     <ProjectPanel
+      models={models}
       t={t}
       film={view.film}
       settings={draft.settings}

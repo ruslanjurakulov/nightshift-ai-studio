@@ -12,6 +12,7 @@ import { getOrgContext } from "@/lib/orgs-server";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { STUDIO_PROJECTS } from "@/lib/navigation";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
+import { readFilmProjectModels } from "@/lib/server/film-project-models";
 import { filmStudioOpenFor, readFilm } from "@/lib/server/films";
 import { MEDIA_ASSET_COLUMNS, coerceAssets } from "@/lib/media";
 import { mediaDir, mediaUrlSecret, withUrls } from "@/lib/server/media";
@@ -100,6 +101,6 @@ export default async function StudioProjectPage({ params }: { params: Promise<{ 
   // Presentation only: only an editor of the project's own workspace sees the fields enabled. The database checks again on every write.
   const canEdit = org.current?.id === film.orgId && EDIT_ROLES.includes(org.current.role);
   // Read for a viewer too: the references are named by them.
-  const pick = await loadPickables(supabase, film.orgId);
-  return <FilmCanvas initial={read.view} canEdit={canEdit} pictures={pick.pictures} characters={pick.characters} listHref={listHref} />;
+  const [pick, models] = await Promise.all([loadPickables(supabase, film.orgId), readFilmProjectModels(film.orgId)]);
+  return <FilmCanvas models={models} initial={read.view} canEdit={canEdit} pictures={pick.pictures} characters={pick.characters} listHref={listHref} />;
 }
