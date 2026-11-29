@@ -3584,3 +3584,18 @@ The Film route scopes the request to the active workspace. The database requires
 Only imported projects may carry the Film mix, and their revisions keep its supported format. The export queue stamps authorization from the private import link. Older queued jobs have the authorization off by default.
 
 Rollback disables the handoff and retains the private snapshot and request tables, all Editor projects, and the authorization already recorded on queued export revisions. Reapply 0257 to restore the existing project links and guards. Run the [rollback](sql/rollback_0257_film_editor_handoff.sql) before removing 0198 or an earlier Film migration. [Film to Editor contract](studio/FILM_EDITOR_HANDOFF.md)
+
+## 0258 — Film Studio for future workspaces
+
+Apply [0258](../supabase/migrations/0258_film_new_org_rollout.sql) in one SQL Editor transaction after 0198. Installation leaves automatic enrolment off. With it enabled, workspace creation adds the Film setting in the same transaction as signup. The setting also applies to workspaces created by a trusted database insert. Existing workspace rows keep their settings and the migration performs no backfill.
+
+Activate future-workspace enrolment through the SQL Editor with the audited setter.
+
+```sql
+select public.set_film_studio_new_orgs_enabled(true);
+select film_studio_enabled, new_orgs_enabled from public.film_studio_settings where id;
+```
+
+Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
+
+To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
