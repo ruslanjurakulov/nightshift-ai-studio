@@ -306,6 +306,19 @@ describe("Plan column: the plan", () => {
 });
 
 describe("Plan column: details and Escape", () => {
+  it("jumps directly to a named scene and keeps the selected media kind", async () => {
+    await openOn(A, withScenes(4));
+    fireEvent.click(card("scene#1"));
+    const inspector = within(screen.getByTestId("live-details"));
+    fireEvent.click(inspector.getByRole("button", { name: c.sceneMedia.clip }));
+    const select = inspector.getByRole("combobox", { name: c.sceneNav.jump });
+    expect(within(select).getByRole("option", { name: /Shot 4/ })).toBeTruthy();
+    fireEvent.change(select, { target: { value: "4" } });
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 4 · clip");
+    expect(document.activeElement).toBe(select);
+    expect(fireEvent.keyDown(select, { key: "ArrowLeft" })).toBe(true);
+  });
+
   it("browses neighboring scenes with the same media selected, stops at the ends, and closes back to the opening card", async () => {
     await openOn(A, withScenes(3));
     const opener = card("scene#1");

@@ -168,13 +168,13 @@ export function Details({
   }, [nodes]);
   const index = node.kind === "clip" || node.kind === "keyframe" ? scenes.findIndex(([scene]) => scene === node.scene) : -1;
   const stages = scenes[index]?.[1].filter((stage) => stage.status !== "none") ?? [];
-  function neighbor(offset: number) {
-    const steps = scenes[index + offset]?.[1].filter((step) => step.status !== "none");
+  function stageForScene(position: number) {
+    const steps = scenes[position]?.[1].filter((step) => step.status !== "none");
     return steps?.find((step) => step.kind === node.kind) ?? steps?.[0];
   }
-  const previous = index >= 0 ? neighbor(-1) : undefined;
-  const next = index >= 0 ? neighbor(1) : undefined;
-  function browse(step: LiveNode | undefined, button: HTMLButtonElement | null) {
+  const previous = index >= 0 ? stageForScene(index - 1) : undefined;
+  const next = index >= 0 ? stageForScene(index + 1) : undefined;
+  function browse(step: LiveNode | undefined, button: HTMLElement | null) {
     if (!step) return;
     button?.focus({ preventScroll: true });
     onSelect(step.id);
@@ -191,7 +191,7 @@ export function Details({
       onKeyDown={(event) => {
         if (index < 0 || scenes.length < 2 || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         // Native player keys and sliders (including picture comparison) belong to the focused control.
-        if (event.target !== closeRef.current && !stagesRef.current?.contains(event.target as Node)) return;
+        if (event.target instanceof HTMLSelectElement || (event.target !== closeRef.current && !stagesRef.current?.contains(event.target as Node))) return;
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
         event.stopPropagation();
@@ -212,7 +212,18 @@ export function Details({
               title={c.sceneNav.previous} aria-keyshortcuts="ArrowLeft" aria-disabled={!previous} onClick={() => browse(previous, previousRef.current)}>
               <ChevronLeft aria-hidden className="size-4" />
             </button>
-            <span className="ds-mono">{index + 1} / {scenes.length}</span>
+            <select className="lv-scene-select" data-inspect-scene="" aria-label={c.sceneNav.jump}
+              value={node.scene} onChange={event => {
+                const position = scenes.findIndex(([number]) => number === Number(event.currentTarget.value));
+                browse(stageForScene(position), event.currentTarget);
+              }}>
+              {scenes.map(([number, steps]) => {
+                const title = steps.find(step => step.sceneTitle)?.sceneTitle;
+                const label = fmt(c.plan.card.scene, { n: number });
+                return <option key={number} value={number}>{title ? `${title} · ${label}` : label}</option>;
+              })}
+            </select>
+            <span className="ds-mono">{index + 1}/{scenes.length}</span>
             <button ref={nextRef} type="button" className="cv-kbtn" data-inspect-scene="" aria-label={c.sceneNav.next}
               title={c.sceneNav.next} aria-keyshortcuts="ArrowRight" aria-disabled={!next} onClick={() => browse(next, nextRef.current)}>
               <ChevronRight aria-hidden className="size-4" />

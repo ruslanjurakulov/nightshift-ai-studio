@@ -20,7 +20,7 @@ import { useBrainBrief } from "./useBrainBrief";
 import { useBoardModel } from "./useBoardModel";
 import { Details } from "./Details";
 import { useInspectorSelection } from "./useInspectorSelection";
-import { LiveLane } from "./LiveLane";
+import { LiveLaneWithMedia, useLiveLaneMedia } from "./LiveLane";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
 import { PlanBoard, PlanList, planCards } from "./PlanBoard";
 import { ActivityPanel } from "./ActivityPanel";
@@ -343,6 +343,8 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   }, [liveGraph, brief, phase, preview]);
   const model = useBoardModel(boardInput, session);
   const making = model?.stage === "making" || model?.stage === "assembled";
+  const showLane = Boolean(filmKey && onScreen && (making || heardFilm || briefFilm));
+  const media = useLiveLaneMedia(showLane && liveGraph && live.load.state === "ready" ? live.load.film : null);
   const graph = model?.graph ?? null;
   const items = useMemo(() => (graph ? planItems(graph) : null), [graph]);
   const ids = useMemo(() => (items ? [...items.top.map((n) => n.id), ...items.scenes.map((s) => s.id), ...items.footer.map((n) => n.id)] : null), [items]);
@@ -379,7 +381,9 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   const elapsed = phaseAt !== null ? now - phaseAt : 0;
 
   const sel = graph?.nodes.find((n) => n.id === selected) ?? null;
-  const cards = useMemo(() => (items ? planCards(t, items, { selected, onOpen: open, enter, live: making }) : []), [t, items, selected, open, enter, making]);
+  const cards = useMemo(() => items ? planCards(t, items, {
+    selected, onOpen: open, enter, live: making, urls: media.reading && making ? media.urls : undefined, refresh: media.refreshThumbnail,
+  }) : [], [t, items, selected, open, enter, making, media.reading, media.urls, media.refreshThumbnail]);
 
   // The timing harness's marks (tools/visual-qa/timing): taken once the state that draws the thing is committed.
   const hasCards = cards.length > 0;
@@ -632,9 +636,9 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
                 <span className="plan-sweep" aria-hidden />
               </div>
             ) : null}
-            {filmKey && onScreen && (making || heardFilm || briefFilm) ? (
+            {showLane ? (
               <div className="plan-live-below" data-testid="plan-live-below">
-                <LiveLane load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={open} retry={live.retry} editorScope={editorScope} />
+                <LiveLaneWithMedia media={media} load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={open} retry={live.retry} editorScope={editorScope} />
               </div>
             ) : null}
             {body}

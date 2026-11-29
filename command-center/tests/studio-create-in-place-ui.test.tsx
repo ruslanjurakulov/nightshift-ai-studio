@@ -14,7 +14,7 @@ import { clearBrainActivity, dispatchBrainCanvas, isBrainHandoff } from "../lib/
 import { nsMarkOnce, resetNsMarks } from "../lib/studio/nsMark";
 import { hasLitStep } from "../lib/studio/boardModel";
 import type { LiveGraph, LiveNode } from "../lib/studio/liveGraph";
-import { FILM, S1, filmJson, sceneJson } from "./films-fixtures";
+import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
 
 vi.mock("@/lib/i18n/context", async () => {
   const { en } = await import("../lib/i18n/en");
@@ -181,7 +181,7 @@ describe("Create in place: the board morphs", () => {
       film: filmJson({ status: "running" }, [sceneJson(S1, 0, { current_version: 1, takes: [
         { id: "k1", kind: "keyframe", status: "completed", version: 1, shot_index: 0, attempt: 1 },
         { id: "v1", kind: "clip", status, version: 1, shot_index: 1, attempt: 1 },
-      ] })]),
+      ] }), sceneJson(S2, 1)]),
     };
     route = (url) => url.endsWith("/live") ? { status: 200, body: live } : { status: 200, body: { brief: brief() } };
     search.set("brain", SID);
@@ -207,6 +207,8 @@ describe("Create in place: the board morphs", () => {
       expect(fromProgress.getByRole("heading").textContent).toBe("Scene 1 · clip");
       fireEvent.click(fromProgress.getByRole("button", { name: c.sceneMedia.keyframe }));
       expect(fromProgress.getByRole("heading").textContent).toBe("Scene 1 · picture");
+      fireEvent.change(fromProgress.getByRole("combobox", { name: c.sceneNav.jump }), { target: { value: "2" } });
+      expect(fromProgress.getByRole("heading").textContent).toBe("Scene 2 · picture");
       fireEvent.keyDown(document.activeElement!, { key: "Escape" });
       expect(document.activeElement).toBe(progress);
     }

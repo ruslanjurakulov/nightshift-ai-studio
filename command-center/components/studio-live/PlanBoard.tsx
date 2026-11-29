@@ -17,6 +17,7 @@ import { cardState, planLayout, type PlanItems } from "@/lib/studio/planGrid";
 import type { LiveNode } from "@/lib/studio/liveGraph";
 import { PlanSceneCard, type LiveNodeProps } from "./PlanSceneCard";
 import { nodeName, reduced } from "./StoryBoard";
+import type { MediaUrls } from "@/components/studio-timeline/useTimelineData";
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -45,11 +46,17 @@ const NODE_TYPES = { plan: CardNodeView };
 export function planCards(
   t: T,
   items: PlanItems,
-  opts: { selected: string | null; onOpen: (id: string) => void; enter: ReadonlyMap<string, number>; reasons?: (n: LiveNode) => string | null; live?: boolean },
+  opts: { selected: string | null; onOpen: (id: string) => void; enter: ReadonlyMap<string, number>; reasons?: (n: LiveNode) => string | null; live?: boolean;
+    urls?: ReadonlyMap<string, MediaUrls>; refresh?: (id: string, url: string) => void },
 ): LiveNodeProps[] {
   const words = t.studioLive.plan.card.states;
   // Only the states a step moves through while it is made; ghost, unknown and disabled already say themselves on the card.
   const word = (s: ReturnType<typeof cardState>) => (opts.live && (s === "queued" || s === "working" || s === "arrived" || s === "failed") ? words[s] : null);
+  function thumbnail(node: LiveNode | null, kind: string): readonly [string, string] | undefined {
+    if (node?.status !== "done" || !node.assetId) return;
+    const media = opts.urls?.get(node.assetId);
+    if (media?.kind === kind && !media.failed && !media.unavailable && media.thumbnailVariant) return [node.assetId, media.thumbnailVariant];
+  }
   const step = (n: LiveNode): LiveNodeProps => ({
     id: n.id,
     kind: n.kind,
@@ -73,6 +80,9 @@ export function planCards(
       return {
         id: s.id,
         openId: stage.id,
+        frame: thumbnail(s.keyframe, "image"),
+        poster: thumbnail(s.clip ?? s.keyframe, "video"),
+        refresh: opts.refresh,
         kind: "scene",
         scene: s.n,
         state,
@@ -106,18 +116,6 @@ function Inner({ cards, items, width, height, fitOn }: { cards: LiveNodeProps[];
   const { t } = useI18n();
   const w = t.studioLive.plan.controls;
   const { setViewport, getViewport, fitView } = useReactFlow();
-  // Once per `fitOn` (the film, when the board turns to it): the whole board in view, never above zoom 1, so no row is cut where the
-  // lane took its height (Pixel M2). The person's own zoom and scroll are never touched again for the same film.
-  const fitted = useRef<string | null>(null);
-  useEffect(() => {
-    if (!fitOn || fitted.current === fitOn || !height) return;
-    // After the lane under the board has taken its height (its entrance is 200 ms): a height change restarts the wait.
-    const id = setTimeout(() => {
-      fitted.current = fitOn;
-      void fitView({ padding: 0.04, maxZoom: 1, duration: reduced() ? 0 : 200 });
-    }, 260);
-    return () => clearTimeout(id);
-  }, [fitOn, height, fitView]);
   // React Flow's measured card heights, so a taller card (a longer title, S5's card) widens its row instead of overlapping the next.
   const heightsKey = useStore((s) => {
     let k = "";
@@ -134,6 +132,18 @@ function Inner({ cards, items, width, height, fitOn }: { cards: LiveNodeProps[];
   }, [heightsKey]);
   // The Controls sit at the board's bottom right: the grid keeps a gutter for them, so no card ever runs under a key (Pixel b).
   const layout = useMemo(() => planLayout(items, Math.max(0, width - CONTROLS_GUTTER), measured), [items, width, measured]);
+  // Open a tall storyboard at reading size and at its beginning. The Fit control still shows the whole film on demand.
+  const fitted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!fitOn || fitted.current === fitOn || !height) return;
+    const id = setTimeout(() => {
+      fitted.current = fitOn;
+      const duration = reduced() ? 0 : 200;
+      if (layout.height * 0.85 > height) void setViewport({ x: 0, y: 0, zoom: 1 }, { duration });
+      else void fitView({ padding: 0.04, minZoom: 0.85, maxZoom: 1, duration });
+    }, 260);
+    return () => clearTimeout(id);
+  }, [fitOn, height, layout.height, fitView, setViewport]);
   // Centred in the room left of the controls' gutter: the leftover is split, not left on one side.
   const dx = Math.max(0, Math.floor((width - CONTROLS_GUTTER - layout.width) / 2));
   const place = useMemo(() => new Map(layout.placed.map((p) => [p.id, p])), [layout]);
