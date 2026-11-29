@@ -47,12 +47,14 @@ export function FilmCanvas({
   canEdit,
   pictures,
   models = null,
+  openModels = false,
   characters,
   listHref,
 }: {
   initial: FilmView;
   canEdit: boolean;
   models?: FilmModelChoice[] | null;
+  openModels?: boolean;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -60,7 +62,7 @@ export function FilmCanvas({
   const { locale } = useI18n();
   const t = filmStudioStrings(locale);
   const p = useFilmProject(initial, canEdit);
-  return <CanvasView models={models} t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
+  return <CanvasView openModels={openModels} models={models} t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
 }
 
 export function CanvasView({
@@ -68,6 +70,7 @@ export function CanvasView({
   p,
   pictures,
   models = null,
+  openModels = false,
   characters,
   listHref,
   canEdit,
@@ -75,6 +78,7 @@ export function CanvasView({
   t: FilmStudioDictionary;
   p: FilmProject;
   models?: FilmModelChoice[] | null;
+  openModels?: boolean;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -87,7 +91,7 @@ export function CanvasView({
   // the canvas is read-only: an edit made meanwhile would be superseded by the plan's save, or would supersede the plan (Lens M3).
   const [aiBusy, setAiBusy] = useState(false);
   const readOnly = projectReadOnly || aiBusy;
-  const [selected, setSelected] = useState<string | null>(draft.scenes[0]?.key ?? null);
+  const [selected, setSelected] = useState<string | null>(openModels ? null : (draft.scenes[0]?.key ?? null));
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
@@ -97,6 +101,17 @@ export function CanvasView({
   const [showProblems, setShowProblems] = useState(false);
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
+
+  const canvasRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openModels) return;
+    setSelected(null);
+    const frame = requestAnimationFrame(() => {
+      const headings = canvasRoot.current?.querySelectorAll<HTMLElement>("[data-film-models-heading]");
+      Array.from(headings ?? []).find((heading) => heading.getClientRects().length > 0)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openModels, view.film.id]);
 
   const total = draft.scenes.reduce((s, x) => s + x.plannedSeconds, 0);
   const selIndex = draft.scenes.findIndex((s) => s.key === selected);
@@ -390,7 +405,7 @@ export function CanvasView({
   );
 
   return (
-    <div className="fs-root fs-canvas-page">
+    <div ref={canvasRoot} className="fs-root fs-canvas-page">
       <div className="fs-sr" aria-live="polite">
         {announce}
       </div>

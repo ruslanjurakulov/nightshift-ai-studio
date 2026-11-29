@@ -112,7 +112,7 @@ export function FilmModelSettings({ t, settings, models, readOnly, onSettings }:
   const s = t.models;
   return (
     <section className="fs-section" aria-labelledby={id} aria-describedby={models === null ? id + "-error" : undefined}>
-      <h2 className="fs-h2" id={id}>{s.heading}</h2>
+      <h2 data-film-models-heading tabIndex={-1} className="fs-h2" id={id}>{s.heading}</h2>
       <p className="fs-small">{s.defaults}</p>
       {models === null && <p className="fs-small" id={id + "-error"} role="status">{s.loadFailed}</p>}
       <ModelField t={s} label={s.keyframe} value={settings.keyframeModel} choices={models?.filter((m) => m.capabilities.includes("t2i")) ?? null}

@@ -469,7 +469,7 @@ describe("Nightshift AI panel: a film with no model set is fixed in its project 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: en.chooseThisNamed.replace("{title}", "Alpha") })));
     const k = dictionaries.en.studioTimeline.create;
     const fix = await screen.findByRole("link", { name: k.openToFix });
-    expect(fix.getAttribute("href")).toBe("/chronos/create/projects/film-9");
+    expect(fix.getAttribute("href")).toBe("/chronos/create/projects/film-9?panel=models");
     expect(fix.hasAttribute("data-primary")).toBe(true);
     expect(screen.getByRole("button", { name: k.checkAgain })).toBeTruthy();
     expect(document.querySelector('[data-testid="ns-ai-open-project"]')).toBeNull();

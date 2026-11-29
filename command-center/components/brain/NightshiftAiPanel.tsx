@@ -1354,7 +1354,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // `onChooseAnother`: choosing again here would draft the same models again (Lens M1); S2 offers support instead.
             <>
               <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
-                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} onReviewTarget={registerReview ? reportReview : undefined} />
+                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} modelSettingsHref={editorHref(film.id) + "?panel=models"} onReviewTarget={registerReview ? reportReview : undefined} />
               {handoffFailed === film.id && session ? (
                 <p role="alert" className="text-sm" data-testid="brain-handoff-failed">
                   {c.handoffFailed}{" "}
