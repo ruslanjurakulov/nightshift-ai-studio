@@ -128,6 +128,9 @@ export default async function StudioPage({
       userId={user?.id ?? "anon"}
       channel={slug}
       filmStudio={filmStudio}
+      draftChannel={filmStudio && org.current && atLeast(org.current.role, "editor")
+        ? (scopedChannel?.org_id === org.current.id ? { id: scopedChannel.channel_id, name: scopedChannel.name || scopedChannel.channel_id } : null)
+        : undefined}
     />
   );
   // Nightshift AI (0199, docs/studio/NIGHTSHIFT_AI.md): docked on the left of the canvas, only where NIGHTSHIFT_AI_CHAT opens it.

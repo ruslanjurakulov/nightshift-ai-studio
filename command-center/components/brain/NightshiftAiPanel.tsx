@@ -18,6 +18,7 @@ import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton"
 import { RefSheetsPanel } from "@/components/brain/RefSheetsPanel";
 import { ScenarioChoice, type ScenarioOption } from "./ScenarioChoice";
 import { StudioScenarioContext } from "@/components/studio-live/scenario-offer";
+import { StudioReviewRegistration } from "@/components/studio-live/price-review";
 import { StudioAiCollapseButton } from "@/components/brain/StudioAiDock";
 import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
@@ -228,6 +229,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const setOffer = useContext(StudioScenarioContext)?.setOffer;
   const [load, setLoad] = useState<State>({ state: "loading" });
   const [session, setSessionState] = useState<string | null>(null);
+  const registerReview = useContext(StudioReviewRegistration);
+  const reportReview = useCallback((element: HTMLElement | null, priced: boolean) => {
+    registerReview?.(element && session ? { sessionId: session, element, priced } : null);
+  }, [session, registerReview]);
   // A mirror of `session` for the closures a Retry keeps: one made before a Start returned its id must still continue that chat.
   const sessionRef = useRef<string | null>(null);
   const setSession = useCallback((sid: string | null) => {
@@ -292,11 +297,14 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   }, []);
   useEffect(() => () => clearBrainActivity(), []);
   // A URL handover can start before the scoped history read returns the next session.
-  const selectedSession = useRef({ id: initialSession ?? null });
-  if (selectedSession.current.id !== (initialSession ?? null)) selectedSession.current = { id: initialSession ?? null };
+  const selectedSession = useRef({ id: initialSession ?? null, fresh });
+  if (selectedSession.current.id !== (initialSession ?? null) || selectedSession.current.fresh !== fresh) {
+    selectedSession.current = { id: initialSession ?? null, fresh };
+  }
   const [lease, setLease] = useState<PlanLease | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [opening, setOpening] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const openingRequest = useRef<symbol | null>(null);
   const beginOpen = useCallback(() => {
     const request = Symbol();
@@ -315,8 +323,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   }, []);
   // A ref, not state: two presses before the re-render must not both pass (each would be a turn on the meter).
   const inFlight = useRef(false);
-  /** The film whose start this conversation already recorded (the handoff): a replayed start, or a second one, records nothing. */
-  const handedOff = useRef<string | null>(null);
+  /** A replayed start records each film once, including a confirmation that arrives after switching conversations. */
+  const handedOff = useRef(new Set<string>());
   /** The film started from this page, in place: its Create stays on screen with its note after the conversation closes. */
   const [startedHere, setStartedHere] = useState<string | null>(null);
   /** A started film this conversation could not record (the handoff POST failed): said, with a retry, never swallowed (Lens M4). */
@@ -358,6 +366,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Back to a new chat, the state only (the URL is the caller's). */
   const clear = useCallback(() => {
+    setRestoreFailed(false);
     setOffer?.(null);
     setSession(null);
     setMessages([]);
@@ -429,6 +438,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`), (b) => b);
       if (!current()) return { ok: false, message: c.history.busy, retry: false };
       if (!r.ok) return r;
+      setRestoreFailed(false);
       const d = r.value as { session?: { step?: string }; card?: BrainCard | null; brief?: Brief | null; messages?: StoredMessage[]; plan?: unknown };
       if (sessionRef.current !== sid) {
         setFilm(null);
@@ -467,6 +477,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         return;
       }
       if (r.gone) {
+        setRestoreFailed(false);
         forget(sid);
         setReloadKey((k) => k + 1);
       }
@@ -496,18 +507,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setLoad({ state: "ready", plan: d.plan, model: d.model, canEdit: d.canEdit === true, canRun: d.canRun === true, gate });
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
+      if (!sid || sessionRef.current !== sid) clear();
       if (!sid) return;
       const r = await loadSession(sid, restore.current);
       if (!restore.current() || r.ok) return;
       // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
       if (r.gone) forget(sid);
-      else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      else {
+        setRestoreFailed(true);
+        setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      }
     } catch {
       if (restore.current()) setLoad({ state: "failed" });
     } finally {
       restore.finish();
     }
-  }, [channelId, initialSession, fresh, loadSession, forget, beginOpen]);
+  }, [channelId, initialSession, fresh, loadSession, forget, beginOpen, clear]);
 
   // The panel writes its own session URL after a turn. Reading that same chat again remounts the composer through the loading state.
   const readWith = useRef<{ initialSession: string | null; channelId: string | null } | null>(null);
@@ -714,9 +729,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     const a = await readBrainAnswer(raw, (e) => {
       if (current(sid)) relay(e, sid);
     });
-    if (!current(sid)) return null;
     const res = { ok: a.ok, status: a.status };
     const d = a.body;
+    // A confirmed film still records its originating chat after navigation. Only its acknowledgement is used there.
+    if (!current(sid)) return body.action === "handoff" ? { res, d } : null;
     if (d.quota && typeof d.quota === "object") {
       const q = d.quota as { used: number; limit: number | null; trial_left?: number | null; reserved?: unknown };
       // A turn's own answer says what is held now (0232); without it, what the panel last read stays.
@@ -735,7 +751,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One turn. `label` is the person's words for it (their message, the option they picked); it stays on screen if the turn fails. */
   const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
-    if (inFlight.current || openingRequest.current) return false;
+    if (inFlight.current || openingRequest.current || restoreFailed) return false;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
@@ -1029,20 +1045,23 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   /** A start went through (S2's button): the conversation records which film it became, once, and the live view opens. A replay
    *  (this press already counted) is the same start: recorded once all the same. */
   /** The server's record of the handoff. Recorded: the conversation closes, as a reload of it would show. Not recorded: said. */
-  const recordHandoff = async (filmId: string, sid: string) => {
-    handedOff.current = filmId;
-    setHandoffFailed(null);
-    const current = pressScope();
+  const recordHandoff = async (filmId: string, sid: string, current = pressScope()) => {
+    if (handedOff.current.has(filmId)) return;
+    handedOff.current.add(filmId);
+    if (current(sid)) setHandoffFailed(null);
     const ok = await post({ action: "handoff", session: sid, handoff: { kind: "film", film_id: filmId } }, current, sid)
       .then((r) => r?.res.ok ?? false, () => false);
+    if (!ok) handedOff.current.delete(filmId);
     if (!current(sid)) return;
     if (ok) setStep("created");
-    else {
-      handedOff.current = null;
-      setHandoffFailed(filmId);
-    }
+    else setHandoffFailed(filmId);
   };
+  const filmScope = pressScope();
   const filmStarted = async (filmId: string) => {
+    if (!filmScope(session)) {
+      if (session) await recordHandoff(filmId, session, filmScope);
+      return;
+    }
     // Without a conversation the board beside the panel has nothing to follow: the live page, as before.
     if (!session) return window.location.assign(liveHref(filmId));
     // In place, not a reload (measured: 0.35 s of no page, then a page without this panel): the board hears the film now, and the
@@ -1055,7 +1074,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       u.searchParams.set("film", filmId);
       window.history.replaceState(null, "", u.toString());
     }
-    if (handedOff.current !== filmId) await recordHandoff(filmId, session);
+    await recordHandoff(filmId, session, filmScope);
   };
   const liveHref = (filmId: string) => `/${encodeURIComponent(channelSlug)}/studio?view=live&film=${encodeURIComponent(filmId)}`;
   /** The film's project editor (/{channel}/create/projects/{id}), where a model is set or a storyboard edited: S2's Create links
@@ -1335,7 +1354,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // `onChooseAnother`: choosing again here would draft the same models again (Lens M1); S2 offers support instead.
             <>
               <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
-                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} />
+                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} onReviewTarget={registerReview ? reportReview : undefined} />
               {handoffFailed === film.id && session ? (
                 <p role="alert" className="text-sm" data-testid="brain-handoff-failed">
                   {c.handoffFailed}{" "}
@@ -1463,6 +1482,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       onNewChat={newChat}
       disabled={blocked}
       switchingSession={opening}
+      sendBlocked={restoreFailed}
       status={status}
       meter={meter}
       prefill={prefill}

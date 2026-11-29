@@ -331,6 +331,41 @@ const checkDawn = async () => {
 };
 
 describe("the Studio board reading actual streamed plan windows", () => {
+  it.each([
+    { priced: true, collapsed: false },
+    { priced: true, collapsed: true },
+    { priced: false, collapsed: false },
+  ])("takes the phone Plan tab to its existing chat review ($priced/$collapsed) without submitting", async ({ priced, collapsed }) => {
+    phone = true;
+    await startBoardStream();
+    fireEvent.click(screen.getByTestId("studio-tab-plan"));
+    expect(screen.queryByTestId("plan-review-chat")).toBeNull();
+    savedBrief = { ...DONE_BODY.brief, status: "ready" };
+    await send({ type: "end", status: 200, body: { ...DONE_BODY, brief: savedBrief,
+      film_quote: priced
+        ? { priced: true, quote_id: "fq-2-" + "a".repeat(32), total: 40, may_start: true, startable: true }
+        : { priced: false, total: null, refusals: [{ reason: "model_not_set" }], may_start: true, startable: false },
+    } });
+    await act(async () => ctl!.close());
+    const target = await screen.findByTestId(priced ? "film-create-key" : "film-create");
+    expect(target.closest("[hidden]")).not.toBeNull();
+    if (collapsed) {
+      fireEvent.click(screen.getByTestId("studio-tab-chat"));
+      fireEvent.click(screen.getByRole("button", { name: dictionaries.en.aiChat.shell.collapse }));
+      expect(screen.queryByTestId("studio-tab-chat")).toBeNull();
+    }
+    const jump = await screen.findByRole("button", {
+      name: priced ? dictionaries.en.studioLive.plan.reviewPrice : dictionaries.en.studioLive.plan.openChat,
+    });
+    const calls = vi.mocked(fetch).mock.calls.length;
+    fireEvent.click(jump);
+    expect(target.closest("[hidden]")).toBeNull();
+    expect(document.activeElement).toBe(target);
+    expect(screen.queryByTestId("film-create-confirm")).toBeNull();
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(calls);
+    expect(screen.getAllByTestId("film-create-key")).toHaveLength(1);
+  });
+
   it("shows a checked scene before end, retracts it, and draws only the saved brief on success", async () => {
     await startBoardStream();
     await checkDawn();

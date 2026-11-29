@@ -925,6 +925,9 @@ sec_take_progress_0246_0248.extend(TABLES, FUNCTIONS)
 # 0247 advertises the private topic to an allowed Film Studio viewer.
 FUNCTIONS.update({"film_realtime_topic": USER})
 
+# 0258's rollout setter is for the SQL Editor only.
+FUNCTIONS.update({"set_film_studio_new_orgs_enabled": SERVICE})
+
 # 0257's source and request records are private even to the worker's table API.
 TABLES.update({"film_editor_cuts": Service(), "film_editor_import_requests": Service()})
 FUNCTIONS.update({

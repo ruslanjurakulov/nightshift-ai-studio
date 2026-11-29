@@ -236,6 +236,7 @@ export const studioLiveEn = {
     pricedAtCreate: "Priced when you press Create.",
     answered: "Nightshift AI answered: pick a way to tell it in Chat",
     openChat: "Open the chat",
+    reviewPrice: "Review price in chat",
     autoShown: "Showing the plan",
     views: { label: "Studio views", chat: "Chat", plan: "Plan", unread: "new reply" },
     chip: { planning: "Plan · Planning…", storyboard: "Plan · Writing the storyboard…", open: "Open the plan" },

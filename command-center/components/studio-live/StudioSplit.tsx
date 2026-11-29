@@ -7,6 +7,7 @@ import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } f
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { StudioScenarioContext, type ScenarioOffer } from "./scenario-offer";
 import { SegTabs, tabPanelProps } from "./SegTabs";
+import { StudioReviewRegistration, type ChatReviewTarget } from "./price-review";
 
 const NARROW = "(max-width: 1023px)";
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -16,7 +17,12 @@ export type SplitTab = "chat" | "plan" | "canvas";
  * Below 1024 px the Studio is one three-way tablist (Chat · Plan · My canvas); the Plan column then hides its own Plan / My canvas
  * switch and shows what the third tab says. Null at a desk, where the column keeps its own switch.
  */
-export const StudioSplitContext = createContext<{ tab: SplitTab; setTab: (t: SplitTab) => void } | null>(null);
+export const StudioSplitContext = createContext<{
+  tab: SplitTab;
+  setTab: (t: SplitTab) => void;
+  review: ChatReviewTarget | null;
+  openReview: (sessionId: string) => void;
+} | null>(null);
 
 /**
  * The Studio page with Nightshift AI: the chat and the column beside it (PlanColumn). From 1024 px they sit side by side. Below, the
@@ -54,6 +60,9 @@ export function StudioSplit({
   const [unread, setUnread] = useState(false);
   const current = useRef<string | null>(initialSession);
   const [collapsed, setCollapsed] = useState(false);
+  const [review, setReview] = useState<ChatReviewTarget | null>(null);
+  const focusReviewFor = useRef<string | null>(null);
+  const chatPane = useRef<HTMLDivElement>(null);
   const [offer, setOffer] = useState<ScenarioOffer | null>(null);
   const scenarios = useMemo(() => ({ offer, setOffer }), [offer]);
   const shownTab = collapsed && tab === "chat" ? (hasPlan || phase || offer ? "plan" : "canvas") : tab;
@@ -67,6 +76,17 @@ export function StudioSplit({
     setCollapsed(closed);
     if (fromButton && !closed) setTab("chat");
   }, [setTab]);
+  function openReview(sessionId: string) {
+    focusReviewFor.current = sessionId;
+    setTab("chat");
+  }
+  useLayoutEffect(() => {
+    const sessionId = focusReviewFor.current;
+    if (!sessionId || shownTab !== "chat" || collapsed) return;
+    focusReviewFor.current = null;
+    const target = review?.sessionId === sessionId && review.element.isConnected ? review.element : chatPane.current;
+    target?.focus();
+  }, [shownTab, collapsed, review]);
   // A URL change that did not come from the current turn drops the previous conversation's tab status.
   const brain = params?.get("brain") ?? null;
   const lastBrain = useRef(brain);
@@ -159,7 +179,7 @@ export function StudioSplit({
   const panelProps = (id: "chat" | "plan") => (narrow ? tabPanelProps("studio-split", id) : {});
   return (
     <StudioScenarioContext.Provider value={scenarios}>
-      <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab } : null}>
+      <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab, review, openReview } : null}>
         <div ref={rootRef} className="studio-split grid min-w-0 gap-4" data-tab={narrow ? shownTab : undefined} data-testid="studio-split">
           {narrow ? (
             <SegTabs
@@ -184,7 +204,9 @@ export function StudioSplit({
             onCollapsedChange={onDockChange}
             panelHidden={narrow && shownTab !== "chat"}
             contentHidden={narrow && shownTab === "chat"}
-            panel={<div {...panelProps("chat")} className="studio-split-chat min-w-0">{chip}{chat}</div>}
+            panel={<StudioReviewRegistration.Provider value={narrow ? setReview : null}>
+              <div ref={chatPane} {...panelProps("chat")} tabIndex={-1} className="studio-split-chat min-w-0">{chip}{chat}</div>
+            </StudioReviewRegistration.Provider>}
           >
             <div {...panelProps("plan")} className="studio-split-plan min-w-0">{column}</div>
           </StudioAiDock>

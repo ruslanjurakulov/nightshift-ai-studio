@@ -24,6 +24,7 @@ const POLL_MS = 6000;
 const RECONCILE_MS = 30_000;
 const HINT_MS = 160;
 const TERMINAL: LiveLoad["state"][] = ["notFound", "expired", "unavailable"];
+const IDLE: LiveLoad = { state: "loading" };
 
 function urlOf(t: LiveTarget): string {
   if (t.kind === "film") return `/api/films/${encodeURIComponent(t.id)}/live`;
@@ -62,8 +63,9 @@ async function readLive(t: LiveTarget): Promise<LiveLoad> {
  * is the database's answer. It pauses while the tab is hidden, backs off on a failed read (keeping the last good graph, marked stale),
  * and stops once every step has settled or the plan is gone.
  */
-export function useLiveGraph(target: LiveTarget | null) {
-  const [load, setLoad] = useState<LiveLoad>({ state: "loading" });
+export function useLiveGraph(target: LiveTarget | null, enabled = true) {
+  const [load, setLoad] = useState<LiveLoad>(IDLE);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [connectedTopic, setConnectedTopic] = useState<string | null>(null);
   const shown = useRef<LiveLoad>(load);
@@ -79,6 +81,7 @@ export function useLiveGraph(target: LiveTarget | null) {
       setStale(false);
     } else if (shown.current.state !== "ready" || TERMINAL.includes(next.state)) {
       setLoad(next);
+      setStale(false);
     } else {
       setStale(true);
     }
@@ -100,7 +103,15 @@ export function useLiveGraph(target: LiveTarget | null) {
   const pollRef = useRef<ReturnType<typeof startPolling> | null>(null);
 
   useEffect(() => {
-    if (!key) return;
+    if (!key) {
+      setLoadedFor(null);
+      setLoad(IDLE);
+      setStale(false);
+      return;
+    }
+    // Hiding the Plan tab pauses its reader; the same target can resume from its last event list.
+    if (!enabled) return;
+    setLoadedFor(key);
     gen.current += 1;
     // The same plan again (a reader that paused while hidden, then resumed): its last reading stays on screen until the next lands.
     setLoad((l) => (l.state === "ready" && l.key === key ? l : { state: "loading" }));
@@ -121,10 +132,10 @@ export function useLiveGraph(target: LiveTarget | null) {
       pollRef.current = null;
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [key, read]);
+  }, [key, read, enabled]);
 
   // Only an authorized /live read can offer a topic. Messages are wakeups, never a source of project data.
-  const topic = load.state === "ready" && load.key === key && !load.graph.settled ? load.realtimeTopic : undefined;
+  const topic = enabled && load.state === "ready" && load.key === key && !load.graph.settled ? load.realtimeTopic : undefined;
   useEffect(() => {
     const poll = pollRef.current;
     if (!topic || !poll) return;
@@ -167,5 +178,7 @@ export function useLiveGraph(target: LiveTarget | null) {
     else poll?.refresh();
   }, []);
 
-  return { load, stale, retry, realtime: topic !== undefined && topic === connectedTopic };
+  // A URL change or a closed project switch takes effect before the next poll sets up.
+  const mine = key !== null && loadedFor === key;
+  return { load: mine ? load : IDLE, stale: mine && stale, retry, realtime: mine && topic !== undefined && topic === connectedTopic };
 }

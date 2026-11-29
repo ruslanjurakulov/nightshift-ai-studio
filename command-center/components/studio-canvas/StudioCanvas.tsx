@@ -50,6 +50,7 @@ import {
 } from "@/lib/studio/canvas";
 import { LibraryDrawer, type DroppedAsset } from "./LibraryDrawer";
 import { Inspector, type PanelData } from "./Inspector";
+import { NewFilmProject } from "@/components/films/FilmList";
 import { InlineComposer, QuickAddMenu, type QuickMenuState } from "./QuickAdd";
 import type { PanelQuote } from "@/components/studio/GeneratePanel";
 import { FinishRing, KIND_ICONS, Lamp, statusLine } from "./parts";
@@ -134,6 +135,7 @@ export function StudioCanvas({
   userId,
   channel,
   filmStudio,
+  draftChannel,
   active: activeProp,
 }: {
   data: PanelData;
@@ -141,6 +143,8 @@ export function StudioCanvas({
   channel: string;
   /** NIGHTSHIFT_FILM_STUDIO, resolved for this viewer by the server: the Projects entry is listed only then. */
   filmStudio: boolean;
+  /** Undefined for a read-only member, null for an editable project without a channel. */
+  draftChannel?: DraftChannel;
   /**
    * False while the canvas is kept mounted but hidden (the Studio's Plan column): its bar, overlays and keys stand down, and nothing
    * can be added. Defaults to CanvasActiveContext, which is true unless a provider says otherwise.
@@ -677,6 +681,7 @@ export function StudioCanvas({
       return !!e && (e.tagName === "INPUT" || e.tagName === "TEXTAREA" || e.tagName === "SELECT" || e.isContentEditable);
     };
     function onKey(e: KeyboardEvent) {
+      if (e.target instanceof Element && e.target.closest(".cv-film-draft")) return;
       // Kept mounted but hidden behind the Studio's Plan column (`active` false): its keys are not the canvas's, or Backspace on the
       // page would delete a card nobody can see, and ⌘K would open a search nobody can see.
       if (!active) return;
@@ -911,7 +916,7 @@ export function StudioCanvas({
     />
   );
   const firstRun = showFirstRun ? (
-    <FirstRun filmStudio={filmStudio} phone={narrow} onRecipe={startRecipe} onBlank={() => setFirstRunDone(true)} />
+    <FirstRun key={key} filmStudio={filmStudio} draftChannel={draftChannel} phone={narrow} onRecipe={startRecipe} onBlank={() => setFirstRunDone(true)} />
   ) : null;
   const live = (
     <div className="sr-only" role="status" aria-live="polite">
@@ -977,15 +982,17 @@ export function StudioCanvas({
             onReload={reloadResults}
           />
         )}
-        <div className="cv-flow-dock" role="toolbar" aria-label={c.dock.label}>
-          <button type="button" className="cv-kbtn" onClick={() => setPalette("add")}>
-            <Plus aria-hidden className="size-4" /> {c.dock.add}
-          </button>
-          <button type="button" className="cv-kbtn is-icon" onClick={() => setDrawer(true)} aria-label={c.dock.library} title={c.dock.library}>
-            <Layers aria-hidden className="size-4" />
-          </button>
-          {quote}
-        </div>
+        {!showFirstRun && (
+          <div className="cv-flow-dock" role="toolbar" aria-label={c.dock.label}>
+            <button type="button" className="cv-kbtn" onClick={() => setPalette("add")}>
+              <Plus aria-hidden className="size-4" /> {c.dock.add}
+            </button>
+            <button type="button" className="cv-kbtn is-icon" onClick={() => setDrawer(true)} aria-label={c.dock.library} title={c.dock.library}>
+              <Layers aria-hidden className="size-4" />
+            </button>
+            {quote}
+          </div>
+        )}
         {overlay(
           inspector || drawerEl ? (
             <>
@@ -1480,6 +1487,8 @@ function CanvasPalette({ mode, filmStudio, onClose, onAdd }: { mode: "all" | "ad
 
 // ── first run ────────────────────────────────────────────────────────────────
 
+type DraftChannel = { id: string; name: string } | null;
+
 type Tile = "image" | "video" | "voice" | "project";
 const TILES: readonly Tile[] = ["image", "video", "voice", "project"];
 /** What each tile lays out: fixed chains, no planning call (a server-side planner comes later). */
@@ -1491,12 +1500,28 @@ const TILE_ICON: Record<Tile, LucideIcon> = { image: KIND_ICONS.image, video: KI
  * not wire anything), fits it, and opens the first making step with the idea in it. A tile whose tools are not on sale, or
  * "Finished video" while projects are off, is shown and refused.
  */
-function FirstRun({ filmStudio, phone, onRecipe, onBlank }: { filmStudio: boolean; phone: boolean; onRecipe: (r: Recipe, words?: string) => void; onBlank: () => void }) {
+function FirstRun({ filmStudio, draftChannel, phone, onRecipe, onBlank }: { filmStudio: boolean; draftChannel?: DraftChannel; phone: boolean; onRecipe: (r: Recipe, words?: string) => void; onBlank: () => void }) {
   const { t } = useI18n();
   const c = t.studioCanvas.firstRun;
   const path = useChannelPath();
   const { tools: availability } = useShell();
   const [words, setWords] = useState("");
+  const [composing, setComposing] = useState(false);
+  const filmTile = useRef<HTMLButtonElement>(null);
+  if (composing && filmStudio && draftChannel !== undefined) {
+    return (
+      <div className="cv-empty cv-film-draft fs-root">
+        <NewFilmProject initialTopic={words} channel={draftChannel}
+          onCancel={(source) => {
+            setWords(source);
+            setComposing(false);
+            requestAnimationFrame(() => filmTile.current?.focus());
+          }}
+          onCreated={() => setComposing(false)}
+        />
+      </div>
+    );
+  }
   const closedIn = (r: Recipe) => recipeState(r, () => "x").nodes.some((n) => !kindOpen(availability, n.kind));
   const closed = (tile: Tile) => (tile === "project" ? !filmStudio : closedIn(TILE_RECIPE[tile]));
   return (
@@ -1529,7 +1554,7 @@ function FirstRun({ filmStudio, phone, onRecipe, onBlank }: { filmStudio: boolea
             );
             return (
               <li key={tile}>
-                {tile === "project" && !off ? (
+                {tile === "project" && !off && draftChannel === undefined ? (
                   <Link href={path("/create/projects")} className="cv-tile" data-testid="tile-project">
                     {body}
                   </Link>
@@ -1537,10 +1562,13 @@ function FirstRun({ filmStudio, phone, onRecipe, onBlank }: { filmStudio: boolea
                   <button
                     type="button"
                     className="cv-tile"
+                    ref={tile === "project" ? filmTile : undefined}
                     aria-disabled={off ? "true" : undefined}
                     title={off ? t.studioCanvas.palette.closedWhy : undefined}
                     onClick={() => {
-                      if (!off && tile !== "project") onRecipe(TILE_RECIPE[tile], words.trim());
+                      if (off) return;
+                      if (tile === "project") setComposing(true);
+                      else onRecipe(TILE_RECIPE[tile], words.trim());
                     }}
                     data-testid={`tile-${tile}`}
                   >

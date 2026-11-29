@@ -98,6 +98,20 @@ describe("states", () => {
     }
   });
 
+  it.each(["removed", "closed"])("drops the prior Film board and title when the live target is %s", async (next) => {
+    const project = { kind: "film" as const, id: FILM };
+    answer = live({ film: filmJson({ status: "running", title: "Previous project" }, [sceneJson(S1, 0)]), segments: [], takes: [] });
+    const page = render(<LiveView filmStudio target={project} />);
+    await screen.findByTestId("live-list");
+    const count = calls.length;
+    page.rerender(<LiveView filmStudio={next !== "closed"} target={next === "removed" ? null : project} />);
+    expect(screen.getByTestId(next === "removed" ? "live-notfound" : "live-closed")).toBeTruthy();
+    expect(screen.queryByTestId("live-list")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Previous project" })).toBeNull();
+    expect(screen.getByTestId("live-back")).toBeTruthy();
+    expect(calls.length).toBe(count);
+  });
+
   it("projects switched off: nothing is read", () => {
     answer = live({});
     render(<LiveView filmStudio={false} target={{ kind: "film", id: FILM }} />);

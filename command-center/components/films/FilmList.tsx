@@ -9,7 +9,7 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { STUDIO_PROJECTS } from "@/lib/navigation";
-import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
+import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { lengthText as lengthFor } from "@/components/films/lengthText";
 import {
   CREATE_LIMITS,
@@ -26,6 +26,7 @@ import {
   type SourceKind,
 } from "@/lib/films";
 import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
+import "./films.css";
 
 // Browser UI preference only: no project IDs, records or draft content.
 const PROJECTS_VIEW_KEY = "ns.studio.projects.view.v1";
@@ -139,15 +140,13 @@ export function FilmList({
       {!canEdit && <FilmNote tone="human" text={t.list.readOnly} />}
 
       {composing && canEdit && (
-        <NewProject
-          t={t}
+        <NewFilmProject
           channel={channel}
           onCancel={() => {
             setComposing(false);
             requestAnimationFrame(() => newKey.current?.focus());
           }}
           onCreated={() => setComposing(false)}
-          hrefFor={(id) => path(`${STUDIO_PROJECTS}/${id}`)}
         />
       )}
 
@@ -219,24 +218,24 @@ const charCount = (s: string) => [...s].length;
  * after a lost answer makes one draft), and dropped as soon as anything in the form changes (so a changed request is never refused
  * as a conflict of the old one).
  */
-function NewProject({
-  t,
+export function NewFilmProject({
+  initialTopic = "",
   channel,
   onCancel,
   onCreated,
-  hrefFor,
 }: {
-  t: FilmStudioDictionary;
+  initialTopic?: string;
   channel: { id: string; name: string } | null;
-  onCancel: () => void;
+  onCancel: (source: string) => void;
   onCreated: () => void;
-  hrefFor: (id: string) => string;
 }) {
   const { locale } = useI18n();
+  const t = filmStudioStrings(locale);
+  const path = useChannelPath();
   const router = useRouter();
   const id = useId();
   const [kind, setKind] = useState<SourceKind>("topic");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(initialTopic);
   const [title, setTitle] = useState("");
   const [seconds, setSeconds] = useState<number>(300);
   const [language, setLanguage] = useState<FilmLanguage>((FILM_LANGUAGES as readonly string[]).includes(locale) ? (locale as FilmLanguage) : "en");
@@ -279,10 +278,12 @@ function NewProject({
       channel_id: channel?.id ?? null,
       idem: idem.current,
     });
+    // A workspace change unmounts the composer while its draft request can still finish.
+    if (!first.current) return;
     if (r.ok) {
       idem.current = null;
       onCreated();
-      router.push(hrefFor(r.data.film.id));
+      router.push(path(`${STUDIO_PROJECTS}/${r.data.film.id}`));
       return;
     }
     setBusy(false);
@@ -393,7 +394,7 @@ function NewProject({
         <button type="submit" className="btn-primary min-h-11 px-4 text-sm" disabled={busy} aria-disabled={busy || undefined} data-testid="fs-create">
           {busy ? t.create.submitting : t.create.submit}
         </button>
-        <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={onCancel} disabled={busy}>
+        <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => onCancel(source)} disabled={busy}>
           {t.create.cancel}
         </button>
         <span className="fs-small">{t.create.spendsNothing}</span>

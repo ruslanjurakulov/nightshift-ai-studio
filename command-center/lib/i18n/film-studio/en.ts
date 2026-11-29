@@ -6,8 +6,7 @@
  * Naming: one item is a "project". The Studio's own name is never written here: where a sentence needs it, it is filled from the
  * app's `nav.hub` key ({studio}), so renaming the Studio renames it everywhere at once.
  *
- * Honesty rules for this release (drafts only): nothing here may say or suggest that a project can be priced, started, shot or
- * published yet. Every such control says why it is off.
+ * The storyboard edits a draft. Its links open the saved film in Live or Timeline, where project state and pricing are read.
  */
 export const filmStudioEn = {
   section: "Projects",
@@ -100,7 +99,6 @@ export const filmStudioEn = {
     shoot: "Shoot",
     assemble: "Assemble",
     handoff: "Handoff",
-    later: "{station}: comes with a later release",
     done: "{station}: done",
     current: "{station}: you are here",
   },
@@ -334,11 +332,11 @@ export const filmStudioEn = {
   },
 
   dock: {
-    label: "Quote and start",
-    quote: "Quote",
-    start: "Start",
-    notLive: "Pricing for projects is not live yet, so nothing can start and nothing is charged.",
-    scenes: "{n} scenes · {planned} planned",
+    label: "Storyboard changes",
+    views: "Project views",
+    live: "Live progress",
+    timeline: "Open timeline",
+    savedView: "The saved project opens in a new tab while this storyboard has unsaved changes.",
   },
 
   timeline: {

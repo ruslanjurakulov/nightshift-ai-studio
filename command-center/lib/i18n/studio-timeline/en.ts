@@ -169,6 +169,7 @@ export const studioTimelineEn = {
     sessionExpired: "Your session ended. Sign in again: nothing was started and nothing was held.",
     signIn: "Sign in",
     chooseAnother: "Choose another model",
+    clipModelNeeded: "The clips need a video model. Open the project to choose one. If the list is empty, your storyboard is saved and you can check again later.",
     providerDown: "The model a line of this project needs is not available right now. Nightshift does not swap in another model: try again later, or choose another model in the project.",
     unpriced: {
       model_not_set: "A scene has no model chosen. Choose one in the project.",

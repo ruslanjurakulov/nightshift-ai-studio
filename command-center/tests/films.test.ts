@@ -217,7 +217,7 @@ describe("checks before a save", () => {
 });
 
 describe("the station track", () => {
-  it("lights the idea and marks the storyboard; nothing this release cannot do is lit", () => {
+  it("marks the current planning step in a draft", () => {
     expect(stationStates()).toEqual({ idea: "done", storyboard: "current", sound: "later", shoot: "later", assemble: "later", handoff: "later" });
   });
 });

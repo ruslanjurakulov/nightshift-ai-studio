@@ -920,6 +920,8 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 
 /* ── first run ────────────────────────────────────────────────────────────── */
 .cv-empty { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 24px 24px 88px; overflow-y: auto; touch-action: auto; }
+.cv-film-draft { display: flex; flex-direction: column; align-items: center; }
+.cv-film-draft .fs-composer { flex: none; width: min(640px, 100%); margin-block: auto; }
 .cv-ecard {
   display: grid;
   gap: 14px;
@@ -1018,6 +1020,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   /* The app's tab bar sits at the bottom: the sticky dock (in the flow) stays above it at the end. */
   padding-bottom: calc(env(safe-area-inset-bottom) + 88px);
 }
+/* In the phone layout the idea card and the draft form determine the height of the scrollable page. */
+.is-flow .cv-empty { position: relative; inset: auto; padding: 16px; }
+.is-flow .cv-film-draft .fs-composer { margin-block: 0; }
 .is-flow .cv-toast { position: fixed; bottom: calc(env(safe-area-inset-bottom) + 150px); }
 .cv-flow { padding: 4px 0 8px; }
 .cv-fgrp { position: relative; padding: 6px 16px 4px 30px; }

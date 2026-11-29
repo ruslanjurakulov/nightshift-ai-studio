@@ -15,8 +15,9 @@ let locale = "en";
 vi.mock("@/lib/i18n/context", async () => {
   const { en } = await import("../lib/i18n/en");
   const { ru } = await import("../lib/i18n/ru");
+  const { uz } = await import("../lib/i18n/uz");
   const { fmt } = await import("../lib/i18n");
-  return { useI18n: () => ({ t: locale === "ru" ? ru : en, fmt, locale }) };
+  return { useI18n: () => ({ t: locale === "ru" ? ru : locale === "uz" ? uz : en, fmt, locale }) };
 });
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -250,6 +251,23 @@ describe("FilmCreateButton", () => {
     const withFix = (quote: FilmQuote, fixHref?: string) =>
       render(<FilmCreateButton filmId="synthetic" quote={quote} onStarted={started} requote={async () => quote} fixHref={fixHref} />);
 
+    it.each([["en", c], ["ru", studioTimelineRu], ["uz", studioTimelineUz]] as const)(
+      "explains a missing clip model in %s alongside the other blockers and keeps the storyboard reachable", (lang, copy) => {
+        locale = lang;
+        withFix(q({ priced: false, startable: false, refusals: [
+          { line: "keyframe", reason: "prompt_missing" },
+          { line: "clip", reason: "model_not_set" },
+          { line: "extend", reason: "model_not_set" },
+        ] }), FIX);
+        const lines = [...screen.getByTestId("film-create-reasons").querySelectorAll("li")].map((li) => li.textContent);
+        expect(lines).toEqual([copy.create.unpriced.prompt_missing, copy.create.clipModelNeeded]);
+        expect(screen.getByRole("link", { name: copy.create.openToFix }).getAttribute("href")).toBe(FIX);
+        expect(screen.getByRole("button", { name: copy.create.checkAgain })).toBeTruthy();
+        expect(screen.getByTestId<HTMLButtonElement>("film-create-key").disabled).toBe(true);
+        expect(starts).toHaveLength(0);
+      },
+    );
+
     it("a blocked model_not_set: Open the project is the primary, Check again the secondary", () => {
       withFix(q({ priced: false, total: null, quote_id: null, startable: false, refusals: [{ reason: "model_not_set" }] }), FIX);
       const fix = screen.getByRole("link", { name: k.openToFix });
@@ -427,6 +445,20 @@ describe("FilmCreateButton", () => {
   });
 
   // Lens M2: an answer for the project that was on screen must not land on the next one.
+  it("delivers a pending confirmation to the conversation that pressed Start", async () => {
+    answers = ["pending"];
+    const quote = q();
+    const { view, key } = mount(quote);
+    await pressAndConfirm(key());
+    const anotherChat = vi.fn();
+    view.rerender(<FilmCreateButton filmId="synthetic" quote={quote} onStarted={anotherChat} />);
+    await act(async () => {
+      pendingStarts[0](Response.json({ start: { ok: true, replayed: false } }));
+    });
+    expect(started).toHaveBeenCalledOnce();
+    expect(anotherChat).not.toHaveBeenCalled();
+  });
+
   it("a new filmId while a start is pending resets the state and drops the old answer", async () => {
     answers = ["pending"];
     const first = q();

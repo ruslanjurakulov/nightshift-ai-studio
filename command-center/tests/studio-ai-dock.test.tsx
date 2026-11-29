@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
@@ -178,6 +178,87 @@ describe("the Studio AI dock", () => {
     await act(async () => { historyReply.resolve(); });
     expect(screen.queryByText(session)).toBeNull();
     expect(screen.getByText(next)).toBeTruthy();
+  });
+
+  it("starts a new conversation when the explicit New AI URL replaces an open conversation", async () => {
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/turn")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({ session: { id: "5cbf46a3-c85b-4e74-89b7-6adc49fbb2fe" }, reply: "New plan" });
+      }
+      if (url.includes("session=")) return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: "Previous topic" }] });
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : { ...status, session: { id: session } });
+    }));
+    const view = render(studio(session));
+    await screen.findByText("Previous topic");
+    history.replaceState(null, "", "/chronos/studio?ai=new");
+    view.rerender(studio("new"));
+    const draft = await readyDraft(dictionaries.en.aiChat.shell.label);
+    fireEvent.change(draft, { target: { value: "A new topic" } });
+    fireEvent.keyDown(draft, { key: "Enter" });
+    await screen.findByText("New plan");
+    expect(sent).toEqual([expect.objectContaining({ action: "start", prompt: "A new topic" })]);
+    expect(screen.queryByText("Previous topic")).toBeNull();
+  });
+
+  it("ignores a first turn that finishes after navigation to an explicit new chat", async () => {
+    const { reply, turn } = installFetch();
+    const view = render(studio());
+    const draft = await readyDraft(dictionaries.en.aiChat.shell.label);
+    fireEvent.change(draft, { target: { value: "First topic" } });
+    fireEvent.keyDown(draft, { key: "Enter" });
+    await waitFor(() => expect(turn).toHaveBeenCalledTimes(1));
+    history.replaceState(null, "", "/chronos/studio?ai=new");
+    view.rerender(studio("new"));
+    await readyDraft(dictionaries.en.aiChat.shell.label);
+    await act(async () => { reply.resolve(); });
+    expect(screen.queryByText("Your storyboard is ready")).toBeNull();
+    expect(new URL(location.href).searchParams.get("ai")).toBe("new");
+    expect(new URL(location.href).searchParams.has("brain")).toBe(false);
+  });
+
+  it.each(["retry", "new chat"] as const)("protects the draft after a failed destination until the user chooses %s", async (recovery) => {
+    const next = "5cbf46a3-c85b-4e74-89b7-6adc49fbb2fe";
+    const sent: Record<string, unknown>[] = [];
+    let failed = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/turn")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({ session: { id: next }, reply: "Continued new brief" });
+      }
+      const selected = new URL(url, "https://example.test").searchParams.get("session");
+      if (selected) {
+        if (selected === next && failed) return Response.json({ error: "unavailable" }, { status: 503 });
+        return Response.json({ session: { step: "asking" }, messages: [{ id: 1, role: "assistant", content: selected }] });
+      }
+      return Response.json(url.startsWith("/api/brain/history") ? { sessions: [] } : status);
+    }));
+    const c = dictionaries.en.aiChat;
+    const view = render(studio(session));
+    await screen.findByText(session);
+    history.replaceState(null, "", `/chronos/studio?brain=${next}`);
+    view.rerender(studio(next));
+    const retry = await screen.findByRole("button", { name: c.retry });
+    const draft = await readyDraft(c.shell.label);
+    fireEvent.change(draft, { target: { value: "A change for the second film" } });
+    fireEvent.keyDown(draft, { key: "Enter" });
+    expect(sent).toHaveLength(0);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: c.send }).disabled).toBe(true);
+    expect(screen.queryByText(session)).toBeNull();
+    if (recovery === "retry") {
+      failed = false;
+      fireEvent.click(retry);
+      await screen.findByText(next);
+    } else {
+      const header = screen.getByRole("heading", { name: c.title }).closest("header")!;
+      fireEvent.click(within(header).getByRole("button", { name: c.shell.newChat }));
+    }
+    expect(draft.value).toBe("A change for the second film");
+    fireEvent.click(screen.getByRole("button", { name: c.send }));
+    await screen.findByText("Continued new brief");
+    expect(sent).toEqual([expect.objectContaining(recovery === "retry"
+      ? { action: "turn", session: next } : { action: "start", prompt: "A change for the second film" })]);
   });
 
   it("remembers collapse for the account and workspace, while an explicit AI entry opens its panel", async () => {
