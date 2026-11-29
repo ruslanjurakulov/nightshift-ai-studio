@@ -28,7 +28,7 @@ import {
 } from "@/lib/studio/liveLaneRows";
 import { timecode } from "@/lib/studio/timeline";
 import type { LiveLoad } from "./useLiveGraph";
-import { sceneNodeId } from "@/lib/studio/liveGraph";
+import { sceneNodeId, type FilmReading } from "@/lib/studio/liveGraph";
 
 const NO_SCENES: ReadonlyMap<string, number> = new Map();
 import "./live-lane.css";
@@ -73,15 +73,7 @@ function pillEl(id: string): HTMLElement | undefined {
   return Array.from(document.querySelectorAll<HTMLElement>("[data-lane-seg], [data-lane-master]")).find((e) => e.dataset.laneSeg === id || e.dataset.laneMaster === id);
 }
 
-export function LiveLane({
-  load,
-  planKey,
-  stale,
-  selected,
-  onOpen,
-  retry,
-  editorScope = null,
-}: {
+interface LiveLaneProps {
   load: LiveLoad;
   /** The plan on screen: a reading of another plan (one render after a switch) is not drawn. */
   planKey: string | null;
@@ -92,17 +84,11 @@ export function LiveLane({
   /** useLiveGraph's own "read again now" (a GET of the read-only route). */
   retry: () => void;
   editorScope?: FilmEditorScope | null;
-}) {
-  const { t, locale } = useI18n();
-  const c = t.studioLive;
-  const w = c.lane;
-  const phone = usePhone();
-  const path = useChannelPath();
-  const reading = load.state === "ready" && load.key === planKey ? load.film : null;
+}
 
+/** Resolve the current cut once for playback, timing, and the Plan column's thumbnails. */
+export function useLiveLaneMedia(reading: FilmReading | null) {
   const stills = useMemo(() => reading ? liveSceneStills(reading) : new Map<string, string>(), [reading]);
-  const scenes = reading?.film.view.scenes;
-  const titles = useMemo(() => new Map((scenes ?? []).map((scene) => [scene.id, scene.title])), [scenes]);
   const musicId = reading && !reading.film.musicMissing ? reading.film.musicAssetId : null;
   // States and assets do not depend on lengths: one pass without them names the files to ask the library about.
   const base = useMemo(() => (reading ? liveLane(reading, NO_DURATIONS) : null), [reading]);
@@ -111,8 +97,42 @@ export function LiveLane({
     ...(musicId ? [musicId] : []),
     ...(base ? [...base.video, ...base.audio, ...(base.master ? [base.master] : [])].flatMap((p) => p.assetId ? [p.assetId] : []) : []),
   ], [base, musicId, stills]);
-  const { urls, durations, refresh } = useMediaUrls(assetIds);
+  const { urls, durations, refresh } = useMediaUrls(assetIds, 6);
+  const currentUrls = useMemo(() => {
+    const ids = new Set(assetIds);
+    return new Map([...urls].filter(([id]) => ids.has(id)));
+  }, [assetIds, urls]);
+  const renewed = useRef(new Map<string, string>());
+  const refreshThumbnail = useCallback((id: string, url: string) => {
+    // A missing thumbnail cannot break valid playback. Renew only an expired signature, once per link across the board.
+    const expiry = Number(new URLSearchParams(url.split("?")[1]).get("exp"));
+    if (expiry > 0 && expiry <= Date.now() / 1000 && renewed.current.get(id) !== url) {
+      renewed.current.set(id, url);
+      refresh(id);
+    }
+  }, [refresh]);
   const lane = useMemo(() => (reading ? liveLane(reading, durations) : null), [reading, durations]);
+  return { reading, stills, musicId, base, urls: currentUrls, refresh, refreshThumbnail, lane };
+}
+
+/** The standalone live page owns its reader. In the Plan column, its reader also feeds the board. */
+export function LiveLane(props: LiveLaneProps) {
+  const { load, planKey } = props;
+  const media = useLiveLaneMedia(load.state === "ready" && load.key === planKey ? load.film : null);
+  return <LiveLaneWithMedia {...props} media={media} />;
+}
+
+export function LiveLaneWithMedia({
+  load, stale, selected, onOpen, retry, editorScope = null, media,
+}: LiveLaneProps & { media: ReturnType<typeof useLiveLaneMedia> }) {
+  const { t, locale } = useI18n();
+  const c = t.studioLive;
+  const w = c.lane;
+  const phone = usePhone();
+  const path = useChannelPath();
+  const { reading, stills, musicId, base, urls, refresh, lane } = media;
+  const scenes = reading?.film.view.scenes;
+  const titles = useMemo(() => new Map((scenes ?? []).map((scene) => [scene.id, scene.title])), [scenes]);
 
   // What landed since the previous reading of this film, worked out while rendering the new reading (one commit per poll, not a
   // second one from an effect). The first reading, a refresh and a film switch fly nothing: landedSince has no previous lane, or

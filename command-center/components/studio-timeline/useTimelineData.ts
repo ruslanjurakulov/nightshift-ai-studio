@@ -149,6 +149,8 @@ export interface MediaUrls {
   /** What a <video>/<audio> plays: the review copy (proxy) when there is one, else the original. */
   play: string | null;
   thumb: string | null;
+  /** A generated thumbnail only. Contact sheets must never load the original media for one small card. */
+  thumbnailVariant?: string | null;
   kind: string | null;
   /** The library's recorded length in seconds (media_assets.duration_s), the only length the timeline calls measured. */
   durationS: number | null;
@@ -166,7 +168,7 @@ export const MEDIA_RETRY_WINDOW_MS = 60_000;
  * fetched again when a player reports an error (an expired link), at most MEDIA_RETRIES times, then the asset reads as failed, so a
  * file that is really gone cannot set off an endless loop of requests (Lens M3).
  */
-export function useMediaUrls(ids: readonly string[]) {
+export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
   const [urls, setUrls] = useState<ReadonlyMap<string, MediaUrls>>(new Map());
   const asked = useRef(new Set<string>());
   const retries = useRef(new Map<string, { n: number; at: number }>());
@@ -184,6 +186,7 @@ export function useMediaUrls(ids: readonly string[]) {
       const entry: MediaUrls = {
         play: kind === "video" || kind === "audio" ? (u.proxy ?? u.original ?? null) : null,
         thumb: u.thumb ?? (kind === "image" ? (u.display ?? u.original ?? null) : null),
+        thumbnailVariant: u.thumb ?? null,
         kind,
         durationS: typeof d === "number" && Number.isFinite(d) && d > 0 ? d : null,
         unavailable: j.served === false || Object.keys(u).length === 0,
@@ -194,13 +197,21 @@ export function useMediaUrls(ids: readonly string[]) {
     }
   }, []);
 
-  useEffect(() => {
-    for (const id of key ? key.split(",") : []) {
-      if (asked.current.has(id)) continue;
+  const queue = useRef<string[]>([]);
+  const inFlight = useRef(0);
+  const drain = useCallback(function drainQueue() {
+    while (inFlight.current < maxConcurrent && queue.current.length) {
+      const id = queue.current.shift()!;
       asked.current.add(id);
-      void fetchOne(id);
+      inFlight.current++;
+      void fetchOne(id).finally(() => { inFlight.current--; drainQueue(); });
     }
-  }, [key, fetchOne]);
+  }, [maxConcurrent, fetchOne]);
+  useEffect(() => {
+    queue.current = key ? key.split(",").filter((id) => !asked.current.has(id)) : [];
+    drain();
+    return () => { queue.current = []; };
+  }, [key, drain]);
 
   const refresh = useCallback(
     (id: string) => {

@@ -8,7 +8,7 @@
  * The card's title button is its one tab stop (the board sets nodesFocusable={false}); keys carry `nodrag nopan`. Width comes from
  * --live-node-w (248 px by default, at most the cell): the board sets it per grid column.
  */
-import { memo, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import type { CardState } from "@/lib/studio/planGrid";
@@ -17,6 +17,9 @@ export interface LiveNodeProps {
   id: string;
   /** The step to inspect when a scene card folds two steps together. */
   openId?: string;
+  frame?: readonly [assetId: string, url: string];
+  poster?: readonly [assetId: string, url: string];
+  refresh?: (id: string, url: string) => void;
   /** "scene" folds a scene's picture and clip into one card; the other kinds are the plan's steps (liveGraph LiveNodeKind). */
   kind: string;
   /** A scene's place in the plan, 1-based: read as "SCENE 04". */
@@ -43,6 +46,38 @@ export interface LiveNodeProps {
   provisional?: boolean;
   /** While the film is being made: the state in words, so it is never told by the border alone (Pixel M3). */
   stateWord?: string | null;
+}
+
+/** React Flow mounts off-screen cards for keyboard navigation. Attach their image only when the card enters view. */
+function SceneThumbnail({ frame, poster, refresh }: Pick<LiveNodeProps, "frame" | "poster" | "refresh">) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [seen, setSeen] = useState(false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const asset = [frame, poster].find((candidate) => candidate && !failed.has(candidate[1]));
+  useEffect(() => {
+    if (!ref.current || seen) return;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setSeen(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [seen]);
+  if (!asset) return null;
+  const [id, url] = asset;
+  return <span ref={ref} className="psc-thumb-slot" aria-hidden="true">
+    {seen && (
+      // eslint-disable-next-line @next/next/no-img-element -- an authenticated, short-lived thumbnail
+      <img key={url} className="psc-thumb" src={url} alt="" loading="lazy" decoding="async" draggable={false}
+        onError={() => {
+          setFailed((previous) => new Set(previous).add(url));
+          refresh?.(id, url);
+        }} />
+    )}
+  </span>;
 }
 
 export const PlanSceneCard = memo(function PlanSceneCard(p: LiveNodeProps) {
@@ -72,8 +107,11 @@ export const PlanSceneCard = memo(function PlanSceneCard(p: LiveNodeProps) {
           aria-pressed={p.selected ?? false}
           onClick={() => p.onOpen?.(p.openId ?? p.id)}
         >
-          {label ? <span className="ds-t-label psc-label">{label}</span> : null}
-          <span className="ds-t-body-sm psc-title">{p.title}</span>
+          {(p.frame || p.poster) && <SceneThumbnail frame={p.frame} poster={p.poster} refresh={p.refresh} />}
+          <span className="psc-key-line">
+            {label ? <span className="ds-t-label psc-label">{label}</span> : null}
+            <span className="ds-t-body-sm psc-title">{p.title}</span>
+          </span>
         </button>
       </H>
       {p.summary ? <p className="ds-t-body-sm psc-summary">{p.summary}</p> : null}
