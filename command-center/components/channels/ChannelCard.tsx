@@ -89,6 +89,8 @@ export function ChannelCard({
   const [reviewBusy, setReviewBusy] = useState(false);
   // "Publish when approved" (migration 0116). Absent before that migration is applied: then there is no switch to show.
   const [publishOn, setPublishOn] = useState(channel.publish_on_approve === true);
+  const [niche, setNiche] = useState(channel.niche ?? "");
+  const [nicheBusy, setNicheBusy] = useState(false);
   // Released: shown whenever the column exists. Not released: shown only while it is on (the way to turn it off), and it is gone
   // again the moment it is off, so there is never a control to turn it on.
   const showPublishSwitch = typeof channel.publish_on_approve === "boolean" && (publishReleased || publishOn);
@@ -220,6 +222,29 @@ export function ChannelCard({
       setError(err.message);
       return;
     }
+    startTransition(() => router.refresh());
+  }
+
+  async function saveNiche() {
+    const supabase = createClient();
+    if (!supabase || !canEdit) return;
+    const value = niche.trim().slice(0, 500);
+    if (!value) {
+      setError(t.channels.nicheRequired ?? t.channels.saveFailed);
+      return;
+    }
+    setNicheBusy(true);
+    setError(null);
+    const { error: err } = await supabase
+      .from("channels")
+      .update({ niche: value, updated_at: new Date().toISOString() })
+      .eq("channel_id", channel.channel_id);
+    setNicheBusy(false);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    setNiche(value);
     startTransition(() => router.refresh());
   }
 
@@ -361,6 +386,30 @@ export function ChannelCard({
       </header>
 
       {!verified && <p className="g2-warn">{t.channels.verifyRequired}</p>}
+
+      <div className="g2-sub-block mb-4">
+        <div className="g2-sub-head">
+          <h3 className="g2-label">{t.channels.niche}</h3>
+          {canEdit && <span className="g2-note">{t.channels.nicheHint}</span>}
+        </div>
+        {canEdit ? (
+          <div className="flex gap-2">
+            <input
+              aria-label={t.channels.niche}
+              value={niche}
+              onChange={(event) => setNiche(event.target.value)}
+              maxLength={500}
+              className="g2-input min-w-0 flex-1"
+              placeholder={t.channels.nichePlaceholder}
+            />
+            <button type="button" className="btn-quiet" onClick={saveNiche} disabled={nicheBusy || pending}>
+              {nicheBusy ? t.channels.saving : t.channels.save}
+            </button>
+          </div>
+        ) : (
+          <p className="g2-note">{channel.niche || "—"}</p>
+        )}
+      </div>
 
       <div className="g2-cols">
         <div className="flex flex-col">
