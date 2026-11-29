@@ -42,6 +42,12 @@ describe("a reviewed transcript edit", () => {
     if ("problem" in result) throw Error(result.problem);
     expect(result.model.texts[0]).toEqual({ ...title, start_s: 4.5, end_s: 5.5 });
   });
+  it("never cuts through an independently placed music or effects clip", () => {
+    const model = setup();
+    model.sounds = [{ id: "m1", asset_id: bell.id, start_s: 3.1, in_s: 0, out_s: 0.35, gain_db: -5, fade_in_s: 0, fade_out_s: 0 }];
+    expect(planSentence(model, both, [bell])).toEqual({ problem: "layers" });
+    expect(model.sounds[0].gain_db).toBe(-5);
+  });
   it("offers a measured gap without deleting the following sentence", () => {
     const result = planSentence(setup(), { ...both, pause: true }, [bell]);
     if ("problem" in result) throw Error(result.problem);

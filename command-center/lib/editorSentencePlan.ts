@@ -36,6 +36,7 @@ export function planSentence(model: EditorModel, choice: SentencePlan, files: re
     // A sentence edit only owns one shot. Keep unknown tracks and intersecting
     // authored graphics intact until the editor can offer an explicit policy for them.
     if (end > clipEnd(hit.clip) || model.keep.length ||
+        model.sounds.some(sound => sound.start_s < end && ms(sound.start_s + soundLength(sound)) > start) ||
         [...model.texts, ...(model.overlays ?? []), ...(model.shapes ?? [])]
           .some(layer => layer.start_s < end && layer.end_s > start) ||
         captions.cues.some(c => c.id !== cue.id && c.start_s < end && c.end_s > start)) return { problem: "layers" };
