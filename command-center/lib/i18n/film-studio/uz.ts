@@ -95,7 +95,6 @@ export const filmStudioUz: FilmStudioDictionary = {
     shoot: "Suratga olish",
     assemble: "Montaj",
     handoff: "Topshirish",
-    later: "{station}: keyingi versiyalarda qoʻshiladi",
     done: "{station}: bajarildi",
     current: "{station}: siz shu yerdasiz",
   },
@@ -329,11 +328,11 @@ export const filmStudioUz: FilmStudioDictionary = {
   },
 
   dock: {
-    label: "Smeta va boshlash",
-    quote: "Smeta",
-    start: "Boshlash",
-    notLive: "Loyihalar uchun narxlar hali ishlamaydi, shuning uchun hech narsa boshlanmaydi va hech narsa yechilmaydi.",
-    scenes: "{n} ta sahna · {planned} rejalangan",
+    label: "Kadrlar rejasidagi oʻzgarishlar",
+    views: "Loyiha koʻrinishlari",
+    live: "Jonli jarayon",
+    timeline: "Taymlaynni ochish",
+    savedView: "Kadrlar rejasida saqlanmagan oʻzgarishlar bor. Loyihaning saqlangan nusxasi yangi varaqda ochiladi.",
   },
 
   timeline: {

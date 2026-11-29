@@ -94,7 +94,6 @@ export const filmStudioRu: FilmStudioDictionary = {
     shoot: "Съёмка",
     assemble: "Монтаж",
     handoff: "Передача",
-    later: "{station}: появится в следующих версиях",
     done: "{station}: готово",
     current: "{station}: вы здесь",
   },
@@ -328,11 +327,11 @@ export const filmStudioRu: FilmStudioDictionary = {
   },
 
   dock: {
-    label: "Смета и запуск",
-    quote: "Смета",
-    start: "Запустить",
-    notLive: "Цены для проектов ещё не работают, поэтому ничего нельзя запустить и ничего не списывается.",
-    scenes: "Сцен: {n} · запланировано {planned}",
+    label: "Изменения раскадровки",
+    views: "Представления проекта",
+    live: "Ход работы",
+    timeline: "Открыть таймлайн",
+    savedView: "Сохранённый проект откроется в новой вкладке, пока в раскадровке есть несохранённые изменения.",
   },
 
   timeline: {

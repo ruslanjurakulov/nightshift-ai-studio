@@ -704,11 +704,7 @@ export const STATIONS = ["idea", "storyboard", "sound", "shoot", "assemble", "ha
 export type Station = (typeof STATIONS)[number];
 export type StationState = "done" | "current" | "later";
 
-/**
- * Each station's state from the project's real state, nothing else. A project exists, so its idea is in (done); the storyboard is where
- * every draft is (current). Sound, shooting, assembly and the handoff have no code behind them in this release, so they are "later" and
- * never lit, whatever the storyboard holds: light is information (docs/FILM_STUDIO.md, the design's principle 1).
- */
+/** The planning track in a draft's storyboard. Later project statuses are displayed from the saved film. */
 export function stationStates(): Record<Station, StationState> {
   return { idea: "done", storyboard: "current", sound: "later", shoot: "later", assemble: "later", handoff: "later" };
 }

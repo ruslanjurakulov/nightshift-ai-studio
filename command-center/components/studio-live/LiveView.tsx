@@ -104,9 +104,9 @@ export function LiveView({
     if (!target && brief) return { source: "brief", brief };
     if (load.state === "ready") return { source: "live", graph: load.graph };
     // Between Create and the film's first reading, the brief stays drawn: the same cards, about to light.
-    if (brief && target && load.state === "loading") return { source: "brief", brief };
+    if (brief && shown && load.state === "loading") return { source: "brief", brief };
     return null;
-  }, [target, brief, load]);
+  }, [target, shown, brief, load]);
   // A conversation stays one plan across its Create (its film is the same plan); otherwise the plan is the target.
   const boardPlan = brain && !given ? `brain:${brain}` : target ? (target.kind === "window" ? `window:${target.channel}:${target.since}` : `${target.kind}:${target.id}`) : null;
   const { selected, setSelected, open, openedAt } = useInspectorSelection(boardPlan);
