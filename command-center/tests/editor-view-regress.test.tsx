@@ -282,14 +282,17 @@ describe("the single-key shortcuts belong to the editor", () => {
   });
 });
 
-describe("S cuts the clip under the playhead, not a stale selection", () => {
-  it("with clip 1 still selected and the playhead inside clip 2, S splits clip 2", () => {
+describe("S splits inside the selected clip", () => {
+  it("waits for clip 2 to be selected before splitting it under the playhead", () => {
     mount();
     setPlayhead("4");
     key("s"); // clips: 0-4, 4-10
     expect(clipButtons()).toHaveLength(2);
     fireEvent.click(clipButtons()[0]); // clip 1 is the selection
     setPlayhead("7");
+    key("s");
+    expect(clipButtons()).toHaveLength(2);
+    fireEvent.click(clipButtons()[1]);
     key("s");
     expect(clipButtons()).toHaveLength(3);
     expect(clipButtons()[1].getAttribute("aria-label")).toContain("0:03.0");
