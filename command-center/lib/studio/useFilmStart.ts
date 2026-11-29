@@ -15,7 +15,7 @@ import { nsMarkOnce } from "@/lib/studio/nsMark";
 export type BlockReason =
   | { kind: "block"; block: QuoteBlock }
   /** quote_film answered, but a line has no price: its own word (model_not_set, model_not_available…), not "pricing is not live". */
-  | { kind: "unpriced"; word: string | null; detail?: string | null }
+  | { kind: "unpriced"; word: string | null; detail?: string | null; needsClipModel?: boolean }
   | { kind: "not_admin" }
   | { kind: "no_quote" };
 
@@ -187,7 +187,11 @@ const WORD_RE = /^[a-z0-9_]{1,64}$/;
 export function stateOfQuote(q: FilmQuote | null): Extract<FilmStartState, { at: "idle" | "blocked" }> {
   if (!q) return { at: "blocked", quote: null, reasons: [{ kind: "no_quote" }] };
   const reasons: BlockReason[] = q.blockedBy.map((block) => ({ kind: "block", block }));
-  if (!q.priced) reasons.push({ kind: "unpriced", word: q.refusal, detail: q.refusalDetail });
+  if (!q.priced) {
+    if (q.refusals?.length) {
+      for (const line of q.refusals) reasons.push({ kind: "unpriced", ...line });
+    } else reasons.push({ kind: "unpriced", word: q.refusal, detail: q.refusalDetail });
+  }
   else if (!q.mayStart) reasons.push({ kind: "not_admin" });
   if (q.startable && q.quoteId && q.total !== null && reasons.length === 0) return { at: "idle", quote: q };
   if (reasons.length === 0) reasons.push({ kind: "block", block: "other" });
@@ -196,7 +200,7 @@ export function stateOfQuote(q: FilmQuote | null): Extract<FilmStartState, { at:
 
 /** The identity of a quote as far as the screen is concerned: a parent passing a new object for the same answer changes nothing. */
 function quoteKey(q: FilmQuote | null) {
-  return q ? [q.quoteId, q.total, q.priced, q.startable, q.mayStart, q.blockedBy.join(","), q.refusal, q.available, q.exempt].join("|") : "none";
+  return q ? [q.quoteId, q.total, q.priced, q.startable, q.mayStart, q.blockedBy.join(","), JSON.stringify(q.refusals ?? [q.refusal, q.refusalDetail]), q.available, q.exempt].join("|") : "none";
 }
 
 type Sent =
@@ -467,6 +471,7 @@ export function useFilmStart({
   const send = useCallback(
     async (q: FilmQuote) => {
       const gen = generation.current;
+      const onStarted = onStartedRef.current;
       sending.current = q;
       setState({ at: "starting", quote: q });
       const out = await starter.run();
@@ -484,7 +489,7 @@ export function useFilmStart({
       starter.reset();
       if (out.kind === "outcome" && out.ok) {
         setState({ at: "started", replayed: out.replayed });
-        onStartedRef.current?.({ replayed: out.replayed });
+        onStarted?.({ replayed: out.replayed });
         return;
       }
       const word = out.kind === "http" ? out.error : out.word;

@@ -188,6 +188,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
     sessionExpired: "Sessiya tugadi. Qayta kiring: hech narsa boshlanmadi va hech narsa band qilinmadi.",
     signIn: "Kirish",
     chooseAnother: "Boshqa model tanlash",
+    clipModelNeeded: "Kliplarni yaratish uchun video model kerak. Loyihani ochib, model tanlang. Roʻyxat boʻsh boʻlsa, sahnalar rejangiz saqlangan. Keyinroq yana tekshirishingiz mumkin.",
     providerDown: "Bu loyiha qatoriga kerakli model hozir mavjud emas. Nightshift boshqa modelni qoʻymaydi: keyinroq urinib koʻring yoki loyihada boshqa model tanlang.",
     unpriced: {
       model_not_set: "Sahnada model tanlanmagan. Uni loyihada tanlang.",

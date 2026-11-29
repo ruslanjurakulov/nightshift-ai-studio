@@ -93,6 +93,7 @@ export function ChatShell({
   headerAction,
   disabled = false,
   switchingSession = false,
+  sendBlocked = false,
   status,
   meter,
   prefill,
@@ -122,6 +123,8 @@ export function ChatShell({
   disabled?: boolean;
   /** The destination thread is loading. Keep the draft editable while Send and New chat wait. */
   switchingSession?: boolean;
+  /** History could not be restored. Allow drafting and New chat while sending waits for a successful retry. */
+  sendBlocked?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
@@ -176,7 +179,7 @@ export function ChatShell({
   }, [turns.length, pending, hasNotice]);
 
   async function submit() {
-    if (pending || disabled || switchingSession || question.trim() === "") return;
+    if (!canSend) return;
     const ok = await onSend(question);
     if (ok) setQuestion((draft) => draft === question ? "" : draft);
     // Back to the box only when focus is still in the chat (or was dropped to the page): a person who moved on to a field
@@ -207,7 +210,7 @@ export function ChatShell({
 
   const empty = turns.length === 0 && !pending && !pendingQuestion && !notice;
   const choices = empty && !disabled && question === "" ? starters?.items.filter((item) => item.starter.length <= maxLength) : undefined;
-  const canSend = !pending && !disabled && !switchingSession && question.trim() !== "";
+  const canSend = !pending && !disabled && !switchingSession && !sendBlocked && question.trim() !== "";
   const near = question.length >= counterFrom;
   const lastId = turns.length > 0 ? turns[turns.length - 1].id : null;
 

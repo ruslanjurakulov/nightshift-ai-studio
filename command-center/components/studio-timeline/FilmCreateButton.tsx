@@ -162,6 +162,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     if (r.kind === "not_admin") return c.notAdmin;
     // A model that is down is said by ProviderUnavailable, beside the list.
     if (r.kind === "unpriced") {
+      if (r.needsClipModel) return k.clipModelNeeded;
       if (isProviderDown(r.word)) return null;
       const text = reasonText(r.word) ?? k.unpriced.other;
       // The database names what it checked ("Eleven v3 does not speak Uzbek"): shown under the reason for a voice's language, where

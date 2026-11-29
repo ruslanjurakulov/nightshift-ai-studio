@@ -423,6 +423,12 @@ export function keyAction(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "c
 export const QUOTE_BLOCKS = ["film_studio_disabled", "insufficient_credits", "cap_exceeded", "limit_reached", "run_slots_full", "not_a_member"] as const;
 export type QuoteBlock = (typeof QUOTE_BLOCKS)[number] | "other";
 
+interface UnpricedLine {
+  word: string | null;
+  detail: string | null;
+  needsClipModel: boolean;
+}
+
 export interface FilmQuote {
   priced: boolean;
   /** Credits, only when the database priced every line. */
@@ -435,6 +441,8 @@ export interface FilmQuote {
   refusal: string | null;
   /** That line's own sentence from the database ("Eleven v3 does not speak Uzbek"), when it gave one. English, untranslated. */
   refusalDetail: string | null;
+  /** Distinct unpriced reasons, including a clip without a video model even when a different issue came first. */
+  refusals?: UnpricedLine[];
   /** Minutes of assembly the quote counts (film_assembly_minute). */
   assemblyMinutes: number | null;
   available: number | null;
@@ -454,9 +462,17 @@ export function coerceQuote(raw: unknown): FilmQuote | null {
     const r = b && typeof b === "object" ? (b as Record<string, unknown>).reason : null;
     return (QUOTE_BLOCKS as readonly string[]).includes(String(r)) ? (r as QuoteBlock) : "other";
   });
-  const refusals = Array.isArray(q.refusals) ? q.refusals : [];
-  const first = refusals[0] && typeof refusals[0] === "object" ? (refusals[0] as Record<string, unknown>).reason : null;
-  const firstDetail = refusals[0] && typeof refusals[0] === "object" ? (refusals[0] as Record<string, unknown>).detail : null;
+  const refusals = new Map<string, UnpricedLine>();
+  for (const raw of Array.isArray(q.refusals) ? q.refusals : []) {
+    const line = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+    const word = typeof line.reason === "string" && /^[a-z0-9_]{1,64}$/.test(line.reason) ? line.reason : null;
+    const needsClipModel = word === "model_not_set" && (line.line === "clip" || line.line === "extend");
+    const key = needsClipModel ? "clip:model_not_set" : word ?? "";
+    if (refusals.has(key)) continue;
+    const detail = typeof line.detail === "string" && line.detail.trim() ? line.detail.trim().slice(0, 300) : null;
+    refusals.set(key, { word, detail, needsClipModel });
+  }
+  const unpriced = [...refusals.values()];
   return {
     priced,
     total: priced ? total : null,
@@ -464,8 +480,9 @@ export function coerceQuote(raw: unknown): FilmQuote | null {
     startable: priced && q.startable === true,
     mayStart: q.may_start === true,
     blockedBy,
-    refusal: typeof first === "string" && /^[a-z0-9_]{1,64}$/.test(first) ? first : null,
-    refusalDetail: typeof firstDetail === "string" && firstDetail.trim() ? firstDetail.trim().slice(0, 300) : null,
+    refusal: unpriced[0]?.word ?? null,
+    refusalDetail: unpriced[0]?.detail ?? null,
+    refusals: unpriced,
     assemblyMinutes: num(q.assembly_minutes),
     available: num(q.available),
     exempt: q.exempt === true,

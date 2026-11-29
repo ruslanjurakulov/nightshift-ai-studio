@@ -135,6 +135,25 @@ describe("Nightshift AI panel: Create is S2's FilmCreateButton", () => {
     expect(sent.filter((b) => b.action === "handoff")).toHaveLength(1);
   });
 
+  it("records a confirmed start for its original chat after leaving Studio without changing the new location", async () => {
+    const p = await chosen();
+    cleanup();
+    window.history.replaceState(null, "", "/another-channel/studio?ai=new");
+    const heard = vi.fn();
+    window.addEventListener("nightshift:brain-handoff", heard);
+    try {
+      await act(async () => p.onStarted({ replayed: false }));
+      expect(sent.filter((b) => b.action === "handoff")).toEqual([
+        { action: "handoff", session: S1, handoff: { kind: "film", film_id: FILM_ID } },
+      ]);
+      expect(heard).not.toHaveBeenCalled();
+      expect(new URL(document.URL).search).toBe("?ai=new");
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("nightshift:brain-handoff", heard);
+    }
+  });
+
   it("re-pricing is S2's own (the film's current version, nothing written): the panel passes no requote of its own", async () => {
     // Lens H1: a requote through our choose re-saved the stored storyboard over the person's edits.
     const p = await chosen();
