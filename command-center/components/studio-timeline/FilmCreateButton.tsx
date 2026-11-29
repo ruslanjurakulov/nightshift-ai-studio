@@ -47,6 +47,8 @@ export interface FilmCreateButtonProps {
    */
   fixHref?: string;
   className?: string;
+  /** Lets a companion view return focus to this quote or its blocked-state explanation. */
+  onReviewTarget?: (element: HTMLElement | null, priced: boolean) => void;
 }
 
 const VOICE_LANGUAGE_WORDS: readonly string[] = ["voice_language_unsupported", "voice_language_unknown"];
@@ -57,7 +59,7 @@ const FOCUS_RING ="focus-visible:outline focus-visible:outline-2 focus-visible:o
  * it. It only calls the routes and stops (rule 3), shows no number the server did not answer (rule 5), and every refusal and every
  * blocked reason names one way forward (rule 6). The states live in useFilmStart; this file only says them.
  */
-export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHref, inPlace = false, onChooseAnother, fixHref, className }: FilmCreateButtonProps) {
+export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHref, inPlace = false, onChooseAnother, fixHref, className, onReviewTarget }: FilmCreateButtonProps) {
   const { t, fmt, locale: rawLocale } = useI18n();
   const locale = rawLocale ?? "en";
   const c = t.studioTimeline;
@@ -66,6 +68,13 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
   const { state, slow, cooling, canResume, press, confirm, cancel, recheck } = useFilmStart({ filmId, quote, requote, onStarted });
   const noteId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const priceRef = useRef<HTMLButtonElement>(null);
+  const priced = state.at === "idle" && !state.quote.exempt;
+  useEffect(() => {
+    if (!onReviewTarget || state.at === "started") return;
+    onReviewTarget(state.at === "idle" ? priceRef.current : rootRef.current, priced);
+    return () => onReviewTarget(null, false);
+  }, [onReviewTarget, priced, state.at]);
 
   const dicts: ReasonDictionaries = { create: k, startFailed: c.startFailed };
   const reasonText = (word: string | null) => startReasonText(word, dicts);
@@ -305,6 +314,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     <div ref={rootRef} tabIndex={-1} className={["flex min-w-0 max-w-full flex-col gap-2 rounded-md", FOCUS_RING, className].filter(Boolean).join(" ")} data-testid="film-create" data-state={state.at}>
       {key && (
         <PriceButton
+          ref={priceRef}
           label={key.label}
           credits={key.credits ?? null}
           unit={typeof key.credits === "number" ? unit(key.credits) : undefined}

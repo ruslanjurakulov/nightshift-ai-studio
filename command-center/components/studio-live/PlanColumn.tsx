@@ -28,6 +28,7 @@ import type { Activity } from "@/lib/studio/liveGraph";
 import { SegTabs, tabPanelProps } from "./SegTabs";
 import { reduced } from "./StoryBoard";
 import { StudioSplitContext } from "./StudioSplit";
+import { useRevealStudioAi } from "@/components/brain/StudioAiDock";
 import "@/components/studio-canvas/studio-canvas.css";
 import "./studio-live.css";
 
@@ -140,6 +141,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   const phone = usePhone();
   const path = useChannelPath();
   const split = useContext(StudioSplitContext);
+  const revealChat = useRevealStudioAi();
   const offer = useContext(StudioScenarioContext)?.offer;
 
   // The conversation: the page's ?brain= (kept in step by the panel's replaceState and New chat), or the one the panel named since.
@@ -611,6 +613,15 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
               ) : null}
               {graph && read.stale ? <p className="ds-t-caption lv-stale" data-testid="plan-stale">{p.stale}</p> : null}
             </header>
+            {split?.tab === "plan" && session && !filmId && !phase && !showingProposals
+              && brief?.kind === "short" && brief.status === "ready" ? (
+              <div className="plan-keys">
+                <button type="button" className="cv-kbtn plan-key" aria-controls="studio-split-panel-chat" data-testid="plan-review-chat"
+                  onClick={() => { revealChat?.(); split.openReview(session); }}>
+                  {split.review?.sessionId === session && split.review.priced ? p.reviewPrice : p.openChat}
+                </button>
+              </div>
+            ) : null}
             {split && !showingProposals && model?.stage === "proposing" && !phase ? (
               // On a phone the chat is another tab: an answer that waits for the person's choice is said here, with the way to it.
               <div className="plan-state plan-answered" role="status" data-testid="plan-answered">

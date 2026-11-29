@@ -233,6 +233,7 @@ export const studioLiveRu: StudioLiveDictionary = {
     pricedAtCreate: "Цена будет рассчитана, когда вы нажмёте «Создать».",
     answered: "Nightshift AI ответил: выберите, как рассказать историю, в чате",
     openChat: "Открыть чат",
+    reviewPrice: "Посмотреть цену в чате",
     autoShown: "Показан план",
     views: { label: "Разделы Студии", chat: "Чат", plan: "План", unread: "новый ответ" },
     chip: { planning: "План · Планируем…", storyboard: "План · Пишем раскадровку…", open: "Открыть план" },

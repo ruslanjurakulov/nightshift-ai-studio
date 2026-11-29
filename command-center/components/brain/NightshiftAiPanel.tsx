@@ -18,6 +18,7 @@ import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton"
 import { RefSheetsPanel } from "@/components/brain/RefSheetsPanel";
 import { ScenarioChoice, type ScenarioOption } from "./ScenarioChoice";
 import { StudioScenarioContext } from "@/components/studio-live/scenario-offer";
+import { StudioReviewRegistration } from "@/components/studio-live/price-review";
 import { StudioAiCollapseButton } from "@/components/brain/StudioAiDock";
 import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
@@ -228,6 +229,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const setOffer = useContext(StudioScenarioContext)?.setOffer;
   const [load, setLoad] = useState<State>({ state: "loading" });
   const [session, setSessionState] = useState<string | null>(null);
+  const registerReview = useContext(StudioReviewRegistration);
+  const reportReview = useCallback((element: HTMLElement | null, priced: boolean) => {
+    registerReview?.(element && session ? { sessionId: session, element, priced } : null);
+  }, [session, registerReview]);
   // A mirror of `session` for the closures a Retry keeps: one made before a Start returned its id must still continue that chat.
   const sessionRef = useRef<string | null>(null);
   const setSession = useCallback((sid: string | null) => {
@@ -1335,7 +1340,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // `onChooseAnother`: choosing again here would draft the same models again (Lens M1); S2 offers support instead.
             <>
               <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
-                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} />
+                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} onReviewTarget={registerReview ? reportReview : undefined} />
               {handoffFailed === film.id && session ? (
                 <p role="alert" className="text-sm" data-testid="brain-handoff-failed">
                   {c.handoffFailed}{" "}

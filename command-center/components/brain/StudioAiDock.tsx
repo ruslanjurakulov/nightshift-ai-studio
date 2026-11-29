@@ -9,7 +9,12 @@ const DockContext = createContext<{
   panelId: string;
   closeButton: RefObject<HTMLButtonElement | null>;
   collapse: () => void;
+  reveal: () => void;
 } | null>(null);
+
+export function useRevealStudioAi() {
+  return useContext(DockContext)?.reveal;
+}
 
 export function StudioAiCollapseButton() {
   const dock = useContext(DockContext);
@@ -74,7 +79,7 @@ export function StudioAiDock({ panel, children, scope, entry, panelHidden, conte
   }, [collapsed]);
 
   return (
-    <DockContext.Provider value={{ panelId, closeButton, collapse: () => showCollapsed(true) }}>
+    <DockContext.Provider value={{ panelId, closeButton, collapse: () => showCollapsed(true), reveal: () => { if (collapsed) showCollapsed(false); } }}>
       <div className={collapsed ? "grid min-w-0 gap-1" : "grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]"}>
         {collapsed && (
           <button ref={openButton} id={REOPEN_STUDIO_AI} type="button"
