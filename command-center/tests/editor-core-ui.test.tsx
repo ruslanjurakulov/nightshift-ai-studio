@@ -91,7 +91,10 @@ const markerOwner = {
   orgId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   projectId: PID,
 };
-const openMarkers = () => fireEvent.click(screen.getByRole("button", { name: "Markers" }));
+function openMarkers() {
+  fireEvent.click(screen.getByLabelText("Markers", { selector: "button" }));
+  return within(screen.getByRole("dialog", { name: "Markers" }));
+}
 
 describe("editor navigation markers", () => {
   it("keeps M shortcuts, marker jumps and removal out of the saved video document", async () => {
@@ -100,14 +103,13 @@ describe("editor navigation markers", () => {
     seek(2);
     key("m", {}, screen.getByLabelText(te.projectTitle));
     seek(3);
-    key("m");
-    key("m"); // A repeated press at this frame must not create another list entry.
+    key("m", {}, playhead());
     const pin = screen.getByTestId("timeline-marker-pin");
+    key("m"); // A repeated press at this frame must not create another list entry.
     seek(1);
     fireEvent.click(pin);
     expect(Number(playhead().value)).toBe(3);
-    openMarkers();
-    const jumps = screen.getAllByRole("button", { name: /jump to marker at/i });
+    const jumps = openMarkers().getAllByRole("button", { name: /jump to marker at/i });
     expect(jumps).toHaveLength(1);
     expect(jumps[0].getAttribute("aria-label") ?? jumps[0].textContent).toMatch(/03:00/);
     seek(6);
@@ -116,9 +118,9 @@ describe("editor navigation markers", () => {
     expect(screen.getByRole("button", { name: te.save })).toHaveProperty("disabled", true);
     fireEvent.change(screen.getByLabelText(te.projectTitle), { target: { value: "Revised title" } });
     expect(await save()).toEqual(toDoc(toModel(doc)));
-    openMarkers();
-    fireEvent.click(screen.getByRole("button", { name: /remove marker at/i }));
-    expect(screen.queryByRole("button", { name: /jump to marker at/i })).toBeNull();
+    const list = openMarkers();
+    fireEvent.click(list.getByRole("button", { name: /remove marker at/i }));
+    expect(list.queryByRole("button", { name: /jump to marker at/i })).toBeNull();
     expect(screen.queryByTestId("timeline-marker-pin")).toBeNull();
   });
 

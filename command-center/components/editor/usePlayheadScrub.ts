@@ -33,6 +33,7 @@ export function usePlayheadScrub({
     window.removeEventListener("pointercancel", endDrag);
   }).current;
   return {
+    "data-editor-playhead": "",
     onPointerDown: (e: PointerEvent<HTMLInputElement>) => {
       pointer.current = e.pointerType === "touch" ? "touch" : "mouse";
       // The release can land outside the slider, or be lost; the window hears it either way.

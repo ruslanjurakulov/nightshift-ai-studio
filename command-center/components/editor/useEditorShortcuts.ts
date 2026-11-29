@@ -120,8 +120,10 @@ export function useEditorShortcuts(p: {
         s.onClipInserted?.(out.id);
         return;
       }
-      const action = resolveShortcut(keyLike, focus);
-      if (!action) return;
+      // Mark the frame straight after scrubbing. The range keeps its own arrows, Home and End.
+      const atRuler = focus === "slider" && e.target instanceof Element && e.target.hasAttribute("data-editor-playhead");
+      const action = resolveShortcut(keyLike, atRuler ? "other" : focus);
+      if (!action || (atRuler && action !== "addMarker")) return;
       const s = ref.current;
       const fps = s.model.fps;
       switch (action) {

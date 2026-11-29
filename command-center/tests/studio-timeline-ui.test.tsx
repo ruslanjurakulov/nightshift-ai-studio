@@ -360,10 +360,14 @@ describe("keyboard", () => {
     render(<StudioTimeline filmStudio filmId={FILM} userId={userId} />);
     const ruler = await screen.findByTestId("ruler");
     seek("00:00:01:12");
-    fireEvent.keyDown(document.body, { key: "m" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Go to timecode,/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "m" });
     expect(ruler.querySelector('[data-personal-marker="37"]')).toBeTruthy();
     expect(ruler.querySelector(".tl-marker.is-in")).toBeNull();
     seek("00:00:05:00");
+    ruler.focus();
+    fireEvent.keyDown(ruler, { key: "m" });
+    expect(ruler.querySelector('[data-personal-marker="125"]')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Markers" }));
     fireEvent.click(await screen.findByRole("button", { name: /Jump to marker at 00:00:01:12/i }));
     expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:01:12");

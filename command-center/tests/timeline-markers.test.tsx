@@ -24,7 +24,8 @@ describe("timeline marker storage", () => {
 
   it("persists and isolates all workspace, member, project, and surface identities", () => {
     type MarkerProps = { scope: TimelineMarkerScope | null };
-    const mount = (scope: TimelineMarkerScope) => renderHook(({ scope }: MarkerProps) => useTimelineMarkers(scope, 25, 120),
+    const mount = (scope: TimelineMarkerScope) => renderHook<ReturnType<typeof useTimelineMarkers>, MarkerProps>(
+      ({ scope }) => useTimelineMarkers(scope, 25, 120),
       { initialProps: { scope } });
     const first = mount(film);
     act(() => { first.result.current.add(60.44); });

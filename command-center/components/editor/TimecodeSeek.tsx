@@ -67,6 +67,7 @@ export function TimecodeSeek({ value, total, fps, onSeek }: {
     }}>
       {draft === null ? (
         <button ref={trigger} type="button" className="tc-seek-open ns-tc"
+          data-timecode-trigger=""
           title={copy.label} aria-label={fmt(copy.open, { time: formatted })}
           disabled={!Number.isFinite(total) || total <= 0}
           onClick={() => setDraft(formatted)}>{formatted}</button>

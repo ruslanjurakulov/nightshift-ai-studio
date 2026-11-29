@@ -260,9 +260,12 @@ function Editor({ film, userId, stale, onSaved, onReload, actors }: { film: Time
   // effect it could be added after that press (the CI flakes on #824).
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !shortcutAllowed(e.target, inspectorRef.current)) return;
+      if (e.defaultPrevented) return;
       const a = keyAction(e);
       if (!a) return;
+      // Scrubbing or committing a timecode leaves focus on its control. M can mark that position directly.
+      const markingPosition = a === "addMarker" && e.target instanceof Element && e.target.matches(".tl-ruler, .tl-tc [data-timecode-trigger]");
+      if (!markingPosition && !shortcutAllowed(e.target, inspectorRef.current)) return;
       if (a === "addMarker" && (e.repeat || !markerScope || duration <= 0)) return;
       e.preventDefault();
       const p = pRef.current;
