@@ -124,7 +124,7 @@ describe("timeline marker controls", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add marker" }));
   });
 
-  it.each([["uz", "Markerlar", "Marker qo‘shish"], ["ru", "Метки", "Добавить метку"]] as const)(
+  it.each([["uz", "Markerlar", "Marker qoʻshish"], ["ru", "Метки", "Добавить метку"]] as const)(
     "keeps the controls labeled in %s", (locale, title, add) => {
       render(<Panel locale={locale} onSeek={vi.fn()} />);
       fireEvent.click(screen.getByRole("button", { name: title }));

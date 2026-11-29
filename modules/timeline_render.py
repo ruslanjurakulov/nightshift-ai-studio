@@ -211,6 +211,8 @@ def _picture(doc: dict, assets: dict, total_frames: int) -> List[Segment]:
                 kind=KIND_IMAGE if asset.kind == tl.ASSET_IMAGE else KIND_VIDEO,
                 # A still has no time inside it: only video seeks.
                 in_s=clip["in_s"] if asset.kind == tl.ASSET_VIDEO else 0.0,
+                at_source_end=(asset.kind == tl.ASSET_VIDEO and asset.duration_s is not None and clip["in_s"] > 0
+                               and clip["out_s"] >= round(asset.duration_s, 3)),
                 fit=clip["fit"],
                 fade_in_s=fade_in,
                 fade_out_s=fade_out,

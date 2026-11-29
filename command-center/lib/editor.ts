@@ -3523,10 +3523,26 @@ export function editPoints(model: EditorModel): number[] {
 /** The next (dir 1) or previous (dir -1) cut from timeline time `t`, or null when there is none that way. */
 export function nextEditPoint(model: EditorModel, t: number, dir: 1 | -1): number | null {
   const pts = editPoints(model);
+  const end = pts[pts.length - 1];
   // Half a millisecond: the playhead parked on a cut is AT it, so the key goes on to the next one.
-  if (dir > 0) return pts.find((p) => p > t + 0.0005) ?? null;
-  for (let i = pts.length - 1; i >= 0; i -= 1) if (pts[i] < t - 0.0005) return pts[i];
-  return null;
+  const next = dir > 0 ? pts.find((p) => p > t + 0.0005) : pts.reverse().find((p) => p < t - 0.0005);
+  if (next === undefined) return null;
+  // An interior cut is addressed in project frames. The end is also the playback stop.
+  return next === end ? end : frameAlignedEdge(next, model.fps);
+}
+
+/** Recover the original frame only when writing it as milliseconds reproduces the stored edge. */
+function frameAlignedEdge(edge: number, fps: number): number {
+  const frameTime = Math.round(edge * fps) / fps;
+  return ms(frameTime) === edge ? frameTime : edge;
+}
+
+/** Saved edges use milliseconds. An upward-rounded frame (e.g. frame 71 at 30fps → 2.367s)
+ *  is reached on that frame, and a seek to the stored edge itself must still reach it. */
+function reachedClipEdge(t: number, edge: number, fps: number): boolean {
+  if (t >= edge) return true;
+  if (edge - t > 0.0005) return false;
+  return t >= frameAlignedEdge(edge, fps);
 }
 
 /** The clip on screen at timeline time `t`, and where in its source that is. */
@@ -3537,7 +3553,7 @@ export function clipAt(
   const clips = layout(model.clips);
   for (let i = 0; i < clips.length; i += 1) {
     const c = clips[i];
-    if (t >= c.start_s && t < clipEnd(c))
+    if (reachedClipEdge(t, c.start_s, model.fps) && !reachedClipEdge(t, clipEnd(c), model.fps))
       return {
         clip: c,
         index: i,

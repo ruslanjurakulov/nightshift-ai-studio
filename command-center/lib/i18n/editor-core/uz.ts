@@ -113,7 +113,7 @@ export const coreUz: CoreDictionary = {
     edits: "Kursorni oldingi yoki keyingi kesimga oʻtkazish",
     markIn: "Kursor joyida kirish belgisi",
     markOut: "Kursor joyida chiqish belgisi",
-    addMarker: "Kursor joyiga shaxsiy belgi qo‘yish",
+    addMarker: "Kursor joyiga shaxsiy belgi qoʻyish",
     extract: "Belgilar orasini surib oʻchirish",
     lift: "Belgilar orasini koʻtarish (qora, hech narsa siljimaydi)",
     insert: "Nusxalangan klipni kursor joyiga qoʻyish",

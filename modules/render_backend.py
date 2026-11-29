@@ -865,12 +865,10 @@ def _segment_commands(
                                  length=length if frame_exact else None, extra_vf=ang + fades,
                                  fill=frame_exact, grade=grade, pre=pre)
         return [[ffmpeg, "-y", "-i", seg.path, *length, "-vf", vf, *common, str(out_path)], hold]
-    # KIND_VIDEO. -stream_loop -1: a source shorter than its slot is looped (as
-    # the MoviePy compositor does with vc.loop) instead of yielding a short
-    # clip that would drift every later cut off the audio timeline. -ss before
-    # -i is an input seek, frame-accurate when transcoding, and the output's
-    # timestamps start at 0 — so the fades above are relative to the cut.
-    inputs, chain = _video_source(seg, width, height, fps, full, stab=stab_filter(ffmpeg, seg, out_path.parent))
+    # -ss before -i seeks the source without decoding the preceding clip. The
+    # final frame cap keeps later clips on the timeline's video and audio grid.
+    inputs, chain = _video_source(seg, width, height, fps, full, stab=stab_filter(ffmpeg, seg, out_path.parent),
+                                  frame_exact=frame_exact)
     return [[ffmpeg, "-y", *inputs, *length, "-an",
              "-vf", (chain
                      + (move_filter(seg.move, width, height, full) if seg.move is not None else "")
@@ -910,6 +908,21 @@ def _source_range_s(seg: Segment) -> float:
     return seg.full_s * seg.speed
 
 
+def _video_seek(in_s: float, fps: int = 0) -> List[str]:
+    """Restore a frame-grid timestamp that the timeline rounded up to milliseconds."""
+    if in_s <= 0:
+        return []
+    stored = f"{in_s:.3f}"
+    if fps > 0:
+        boundary = round(in_s * fps) / fps
+        if boundary < in_s and f"{boundary:.3f}" == stored:
+            # FFmpeg's input seek has microsecond precision. Rounding upward
+            # a second time can still land just after the frame's source PTS.
+            micros = math.floor(boundary * 1_000_000)
+            return ["-ss", f"{micros}us"]
+    return ["-ss", stored]
+
+
 def stab_trf_path(seg: Segment, workdir: Path) -> Path:
     """Where the detect pass for this clip's source range is kept: named by what
     it analysed, so every piece of a cross-faded clip shares one."""
@@ -929,8 +942,7 @@ def stab_filter(ffmpeg: str, seg: Segment, workdir: Path) -> str:
     return "deshake=rx=32:ry=32:edge=3,"
 
 
-def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, height: int,
-                      ) -> List[tuple]:
+def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, height: int, *, fps: int = 0) -> List[tuple]:
     """``(trf path, part path, command)`` for each vidstab detect pass this
     segment needs (its own clip and, for a cross-fade, the incoming one), pure.
     The command writes ``part`` (the caller renames it to ``trf``)."""
@@ -942,7 +954,7 @@ def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, hei
             continue
         trf = stab_trf_path(s, out_path.parent)
         part = trf.with_name(f"{trf.name}.{os.getpid()}-{threading.get_ident()}.part")
-        seek = ["-ss", f"{s.in_s:.3f}"] if s.in_s > 0 else []
+        seek = _video_seek(s.in_s, fps)
         cmd = [ffmpeg, "-y", *seek, "-t", f"{_source_range_s(s):.3f}", "-i", s.path, "-an", "-vf",
                geometry_filter(s) + f"vidstabdetect=shakiness={STAB_SHAKINESS}:accuracy={STAB_ACCURACY}"
                f":result={_quote_filter_path(str(part))}", "-f", "null", "-"]
@@ -951,7 +963,7 @@ def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, hei
 
 
 def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
-                  tag: str = "", stab: str = "") -> tuple:
+                  tag: str = "", stab: str = "", *, frame_exact: bool = False) -> tuple:
     """``(input args, filter chain)`` that read a video clip and bring it to the
     output frame: forward (retimed first, then fitted — the chain this backend
     always had), reversed, or one held frame.
@@ -961,7 +973,7 @@ def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
     caps the range for that, timeline.REVERSE_MAX_BYTES), then retimes and
     resamples. It reads only the range (``-t``): a reversed clip is not looped.
     A frozen clip keeps its first frame and repeats it for the rest of the clip."""
-    seek = ["-ss", f"{seg.in_s:.3f}"] if seg.in_s > 0 else []
+    seek = _video_seek(seg.in_s, fps if frame_exact else 0)
     fit = _fit_for(seg)
     grade = grade_filter(seg)
     framed = (_scale_blur(width, height, fps, grade, tag) if fit is _scale_blur
@@ -977,16 +989,23 @@ def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
         span = full / fps * seg.speed          # seconds of SOURCE the clip plays
         return ([*seek, "-t", f"{span:.3f}", "-i", seg.path],
                 f"{geo}{framed},reverse,setpts=(PTS-STARTPTS)/{float(seg.speed):.3f},fps={fps}{sar}")
+    # An accurate seek into a looping input can deliver the next pass's frame
+    # on the last output timestamp. A clip cut to the source's end only needs
+    # that tail. Fill any normalization shortfall with its last decoded frame.
+    source_end = frame_exact and seg.at_source_end
+    loop = [] if source_end else ["-stream_loop", "-1"]
+    inputs = [*loop, *seek, "-i", seg.path]
+    pad = ",tpad=stop=-1:stop_mode=clone" if source_end else ""
     if seg.interpolate:
         # Slow motion made smoother: fit to the output frame, make in-between frames up to a rate
         # where every output frame of the slowest part is a different one, THEN retime and sample.
         slowest = seg.speed if seg.curve is None else min(s for _a, s in seg.curve.points)
-        return (["-stream_loop", "-1", *seek, "-i", seg.path],
-                f"{geo}{framed},format=yuv420p,minterpolate=fps={interp_fps(slowest, fps)}"
+        lookahead = ",tpad=stop=3:stop_mode=clone" if source_end else ""
+        return (inputs,
+                f"{geo}{framed}{lookahead},format=yuv420p,minterpolate=fps={interp_fps(slowest, fps)}"
                 ":mi_mode=mci:mc_mode=aobmc:vsbmc=1,"
-                + retime_filter(seg).rstrip(",") + f",fps={fps}{sar}")
-    return (["-stream_loop", "-1", *seek, "-i", seg.path],
-            retime_filter(seg) + geo + framed + sar)
+                + retime_filter(seg).rstrip(",") + f",fps={fps}{sar}{pad}")
+    return (inputs, retime_filter(seg) + geo + framed + sar + pad)
 
 
 def _xfade_side(seg: Segment, width: int, height: int, fps: int, seed: str,
@@ -1024,7 +1043,7 @@ def _xfade_side_body(seg: Segment, width: int, height: int, fps: int, seed: str,
         return (["-i", seg.path],
                 geometry_filter(seg) + ken_burns_filter(ken_burns_style(seed), width, height, fps, float(full))
                 + _then(grade) + ang)
-    inputs, chain = _video_source(seg, width, height, fps, full, tag, stab)
+    inputs, chain = _video_source(seg, width, height, fps, full, tag, stab, frame_exact=True)
     return inputs, chain + mv
 
 
@@ -1123,7 +1142,7 @@ def _normalize_segment(
     # tests that stand in for _run) makes exactly the call it always made.
     run = _run if deadline is None else (lambda c: _run(c, deadline=deadline))
     ensure_masks(seg, out_path.parent, width, height)
-    for trf, part, detect in segment_prepasses(ffmpeg, seg, out_path, width, height):
+    for trf, part, detect in segment_prepasses(ffmpeg, seg, out_path, width, height, fps=fps if frame_exact else 0):
         # vidstab's first pass. No quiet fallback if it fails: the clip was asked to be steadied.
         if trf.exists() and trf.stat().st_size > 0:
             continue
