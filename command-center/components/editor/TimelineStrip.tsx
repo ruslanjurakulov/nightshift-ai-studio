@@ -423,6 +423,7 @@ export function TimelineStrip({
                 <button
                   type="button"
                   onClick={() => onSelect({ kind: "clip", id: c.id })}
+                  data-editor-selected-clip={on ? "" : undefined}
                   aria-pressed={on}
                   aria-label={
                     x > 0

@@ -6,6 +6,22 @@ import type { CoreDictionary } from "./en";
  * QORALAMASI: ona tili egasi oʻqib chiqishi kerak.
  */
 export const coreUz: CoreDictionary = {
+  workareas: {
+    label: "Montaj boʻlimlari",
+    tracks: "Treklar",
+    media: "Media",
+    inspector: "Xossalar",
+    captions: "Subtitrlar",
+  },
+  clipInspector: {
+    tools: "Klip asboblari",
+    back: "Tanlangan klipga qaytish",
+    all: "Barchasi",
+    edit: "Montaj",
+    picture: "Tasvir",
+    audio: "Ovoz",
+    transition: "Oʻtish",
+  },
   timecode: {
     label: "Vaqt kodi orqali oʻtish",
     open: "Vaqt kodi orqali oʻtish, hozir {time}",

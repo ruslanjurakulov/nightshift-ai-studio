@@ -123,3 +123,102 @@
     padding-block: 12px;
   }
 }
+
+.editor-clip-nav {
+  display: grid;
+  gap: .55rem;
+}
+.editor-clip-source {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+}
+.editor-clip-source img,
+.editor-clip-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.25rem;
+  object-fit: cover;
+  border-radius: var(--ns-r-key);
+  background: var(--color-panel-2);
+  color: var(--color-muted);
+}
+.editor-clip-return {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: var(--ns-r-key);
+  color: var(--color-muted);
+}
+.editor-clip-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  border-block: 1px solid var(--color-border);
+  padding-block: .25rem;
+}
+.editor-clip-filters button {
+  display: flex;
+  min-width: 0;
+  min-height: 2.75rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  border-radius: var(--ns-r-key);
+  color: var(--color-muted);
+  font-size: .6875rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.editor-clip-filters button:hover,
+.editor-clip-return:hover {
+  color: var(--color-fg);
+  background: var(--color-panel-2);
+}
+.editor-clip-filters button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
+  font-weight: 650;
+}
+.editor-clip-section:not([hidden]) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .75rem;
+}
+
+.editor-mobile-areas { display: none; }
+@media (max-width: 1023.98px) {
+  .editor-mobile-areas {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .25rem;
+    margin-block-start: .3rem;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-key);
+  }
+  .editor-mobile-areas button {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    border-radius: var(--ns-r-key);
+    font-size: .75rem;
+    line-height: 1.15;
+    color: var(--color-fg);
+  }
+  .editor-mobile-areas button:hover,
+  .editor-mobile-areas button:focus-visible {
+    background: var(--color-accent-soft);
+    color: var(--color-primary);
+  }
+}

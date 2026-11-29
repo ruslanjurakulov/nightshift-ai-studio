@@ -5,6 +5,22 @@
  * native speaker read them.
  */
 export const coreEn = {
+  workareas: {
+    label: "Editing areas",
+    tracks: "Tracks",
+    media: "Media",
+    inspector: "Inspector",
+    captions: "Captions",
+  },
+  clipInspector: {
+    tools: "Clip tools",
+    back: "Return to selected clip",
+    all: "All",
+    edit: "Edit",
+    picture: "Picture",
+    audio: "Audio",
+    transition: "Transition",
+  },
   timecode: {
     label: "Go to timecode",
     open: "Go to timecode, currently {time}",
