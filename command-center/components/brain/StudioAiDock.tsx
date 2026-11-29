@@ -2,6 +2,7 @@
 
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { StudioAiDivider } from "./StudioAiDivider";
 import { REOPEN_STUDIO_AI } from "@/lib/brain/dock-nav";
 import { useI18n } from "@/lib/i18n/context";
 
@@ -46,6 +47,7 @@ export function StudioAiDock({ panel, children, scope, entry, panelHidden, conte
   const closeButton = useRef<HTMLButtonElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const focusToggle = useRef(false);
+  const layout = useRef<HTMLDivElement>(null);
 
   // Studio also writes ?brain after its first answer. That update belongs to the current visit and must not reopen a hidden dock.
   useEffect(() => {
@@ -80,7 +82,7 @@ export function StudioAiDock({ panel, children, scope, entry, panelHidden, conte
 
   return (
     <DockContext.Provider value={{ panelId, closeButton, collapse: () => showCollapsed(true), reveal: () => { if (collapsed) showCollapsed(false); } }}>
-      <div className={collapsed ? "grid min-w-0 gap-1" : "grid min-w-0 gap-4 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]"}>
+      <div ref={layout} className={collapsed ? "grid min-w-0 gap-1" : "ns-ai-split grid min-w-0 gap-4"}>
         {collapsed && (
           <button ref={openButton} id={REOPEN_STUDIO_AI} type="button"
             aria-expanded={false} aria-controls={panelId} aria-label={t.aiChat.shell.expand} title={t.aiChat.shell.expand}
@@ -89,6 +91,7 @@ export function StudioAiDock({ panel, children, scope, entry, panelHidden, conte
           </button>
         )}
         <div id={panelId} hidden={collapsed || panelHidden} className="min-w-0">{panel}</div>
+        {!collapsed && <StudioAiDivider layout={layout} panelId={panelId} scope={scope} />}
         <div hidden={contentHidden} className="min-w-0">{children}</div>
       </div>
     </DockContext.Provider>

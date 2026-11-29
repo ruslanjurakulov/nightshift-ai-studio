@@ -4,6 +4,7 @@ import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
+import { STUDIO_SPLIT } from "@/lib/brain/dock-nav";
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { StudioScenarioContext, type ScenarioOffer } from "./scenario-offer";
 import { SegTabs, tabPanelProps } from "./SegTabs";
@@ -66,9 +67,16 @@ export function StudioSplit({
   const [offer, setOffer] = useState<ScenarioOffer | null>(null);
   const scenarios = useMemo(() => ({ offer, setOffer }), [offer]);
   const shownTab = collapsed && tab === "chat" ? (hasPlan || phase || offer ? "plan" : "canvas") : tab;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusTab = useRef<SplitTab | null>(null);
   const tabRef = useRef(shownTab);
   tabRef.current = shownTab;
   const setTab = useCallback((next: SplitTab) => {
+    if (tabRef.current !== next) {
+      // The tab bar itself manages arrow-key focus. A button or composer inside a pane that closes needs a visible destination.
+      const activePanel = document.activeElement?.closest('[role="tabpanel"]');
+      focusTab.current = activePanel && rootRef.current?.dataset.tab && rootRef.current.contains(activePanel) ? next : null;
+    }
     setTabState(next);
     if (next === "chat") setUnread(false);
   }, []);
@@ -81,12 +89,16 @@ export function StudioSplit({
     setTab("chat");
   }
   useLayoutEffect(() => {
+    if (focusTab.current === shownTab) {
+      focusTab.current = null;
+      if (narrow && !focusReviewFor.current) document.getElementById(`${STUDIO_SPLIT}-tab-${shownTab}`)?.focus();
+    }
     const sessionId = focusReviewFor.current;
     if (!sessionId || shownTab !== "chat" || collapsed) return;
     focusReviewFor.current = null;
     const target = review?.sessionId === sessionId && review.element.isConnected ? review.element : chatPane.current;
     target?.focus();
-  }, [shownTab, collapsed, review]);
+  }, [shownTab, collapsed, review, narrow]);
   // A URL change that did not come from the current turn drops the previous conversation's tab status.
   const brain = params?.get("brain") ?? null;
   const lastBrain = useRef(brain);
@@ -122,14 +134,14 @@ export function StudioSplit({
           setPhase("thinking");
           if (a.session_id === null) {
             setHasPlan(false);
-            setTabState("plan");
+            setTab("plan");
           }
           return;
         }
         if (a.session_id !== current.current) return;
         setPhase(a.phase === "end" ? null : a.phase);
       }),
-    [],
+    [setTab],
   );
   useEffect(() => {
     const on = (e: Event) => {
@@ -150,9 +162,9 @@ export function StudioSplit({
       onBrainHandoff((h) => {
         if (h.session_id !== current.current) return;
         setHasPlan(true);
-        setTabState("plan");
+        setTab("plan");
       }),
-    [],
+    [setTab],
   );
 
   const chip =
@@ -164,7 +176,6 @@ export function StudioSplit({
   // Below 1024 px the chat fills the window from where it starts down to the app's tab bar: where it starts (under the banner, the
   // header, the tabs and the chip) is measured, as the canvas measures its own top (--cv-top), so the composer is never under the
   // tab bar (Pixel L-a: 78-82 px under it with a fixed guess).
-  const rootRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!narrow || !root) return;
@@ -176,7 +187,8 @@ export function StudioSplit({
     window.addEventListener("resize", size);
     return () => window.removeEventListener("resize", size);
   }, [narrow, shownTab, phase, hasPlan]);
-  const panelProps = (id: "chat" | "plan") => (narrow ? tabPanelProps("studio-split", id) : {});
+  // Plan and Canvas share a panel element. Name it after the active tab as the user navigates between them.
+  const panelProps = (id: "chat" | "plan") => narrow ? tabPanelProps(STUDIO_SPLIT, id, id === "plan" && shownTab === "canvas" ? "canvas" : id) : {};
   return (
     <StudioScenarioContext.Provider value={scenarios}>
       <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab, review, openReview } : null}>
@@ -191,7 +203,7 @@ export function StudioSplit({
               value={shownTab}
               onChange={setTab}
               label={p.views.label}
-              idBase="studio-split"
+              idBase={STUDIO_SPLIT}
               // One tabpanel holds both the plan and the canvas (the column): "canvas" controls it too.
               panelFor={(id) => (id === "chat" ? "chat" : "plan")}
               className="cv-tok plan-switch studio-split-tabs"

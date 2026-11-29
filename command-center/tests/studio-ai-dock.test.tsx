@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
-import { reopenCollapsedStudioAi } from "@/lib/brain/dock-nav";
+import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { dictionaries, type Locale } from "@/lib/i18n";
 import { I18nProvider } from "@/lib/i18n/context";
 
@@ -82,6 +82,28 @@ describe("the Studio AI dock", () => {
     expect(document.activeElement).toBe(close);
   });
 
+  it("resizes with the keyboard, remembers the width on reopen and isolates workspace preferences", async () => {
+    installFetch();
+    const view = render(studio());
+    const label = dictionaries.en.aiChat.shell.resize;
+    const divider = screen.getByRole("separator", { name: label });
+    fireEvent.keyDown(divider, { key: "ArrowRight" });
+    expect(divider.getAttribute("aria-valuenow")).toBe("376");
+    expect(divider.parentElement?.style.getPropertyValue("--studio-ai-width")).toBe("376px");
+    fireEvent.keyDown(divider, { key: "End" });
+    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.aiChat.shell.collapse }));
+    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.aiChat.shell.expand }));
+    expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe("520");
+    view.rerender(studio(null, "another-workspace"));
+    const other = screen.getByRole("separator");
+    expect(other.getAttribute("aria-valuenow")).toBe("360");
+    fireEvent.keyDown(other, { key: "Home" });
+    expect(other.getAttribute("aria-valuenow")).toBe("280");
+    fireEvent.doubleClick(other);
+    expect(other.getAttribute("aria-valuenow")).toBe("360");
+    await readyDraft(dictionaries.en.aiChat.shell.label);
+  });
+
   it.each(["en", "ru", "uz"] as const)("fills an editable brief in %s without submitting it", async (locale) => {
     const { turn } = installFetch();
     render(studio(null, scope, locale));
@@ -118,7 +140,7 @@ describe("the Studio AI dock", () => {
     const restore = screen.getByRole("button", { name: "Expand Nightshift AI" });
     expect(document.activeElement).toBe(restore);
     const preventDefault = vi.fn();
-    act(() => reopenCollapsedStudioAi({ preventDefault }));
+    act(() => revealHiddenStudioAi({ preventDefault }));
     expect(preventDefault).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Your storyboard is ready")).toBeTruthy();
     expect(screen.getByRole("textbox", { name: dictionaries.en.aiChat.shell.label })).toBe(draft);
@@ -273,7 +295,7 @@ describe("the Studio AI dock", () => {
     next.rerender(studio("new"));
     expect(screen.getByRole("button", { name: "Collapse Nightshift AI" })).toBeTruthy();
     const preventDefault = vi.fn();
-    reopenCollapsedStudioAi({ preventDefault });
+    revealHiddenStudioAi({ preventDefault });
     expect(preventDefault).not.toHaveBeenCalled();
   });
 });

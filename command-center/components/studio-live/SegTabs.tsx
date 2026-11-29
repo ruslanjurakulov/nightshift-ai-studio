@@ -75,8 +75,8 @@ export function SegTabs<K extends string>({
   );
 }
 
-export const tabPanelProps = (idBase: string, id: string) => ({
+export const tabPanelProps = (idBase: string, id: string, activeTab = id) => ({
   role: "tabpanel" as const,
   id: `${idBase}-panel-${id}`,
-  "aria-labelledby": `${idBase}-tab-${id}`,
+  "aria-labelledby": `${idBase}-tab-${activeTab}`,
 });
