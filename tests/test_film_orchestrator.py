@@ -427,9 +427,11 @@ class NarrationAudioTest(unittest.TestCase):
             subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
                             "-c:a", "libmp3lame", str(voice)], check=True, capture_output=True)
             media = fo.Media(None, root, tools)
-            self.assertGreater(media.duration(voice), 2.02)
-            self.assertEqual(media.narration_duration(voice, 8), 2)
-            self.assertEqual(media.narration_duration(voice, 1), 1)
+            # Some ffprobe versions subtract MP3 gapless padding from the container duration.
+            # Both must time the narration from real decoded samples, even when that header is wrong.
+            with mock.patch.object(media, "duration", side_effect=AssertionError("used container duration")):
+                self.assertEqual(media.narration_duration(voice, 8), 2)
+                self.assertEqual(media.narration_duration(voice, 1), 1)
             mixed = media.narration_mix([(voice, 0.25), (voice, 10.25)], root / "mixed.m4a")
             self.assertGreaterEqual(media.duration(mixed), 12.25)
             self.assertAlmostEqual(media.duration(mixed), 12.25, places=3)

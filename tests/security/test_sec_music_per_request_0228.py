@@ -80,6 +80,8 @@ def db():
         pytest.skip(f"{sec_db.DSN_ENV} is not set — the security lab needs a scratch Postgres")
     name = f"ns_music_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
+    with psycopg.connect(d.dsn) as c:
+        sec_db.take_off_0259_params(c)
     d.su("insert into auth.users (id, email) values (%s,'a@x.io')", [U_A])
     d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0228')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@x.io','owner')", [ORG, U_A])
@@ -113,6 +115,8 @@ def bare():
         pytest.skip(f"{sec_db.DSN_ENV} is not set")
     name = f"ns_music_bare_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
+    with psycopg.connect(d.dsn) as c:
+        sec_db.take_off_0259_params(c)
     try:
         yield d
     finally:

@@ -405,6 +405,10 @@ ON_0156 = (*ON_0156, "0236_film_clip_sound_gate.sql")
 #: 0239 (a film's key frame quoted the way it is made) replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes
 #: and refuses any other body: a sequence that leaves 0235 (so 0236) out leaves 0239 out too, and puts it back right after 0236.
 ON_0156 = (*ON_0156, "0239_film_keyframe_refs_quote.sql")
+MIGRATION_0259 = MIGRATIONS / "0259_video_edit_source_range.sql"
+MIGRATION_0260 = MIGRATIONS / "0260_video_edit_origin.sql"
+SEGMENT_MIGRATIONS = (MIGRATION_0259.name, MIGRATION_0260.name)
+ON_0156 = (*ON_0156, *SEGMENT_MIGRATIONS)
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -467,6 +471,7 @@ ROLLBACK_0257 = REPO / "docs" / "sql" / "rollback_0257_film_editor_handoff.sql"
 MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
+ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -505,7 +510,7 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            "0236_film_clip_sound_gate.sql",
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
            "0239_film_keyframe_refs_quote.sql")
-ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
+ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -950,12 +955,30 @@ CREATIVE_PARAMS_PROBLEM_0228 = "0570bb5a1f749b7e3d556c87443bf17b"
 def rollback_0228_body() -> str:
     """0228's rollback without its own begin / commit. Harmless where 0228 is not on (it puts a body back only from 0228's own)."""
     text = ROLLBACK_0228.read_text(encoding="utf-8")
-    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    return rollback_0259_validator() + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
 
 def has_0228(conn_or_session) -> bool:
     conn = getattr(conn_or_session, "conn", conn_or_session)
     return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228
+
+
+def rollback_0259_validator() -> str:
+    """Peel off the segment hunks in reverse order before replaying an earlier exact validator."""
+    return "".join(_remove_validator_hunk(path) for path in (MIGRATION_0260, MIGRATION_0259))
+
+
+def _remove_validator_hunk(path: Path) -> str:
+    hunk = path.read_text(encoding="utf-8").split("$insert$")[1]
+    return f"""do $undo$ declare body text := pg_get_functiondef('public.creative_params_problem(text,jsonb)'::regprocedure);
+               begin if strpos(body, $hunk${hunk}$hunk$) > 0 then
+                 execute replace(body, $hunk${hunk}$hunk$, '');
+               end if; end $undo$;
+"""
+
+
+def take_off_0259_params(conn) -> None:
+    conn.execute(rollback_0259_validator())
 
 
 def take_off_0228(conn_or_session) -> None:

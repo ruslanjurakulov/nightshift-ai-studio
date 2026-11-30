@@ -421,6 +421,9 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     # the source of a job it holds and attaches the job's library outputs
     "creative_source_problem": SERVICE,
     "creative_job_source": SERVICE,
+    "creative_job_source_checked": SERVICE,
+    "creative_job_segment_source": SERVICE,
+    "video_edit_valid_range": SERVICE,
     "attach_creative_job_assets": SERVICE,
     # voice tools (0050): a recording's length prices the job; read inside
     # creative_price only, never through the API

@@ -228,7 +228,23 @@ export const AUDIO_CAPABILITIES = ["t2v", "i2v"] as const satisfies readonly Cre
 /** Upscale factors 0046 accepts; the model must also list the factor (spec.upscale_factors). */
 export const UPSCALE_FACTORS = [2, 4] as const;
 
-/** Keys 0036 / 0046 / 0048 / 0050 / 0052 / 0055 / 0060 / 0070 / 0099's creative_params_problem accepts; anything else is refused there too. */
+/** Approved interval in the source file, in integer milliseconds. */
+export type SourceRange = readonly [number, number];
+
+export function isSourceRange(value: unknown): value is SourceRange {
+  return Array.isArray(value) && value.length === 2 &&
+    value.every(n => Number.isSafeInteger(n) && n >= 0 && n < 10_000_000_000) && value[0] < value[1];
+}
+
+/** The saved timeline address attached to a segment edit. The cursor is not part of the job. */
+export function parseEditorCut(value: unknown): { project: string; clip: string } | null {
+  if (typeof value !== "string") return null;
+  const parts = value.split(":");
+  if (parts.length !== 2 || !isUuid(parts[0]) || !/^[A-Za-z0-9_-]{1,64}$/.test(parts[1])) return null;
+  return { project: parts[0].toLowerCase(), clip: parts[1] };
+}
+
+/** Keys accepted by the creative quote and create routes. */
 export const PARAM_KEYS = [
   "prompt",
   "negative_prompt",
@@ -238,6 +254,8 @@ export const PARAM_KEYS = [
   "voice_id",
   "seed",
   "source_asset_id",
+  "source_range_ms",
+  "editor_cut",
   "factor",
   "style_kit_id",
   "target_language",
@@ -568,6 +586,10 @@ export function parseGenerationInput(
   const recorded = RECORDING_CAPABILITIES.includes(capability);
   const filmed = (VIDEO_FILE_CAPABILITIES as readonly string[]).includes(capability);
   const sourced = recorded || filmed || (PICTURE_SOURCE_CAPABILITIES as readonly string[]).includes(capability);
+  if ("source_range_ms" in params && (capability !== "video_edit" || mode !== "exact" || !isSourceRange(params.source_range_ms)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "source_range_ms requires an exact video edit with increasing integer milliseconds" }) };
+  if ("editor_cut" in params && (!isSourceRange(params.source_range_ms) || !parseEditorCut(params.editor_cut)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "editor_cut requires a saved project and clip for a segment edit" }) };
   if (sourced && !isUuid(params.source_asset_id))
     return {
       ok: false,
