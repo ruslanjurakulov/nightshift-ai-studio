@@ -2,6 +2,8 @@
 
 Owner: S5. Every stream builds against this file. A change to a field below is announced to Atlas first; it is never silent.
 
+[Nightshift Brain architecture and rollout (Uzbek)](NIGHTSHIFT_BRAIN_UZ.md)
+
 ## Names (the owner's decision, 20 Nov)
 
 - **Nightshift AI**: the single assistant a person talks to (chat, research, channel analysis, plan, approval, next action). It is the UI name of the panel.
