@@ -2,15 +2,16 @@
 
 import { useRef, useState } from "react";
 import { ClipRangePlayer } from "@/components/media/ClipRangePlayer";
-import { CopyCheck } from "lucide-react";
+import { CopyCheck, StepBack, StepForward } from "lucide-react";
+import { Timecode } from "@/components/ui/Timecode";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/Sheet";
 import { useI18n } from "@/lib/i18n/context";
 import { clipVersionStrings } from "@/lib/i18n/editor-clip-version";
 import { clipEnd, ms, soundLength, type EditorAsset, type SoundClip, type VideoClip } from "@/lib/editor";
-import { comparisonOffset, versionWindow, type WindowMode } from "@/lib/editorClipVersion";
+import { adjacentComparisonFrame, comparisonFrameNumber, comparisonOffset, versionWindow, type WindowMode } from "@/lib/editorClipVersion";
 
-export function ClipVersionSheet({ clip, playhead, original, files, offered, pinned, segmentResult, pause, apply }: {
-  clip: VideoClip | SoundClip; playhead: number; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; pinned?: boolean; segmentResult?: boolean;
+export function ClipVersionSheet({ clip, playhead, fps, original, files, offered, pinned, segmentResult, pause, apply }: {
+  clip: VideoClip | SoundClip; playhead: number; fps: number; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; pinned?: boolean; segmentResult?: boolean;
   pause: () => void; apply: (candidate: EditorAsset, mode: WindowMode) => void;
 }) {
   const { locale, t, fmt } = useI18n();
@@ -29,11 +30,27 @@ export function ClipVersionSheet({ clip, playhead, original, files, offered, pin
   const window = alternative && versionWindow(clip, alternative, mode);
   const source = after ? alternative : original;
   const range = after ? window : clip;
+  const frame = open && "speed" in clip ? comparisonFrameNumber(clip, position, fps) : null;
   const field = "min-h-11 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-sm";
   function rememberPosition() {
     if (media.current && media.current.readyState >= 1 && range) {
       offset.current = Math.max(0, Math.min(range.out_s - range.in_s, media.current.currentTime - range.in_s));
     }
+  }
+  function seekPreview(seconds: number | null) {
+    if (seconds === null || !range) return;
+    offset.current = seconds;
+    setPosition(seconds);
+    if (media.current && media.current.readyState >= 1) {
+      media.current.pause();
+      media.current.currentTime = range.in_s + seconds;
+    }
+  }
+  function stepFrame(dir: -1 | 1) {
+    if (!("speed" in clip)) return;
+    rememberPosition();
+    const currentFrame = comparisonFrameNumber(clip, offset.current, fps);
+    seekPreview(adjacentComparisonFrame(clip, currentFrame, fps, dir));
   }
   function compare(next: boolean) {
     rememberPosition();
@@ -83,14 +100,22 @@ export function ClipVersionSheet({ clip, playhead, original, files, offered, pin
               start={range.in_s} end={range.out_s} offset={offset} onPosition={setPosition} mediaRef={node => { media.current = node; }} onError={() => setFailed(true)} />
             : <p role="status">{c.missing}</p>}
           {source.viewUrl && !failed && <p className="m-0 text-sm tabular-nums">{fmt(c.position, { source: ms(range.in_s + position), offset: ms(position) })}</p>}
-          {source.viewUrl && !failed && <button type="button" className="btn-quiet min-h-11 justify-self-start px-3"
-            onClick={() => {
-              offset.current = anchor.current;
-              if (media.current && media.current.readyState >= 1) {
-                media.current.pause();
-                media.current.currentTime = range.in_s + anchor.current;
-              }
-            }}>{c.returnToPlayhead}</button>}
+          {source.viewUrl && !failed && frame !== null && (
+            <p className="m-0 text-sm">{c.timelinePosition} <Timecode format="frames" fps={fps} value={frame / fps} /></p>
+          )}
+          {source.viewUrl && !failed && <div className="flex flex-wrap gap-2">
+            {open && "speed" in clip && <>
+              <button type="button" className="btn-quiet min-h-11 min-w-11 justify-center gap-2 px-3"
+                disabled={adjacentComparisonFrame(clip, frame, fps, -1) === null} onClick={() => stepFrame(-1)}>
+                <StepBack size={16} aria-hidden />{c.previousFrame}
+              </button>
+              <button type="button" className="btn-quiet min-h-11 min-w-11 justify-center gap-2 px-3"
+                disabled={adjacentComparisonFrame(clip, frame, fps, 1) === null} onClick={() => stepFrame(1)}>
+                <StepForward size={16} aria-hidden />{c.nextFrame}
+              </button>
+            </>}
+            <button type="button" className="btn-quiet min-h-11 px-3" onClick={() => seekPreview(anchor.current)}>{c.returnToPlayhead}</button>
+          </div>}
           <p className="text-sm">{fmt(c.range, { start: range.in_s, end: range.out_s })}</p>
         </div>}
         {alternative && !window && <p role="status">{fmt(c.short, { end: mode === "aligned" ? clip.out_s : ms(clip.out_s - clip.in_s) })}</p>}

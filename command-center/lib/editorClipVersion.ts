@@ -1,5 +1,6 @@
-import { clipLength, ms, soundLength, sourceTimeAt, type EditorAsset, type EditorModel, type SoundClip, type VideoClip } from "@/lib/editor";
+import { clipEnd, clipLength, ms, soundLength, sourceTimeAt, type EditorAsset, type EditorModel, type SoundClip, type VideoClip } from "@/lib/editor";
 
+import { rampAbsolute, rampOutTime } from "./editorSpeedRamp";
 import type { ClipReturnTarget } from "./creative/improve";
 
 export type WindowMode = "aligned" | "segment";
@@ -18,6 +19,29 @@ export function comparisonOffset(clip: MediaClip, playhead: number) {
   const length = "speed" in clip ? clipLength(clip) : soundLength(clip);
   const time = playhead >= clip.start_s && playhead < clip.start_s + length ? playhead : clip.start_s;
   return "speed" in clip ? sourceTimeAt(clip, time) - clip.in_s : time - clip.start_s;
+}
+
+/** Project frame at this source offset. A scrub between frames keeps its fractional position. */
+export function comparisonFrameNumber(clip: VideoClip, offset: number, fps: number): number | null {
+  if (clip.freeze || fps <= 0) return null;
+  const span = clip.out_s - clip.in_s;
+  const source = Math.max(0, Math.min(span, offset));
+  const elapsed = clip.speed_curve?.length
+    ? rampOutTime(rampAbsolute(clip.speed_curve, span), source)
+    : (clip.reverse ? span - source : source) / clip.speed;
+  const frame = (clip.start_s + elapsed) * fps;
+  // A Studio return link stores whole milliseconds. A restored frame can be half a millisecond off-grid.
+  const nearest = Math.round(frame);
+  return Math.abs(frame - nearest) <= 0.000501 * fps ? nearest : frame;
+}
+
+/** Offset of the adjacent project frame strictly inside this cut, ready to seek either take. */
+export function adjacentComparisonFrame(clip: VideoClip, frame: number | null, fps: number, dir: -1 | 1): number | null {
+  if (frame === null) return null;
+  const number = dir === 1 ? Math.floor(frame) + 1 : Math.ceil(frame) - 1;
+  const time = number / fps;
+  if (time < clip.start_s || time >= clipEnd(clip)) return null;
+  return sourceTimeAt(clip, time) - clip.in_s;
 }
 
 /** A whole-source take uses the old timecodes. A take made from just this segment starts at zero. */

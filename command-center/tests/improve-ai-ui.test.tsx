@@ -473,6 +473,8 @@ describe("the editor", () => {
     }
     const take = loadedPlayer();
     expect(take.currentTime).toBe(0.5);
+    fireEvent.click(sheet.getByRole("button", { name: "Next frame" }));
+    expect(take.currentTime).toBeCloseTo(2 * (Math.floor(0.25 * model.fps) + 1) / model.fps);
     // Switch before the browser emits its next timeupdate event.
     take.currentTime = 0.875;
     fireEvent.click(sheet.getByRole("button", { name: "Original" }));

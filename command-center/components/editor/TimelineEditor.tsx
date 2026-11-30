@@ -1394,7 +1394,7 @@ export function TimelineEditor({
     const original = target && assets[target.asset_id];
     if (!target || !original || original.kind === "image" || (candidate && candidate.kind !== original.kind)) return null;
     const kind = original.kind;
-    return <ClipVersionSheet key={`version-${target.id}:${target.asset_id}:${target.in_s}:${target.out_s}`} clip={target} playhead={playhead} original={original} offered={candidate} pinned={pinned} segmentResult={pinned && segmentResult}
+    return <ClipVersionSheet key={`version-${target.id}:${target.asset_id}:${target.in_s}:${target.out_s}`} clip={target} playhead={playhead} fps={model.fps} original={original} offered={candidate} pinned={pinned} segmentResult={pinned && segmentResult}
       files={kind === "audio" ? soundFiles : videos} pause={() => {
         setPlaying(false);
         if (pinned && returnSelection) {
