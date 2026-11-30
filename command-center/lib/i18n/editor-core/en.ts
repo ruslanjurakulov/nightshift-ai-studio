@@ -6,6 +6,17 @@
  */
 export const coreEn = {
   referenceRhythm: {
+    videoFile: "Reference video",
+    mode: "Find in reference",
+    audioMode: "Audio accents",
+    pictureMode: "Shot changes",
+    pictureHint: "Scan up to {seconds} seconds of local video from its start, within the remaining timeline. Select a suggested time to review or split your own clip.",
+    readingVideo: "Finding shot changes…",
+    noCuts: "No distinct shot changes in the scanned interval. Try a reference with a hard cut.",
+    videoError: "Could not read the video frames. Choose another video.",
+    cancel: "Cancel scan",
+    split: "Split clip here",
+    splitBlocked: "Choose a point inside a clip that can be split.",
     title: "Reference rhythm",
     hint: "Choose a local reference. Its audio accents are mapped from the current playhead. Review them one at a time and keep the ones you want as editing markers.",
     file: "Reference video or audio",
@@ -19,8 +30,8 @@ export const coreEn = {
     seek: "Go to {time}",
     mark: "Keep marker",
     added: "Marker added",
-    prev: "Previous accents",
-    next: "Next accents",
+    prev: "Previous points",
+    next: "Next points",
   },
   sentencePlan: {
     noGap: "This sentence has no preceding caption gap of at least 0.7 seconds. Choose another sentence or trim manually.",

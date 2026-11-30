@@ -7,6 +7,17 @@ import type { CoreDictionary } from "./en";
  */
 export const coreUz: CoreDictionary = {
   referenceRhythm: {
+    videoFile: "Referens video",
+    mode: "Referensda nimani topish kerak",
+    audioMode: "Ovoz urgʻulari",
+    pictureMode: "Kadr almashishlari",
+    pictureHint: "Referensning boshidan {seconds} soniyagacha boʻlgan qismi taymlayndagi qolgan vaqt doirasida tekshiriladi. Taklif qilingan vaqtni bosib, oʻz klipingizni koʻring yoki shu yerda boʻling.",
+    readingVideo: "Kadr almashishlari qidirilmoqda…",
+    noCuts: "Tekshirilgan oraliqda keskin almashish topilmadi. Keskin oʻtishli videoni tanlang.",
+    videoError: "Videokadrlarni oʻqib boʻlmadi. Boshqa videoni tanlang.",
+    cancel: "Tahlilni bekor qilish",
+    split: "Klipni shu yerda boʻlish",
+    splitBlocked: "Boʻlish mumkin boʻlgan klip ichidagi vaqtni tanlang.",
     title: "Referens ritmi",
     hint: "Referensni qurilmangizdan tanlang. Uning ovoz urgʻulari ijro chizigʻidan boshlab taymlaynga moslanadi. Har birini koʻrib, keraklisini marker sifatida saqlang.",
     file: "Referens video yoki audio",
@@ -20,8 +31,8 @@ export const coreUz: CoreDictionary = {
     seek: "{time} ga oʻtish",
     mark: "Markerni saqlash",
     added: "Marker saqlandi",
-    prev: "Oldingi urgʻular",
-    next: "Keyingi urgʻular",
+    prev: "Oldingi nuqtalar",
+    next: "Keyingi nuqtalar",
   },
   sentencePlan: {
     noGap: "Bu jumladan oldin kamida 0,7 soniyalik subtitr oraligʻi yoʻq. Boshqa jumlani tanlang yoki taymlaynda qoʻlda kesing.",

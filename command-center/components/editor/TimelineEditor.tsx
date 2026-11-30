@@ -2087,6 +2087,7 @@ export function TimelineEditor({
               if (hit) setSelected({ kind: "clip", id: hit.clip.id });
             }} />
           <ReferenceRhythm key={projectId} position={playhead} duration={total} markers={markerModel}
+            canSplit={canSplitAtPlayhead} onSplit={splitAtPlayhead}
             onSeek={at => {
               seekToTime(at);
               const hit = clipAt(model, at);
