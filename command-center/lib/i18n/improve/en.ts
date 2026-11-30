@@ -17,6 +17,7 @@ export const improveEn = {
   cutTimes: "Selected cut {start}–{end} s",
   cutUnavailable: "This cut could not be opened",
   reopenCut: "Select the clip again on the timeline to restore its start and end times.",
+  resultPreview: "Preview edited cut",
   previewCut: "Preview selected cut",
   previewFailed: "This video preview could not be loaded.",
   changeCutSource: "Choosing a different video will price its full duration.",

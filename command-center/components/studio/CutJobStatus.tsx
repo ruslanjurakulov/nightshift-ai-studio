@@ -2,6 +2,8 @@
 
 import { Clapperboard } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ClipRangePlayer } from "@/components/media/ClipRangePlayer";
+import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { useChannelPath } from "@/lib/channels-client";
 import { completedCutHref, editorCutParams, sameVideoCut, type ClipReturnTarget } from "@/lib/creative/improve";
 import { coerceJobs, creditsLine, failureReason, isActiveStatus, isUnsuccessful, statusView, type StudioJob } from "@/lib/creative/studio";
@@ -18,6 +20,7 @@ export function CutJobStatus({ id, initial, context, receiptOrg, onPrepare }: {
 }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [lastJob, setJob] = useState(initial);
   const [read, setRead] = useState<"ok" | "stale" | "gone">("ok");
 
@@ -75,6 +78,10 @@ export function CutJobStatus({ id, initial, context, receiptOrg, onPrepare }: {
         {receiptOrg && <span className="text-[var(--color-muted)]"> · {creditsLine(t, job, locale)}</span>}
         {read === "stale" && <> · {t.regionEdit.jobStale}</>}
         {isUnsuccessful(job.status) && <> · {failureReason(t, job)}</>}
+        {href && receiptOrg && target && (
+          <ResultPreview key={`${job.result_asset_ids[0]}:${previewAttempt}`} id={job.result_asset_ids[0]}
+            seconds={target.outS - target.inS} retry={() => setPreviewAttempt(n => n + 1)} />
+        )}
         {href && (
           <span className="mt-2 flex">
             <a className="btn-primary min-h-11 w-full justify-center gap-2" href={path(href)}>
@@ -93,4 +100,24 @@ export function CutJobStatus({ id, initial, context, receiptOrg, onPrepare }: {
       </span>
     )}
   </>;
+}
+
+function ResultPreview({ id, seconds, retry }: { id: string; seconds: number; retry: () => void }) {
+  const { t } = useI18n();
+  const { urls } = useMediaUrls([id]);
+  const asset = urls.get(id);
+  const [failed, setFailed] = useState(false);
+  if (!asset) return <span className="mt-3 block">{t.gen.sourceLoading}</span>;
+  if (failed || asset.kind !== "video" || !asset.play) {
+    return <span className="mt-3 flex flex-wrap items-center gap-2">
+      {t.improveAi.previewFailed}
+      <button type="button" className="btn-quiet min-h-11" onClick={retry}>
+        {t.gen.sourceRetry}
+      </button>
+    </span>;
+  }
+  return <span className="mt-3 block">
+    <ClipRangePlayer kind="video" label={t.improveAi.resultPreview} src={asset.play}
+      start={0} end={Math.min(seconds, asset.durationS ?? seconds)} onError={() => setFailed(true)} />
+  </span>;
 }

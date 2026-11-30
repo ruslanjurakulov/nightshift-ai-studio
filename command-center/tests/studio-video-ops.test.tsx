@@ -160,6 +160,7 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
+      if (url === `/api/media/${VID}`) return json({ asset: { kind: "video", durationS: 4 }, urls: { proxy: `/api/media/file/${VID}/proxy` } });
       if (url.startsWith("/api/media")) return json(libraryBody);
       if (url === "/api/creative/quote") {
         quotes.push(JSON.parse(String(init?.body)));
@@ -576,6 +577,12 @@ describe("the composer", () => {
     const review = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
     expect(new URL(review.getAttribute("href")!, location.origin).searchParams.get("offset")).toBe("225");
     expect(screen.getByText("Soft amber light")).toBeTruthy();
+    const player = await screen.findByLabelText(t.improveAi.resultPreview);
+    expect(player.getAttribute("src")).toBe(`/api/media/file/${VID}/proxy#t=0,2.5`);
+    fireEvent.error(player);
+    fireEvent.click(screen.getByRole("button", { name: t.gen.sourceRetry }));
+    await screen.findByLabelText(t.improveAi.resultPreview);
+    expect(screen.queryByTestId("gen-canvas")).toBeNull();
     expect(quotes).toHaveLength(quotesBeforeReload);
     fireEvent.click(screen.getByRole("button", { name: t.improveAi.newCutEdit }));
     await screen.findByRole("button", { name: "Generate · 7 credits" });

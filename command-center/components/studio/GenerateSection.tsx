@@ -350,6 +350,10 @@ export function GenerateSection({
     </p>
   ) : null;
 
+  if (receipt && project && returnTarget) {
+    return <div className="mx-auto grid w-full max-w-2xl gap-3">{fromProject}{panel}</div>;
+  }
+
   if (desk) {
     const tools = DESK_TOOLS[desk];
     const deskHas = (c: (typeof tools)[number]) => tools.includes(c);

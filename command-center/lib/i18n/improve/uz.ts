@@ -14,6 +14,7 @@ export const improveUz: ImproveDictionary = {
   cutTimes: "Tanlangan kesim {start}–{end} s",
   cutUnavailable: "Bu kesimni ochib boʻlmadi",
   reopenCut: "Boshlanish va tugash vaqtlarini tiklash uchun taymlaynda klipni qayta tanlang.",
+  resultPreview: "Tahrirlangan kesimni koʻrish",
   previewCut: "Tanlangan kesimni koʻrish",
   previewFailed: "Videoning shu kesimini yuklab boʻlmadi.",
   changeCutSource: "Boshqa video tanlasangiz, narx uning toʻliq davomiyligi boʻyicha hisoblanadi.",
