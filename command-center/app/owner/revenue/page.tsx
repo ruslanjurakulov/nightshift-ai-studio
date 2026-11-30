@@ -14,7 +14,7 @@ import { loadOwnerFacts } from "../_facts";
 export const dynamic = "force-dynamic";
 
 /** Owner Console — Revenue, from the owner's facts (0182's money rows: the same figures as Owner Analytics). Read-only. */
-export default async function OwnerConsoleRevenue({ searchParams }: { searchParams?: TrendSearch } = {}) {
+export default async function OwnerConsoleRevenue({ searchParams }: { searchParams?: TrendSearch }) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;

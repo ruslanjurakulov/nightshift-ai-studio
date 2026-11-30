@@ -15,7 +15,7 @@ import { loadOwnerFacts } from "../_facts";
 export const dynamic = "force-dynamic";
 
 /** Owner Console — Users & plans, from the owner's facts. Owner check first; read-only. */
-export default async function OwnerConsoleUsers({ searchParams }: { searchParams?: TrendSearch } = {}) {
+export default async function OwnerConsoleUsers({ searchParams }: { searchParams?: TrendSearch }) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;

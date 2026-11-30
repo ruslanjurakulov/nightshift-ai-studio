@@ -109,7 +109,7 @@ describe("users page: a customer-typed workspace name cannot reorder the text ar
     vi.resetModules();
     vi.doMock("@/app/owner/_facts", () => ({ loadOwnerFacts: async () => s.load }));
     const mod = await import("../app/owner/users/page");
-    const html = renderToStaticMarkup((await mod.default()) as ReactElement);
+    const html = renderToStaticMarkup((await mod.default({})) as ReactElement);
     expect(html).toMatch(/<bdi[^>]*>‮evil co<\/bdi>|dir="auto"[^>]*>‮evil co</);
   });
 });

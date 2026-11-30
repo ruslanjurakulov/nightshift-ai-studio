@@ -101,7 +101,7 @@ function facts(over: Partial<OwnerFacts> = {}): OwnerFacts {
   };
 }
 // The markup escapes an apostrophe; the tests compare the text a person reads.
-const html = async (mod: { default: () => Promise<ReactElement> }) => renderToStaticMarkup(await mod.default()).replace(/&#x27;/g, "'");
+const html = async (mod: { default: (props: Record<string, never>) => Promise<ReactElement> }) => renderToStaticMarkup(await mod.default({})).replace(/&#x27;/g, "'");
 const pages = {
   overview: () => import("../app/owner/page"),
   users: () => import("../app/owner/users/page"),
@@ -121,7 +121,7 @@ describe("owner console pages from the owner's facts", () => {
   it.each(Object.keys(pages))("%s: anyone but the owner gets the 404 before the facts are read", async (k) => {
     s.owner = false;
     const mod = await pages[k as keyof typeof pages]();
-    await expect(mod.default()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(mod.default({})).rejects.toThrow("NEXT_NOT_FOUND");
     expect(s.loadCalls).toBe(0);
   });
 
