@@ -7,6 +7,13 @@ import type { CoreDictionary } from "./en";
  */
 export const coreRu: CoreDictionary = {
   referenceRhythm: {
+    previousPoint: "Предыдущая точка",
+    nextPoint: "Следующая точка",
+    guideLane: "Ориентиры референса",
+    laneHelp: "Выберите точку. Используйте стрелки для перехода между ближайшими точками.",
+    clearGuide: "Очистить ориентиры референса",
+    onDevice: "Предложенные метки времени хранятся в этом браузере для этого проекта.",
+    sessionOnly: "Предложенные метки времени доступны в текущем сеансе.",
     videoFile: "Референсное видео",
     mode: "Что найти в референсе",
     audioMode: "Звуковые акценты",

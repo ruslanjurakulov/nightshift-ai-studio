@@ -7,37 +7,41 @@ import type { TimelineMarkerModel } from "@/components/timeline/useTimelineMarke
 import { beatsFor, type BeatsResult } from "@/lib/editorBeats";
 import { visualCutsFor, VISUAL_SCAN_SECONDS } from "@/lib/editorReferenceCuts";
 import { MAX_WAVEFORM_BYTES } from "@/lib/waveform";
+import type { ReferenceGuide, ReferenceMode } from "./useReferenceGuide";
 import { useI18n } from "@/lib/i18n/context";
 
 const PAGE_SIZE = 8;
 
-type Mode = "audio" | "picture";
 type Result = Exclude<BeatsResult, { status: "ready" }> | { status: "reading" | "videoError" } | { status: "ready"; points: number[] };
 
-export function ReferenceRhythm({ position, duration, markers, onSeek, canSplit, onSplit }: {
-  position: number; duration: number; markers: TimelineMarkerModel; onSeek: (seconds: number) => void;
+export function ReferenceRhythm({ position, duration, markers, guide, onReview, canSplit, onSplit }: {
+  position: number; duration: number; markers: TimelineMarkerModel; guide: ReferenceGuide; onReview: (frame: number) => void;
   canSplit: boolean; onSplit: () => void;
 }) {
   const w = useI18n().t.editor.core.referenceRhythm;
-  const [result, setResult] = useState<Result | null>(null);
+  const [result, setResult] = useState<Exclude<Result, { status: "ready" }> | null>(null);
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<File | null>(null);
-  const [mode, setMode] = useState<Mode>("audio");
-  const [reviewedFrame, setReviewedFrame] = useState<number | null>(null);
+  const [chosenMode, setMode] = useState<ReferenceMode | null>(null);
+  const mode = chosenMode ?? guide.plan?.mode ?? "audio";
   const [anchor, setAnchor] = useState(0);
   const [page, setPage] = useState(0);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
 
-  async function read(file: File, analysis: Mode, at: number) {
+  async function read(file: File, analysis: ReferenceMode, at: number) {
     active.current?.abort();
     const job = new AbortController();
     active.current = job;
     setSource(file);
     setAnchor(at);
     setPage(0);
-    setReviewedFrame(null);
-    if (file.size > MAX_WAVEFORM_BYTES) { setResult({ status: "too_large" }); return; }
+    if (file.size > MAX_WAVEFORM_BYTES) {
+      guide.setScanning(false);
+      setResult({ status: "too_large" });
+      return;
+    }
+    guide.setScanning(true);
     setResult({ status: "reading" });
     let url: string | undefined;
     try {
@@ -49,27 +53,38 @@ export function ReferenceRhythm({ position, duration, markers, onSeek, canSplit,
         const sound = await beatsFor(null, url, null);
         next = sound.status === "ready" ? { status: "ready", points: sound.beats } : sound;
       }
-      if (!job.signal.aborted) setResult(next);
+      if (!job.signal.aborted) {
+        if (next.status === "ready") {
+          guide.replace({ mode: analysis, anchor: at, points: next.points });
+          setResult(null);
+        } else setResult(next);
+      }
     } catch {
       if (!job.signal.aborted) setResult({ status: analysis === "picture" ? "videoError" : "unavailable" });
     } finally {
+      if (!job.signal.aborted) guide.setScanning(false);
       if (url) URL.revokeObjectURL(url);
     }
   }
 
   const fps = markers.fps;
-  const frames = result?.status === "ready" ? [...new Set(result.points.map(t => Math.round((anchor + t) * fps))
-    .filter(frame => frame >= 0 && frame < duration * fps))] : [];
+  const { frames, selected } = guide;
+  useEffect(() => {
+    if (selected !== null) {
+      const index = frames.indexOf(selected);
+      if (index >= 0) setPage(Math.floor(index / PAGE_SIZE));
+    }
+  }, [frames, selected]);
   const lastPage = Math.max(0, Math.ceil(frames.length / PAGE_SIZE) - 1);
   const visiblePage = Math.min(page, lastPage);
   const clock = (seconds: number) => formatTimecode(seconds, "frames", { fps });
-  let message = "";
-  if (result?.status === "ready") {
-    message = mode === "picture" ? w.noCuts : w.empty;
-    if (frames.length) message = w.found.replace("{count}", String(frames.length)).replace("{time}", clock(anchor));
-  } else if (result) {
-    message = result.status === "reading" && mode === "picture" ? w.readingVideo : w[result.status];
-  }
+  const plan = guide.plan;
+  const scanMessage = result
+    ? result.status === "reading" && mode === "picture" ? w.readingVideo : w[result.status]
+    : "";
+  const summary = plan && (frames.length
+    ? w.found.replace("{count}", String(frames.length)).replace("{time}", clock(plan.anchor))
+    : plan.mode === "picture" ? w.noCuts : w.empty);
   const fileLabel = mode === "picture" ? w.videoFile : w.file;
   return (
     <details className="panel min-w-0 p-3" data-reference-rhythm="" onToggle={e => setOpen(e.currentTarget.open)}>
@@ -94,19 +109,31 @@ export function ReferenceRhythm({ position, duration, markers, onSeek, canSplit,
           }} />
         </label>
         {source && <span className="min-w-0 break-all text-sm">{source.name}</span>}
-        {message && <p role="status" className="m-0 text-sm">{message}</p>}
+        {scanMessage && <p role="status" className="m-0 text-sm">{scanMessage}</p>}
+        {summary && <div className="grid min-w-0 gap-1">
+          <p role="status" className="m-0 text-sm">{plan?.mode === "picture" ? w.pictureMode : w.audioMode} · {summary}</p>
+          <p className="m-0 text-xs">{guide.temporary ? w.sessionOnly : w.onDevice}</p>
+          <button type="button" className="btn-quiet min-h-11 w-fit"
+            onClick={() => {
+              active.current?.abort();
+              guide.replace(null);
+              setResult(null);
+              setSource(null);
+              setPage(0);
+            }}>{w.clearGuide}</button>
+        </div>}
         {mode === "picture" && result?.status === "reading" && <button type="button" className="btn-quiet min-h-11 w-fit"
-          onClick={() => { active.current?.abort(); setResult(null); }}>{w.cancel}</button>}
+          onClick={() => { active.current?.abort(); guide.setScanning(false); setResult(null); }}>{w.cancel}</button>}
         {frames.length > 0 && <ul className="m-0 grid min-w-0 gap-1 p-0">
           {frames.slice(visiblePage * PAGE_SIZE, (visiblePage + 1) * PAGE_SIZE).map(frame => {
             const at = frame / fps;
             const added = markers.markers.some(m => m.inRange && m.frame === frame);
             const time = clock(at);
             return <li key={frame} className="flex min-w-0 flex-wrap gap-2">
-              <button type="button" className="ns-chip min-h-11" aria-label={w.seek.replace("{time}", time)} onClick={() => { onSeek(at); setReviewedFrame(frame); }}>{time}</button>
+              <button type="button" className="ns-chip min-h-11" aria-label={w.seek.replace("{time}", time)} onClick={() => onReview(frame)}>{time}</button>
               <button type="button" className="btn-quiet min-h-11" disabled={added || !markers.canAdd}
                 aria-label={`${added ? w.added : w.mark} · ${time}`} onClick={() => markers.add(at)}>{added ? w.added : w.mark}</button>
-              {reviewedFrame === frame && Math.abs(position - at) < 0.0005 && <button type="button"
+              {selected === frame && Math.abs(position - at) < 0.0005 && <button type="button"
                 className="btn-quiet min-h-11" disabled={!canSplit} onClick={onSplit}
                 title={canSplit ? w.split : w.splitBlocked}>{w.split}</button>}
             </li>;

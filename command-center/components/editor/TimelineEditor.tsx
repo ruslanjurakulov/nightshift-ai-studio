@@ -160,6 +160,8 @@ import type { CoreAction } from "./useEditorShortcuts";
 import { DraftBanner } from "./DraftBanner";
 import { useEditorDraft } from "./useEditorDraft";
 import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { useReferenceGuide } from "./useReferenceGuide";
+import { ReferenceGuideLane, ReferenceGuideSteps } from "./ReferenceGuideLane";
 import { ReferenceRhythm } from "./ReferenceRhythm";
 import { SentenceEditPlan } from "./SentenceEditPlan";
 import { FilmOriginalPlayer, FilmOriginalSound } from "./FilmOriginal";
@@ -505,6 +507,8 @@ export function TimelineEditor({
   const markerScope = useMemo(() => userId && orgId
     ? { kind: "editor" as const, projectId, userId, orgId }
     : null, [projectId, userId, orgId]);
+  const guideKey = markerScope ? `nightshift:reference-guide:v1:${JSON.stringify([userId, orgId, projectId])}` : null;
+  const referenceGuide = useReferenceGuide(guideKey, model.fps, total);
   const markerModel = useTimelineMarkers(markerScope, model.fps, total);
   const markerTimes = useMemo(
     () => markerModel.markers.filter(marker => marker.inRange).map(marker => marker.seconds),
@@ -882,6 +886,13 @@ export function TimelineEditor({
       ? (clips.find((c) => c.id === selected.id) ?? null)
       : null;
   const canSplitAtPlayhead = clip !== null && canSplit(model, clip.id, playhead);
+  function reviewReferenceFrame(frame: number) {
+    const at = frame / model.fps;
+    referenceGuide.select(frame);
+    seekToTime(at);
+    const hit = clipAt(model, at);
+    if (hit) setSelected({ kind: "clip", id: hit.clip.id });
+  }
   function splitAtPlayhead() {
     if (!clip) return;
     const out = splitClip(model, clip.id, playhead);
@@ -2086,17 +2097,18 @@ export function TimelineEditor({
               const hit = clipAt(next, seconds);
               if (hit) setSelected({ kind: "clip", id: hit.clip.id });
             }} />
-          <ReferenceRhythm key={projectId} position={playhead} duration={total} markers={markerModel}
-            canSplit={canSplitAtPlayhead} onSplit={splitAtPlayhead}
-            onSeek={at => {
-              seekToTime(at);
-              const hit = clipAt(model, at);
-              if (hit) setSelected({ kind: "clip", id: hit.clip.id });
-            }} />
+          <ReferenceRhythm key={guideKey ?? projectId} position={playhead} duration={total} markers={markerModel}
+            guide={referenceGuide} onReview={reviewReferenceFrame} canSplit={canSplitAtPlayhead} onSplit={splitAtPlayhead} />
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
             playhead={playhead} total={total} onFollowPlayback={view.followPlayback} />
+          {referenceGuide.frames.length > 0 && <ReferenceGuideSteps frames={referenceGuide.frames} fps={model.fps}
+            playhead={playhead} onReview={reviewReferenceFrame} />}
           <TimelineStrip
+            referenceLane={referenceGuide.plan && referenceGuide.frames.length > 0 && (
+              <ReferenceGuideLane frames={referenceGuide.frames} mode={referenceGuide.plan.mode} fps={model.fps}
+                duration={total} playhead={playhead} onReview={reviewReferenceFrame} />
+            )}
             proposal={proposal}
             rulerScrub={scrub}
             tool={tool}

@@ -1,7 +1,7 @@
 "use client";
 
 import type { SentenceProposal } from "@/lib/editorSentencePlan";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { SoundWave } from "./SoundWave";
@@ -116,6 +116,7 @@ export function TimelineStrip({
   tool = "trim",
   marks,
   proposal,
+  referenceLane,
   markerTimes = [],
   onSeekMarker,
   onToolEdit,
@@ -154,6 +155,7 @@ export function TimelineStrip({
   /** The in / out marks, drawn over the lanes (editor state, never saved). */
   marks?: Marks;
   proposal?: SentenceProposal | null;
+  referenceLane?: ReactNode;
   markerTimes?: readonly number[];
   onSeekMarker?: (seconds: number) => void;
   /** A roll, slip or slide gesture: `commit` false while dragging (the editor keeps one undo step for it). */
@@ -323,6 +325,7 @@ export function TimelineStrip({
         className="ns-lanes-root relative flex flex-col gap-1.5"
         style={{ minWidth: `max(${(view?.zoom ?? 1) * 100}%, ${clips.length * 122}px)` }}
       >
+        {referenceLane}
         {proposal && onSeekMarker && (
           <div role="group" aria-label={te.core.sentencePlan.pending} data-edit-proposals="">
             {([["cut", proposal.cutEnd], ["sound", proposal.soundEnd]] as const).map(([kind, end]) => {

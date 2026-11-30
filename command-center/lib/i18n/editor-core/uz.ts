@@ -7,6 +7,13 @@ import type { CoreDictionary } from "./en";
  */
 export const coreUz: CoreDictionary = {
   referenceRhythm: {
+    previousPoint: "Oldingi nuqta",
+    nextPoint: "Keyingi nuqta",
+    guideLane: "Referens nuqtalari",
+    laneHelp: "Taklif qilingan nuqtani tanlang. Yaqin nuqtalarga oʻtish uchun strelka tugmalaridan foydalaning.",
+    clearGuide: "Referens nuqtalarini tozalash",
+    onDevice: "Taklif qilingan vaqtlar shu brauzerda ushbu loyiha uchun saqlanadi.",
+    sessionOnly: "Taklif qilingan vaqtlar shu seans davomida mavjud.",
     videoFile: "Referens video",
     mode: "Referensda nimani topish kerak",
     audioMode: "Ovoz urgʻulari",

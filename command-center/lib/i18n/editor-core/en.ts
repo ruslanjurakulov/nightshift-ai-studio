@@ -6,6 +6,13 @@
  */
 export const coreEn = {
   referenceRhythm: {
+    previousPoint: "Previous point",
+    nextPoint: "Next point",
+    guideLane: "Reference guide",
+    laneHelp: "Select a suggested point. Use the arrow keys to review nearby points.",
+    clearGuide: "Clear reference guide",
+    onDevice: "Suggested times stay in this browser for this project.",
+    sessionOnly: "Suggested times are available for this session.",
     videoFile: "Reference video",
     mode: "Find in reference",
     audioMode: "Audio accents",

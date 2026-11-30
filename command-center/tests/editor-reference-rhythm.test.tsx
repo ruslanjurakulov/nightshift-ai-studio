@@ -3,18 +3,20 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { ReferenceRhythm } from "@/components/editor/ReferenceRhythm";
 import { useTimelineMarkers } from "@/components/timeline/useTimelineMarkers";
+import { useReferenceGuide } from "@/components/editor/useReferenceGuide";
 import { beatsFor } from "@/lib/editorBeats";
 import { visualCutsFor } from "@/lib/editorReferenceCuts";
 import { I18nProvider } from "@/lib/i18n/context";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/editorReferenceCuts", () => ({ visualCutsFor: vi.fn(), VISUAL_SCAN_SECONDS: 60 }));
-vi.mock("@/lib/editorBeats", () => ({ beatsFor: vi.fn() }));
+vi.mock("@/lib/editorBeats", () => ({ beatsFor: vi.fn(), MAX_BEATS: 5000 }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 function Editor({ seek }: { seek: (at: number) => void }) {
   const markers = useTimelineMarkers({ kind: "editor", userId: "u", orgId: "o", projectId: "p" }, 25, 5);
-  return <I18nProvider locale="en"><ReferenceRhythm markers={markers} position={2} duration={5} onSeek={seek} canSplit={false} onSplit={() => {}} /></I18nProvider>;
+  const guide = useReferenceGuide(null, 25, 5);
+  return <I18nProvider locale="en"><ReferenceRhythm markers={markers} position={2} duration={5} guide={guide} onReview={frame => { guide.select(frame); seek(frame / 25); }} canSplit={false} onSplit={() => {}} /></I18nProvider>;
 }
 
 it("maps local beats to unique in-range project frames and keeps only explicitly selected markers", async () => {
