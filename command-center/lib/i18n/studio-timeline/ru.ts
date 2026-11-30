@@ -63,6 +63,8 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   plannedLength: "план {t}",
   moveEarlier: "Сдвинуть сцену раньше",
   moveLater: "Сдвинуть сцену позже",
+  levelSaving: "Сохраняем настройки звука…",
+  levelSaved: "Настройки звука сохранены.",
   levelSaveFailed: "Не удалось сохранить уровень. Возвращено сохранённое значение.",
   waveSkipped: "Волна не показана для длинного звука",
   footageShort: "Мало отснятого: фильм не примет эту сцену",

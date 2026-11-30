@@ -17,7 +17,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Activity, ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
+import { Activity, ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, SlidersHorizontal, ZoomIn } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/Sheet";
 import { TimecodeSeek } from "@/components/editor/TimecodeSeek";
 import { TimelineMarkers, useTimelineMarkers, type TimelineMarkerScope } from "@/components/timeline/TimelineMarkers";
@@ -33,6 +33,7 @@ import {
   chosenClip,
   chosenKeyframe,
   chosenShots,
+  coerceTimelineFilm,
   keyAction,
   layoutTimeline,
   narrationTake,
@@ -147,6 +148,11 @@ const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: 
 type Busy = null | "reorder" | "gain";
 type LevelKey = "music_gain_db" | "duck_db";
 type LevelChanges = Partial<Record<LevelKey, number>>;
+type MusicControls = {
+  values: Record<LevelKey, number | null>;
+  disabled: boolean;
+  onChange: (key: LevelKey, db: number) => void;
+};
 
 function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; initialSceneId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
   const path = useChannelPath();
@@ -368,10 +374,17 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     try {
       const { res, json } = await patchFilm(patch);
       if (res.ok) {
-        onSaved((json as { film?: unknown } | null)?.film);
-        return;
-      }
-      if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
+        const raw = (json as { film?: unknown } | null)?.film;
+        const saved = coerceTimelineFilm(raw);
+        if (saved?.view.film.id === view.film.id
+          && (patch.music_gain_db === undefined || saved.musicGainDb === patch.music_gain_db)
+          && (patch.duck_db === undefined || saved.duckDb === patch.duck_db)) {
+          onSaved(raw);
+          say(c.levelSaved);
+          return;
+        }
+        onReload();
+      } else if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
       say(c.levelSaveFailed);
     } catch {
       say(c.levelSaveFailed);
@@ -390,6 +403,15 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     }, LEVEL_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [pendingLevels]);
+
+  const musicControls: MusicControls = {
+    values: { music_gain_db: pendingLevels?.music_gain_db ?? film.musicGainDb, duck_db: pendingLevels?.duck_db ?? film.duckDb },
+    disabled: !view.editable || busy !== null,
+    onChange: queueLevel,
+  };
+  const audioStatus = pendingLevels ? c.levelSaving
+    : notice === c.levelSaved || notice === c.levelSaveFailed || notice === c.levelBusy ? notice
+    : null;
 
   const seg = segmentAt(cur, p.t);
   const curUrls = seg ? media.urls.get(seg.assetId) : undefined;
@@ -472,7 +494,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
           </div>
           {transport}
         </section>
-        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={queueLevel} pendingLevels={pendingLevels} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
+        {!narrow && <Inspector refEl={inspectorRef} film={film} clip={sel} musicControls={musicControls} statusWord={statusWord} footer={assemble} />}
       </div>
 
       <div className="tl-trow">
@@ -558,7 +580,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
       </div>
 
       <div className="tl-phonebar">
-        <span />
+        {narrow && <MobileAudioSettings film={film} controls={musicControls} status={audioStatus} statusWord={statusWord} />}
         {transport}
         {narrow ? assemble : null}
       </div>
@@ -1004,18 +1026,14 @@ function Inspector({
   refEl,
   film,
   clip,
-  onGain,
-  pendingLevels,
-  busy,
+  musicControls,
   statusWord,
   footer,
 }: {
   refEl: React.RefObject<HTMLElement | null>;
   film: TimelineFilm;
   clip: TimelineClip | null;
-  onGain: (key: LevelKey, db: number) => void;
-  pendingLevels: LevelChanges | null;
-  busy: boolean;
+  musicControls: MusicControls;
   statusWord: (s: string) => string;
   footer: ReactNode;
 }) {
@@ -1026,7 +1044,6 @@ function Inspector({
   const take = scene ? chosenClip(scene, film.sceneTakes.get(scene.id) ?? []) : null;
   const music = clip?.track === "A2";
   const editable = film.view.editable;
-  const db = (v: number | null) => (v === null ? c.notSet : fmt(c.db, { n: v.toFixed(1) }));
   const sceneStatus = scene ? ((filmStudioStrings(locale).sceneStatus as Record<string, string>)[scene.status] ?? scene.status) : c.unknown;
 
   return (
@@ -1058,7 +1075,7 @@ function Inspector({
         {tab === "audio" && (
           <>
             {music ? (
-              <LevelSlider label={c.level} value={pendingLevels?.music_gain_db ?? film.musicGainDb} db={db} disabled={!editable || busy} onChange={(v) => onGain("music_gain_db", v)} testid="music-level" />
+              <MusicLevel setting="music_gain_db" controls={musicControls} />
             ) : (
               <OffRow label={c.level} note={c.notAvailable} />
             )}
@@ -1066,7 +1083,7 @@ function Inspector({
             <OffRow label={c.fadeOut} note={c.notAvailable} />
             <Toggle label={c.mute} note={c.notAvailable} />
             {music ? (
-              <LevelSlider label={c.duck} value={pendingLevels?.duck_db ?? film.duckDb} db={db} disabled={!editable || busy} onChange={(v) => onGain("duck_db", v)} testid="duck-level" />
+              <MusicLevel setting="duck_db" controls={musicControls} />
             ) : (
               <Toggle label={c.duck} note={c.notAvailable} />
             )}
@@ -1083,20 +1100,59 @@ function Inspector({
 
 export const LEVEL_DEBOUNCE_MS = 400;
 
-function LevelSlider({ label, value, db, disabled, onChange, testid }: { label: string; value: number | null; db: (v: number | null) => string; disabled: boolean; onChange: (v: number) => void; testid: string }) {
+function MobileAudioSettings({ film, controls, status, statusWord }: {
+  film: TimelineFilm;
+  controls: MusicControls;
+  status: string | null;
+  statusWord: (status: string) => string;
+}) {
+  const { t, fmt } = useI18n();
+  const c = t.studioTimeline;
+  const hasMusic = film.musicAssetId && !film.musicMissing;
   return (
-    <label className={disabled ? "tl-row is-off" : "tl-row"} data-testid={testid}>
+    <Sheet>
+      <SheetTrigger asChild>
+        <button type="button" className="tl-audio-trigger" aria-label={c.tabAudio} title={c.tabAudio}>
+          <SlidersHorizontal size={16} aria-hidden />
+          <span>{c.tabAudio}</span>
+        </button>
+      </SheetTrigger>
+      <SheetContent side="bottom" className="cv-tok tl-audio-sheet" closeLabel={t.studioCanvas.inspector.close} aria-describedby={undefined}>
+        <SheetTitle>{c.tabAudio}</SheetTitle>
+        {hasMusic ? (
+          <>
+            <MusicLevel setting="music_gain_db" controls={controls} />
+            <MusicLevel setting="duck_db" controls={controls} />
+            {!film.view.editable && <p>{fmt(c.notEditable, { status: statusWord(film.view.film.status) })}</p>}
+            <p className="tl-audio-status" role="status">{status}</p>
+          </>
+        ) : <p>{film.musicMissing ? c.musicMissing : c.noMusic}</p>}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function MusicLevel({ setting, controls }: { setting: LevelKey; controls: MusicControls }) {
+  const { t, fmt } = useI18n();
+  const c = t.studioTimeline;
+  const value = controls.values[setting];
+  const db = value === null ? c.notSet : fmt(c.db, { n: value.toFixed(1) });
+  const label = setting === "duck_db" ? c.duck : c.level;
+  const testid = setting === "duck_db" ? "duck-level" : "music-level";
+  return (
+    <label className={controls.disabled ? "tl-row is-off" : "tl-row"} data-testid={testid}>
       <span>{label}</span>
-      <output>{db(value)}</output>
+      <output>{db}</output>
       <input
         type="range"
         min={-40}
         max={0}
         step={0.5}
         value={value ?? -40}
-        disabled={disabled}
-        aria-valuetext={db(value)}
-        onChange={(e) => onChange(Number(e.target.value))}
+        disabled={controls.disabled}
+        aria-label={label}
+        aria-valuetext={db}
+        onChange={(event) => controls.onChange(setting, Number(event.target.value))}
       />
     </label>
   );
@@ -1365,7 +1421,7 @@ export type { Peaks };
 function Mixer({ levels, film }: { levels: Record<string, number>; film: TimelineFilm }) {
   const { t, fmt } = useI18n();
   const c = t.studioTimeline;
-  const db = (v: number | null) => (v === null ? c.notSet : fmt(c.db, { n: v.toFixed(1) }));
+  const db = (value: number | null) => value === null ? c.notSet : fmt(c.db, { n: value.toFixed(1) });
   return (
     <aside className="tl-mix" aria-label={c.mixer}>
       <div className="tl-mh">{c.mixer}</div>

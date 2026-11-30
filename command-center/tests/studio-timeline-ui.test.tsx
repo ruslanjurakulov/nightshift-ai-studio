@@ -579,6 +579,65 @@ describe("Lens round 2", () => {
     await waitFor(() => expect(document.body.textContent).toContain(c.levelSaveFailed));
   });
 
+  it("opens mobile Audio from the timeline and saves levels after the sheet closes", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const withMusic = (saved = false) => filmJson({
+      music_asset_id: MUSIC, music_gain_db: saved ? -8 : -14, duck_db: saved ? -12 : -9, version: saved ? 4 : 3,
+    }, [sceneJson(S1, 0)]);
+    answer = (url, method) => url.startsWith("/api/media/")
+      ? { status: 404, body: {} }
+      : { status: 200, body: { film: withMusic(method === "PATCH") } };
+    await open();
+    const trigger = await screen.findByRole("button", { name: c.tabAudio });
+    fireEvent.click(trigger);
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    const level = within(sheet).getByRole("slider", { name: c.level });
+    const duck = within(sheet).getByRole("slider", { name: c.duck });
+    fireEvent.change(level, { target: { value: "-8" } });
+    fireEvent.change(duck, { target: { value: "-12" } });
+    fireEvent.keyDown(duck, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { version: 3, patch: { music_gain_db: -8, duck_db: -12 } },
+    ]));
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: c.tabAudio });
+    await waitFor(() => {
+      const gain = within(reopened).getByRole<HTMLInputElement>("slider", { name: c.level });
+      expect(gain.value).toBe("-8");
+      expect(gain.disabled).toBe(false);
+      expect(within(reopened).getByRole<HTMLInputElement>("slider", { name: c.duck }).value).toBe("-12");
+    });
+  });
+
+  it("keeps the saved value when the mobile audio response does not confirm the change", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const project = filmJson({ music_asset_id: MUSIC, music_gain_db: -14, duck_db: -9 }, [sceneJson(S1, 0)]);
+    answer = (url) => url.startsWith("/api/media/") ? { status: 404, body: {} } : { status: 200, body: { film: project } };
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: c.tabAudio }));
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    const level = within(sheet).getByRole<HTMLInputElement>("slider", { name: c.level });
+    fireEvent.change(level, { target: { value: "-8" } });
+    expect(within(sheet).getByText(c.levelSaving)).toBeTruthy();
+    await within(sheet).findByText(c.levelSaveFailed);
+    expect(level.value).toBe("-14");
+    expect(level.disabled).toBe(false);
+  });
+
+  it("names the missing music on mobile without offering a level slider", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: c.tabAudio }));
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    expect(within(sheet).getByText(c.noMusic)).toBeTruthy();
+    expect(within(sheet).queryByRole("slider")).toBeNull();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("saves both music controls together when leaving the Audio tab", async () => {
     const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
     const withMusic = (saved = false) => filmJson({
