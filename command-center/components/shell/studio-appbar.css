@@ -1,0 +1,37 @@
+/* The app shell renders this bar before the Studio route and its theme have loaded. */
+.cv-appbar {
+  position: sticky;
+  top: 0;
+  /* One above the rail (30). Both are sticky, so each is its own stacking context, and the switcher's menu (.cv-pop, z 50)
+     only outranks things inside the bar. In the owner's frame the rail comes after the bar in the page and starts under it,
+     so at a tie the rail painted over the menu as it dropped across the rail's column: the menu's first 50 px were hidden
+     ("nvas", "neline"). The bar and the rail never overlap otherwise, so this changes nothing else. */
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 60px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rule, var(--color-border));
+  color: var(--text, var(--color-fg));
+  background: color-mix(in srgb, var(--console, var(--color-panel)) 78%, transparent);
+  backdrop-filter: blur(14px);
+}
+.cv-appbar-slot { display: flex; flex: 1; min-width: 0; align-items: center; }
+.cv-appbar-tools { display: flex; flex: none; align-items: center; gap: 6px; }
+
+.cv-appbar-slot:empty::before {
+  content: attr(data-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .cv-appbar { gap: 6px; height: 56px; padding: 0 8px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .cv-appbar { backdrop-filter: none; }
+}

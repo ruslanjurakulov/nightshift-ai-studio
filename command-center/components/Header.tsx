@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import "./shell/studio-appbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { PROJECTS, sidebarCurrent } from "@/lib/navigation";
@@ -81,7 +82,7 @@ export function Header({
   if (pathname === path("/studio")) {
     return (
       <header className="cv-appbar" data-studio-bar="">
-        <div id="studio-bar-slot" className="cv-appbar-slot" />
+        <div id="studio-bar-slot" className="cv-appbar-slot" data-label={t.nav.studio} />
         <div className="cv-appbar-tools">
           {/* Nobody is stranded here: the workspace and channel pickers at every width (one combined picker on a phone), and
               the language, view and account controls the full sidebar would have given. */}

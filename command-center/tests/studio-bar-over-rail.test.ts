@@ -14,7 +14,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
-const css = readFileSync(path.join(root, "components/studio-canvas/studio-canvas.css"), "utf8");
+const shellSheet = "components/shell/studio-appbar.css";
+const css = [shellSheet, "components/studio-canvas/studio-canvas.css"]
+  .map((sheet) => readFileSync(path.join(root, sheet), "utf8")).join("\n");
 
 /** The declarations of the first top-level rule whose selector is exactly `sel`. */
 function rule(sel: string): Record<string, string> {
@@ -30,6 +32,16 @@ function rule(sel: string): Record<string, string> {
 }
 
 describe("the Studio bar's menu is never drawn under the rail", () => {
+  it("loads the bar layout with the shell while the Studio route is pending", () => {
+    const header = readFileSync(path.join(root, "components/Header.tsx"), "utf8");
+    expect(header).toContain('import "./shell/studio-appbar.css"');
+    const shell = readFileSync(path.join(root, shellSheet), "utf8");
+    for (const selector of [".cv-appbar", ".cv-appbar-tools"]) {
+      expect(shell).toContain(selector + " {");
+      expect(rule(selector).display).toBe("flex");
+    }
+  });
+
   it("the bar's z-index is above the rail's (both are sticky, so a tie goes to the rail)", () => {
     const bar = rule(".cv-appbar");
     const rail = rule(".cv-rail");
