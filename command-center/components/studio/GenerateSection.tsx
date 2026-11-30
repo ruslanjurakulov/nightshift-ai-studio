@@ -1,5 +1,7 @@
 "use client";
 
+import type { ClipReturnTarget } from "@/lib/creative/improve";
+
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useChannelPath } from "@/lib/channels-client";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
@@ -46,6 +48,7 @@ export function GenerateSection({
   plans = null,
   desk = null,
   project = null,
+  returnTarget = null,
   unavailable = [],
   idea = false,
   sample = null,
@@ -72,6 +75,7 @@ export function GenerateSection({
   plans?: UpsellCatalog | null;
   /** An editor project the person came from ("Improve with AI"): results can be added back to it, and there is a way back. */
   project?: string | null;
+  returnTarget?: ClipReturnTarget | null;
   /** The model ids the owner switched off for now (0124): the composer says so over a model the form came with, and picks nothing instead. */
   unavailable?: readonly string[];
   /** `?idea=1`: the start box's "AI edit" kept the words in this browser (lib/site/idea-handoff.ts); the composer takes them once. */
@@ -334,6 +338,7 @@ export function GenerateSection({
             onDescribe={deskHas("describe") ? describe : undefined}
             onMakeSimilar={deskHas("t2i") ? fill : undefined}
             project={project}
+            returnTarget={returnTarget}
           />
           {/* Starting points come after the results: the monitor or the table is what the desk is for. */}
           {/* A starter for a tool with nothing on sale would only fill a form that cannot be sent: not offered. */}
@@ -370,6 +375,7 @@ export function GenerateSection({
           onDescribe={describe}
           onMakeSimilar={fill}
           project={project}
+          returnTarget={returnTarget}
         />
       </div>
     </div>

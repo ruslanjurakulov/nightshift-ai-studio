@@ -9,7 +9,7 @@ import { getUser } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { loadSellableModels } from "@/lib/creative/registry";
 import { loadAiToolAvailability, loadImproveModels } from "@/lib/server/ai-tools";
-import { parseIdParam } from "@/lib/creative/improve";
+import { parseClipReturnTarget, parseIdParam } from "@/lib/creative/improve";
 import {
   loadEditorImages,
   loadEditorProject,
@@ -101,6 +101,7 @@ export default async function EditorProjectPage({
         aiTools={aiTools}
         aiModels={aiModels}
         offerAssetId={parseIdParam(q.add)}
+        returnTarget={parseClipReturnTarget(q.clip, q.source)}
         focusPanel={focus === "captions" ? "captions" : null}
         multiRatio={p.multiRatio}
         hires={p.hires}

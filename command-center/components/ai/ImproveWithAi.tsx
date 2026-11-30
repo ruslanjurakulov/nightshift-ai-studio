@@ -13,6 +13,7 @@ import {
   AUTO_MODEL,
   improveAvailable,
   improveHref,
+  type ClipReturnTarget,
   improveModels,
   improvePromptMax,
   improveTools,
@@ -52,6 +53,8 @@ export function ImproveWithAi({
   models = null,
   orgId,
   project,
+  returnTarget,
+  durationS,
   onCaptions,
   variant = "button",
   className,
@@ -68,6 +71,8 @@ export function ImproveWithAi({
   orgId?: string;
   /** An editor project the person is working in: carried to the Studio so the result can be added back. */
   project?: string | null;
+  returnTarget?: ClipReturnTarget;
+  durationS?: number | null;
   /** In the editor: Captions jump to the Captions panel of this project. */
   onCaptions?: () => void;
   /** "icon": a round icon button for a tile's corner; "button": a labelled button. */
@@ -132,6 +137,8 @@ export function ImproveWithAi({
           available={available}
           models={models}
           project={project}
+          returnTarget={returnTarget}
+          durationS={durationS}
           captionsWay={captionsWay}
           opener={opener}
           afterClose={landing}
@@ -174,6 +181,8 @@ function ImprovePanel({
   available,
   models,
   project,
+  returnTarget,
+  durationS,
   captionsWay,
   opener,
   afterClose,
@@ -186,6 +195,8 @@ function ImprovePanel({
   available: readonly string[] | null;
   models: readonly StudioModel[] | null;
   project?: string | null;
+  returnTarget?: ClipReturnTarget;
+  durationS?: number | null;
   captionsWay: "here" | "send" | null;
   opener: React.RefObject<HTMLButtonElement | null>;
   afterClose: React.RefObject<(() => void) | null>;
@@ -203,8 +214,9 @@ function ImprovePanel({
   const rows = improveTools(kind).filter((tool) => tool !== "captions" || captionsWay !== null);
   /** Whether a tool can be opened here: sold, and (when the list is known) with at least one model to run it. */
   const isOpen = (tool: ImproveTool) => {
+    if (tool === "video_edit" && (models === null || !available?.includes(tool))) return false;
     if (!improveAvailable(tool, available)) return false;
-    const list = improveModels(models, tool);
+    const list = improveModels(models, tool, durationS);
     return list === null || !isStudioTool(tool) || list.models.length > 0;
   };
   const [tool, setTool] = useState<ImproveTool>(() => rows.find(isOpen) ?? rows[0]!);
@@ -212,13 +224,13 @@ function ImprovePanel({
   const [prompt, setPrompt] = useState("");
 
   const toolOpen = isOpen(tool);
-  const list = improveModels(models, tool);
+  const list = improveModels(models, tool, durationS);
   const choices = list ? [...(list.auto ? [AUTO_MODEL] : []), ...list.models.map((m) => m.id)] : [];
   // The Studio starts on its first model (GeneratePanel's effectiveModel): so does this, until another is picked.
   const model = list && toolOpen ? (choices.includes(modelPick) ? modelPick : (list.models[0]?.id ?? "")) : "";
   const words = improveWords(tool);
   const missingWords = words === "required" && prompt.trim() === "";
-  const href = toolOpen && isStudioTool(tool) ? improveHref(tool, assetId, project, { model: model || null, prompt }) : null;
+  const href = toolOpen && isStudioTool(tool) ? improveHref(tool, assetId, project, { model: model || null, prompt, target: returnTarget }) : null;
   const canSend = href !== null && !missingWords;
   const toolLabel = tx.tools[tool].label;
 

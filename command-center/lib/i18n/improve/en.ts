@@ -17,6 +17,7 @@ export const improveEn = {
     remove_bg: { label: "Cut out", hint: "Remove the background and keep the subject." },
     edit: { label: "Edit by prompt", hint: "Change the picture by describing what you want." },
     i2v: { label: "Animate", hint: "Turn the picture into a short clip." },
+    video_edit: { label: "Edit video by prompt", hint: "Describe how the video should change. The Studio quotes the full source file before generation. Apply the finished version to one clip." },
     video_upscale: { label: "Upscale video", hint: "Make the video sharper and bigger." },
     captions: { label: "Captions", hint: "Write what is said as subtitles, then style them." },
     voice_change: { label: "Change voice", hint: "Say the same words in another voice." },

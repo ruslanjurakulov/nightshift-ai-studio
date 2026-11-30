@@ -17,7 +17,7 @@ import { useModelDurations } from "@/components/studio/useModelDurations";
 import { clockOffset, nextClockOffset } from "@/lib/creative/progress";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { editorAddHref } from "@/lib/creative/improve";
+import { editorAddHref, type ClipReturnTarget } from "@/lib/creative/improve";
 import type { CreativeError } from "@/lib/creative/operations";
 import { deskFor, deskHref } from "@/lib/creative/desks";
 import { registryName } from "@/lib/creative/model-names";
@@ -131,6 +131,7 @@ function ScopedJobFeed({
   limit = FEED_SHOWN,
   onLoaded,
   project = null,
+  returnTarget = null,
   onAnimate,
   onEnhance,
   download = false,
@@ -172,6 +173,7 @@ function ScopedJobFeed({
   limit?: number;
   /** An editor project the person came from ("Improve with AI"): a finished result links back with it offered as "Add to project". */
   project?: string | null;
+  returnTarget?: ClipReturnTarget | null;
 }) {
   const { t, locale, fmt } = useI18n();
   const path = useChannelPath();
@@ -493,6 +495,8 @@ function ScopedJobFeed({
   function resultActions(job: StudioJob, className = "studio-card-actions absolute bottom-2 right-2 z-10 flex gap-1.5"): ReactNode {
     const { done, href, kind } = look(job);
     if (!done || kind === "text") return null;
+    const target = returnTarget && job.params.source_asset_id === returnTarget.source ? returnTarget : null;
+    const projectHref = project && isSendKind(kind) && job.result_asset_ids[0] ? editorAddHref(project, job.result_asset_ids[0], target) : null;
     const asSource = onUseAsSource ? sourceFromJob(job) : null;
     const toDescribe = onDescribe ? sourceFromJob(job) : null;
     // Animate and Enhance start from the finished picture itself, not from what it was made from.
@@ -549,10 +553,10 @@ function ScopedJobFeed({
             <Sparkles aria-hidden className="size-4" />
           </button>
         )}
-        {project && isSendKind(kind) && job.result_asset_ids[0] && editorAddHref(project, job.result_asset_ids[0]) && (
+        {projectHref && (
           // A full load into the editor's project page: it must get its own Permissions-Policy (lib/editor-nav.ts).
           <a
-            href={path(editorAddHref(project, job.result_asset_ids[0]) as string)}
+            href={path(projectHref)}
             className={`${onMedia} !w-auto gap-1.5 px-2.5 text-xs font-semibold`}
             aria-label={t.improveAi.addToProject}
             title={t.improveAi.addToProject}

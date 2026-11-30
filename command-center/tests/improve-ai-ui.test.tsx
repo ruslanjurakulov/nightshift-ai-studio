@@ -112,7 +112,7 @@ describe("the menu per file type", () => {
   it("a video from the library: upscale video, captions (through the editor), dub, change voice", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={null} orgId={ORG} />);
     const dialog = openMenu();
-    expect(tools(dialog)).toEqual(["video_upscale", "captions", "dub", "voice_change"]);
+    expect(tools(dialog)).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${FILE}`);
     pick(dialog, "captions");
     expect(within(dialog).getByTestId("improve-captions").tagName).toBe("BUTTON");
@@ -127,7 +127,7 @@ describe("the menu per file type", () => {
 
   it("captions are left out where there is no way to make them (no organization, not in the editor)", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={null} />);
-    expect(tools(openMenu())).toEqual(["video_upscale", "dub", "voice_change"]);
+    expect(tools(openMenu())).toEqual(["video_upscale", "video_edit", "dub", "voice_change"]);
   });
 
   it("carries the editor project into every Studio link", () => {
@@ -161,11 +161,11 @@ describe("a tool that is not sold here", () => {
   it("nothing sold at all: every row is the honest state, none is a dead link", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={[]} orgId={ORG} />);
     const dialog = openMenu();
-    expect(rows(dialog)).toHaveLength(4);
+    expect(rows(dialog)).toHaveLength(5);
     expect(dialog.querySelectorAll("a")).toHaveLength(0);
     expect(dialog.querySelectorAll("input[type=radio]:not(:disabled)")).toHaveLength(0);
     expect((within(dialog).getByTestId("improve-send") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(dialog).getAllByText(tx.unavailable)).toHaveLength(4);
+    expect(within(dialog).getAllByText(tx.unavailable)).toHaveLength(5);
   });
 
   it("an unreadable answer is not shown as 'not sold': the tools are still offered", () => {
@@ -270,7 +270,7 @@ describe("the library viewer", () => {
   const viewer = (kind: LibraryAsset["kind"], aiTools: readonly string[] | null = null, onClose = vi.fn()) =>
     mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} deleting={false} orgId={ORG} aiTools={aiTools} />);
 
-  it.each([["image", 4], ["video", 4], ["audio", 2]] as const)("a %s offers its tools", (kind, n) => {
+  it.each([["image", 4], ["video", 5], ["audio", 2]] as const)("a %s offers its tools", (kind, n) => {
     viewer(kind);
     expect(rows(openMenu())).toHaveLength(n);
   });
@@ -403,8 +403,8 @@ describe("the editor", () => {
   it("a selected clip offers its tools, linked with the project so the result can come back", () => {
     editor({ aiTools: null });
     const dialog = openMenu();
-    expect(tools(dialog)).toEqual(["video_upscale", "captions", "dub", "voice_change"]);
-    expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${CLIP.id}&project=${P1}`);
+    expect(tools(dialog)).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
+    expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${CLIP.id}&project=${P1}&clip=c1%3A0%3A10`);
   });
 
   it("the clip's Captions entry scrolls to the Captions panel", async () => {
@@ -530,6 +530,14 @@ describe("the Studio result", () => {
     };
   });
 
+  it.each([[SRC, true], [P1, false]] as const)("carries the clip back only for a result from its own source", async (source, matched) => {
+    mount(<JobFeed orgId={ORG} project={P1} returnTarget={{ id: "c2", source, inS: 1, outS: 3 }} />);
+    const back = await screen.findByTestId("add-to-project");
+    const url = new URL(back.getAttribute("href")!, "https://studio.example");
+    expect(url.searchParams.get("clip")).toBe(matched ? "c2:1:3" : null);
+    expect(url.searchParams.get("source")).toBe(matched ? SRC : null);
+  });
+
   it("a finished result links back to the project with 'Add to project'", async () => {
     mount(<JobFeed orgId={ORG} project={P1} />);
     const link = await screen.findByTestId("add-to-project");
@@ -550,7 +558,7 @@ describe("Russian and Uzbek", () => {
   it.each([["ru", ru], ["uz", uz]] as const)("the menu reads in %s", (locale, d) => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={[]} orgId={ORG} />, locale);
     const dialog = openMenu();
-    expect(within(dialog).getAllByText(d.improveAi.unavailable)).toHaveLength(4);
+    expect(within(dialog).getAllByText(d.improveAi.unavailable)).toHaveLength(5);
     expect(within(dialog).getByText(d.improveAi.tools.video_upscale.label)).toBeTruthy();
     expect(within(dialog).getByText(d.improveAi.tools.captions.label)).toBeTruthy();
     expect(d.improveAi.offerNoDuration.trim().length).toBeGreaterThan(0);

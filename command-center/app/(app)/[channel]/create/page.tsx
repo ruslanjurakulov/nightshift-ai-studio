@@ -17,7 +17,7 @@ import { loadOperatorPreviewModels, loadStudioModels, loadSwitchedOffModels, rea
 import { loadUpsellCatalog } from "@/lib/server/upsell";
 import { GenerateSection } from "@/components/studio/GenerateSection";
 import { prefillFromQuery, withPreviews, type StudioPrefill } from "@/lib/creative/studio";
-import { cleanLinkWords, parseIdParam, prefillFromImprove } from "@/lib/creative/improve";
+import { cleanLinkWords, parseClipReturnTarget, parseIdParam, prefillFromImprove } from "@/lib/creative/improve";
 import { PENDING_PARAM } from "@/lib/site/prompt-link";
 import { IDEA_PARAM } from "@/lib/site/idea-handoff";
 import { NONCE_RE } from "@/lib/site/pending-attachment";
@@ -345,6 +345,7 @@ export default async function CreatePage({
             plans={plans}
             // From an editor project ("Improve with AI"): a finished result can be added back to it.
             project={parseIdParam(q.project)}
+            returnTarget={parseClipReturnTarget(q.clip, q.source)}
             // The start box's "AI edit" kept its words in this browser (lib/site/idea-handoff.ts): the composer takes them once.
             idea={ideaPickup}
             sample={sampleSource}

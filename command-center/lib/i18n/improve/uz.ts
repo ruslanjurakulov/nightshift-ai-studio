@@ -14,6 +14,7 @@ export const improveUz: ImproveDictionary = {
     remove_bg: { label: "Kesib olish", hint: "Fonni olib tashlab, predmetni qoldirish." },
     edit: { label: "Taʼrif bilan tahrirlash", hint: "Rasmni nima kerakligini yozib oʻzgartirish." },
     i2v: { label: "Jonlantirish", hint: "Rasmni qisqa videoga aylantirish." },
+    video_edit: { label: "Videoni matn bilan tahrirlash", hint: "Videoda nimani oʻzgartirishni yozing. Studio generatsiyadan oldin butun manba fayli narxini koʻrsatadi. Tayyor variantni bitta klipga qoʻllash mumkin." },
     video_upscale: { label: "Video sifatini oshirish", hint: "Videoni aniqroq va kattaroq qilish." },
     captions: { label: "Subtitrlar", hint: "Aytilganlarni subtitr qilib yozish, soʻng ularni bezash." },
     voice_change: { label: "Ovozni almashtirish", hint: "Xuddi shu soʻzlar boshqa ovozda." },
