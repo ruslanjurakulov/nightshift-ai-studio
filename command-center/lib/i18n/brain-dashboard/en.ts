@@ -85,6 +85,15 @@ export const brainDashEn = {
     trend: "Credits spent per day, last 14 days",
     trendSummary: "Highest {max} on {day}; {total} in the last 14 days.",
   },
+  activeProject: {
+    title: "Continue a Studio project",
+    untitled: "Untitled project",
+    openStoryboard: "Open storyboard",
+    openLive: "Open Live",
+    empty: "No active Studio project in this selection.",
+    failed: "Could not read the active Studio project.",
+    unavailable: "Studio projects are currently unavailable.",
+  },
   projects: {
     title: "Projects",
     videos: "Videos",

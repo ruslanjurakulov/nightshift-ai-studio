@@ -16,6 +16,7 @@ vi.mock("@/lib/orgs-server", () => ({ getOrgContext }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext }));
 vi.mock("@/lib/server/brain-facts", () => ({ readBrainFacts }));
 vi.mock("@/lib/server/brain-channel", () => ({ readBrainChannel }));
+vi.mock("@/lib/server/brain-project", () => ({ readBrainProject: vi.fn() }));
 vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole }));
 vi.mock("@/lib/i18n/server", async () => {
   const { en } = await import("../lib/i18n/en");

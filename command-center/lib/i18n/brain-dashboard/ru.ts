@@ -81,6 +81,15 @@ export const brainDashRu: BrainDashDictionary = {
     trend: "Расход кредитов по дням, последние 14 дней",
     trendSummary: "Больше всего {max}, {day}; всего {total} за 14 дней.",
   },
+  activeProject: {
+    title: "Продолжить проект Studio",
+    untitled: "Проект без названия",
+    openStoryboard: "Открыть раскадровку",
+    openLive: "Открыть Live",
+    empty: "В выбранной области нет активных проектов Studio.",
+    failed: "Не удалось загрузить активный проект Studio.",
+    unavailable: "Проекты Studio сейчас недоступны.",
+  },
   projects: {
     title: "Проекты",
     videos: "Видео",

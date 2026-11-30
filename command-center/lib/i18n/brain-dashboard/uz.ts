@@ -81,6 +81,15 @@ export const brainDashUz: BrainDashDictionary = {
     trend: "Kunlik kredit sarfi, oxirgi 14 kun",
     trendSummary: "Eng koʻpi {max} ({day}); oxirgi 14 kunda jami {total}.",
   },
+  activeProject: {
+    title: "Studio loyihasini davom ettirish",
+    untitled: "Nomsiz loyiha",
+    openStoryboard: "Sahnalarni ochish",
+    openLive: "Jonli jarayonni ochish",
+    empty: "Bu tanlovda faol Studio loyihasi yoʻq.",
+    failed: "Faol Studio loyihasini oʻqib boʻlmadi.",
+    unavailable: "Studio loyihalari hozir mavjud emas.",
+  },
   projects: {
     title: "Loyihalar",
     videos: "Videolar",

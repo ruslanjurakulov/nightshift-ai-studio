@@ -1,16 +1,18 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
 import { getOrgContext } from "@/lib/orgs-server";
 import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
-import { BrainDashboard } from "@/components/brain/BrainDashboard";
+import { BrainDashboard, BrainProjectCard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, type ChannelScope } from "@/lib/channels";
 import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
+import { readBrainProject } from "@/lib/server/brain-project";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -41,7 +43,7 @@ export default async function BrainPage() {
     );
   }
   const context = getChannelContext();
-  const [read, channel, role, { selection, slug }] = await Promise.all([
+  const [read, channel, role, { selection, slug, scope }] = await Promise.all([
     readBrainFacts(org.current.id),
     context.then(({ scope }) => readBrainChannel(scope)),
     resolveCurrentOrgRole(),
@@ -64,7 +66,22 @@ export default async function BrainPage() {
           </>
         )}
       />
-      <BrainDashboard read={read} channel={channel} renderedAt={new Date().toISOString()} canRefresh={atLeast(role, "editor")} />
+      <BrainDashboard
+        read={read}
+        channel={channel}
+        renderedAt={new Date().toISOString()}
+        canRefresh={atLeast(role, "editor")}
+        activeProject={(
+          <Suspense key={`${org.current.id}:${scope.selection}`} fallback={null}>
+            <WorkspaceProject orgId={org.current.id} scope={scope} />
+          </Suspense>
+        )}
+      />
     </div>
   );
+}
+
+async function WorkspaceProject({ orgId, scope }: { orgId: string; scope: ChannelScope }) {
+  const read = await readBrainProject(orgId, scope);
+  return <BrainProjectCard read={read} />;
 }

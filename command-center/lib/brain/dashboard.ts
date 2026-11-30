@@ -12,6 +12,12 @@
  * - an unknown is null, never 0.
  */
 
+import type { FilmListItem } from "@/lib/films";
+
+export type BrainProjectRead =
+  | { state: "hidden" | "empty" | "failed" | "not_available" }
+  | { state: "ok"; project: FilmListItem };
+
 export const FORECAST_WINDOW_DAYS = 14;
 /** The share of the plan's credits used at which the page warns. The owner's number. */
 export const WARN_USED_SHARE = 0.7;
