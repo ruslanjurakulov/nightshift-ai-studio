@@ -31,6 +31,7 @@ import { canvasEffects } from "@/lib/effects/catalog";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { firstNameOf } from "@/lib/owner-console/greeting";
 import { aiChatEnv, aiChatOpenFor, ideaNeedsCreate } from "@/lib/brain/flag";
+import { CHANNEL_RESEARCH_STARTER, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
 import { redirect } from "next/navigation";
 import { channelDnaForCreate } from "@/lib/server/channel-dna";
 import { startStyleKitId } from "@/lib/styles/add";
@@ -134,6 +135,11 @@ export default async function StudioPage({
   const brain = one(sp.brain);
   const session = brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
   const fresh = one(sp.ai) === "new" && !session;
+  const researchStarter = fresh && one(sp[RESEARCH_STARTER_PARAM]) === CHANNEL_RESEARCH_STARTER
+    && org.current && scopedChannel?.org_id === org.current.id && atLeast(org.current.role, "editor");
+  const initialPrompt = researchStarter
+    ? (await getDictionary()).t.brainDash.channel.researchPrompt
+    : (one(sp.prompt) ?? "").slice(0, 2000) || null;
   const scope = `${user?.id ?? "anon"}:${orgId}`;
   return (
     <StudioSplit
@@ -148,8 +154,8 @@ export default async function StudioPage({
           greetingName={firstNameOf(user?.user_metadata)}
           initialSession={session}
           fresh={fresh}
-          takeIdea={fresh && one(sp.idea) === "1"}
-          initialPrompt={(one(sp.prompt) ?? "").slice(0, 2000) || null}
+          takeIdea={!researchStarter && fresh && one(sp.idea) === "1"}
+          initialPrompt={initialPrompt}
         />
       }
       column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")

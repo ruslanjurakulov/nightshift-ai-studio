@@ -8,11 +8,13 @@ import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
 import { BrainDashboard, BrainProjectCard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { ALL_CHANNELS, channelPath, type ChannelScope } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, inSelection, selectionSlug, type ChannelScope } from "@/lib/channels";
 import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
 import { readBrainProject } from "@/lib/server/brain-project";
+import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
+import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -43,12 +45,18 @@ export default async function BrainPage() {
     );
   }
   const context = getChannelContext();
-  const [read, channel, role, { selection, slug, scope }] = await Promise.all([
+  const [read, channel, role, { selection, slug, scope, channels }] = await Promise.all([
     readBrainFacts(org.current.id),
     context.then(({ scope }) => readBrainChannel(scope)),
     resolveCurrentOrgRole(),
     context,
   ]);
+  const canEdit = atLeast(role, "editor");
+  const researchHref = canEdit && aiChatOpenFor(org.current.id, aiChatEnv()) && channel.state === "ok"
+    && inSelection(channel.channelId, scope)
+    && channels.some((c) => c.channel_id === channel.channelId && c.org_id === org.current?.id)
+    ? channelPath(selectionSlug(channel.channelId, channels), CHANNEL_RESEARCH_STUDIO)
+    : null;
   return (
     <div className="rhythm ns-open">
       <PageHeader
@@ -70,7 +78,8 @@ export default async function BrainPage() {
         read={read}
         channel={channel}
         renderedAt={new Date().toISOString()}
-        canRefresh={atLeast(role, "editor")}
+        canRefresh={canEdit}
+        researchHref={researchHref}
         activeProject={(
           <Suspense key={`${org.current.id}:${scope.selection}`} fallback={null}>
             <WorkspaceProject orgId={org.current.id} scope={scope} />

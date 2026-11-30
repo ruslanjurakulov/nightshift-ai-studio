@@ -38,6 +38,8 @@ export const brainDashUz: BrainDashDictionary = {
     remedy: { reconnect: "Bu kanal uchun YouTube ruxsati muddati tugagan. Raqamlarni yana oʻqish uchun kanalni qayta ulang.", support: "Bu ish maydoni uchun kanal oʻqish hali sozlanmagan. Qoʻllab-quvvatlash xizmatiga murojaat qiling.", channel_mismatch: "Bu kanal endi boshqa YouTube akkauntiga ulangan. Shu akkaunt raqamlarini yuklash uchun yangi raqamlarni soʻrang.", retry: "Oxirgi yangilash yakunlanmadi. Keyinroq qayta urinib koʻring.", },
     refreshForbidden: "Yangi raqamlarni faqat bu ish maydonining muharriri yoki egasi soʻrashi mumkin.",
     questions: "Savollar",
+    openResearchPlan: "Kanal maʼlumotidan reja tuzish",
+    researchPrompt: "Shu kanalning mavjud YouTube maʼlumotlariga tayangan holda uchta video gʻoyasini taklif qil. Har bir gʻoyani qaysi dalil asoslashini va dalil qachon olinganini, sana maʼlum boʻlsa, ayt. Dalil yetarli boʻlmagan joyni koʻrsat.",
     topVideos: "Eng yaxshi videolar",
     themes: "Izohlarda nima haqida yozishadi",
     refresh: "Yangi raqamlarni soʻrash",

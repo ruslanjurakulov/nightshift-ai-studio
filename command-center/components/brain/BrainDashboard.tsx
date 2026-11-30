@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowUpRight, Clock3, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Clock3, RefreshCw, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -219,7 +219,7 @@ function RetryKey() {
   );
 }
 
-function ChannelCard({ read, now, canRefresh }: { read: ChannelRead; now: number; canRefresh: boolean }) {
+function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRead; now: number; canRefresh: boolean; researchHref: string | null }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tc = td.channel;
@@ -335,10 +335,16 @@ function ChannelCard({ read, now, canRefresh }: { read: ChannelRead; now: number
           {tc.remedy[read.remedy]}
         </StateBlock>
       ) : null}
-      {/* Out of today's reading budget, a press could only be refused, so it is not offered. */}
-      {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" ? (
-        <RefreshKey channelId={channelId} canRefresh={canRefresh} />
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {researchHref && (
+          <Link href={researchHref} className="btn-quiet min-h-11 gap-2 text-sm no-underline">
+            <Sparkles aria-hidden className="size-4" /> {tc.openResearchPlan}
+          </Link>
+        )}
+        {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" && (
+          <RefreshKey channelId={channelId} canRefresh={canRefresh} />
+        )}
+      </div>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tc.lag}</p>
     </Card>
   );
@@ -570,8 +576,10 @@ export function BrainDashboard({
   renderedAt,
   canRefresh,
   activeProject,
+  researchHref,
 }: {
   activeProject: React.ReactNode;
+  researchHref: string | null;
   read: BrainFactsRead;
   channel: ChannelRead;
   /** When the server read this, so the clock starts where the server's HTML did. */
@@ -617,7 +625,7 @@ export function BrainDashboard({
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2" data-brain-state={read.state}>
       {activeProject}
-      <ChannelCard read={channel} now={now} canRefresh={canRefresh} />
+      <ChannelCard read={channel} now={now} canRefresh={canRefresh} researchHref={researchHref} />
       {facts ? (
         <>
           <CreditsCard facts={facts} now={now} />

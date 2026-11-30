@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BrainPage from "../app/(app)/[channel]/brain/page";
 import { ALL_CHANNELS, ALL_CHANNELS_SLUG } from "../lib/channels";
+import { CHANNEL_RESEARCH_STUDIO } from "../lib/brain/research-starter";
 
 const { getOrgContext, getChannelContext, readBrainFacts, readBrainChannel, resolveCurrentOrgRole } = vi.hoisted(() => ({
   getOrgContext: vi.fn(),
@@ -23,7 +24,8 @@ vi.mock("@/lib/i18n/server", async () => {
   return { getDictionary: async () => ({ locale: "en", t: en }) };
 });
 vi.mock("@/components/brain/BrainDashboard", () => ({
-  BrainDashboard: ({ canRefresh }: { canRefresh: boolean }) => <div data-can-refresh={canRefresh} />,
+  BrainDashboard: ({ canRefresh, researchHref }: { canRefresh: boolean; researchHref: string | null }) =>
+    <div data-can-refresh={canRefresh} data-research-href={researchHref ?? undefined} />,
 }));
 
 beforeEach(() => {
@@ -33,6 +35,8 @@ beforeEach(() => {
   readBrainFacts.mockResolvedValue({ state: "not_available" });
   readBrainChannel.mockResolvedValue({ state: "not_enabled" });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Brain navigation", () => {
   it("links to Channels and Research under the selected channel slug without allowing viewer refresh", async () => {
@@ -54,6 +58,28 @@ describe("Brain navigation", () => {
     expect(html).toContain(`href="/${ALL_CHANNELS_SLUG}/channels"`);
     expect(html).not.toContain('/research"');
     expect(readBrainChannel).toHaveBeenCalledWith(scope);
+  });
+
+  it("links readable channel data to the exact channel even from the aggregate page", async () => {
+    const scope = { selection: ALL_CHANNELS, orgChannelIds: ["channel-123"] };
+    const channel = { channel_id: "channel-123", name: "Science Daily", org_id: "org-1" };
+    getChannelContext.mockResolvedValue({ selection: scope.selection, slug: ALL_CHANNELS_SLUG, scope, channels: [channel] });
+    resolveCurrentOrgRole.mockResolvedValue("editor");
+    readBrainChannel.mockResolvedValue({ state: "ok", channelId: channel.channel_id });
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+
+    const html = renderToStaticMarkup(await BrainPage());
+    expect(html).toContain(`data-research-href="/science-daily${CHANNEL_RESEARCH_STUDIO.replace("&", "&amp;")}"`);
+  });
+
+  it.each(["viewer", "off", "foreign", "failed"])("hides the channel starter if %s", async (condition) => {
+    const scope = { selection: "channel-123", orgChannelIds: ["channel-123"] };
+    const channel = { channel_id: "channel-123", name: "Science Daily", org_id: condition === "foreign" ? "org-2" : "org-1" };
+    getChannelContext.mockResolvedValue({ selection: scope.selection, slug: "science-daily", scope, channels: [channel] });
+    resolveCurrentOrgRole.mockResolvedValue(condition === "viewer" ? "viewer" : "editor");
+    readBrainChannel.mockResolvedValue(condition === "failed" ? { state: "failed" } : { state: "ok", channelId: channel.channel_id });
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", condition === "off" ? "off" : "on");
+    expect(renderToStaticMarkup(await BrainPage())).not.toContain("data-research-href");
   });
 
   it("preserves the no-workspace state without reading Brain or building links", async () => {

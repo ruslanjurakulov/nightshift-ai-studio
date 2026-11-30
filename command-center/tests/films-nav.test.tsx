@@ -9,6 +9,9 @@ import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import { CHANNEL_RESEARCH_STARTER, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
+import { ALL_CHANNELS } from "@/lib/channels";
+import { en } from "@/lib/i18n/en";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
@@ -107,6 +110,22 @@ describe("the Studio section", () => {
     } finally {
       catalog.mockRestore();
     }
+  });
+
+  it.each([
+    ["editor", "chronos", ORG_A, true],
+    ["viewer", "chronos", ORG_A, false],
+    ["editor", "chronos", ORG_B, false],
+    ["editor", ALL_CHANNELS, ORG_A, false],
+  ])("prefills a scoped research draft for %s at %s in %s", async (role, selection, channelOrg, expected) => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    h.org.mockResolvedValue({ supported: true, current: { id: ORG_A, role } });
+    h.ctx.mockResolvedValue({ selection, channels: [{ channel_id: "chronos", org_id: channelOrg }] });
+    const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new", [RESEARCH_STARTER_PARAM]: CHANNEL_RESEARCH_STARTER }) });
+    const { chat } = (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null; takeIdea: boolean }> }>).props;
+    expect(chat.props.initialPrompt).toBe(expected ? en.brainDash.channel.researchPrompt : null);
+    expect(chat.props.takeIdea).toBe(false);
   });
 
   it("the switch is read on the server only", () => {

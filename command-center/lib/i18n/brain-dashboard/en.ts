@@ -42,6 +42,8 @@ export const brainDashEn = {
     remedy: { reconnect: "YouTube access for this channel has expired. Reconnect the channel to read its numbers again.", support: "Channel readings are not set up for this workspace yet. Contact support.", channel_mismatch: "This channel is now connected to a different YouTube account. Ask for fresh numbers to load this account's numbers.", retry: "The last refresh did not finish. Try again later.", },
     refreshForbidden: "Only an editor or owner of this workspace can ask for fresh numbers.",
     questions: "Questions",
+    openResearchPlan: "Plan from channel research",
+    researchPrompt: "Use the available YouTube data for this channel to suggest three video ideas. Explain which evidence supports each idea and when it was collected, if that date is known. Tell me where the evidence is insufficient.",
     topVideos: "Top videos",
     themes: "What commenters talk about",
     refresh: "Ask for fresh numbers",

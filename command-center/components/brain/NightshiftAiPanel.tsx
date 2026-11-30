@@ -1,5 +1,6 @@
 "use client";
 
+import { CHANNEL_RESEARCH_STARTER, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -351,6 +352,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       u.searchParams.set("brain", sid);
       if (newSession) u.searchParams.delete("film");
       u.searchParams.delete("ai");
+      if (u.searchParams.get(RESEARCH_STARTER_PARAM) === CHANNEL_RESEARCH_STARTER) {
+        u.searchParams.delete(RESEARCH_STARTER_PARAM);
+        setPrefill(null);
+      }
       window.history.replaceState(null, "", u.toString());
     }
     if (b) setBrief(b);
