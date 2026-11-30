@@ -53,7 +53,7 @@ export const improveEn = {
     send: "See the price",
     sendFor: "See the price in the Studio: {tool}",
     captions: "Make captions in the editor",
-    note: "The Studio opens with this file, tool, model and words filled in. Nothing is priced, held or spent until you press its Generate.",
+    note: "Studio shows a quote for your settings. Credits are reserved when you confirm generation.",
   },
   // Started from an editor project: what the Studio says and offers.
   fromProject: "You came from a project. When your result is ready, add it back with “Add to project”.",

@@ -49,7 +49,7 @@ export const improveUz: ImproveDictionary = {
     send: "Narxni koʻrish",
     sendFor: "Studiyada narxni koʻrish: {tool}",
     captions: "Subtitrlarni muharrirda yaratish",
-    note: "Studiya shu fayl, vosita, model va soʻzlar bilan ochiladi. U yerdagi «Yaratish»ni bosmaguningizcha hech narsa baholanmaydi, band qilinmaydi va sarflanmaydi.",
+    note: "Studio tanlangan sozlamalar boʻyicha narxni koʻrsatadi. Generatsiyani tasdiqlaganingizda kreditlar band qilinadi.",
   },
   fromProject: "Siz loyihadan keldingiz. Natija tayyor boʻlgach, uni «Loyihaga qoʻshish» tugmasi bilan qaytaring.",
   backToProject: "Loyihaga qaytish",
