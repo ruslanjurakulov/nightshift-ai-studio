@@ -1,4 +1,4 @@
-import { ms, type EditorAsset, type EditorModel, type SoundClip, type VideoClip } from "@/lib/editor";
+import { clipLength, ms, soundLength, sourceTimeAt, type EditorAsset, type EditorModel, type SoundClip, type VideoClip } from "@/lib/editor";
 
 import type { ClipReturnTarget } from "./creative/improve";
 
@@ -11,6 +11,13 @@ export function findReturnCut(model: EditorModel, target?: ClipReturnTarget | nu
   const matches = (c: MediaClip) => c.id === target.id && c.asset_id === target.source &&
     c.in_s === target.inS && c.out_s === target.outS;
   return model.clips.find(matches) ?? model.sounds.find(matches) ?? null;
+}
+
+/** Source-relative position for comparing full sources and segment-only takes at the same cut. */
+export function comparisonOffset(clip: MediaClip, playhead: number) {
+  const length = "speed" in clip ? clipLength(clip) : soundLength(clip);
+  const time = playhead >= clip.start_s && playhead < clip.start_s + length ? playhead : clip.start_s;
+  return "speed" in clip ? sourceTimeAt(clip, time) - clip.in_s : time - clip.start_s;
 }
 
 /** A whole-source take uses the old timecodes. A take made from just this segment starts at zero. */

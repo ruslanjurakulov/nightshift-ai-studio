@@ -457,6 +457,34 @@ describe("the editor", () => {
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=upscale&source=${LOGO.id}&project=${P1}`);
   });
 
+  it("compares the same position in both takes and returns to the timeline frame without applying", async () => {
+    const model = toModel(newDocForAsset(CLIP)!);
+    const target = model.clips[0]!;
+    Object.assign(target, { in_s: 5, out_s: 7, speed: 2 });
+    editor({ doc: toDoc(model), videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: target.id, source: CLIP.id, inS: 5, outS: 7, offsetMs: 250 } });
+    fireEvent.click(within(screen.getByTestId("offer-add")).getByRole("button", { name: "Compare result with original cut" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    function loadedPlayer() {
+      const player = sheet.getByLabelText<HTMLVideoElement>("Source preview");
+      Object.defineProperty(player, "readyState", { configurable: true, value: 2 });
+      fireEvent.loadedMetadata(player);
+      return player;
+    }
+    const take = loadedPlayer();
+    expect(take.currentTime).toBe(0.5);
+    // Switch before the browser emits its next timeupdate event.
+    take.currentTime = 0.875;
+    fireEvent.click(sheet.getByRole("button", { name: "Original" }));
+    const original = loadedPlayer();
+    expect(original.currentTime).toBe(5.875);
+    fireEvent.click(sheet.getByRole("button", { name: "Return to timeline playhead" }));
+    expect(original.currentTime).toBe(5.5);
+    fireEvent.click(sheet.getByRole("button", { name: "Alternative" }));
+    expect(loadedPlayer().currentTime).toBe(0.5);
+    expect(spendingCalls().filter(([, request]) => request?.method === "POST")).toEqual([]);
+  });
+
   it("compares a returned take with its own cut even after selecting a different clip", async () => {
     const model = addClip(toModel(newDocForAsset(CLIP)!), CLIP);
     const target = model.clips[1]!;

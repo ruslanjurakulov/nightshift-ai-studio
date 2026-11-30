@@ -7,10 +7,10 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from 
 import { useI18n } from "@/lib/i18n/context";
 import { clipVersionStrings } from "@/lib/i18n/editor-clip-version";
 import { clipEnd, ms, soundLength, type EditorAsset, type SoundClip, type VideoClip } from "@/lib/editor";
-import { versionWindow, type WindowMode } from "@/lib/editorClipVersion";
+import { comparisonOffset, versionWindow, type WindowMode } from "@/lib/editorClipVersion";
 
-export function ClipVersionSheet({ clip, original, files, offered, pinned, segmentResult, pause, apply }: {
-  clip: VideoClip | SoundClip; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; pinned?: boolean; segmentResult?: boolean;
+export function ClipVersionSheet({ clip, playhead, original, files, offered, pinned, segmentResult, pause, apply }: {
+  clip: VideoClip | SoundClip; playhead: number; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; pinned?: boolean; segmentResult?: boolean;
   pause: () => void; apply: (candidate: EditorAsset, mode: WindowMode) => void;
 }) {
   const { locale, t, fmt } = useI18n();
@@ -19,7 +19,10 @@ export function ClipVersionSheet({ clip, original, files, offered, pinned, segme
   const [id, setId] = useState("");
   const [mode, setMode] = useState<WindowMode>("aligned");
   const [after, setAfter] = useState(false);
+  const [position, setPosition] = useState(0);
   const [failed, setFailed] = useState(false);
+  const media = useRef<HTMLMediaElement | null>(null);
+  const anchor = useRef(0);
   const offset = useRef(0);
   const options = files.filter(a => a.kind === original.kind && a.id !== original.id);
   const alternative = pinned ? offered : options.find(a => a.id === id);
@@ -27,17 +30,32 @@ export function ClipVersionSheet({ clip, original, files, offered, pinned, segme
   const source = after ? alternative : original;
   const range = after ? window : clip;
   const field = "min-h-11 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-panel)] px-2 text-sm";
-  function compare(next: boolean) { setFailed(false); setAfter(next); }
+  function rememberPosition() {
+    if (media.current && media.current.readyState >= 1 && range) {
+      offset.current = Math.max(0, Math.min(range.out_s - range.in_s, media.current.currentTime - range.in_s));
+    }
+  }
+  function compare(next: boolean) {
+    rememberPosition();
+    setFailed(false);
+    setAfter(next);
+  }
   function pick(value: string) {
     setId(value);
     const asset = options.find(a => a.id === value);
     const shortTake = asset && !versionWindow(clip, asset, "aligned") && versionWindow(clip, asset, "segment");
     setMode(segmentResult || shortTake ? "segment" : "aligned");
-    offset.current = 0;
-    compare(!!value);
+    setFailed(false);
+    setAfter(!!value);
   }
   return <Sheet open={open} onOpenChange={value => {
-    if (value) { pause(); pick(offered?.id ?? ""); }
+    if (value) {
+      pause();
+      anchor.current = comparisonOffset(clip, playhead);
+      offset.current = anchor.current;
+      setPosition(anchor.current);
+      pick(offered?.id ?? "");
+    }
     setOpen(value);
   }}>
     <SheetTrigger asChild><button type="button" className="btn-quiet min-h-11 gap-2 px-3 text-sm">
@@ -47,7 +65,7 @@ export function ClipVersionSheet({ clip, original, files, offered, pinned, segme
       <div className="grid min-w-0 gap-3 overflow-y-auto p-5">
         <SheetTitle className="mr-8 text-lg font-semibold">{c.title}</SheetTitle>
         <SheetDescription>{fmt(c.target, { name: original.name ?? original.id, start: clip.start_s, end: "speed" in clip ? clipEnd(clip) : ms(clip.start_s + soundLength(clip)) })}</SheetDescription>
-        {pinned ? <p className="text-sm">{offered?.name ?? offered?.id}</p> : <label>{c.select}<select className={field} value={id} onChange={e => pick(e.target.value)}>
+        {pinned ? <p className="text-sm">{offered?.name ?? offered?.id}</p> : <label>{c.select}<select className={field} value={id} onChange={e => { rememberPosition(); pick(e.target.value); }}>
           <option value="">{c.empty}</option>
           {options.map(a => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}
         </select></label>}
@@ -62,8 +80,17 @@ export function ClipVersionSheet({ clip, original, files, offered, pinned, segme
         {source && range && <div className="grid gap-1" key={source.id + ":" + range.in_s}>
           {source.viewUrl && !failed ?
             <ClipRangePlayer kind={source.kind === "audio" ? "audio" : "video"} src={source.viewUrl} label={c.preview}
-              start={range.in_s} end={range.out_s} offset={offset} onError={() => setFailed(true)} />
+              start={range.in_s} end={range.out_s} offset={offset} onPosition={setPosition} mediaRef={node => { media.current = node; }} onError={() => setFailed(true)} />
             : <p role="status">{c.missing}</p>}
+          {source.viewUrl && !failed && <p className="m-0 text-sm tabular-nums">{fmt(c.position, { source: ms(range.in_s + position), offset: ms(position) })}</p>}
+          {source.viewUrl && !failed && <button type="button" className="btn-quiet min-h-11 justify-self-start px-3"
+            onClick={() => {
+              offset.current = anchor.current;
+              if (media.current && media.current.readyState >= 1) {
+                media.current.pause();
+                media.current.currentTime = range.in_s + anchor.current;
+              }
+            }}>{c.returnToPlayhead}</button>}
           <p className="text-sm">{fmt(c.range, { start: range.in_s, end: range.out_s })}</p>
         </div>}
         {alternative && !window && <p role="status">{fmt(c.short, { end: mode === "aligned" ? clip.out_s : ms(clip.out_s - clip.in_s) })}</p>}

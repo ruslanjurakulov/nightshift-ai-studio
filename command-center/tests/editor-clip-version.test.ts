@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type EditorAsset, newDocForAsset, toModel, toDoc, validateTimeline } from "@/lib/editor";
-import { replaceClipVersion, versionWindow } from "@/lib/editorClipVersion";
+import { comparisonOffset, replaceClipVersion, versionWindow } from "@/lib/editorClipVersion";
 
 const id = "41111111-1111-4111-8111-111111111111";
 const variant: EditorAsset = { id: "42222222-2222-4222-8222-222222222222", kind: "video", name: "Alternative", width: 640, height: 360, durationS: 2, viewUrl: null, thumbUrl: null };
@@ -9,6 +9,16 @@ const cut = { ...base.clips[0], id: "take", in_s: 5, out_s: 7, start_s: 3, speed
 const model = { ...base, clips: [{ ...base.clips[0], out_s: 3 }, cut] };
 
 describe("clip version replacement", () => {
+  it("starts an A/B comparison at the source position under the timeline playhead", () => {
+    expect(comparisonOffset({ ...cut, reverse: false }, 3.25)).toBe(0.5);
+    expect(comparisonOffset(cut, 3.25)).toBe(1.5);
+    expect(comparisonOffset({ ...cut, freeze: true }, 3.25)).toBe(0);
+    // Playhead outside a selected clip: use its first timeline position.
+    expect(comparisonOffset(cut, 4)).toBe(2);
+    expect(comparisonOffset({ ...cut, reverse: false }, 0)).toBe(0);
+    const sound = { id: "s", asset_id: id, start_s: 3, in_s: 5, out_s: 7, gain_db: 0, fade_in_s: 0, fade_out_s: 0 };
+    expect(comparisonOffset(sound, 3.25)).toBe(0.25);
+  });
   it("can use an exact segment while preserving cut position, IDs, effects and all other tracks", () => {
     expect(versionWindow(cut, variant, "aligned")).toBeNull();
     const next = replaceClipVersion(model, "video", cut, variant, "segment");

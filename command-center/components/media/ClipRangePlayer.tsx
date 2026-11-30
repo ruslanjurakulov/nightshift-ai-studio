@@ -3,9 +3,10 @@
 import type { RefObject, SyntheticEvent } from "react";
 
 /** Play source timecodes while remembering a relative position if the user switches between takes. */
-export function ClipRangePlayer({ kind, src, label, start, end, offset, onError }: {
+export function ClipRangePlayer({ kind, src, label, start, end, offset, mediaRef, onPosition, onError }: {
   kind: "video" | "audio"; src: string; label: string; start: number; end: number;
-  offset?: RefObject<number>; onError: () => void;
+  offset?: RefObject<number>; mediaRef?: (node: HTMLMediaElement | null) => void;
+  onPosition?: (offsetSeconds: number) => void; onError: () => void;
 }) {
   function contain(e: SyntheticEvent<HTMLMediaElement>) {
     const media = e.currentTarget;
@@ -14,11 +15,13 @@ export function ClipRangePlayer({ kind, src, label, start, end, offset, onError 
       media.pause();
       if (media.currentTime > end) media.currentTime = end;
     }
-    if (offset) offset.current = Math.max(0, Math.min(end - start, media.currentTime - start));
+    const seconds = Math.max(0, Math.min(end - start, media.currentTime - start));
+    if (offset) offset.current = seconds;
+    onPosition?.(seconds);
   }
 
   const props = {
-    controls: true, preload: "metadata", "aria-label": label, onError,
+    ref: mediaRef, controls: true, preload: "metadata", "aria-label": label, onError,
     // Native media fragments stop playback at the out point between timeupdate events.
     src: `${src.split("#")[0]}#t=${start},${end}`,
     onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => {
