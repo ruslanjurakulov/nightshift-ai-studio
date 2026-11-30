@@ -136,6 +136,7 @@ export default async function CreatePage({
   const returnTarget = projectId ? parseClipReturnTarget(q.clip, q.source, q.offset) : null;
   const range = returnTarget && initial?.capability === "video_edit" && initial.sourceId === returnTarget.source
     ? [Math.round(returnTarget.inS * 1000), Math.round(returnTarget.outS * 1000)] as const : undefined;
+  const resumeJobId = range ? parseIdParam(q.cut_job) : null;
   // A damaged timeline link must never open a quote for the full source.
   if (one(q.tool) === "video_edit" && q.clip !== undefined && !isSourceRange(range)) {
     const path = await getChannelPath();
@@ -347,7 +348,7 @@ export default async function CreatePage({
           // sidebar's rows is a client navigation to the same page, and without a
           // new key the panel would keep the tool it already had.
           <GenerateSection
-            key={`${range?.join("-") ?? ""}:${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
+            key={`${genOrgId}:${projectId ?? ""}:${returnTarget?.id ?? ""}:${resumeJobId ?? ""}:${range?.join("-") ?? ""}:${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
             desk={desk}
             orgId={genOrgId}
             models={panelModels}
@@ -364,6 +365,7 @@ export default async function CreatePage({
             // From an editor project ("Improve with AI"): a finished result can be added back to it.
             project={projectId}
             returnTarget={returnTarget}
+            resumeJobId={resumeJobId}
             // The start box's "AI edit" kept its words in this browser (lib/site/idea-handoff.ts): the composer takes them once.
             idea={ideaPickup}
             sample={sampleSource}

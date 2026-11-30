@@ -53,6 +53,7 @@ export const improveRu: ImproveDictionary = {
   },
   fromProject: "Вы пришли из проекта. Когда результат будет готов, верните его кнопкой «Добавить в проект».",
   backToProject: "Назад к проекту",
+  newCutEdit: "Подготовить новую правку",
   retryEdit: "Повторить правку",
   retryEditPriced: "Повторить правку · {n} {unit}",
   editRecovered: "Предыдущая правка найдена.",

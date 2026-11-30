@@ -53,6 +53,7 @@ export const improveUz: ImproveDictionary = {
   },
   fromProject: "Siz loyihadan keldingiz. Natija tayyor boʻlgach, uni «Loyihaga qoʻshish» tugmasi bilan qaytaring.",
   backToProject: "Loyihaga qaytish",
+  newCutEdit: "Yangi tahrirni tayyorlash",
   retryEdit: "Tahrirni qayta yuborish",
   retryEditPriced: "Tahrirni qayta yuborish · {n} {unit}",
   editRecovered: "Avvalgi tahrir topildi.",

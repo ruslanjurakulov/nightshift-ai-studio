@@ -245,6 +245,14 @@ export function editorAddHref(projectId: string, assetId: string, target?: ClipR
   return `/editor/${projectId}?${q.toString()}`;
 }
 
+export function editorCutParams(project: string, target: ClipReturnTarget) {
+  return {
+    editor_cut: `${project}:${target.id}`,
+    source_asset_id: target.source,
+    source_range_ms: [Math.round(target.inS * 1000), Math.round(target.outS * 1000)],
+  };
+}
+
 /** An acknowledgement or progress read must still describe the cut the person submitted. */
 export function sameVideoCut(job: StudioJob, params: Record<string, unknown>): boolean {
   const asked = params.source_range_ms;

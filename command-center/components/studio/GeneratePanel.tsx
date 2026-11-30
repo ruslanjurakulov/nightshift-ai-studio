@@ -146,6 +146,7 @@ export function GeneratePanel({
   models,
   initial = null,
   editorContext,
+  onCutAccepted,
   defaultStyleKitId = null,
   dna = null,
   sourceRequest = null,
@@ -176,6 +177,7 @@ export function GeneratePanel({
    */
   only?: readonly StudioCapability[];
   editorContext?: { project: string; target: ClipReturnTarget };
+  onCutAccepted?: (job: StudioJob, replay: boolean) => void;
   /**
    * One create per quote in the panel layout too (the composer always has it): after a job is created from a quote, the key waits for a
    * fresh quote (words or a setting changed). The Studio canvas's inspector sets it: a second press must not start a second paid job.
@@ -785,7 +787,9 @@ export function GeneratePanel({
         setPendingInput(null);
         if (input) {
           const [job] = coerceJobs([body.job]);
-          setNotice({ kind: "cut", input, replay: body.replay === true, job: job && sameVideoCut(job, pressParams) ? job : null });
+          const accepted = job && sameVideoCut(job, pressParams) ? job : null;
+          setNotice({ kind: "cut", input, replay: body.replay === true, job: accepted });
+          if (accepted) onCutAccepted?.(accepted, body.replay === true);
         } else {
           setNotice({ kind: "ok" });
         }
@@ -1778,7 +1782,7 @@ export function GeneratePanel({
       ) : cutReceipt ? (
         <span>
           {cutReceipt.replay ? t.improveAi.editRecovered : !cutReceipt.job && t.gen.started}
-          {cutReceipt.job && <>{" "}<CutJobStatus key={cutReceipt.job.id} initial={cutReceipt.job} context={editorContext} /></>}
+          {cutReceipt.job && <>{" "}<CutJobStatus key={cutReceipt.job.id} id={cutReceipt.job.id} initial={cutReceipt.job} context={editorContext} /></>}
         </span>
       ) : retryingEdit ? (
         <span>{t.improveAi.retryUnconfirmed}</span>

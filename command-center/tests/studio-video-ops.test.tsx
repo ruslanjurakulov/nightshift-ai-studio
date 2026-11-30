@@ -33,6 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => null }));
 import { resetCreditsLive, seedCredits } from "@/lib/credits-live";
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
+import { GenerateSection } from "@/components/studio/GenerateSection";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
 import {
   CREATIVE_CAPABILITIES,
@@ -172,7 +173,7 @@ beforeEach(() => {
         }
         return replayJob ? json({ job: replayJob, replay: true }) : json({ job: { id: "j1" } }, 201);
       }
-      if (url === "/api/creative/jobs/j1") return json({ job: readJob ?? replayJob });
+      if (url === "/api/creative/jobs/j1" || url === `/api/creative/jobs/${PIC}`) return json({ job: readJob ?? replayJob });
       if (url.startsWith("/api/creative/jobs")) return json({ jobs: [] });
       if (url.startsWith("/api/style-kits")) return json({ error: "not_available" }, 503);
       return json({}, 404);
@@ -553,6 +554,51 @@ describe("the composer", () => {
         expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
       }
       expect(creates).toHaveLength(1);
+    },
+  );
+
+  it("reopens an acknowledged cut by id before quoting and requires a separate press for a new edit", async () => {
+    const target = { id: "scene3", source: LONG, inS: 6.5, outS: 9, offsetMs: 225 };
+    const params = { source_asset_id: LONG, source_range_ms: [6500, 9000], editor_cut: `${ORG}:scene3` };
+    const initial = start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], editorCut: params.editor_cut, prompt: "Warm lighting" });
+    const page = (id: string | null) => withI18n(<GenerateSection orgId={ORG} models={[EDITOR]} initial={initial}
+      desk="enhance" project={ORG} returnTarget={target} resumeJobId={id} />);
+    history.replaceState(null, "", "/chronos/create?offset=225");
+    replayJob = { id: PIC, org_id: ORG, capability: "video_edit", status: "queued", params, result_asset_ids: [] };
+    const mounted = render(page(null));
+    fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+    await screen.findByRole("button", { name: t.improveAi.newCutEdit });
+    expect(new URL(location.href).searchParams.get("cut_job")).toBe(PIC);
+    mounted.unmount();
+    const quotesBeforeReload = quotes.length;
+    readJob = { ...replayJob, status: "completed", result_asset_ids: [VID], charged_credits: 5, params: { ...params, prompt: "Soft amber light" } };
+    render(page(PIC));
+    const review = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
+    expect(new URL(review.getAttribute("href")!, location.origin).searchParams.get("offset")).toBe("225");
+    expect(screen.getByText("Soft amber light")).toBeTruthy();
+    expect(quotes).toHaveLength(quotesBeforeReload);
+    fireEvent.click(screen.getByRole("button", { name: t.improveAi.newCutEdit }));
+    await screen.findByRole("button", { name: "Generate · 7 credits" });
+    expect(screen.getByDisplayValue("Soft amber light")).toBeTruthy();
+    expect(location.search).toBe("?offset=225");
+    expect(creates).toHaveLength(1);
+    history.replaceState(null, "", "/");
+  });
+
+  it.each([
+    ["another org", VID, ORG, "scene3"],
+    ["another project", ORG, VID, "scene3"],
+    ["another clip", ORG, ORG, "scene2"],
+  ])(
+    "does not offer an asset when a saved job belongs to %s", async (_, org, project, clip) => {
+      const target = { id: "scene3", source: LONG, inS: 6.5, outS: 9 };
+      readJob = { id: PIC, org_id: org, status: "completed", capability: "video_edit", result_asset_ids: [VID],
+        params: { editor_cut: `${project}:${clip}`, source_asset_id: LONG, source_range_ms: [6500, 9000], prompt: "Unrelated edit" } };
+      render(withI18n(<GenerateSection orgId={ORG} models={[]} project={ORG} returnTarget={target} desk="enhance" resumeJobId={PIC} />));
+      await screen.findByText(t.regionEdit.jobGone);
+      expect(screen.queryByText("Unrelated edit")).toBeNull();
+      expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+      expect(creates).toHaveLength(0);
     },
   );
 

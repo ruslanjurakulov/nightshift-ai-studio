@@ -1,14 +1,16 @@
 "use client";
 
-import { editorReturnHref, type ClipReturnTarget } from "@/lib/creative/improve";
+import { editorReturnHref, editorCutParams, sameVideoCut, type ClipReturnTarget } from "@/lib/creative/improve";
 
+import { isUuid } from "@/lib/creative/operations";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useChannelPath } from "@/lib/channels-client";
+import { CutJobStatus } from "@/components/studio/CutJobStatus";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
 import { JobFeed } from "@/components/studio/JobFeed";
 import { TemplateGallery } from "@/components/studio/TemplateGallery";
 import { useI18n } from "@/lib/i18n/context";
-import { defaultDescribeLanguage, describePrefill, promptRule, wordsMax, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
+import { defaultDescribeLanguage, describePrefill, prefillFromJob, promptRule, wordsMax, type StudioJob, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
 import type { UpsellCatalog } from "@/lib/upsell";
 import type { StudioDna } from "@/lib/channel-dna";
 import { DESK_TOOLS, type MediaDesk } from "@/lib/creative/desks";
@@ -49,6 +51,7 @@ export function GenerateSection({
   desk = null,
   project = null,
   returnTarget = null,
+  resumeJobId = null,
   unavailable = [],
   idea = false,
   sample = null,
@@ -76,6 +79,7 @@ export function GenerateSection({
   /** An editor project the person came from ("Improve with AI"): results can be added back to it, and there is a way back. */
   project?: string | null;
   returnTarget?: ClipReturnTarget | null;
+  resumeJobId?: string | null;
   /** The model ids the owner switched off for now (0124): the composer says so over a model the form came with, and picks nothing instead. */
   unavailable?: readonly string[];
   /** `?idea=1`: the start box's "AI edit" kept the words in this browser (lib/site/idea-handoff.ts); the composer takes them once. */
@@ -92,6 +96,13 @@ export function GenerateSection({
     initial ? { nonce: 0, value: initial } : null,
   );
   const [sourceRequest, setSourceRequest] = useState<{ nonce: number; id: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ id: string; job?: StudioJob; replay?: boolean } | null>(
+    resumeJobId ? { id: resumeJobId } : null,
+  );
+  const receiptTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (receipt?.job) receiptTitle.current?.focus();
+  }, [receipt]);
   const [refreshKey, setRefreshKey] = useState(0);
   const { t, locale, fmt } = useI18n();
   const top = useRef<HTMLDivElement>(null);
@@ -100,10 +111,17 @@ export function GenerateSection({
 
   const toComposer = () => top.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 
+  function leaveReceipt() {
+    if (!receipt) return;
+    setReceipt(null);
+    updateReceiptAddress(null);
+  }
+
   // Bumped by every form put in the composer other than the sample's own picture (a template, "Try again", "Use as picture"): a copy
   // that finishes after one of those must not take over the form the person chose (StudioHome's attachSeq guard, the same idea).
   const formGen = useRef(0);
   const fill = (value: StudioPrefill) => {
+    leaveReceipt();
     formGen.current += 1;
     // A fresh composer: a picture handed in earlier must not come back with it.
     setSourceRequest(null);
@@ -147,6 +165,7 @@ export function GenerateSection({
   // "Use as picture" from a result: the person's own choice of source, so a late sample copy leaves it alone.
   const [otherSource, setOtherSource] = useState(false);
   const resultAsSource = (id: string) => {
+    leaveReceipt();
     formGen.current += 1;
     setOtherSource(true);
     setSampleNote(null);
@@ -160,11 +179,11 @@ export function GenerateSection({
   const [samplePhase, setSamplePhase] = useState<"proposed" | "copying" | "used" | "refused">(sample?.state === "refused" ? "refused" : "proposed");
   // The line under the key while it is offered (an error with its remedy), or the outcome once it is not.
   const [sampleNote, setSampleNote] = useState<{ tone: "ok" | "error"; text: string; thumb?: string | null } | null>(null);
-  const sampleLive = useRef(true);
+  const mounted = useRef(true);
   useEffect(() => {
-    sampleLive.current = true;
+    mounted.current = true;
     return () => {
-      sampleLive.current = false;
+      mounted.current = false;
     };
   }, []);
   const ss = t.gen.sampleSource;
@@ -190,7 +209,7 @@ export function GenerateSection({
     const startedOn = formGen.current;
     const { sampleId, src, name, sourceJobId, width, height } = sample;
     const r = await copySampleOnce({ orgId, userId, sample: { sampleId, src, name, sourceJobId, width, height } });
-    if (!sampleLive.current) return;
+    if (!mounted.current) return;
     if (!r.ok) {
       // The key stays: the person can sign in, free space or wait, and press it again (it never copies twice).
       setSampleNote({ tone: "error", text: sampleRefusal(r.error, r.maxBytes) });
@@ -223,7 +242,25 @@ export function GenerateSection({
 
   const dock = { "--studio-dock-offset": bottomBar ? "60px" : "0px" } as CSSProperties;
 
-  const panel = (
+  const formAtPress = formGen.current;
+  const panel = receipt && project && returnTarget ? (
+    <section className="panel grid gap-3 p-4" aria-labelledby="cut-receipt-title">
+      <h2 ref={receiptTitle} tabIndex={-1} id="cut-receipt-title" className="text-lg font-semibold">{t.improveAi.tools.video_edit.label}</h2>
+      <p className="text-sm text-[var(--color-muted)]">
+        {fmt(t.improveAi.cutTimes, { start: returnTarget.inS, end: returnTarget.outS })}
+      </p>
+      <p id="gen-status" className="text-sm" aria-live="polite">
+        {receipt.replay && <>{t.improveAi.editRecovered}{" "}</>}
+        <CutJobStatus key={receipt.id} id={receipt.id} initial={receipt.job} receiptOrg={orgId} context={{ project, target: returnTarget }}
+          onPrepare={(job) => {
+            const draft = job && prefillFromJob(job);
+            if (draft) fill(draft);
+            else leaveReceipt();
+          }}
+        />
+      </p>
+    </section>
+  ) : (
     <GeneratePanel
       key={prefill?.nonce ?? 0}
       orgId={orgId}
@@ -237,6 +274,12 @@ export function GenerateSection({
       plans={plans}
       desk={desk}
       unavailable={unavailable}
+      onCutAccepted={(job, replay) => {
+        if (!mounted.current || formAtPress !== formGen.current || !project || !returnTarget || !isUuid(job.id)) return;
+        if (!sameVideoCut(job, editorCutParams(project, returnTarget))) return;
+        setReceipt({ id: job.id, job, replay });
+        updateReceiptAddress(job.id);
+      }}
       onCreated={() => setRefreshKey((k) => k + 1)}
     />
   );
@@ -299,7 +342,7 @@ export function GenerateSection({
 
   const fromProject = project ? (
     <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--color-muted)]" data-testid="from-project">
-      <span>{t.improveAi.fromProject}</span>
+      {!receipt && <span>{t.improveAi.fromProject}</span>}
       {/* A full load into the editor's project page: it must get its own Permissions-Policy (lib/editor-nav.ts). */}
       <a href={path(editorReturnHref(project, returnTarget))} className="tap-link text-[var(--color-primary)] underline">
         {t.improveAi.backToProject}
@@ -382,4 +425,16 @@ export function GenerateSection({
     </div>
     </div>
   );
+}
+
+/** Keep the original project, clip and playhead in the same browser history entry. */
+function updateReceiptAddress(id: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("cut_job", id);
+    else url.searchParams.delete("cut_job");
+    window.history.replaceState(window.history.state, "", url);
+  } catch {
+    // Browsers that disable history updates can still review the job on this page.
+  }
 }
