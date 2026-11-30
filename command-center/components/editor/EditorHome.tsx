@@ -16,6 +16,7 @@ import { Timecode } from "@/components/ui/Timecode";
 import { ContactSheet, Frame } from "@/components/ui/ContactSheet";
 import { formatDuration } from "@/lib/media";
 import { useDayTime } from "@/components/usage/useDay";
+import { ProjectFileSheet } from "./ProjectFileSheet";
 import { createProject } from "./editorApi";
 
 export interface ProjectRow {
@@ -182,6 +183,7 @@ export function EditorHome({
                   </span>
                   <span className="g3-project-open">{te.open}</span>
                 </a>
+                <ProjectFileSheet id={p.id} title={p.title} />
               </li>
             ))}
           </ul>

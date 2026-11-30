@@ -33,6 +33,7 @@ import {
   chosenClip,
   chosenKeyframe,
   chosenShots,
+  coerceTimelineFilm,
   keyAction,
   layoutTimeline,
   narrationTake,
@@ -48,6 +49,7 @@ import {
 } from "@/lib/studio/timeline";
 import { StudioProjectPicker } from "@/components/studio-hub/StudioProjectPicker";
 import { useMediaUrls, usePeaks, useTimelineFilm, type MediaUrls, type Peaks } from "./useTimelineData";
+import { ScenePlanEdit } from "./ScenePlanEdit";
 import { AssemblePanel } from "./AssemblePanel";
 import "@/components/studio-canvas/studio-canvas.css";
 import "./studio-timeline.css";
@@ -144,7 +146,7 @@ type Mix = Record<TrackId, { m: boolean; s: boolean; lock: boolean }>;
 const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: false, lock: false }, A2: { m: false, s: false, lock: false }, A3: { m: false, s: false, lock: false }, A4: { m: false, s: false, lock: false }, C1: { m: false, s: false, lock: false } };
 
 /** What a save to the project is doing: one at a time, so a level and a reorder never race on the same version (Lens M5). */
-type Busy = null | "reorder" | "gain";
+type Busy = null | "reorder" | "gain" | "scene";
 
 function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; initialSceneId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
   const path = useChannelPath();
@@ -301,13 +303,13 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
   };
 
   const patchFilm = useCallback(
-    async (patch: Record<string, unknown>) => {
+    async (patch: Record<string, unknown>, version = view.film.version) => {
       const res = await fetch(`/api/films/${encodeURIComponent(view.film.id)}`, {
         method: "PATCH",
         cache: "no-store",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: view.film.version, patch }),
+        body: JSON.stringify({ version, patch }),
       });
       const json: unknown = await res.json().catch(() => null);
       return { res, json };
@@ -449,6 +451,28 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
             {narrow && vClips.length > 0
               ? <MobileScenePicker library={library} position={scenePosition} currentClip={cur?.id} />
               : <span>{scenePosition}</span>}
+            <ScenePlanEdit view={view} scene={curScene} busy={busy !== null} stale={stale}
+              pause={p.pause} reload={onReload} save={async (id, version, changes) => {
+                if (view.film.version !== version || !view.scenes.some(s => s.id === id)) return { error: "film_changed" };
+                if (!claim("scene")) return { error: "failed" };
+                try {
+                  // save_film takes all scene IDs in order; missing fields on an existing scene keep their stored values.
+                  const scenes = view.scenes.map(s => s.id === id ? { id, ...changes } : { id: s.id });
+                  const { res, json } = await patchFilm({ scenes }, version);
+                  if (!res.ok) return filmErrorFromResponse(res.status, json);
+                  const raw = (json as { film?: unknown } | null)?.film;
+                  const updated = coerceTimelineFilm(raw);
+                  if (updated?.view.film.id !== view.film.id || updated.view.film.version <= version) {
+                    onReload();
+                    return { error: "failed" };
+                  }
+                  onSaved(raw);
+                  say(c.sceneEdit.saved);
+                  return null;
+                } finally {
+                  release();
+                }
+              }} />
             {cur?.sceneId && (
               <Link className="tl-live-scene" href={path(`/studio?view=live&film=${view.film.id}&scene=${cur.sceneId}`)}
                 aria-label={fmt(c.sceneInLive, { scene: cur.label })} title={fmt(c.sceneInLive, { scene: cur.label })}>
@@ -891,8 +915,13 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scen
   const ordinal = /^\d+$/.test(words) ? Number(words) : null;
   const scenes = new Map(film.view.scenes.map((s) => [s.id, s]));
   const sceneTitle = (clip: TimelineClip) => (clip.sceneId && scenes.get(clip.sceneId)?.title) || clip.label;
+  const matches = (value: string) => value.normalize("NFC").toLocaleLowerCase(locale).includes(words);
   const v1 = clips.filter((x) => x.track === "V1")
-    .filter((clip, index) => index + 1 === ordinal || sceneTitle(clip).normalize("NFC").toLocaleLowerCase(locale).includes(words));
+    .filter((clip, index) => {
+      const scene = scenes.get(clip.sceneId ?? "");
+      if (index + 1 === ordinal || matches(sceneTitle(clip))) return true;
+      return ordinal === null && scene && (matches(scene.narration) || matches(scene.visualPrompt));
+    });
   if (byName) v1.sort((a, b) => sceneTitle(a).localeCompare(sceneTitle(b), locale));
   const narr = clips.find((x) => x.track === "A1");
   const music = clips.find((x) => x.track === "A2");
@@ -935,6 +964,8 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scen
               const s = x.sceneId ? scenes.get(x.sceneId) : undefined;
               const thumb = s ? thumbOf(s, film, media) : null;
               const take = s ? chosenClip(s, film.sceneTakes.get(s.id) ?? []) : null;
+              const matchingText = words && [s?.narration, s?.visualPrompt].find(text => text && matches(text));
+              const clipSummary = scenesOnly ? timecode(x.start) : x.draft ? fmt(c.draftKind, { s: clock(x.length) }) : fmt(c.clipKind, { v: take?.version ?? "" });
               const len = x.measured ? clock(x.length) : fmt(c.plannedLength, { t: clock(x.length) });
               return (
                 <li key={x.id}>
@@ -945,7 +976,7 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scen
                     </span>
                     <span className="tl-lnm">
                       <b>{x.label}</b>
-                      <small>{scenesOnly ? timecode(x.start) : x.draft ? fmt(c.draftKind, { s: clock(x.length) }) : fmt(c.clipKind, { v: take?.version ?? "" })}</small>
+                      <small>{matchingText || clipSummary}</small>
                     </span>
                     <span className="tl-ldu">{len}</span>
                   </button>
