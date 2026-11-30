@@ -9,8 +9,8 @@ import { clipVersionStrings } from "@/lib/i18n/editor-clip-version";
 import { clipEnd, ms, soundLength, type EditorAsset, type SoundClip, type VideoClip } from "@/lib/editor";
 import { versionWindow, type WindowMode } from "@/lib/editorClipVersion";
 
-export function ClipVersionSheet({ clip, original, files, offered, segmentResult, pause, apply }: {
-  clip: VideoClip | SoundClip; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; segmentResult?: boolean;
+export function ClipVersionSheet({ clip, original, files, offered, pinned, segmentResult, pause, apply }: {
+  clip: VideoClip | SoundClip; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; pinned?: boolean; segmentResult?: boolean;
   pause: () => void; apply: (candidate: EditorAsset, mode: WindowMode) => void;
 }) {
   const { locale, t, fmt } = useI18n();
@@ -22,7 +22,7 @@ export function ClipVersionSheet({ clip, original, files, offered, segmentResult
   const [failed, setFailed] = useState(false);
   const offset = useRef(0);
   const options = files.filter(a => a.kind === original.kind && a.id !== original.id);
-  const alternative = options.find(a => a.id === id);
+  const alternative = pinned ? offered : options.find(a => a.id === id);
   const window = alternative && versionWindow(clip, alternative, mode);
   const source = after ? alternative : original;
   const range = after ? window : clip;
@@ -31,7 +31,8 @@ export function ClipVersionSheet({ clip, original, files, offered, segmentResult
   function pick(value: string) {
     setId(value);
     const asset = options.find(a => a.id === value);
-    setMode(asset && ((segmentResult && asset.id === offered?.id) || !versionWindow(clip, asset, "aligned")) && versionWindow(clip, asset, "segment") ? "segment" : "aligned");
+    const shortTake = asset && !versionWindow(clip, asset, "aligned") && versionWindow(clip, asset, "segment");
+    setMode(segmentResult || shortTake ? "segment" : "aligned");
     offset.current = 0;
     compare(!!value);
   }
@@ -40,18 +41,18 @@ export function ClipVersionSheet({ clip, original, files, offered, segmentResult
     setOpen(value);
   }}>
     <SheetTrigger asChild><button type="button" className="btn-quiet min-h-11 gap-2 px-3 text-sm">
-      <CopyCheck aria-hidden size={16} />{offered ? c.result : c.open}
+      <CopyCheck aria-hidden size={16} />{pinned ? c.originalCut : offered ? c.result : c.open}
     </button></SheetTrigger>
     <SheetContent side="auto" closeLabel={t.studioCanvas.inspector.close}>
       <div className="grid min-w-0 gap-3 overflow-y-auto p-5">
         <SheetTitle className="mr-8 text-lg font-semibold">{c.title}</SheetTitle>
         <SheetDescription>{fmt(c.target, { name: original.name ?? original.id, start: clip.start_s, end: "speed" in clip ? clipEnd(clip) : ms(clip.start_s + soundLength(clip)) })}</SheetDescription>
-        <label>{c.select}<select className={field} value={id} onChange={e => pick(e.target.value)}>
+        {pinned ? <p className="text-sm">{offered?.name ?? offered?.id}</p> : <label>{c.select}<select className={field} value={id} onChange={e => pick(e.target.value)}>
           <option value="">{c.empty}</option>
           {options.map(a => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}
-        </select></label>
-        {!options.length && <p>{c.noFiles}</p>}
-        {alternative && clip.in_s > 0 && <label>{c.alignment}<select className={field} value={mode} onChange={e => {
+        </select></label>}
+        {!pinned && !options.length && <p>{c.noFiles}</p>}
+        {alternative && !segmentResult && clip.in_s > 0 && <label>{c.alignment}<select className={field} value={mode} onChange={e => {
           setMode(e.target.value === "aligned" ? "aligned" : "segment"); compare(true);
         }}><option value="aligned">{c.aligned}</option><option value="segment">{c.segment}</option></select></label>}
         <div className="flex gap-2">

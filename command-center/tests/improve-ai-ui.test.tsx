@@ -457,6 +457,46 @@ describe("the editor", () => {
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=upscale&source=${LOGO.id}&project=${P1}`);
   });
 
+  it("compares a returned take with its own cut even after selecting a different clip", async () => {
+    const model = addClip(toModel(newDocForAsset(CLIP)!), CLIP);
+    const target = model.clips[1]!;
+    Object.assign(target, { in_s: 5, out_s: 7 });
+    editor({ doc: toDoc(model), videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: target.id, source: CLIP.id, inS: 5, outS: 7 } });
+    const tracks = screen.getByRole("list", { name: en.editor.clipsTrack });
+    const cuts = within(tracks).getAllByRole("button", { name: /beach.mp4/ });
+    fireEvent.click(cuts[0]!);
+    const banner = screen.getByTestId("offer-add");
+    fireEvent.click(within(banner).getByRole("button", { name: "Compare result with original cut" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByRole("combobox")).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: /Apply to this clip/ }));
+    expect(within(tracks).getAllByRole("button", { name: /beach.mp4/ })).toHaveLength(1);
+    expect(within(tracks).getByRole("button", { name: /second.mp4/ }).getAttribute("aria-label")).toContain("2");
+    expect(within(banner).getByText(tx.offerReplaced)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: en.editor.undo }));
+    expect(within(banner).getByRole("button", { name: "Compare result with original cut" })).toBeTruthy();
+  });
+
+  it("keeps a stale result in the library and offers adding a separate clip", () => {
+    editor({ videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: "c1", source: CLIP.id, inS: 1, outS: 4 } });
+    const banner = screen.getByTestId("offer-add");
+    expect(within(banner).getByText(tx.staleResult)).toBeTruthy();
+    expect(within(banner).queryByRole("button", { name: /Compare/ })).toBeNull();
+    fireEvent.click(within(banner).getByRole("button", { name: tx.addSeparate }));
+    expect(screen.getByRole("heading", { name: fmt(en.editor.clipHeading, { n: 2 }) })).toBeTruthy();
+  });
+
+  it("offers a cut-specific replacement when another clip already uses the result", () => {
+    const model = addClip(toModel(newDocForAsset(CLIP)!), CLIP2);
+    editor({ doc: toDoc(model), assets: { [CLIP.id]: CLIP, [CLIP2.id]: CLIP2 }, videos: [CLIP, CLIP2],
+      offerAssetId: CLIP2.id, segmentResult: true, returnTarget: { id: "c1", source: CLIP.id, inS: 0, outS: 10 } });
+    const banner = screen.getByTestId("offer-add");
+    expect(within(banner).getByRole("button", { name: "Compare result with original cut" })).toBeTruthy();
+    expect(within(banner).queryByRole("button", { name: tx.addSeparate })).toBeNull();
+  });
+
   it("without an organization there is no priced flow to open: no button", () => {
     editor({ orgId: "" });
     expect(screen.queryByTestId("improve-with-ai")).toBeNull();
@@ -557,6 +597,16 @@ describe("the Studio result", () => {
       if (url.startsWith("/api/media")) return json({ available: true, assets: [], uploads: [] });
       return undefined;
     };
+  });
+
+  it("marks a segment result from another interval even when its original clip is unknown", async () => {
+    extra = url => url.startsWith("/api/creative/jobs") ? json({ jobs: [{ ...job, capability: "video_edit",
+      params: { source_asset_id: SRC, source_range_ms: [4000, 6000] } }] }) : undefined;
+    mount(<JobFeed orgId={ORG} project={P1} returnTarget={{ id: "c2", source: SRC, inS: 1, outS: 3 }} />);
+    const back = await screen.findByTestId("add-to-project");
+    const q = new URL(back.getAttribute("href")!, "https://studio.example").searchParams;
+    expect(q.get("segment")).toBe("1");
+    expect(q.has("clip")).toBe(false);
   });
 
   it.each([[SRC, true], [P1, false]] as const)("carries the clip back only for a result from its own source", async (source, matched) => {

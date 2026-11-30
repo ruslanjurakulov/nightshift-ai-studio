@@ -18,7 +18,7 @@ import { clockOffset, nextClockOffset } from "@/lib/creative/progress";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { editorAddHref, type ClipReturnTarget } from "@/lib/creative/improve";
-import type { CreativeError } from "@/lib/creative/operations";
+import { isSourceRange, type CreativeError } from "@/lib/creative/operations";
 import { deskFor, deskHref } from "@/lib/creative/desks";
 import { registryName } from "@/lib/creative/model-names";
 import { refreshCredits } from "@/lib/credits-live";
@@ -496,10 +496,10 @@ function ScopedJobFeed({
     const { done, href, kind } = look(job);
     if (!done || kind === "text") return null;
     const range = job.params.source_range_ms;
-    const sameCut = job.capability !== "video_edit" || (returnTarget && Array.isArray(range) &&
-      range.length === 2 && range[0] === Math.round(returnTarget.inS * 1000) && range[1] === Math.round(returnTarget.outS * 1000));
+    const sameCut = job.capability !== "video_edit" || (returnTarget && isSourceRange(range) &&
+      range[0] === Math.round(returnTarget.inS * 1000) && range[1] === Math.round(returnTarget.outS * 1000));
     const target = returnTarget && sameCut && job.params.source_asset_id === returnTarget.source ? returnTarget : null;
-    const projectHref = project && isSendKind(kind) && job.result_asset_ids[0] ? editorAddHref(project, job.result_asset_ids[0], target, job.capability === "video_edit") : null;
+    const projectHref = project && isSendKind(kind) && job.result_asset_ids[0] ? editorAddHref(project, job.result_asset_ids[0], target, job.capability === "video_edit" && range !== undefined) : null;
     const asSource = onUseAsSource ? sourceFromJob(job) : null;
     const toDescribe = onDescribe ? sourceFromJob(job) : null;
     // Animate and Enhance start from the finished picture itself, not from what it was made from.

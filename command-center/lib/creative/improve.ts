@@ -241,7 +241,7 @@ export function editorAddHref(projectId: string, assetId: string, target?: ClipR
   if (!isUuid(projectId) || !isUuid(assetId)) return null;
   const q = new URLSearchParams({ add: assetId });
   if (target) setClipParams(q, target);
-  if (target && segmentOnly) q.set("segment", "1");
+  if (segmentOnly) q.set("segment", "1");
   return `/editor/${projectId}?${q.toString()}`;
 }
 

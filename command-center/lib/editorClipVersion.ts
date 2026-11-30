@@ -1,7 +1,17 @@
 import { ms, type EditorAsset, type EditorModel, type SoundClip, type VideoClip } from "@/lib/editor";
 
+import type { ClipReturnTarget } from "./creative/improve";
+
 export type WindowMode = "aligned" | "segment";
 type MediaClip = VideoClip | SoundClip;
+
+/** Resolve against the current timeline, including edits and restored drafts made since opening the page. */
+export function findReturnCut(model: EditorModel, target?: ClipReturnTarget | null) {
+  if (!target) return null;
+  const matches = (c: MediaClip) => c.id === target.id && c.asset_id === target.source &&
+    c.in_s === target.inS && c.out_s === target.outS;
+  return model.clips.find(matches) ?? model.sounds.find(matches) ?? null;
+}
 
 /** A whole-source take uses the old timecodes. A take made from just this segment starts at zero. */
 export function versionWindow(clip: MediaClip, candidate: EditorAsset, mode: WindowMode) {
