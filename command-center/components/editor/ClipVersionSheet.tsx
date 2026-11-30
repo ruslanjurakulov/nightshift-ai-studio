@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, type SyntheticEvent } from "react";
+import { useRef, useState } from "react";
+import { ClipRangePlayer } from "@/components/media/ClipRangePlayer";
 import { CopyCheck } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/Sheet";
 import { useI18n } from "@/lib/i18n/context";
@@ -34,27 +35,6 @@ export function ClipVersionSheet({ clip, original, files, offered, segmentResult
     offset.current = 0;
     compare(!!value);
   }
-  const mediaProps = {
-    controls: true, preload: "metadata", "aria-label": c.preview, src: source?.viewUrl ?? undefined,
-    onError: () => setFailed(true),
-    onLoadedMetadata: (e: SyntheticEvent<HTMLMediaElement>) => {
-      if (range) e.currentTarget.currentTime = Math.min(range.out_s, range.in_s + offset.current);
-    },
-    onPlay: (e: SyntheticEvent<HTMLMediaElement>) => {
-      if (range && e.currentTarget.currentTime >= range.out_s - 0.001) e.currentTarget.currentTime = range.in_s;
-    },
-    onTimeUpdate: (e: SyntheticEvent<HTMLMediaElement>) => {
-      if (!range) return;
-      const el = e.currentTarget;
-      if (el.currentTime < range.in_s - 0.002) el.currentTime = range.in_s;
-      if (el.currentTime >= range.out_s) {
-        el.pause();
-        if (el.currentTime > range.out_s + 0.002) el.currentTime = range.out_s;
-      }
-      offset.current = Math.max(0, Math.min(range.out_s - range.in_s, el.currentTime - range.in_s));
-    },
-  };
-
   return <Sheet open={open} onOpenChange={value => {
     if (value) { pause(); pick(offered?.id ?? ""); }
     setOpen(value);
@@ -79,9 +59,9 @@ export function ClipVersionSheet({ clip, original, files, offered, segmentResult
           <button type="button" className={`${after ? "btn-primary" : "btn-quiet"} min-h-11 px-3`} aria-pressed={after} disabled={!alternative} onClick={() => compare(true)}>{c.after}</button>
         </div>
         {source && range && <div className="grid gap-1" key={source.id + ":" + range.in_s}>
-          {source.viewUrl && !failed ? source.kind === "audio"
-            ? <audio className="w-full" {...mediaProps} />
-            : <video className="max-h-[25dvh] w-full rounded-md bg-black" playsInline {...mediaProps} />
+          {source.viewUrl && !failed ?
+            <ClipRangePlayer kind={source.kind === "audio" ? "audio" : "video"} src={source.viewUrl} label={c.preview}
+              start={range.in_s} end={range.out_s} offset={offset} onError={() => setFailed(true)} />
             : <p role="status">{c.missing}</p>}
           <p className="text-sm">{fmt(c.range, { start: range.in_s, end: range.out_s })}</p>
         </div>}

@@ -9,6 +9,12 @@ export const improveUz: ImproveDictionary = {
   close: "Yopish",
   unavailable: "Bu serverda hozircha mavjud emas",
   localColor: "Klip rangini qoʻlda sozlash · bepul",
+  cutTimes: "Tanlangan kesim {start}–{end} s",
+  cutUnavailable: "Bu kesimni ochib boʻlmadi",
+  reopenCut: "Boshlanish va tugash vaqtlarini tiklash uchun taymlaynda klipni qayta tanlang.",
+  previewCut: "Tanlangan kesimni koʻrish",
+  previewFailed: "Videoning shu kesimini yuklab boʻlmadi.",
+  changeCutSource: "Boshqa video tanlasangiz, narx uning toʻliq davomiyligi boʻyicha hisoblanadi.",
   segment: "Manbaning faqat {start}–{end} soniyalari yuboriladi. Narxni hisoblashda kesim davomiyligi yuqoriga, butun soniyagacha yaxlitlanadi.",
   inEditor: "Muharrirda bajariladi",
   tools: {

@@ -12,6 +12,12 @@ export const improveEn = {
   close: "Close",
   unavailable: "Not available on this deployment yet",
   localColor: "Adjust clip color manually · free",
+  cutTimes: "Selected cut {start}–{end} s",
+  cutUnavailable: "This cut could not be opened",
+  reopenCut: "Select the clip again on the timeline to restore its start and end times.",
+  previewCut: "Preview selected cut",
+  previewFailed: "This video preview could not be loaded.",
+  changeCutSource: "Choosing a different video will price its full duration.",
   segment: "Only {start}–{end} s of the source will be sent. The quote uses this interval, rounded up to whole seconds.",
   inEditor: "Made in the editor",
   tools: {

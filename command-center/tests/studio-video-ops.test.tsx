@@ -366,8 +366,8 @@ describe("pinned to 0100", () => {
       expect(CAPABILITIES as readonly string[]).toContain(c);
       expect(REGISTRY_CAPABILITIES as readonly string[]).toContain(c);
     }
-    // No new param key: 0100 reuses prompt and aspect_ratio (the 18th, image_size, is 0208's: tests/test_geo_gate_image_size_migration.py).
-    expect(PARAM_KEYS.filter((k) => k !== "image_size")).toHaveLength(17);
+    // 0100 reuses the existing keys. Later migrations added image_size (0208) and source_range_ms (0259).
+    expect(PARAM_KEYS.filter((k) => k !== "image_size" && k !== "source_range_ms")).toHaveLength(17);
   });
 
   it("the price is the video's seconds from the database, never the params", () => {
@@ -460,6 +460,40 @@ const start = (capability: "video_edit" | "video_reframe" | "video_remove_bg", m
 });
 
 describe("the composer", () => {
+  it("previews the quoted cut and checks replacement videos against their whole length", async () => {
+    render(withI18n(<GeneratePanel orgId={ORG} models={[{ ...EDITOR, maxSourceSeconds: 8 }]}
+      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], prompt: "warm light" })} desk="enhance" />));
+    const preview = await screen.findByRole("button", { name: t.improveAi.previewCut });
+    fireEvent.click(preview);
+    const player = screen.getByLabelText(t.improveAi.previewCut, { selector: "video" });
+    expect(player.getAttribute("src")).toBe(`/api/media/file/${LONG}/original#t=6.5,9`);
+    fireEvent.error(player);
+    expect(screen.getByText(t.improveAi.previewFailed)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t.gen.sourceRetry }));
+    await screen.findByLabelText(t.improveAi.previewCut, { selector: "video" });
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    expect(screen.getByText(t.improveAi.changeCutSource)).toBeTruthy();
+    expect((screen.getByRole("radio", { name: /keynote.mov/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("radio", { name: /promo.mp4/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(creates).toHaveLength(0);
+  });
+
+  it("restores the original trim and quote when reselecting the timeline source", async () => {
+    const prompt = "warm light";
+    render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]}
+      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], prompt })} desk="enhance" />));
+    await screen.findByRole("button", { name: t.improveAi.previewCut });
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    fireEvent.click(screen.getByRole("radio", { name: /promo.mp4/ }));
+    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: VID, prompt }));
+    expect(screen.queryByRole("button", { name: t.improveAi.previewCut })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    fireEvent.click(screen.getByRole("radio", { name: /keynote.mov.*6.5–9/ }));
+    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: LONG, source_range_ms: [6500, 9000], prompt }));
+    expect(screen.getByRole("button", { name: t.improveAi.previewCut })).toBeTruthy();
+    expect(creates).toHaveLength(0);
+  });
+
   it("while no model is proven and priced: says so plainly and asks for nothing", async () => {
     render(withI18n(<GeneratePanel orgId={ORG} models={[OTHER]} desk="enhance" />));
     for (const c of VIDEO_OP_CAPABILITIES) {

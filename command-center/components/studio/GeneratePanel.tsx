@@ -1342,7 +1342,9 @@ export function GeneratePanel({
         value={sourceId}
         compact
         media="video"
-        maxSeconds={sourceRange ? null : current?.maxSourceSeconds ?? null}
+        maxSeconds={current?.maxSourceSeconds ?? null}
+        cutSource={capability === "video_edit" && initial?.sourceId && initial.sourceRange
+          ? { id: initial.sourceId, range: initial.sourceRange } : undefined}
         onChange={(id) => {
           setSourceId(id);
           edited();
