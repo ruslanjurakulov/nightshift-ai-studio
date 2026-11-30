@@ -574,7 +574,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     };
     const r = known ?? await readFirstSend(attempt.requestId);
     if (!current()) return;
-    // Before 0259, keep the explicit same-ID retry. When the read actually failed, retry the read first.
+    // Before 0261, keep the explicit same-ID retry. When the read actually failed, retry the read first.
     if ((r.ok && r.value.state === "not_found") || (!r.ok && r.notEnabled)) {
       setWatchedFirstSend(null);
       setProblem(recovery?.resend ? { text: c.errors.unavailable, retry: recovery.resend } : null);
