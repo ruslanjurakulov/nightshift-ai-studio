@@ -9,6 +9,7 @@
 import {
   CREATIVE_ERRORS,
   isSourceRange,
+  parseEditorCut,
   type SourceRange,
   WORDLESS_CAPABILITIES,
   type CreativeCapability,
@@ -829,6 +830,7 @@ export interface StudioForm {
   /** The library picture edit / i2v / upscale / remove_bg start from. */
   sourceId?: string | null;
   sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** A style kit of the organization (0048); null / absent = no style. */
   styleKitId?: string | null;
@@ -937,7 +939,8 @@ function baseParams(form: StudioForm): StudioParams<string | number> {
     case "video_edit":
       // The database checks both endpoints against the measured asset and derives billable seconds.
       return { source_asset_id: source, prompt: oneLine(form.prompt, MAX_VIDEO_EDIT_WORDS),
-        ...(form.sourceRange ? { source_range_ms: form.sourceRange } : {}) };
+        ...(form.sourceRange ? { source_range_ms: form.sourceRange } : {}),
+        ...(form.sourceRange && form.editorCut ? { editor_cut: form.editorCut } : {}) };
     case "video_reframe":
       return { source_asset_id: source, aspect_ratio: form.shape ?? "" };
     case "video_remove_bg":
@@ -1590,6 +1593,7 @@ export interface StudioPrefill {
   resolution?: string | null;
   sourceId?: string | null;
   sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** Present only for the kinds a style can steer: the job's kit, or null for none. */
   styleKitId?: string | null;
@@ -1626,7 +1630,10 @@ export function prefillFromJob(job: StudioJob): StudioPrefill | null {
   return {
     capability: job.capability,
     model: job.requested_model,
-    ...(job.capability === "video_edit" && isSourceRange(p.source_range_ms) ? { sourceRange: p.source_range_ms } : {}),
+    ...(job.capability === "video_edit" && isSourceRange(p.source_range_ms) ? {
+      sourceRange: p.source_range_ms,
+      ...(typeof p.editor_cut === "string" && parseEditorCut(p.editor_cut) ? { editorCut: p.editor_cut } : {}),
+    } : {}),
     prompt: typeof p.prompt === "string" ? p.prompt : "",
     aspect,
     duration,

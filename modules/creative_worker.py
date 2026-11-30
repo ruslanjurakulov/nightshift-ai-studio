@@ -933,9 +933,11 @@ class CreativeWorker:
             quantity = float(job["quantity"]) if job.get("quantity") is not None else None
         except (TypeError, ValueError):
             quantity = None
+        params = dict(job.get("params") or {})
+        params.pop("editor_cut", None)  # The return address belongs to Studio, outside the model's request.
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""),
                                     capability=str(job.get("capability") or ""), model=model,
-                                    params=dict(job.get("params") or {}), quantity=quantity)
+                                    params=params, quantity=quantity)
         task_id = job.get("provider_task_id")
         if task_id:
             # Resuming: the task is this model's; it is polled, never moved.

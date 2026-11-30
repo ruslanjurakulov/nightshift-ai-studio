@@ -366,8 +366,8 @@ describe("pinned to 0100", () => {
       expect(CAPABILITIES as readonly string[]).toContain(c);
       expect(REGISTRY_CAPABILITIES as readonly string[]).toContain(c);
     }
-    // 0100 reuses the existing keys. Later migrations added image_size (0208) and source_range_ms (0259).
-    expect(PARAM_KEYS.filter((k) => k !== "image_size" && k !== "source_range_ms")).toHaveLength(17);
+    // 0100 reuses the existing keys. Later migrations added image_size (0208), source_range_ms (0259) and editor_cut (0260).
+    expect(PARAM_KEYS.filter((k) => k !== "image_size" && k !== "source_range_ms" && k !== "editor_cut")).toHaveLength(17);
   });
 
   it("the price is the video's seconds from the database, never the params", () => {
@@ -481,7 +481,7 @@ describe("the composer", () => {
   it("restores the original trim and quote when reselecting the timeline source", async () => {
     const prompt = "warm light";
     render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]}
-      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], prompt })} desk="enhance" />));
+      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:cut`, prompt })} desk="enhance" />));
     await screen.findByRole("button", { name: t.improveAi.previewCut });
     fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
     fireEvent.click(screen.getByRole("radio", { name: /promo.mp4/ }));
@@ -489,7 +489,7 @@ describe("the composer", () => {
     expect(screen.queryByRole("button", { name: t.improveAi.previewCut })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
     fireEvent.click(screen.getByRole("radio", { name: /keynote.mov.*6.5–9/ }));
-    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: LONG, source_range_ms: [6500, 9000], prompt }));
+    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: LONG, source_range_ms: [6500, 9000], editor_cut: `${ORG}:cut`, prompt }));
     expect(screen.getByRole("button", { name: t.improveAi.previewCut })).toBeTruthy();
     expect(creates).toHaveLength(0);
   });

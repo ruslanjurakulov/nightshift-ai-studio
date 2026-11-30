@@ -147,7 +147,8 @@ export default async function CreatePage({
       </a>
     </section>;
   }
-  const formInitial = initial && range ? { ...initial, sourceRange: range }
+  const formInitial = initial && range && projectId && returnTarget
+    ? { ...initial, sourceRange: range, editorCut: `${projectId}:${returnTarget.id}` }
     : effectAsk && effectPick?.state === "ready"
       ? effectPrefill(effectAsk.effect, effectPick.modelId, effectAsk.subject, effectAsk.sourceId)
       : initial;

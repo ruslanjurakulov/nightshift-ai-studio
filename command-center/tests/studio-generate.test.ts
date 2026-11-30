@@ -198,13 +198,20 @@ describe("dismissed ids", () => {
 describe("video edit source interval", () => {
   const org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const source = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  const params = { source_asset_id: source, source_range_ms: [6500, 9000], prompt: "Amber light" };
+  const params = { source_asset_id: source, source_range_ms: [6500, 9000], editor_cut: `${org}:scene_3`, prompt: "Amber light" };
   const input = { capability: "video_edit", model: "vops", params };
   it("keeps exactly the quoted interval when the result is retried", () => {
     const initial = prefillFromJob(job({ ...input, requested_model: "vops" }))!;
     expect(buildParams(initial)).toEqual(params);
     expect(parseGenerationInput(input, org, { requirePrice: false }).ok).toBe(true);
     expect(parseGenerationInput({ ...input, max_credits: 3, idempotency_key: "studio:repeat" }, org, { requirePrice: true }).ok).toBe(true);
+  });
+  it.each([null, "bad:scene", `${org}:`, `${org}:../s`, `${org}:s:3`])("refuses malformed editor addresses", editor_cut => {
+    expect(parseGenerationInput({ ...input, params: { ...params, editor_cut } }, org, { requirePrice: false }).ok).toBe(false);
+  });
+  it("refuses an editor address without the approved interval", () => {
+    expect(parseGenerationInput({ ...input, params: { source_asset_id: source, prompt: "Edit", editor_cut: params.editor_cut } },
+      org, { requirePrice: false }).ok).toBe(false);
   });
   it("refuses reversed bounds, a routed model and an unrelated capability before the quote", () => {
     for (const change of [{ params: { ...params, source_range_ms: [9000, 6500] } }, { mode: "auto" }, { capability: "dub" }])

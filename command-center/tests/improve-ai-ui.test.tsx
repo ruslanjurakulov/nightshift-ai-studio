@@ -599,14 +599,28 @@ describe("the Studio result", () => {
     };
   });
 
-  it("marks a segment result from another interval even when its original clip is unknown", async () => {
+  it("keeps legacy results separate even if the selected source and interval match", async () => {
     extra = url => url.startsWith("/api/creative/jobs") ? json({ jobs: [{ ...job, capability: "video_edit",
-      params: { source_asset_id: SRC, source_range_ms: [4000, 6000] } }] }) : undefined;
+      params: { source_asset_id: SRC, source_range_ms: [1000, 3000] } }] }) : undefined;
     mount(<JobFeed orgId={ORG} project={P1} returnTarget={{ id: "c2", source: SRC, inS: 1, outS: 3 }} />);
     const back = await screen.findByTestId("add-to-project");
     const q = new URL(back.getAttribute("href")!, "https://studio.example").searchParams;
     expect(q.get("segment")).toBe("1");
     expect(q.has("clip")).toBe(false);
+  });
+
+  it.each([
+    [undefined, "c2", null], [P1, "c2", null], [SRC, "c3", null], [P1, "c3", "700"],
+  ] as const)("recovers the recorded project and clip from history (%s, %s)", async (project, clip, offset) => {
+    extra = url => url.startsWith("/api/creative/jobs") ? json({ jobs: [{ ...job, capability: "video_edit",
+      params: { source_asset_id: SRC, source_range_ms: [1000, 3000], editor_cut: `${P1}:c3` } }] }) : undefined;
+    mount(<JobFeed orgId={ORG} project={project} returnTarget={{ id: clip, source: SRC, inS: 1, outS: 3, offsetMs: 700 }} />);
+    const link = await screen.findByRole("link", { name: tx.reviewOriginalCut });
+    const url = new URL(link.getAttribute("href")!, "https://studio.example");
+    expect(url.pathname).toBe(`/chronos/editor/${P1}`);
+    expect(url.searchParams.get("clip")).toBe("c3:1:3");
+    expect(url.searchParams.get("offset")).toBe(offset);
+    expect(url.searchParams.get("segment")).toBe("1");
   });
 
   it.each([[SRC, true], [P1, false]] as const)("carries the clip back only for a result from its own source", async (source, matched) => {

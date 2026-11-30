@@ -464,12 +464,15 @@ class Worker(Tmp):
         put_asset(self.media, SRC, source.read_bytes())
         bounds = [1200, 1800]
         info = {**video_source(), "source_range_ms": bounds, "duration_s": 2}
-        j = op_job("video_edit", {"prompt": "amber", "source_range_ms": bounds})
+        j = op_job("video_edit", {"prompt": "amber", "source_range_ms": bounds, "editor_cut": f"{ORG}:scene3"})
         j["quantity"] = "1"
         with patch.object(SourceQueue, "job_segment_source", lambda q, *_: q.source, create=True):
             q, session = self.run_job(j, info, self.routes(), downloads={OUT: FakeResp(200, content=MP4)})
         self.assertTrue(q.finished["ok"], q.finished)
-        payload = session.calls[0][2]["json"]["video"].split(",", 1)[1]
+        sent = session.calls[0][2]["json"]
+        self.assertNotIn("editor_cut", sent)
+        self.assertNotIn(f"{ORG}:scene3", str(sent))
+        payload = sent["video"].split(",", 1)[1]
         received = self.root / "received.mp4"
         received.write_bytes(base64.b64decode(payload))
         self.assertAlmostEqual(ml.run_probe("ffprobe", received, "video/mp4").duration, 0.6, places=2)

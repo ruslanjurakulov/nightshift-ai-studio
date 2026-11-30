@@ -478,3 +478,42 @@ def test_bad_video_edit_intervals_refused_before_hold(db, bounds):
     for op in (quote, create):
         assert err(lambda: op(db, UA, ORG_A, "video_edit", "vops", params))[1] in ("invalid_params", "source_unavailable")
     assert footprint(db, ORG_A) == before
+
+
+def test_scoped_edit_belongs_to_the_saved_project_and_survives_later_changes(db):
+    drain(db)
+    project = str(uuid.uuid4())
+    source = db.assets["a_long"]
+    clip = {"id": "scene3", "asset_id": source, "in_s": 6.5, "out_s": 9}
+    doc = {"tracks": [{"kind": "V", "clips": [clip, {**clip, "id": "scene4"}]}]}
+    db.su("insert into public.editor_projects (id, org_id, title, doc) values (%s,%s,'Cut',%s::jsonb)",
+          [project, ORG_A, json.dumps(doc)])
+    params = {**edit(source), "source_range_ms": [6500, 9000], "editor_cut": project + ":scene3"}
+    for changes in [{"editor_cut": project + ":absent"}, {"source_range_ms": [0, 2500]},
+                    {"source_asset_id": db.assets["a_mp4"]}]:
+        before = footprint(db, ORG_A)
+        for op in (quote, create):
+            assert err(lambda: op(db, UA, ORG_A, "video_edit", "vops", {**params, **changes}))[1] == "source_unavailable"
+        assert footprint(db, ORG_A) == before
+    db.su("update public.editor_projects set org_id=%s where id=%s", [ORG_B, project])
+    assert err(lambda: quote(db, UA, ORG_A, "video_edit", "vops", params))[1] == "source_unavailable"
+    db.su("update public.editor_projects set org_id=%s where id=%s", [ORG_A, project])
+    assert quote(db, UA, ORG_A, "video_edit", "vops", params)["credits"] == 1.5
+    key = str(uuid.uuid4())
+
+    def send(body):
+        return db.act("authenticated", UA, "select public.create_creative_job(%s,'video_edit','vops',%s::jsonb,'exact',%s,1.5)",
+                      [ORG_A, json.dumps(body), key])[0][0]
+
+    job_id = send(params)["job"]["id"]
+    assert err(lambda: send({**params, "editor_cut": project + ":scene4"}))[1] == "idempotency_conflict"
+    stored = db.su("select params from public.creative_jobs where id=%s", [job_id])[0][0]
+    assert stored["editor_cut"] == params["editor_cut"]
+    db.su("update public.editor_projects set doc='{}' where id=%s", [project])
+    assert err(lambda: create(db, UA, ORG_A, "video_edit", "vops", params))[1] == "source_unavailable"
+    assert send(params)["job"]["id"] == job_id
+    assert db.su("select amount::float from public.credit_reservations where job_id=%s", ["cj:" + job_id]) == [(1.5,)]
+    assert svc(db, "select id::text from public.claim_creative_job('history')")[0][0] == job_id
+    info = svc(db, "select public.creative_job_segment_source(%s,'history')", [job_id])[0][0]
+    assert info["ok"] and info["source_range_ms"] == [6500, 9000]
+    svc(db, "select public.finish_creative_job(%s,'history',false,null,null,'test','x')", [job_id])

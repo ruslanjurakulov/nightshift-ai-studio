@@ -369,6 +369,7 @@ export function GeneratePanel({
 
   // The models of this kind, the ones this organization can buy first (modelLock: the database refuses the others for it).
   const sourceRange = capability === "video_edit" && sourceId === initial?.sourceId ? initial?.sourceRange : undefined;
+  const editorCut = sourceRange ? initial?.editorCut : undefined;
   const available = useMemo(() => {
     const all = modelsFor(models, capability);
     if (sourceRange) {
@@ -472,6 +473,7 @@ export function GeneratePanel({
     resolution: effectiveRes,
     sourceId,
     sourceRange,
+    editorCut,
     factor,
     styleKitId: effectiveStyle,
     voiceId,
@@ -496,6 +498,7 @@ export function GeneratePanel({
         resolution: effectiveRes,
         sourceId,
         sourceRange,
+        editorCut,
         factor,
         styleKitId: effectiveStyle,
         voiceId,
@@ -510,7 +513,7 @@ export function GeneratePanel({
         imageSize: effectiveSize,
         noAspect: shapeless,
       }),
-    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, sourceRange, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
+    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, sourceRange, editorCut, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
   );
   const paramsKey = JSON.stringify(params);
   // A price is asked for only once the form is complete (the picture, the words).

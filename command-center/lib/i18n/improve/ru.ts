@@ -53,6 +53,7 @@ export const improveRu: ImproveDictionary = {
   },
   fromProject: "Вы пришли из проекта. Когда результат будет готов, верните его кнопкой «Добавить в проект».",
   backToProject: "Назад к проекту",
+  reviewOriginalCut: "Посмотреть в исходном фрагменте",
   addToProject: "Добавить в проект",
   addToProjectFor: "Добавить в проект: {name}",
   offerTitle: "Добавить «{name}» в этот проект?",
