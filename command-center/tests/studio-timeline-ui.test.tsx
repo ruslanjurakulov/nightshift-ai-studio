@@ -151,6 +151,42 @@ describe("scene navigation", () => {
     expect(lanes.scrollLeft).toBe(0);
   });
 
+  it("opens the selected scene from a timeline tap and keyboard activation", async () => {
+    await open();
+    const second = screen.getByTestId(`clip-v1:${S2}`);
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(within(screen.getByTestId("viewer-meta")).getByRole("link").getAttribute("href")).toContain(`scene=${S2}`);
+    fireEvent.keyDown(screen.getByTestId(`clip-v1:${S1}`), { key: "Enter" });
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:00:00");
+  });
+
+  it("keeps the playhead within the project when a refresh shortens it", async () => {
+    let shorter = false;
+    answer = () => ({ status: 200, body: { film: shorter
+      ? filmJson({ version: 4 }, [sceneJson(S1, 0, { planned_seconds: 5 })])
+      : film() } });
+    await open();
+    const ruler = screen.getByTestId("ruler");
+    fireEvent.keyDown(ruler, { key: "End" });
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:16:00");
+    shorter = true;
+    const hidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    try {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(screen.queryByTestId(`clip-v1:${S2}`)).toBeNull());
+      expect(ruler.getAttribute("aria-valuemax")).toBe("5");
+      expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:05:00");
+    } finally {
+      if (hidden) Object.defineProperty(document, "hidden", hidden);
+      else Reflect.deleteProperty(document, "hidden");
+    }
+  });
+
   it("opens a linked scene once, respects later manual picks, and ignores IDs from other films", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
     const timeline = (scene: string) => <StudioTimeline filmStudio filmId={FILM} initialSceneId={scene} />;
@@ -507,9 +543,13 @@ describe("reorder", () => {
     answer = (url, method) => (method === "PATCH" ? { status: 200, body: { film: film() } } : { status: 200, body: { film: film() } });
     await open();
     const block = screen.getByTestId(`clip-v1:${S1}`);
+    const ruler = screen.getByTestId("ruler");
+    fireEvent.keyDown(ruler, { key: "End" });
     fireEvent.pointerDown(block, { clientX: 10, pointerId: 1 });
     fireEvent.pointerMove(block, { clientX: 400, pointerId: 1 });
     fireEvent.pointerUp(block, { clientX: 400, pointerId: 1 });
+    fireEvent.click(block, { detail: 1 });
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:16:00");
     await waitFor(() => expect(calls.some((x) => x.method === "PATCH")).toBe(true));
     const patch = calls.find((x) => x.method === "PATCH")!;
     expect(patch.body?.version).toBe(3);
@@ -528,6 +568,8 @@ describe("Lens round 2", () => {
     fireEvent.pointerUp(block, { clientX: 400, pointerId: 1, pointerType: "touch" });
     await new Promise((r) => setTimeout(r, 50));
     expect(calls.some((x) => x.method === "PATCH")).toBe(false);
+    expect(block.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(block);
     fireEvent.click(screen.getByTestId("move-later"));
     await waitFor(() => expect(calls.some((x) => x.method === "PATCH")).toBe(true));
     const ids = (calls.find((x) => x.method === "PATCH")!.body?.patch as { scenes: { id: string }[] }).scenes.map((x) => x.id);

@@ -566,9 +566,10 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
           media={media.urls}
           film={film}
           reorderable={reorderable}
-          onSelect={(id) => {
-            setSelected(id);
-            pinScene(clips.find((clip) => clip.id === id)?.sceneId ?? null);
+          onSelect={setSelected}
+          onActivate={(clip) => {
+            if (clip.sceneId) pickClip(clip);
+            else setSelected(clip.id);
           }}
           onSeek={seekFromControl}
           onMove={(from, to) => void moveScene(from, to)}
@@ -786,6 +787,13 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   }, [syncMedia]);
 
   const toggle = useCallback(() => (playingRef.current ? pause() : play()), [play, pause]);
+
+  useLayoutEffect(() => {
+    // A refreshed project can remove the scene currently under the playhead.
+    if (tRef.current <= duration && (duration > 0 || !playingRef.current)) return;
+    if (playingRef.current) pause();
+    seek(duration);
+  }, [duration, pause, seek]);
 
   // The clock.
   const segKey = useRef<string | null>(null);
@@ -1195,6 +1203,7 @@ function Lanes({
   film,
   reorderable,
   onSelect,
+  onActivate,
   onSeek,
   onMove,
   onLocked,
@@ -1213,6 +1222,7 @@ function Lanes({
   film: TimelineFilm;
   reorderable: boolean;
   onSelect: (id: string) => void;
+  onActivate: (clip: TimelineClip) => void;
   onSeek: (t: number) => void;
   onMove: (from: number, to: number) => void;
   onLocked: () => void;
@@ -1250,6 +1260,7 @@ function Lanes({
   // Move later keys reorder instead. A press that moves more than 4 px is a drag; on release the block lands before the block whose
   // middle it passed.
   const [drag, setDrag] = useState<{ id: string; from: number; x0: number; dx: number } | null>(null);
+  const suppressedClick = useRef<string | null>(null);
   const v1 = clips.filter((x) => x.track === "V1");
   const dropIndex = (d: { from: number; dx: number }) => {
     const moved = v1[d.from];
@@ -1342,16 +1353,27 @@ function Lanes({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onSelect(x.id);
+                        onActivate(x);
                       } else if (id === "V1" && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
                         e.preventDefault();
                         if (!reorderable) onLocked();
                         else onMove(i, e.key === "ArrowLeft" ? i - 1 : i + 1);
                       }
                     }}
+                    onClick={(event) => {
+                      // Pointer capture can deliver a click to the dragged block when it is released.
+                      if (event.detail > 0 && suppressedClick.current === x.id) {
+                        suppressedClick.current = null;
+                        return;
+                      }
+                      onActivate(x);
+                    }}
                     onPointerDown={(e) => {
+                      suppressedClick.current = null;
+                      // A touch may turn into a scroll. Select the clip only on the resulting tap.
+                      if (e.button !== 0 || e.pointerType === "touch") return;
                       onSelect(x.id);
-                      if (id === "V1" && e.pointerType !== "touch") {
+                      if (id === "V1") {
                         (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
                         setDrag({ id: x.id, from: i, x0: e.clientX, dx: 0 });
                       }
@@ -1359,11 +1381,12 @@ function Lanes({
                     onPointerMove={(e) => {
                       if (drag?.id === x.id) setDrag({ ...drag, dx: e.clientX - drag.x0 });
                     }}
-                    onPointerUp={() => {
+                    onPointerUp={(e) => {
                       if (drag?.id !== x.id) return;
-                      const d = drag;
+                      const d = { ...drag, dx: e.clientX - drag.x0 };
                       setDrag(null);
                       if (Math.abs(d.dx) <= 4) return;
+                      suppressedClick.current = x.id;
                       if (!reorderable) {
                         onLocked();
                         return;
@@ -1371,7 +1394,10 @@ function Lanes({
                       const to = dropIndex(d);
                       if (to !== d.from) onMove(d.from, to);
                     }}
-                    onPointerCancel={() => setDrag(null)}
+                    onPointerCancel={() => {
+                      suppressedClick.current = x.id;
+                      setDrag(null);
+                    }}
                   >
                     {id === "V1" && !x.draft && (
                       <span className="tl-thumbs">
