@@ -4,8 +4,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ListVideo, Play, Check } from "lucide-react";
 import { formatTimecode } from "@/components/ui/Timecode";
 import { captionsOf } from "@/lib/captions";
-import { clipAt, type EditorAsset, type EditorModel } from "@/lib/editor";
+import { SentenceGapAudio } from "./SentenceGapAudio";
+import { clipAt, sourceTimeAt, type EditorAsset, type EditorModel } from "@/lib/editor";
 import { planSentence, precedingCaptionGap, type SentencePlan, type SentenceProposal } from "@/lib/editorSentencePlan";
+import { readSentenceCommand } from "@/lib/editorSentenceCommand";
 import { useI18n } from "@/lib/i18n/context";
 
 const blank: SentencePlan = { cueId: "", cut: false, soundId: "" };
@@ -21,6 +23,8 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
   const w = t.editor.core.sentencePlan;
   const id = useId();
   const [choice, setChoice] = useState(blank);
+  const [command, setCommand] = useState("");
+  const [commandError, setCommandError] = useState<"commandHelp" | "unknownSound" | "noGap" | null>(null);
   const [open, setOpen] = useState(false);
   const [applied, setApplied] = useState<EditorModel | null>(null);
   const details = useRef<HTMLDetailsElement>(null);
@@ -30,7 +34,7 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
   const available = useMemo(() => selectedClipId ? cues.filter(c => clipAt(model, c.start_s)?.clip.id === selectedClipId) : cues,
     [model, cues, selectedClipId]);
   const cue = available.find(c => c.id === choice.cueId);
-  const result = useMemo(() => open && cue ? planSentence(model, choice, files) : null, [model, choice, files, cue, open]);
+  const result = useMemo(() => open && cue && !command.trim() ? planSentence(model, choice, files) : null, [model, choice, files, cue, open, command]);
   const start = result && !("problem" in result) ? result.start : null;
   const cutEnd = result && !("problem" in result) && choice.cut ? result.end : null;
   const soundEnd = result && !("problem" in result) ? result.soundEnd : null;
@@ -39,6 +43,8 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
     return () => onProposal(null);
   }, [start, cutEnd, soundEnd, onProposal]);
   const shot = cue && clipAt(model, cue.start_s)?.clip;
+  const gap = cue ? precedingCaptionGap(cues, cue) : null;
+  const asset = shot && assets[shot.asset_id];
   const clock = (s: number) => formatTimecode(s, "frames", { fps: model.fps });
 
   useEffect(() => {
@@ -59,6 +65,8 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
   }, [storageKey]);
 
   function update(next: SentencePlan) {
+    setCommand("");
+    setCommandError(null);
     setChoice(next);
     setApplied(null);
     if (storageKey) try {
@@ -93,11 +101,30 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
         {!available.length && <button type="button" className="btn-quiet min-h-11" onClick={onCaptions}>{w.getCaptions}</button>}
         {cue && <>
           {shot && <p className="m-0 text-sm">{assets[shot.asset_id]?.name || t.editor.untitledVideo} · {shot.id}</p>}
+          <label className="flex min-w-0 flex-col gap-1">{w.command}
+            <input type="text" className="min-h-11 w-full min-w-0" maxLength={500}
+              placeholder={w.example} value={command} onChange={event => {
+                setCommand(event.target.value);
+                setCommandError(null);
+              }} />
+          </label>
+          <button type="button" className="btn-quiet min-h-11 self-start" disabled={!command.trim()}
+            onClick={() => {
+              const plan = readSentenceCommand(command, cue.id, files);
+              if ("problem" in plan) setCommandError(plan.problem);
+              else if (plan.pause && gap === null) setCommandError("noGap");
+              else update(plan);
+            }}>{w.build}</button>
+          {commandError && <p role="alert" className="m-0 text-sm">{w[commandError]}</p>}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={choice.cut}
             onChange={e => update({ ...choice, cut: e.target.checked })} />{w.cut}</label>
           {choice.cut && precedingCaptionGap(cues, cue) !== null && <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={choice.pause === true} onChange={e => update({ ...choice, pause: e.target.checked })} />{w.pause}
           </label>}
+          {choice.cut && choice.pause && gap !== null && shot && asset?.kind === "video" && asset.viewUrl &&
+            shot.audio && !shot.reverse && !shot.freeze && !shot.speed_curve && gap >= shot.start_s &&
+            <SentenceGapAudio key={JSON.stringify([asset.id, sourceTimeAt(shot, gap), sourceTimeAt(shot, cue.start_s)])}
+              asset={asset} start={sourceTimeAt(shot, gap)} end={sourceTimeAt(shot, cue.start_s)} />}
           <label className="flex min-w-0 flex-col gap-1">{w.effect}
             <select className="min-h-11 w-full min-w-0" value={choice.soundId} onChange={e => update({ ...choice, soundId: e.target.value })}>
               <option value="">{w.none}</option>{files.filter(a => a.kind === "audio").map(a => <option key={a.id} value={a.id}>{a.name || t.editor.untitledSound}</option>)}
@@ -112,7 +139,7 @@ export function SentenceEditPlan({ model, files, assets, storageKey, selectedCli
             <p className="m-0 text-sm">{choice.cut && (choice.pause ? w.gapImpact : w.cutImpact)} {result.soundEnd !== null && `${w.audio}: ${files.find(a => a.id === choice.soundId)?.name || t.editor.untitledSound} · ${clock(result.start)} – ${clock(result.soundEnd)}`}</p>
             <p className="m-0 text-sm">{w.price}</p>
           </>}
-          <button type="button" className="btn-primary min-h-11 self-start" disabled={!result || "problem" in result}
+          <button type="button" className="btn-primary min-h-11 self-start" disabled={!!command.trim() || !result || "problem" in result}
             aria-describedby={blocked ? id : undefined} onClick={() => {
               if (!result || "problem" in result) return;
               onApply(result.model, result.start, files.find(a => a.id === choice.soundId));

@@ -160,6 +160,7 @@ import type { CoreAction } from "./useEditorShortcuts";
 import { DraftBanner } from "./DraftBanner";
 import { useEditorDraft } from "./useEditorDraft";
 import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { ReferenceRhythm } from "./ReferenceRhythm";
 import { SentenceEditPlan } from "./SentenceEditPlan";
 import { FilmOriginalPlayer, FilmOriginalSound } from "./FilmOriginal";
 import { FILM_EDITOR_WORKSPACE } from "@/lib/studio/filmEditor";
@@ -2083,6 +2084,12 @@ export function TimelineEditor({
               apply(next);
               seekToTime(seconds);
               const hit = clipAt(next, seconds);
+              if (hit) setSelected({ kind: "clip", id: hit.clip.id });
+            }} />
+          <ReferenceRhythm key={projectId} position={playhead} duration={total} markers={markerModel}
+            onSeek={at => {
+              seekToTime(at);
+              const hit = clipAt(model, at);
               if (hit) setSelected({ kind: "clip", id: hit.clip.id });
             }} />
           <ToolPicker tool={tool} onTool={setTool} />
