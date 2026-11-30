@@ -185,12 +185,14 @@ describe("prefillFromQuery from a sidebar link", () => {
 });
 
 describe("customer sidebar (rendered)", () => {
-  it("shows Studio and Brain, with Home in the wordmark and Credits and Settings below", () => {
+  it("shows Personal Studio, Studio and Brain, with Credits and Settings below", () => {
+    pathname = "/chronos/home";
     render(withI18n(<SideNav email="me@example.com" plan={PLAN} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/chronos/studio", "/chronos/brain"]);
+    expect(links.map((a) => a.textContent)).toEqual([en.customerApp.home.studioTitle, en.nav.studio, en.nav.brain]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/chronos/home", "/chronos/studio", "/chronos/brain"]);
+    expect(links[0].getAttribute("aria-current")).toBe("page");
     // No owner-only entry reaches a customer's sidebar, whatever the rail lists.
     const owner = ["margin", "ownerAnalytics", "customers", "billing", "providers", "portfolio", "modelKeys"] as const;
     for (const k of owner) expect(within(nav).queryByRole("link", { name: en.nav[k] }), k).toBeNull();
@@ -211,7 +213,7 @@ describe("customer sidebar (rendered)", () => {
     pathname = "/all-channels/home";
     render(withI18n(<SideNav email={null} plan={null} />));
     const nav = screen.getByRole("navigation", { name: en.shell.primary });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.nav.studio, en.nav.brain]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([en.customerApp.home.studioTitle, en.nav.studio, en.nav.brain]);
   });
 
   it.each([
@@ -253,6 +255,7 @@ describe("customer sidebar (rendered)", () => {
     const destination = key === "nightshiftAi" ? "/chronos/studio?ai=new" : "/chronos/studio";
     const rail = screen.getByRole("navigation", { name: en.shell.primary });
     expect(within(rail).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      en.customerApp.home.studioTitle,
       en.nav.studio,
       ...(aiChat ? [en.nav.nightshiftAi] : []),
       en.nav.brain,

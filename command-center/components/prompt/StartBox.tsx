@@ -81,6 +81,7 @@ export function StartBox({
   available,
   channel,
   fillHere,
+  showTemplates = true,
 }: {
   /** The server's flag (lib/brain/flag.ts aiChatOpenFor) let this workspace into Nightshift AI. */
   agentOpen: boolean;
@@ -92,6 +93,7 @@ export function StartBox({
   channel: StartChannel | null;
   /** On the Studio start: fill this page's own box for the kind rather than loading the page again. */
   fillHere?: (words: string, kind: CreateKind) => void;
+  showTemplates?: boolean;
 }) {
   const { t, locale, fmt } = useI18n();
   const s = t.startBox;
@@ -390,7 +392,7 @@ export function StartBox({
         fieldProps={{ id: `${uid}-field` }}
         rowProps={{ id: `${uid}-panel`, role: "tabpanel", "aria-labelledby": `${uid}-tab-${tab}` }}
       />
-      <TemplateLibrary />
+      {showTemplates && <TemplateLibrary />}
     </div>
   );
 }

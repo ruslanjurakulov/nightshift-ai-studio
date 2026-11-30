@@ -58,6 +58,7 @@ export const ownerConsoleEn = {
   facts: ownerFactsEn,
   assistant: ownerAssistantEn,
   dashboard: {
+    auditSeverity: "Recent events by severity",
     planMix: "Subscriptions by plan",
     serviceStatus: "Queue and service status",
     runway: "Provider balance forecast",

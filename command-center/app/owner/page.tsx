@@ -1,3 +1,4 @@
+import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
 import { Activity, CreditCard, Users, Wallet } from "lucide-react";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { Suspense } from "react";
@@ -24,7 +25,7 @@ export default async function OwnerConsoleOverview() {
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
-  const load = await loadOwnerFacts();
+  const load = await loadOwnerFacts({ withRevenueTrend: true });
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
@@ -52,6 +53,38 @@ export default async function OwnerConsoleOverview() {
         </Suspense>
         {/* No second "as of" line here: the cards above end with the same facts build's as-of, and two identical lines stacked read
             as two different times. */}
+        {(plan || p || h) && (
+          <div className="oc-dashboard-grid oc-dashboard-grid-three">
+            {plan && (
+              <OwnerReadout title={c.dashboard.runway} f={f} format={n}
+                items={[
+                  { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
+                  { label: f.providers.due, count: plan.due.length, tone: "warn" },
+                  { label: f.providers.unknown, count: plan.unknown.length },
+                ]}
+                link={{ href: "/owner/providers", label: c.sections.providers.title }}
+              />
+            )}
+            {p && (
+              <OwnerReadout layout="ring" title={c.dashboard.planMix} f={f} format={n}
+                items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
+                empty={p.payingTotal === null ? f.tag.unknown : f.users.noPlans}
+                link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+              />
+            )}
+            {h && (
+              <OwnerReadout title={c.dashboard.serviceStatus} f={f} format={n}
+                items={[
+                  { label: f.health.creative, count: h.creative.queued },
+                  { label: f.health.render, count: h.render.queued },
+                  { label: f.health.critical, count: h.alerts.critical, tone: "fail" },
+                ]}
+                link={{ href: "/owner/health", label: c.sections.health.title }}
+              />
+            )}
+          </div>
+        )}
+        {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
         <Kpis label={c.sections.overview.title}>
           <Kpi label={f.kpi.signups7d} icon={<Users size={16} />}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
           <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}>{p ? <Count n={p.payingTotal} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
@@ -79,37 +112,6 @@ export default async function OwnerConsoleOverview() {
             {h ? <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span> : <Gap why={health.ok ? "" : health.why} f={f} inline />}
           </Kpi>
         </Kpis>
-        {(plan || p || h) && (
-          <div className="oc-dashboard-grid oc-dashboard-grid-three">
-            {plan && (
-              <OwnerReadout title={c.dashboard.runway} f={f} format={n}
-                items={[
-                  { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
-                  { label: f.providers.due, count: plan.due.length, tone: "warn" },
-                  { label: f.providers.unknown, count: plan.unknown.length },
-                ]}
-                link={{ href: "/owner/providers", label: c.sections.providers.title }}
-              />
-            )}
-            {p && (
-              <OwnerReadout title={c.dashboard.planMix} f={f} format={n}
-                items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
-                empty={p.payingTotal === null ? f.tag.unknown : f.users.noPlans}
-                link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
-              />
-            )}
-            {h && (
-              <OwnerReadout title={c.dashboard.serviceStatus} f={f} format={n}
-                items={[
-                  { label: f.health.creative, count: h.creative.queued },
-                  { label: f.health.render, count: h.render.queued },
-                  { label: f.health.critical, count: h.alerts.critical, tone: "fail" },
-                ]}
-                link={{ href: "/owner/health", label: c.sections.health.title }}
-              />
-            )}
-          </div>
-        )}
         <OwnerTools section={ownerSection("overview")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

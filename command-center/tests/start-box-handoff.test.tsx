@@ -168,8 +168,7 @@ describe("Home (HomeCreate)", () => {
     fireEvent.click(screen.getByTestId("start-format-channel"));
     expect(screen.getByTestId("start-submit").textContent).toContain(en.startBox.submit.connect);
     expect(screen.getByText(en.startBox.note.connect)).toBeTruthy();
-    // The first-run "From an idea" tile still opens Create.
-    await waitFor(() => expect(screen.getByText(en.customerApp.home.tileIdea)).toBeTruthy());
-    expect(screen.getByText(en.customerApp.home.tileIdea).closest("a")?.getAttribute("href")).toBe("/all-channels/create?kind=video");
+    expect(screen.getByRole("link", { name: en.customerApp.home.makeVideo }).getAttribute("href")).toBe("/all-channels/create?kind=video");
+    expect(screen.getByRole("link", { name: en.customerApp.home.title }).getAttribute("href")).toBe("#hc-create");
   });
 });

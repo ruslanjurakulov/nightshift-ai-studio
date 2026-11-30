@@ -1,3 +1,4 @@
+import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
 import { Banknote, CircleAlert, CreditCard, UserMinus } from "lucide-react";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
@@ -19,7 +20,7 @@ export default async function OwnerSubscriptions() {
   const f = c.facts;
   const { users, revenue } = f;
   const head = c.sections.subscriptions;
-  const load = await loadOwnerFacts();
+  const load = await loadOwnerFacts({ withRevenueTrend: true });
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
@@ -53,7 +54,7 @@ export default async function OwnerSubscriptions() {
         <div className="oc-dashboard-grid">
           {people && (
             <>
-              <OwnerReadout title={c.dashboard.planMix} f={f} format={n}
+              <OwnerReadout layout="ring" title={c.dashboard.planMix} f={f} format={n}
                 items={people.paying.map(({ plan, count }) => ({ label: plan, count }))}
                 empty={people.payingTotal === null ? f.tag.unknown : users.noPlans}
                 link={{ href: "/owner/users", label: c.sections.users.title }}
@@ -67,6 +68,7 @@ export default async function OwnerSubscriptions() {
               />
             </>
           )}
+          {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
           {payments.state !== "unknown" && (
             <OwnerReadout title={revenue.title} f={f} format={n}
               items={[

@@ -1,7 +1,9 @@
 import { ScrollText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { OwnerPage } from "@/components/owner-console/OwnerPage";
 import { OwnerSecurityPanel } from "@/components/security/OwnerSecurityPanel";
+import { int } from "@/lib/owner-analytics/format";
 import { getDictionary } from "@/lib/i18n/server";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { readOwnerSecurity, readOwnerSecurityEvents } from "@/lib/server/owner-reads";
@@ -13,12 +15,15 @@ export const dynamic = "force-dynamic";
 
 export default async function OwnerConsoleSettings() {
   await requireOwnerConsole();
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const supabase = ownerRpcOn() ? await createClient() : null;
   const [security, events] = supabase
     ? await Promise.all([readOwnerSecurity(supabase), readOwnerSecurityEvents(supabase, 30)])
     : [null, null];
+
+  const s = t.ownerRpc.security;
+  const recent = events?.state === "ok" ? events.value : null;
 
   return (
     <OwnerPage {...c.sections.settings}>
@@ -35,6 +40,15 @@ export default async function OwnerConsoleSettings() {
             <span aria-hidden>↗</span>
           </Link>
         </div>
+        {recent && recent.length > 0 && (
+          <OwnerReadout layout="ring" title={c.dashboard.auditSeverity} f={c.facts} format={(value) => int(value, locale)}
+            items={(["critical", "warning", "notice", "info"] as const).map((severity) => ({
+              label: s.severity[severity],
+              count: recent.filter((event) => event.severity === severity).length,
+            }))}
+            link={{ href: "/audit", label: c.tools.audit }}
+          />
+        )}
         {security && events && (
           <OwnerSecurityPanel
             state={security.state}

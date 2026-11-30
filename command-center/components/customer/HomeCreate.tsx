@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Flame, FolderOpen, Lightbulb, Loader2, Upload } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Clapperboard, Flame, FolderOpen, ImageIcon, Loader2, Music2, Upload } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { coerceJobs, isActiveStatus } from "@/lib/creative/studio";
 import { createHref } from "@/lib/customer/create";
+import type { LibraryAsset } from "@/lib/media";
 import { PROJECTS, TRENDS } from "@/lib/navigation";
 import { StartBox, type StartChannel } from "@/components/prompt/StartBox";
 import { UNKNOWN_START, type StartAvailable } from "@/lib/start-box";
@@ -19,13 +20,13 @@ export type HomeWaiting = { videos: number | null; storyboards: number | null };
 export type HomeProjectsReading = { state: "ok"; projects: HomeProject[] } | { state: "not_available" } | { state: "failed" };
 
 /**
- * Home: "What shall we create?" — the start box (components/prompt/StartBox.tsx: its tabs, chips and the Trends templates
- * by purpose), what to continue and, for a new account, three ways to start. Nothing here prices or spends: the box opens
- * Create, the edit desk, the run form or Nightshift AI with the words, and only a press there starts a paid job.
+ * Personal Studio collects the workspace's recent projects and media, review queue and quick actions.
+ * StartBox keeps the existing handoff to Create, the editor, channel video or Nightshift AI.
  */
 export function HomeCreate({
   orgId,
   projects,
+  media = null,
   waiting = { videos: 0, storyboards: 0 },
   agentOpen = false,
   available = UNKNOWN_START,
@@ -33,6 +34,7 @@ export function HomeCreate({
 }: {
   orgId: string | null;
   projects: HomeProjectsReading;
+  media?: LibraryAsset[] | null;
   waiting?: HomeWaiting;
   /** Nightshift AI is open for this workspace, as the server's flag answered (lib/brain/flag.ts). */
   agentOpen?: boolean;
@@ -45,7 +47,9 @@ export function HomeCreate({
   const h = t.customerApp.home;
   const path = useChannelPath();
   const working = useWorkingCount(orgId);
-  const firstRun = projects.state === "ok" && projects.projects.length === 0 && working === 0;
+  const recent = projects.state === "ok" ? projects.projects.length : null;
+  const pending = waiting.videos === null || waiting.storyboards === null ? null : waiting.videos + waiting.storyboards;
+  const results = media?.filter((asset) => asset.source === "render" || asset.source === "generated");
 
   return (
     <div className="hc-screen" data-testid="home-create">
@@ -57,47 +61,108 @@ export function HomeCreate({
       </header>
       <section aria-labelledby="hc-title" className="hc-hero">
         <div className="hc-hero-copy">
-          <h2 id="hc-title" className="hc-title">{h.title}</h2>
+          <h2 id="hc-title" className="hc-title">{h.welcome}</h2>
           <p className="hc-lead">{h.lead}</p>
+          <dl className="hc-stats">
+            <HomeStat icon={<FolderOpen size={16} />} value={recent === null ? null : recent >= 100 ? "100+" : recent} label={h.recentProjects} />
+            <HomeStat icon={<Clapperboard size={16} />} value={working} label={h.inProgress} />
+            <HomeStat icon={<CheckCircle2 size={16} />} value={pending} label={h.readyToReview} />
+          </dl>
         </div>
-        <Wordmark mark className="hc-hero-mark" height={100} />
-        <StartBox agentOpen={agentOpen} available={available} channel={channel} />
+        <Wordmark mark className="hc-hero-mark" height={112} />
       </section>
+
+      <section aria-labelledby="hc-quick" className="hc-section hc-quick">
+        <h2 id="hc-quick" className="hc-h2">{h.quickCreate}</h2>
+        <div className="hc-quick-grid">
+          <a className="hc-quick-link" href="#hc-create"><Clapperboard aria-hidden size={18} /> {h.title}</a>
+          {available.image !== false && <QuickLink href={path(createHref("image"))} icon={<ImageIcon size={18} />} title={h.makeImage} />}
+          {available.video !== false && <QuickLink href={path(createHref("video"))} icon={<Clapperboard size={18} />} title={h.makeVideo} />}
+          {available.audio !== false && <QuickLink href={path(createHref("audio"))} icon={<Music2 size={18} />} title={h.makeAudio} />}
+          <QuickLink href={path(TRENDS)} icon={<Flame size={18} />} title={t.nav.trends} />
+        </div>
+      </section>
+
+      <div className="hc-dashboard-grid">
+        <section aria-labelledby="hc-continue" className="hc-section hc-panel hc-continue">
+          <div className="hc-section-head">
+            <h2 id="hc-continue" className="hc-h2">{h.recentProjects}</h2>
+            <Link href={path(PROJECTS)} className="hc-panel-link">{t.nav.projects}<ArrowUpRight size={14} aria-hidden /></Link>
+          </div>
+          <ContinueRow projects={projects} working={working} />
+        </section>
+
+        <section aria-labelledby="hc-results" className="hc-section hc-panel">
+          <div className="hc-section-head">
+            <h2 id="hc-results" className="hc-h2">{h.recentResults}</h2>
+            <Link href={path("/library")} className="hc-panel-link">{t.nav.library}<ArrowUpRight size={14} aria-hidden /></Link>
+          </div>
+          {results?.length ? <AssetStrip assets={results.slice(0, 4)} /> : <p className="hc-meta m-0">{media === null ? t.media.readFailed : h.noResults}</p>}
+        </section>
+      </div>
 
       <WaitingForYou waiting={waiting} />
 
-      {firstRun && (
-        <section aria-labelledby="hc-first" className="hc-section">
-          <h2 id="hc-first" className="hc-h2">{h.firstTitle}</h2>
-          <div className="hc-grid">
-            <Tile href={path(TRENDS)} icon={<Flame aria-hidden className="size-5" />} title={h.tileTemplate} body={h.tileTemplateBody} />
-            <Tile href={path(createHref("video"))} icon={<Lightbulb aria-hidden className="size-5" />} title={h.tileIdea} body={h.tileIdeaBody} />
-            <Tile href={path("/library")} icon={<Upload aria-hidden className="size-5" />} title={h.tileVideo} body={h.tileVideoBody} />
-          </div>
-        </section>
-      )}
+      <section aria-labelledby="hc-media" className="hc-section hc-panel">
+        <div className="hc-section-head">
+          <h2 id="hc-media" className="hc-h2">{t.media.title}</h2>
+          <Link href={path("/library")} className="hc-panel-link"><Upload aria-hidden size={16} /> {t.media.upload}</Link>
+        </div>
+        {media?.length ? <AssetStrip assets={media} /> : <p className="hc-meta m-0">{media === null ? t.media.readFailed : t.media.empty}</p>}
+      </section>
 
-      <section aria-labelledby="hc-continue" className="hc-section hc-continue">
-        <h2 id="hc-continue" className="hc-h2">{h.continueTitle}</h2>
-        <ContinueRow projects={projects} working={working} />
+      <section aria-labelledby="hc-create" className="hc-section hc-panel hc-composer">
+        <h2 id="hc-create" tabIndex={-1} className="hc-h2">{h.title}</h2>
+        <StartBox agentOpen={agentOpen} available={available} channel={channel} showTemplates={false} />
       </section>
     </div>
   );
 }
 
-function Tile({ href, icon, title, body }: { href: string; icon: React.ReactNode; title: string; body: string }) {
+function HomeStat({ icon, value, label }: { icon: React.ReactNode; value: number | string | null; label: string }) {
+  const { t, locale } = useI18n();
   return (
-    <Link href={href} className="hc-tile">
-      <span className="hc-tile-icon">{icon}</span>
-      <span className="font-medium">{title}</span>
-      <span className="hc-meta">{body}</span>
-    </Link>
+    <div className="hc-stat">
+      <dt>{label}</dt>
+      <dd><span aria-hidden>{icon}</span>{value === null ? t.common.unknown : typeof value === "number" ? value.toLocaleString(locale) : value}</dd>
+    </div>
   );
 }
 
-/** How many of the workspace's generations are working now (GET /api/creative/jobs, RLS). null = unknown, never 0. */
+function QuickLink({ href, icon, title }: { href: string; icon: React.ReactNode; title: string }) {
+  return <Link href={href} className="hc-quick-link"><span aria-hidden>{icon}</span>{title}</Link>;
+}
+
+function AssetStrip({ assets }: { assets: LibraryAsset[] }) {
+  const { t } = useI18n();
+  return (
+    <ul className="hc-assets" role="list">
+      {assets.map((asset) => {
+        const Icon = asset.kind === "video" ? Clapperboard : asset.kind === "audio" ? Music2 : ImageIcon;
+        const name = asset.name ?? t.media.kinds[asset.kind];
+        const card = (
+          <>
+            <span className="hc-asset-art" aria-hidden>
+              {asset.thumbUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={asset.thumbUrl} alt="" width={160} height={90} loading="lazy" decoding="async" />
+              ) : <Icon size={23} />}
+            </span>
+            <span className="hc-asset-name" title={name}>{name}</span>
+          </>
+        );
+        return <li key={asset.id}>{asset.viewUrl
+          ? <a className="hc-asset" href={asset.viewUrl} target="_blank" rel="noopener noreferrer">{card}</a>
+          : <div className="hc-asset">{card}</div>}
+        </li>;
+      })}
+    </ul>
+  );
+}
+
+/** Count only the jobs returned for this workspace, and never carry a count into another workspace while it loads. */
 function useWorkingCount(orgId: string | null): number | null {
-  const [n, setN] = useState<number | null>(null);
+  const [reading, setReading] = useState<{ orgId: string; count: number } | null>(null);
   useEffect(() => {
     if (!orgId) return;
     const ctl = new AbortController();
@@ -105,12 +170,14 @@ function useWorkingCount(orgId: string | null): number | null {
       .then(async (res) => {
         if (!res.ok) return;
         const body = (await res.json()) as { jobs?: unknown };
-        setN(coerceJobs(body.jobs).filter((j) => isActiveStatus(j.status)).length);
+        if (!ctl.signal.aborted && Array.isArray(body.jobs)) {
+          setReading({ orgId, count: coerceJobs(body.jobs).filter((job) => isActiveStatus(job.status)).length });
+        }
       })
       .catch(() => undefined);
     return () => ctl.abort();
   }, [orgId]);
-  return n;
+  return reading?.orgId === orgId ? reading.count : null;
 }
 
 function ContinueRow({ projects, working }: { projects: HomeProjectsReading; working: number | null }) {
@@ -134,11 +201,11 @@ function ContinueRow({ projects, working }: { projects: HomeProjectsReading; wor
       </Link>,
     );
   if (projects.state === "ok")
-    for (const p of projects.projects.slice(0, 8))
+    for (const p of projects.projects.slice(0, 4))
       items.push(
         // A full load into the editor's project page: it must get its own Permissions-Policy (lib/editor-nav.ts).
         <a key={p.id} href={path(`/editor/${p.id}`)} className="hc-card">
-          <span className="truncate font-medium">{p.title}</span>
+          <span className="inline-flex min-w-0 items-center gap-2 font-medium"><FolderOpen className="shrink-0" aria-hidden size={16} /><span className="truncate">{p.title}</span></span>
           <span className="hc-meta">{when(p.updatedAt)}</span>
         </a>,
       );
@@ -157,7 +224,7 @@ function ContinueRow({ projects, working }: { projects: HomeProjectsReading; wor
   return <div className="hc-row">{items}</div>;
 }
 
-/** One line above everything else when a decision waits: held videos and storyboards, each linking to where it is decided. */
+/** Held videos and storyboards, each linking to where it is reviewed. */
 function WaitingForYou({ waiting }: { waiting: HomeWaiting }) {
   const { t, fmt } = useI18n();
   const h = t.customerApp.home;
@@ -180,7 +247,7 @@ function WaitingForYou({ waiting }: { waiting: HomeWaiting }) {
     );
   if (items.length === 0 && !unread) return null;
   return (
-    <section aria-labelledby="hc-waiting" className="hc-section" data-testid="home-waiting">
+    <section aria-labelledby="hc-waiting" className="hc-section hc-panel" data-testid="home-waiting">
       <h2 id="hc-waiting" className="hc-h2">{h.waitingTitle}</h2>
       {items.length > 0 && <div className="hc-row">{items}</div>}
       {unread && (

@@ -33,8 +33,8 @@ function useSection(): string {
 }
 
 /**
- * A customer's desktop sidebar, full height on the left: the wordmark, Home,
- * Nightshift Studio, the Inbox and Channels, and at the foot Plans & credits,
+ * A customer's desktop sidebar, full height on the left: the wordmark, Personal Studio,
+ * Nightshift Studio and Brain, and at the foot Plans & credits,
  * Settings and the user card (which opens the account panel). Below `lg` it is
  * not rendered — the phone has the bottom bar.
  *
@@ -137,6 +137,7 @@ function SidebarRows({ current, collapsed }: { current: string | null; collapsed
   return (
     <>
       <ul className="flex flex-col gap-0.5 pt-1">
+        <Row item={CUSTOMER_SIDEBAR.home} current={current} collapsed={collapsed} />
         {work.map((item) => (
           <Row key={item.key} item={item} current={current} collapsed={collapsed} />
         ))}
@@ -173,7 +174,7 @@ function Row({ item, current, collapsed }: { item: NavItem; current: string | nu
   const path = useChannelPath();
   const Icon = ICONS[item.key];
   // "Credits" in the rail, "Plans & credits" here: the page holds both.
-  const label = item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
+  const label = item.key === "home" ? t.customerApp.home.studioTitle : item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
   const on = current === item.key;
   const exact = usePathname() === path(item.href.split("?")[0]);
   return (

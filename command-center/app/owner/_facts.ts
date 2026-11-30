@@ -1,5 +1,9 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
+import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
+import { resolvePeriod } from "@/lib/owner-analytics/period";
+import { readMoney } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 
 /**
@@ -10,11 +14,21 @@ import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerF
  * A page has already passed requireOwnerConsole(); an OwnerOnlyError here would mean the two checks disagree, and the page
  * answers the 404 rather than drawing "failed" — never a frame around nothing.
  */
-export type FactsLoad = { ok: true; facts: OwnerFacts } | { ok: false; kind: "second_factor" | "failed" };
+export type FactsLoad =
+  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[] }
+  | { ok: false; kind: "second_factor" | "failed" };
 
-export async function loadOwnerFacts(): Promise<FactsLoad> {
+export async function loadOwnerFacts({ withRevenueTrend = false } = {}): Promise<FactsLoad> {
   try {
-    return { ok: true, facts: await buildOwnerFacts() };
+    const facts = await buildOwnerFacts();
+    if (!withRevenueTrend || facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
+
+    const asOf = new Date(facts.as_of);
+    // Same cached owner-only read and cutoff used by buildOwnerFacts after it checked the second factor.
+    const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
+    if (!money.ok || money.truncated) return { ok: true, facts };
+    const { period } = resolvePeriod("30d", asOf);
+    return { ok: true, facts, revenueTrend: moneySeries(money.data, { ...period, to: facts.as_of }) };
   } catch (e) {
     if (e instanceof OwnerOnlyError) notFound();
     if (e instanceof SecondFactorRequiredError) return { ok: false, kind: "second_factor" };

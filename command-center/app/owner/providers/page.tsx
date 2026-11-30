@@ -1,4 +1,5 @@
 import { CircleHelp, Clock3, Database, Plug } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag } from "@/components/owner-console/OwnerFacts";
@@ -79,7 +80,10 @@ export default async function OwnerConsoleProviders() {
     <OwnerPage {...head}>
       <div className="oc-stack">
         {prov.state === "unknown" ? (
-          <Gap why={prov.why} f={f} />
+          <>
+            <Gap why={prov.why} f={f} />
+            <OwnerTools section={ownerSection("providers")} c={c} note={f.moreTools} />
+          </>
         ) : (
           (() => {
             const plan = prov.value.plan;
@@ -93,8 +97,17 @@ export default async function OwnerConsoleProviders() {
                   <Kpi label={pv.due} icon={<Clock3 size={16} />}>{int(plan.due.length, locale)}</Kpi>
                   <Kpi label={pv.unknown} icon={<CircleHelp size={16} />}>{int(plan.unknown.length, locale)}</Kpi>
                 </Kpis>
-                <h2 className="oc-h2">{fill(pv.plan, { days: plan.days })}</h2>
-                {total > 0 && <p className="oc-note">{fill(pv.planNote, { days: plan.days })}</p>}
+                <div className="oc-dashboard-grid">
+                  <OwnerReadout layout="ring" title={fill(pv.plan, { days: plan.days })} f={f} format={(value) => int(value, locale)}
+                    items={[
+                      { label: pv.fine, count: plan.fine.length, tone: "ok" },
+                      { label: pv.due, count: plan.due.length, tone: "warn" },
+                      { label: pv.unknown, count: plan.unknown.length },
+                    ]}
+                    link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
+                  />
+                  <OwnerTools section={ownerSection("providers")} c={c} note={fill(pv.planNote, { days: plan.days })} />
+                </div>
                 {total === 0 ? (
                   <p className="oc-note">{pv.none}</p>
                 ) : (
@@ -131,7 +144,6 @@ export default async function OwnerConsoleProviders() {
             );
           })()
         )}
-        <OwnerTools section={ownerSection("providers")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>
   );

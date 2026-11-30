@@ -74,7 +74,7 @@ export default async function OwnerConsoleHealth() {
 
                 <div className="oc-dashboard-grid">
                   {h.workers.length > 0 && (
-                    <OwnerReadout title={hz.workers} f={f} format={n}
+                    <OwnerReadout layout="ring" title={hz.workers} f={f} format={n}
                       items={[
                         { label: hz.fresh, count: h.workers.filter((worker) => worker.stale === false).length, tone: "ok" },
                         { label: hz.stale, count: h.workers.filter((worker) => worker.stale === true).length, tone: "warn" },

@@ -1,6 +1,7 @@
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { getOrgContext } from "@/lib/orgs-server";
+import { loadRecentMedia } from "@/lib/server/media";
 import { loadEditorProjects } from "@/lib/server/editor";
 import { HomeCreate, type HomeProjectsReading, type HomeWaiting } from "@/components/customer/HomeCreate";
 import { getChannelContext } from "@/lib/channels-server";
@@ -16,23 +17,19 @@ import { startAvailability } from "@/lib/start-box";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-/**
- * Home ("Nima yaratamiz?") — where a customer lands after sign-in (lib/navigation landingSection): the start box
- * (components/prompt/StartBox.tsx) with the Trends templates under it by purpose, what to continue, and for a new account
- * three ways to start.
- *
- * Reads only the organization's editor projects, as the signed-in member (RLS); a missing table or a failed read says
- * so instead of an empty list that reads as "none yet". Nothing here writes, prices or starts anything: the box opens
- * Create with the words, and only Create's priced press spends. The channel's autopilot run stays on Create's YouTube
- * desk (/create?desk=youtube), and the channels themselves under the avatar menu.
- */
+/** Personal Studio shows the workspace's editor projects, recent media and approvals, filtered by the signed-in member's RLS. */
 export default async function HomePage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const org = await getOrgContext();
   const orgId = org.supported && org.current ? org.current.id : null;
+  const [list, media, channelContext, tools] = await Promise.all([
+    orgId ? loadEditorProjects(orgId) : null,
+    orgId ? loadRecentMedia(orgId) : null,
+    getChannelContext(),
+    readToolAvailability(orgId),
+  ]);
   let projects: HomeProjectsReading = { state: "not_available" };
-  if (orgId) {
-    const list = await loadEditorProjects(orgId);
+  if (list) {
     projects =
       list.state === "ok"
         ? { state: "ok", projects: list.value.map((p) => ({ id: p.id, title: p.title, updatedAt: p.updatedAt })) }
@@ -44,7 +41,7 @@ export default async function HomePage() {
   // and storyboards waiting for approval, across the organization's channels, as the member (RLS). A failed read is null
   // ("couldn't read"), never 0.
   let waiting: HomeWaiting = { videos: null, storyboards: null };
-  const { channels, scope, selection } = await getChannelContext();
+  const { channels, scope, selection } = channelContext;
   const ids = channels.map((c) => c.channel_id);
   const supabase = ids.length > 0 ? await createClient() : null;
   if (supabase) {
@@ -63,7 +60,6 @@ export default async function HomePage() {
   // The Agent chip: open only when the server's flag lets this workspace in; computed here, never in the browser.
   const agentOpen = aiChatOpenFor(orgId, aiChatEnv());
   // Which kinds and the edit tab have something on sale: the layout's one read (React cache), so the box and the sidebar agree.
-  const available = startAvailability(await readToolAvailability(orgId));
-  // The Trends templates are the start box's own library now (by purpose), so Home draws no second strip of them.
-  return <HomeCreate orgId={orgId} projects={projects} waiting={waiting} agentOpen={agentOpen} available={available} channel={channel} />;
+  const available = startAvailability(tools);
+  return <HomeCreate orgId={orgId} projects={projects} media={media} waiting={waiting} agentOpen={agentOpen} available={available} channel={channel} />;
 }

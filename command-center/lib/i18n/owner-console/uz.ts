@@ -59,6 +59,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   facts: ownerFactsUz,
   assistant: ownerAssistantUz,
   dashboard: {
+    auditSeverity: "Soʻnggi hodisalar jiddiyligi boʻyicha",
     planMix: "Tariflar boʻyicha obunalar",
     serviceStatus: "Navbat va xizmatlar holati",
     runway: "Provayder balansi prognozi",

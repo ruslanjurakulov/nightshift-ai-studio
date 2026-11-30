@@ -55,7 +55,7 @@ export default async function OwnerConsoleUsers() {
                 </Kpis>
                 <h2 className="oc-h2">{u.plans}</h2>
                 <div className="oc-dashboard-grid">
-                  <OwnerReadout title={u.paying} f={f} format={n}
+                  <OwnerReadout layout="ring" title={u.paying} f={f} format={n}
                     items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
                     empty={p.payingTotal === null ? f.tag.unknown : u.noPlans}
                   />

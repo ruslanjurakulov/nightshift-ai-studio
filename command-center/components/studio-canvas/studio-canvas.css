@@ -1765,3 +1765,20 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 }
 :root[data-theme="dark"] .cv-root .cv-lane-head { background: var(--amber); }
 :root[data-theme="dark"] .cv-root .cv-lane-head::before { background: var(--amber); }
+
+:root[data-theme="dark"] .cv-root:not(.is-flow) > .cv-work {
+  margin: 0 .4rem .4rem;
+  border: 1px solid var(--rule);
+  border-radius: .75rem;
+  overflow: hidden;
+  background: var(--ground);
+}
+:root[data-theme="dark"] .cv-root:not(.is-flow) .cv-lane {
+  margin-inline: .4rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: .7rem .7rem 0 0;
+  overflow: hidden;
+}
+:root[data-theme="dark"] .cv-root .cv-lane-bar {
+  background: linear-gradient(110deg, var(--raise), var(--console) 58%);
+}

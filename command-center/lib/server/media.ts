@@ -252,6 +252,30 @@ export function withUrls(asset: MediaAsset, secret: Buffer | null, served: boole
   return { ...asset, thumbUrl, viewUrl };
 }
 
+/** A small, RLS-scoped preview for Personal Studio. Uploads and quota stay on the Library page. */
+export async function loadRecentMedia(orgId: string): Promise<LibraryAsset[] | null> {
+  if (!parseMediaId(orgId)) return null;
+  try {
+    const supabase = await createClient();
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from("media_assets")
+      .select(MEDIA_ASSET_COLUMNS)
+      .eq("org_id", orgId)
+      .is("deleted_at", null)
+      .in("kind", ["image", "video", "audio"])
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(8);
+    if (error) return null;
+    const secret = mediaUrlSecret();
+    const served = mediaDir() !== null;
+    return coerceAssets(data).map((asset) => withUrls(asset, secret, served));
+  } catch {
+    return null;
+  }
+}
+
 export interface LibraryReadOptions {
   /** Only the files in this folder (0049); null / absent = every folder. */
   folder?: string | null;

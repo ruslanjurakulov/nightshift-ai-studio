@@ -1,5 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { Count } from "./OwnerFacts";
 
@@ -10,35 +11,54 @@ type ReadoutItem = {
 };
 
 export function OwnerReadout({
-  title, items, format, f, empty, link,
+  title, items, format, f, empty, link, layout = "bars",
 }: {
   title: string;
   items: ReadoutItem[];
   format: (value: number) => string;
   f: OwnerConsoleDictionary["facts"];
   empty?: string;
+  layout?: "bars" | "ring";
   link?: { href: string; label: string };
 }) {
   const max = items.reduce((highest, item) => Math.max(highest, item.count ?? 0), 1);
+  const total = items.reduce((sum, item) => sum + (item.count ?? 0), 0);
+  const showRing = layout === "ring" && total > 0 && items.every(({ count }) => count !== null && count >= 0);
+  const itemColor = (index: number) => `var(--oc-plot-${index % 5 + 1})`;
+  let accumulated = 0;
+  const stops = showRing ? items.map(({ count }, index) => {
+    const start = accumulated / total * 100;
+    accumulated += count ?? 0;
+    return `${itemColor(index)} ${start}% ${accumulated / total * 100}%`;
+  }) : [];
+
   return (
     <section className="oc-card">
       <h2 className="oc-h2">{title}</h2>
       {items.length > 0 ? (
-        <dl className="oc-readout">
-          {items.map(({ label, count, tone }) => (
-            <div className="oc-readout-item" data-tone={tone} key={label}>
-              <dt>{label}</dt>
-              <dd>
-                <Count n={count} f={f} format={format} />
-                {count !== null && (
-                  <span aria-hidden className="oc-readout-track">
-                    <span style={{ width: `${Math.max(0, count) / max * 100}%` }} />
-                  </span>
-                )}
-              </dd>
+        <div className={showRing ? "oc-readout-ring-layout" : undefined}>
+          {showRing && (
+            <div className="oc-readout-ring" aria-hidden style={{ backgroundImage: `conic-gradient(${stops.join(", ")})` }}>
+              <span>{format(total)}</span>
             </div>
-          ))}
-        </dl>
+          )}
+          <dl className="oc-readout">
+            {items.map(({ label, count, tone }, index) => (
+              <div className="oc-readout-item" data-tone={tone} key={label}
+                style={showRing ? { "--oc-item-color": itemColor(index) } as CSSProperties : undefined}>
+                <dt>{label}</dt>
+                <dd>
+                  <Count n={count} f={f} format={format} />
+                  {!showRing && count !== null && (
+                    <span aria-hidden className="oc-readout-track">
+                      <span style={{ width: `${Math.max(0, count) / max * 100}%` }} />
+                    </span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       ) : (
         <p className="oc-note">{empty}</p>
       )}
