@@ -18,7 +18,7 @@ let acceptedBeforeReload = false;
 let savedReply = false;
 const historyReads: string[] = [];
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
-const send = () => screen.getByRole("button", { name: "Send", exact: true }) as HTMLButtonElement;
+const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
 function openDraft() {
   window.history.replaceState(null, "", starterUrl);
@@ -150,7 +150,7 @@ describe("recovering an edited research starter", () => {
     expect(send().disabled).toBe(true);
 
     savedReply = true;
-    fireEvent.click(screen.getByRole("button", { name: "Check again", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     await screen.findByText("Recovered answer");
     expect(historyReads).toHaveLength(2);
     expect(requests).toHaveLength(2);
@@ -179,7 +179,7 @@ describe("recovering an edited research starter", () => {
     await waitFor(() => expect(box().disabled).toBe(false));
     fireEvent.change(box(), { target: { value: "Discard this" } });
     expect(screen.getByText("Scoped research preview")).toBeTruthy();
-    const actions = screen.getAllByRole("button", { name: "New chat", exact: true });
+    const actions = screen.getAllByRole("button", { name: "New chat" });
     fireEvent.click(actions[0]);
     expect(screen.queryByText("Scoped research preview")).toBeNull();
     expect(readResearchDraft(scope)).toBeNull();
