@@ -14,7 +14,7 @@ const requests: Record<string, unknown>[] = [];
 let failSend = false;
 let sendGate: Promise<void> | null = null;
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
-const send = () => screen.getByRole("button", { name: "Send", exact: true }) as HTMLButtonElement;
+const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
 function openDraft() {
   window.history.replaceState(null, "", starterUrl);
@@ -117,7 +117,7 @@ describe("recovering an edited research starter", () => {
     openDraft();
     await waitFor(() => expect(box().disabled).toBe(false));
     fireEvent.change(box(), { target: { value: "Discard this" } });
-    const actions = screen.getAllByRole("button", { name: "New chat", exact: true });
+    const actions = screen.getAllByRole("button", { name: "New chat" });
     fireEvent.click(actions[0]);
     expect(readResearchDraft(scope)).toBeNull();
     expect(box().value).toBe("");
