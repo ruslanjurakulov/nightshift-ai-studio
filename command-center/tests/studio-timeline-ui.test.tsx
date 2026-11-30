@@ -616,6 +616,26 @@ describe("media links (Lens N2)", () => {
   const ID = "0c000000-0000-4000-8000-0000000000e1";
   const ok = () => ({ status: 200, body: { asset: { kind: "video", durationS: 8 }, urls: { proxy: "/api/media/file/x" }, served: true } });
 
+  it("shares a pending renewal when the same media error fires in several views", async () => {
+    answer = () => ok();
+    const { result } = renderHook(() => useMediaUrls([ID]));
+    await waitFor(() => expect(result.current.urls.get(ID)?.play).toBe("/api/media/file/x"));
+    let respond!: (res: { status: number; body: unknown }) => void;
+    const renewal = new Promise<{ status: number; body: unknown }>((resolve) => { respond = resolve; });
+    answer = () => renewal;
+    const previous = calls.length;
+    act(() => {
+      for (let i = 0; i < 4; i++) result.current.refresh(ID);
+    });
+    expect(calls.slice(previous).map(({ url }) => url)).toEqual([`/api/media/${ID}`]);
+    expect(result.current.urls.get(ID)?.failed).toBeFalsy();
+    await act(async () => respond({
+      ...ok(),
+      body: { ...ok().body, urls: { proxy: "/api/media/file/renewed" } },
+    }));
+    expect(result.current.urls.get(ID)?.play).toBe("/api/media/file/renewed");
+  });
+
   it("errors in quick succession mark the clip failed after the retries; ordinary expiries ten minutes apart never do", async () => {
     answer = () => ok();
     let now = 1_000_000;
@@ -625,7 +645,7 @@ describe("media links (Lens N2)", () => {
     // Three expiries, each ten minutes after the last: every one fetches fresh links, none marks the clip failed.
     for (let i = 0; i < 3; i++) {
       now += 10 * 60_000;
-      act(() => result.current.refresh(ID));
+      await act(async () => result.current.refresh(ID));
       await waitFor(() => expect(calls.filter((x) => x.url === `/api/media/${ID}`)).toHaveLength(2 + i));
     }
     expect(result.current.urls.get(ID)?.failed).toBeFalsy();
@@ -633,7 +653,7 @@ describe("media links (Lens N2)", () => {
     const before = calls.length;
     for (let i = 0; i < 4; i++) {
       now += i === 0 ? 10 * 60_000 : 1000;
-      act(() => result.current.refresh(ID));
+      await act(async () => result.current.refresh(ID));
     }
     await waitFor(() => expect(result.current.urls.get(ID)?.failed).toBe(true));
     expect(calls.length - before).toBe(2);

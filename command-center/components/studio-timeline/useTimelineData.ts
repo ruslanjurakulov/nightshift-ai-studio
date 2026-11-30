@@ -171,10 +171,12 @@ export const MEDIA_RETRY_WINDOW_MS = 60_000;
 export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
   const [urls, setUrls] = useState<ReadonlyMap<string, MediaUrls>>(new Map());
   const asked = useRef(new Set<string>());
+  const pending = useRef(new Set<string>());
   const retries = useRef(new Map<string, { n: number; at: number }>());
   const key = [...new Set(ids)].sort().join(",");
 
   const fetchOne = useCallback(async (id: string) => {
+    pending.current.add(id);
     const fail = () => setUrls((prev) => new Map(prev).set(id, { play: null, thumb: null, kind: null, durationS: null, failed: true }));
     try {
       const res = await fetch(`/api/media/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "same-origin" });
@@ -194,6 +196,8 @@ export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
       setUrls((prev) => new Map(prev).set(id, entry));
     } catch {
       fail();
+    } finally {
+      pending.current.delete(id);
     }
   }, []);
 
@@ -215,6 +219,8 @@ export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
 
   const refresh = useCallback(
     (id: string) => {
+      // A thumbnail and a player can report the same expired link before its replacement arrives.
+      if (pending.current.has(id)) return;
       const now = Date.now();
       const was = retries.current.get(id);
       const n = was && now - was.at < MEDIA_RETRY_WINDOW_MS ? was.n : 0;

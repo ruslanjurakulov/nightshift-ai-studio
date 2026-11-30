@@ -58,6 +58,7 @@ beforeEach(() => {
   readUrls = [];
   byUrl = null;
   window.localStorage.clear();
+  window.sessionStorage.clear();
   // Phone width (the board is React Flow's, measured by a browser): the same cards as a list.
   vi.stubGlobal("matchMedia", (q: string) => ({
     matches: q.includes("max-width") || (q.includes("reduce") && reduce),
@@ -483,6 +484,27 @@ describe("below 1024 px: one three-way tablist, New chat, unread, an answer wait
     expect(tab()).toBe("plan");
     expect(pane()).toBeTruthy();
     expect(canvasPane().hasAttribute("inert")).toBe(true);
+  });
+
+  it.each([false, true])("opens a new conversation from a missing plan on a phone with the dock closed: %s", async (closed) => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    const { StudioAiCollapseButton } = await import("../components/brain/StudioAiDock");
+    const tree = (entry: string) => (
+      <StudioSplit dockScope="test:workspace" dockEntry={entry} initialSession={entry === "new" ? null : entry}
+        chat={<><StudioAiCollapseButton /><textarea aria-label="Chat draft" /></>}
+        column={<PlanColumn initialSession={entry === "new" ? null : entry}><FakeCanvas /></PlanColumn>} />
+    );
+    search = new URLSearchParams(`brain=${A}`);
+    answers.push({ status: 404, body: { error: "not_found" } });
+    const { rerender } = render(tree(A));
+    if (closed) fireEvent.click(screen.getByRole("button", { name: "Collapse Nightshift AI" }));
+    fireEvent.click(screen.getByTestId("studio-tab-plan"));
+    const link = await screen.findByTestId("plan-new-conversation");
+    expect(link.getAttribute("href")).toBe("/alpha/studio?ai=new");
+    search = new URLSearchParams("ai=new");
+    rerender(tree("new"));
+    expect(tab()).toBe("chat");
+    expect(screen.getByRole("textbox", { name: "Chat draft" })).toBeTruthy();
   });
 
   it("New chat (?brain= taken off) clears the chip; another conversation's storyboard and end move nothing (Lens M1, L2)", async () => {

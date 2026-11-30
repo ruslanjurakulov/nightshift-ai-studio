@@ -112,6 +112,12 @@ export function StudioSplit({
       setUnread(false);
     }
   }, [brain]);
+  const lastDockEntry = useRef(dockEntry);
+  useEffect(() => {
+    const previous = lastDockEntry.current;
+    lastDockEntry.current = dockEntry;
+    if (dockEntry === "new" && previous !== dockEntry) setTab("chat");
+  }, [dockEntry, setTab]);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const m = window.matchMedia(NARROW);
