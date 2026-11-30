@@ -42,7 +42,7 @@ vi.mock("@/lib/i18n/server", async () => {
 const h = vi.hoisted(() => ({ org: vi.fn(), client: vi.fn(), admin: vi.fn(), list: vi.fn(), ctx: vi.fn() }));
 vi.mock("@/lib/orgs-server", () => ({ getOrgContext: h.org }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: h.client, getUser: async () => ({ id: "u1" }) }));
-vi.mock("@/lib/auth/org-roles", () => ({ isPlatformAdmin: h.admin }));
+vi.mock("@/lib/auth/org-roles", () => ({ isPlatformAdmin: h.admin, isOperator: h.admin }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext: h.ctx }));
 
 const { I18nProvider } = await import("../lib/i18n/context");
@@ -91,6 +91,22 @@ describe("the Studio section", () => {
     expect(link.getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("Scene by scene")).toBeTruthy();
     expect(STUDIO_PROJECTS).toBe("/create/projects");
+  });
+
+  it("returns the new conversation before reading the board's plan catalog", async () => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    const upsell = await import("@/lib/server/upsell");
+    const catalog = vi.spyOn(upsell, "loadUpsellCatalog").mockResolvedValue(null);
+    try {
+      const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new" }) });
+      const props = (entry as ReactElement<{ chat: ReactElement<{ fresh: boolean }>; dockEntry: string }>).props;
+      expect(props.dockEntry).toBe("new");
+      expect(props.chat.props.fresh).toBe(true);
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      catalog.mockRestore();
+    }
   });
 
   it("the switch is read on the server only", () => {

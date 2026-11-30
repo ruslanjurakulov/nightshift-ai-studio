@@ -1,3 +1,6 @@
+import { Suspense, type ComponentProps } from "react";
+import type { ChannelRow } from "@/lib/types";
+import StudioLoading from "./loading";
 import Link from "next/link";
 import { ArrowLeft, Palette } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
@@ -98,47 +101,35 @@ export default async function StudioPage({
     return <StudioTimeline filmStudio={filmStudio} filmId={timelineFilm} initialSceneId={timelineFilm ? parseFilmId(sp.scene) : null} userId={user?.id ?? null} />;
   }
 
-  const { selection, channels } = await getChannelContext();
+  const [org, { selection, channels }, user, slug] = await Promise.all([
+    getOrgContext(), getChannelContext(), getUser(), getChannelSlug(),
+  ]);
   const scopedChannel = isScoped(selection) ? channels.find((c) => c.channel_id === selection) : undefined;
-  const org = await getOrgContext();
   const orgId = org.supported && org.current ? org.current.id : null;
-  if (ideaNeedsCreate(sp, !!orgId && aiChatOpenFor(orgId, aiChatEnv()))) redirect((await getChannelPath())("/create?idea=1"));
-  const [models, plans, switchedOff] = orgId
-    ? await Promise.all([loadStudioModels(orgId), loadUpsellCatalog(orgId), loadSwitchedOffModels()])
-    : [[], null, [] as string[]];
-  // The operator's hidden preview models are drawn only in the Owner account: the owner's User account sees what a customer sees.
-  const asOperator = await viewingAsOperator();
-  const previews = asOperator && isOperatorOrg(orgId) && orgId ? await loadOperatorPreviewModels(orgId) : [];
-  const dna = await channelDnaForCreate(scopedChannel);
-  const [user, slug, filmOpen] = await Promise.all([getUser(), getChannelSlug(), filmStudioOpen()]);
+  const chatOpen = aiChatOpenFor(orgId, aiChatEnv());
+  if (ideaNeedsCreate(sp, chatOpen)) redirect((await getChannelPath())("/create?idea=1"));
+  const [asOperator, filmOpen] = await Promise.all([viewingAsOperator(), filmStudioOpen()]);
   // The admins-only beta is drawn only in the Owner account, like its nav entry; the Timeline's own link stays on the real role.
   // Under `on`, filmOpen already is the open workspace's own switch (filmStudioOpen reads it), so it is the workspace answer too.
   const filmStudio = filmOpen && filmStudioListed(filmStudioMode(), asOperator, filmOpen);
 
-  const panelModels = withPreviews(models, previews);
   const canvas = (
-    <StudioCanvas
-      data={{
-        orgId,
-        models: panelModels,
-        // Each effect's model is picked here, from the same offered list, and its composer prefill built here: the canvas is
-        // handed the result, never the effects' model order (lib/effects/catalog.ts canvasEffects).
-        effects: canvasEffects(panelModels),
-        unavailable: switchedOff,
-        plans,
-        dna: dna.studio,
-        defaultStyleKitId: startStyleKitId(null, scopedChannel?.default_style_kit_id),
-      }}
-      userId={user?.id ?? "anon"}
-      channel={slug}
-      filmStudio={filmStudio}
-      draftChannel={filmStudio && org.current && atLeast(org.current.role, "editor")
-        ? (scopedChannel?.org_id === org.current.id ? { id: scopedChannel.channel_id, name: scopedChannel.name || scopedChannel.channel_id } : null)
-        : undefined}
-    />
+    <Suspense fallback={<StudioLoading />}>
+      <WorkspaceCanvas
+        orgId={orgId}
+        asOperator={asOperator}
+        scopedChannel={scopedChannel}
+        userId={user?.id ?? "anon"}
+        channel={slug}
+        filmStudio={filmStudio}
+        draftChannel={filmStudio && org.current && atLeast(org.current.role, "editor")
+          ? (scopedChannel?.org_id === org.current.id ? { id: scopedChannel.channel_id, name: scopedChannel.name || scopedChannel.channel_id } : null)
+          : undefined}
+      />
+    </Suspense>
   );
   // Nightshift AI (0199, docs/studio/NIGHTSHIFT_AI.md): docked on the left of the canvas, only where NIGHTSHIFT_AI_CHAT opens it.
-  if (!orgId || !aiChatOpenFor(orgId, aiChatEnv())) return canvas;
+  if (!chatOpen) return canvas;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const brain = one(sp.brain);
   const session = brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
@@ -164,6 +155,38 @@ export default async function StudioPage({
       column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")
         ? { orgId: org.current.id, userId: user.id, channel: slug, channelId: scopedChannel?.channel_id ?? null }
         : null}>{canvas}</PlanColumn>}
+    />
+  );
+}
+
+/** Canvas-only reads stream into the board. A slow catalog must never hold up a new conversation. */
+async function WorkspaceCanvas({ orgId, scopedChannel, asOperator, ...workspace }: {
+  orgId: string | null;
+  scopedChannel?: ChannelRow;
+  asOperator: boolean;
+} & Pick<ComponentProps<typeof StudioCanvas>, "userId" | "channel" | "filmStudio" | "draftChannel">) {
+  const [models, plans, switchedOff, previews, dna] = await Promise.all([
+    orgId ? loadStudioModels(orgId) : [],
+    orgId ? loadUpsellCatalog(orgId) : null,
+    orgId ? loadSwitchedOffModels() : [],
+    asOperator && orgId && isOperatorOrg(orgId) ? loadOperatorPreviewModels(orgId) : [],
+    channelDnaForCreate(scopedChannel),
+  ]);
+  const panelModels = withPreviews(models, previews);
+  return (
+    <StudioCanvas
+      {...workspace}
+      data={{
+        orgId,
+        models: panelModels,
+        // Each effect's model is picked here, from the same offered list, and its composer prefill built here: the canvas is
+        // handed the result, never the effects' model order (lib/effects/catalog.ts canvasEffects).
+        effects: canvasEffects(panelModels),
+        unavailable: switchedOff,
+        plans,
+        dna: dna.studio,
+        defaultStyleKitId: startStyleKitId(null, scopedChannel?.default_style_kit_id),
+      }}
     />
   );
 }

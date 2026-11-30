@@ -972,7 +972,9 @@ export function StudioCanvas({
   if (!loaded) {
     return (
       <div className="cv-root" data-studio-canvas="" ref={rootRef}>
-        {barEl}
+        {/* The mobile chat tab can become active before this streamed board hydrates.
+            Keep the initial markup independent of the tab until the header slot is known. */}
+        {portalReady && barEl}
         <p className="cv-loading" role="status">
           {c.loading}
         </p>

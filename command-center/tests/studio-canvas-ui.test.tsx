@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/chronos/studio",
@@ -1155,6 +1156,10 @@ describe("hidden behind the Studio's Plan column: each guard pinned (Lens M2)", 
     rerender(canvasTree({ active: true }));
     fireEvent.drop(board, { dataTransfer, clientX: 10, clientY: 10 });
     expect(document.querySelectorAll('[data-kind="asset"]')).toHaveLength(1);
+  });
+
+  it("hydrates the same loading board when the phone switches to Chat before the board arrives", () => {
+    expect(renderToString(canvasTree({ active: false }))).toBe(renderToString(canvasTree({ active: true })));
   });
 
   it("the project bar stays in the header with Canvas / Timeline; only its search is gone while hidden (Lens M3)", async () => {

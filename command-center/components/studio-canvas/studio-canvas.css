@@ -203,28 +203,6 @@ main:has([data-studio-canvas]) > .app-geo-credit { display: flex; justify-conten
 main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-height: 1.4; }
 
 /* ── the Studio's one bar (in the app's header) and its rail ─────────────────── */
-.cv-appbar {
-  position: sticky;
-  top: 0;
-  /* One above the rail (30). Both are sticky, so each is its own stacking context, and the switcher's menu (.cv-pop, z 50)
-     only outranks things inside the bar. In the owner's frame the rail comes after the bar in the page and starts under it,
-     so at a tie the rail painted over the menu as it dropped across the rail's column: the menu's first 50 px were hidden
-     ("nvas", "neline"). The bar and the rail never overlap otherwise, so this changes nothing else. */
-  z-index: 31;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 60px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--rule);
-  color: var(--text);
-  background: color-mix(in srgb, var(--console) 78%, transparent);
-  backdrop-filter: blur(14px);
-}
-.cv-appbar-slot { display: flex; flex: 1; min-width: 0; align-items: center; }
-.cv-appbar-tools { display: flex; flex: none; align-items: center; gap: 6px; }
-.cv-appbar-sep { width: 1px; height: 26px; background: var(--rule); margin: 0 4px; }
-
 .cv-rail {
   position: sticky;
   top: var(--cv-rail-top, 0px);
@@ -1228,7 +1206,6 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 
 /* phone sizes of the bar */
 @media (max-width: 760px) {
-  .cv-appbar { gap: 6px; height: 56px; padding: 0 8px; }
   .cv-pswitch { padding: 6px; }
   .cv-pswitch-kd,
   .cv-deskonly,
@@ -1249,7 +1226,6 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @media (prefers-reduced-transparency: reduce) {
   .cv-mini,
   .cv-drawer,
-  .cv-appbar,
   .cv-rail,
   .cv-flow-dock { backdrop-filter: none; }
 }
