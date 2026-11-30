@@ -24,7 +24,10 @@ export function OwnerReadout({
   const max = items.reduce((highest, item) => Math.max(highest, item.count ?? 0), 1);
   const total = items.reduce((sum, item) => sum + (item.count ?? 0), 0);
   const showRing = layout === "ring" && total > 0 && items.every(({ count }) => count !== null && count >= 0);
-  const itemColor = (index: number) => `var(--oc-plot-${index % 5 + 1})`;
+  const itemColor = (index: number) => {
+    const tone = items[index].tone;
+    return tone ? `var(--color-${tone})` : `var(--oc-plot-${index % 5 + 1})`;
+  };
   let accumulated = 0;
   const stops = showRing ? items.map(({ count }, index) => {
     const start = accumulated / total * 100;

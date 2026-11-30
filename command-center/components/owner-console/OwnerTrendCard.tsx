@@ -1,0 +1,51 @@
+import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
+import Link from "next/link";
+import { ExportButtons } from "@/components/owner-analytics/Controls";
+import { DrillChart } from "@/components/owner-analytics/DrillChart";
+import type { Series } from "@/components/owner-analytics/Charts";
+import type { Dictionary } from "@/lib/i18n";
+import { selectionQuery, type Period } from "@/lib/owner-analytics/period";
+import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
+import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
+
+export function OwnerTrendCard({
+  title, series, unit, t, detail, toolbar,
+}: {
+  title: string;
+  series: Series[];
+  unit: "usd" | "count";
+  t: Dictionary;
+  detail: { href: string; label: string };
+  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.signups" };
+}) {
+  const d = t.ownerAnalytics;
+  // Keep the exported calendar days stable even when the page stays open across midnight.
+  const query = toolbar ? selectionQuery({
+    current: { ...toolbar.period, preset: "custom" },
+    compare: false,
+  }) : undefined;
+  return (
+    <section className="oc-card oc-revenue-chart">
+      <div className="oc-chart-head">
+        <h2 className="oc-h2"><ChartNoAxesCombined size={17} aria-hidden />{title}</h2>
+        {toolbar && query !== undefined ? (
+          <div className="oc-chart-controls">
+            <nav aria-label={d.period} className="oc-chart-periods">
+              {([["7d", d.preset7d], ["30d", d.preset30d]] as const).map(([value, label]) => (
+                <Link key={value} href={`${toolbar.route}?period=${value}`}
+                  className="oc-tool" aria-current={value === toolbar.period.preset ? "page" : undefined}
+                  scroll={false}
+                >{label}</Link>
+              ))}
+            </nav>
+            <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />
+          </div>
+        ) : (
+          <Link href={detail.href} className="oc-tool" aria-label={detail.label}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
+        )}
+      </div>
+      <DrillChart title={title} unit={unit} area series={series} />
+      {toolbar && <Link href={detail.href} className="oc-tool oc-action-link">{detail.label}<ArrowUpRight size={14} aria-hidden /></Link>}
+    </section>
+  );
+}

@@ -1,23 +1,19 @@
-import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
-import Link from "next/link";
-import { DrillChart } from "@/components/owner-analytics/DrillChart";
+import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
 import type { Dictionary } from "@/lib/i18n";
 import type { MoneyPoint } from "@/lib/owner-analytics/money";
-import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
+import type { Period } from "@/lib/owner-analytics/period";
 
-export function OwnerRevenueTrend({ trend, t }: { trend: MoneyPoint[]; t: Dictionary }) {
+export function OwnerRevenueTrend({ trend, t, period }: { trend: MoneyPoint[]; t: Dictionary; period?: Period }) {
   const d = t.ownerAnalytics;
   const series = [
     { key: "gross", label: d.gross, points: trend.map(({ x, gross }) => ({ x, y: gross })) },
     { key: "net", label: d.net, points: trend.map(({ x, net }) => ({ x, y: net })) },
   ];
+  const range = period?.preset ?? "30d";
   return (
-    <section className="oc-card oc-revenue-chart">
-      <div className="oc-chart-head">
-        <h2 className="oc-h2"><ChartNoAxesCombined size={17} aria-hidden />{d.revenueOverTime}</h2>
-        <Link href="/owner-analytics/revenue?period=30d" className="oc-tool" aria-label={t.ownerConsole.tools.analyticsRevenue}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
-      </div>
-      <DrillChart title={d.revenueOverTime} unit="usd" area series={series} />
-    </section>
+    <OwnerTrendCard title={d.revenueOverTime} series={series} unit="usd" t={t}
+      detail={{ href: `/owner-analytics/revenue?period=${range}`, label: t.ownerConsole.tools.analyticsRevenue }}
+      toolbar={period ? { route: "/owner/revenue", period, what: "revenue.series" } : undefined}
+    />
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { AudioLines, Film, Plus, X } from "lucide-react";
+import { useState } from "react";
+import { LIBRARY_FILTERS, normalizeQuery, type LibraryFilter } from "@/components/media/libraryView";
+import { AudioLines, Film, ImageIcon, Plus, Search, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import type { PickerImage, PickerRecording, LibraryLoadState } from "@/components/studio/useLibraryImages";
@@ -55,6 +57,12 @@ export function LibraryDrawer({
   const { t, fmt } = useI18n();
   const c = t.studioCanvas.drawer;
   const path = useChannelPath();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<LibraryFilter>("all");
+  const query = normalizeQuery(search);
+  const matches = (name: string | null) => !query || normalizeQuery(name || c.untitled).includes(query);
+  const pictures = filter === "all" || filter === "image" ? images.filter((image) => matches(image.name)) : [];
+  const clips = recordings.filter((recording) => (filter === "all" || filter === recording.kind) && matches(recording.name));
   const item = (a: DroppedAsset, thumb: string | null) => {
     const name = a.name || c.untitled;
     return (
@@ -73,8 +81,10 @@ export function LibraryDrawer({
             <img src={thumb} alt="" draggable={false} />
           ) : a.kind === "audio" ? (
             <AudioLines aria-hidden className="size-6" />
-          ) : (
+          ) : a.kind === "video" ? (
             <Film aria-hidden className="size-6" />
+          ) : (
+            <ImageIcon aria-hidden className="size-6" />
           )}
           <span className="cv-asset-name">{name}</span>
         </div>
@@ -114,16 +124,31 @@ export function LibraryDrawer({
         </p>
       ) : (
         <>
-          {images.length > 0 && (
+          <label className="cv-library-search">
+            <span className="sr-only">{t.media.search}</span>
+            <Search aria-hidden size={16} />
+            <input type="search" className="cv-inp" placeholder={t.media.search} value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <div className="cv-library-filters" role="group" aria-label={t.media.filterLabel}>
+            {LIBRARY_FILTERS.map((kind) => (
+              <button type="button" key={kind} className="cv-kbtn" aria-pressed={filter === kind} onClick={() => setFilter(kind)}>
+                {t.media.filters[kind]}
+              </button>
+            ))}
+          </div>
+          {pictures.length === 0 && clips.length === 0 && (
+            <p className="cv-note" role="status">{t.media.noMatches}</p>
+          )}
+          {pictures.length > 0 && (
             <>
               <h3 className="cv-block-title">{c.pictures}</h3>
-              <ul className="cv-assets">{images.map((i) => item({ id: i.id, kind: "image", name: i.name }, i.thumbUrl))}</ul>
+              <ul className="cv-assets">{pictures.map((i) => item({ id: i.id, kind: "image", name: i.name }, i.thumbUrl))}</ul>
             </>
           )}
-          {recordings.length > 0 && (
+          {clips.length > 0 && (
             <>
-              <h3 className="cv-block-title">{c.recordings}</h3>
-              <ul className="cv-assets">{recordings.map((r) => item({ id: r.id, kind: r.kind, name: r.name }, r.thumbUrl))}</ul>
+              <h3 className="cv-block-title">{filter === "all" ? c.recordings : t.media.filters[filter]}</h3>
+              <ul className="cv-assets">{clips.map((r) => item({ id: r.id, kind: r.kind, name: r.name }, r.thumbUrl))}</ul>
             </>
           )}
         </>

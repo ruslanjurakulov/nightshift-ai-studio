@@ -1,9 +1,10 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
+import { HISTORY_FROM, signupSeries } from "@/lib/owner-analytics/kpis";
 import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
-import { resolvePeriod } from "@/lib/owner-analytics/period";
-import { readMoney } from "@/lib/server/owner-analytics";
+import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
+import type { TrendRange } from "@/lib/owner-console/trend";
+import { readMoney, readPeople } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 
 /**
@@ -15,20 +16,33 @@ import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerF
  * answers the 404 rather than drawing "failed" — never a frame around nothing.
  */
 export type FactsLoad =
-  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[] }
+  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[]; signupTrend?: ReturnType<typeof signupSeries>; period?: Period }
   | { ok: false; kind: "second_factor" | "failed" };
 
-export async function loadOwnerFacts({ withRevenueTrend = false } = {}): Promise<FactsLoad> {
+export async function loadOwnerFacts({
+  trend,
+  range = "30d",
+}: { trend?: "revenue" | "signups"; range?: TrendRange } = {}): Promise<FactsLoad> {
   try {
     const facts = await buildOwnerFacts();
-    if (!withRevenueTrend || facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
+    if (!trend) return { ok: true, facts };
 
     const asOf = new Date(facts.as_of);
-    // Same cached owner-only read and cutoff used by buildOwnerFacts after it checked the second factor.
+    const { period: calendar } = resolvePeriod(range, asOf);
+    const period = { ...calendar, to: facts.as_of };
+    if (trend === "signups") {
+      if (facts.people.state === "unknown") return { ok: true, facts };
+      const people = await readPeople();
+      return people.ok && !people.truncated
+        ? { ok: true, facts, period, signupTrend: signupSeries(people.data, period) }
+        : { ok: true, facts };
+    }
+    if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
+    // The KPI calculation and the chart share the same cached read after the second-factor check.
     const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
-    if (!money.ok || money.truncated) return { ok: true, facts };
-    const { period } = resolvePeriod("30d", asOf);
-    return { ok: true, facts, revenueTrend: moneySeries(money.data, { ...period, to: facts.as_of }) };
+    return money.ok && !money.truncated
+      ? { ok: true, facts, period, revenueTrend: moneySeries(money.data, period) }
+      : { ok: true, facts };
   } catch (e) {
     if (e instanceof OwnerOnlyError) notFound();
     if (e instanceof SecondFactorRequiredError) return { ok: false, kind: "second_factor" };

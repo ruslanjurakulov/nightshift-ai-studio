@@ -25,7 +25,7 @@ export default async function OwnerConsoleOverview() {
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
-  const load = await loadOwnerFacts({ withRevenueTrend: true });
+  const load = await loadOwnerFacts({ trend: "revenue" });
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>

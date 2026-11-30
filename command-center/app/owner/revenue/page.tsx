@@ -8,19 +8,21 @@ import { ownerSection } from "@/lib/owner-console/nav";
 import { int, pct, usd } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
+import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { loadOwnerFacts } from "../_facts";
 
 export const dynamic = "force-dynamic";
 
 /** Owner Console — Revenue, from the owner's facts (0182's money rows: the same figures as Owner Analytics). Read-only. */
-export default async function OwnerConsoleRevenue() {
+export default async function OwnerConsoleRevenue({ searchParams }: { searchParams?: TrendSearch } = {}) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
   const r = f.revenue;
   const head = { title: c.sections.revenue.title, subtitle: c.sections.revenue.subtitle };
-  const load = await loadOwnerFacts({ withRevenueTrend: true });
+  const range = await readTrendRange(searchParams);
+  const load = await loadOwnerFacts({ trend: "revenue", range });
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
@@ -52,7 +54,7 @@ export default async function OwnerConsoleRevenue() {
               <Kpi label={f.kpi.churn} icon={<TrendingDown size={16} />}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
             <div className="oc-dashboard-grid oc-dashboard-grid-primary">
-              {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
+              {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} period={load.period} />}
               <OwnerReadout title={r.title} f={f} format={n}
                 items={[
                   { label: r.sales, count: rev.value.sales_30d, tone: "ok" },

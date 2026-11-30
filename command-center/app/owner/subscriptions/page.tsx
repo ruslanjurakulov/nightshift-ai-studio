@@ -20,7 +20,7 @@ export default async function OwnerSubscriptions() {
   const f = c.facts;
   const { users, revenue } = f;
   const head = c.sections.subscriptions;
-  const load = await loadOwnerFacts({ withRevenueTrend: true });
+  const load = await loadOwnerFacts({ trend: "revenue" });
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
