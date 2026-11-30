@@ -19,7 +19,6 @@ import { coerceJobs, isActiveStatus, type StudioJob } from "@/lib/creative/studi
 import { studioTilesFor } from "@/lib/navigation";
 import {
   CANVAS_DRAFT_MAX,
-  EMPTY_STATE,
   KIND_SPEC,
   COMPOSER_H,
   COMPOSER_W,
@@ -32,13 +31,11 @@ import {
   fitView,
   flowOrder,
   layoutKey,
-  loadLayout,
   newNode,
   nextSpot,
   outputType,
   recipeState,
   removeNode,
-  saveLayout,
   tidy,
   toCanvas,
   wireInto,
@@ -61,6 +58,7 @@ import { AnimatedGradient, BorderBeam } from "@/components/ui/effects";
 import { Board } from "./FlowBoard";
 import { CanvasLane } from "./CanvasLane";
 import { LAMP, inputOf, jobAsset, kindOpen, nodeAsset, nodeStatus, resultView, type JobReading, type NodeStatus } from "./nodeState";
+import { useCanvasLayout } from "./useCanvasLayout";
 import "./studio-canvas.css";
 
 export { KIND_ICONS };
@@ -100,14 +98,6 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-function storage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 type Snapshot = Pick<CanvasState, "nodes" | "wires">;
 
 /** Groups of the phone's flow, by what a node is (not by depth): words and files, then making, then finishing. */
@@ -131,14 +121,7 @@ const FLOW_GROUP: Record<NodeKind, "sources" | "make" | "finish"> = {
  * another model in place of one that is off (rule 4), or show a state it did not read (rule 5). The layout lives
  * in this browser only, per organization, channel and person, until a studio_layouts table exists.
  */
-export function StudioCanvas({
-  data,
-  userId,
-  channel,
-  filmStudio,
-  draftChannel,
-  active: activeProp,
-}: {
+type CanvasProps = {
   data: PanelData;
   userId: string;
   channel: string;
@@ -151,7 +134,16 @@ export function StudioCanvas({
    * can be added. Defaults to CanvasActiveContext, which is true unless a provider says otherwise.
    */
   active?: boolean;
-}) {
+};
+
+export function StudioCanvas(props: CanvasProps) {
+  const { data: { orgId }, channel, userId } = props;
+  const scope = layoutKey(orgId ?? "", channel, userId);
+  const storageKey = orgId && userId && userId !== "anon" ? scope : null;
+  return <CanvasWorkspace key={scope} {...props} storageKey={storageKey} />;
+}
+
+function CanvasWorkspace({ data, filmStudio, draftChannel, active: activeProp, storageKey: key }: CanvasProps & { storageKey: string | null }) {
   const activeCtx = useContext(CanvasActiveContext);
   const active = activeProp ?? activeCtx;
   const { t, fmt } = useI18n();
@@ -159,11 +151,13 @@ export function StudioCanvas({
   const { tools: availability } = useShell();
   const narrow = useNarrow();
   const orgId = data.orgId;
-  const key = orgId ? layoutKey(orgId, channel, userId) : null;
-
-  const [canvas, setCanvas] = useState<CanvasState>(EMPTY_STATE);
-  const [loaded, setLoaded] = useState(false);
-  const [saved, setSaved] = useState(true);
+  const transferredBrief = useRef<string | null>(null);
+  const onLayoutSaved = useCallback((savedKey: string, state: CanvasState) => {
+    if (transferredBrief.current !== savedKey || !state.nodes.length) return;
+    transferredBrief.current = null;
+    try { sessionStorage.removeItem(savedKey + ":brief"); } catch { /* Storage is optional. */ }
+  }, []);
+  const { canvas, canvasRef, setCanvas, loaded, saveStatus } = useCanvasLayout(key, onLayoutSaved);
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedWire, setSelectedWire] = useState<string | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -172,7 +166,6 @@ export function StudioCanvas({
   const [mode, setMode] = useState<"select" | "hand">("select");
   const [mapOpen, setMapOpen] = useState(true);
   const [firstRunDone, setFirstRunDone] = useState(false);
-  const transferredBrief = useRef<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** The node whose Retry chip was pressed: its inspector refills from the failed job once, then clears this. */
   const [retryFor, setRetryFor] = useState<string | null>(null);
@@ -220,26 +213,6 @@ export function StudioCanvas({
   const library = useLibraryImages(orgId ?? "", { enabled: !!orgId });
   const libraryRef = useRef(library);
   libraryRef.current = library;
-  const canvasRef = useRef(canvas);
-  canvasRef.current = canvas;
-
-  // ── layout: read once, then saved on every change (this browser only) ──────
-  useEffect(() => {
-    setCanvas(key ? loadLayout(storage(), key) : EMPTY_STATE);
-    setLoaded(true);
-  }, [key]);
-  useEffect(() => {
-    if (!loaded || !key) return;
-    const id = setTimeout(() => {
-      const persisted = saveLayout(storage(), key, canvas);
-      setSaved(persisted);
-      if (persisted && transferredBrief.current === key && canvas.nodes.length) {
-        transferredBrief.current = null;
-        try { sessionStorage.removeItem(key + ":brief"); } catch { /* Storage is optional. */ }
-      }
-    }, 250);
-    return () => clearTimeout(id);
-  }, [canvas, loaded, key]);
 
   const say = useCallback((text: string) => {
     setNotice(text);
@@ -254,13 +227,13 @@ export function StudioCanvas({
     past.current.push(snap(canvasRef.current));
     if (past.current.length > HISTORY_MAX) past.current.shift();
     future.current = [];
-  }, []);
+  }, [canvasRef]);
   const edit = useCallback(
     (fn: (s: CanvasState) => CanvasState) => {
       record();
       setCanvas(fn);
     },
-    [record],
+    [record, setCanvas],
   );
   /** Restoring an edit keeps what happened since (a job started, words typed): only the person's layout goes back. */
   const restore = (target: Snapshot, now: CanvasState): CanvasState => ({
@@ -678,7 +651,7 @@ export function StudioCanvas({
       setCanvas((s) => ({ ...s, view: { x: Math.round(r.width / 2 - (n.x + NODE_W / 2) * k), y: Math.round(r.height / 2 - (n.y + FOCUS_Y) * k), k } }));
     });
     return () => cancelAnimationFrame(id);
-  }, [inspecting, selected, narrow]);
+  }, [canvasRef, inspecting, selected, narrow, setCanvas]);
 
   // ── keys: ⌘K searches, N adds, Delete removes, ⌘Z undoes, + / − / 0 zoom, Escape closes ──
   const [space, setSpace] = useState(false);
@@ -827,7 +800,9 @@ export function StudioCanvas({
           {!!counts.closed && <Lamp tone="idle" label={fmt(c.statusClosed, { n: counts.closed })} />}
         </>
       )}
-      <span className="cv-strip-warn" role="status" aria-live="polite" aria-atomic="true">{!saved ? c.notSaved : null}</span>
+      <span className="cv-strip-warn" role="status" aria-live="polite" aria-atomic="true">
+        {saveStatus === "changed" ? c.saveChanged : saveStatus === "unavailable" ? c.notSaved : null}
+      </span>
     </div>
   );
 

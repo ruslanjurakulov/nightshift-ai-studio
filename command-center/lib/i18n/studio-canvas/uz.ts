@@ -24,6 +24,7 @@ export const studioCanvasUz: StudioCanvasDictionary = {
   statusUnknown: "{n} ta holati nomaʼlum",
   statusClosed: "{n} ta hozircha mavjud emas",
   notSaved: "Joylashuv bu brauzerda saqlanmadi. Sahifadan chiqsangiz, saqlanmagan oʻzgarishlar yoʻqolishi mumkin.",
+  saveChanged: "Bu kanvas boshqa varaqda saqlandi. Bu varaqdagi oʻzgarishlar ochiq turibdi va hali saqlanmagan.",
   nothingSpends: "Narxsiz hech narsa sarflanmaydi",
   quote: "Narx",
   quoteHint: "Narxini koʻrish uchun tugunni tanlang",
