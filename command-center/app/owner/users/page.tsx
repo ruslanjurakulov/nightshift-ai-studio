@@ -1,3 +1,4 @@
+import { CalendarDays, CircleAlert, Clock3, UserPlus, UsersRound } from "lucide-react";
 import { OwnerPlanChanges } from "@/components/owner-console/OwnerPlanChanges";
 import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
@@ -44,19 +45,16 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
             return (
               <>
                 <AsOf iso={b.asOf} f={f} />
-                <h2 className="oc-h2">{u.signups}</h2>
-                <Kpis label={u.signups}>
-                  <Kpi label={u.d1}><Count n={p.signups.d1} f={f} format={n} /></Kpi>
-                  <Kpi label={u.d7}><Count n={p.signups.d7} f={f} format={n} /></Kpi>
-                  <Kpi label={u.d30}><Count n={p.signups.d30} f={f} format={n} /></Kpi>
-                  <Kpi label={u.total}><Count n={p.signups.total} f={f} format={n} /></Kpi>
-                  <Kpi label={u.unconfirmed}><Count n={p.signups.unconfirmedD30} f={f} format={n} /></Kpi>
-                </Kpis>
-                <h2 className="oc-h2">{u.signedIn}</h2>
-                <Kpis label={u.signedIn}>
-                  <Kpi label={u.d7} hint={u.signedInFloor}><Count n={p.signedIn.d7} f={f} format={n} /></Kpi>
-                  <Kpi label={u.d30} hint={u.signedInFloor}><Count n={p.signedIn.d30} f={f} format={n} /></Kpi>
-                </Kpis>
+                <section className="oc-stack oc-signup-kpis">
+                  <h2 className="oc-h2">{u.signups}</h2>
+                  <Kpis label={u.signups}>
+                    <Kpi label={u.d1} icon={<UserPlus size={16} />}><Count n={p.signups.d1} f={f} format={n} /></Kpi>
+                    <Kpi label={u.d7} icon={<Clock3 size={16} />}><Count n={p.signups.d7} f={f} format={n} /></Kpi>
+                    <Kpi label={u.d30} icon={<CalendarDays size={16} />}><Count n={p.signups.d30} f={f} format={n} /></Kpi>
+                    <Kpi label={u.total} icon={<UsersRound size={16} />}><Count n={p.signups.total} f={f} format={n} /></Kpi>
+                    <Kpi label={u.unconfirmed} icon={<CircleAlert size={16} />}><Count n={p.signups.unconfirmedD30} f={f} format={n} /></Kpi>
+                  </Kpis>
+                </section>
                 <h2 className="oc-h2">{u.plans}</h2>
                 <div className={load.signupTrend ? "oc-dashboard-grid oc-dashboard-grid-primary" : "oc-stack"}>
                   {load.signupTrend && load.period && (
@@ -83,6 +81,11 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                   <Kpi label={u.canceled30}><Count n={p.canceledD30} f={f} format={n} /></Kpi>
                 </Kpis>
                 <OwnerPlanChanges rows={p.recent} f={f} />
+                <h2 className="oc-h2">{u.signedIn}</h2>
+                <Kpis label={u.signedIn}>
+                  <Kpi label={u.d7} hint={u.signedInFloor}><Count n={p.signedIn.d7} f={f} format={n} /></Kpi>
+                  <Kpi label={u.d30} hint={u.signedInFloor}><Count n={p.signedIn.d30} f={f} format={n} /></Kpi>
+                </Kpis>
                 {p.internalExcluded && <p className="oc-note">{u.internal}</p>}
               </>
             );

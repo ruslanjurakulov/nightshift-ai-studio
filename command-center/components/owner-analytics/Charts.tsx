@@ -61,9 +61,11 @@ export function LineChart({
   title,
   onSelectX,
   area = false,
+  wholeNumbers = false,
 }: {
   series: Series[];
   area?: boolean;
+  wholeNumbers?: boolean;
   format: (n: number) => string;
   labels: ChartLabels;
   title: string;
@@ -157,7 +159,8 @@ export function LineChart({
     else if (e.key === "Escape") setHover(null);
   }
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
+  const divisions = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
+  const ticks = wholeNumbers ? [...new Set(divisions.map(Math.round))] : divisions;
   const hx = hover === null ? null : xs[hover];
 
   return (

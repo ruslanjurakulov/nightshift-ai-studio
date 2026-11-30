@@ -29,6 +29,7 @@ export function DrillChart({
       <LineChart
         series={series}
         area={area}
+        wholeNumbers={unit === "count"}
         title={title}
         format={format}
         labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide }}
