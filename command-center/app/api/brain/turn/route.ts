@@ -46,6 +46,8 @@ import { isLocale } from "@/lib/i18n/core";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
 import { createHash } from "node:crypto";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
+import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
+import { researchContextFor } from "@/lib/brain/research-context";
 import { readChannelFacts } from "@/lib/server/brain/facts";
 import { chatPricing } from "@/lib/server/brain/quote";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf } from "@/lib/server/brain/clip";
@@ -113,7 +115,6 @@ function uncharged(q: { used: number; limit: number | null; trial_left: number |
   return { used: Math.max(0, q.used - 1), limit: q.limit, trial_left: q.trial_left };
 }
 
-const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** The story re-ask only when the first answer left room for a second one inside maxDuration (300 s; a proposal call may take 150). */
 const STORY_REASK_AFTER_MS = 120_000;
 /** The greeting's first card is not stored (nothing is written for a greeting): answered by this id while no kind is decided. */
@@ -252,9 +253,11 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     return brainJson({ error: "content_refused", quota: uncharged(quota) }, 422);
   }
   const brief = buildBrief(s.id, answer.slots, null, "drafting");
-  const payload = answer.step === "proposing"
-    ? { scenarios: answer.scenarios, factsState: facts.state, factsSource: facts.source }
-    : { lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source };
+  const researchContext = researchContextFor(facts);
+  const payload = {
+    factsState: facts.state, factsSource: facts.source, researchContext,
+    ...(answer.step === "proposing" ? { scenarios: answer.scenarios } : { lengthOutOfRange: answer.lengthOutOfRange }),
+  };
   const done = await finish("ok", llm.tokensIn, llm.tokensOut, {
     // The character sheets and the draft's link survive a chat turn (Lens H1): read again just before this write, so a press made
     // meanwhile is kept too. Before this, a turn wrote a BRIEF without them and the paid pictures were lost from the sheet.
@@ -264,7 +267,7 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   return brainJson({
     // With the server's count of the messages planning each outline takes (computed, never stored: the payload above has none).
     reply: answer.reply, slots: answer.slots, step: answer.step, card: answer.card, scenarios: withPlanTurns(answer.scenarios, answer.slots.kind),
-    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, brief, quota,
+    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, researchContext, brief, quota,
   });
   } catch {
     // The vendor may or may not have been paid: the outcome is a failure with unknown tokens, never "pending" or "ok".
@@ -710,7 +713,7 @@ async function answerTurn(request: Request) {
   if (!body.ok) return brainJson({ error: body.reason === "too_large" ? "payload_too_large" : "bad_request" }, body.reason === "too_large" ? 413 : 400);
   const b = (body.value ?? {}) as Record<string, unknown>;
   // The browser's id for this press: a network retry of the same press is a duplicate, never a second message (0199).
-  const requestId = typeof b.request_id === "string" && REQUEST_ID.test(b.request_id) ? b.request_id : null;
+  const requestId = typeof b.request_id === "string" && BRAIN_REQUEST_ID.test(b.request_id) ? b.request_id : null;
   // 0192: someone who said they are under 18 is not served, as on Run now.
   if ((await readAgeState()) === "minor") return brainJson({ error: "adult_only_service" }, 403);
   // The stream is asked for and allowed: the first event may start it, and the access token is refreshed now, before any byte.
@@ -754,8 +757,8 @@ async function answerTurn(request: Request) {
     if (!loaded.ok) return loaded.res;
     const res = await runTurn(supabase, loaded.s, prompt, false, requestId);
     const d = await res.json();
-    // A duplicate names the conversation the first copy went to: that one, not the empty one just started.
-    return brainJson({ ...d, session: d.error === "duplicate_request" && d.session?.id ? d.session : { id: sid } }, res.status);
+    // Only the original conversation can recover a duplicate. A missing original must not name the new empty row.
+    return brainJson(d.error === "duplicate_request" ? d : { ...d, session: { id: sid } }, res.status);
   }
 
   const loaded = await loadSession(supabase, b.session);

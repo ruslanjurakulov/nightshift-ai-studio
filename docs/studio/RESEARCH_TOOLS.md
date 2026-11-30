@@ -7,6 +7,10 @@ The data is our **own** YouTube Data API and YouTube Analytics API calls, made b
 (`modules/channel_research.py`). vidIQ is not used: its terms (§5(t)) forbid redistributing its data or using it to build a
 competing product.
 
+## Starting from the Brain dashboard
+
+The channel card opens an editable research draft in Nightshift AI for an editor in a workspace with chat enabled. Its link carries a fixed starter value and uses the selected channel’s normal route. When the person sends the draft, the existing turn reads current evidence under their own session.
+
 ## How the chat calls them
 
 Each tool is one PostgREST RPC made **with the signed-in person's own session** (the anon key plus their cookie). Never the

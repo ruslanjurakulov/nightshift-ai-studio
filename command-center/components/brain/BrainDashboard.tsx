@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Clock3, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Clock3, RefreshCw, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -11,6 +11,8 @@ import { formatNumber } from "@/lib/number-format";
 import { formatDay, formatDayTime } from "@/lib/date-format";
 import { pluralText, type PluralForms } from "@/lib/plural";
 import { StateBlock } from "@/components/states/StateBlock";
+import { LocalTime } from "@/components/ui/LocalTime";
+import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import {
   QUESTIONS_THEME,
   SPEND_TOOLS,
@@ -21,6 +23,7 @@ import {
   warnUsed,
   type BrainFacts,
   type BrainFactsRead,
+  type BrainProjectRead,
   type ChannelRead,
   type DayPoint,
 } from "@/lib/brain/dashboard";
@@ -216,7 +219,7 @@ function RetryKey() {
   );
 }
 
-function ChannelCard({ read, now, canRefresh }: { read: ChannelRead; now: number; canRefresh: boolean }) {
+function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRead; now: number; canRefresh: boolean; researchHref: string | null }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tc = td.channel;
@@ -332,10 +335,16 @@ function ChannelCard({ read, now, canRefresh }: { read: ChannelRead; now: number
           {tc.remedy[read.remedy]}
         </StateBlock>
       ) : null}
-      {/* Out of today's reading budget, a press could only be refused, so it is not offered. */}
-      {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" ? (
-        <RefreshKey channelId={channelId} canRefresh={canRefresh} />
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {researchHref && (
+          <Link href={researchHref} className="btn-quiet min-h-11 gap-2 text-sm no-underline">
+            <Sparkles aria-hidden className="size-4" /> {tc.openResearchPlan}
+          </Link>
+        )}
+        {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" && (
+          <RefreshKey channelId={channelId} canRefresh={canRefresh} />
+        )}
+      </div>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tc.lag}</p>
     </Card>
   );
@@ -437,6 +446,45 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
   );
 }
 
+export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
+  const { t, locale } = useI18n();
+  const path = useChannelPath();
+  const c = t.brainDash.activeProject;
+  if (read.state === "hidden") return null;
+
+  let body: React.ReactNode;
+  if (read.state === "ok") {
+    const { project } = read;
+    const story = project.status === "draft" || project.status === "planning" || project.status === "planned";
+    const href = story ? path(`/create/projects/${project.id}`) : path(`/studio?view=live&film=${project.id}`);
+    const film = filmStudioStrings(locale);
+    body = (
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p dir="auto" className="m-0 font-medium [overflow-wrap:anywhere]">{project.title || c.untitled}</p>
+          <p className="m-0 flex flex-wrap items-baseline gap-x-2 gap-y-1 pt-1 text-xs text-[var(--color-muted)]">
+            <span>{film.status[project.status]}</span>
+            {project.updatedAt && <span>{film.list.changed} <LocalTime iso={project.updatedAt} locale={locale} /></span>}
+          </p>
+        </div>
+        <Link className="btn-quiet min-h-11 text-sm no-underline" href={href}>
+          {story ? c.openStoryboard : c.openLive}<ArrowUpRight aria-hidden className="size-4" />
+        </Link>
+      </div>
+    );
+  } else if (read.state === "failed") {
+    body = <StateBlock tone="fail" role="alert" actions={<RetryKey />}>{c.failed}</StateBlock>;
+  } else {
+    body = <p className="m-0 text-sm text-[var(--color-muted)]">{read.state === "empty" ? c.empty : c.unavailable}</p>;
+  }
+
+  return (
+    <div className="min-w-0 lg:col-span-2" data-testid="brain-active-project" data-state={read.state}>
+      <Card title={c.title}>{body}</Card>
+    </div>
+  );
+}
+
 function ProjectsCard({ facts }: { facts: BrainFacts }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
@@ -527,7 +575,11 @@ export function BrainDashboard({
   channel,
   renderedAt,
   canRefresh,
+  activeProject,
+  researchHref,
 }: {
+  activeProject: React.ReactNode;
+  researchHref: string | null;
   read: BrainFactsRead;
   channel: ChannelRead;
   /** When the server read this, so the clock starts where the server's HTML did. */
@@ -572,7 +624,8 @@ export function BrainDashboard({
   const facts = read.state === "ok" ? read.facts : null;
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2" data-brain-state={read.state}>
-      <ChannelCard read={channel} now={now} canRefresh={canRefresh} />
+      {activeProject}
+      <ChannelCard read={channel} now={now} canRefresh={canRefresh} researchHref={researchHref} />
       {facts ? (
         <>
           <CreditsCard facts={facts} now={now} />

@@ -1,16 +1,20 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
 import { getOrgContext } from "@/lib/orgs-server";
 import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
-import { BrainDashboard } from "@/components/brain/BrainDashboard";
+import { BrainDashboard, BrainProjectCard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, inSelection, selectionSlug, type ChannelScope } from "@/lib/channels";
 import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
+import { readBrainProject } from "@/lib/server/brain-project";
+import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
+import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -41,12 +45,18 @@ export default async function BrainPage() {
     );
   }
   const context = getChannelContext();
-  const [read, channel, role, { selection, slug }] = await Promise.all([
+  const [read, channel, role, { selection, slug, scope, channels }] = await Promise.all([
     readBrainFacts(org.current.id),
     context.then(({ scope }) => readBrainChannel(scope)),
     resolveCurrentOrgRole(),
     context,
   ]);
+  const canEdit = atLeast(role, "editor");
+  const researchHref = canEdit && aiChatOpenFor(org.current.id, aiChatEnv()) && channel.state === "ok"
+    && inSelection(channel.channelId, scope)
+    && channels.some((c) => c.channel_id === channel.channelId && c.org_id === org.current?.id)
+    ? channelPath(selectionSlug(channel.channelId, channels), CHANNEL_RESEARCH_STUDIO)
+    : null;
   return (
     <div className="rhythm ns-open">
       <PageHeader
@@ -64,7 +74,23 @@ export default async function BrainPage() {
           </>
         )}
       />
-      <BrainDashboard read={read} channel={channel} renderedAt={new Date().toISOString()} canRefresh={atLeast(role, "editor")} />
+      <BrainDashboard
+        read={read}
+        channel={channel}
+        renderedAt={new Date().toISOString()}
+        canRefresh={canEdit}
+        researchHref={researchHref}
+        activeProject={(
+          <Suspense key={`${org.current.id}:${scope.selection}`} fallback={null}>
+            <WorkspaceProject orgId={org.current.id} scope={scope} />
+          </Suspense>
+        )}
+      />
     </div>
   );
+}
+
+async function WorkspaceProject({ orgId, scope }: { orgId: string; scope: ChannelScope }) {
+  const read = await readBrainProject(orgId, scope);
+  return <BrainProjectCard read={read} />;
 }

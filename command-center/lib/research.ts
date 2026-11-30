@@ -6,6 +6,13 @@
  * number reads as null ("not reported"), never 0, and a hidden subscriber count stays hidden (rule 5).
  */
 
+export const RESEARCH_CONVERSATION_PARAM = "conversation";
+export const RESEARCH_CARD_IDS = {
+  channel: "research-own",
+  competitors: "research-competitors",
+  comments: "research-themes",
+} as const;
+
 export const RESEARCH_STATUSES = ["ok", "no_data", "not_connected", "refreshing", "budget_exhausted", "not_enabled"] as const;
 export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 /** What the page shows when the read itself failed (not a status the database answers). */
