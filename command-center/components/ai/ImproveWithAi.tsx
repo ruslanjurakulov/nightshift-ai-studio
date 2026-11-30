@@ -56,6 +56,7 @@ export function ImproveWithAi({
   returnTarget,
   durationS,
   onCaptions,
+  onLocalColor,
   variant = "button",
   className,
   onOpenChange,
@@ -75,6 +76,7 @@ export function ImproveWithAi({
   durationS?: number | null;
   /** In the editor: Captions jump to the Captions panel of this project. */
   onCaptions?: () => void;
+  onLocalColor?: (from: HTMLElement) => void;
   /** "icon": a round icon button for a tile's corner; "button": a labelled button. */
   variant?: "icon" | "button";
   className?: string;
@@ -143,6 +145,10 @@ export function ImproveWithAi({
           opener={opener}
           afterClose={landing}
           onClose={() => setOpen(false)}
+          onLocalColor={onLocalColor ? () => {
+            landing.current = () => { if (opener.current) onLocalColor(opener.current); };
+            setOpen(false);
+          } : undefined}
           onCaptions={() => {
             if (captionsWay === "here") {
               // The captions panel takes focus once the dialog has gone (LibraryDialog afterClose): called now, the dialog's
@@ -187,6 +193,7 @@ function ImprovePanel({
   opener,
   afterClose,
   onClose,
+  onLocalColor,
   onCaptions,
 }: {
   assetId: string;
@@ -202,6 +209,7 @@ function ImprovePanel({
   afterClose: React.RefObject<(() => void) | null>;
   onClose: () => void;
   onCaptions: () => void;
+  onLocalColor?: () => void;
 }) {
   const { t, fmt } = useI18n();
   const path = useChannelPath();
@@ -298,6 +306,11 @@ function ImprovePanel({
             );
           })}
         </fieldset>
+        {onLocalColor && !isOpen("video_edit") && (
+          <button type="button" onClick={onLocalColor} className="btn-quiet min-h-11 justify-center text-sm">
+            {tx.localColor}
+          </button>
+        )}
 
         {tool === "captions" ? (
           <button

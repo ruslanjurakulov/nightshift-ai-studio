@@ -1372,6 +1372,10 @@ export function TimelineEditor({
         models={aiModels}
         project={projectId}
         returnTarget={target ? { id: target.id, source: assetId, inS: target.in_s, outS: target.out_s } : undefined}
+        onLocalColor={target && a.kind === "video" ? from => {
+          setClipSection("picture");
+          focusEditorControl(from, '[data-editor-inspector-section="picture"]');
+        } : undefined}
         onCaptions={withCaptions ? () => goCaptions(assetId) : undefined}
         className={quietBtn}
       />
@@ -1383,7 +1387,7 @@ export function TimelineEditor({
     const original = target && assets[target.asset_id];
     if (!target || !original || original.kind === "image" || (candidate && candidate.kind !== original.kind)) return null;
     const kind = original.kind;
-    return <ClipVersionSheet key={target.id} clip={target} original={original} offered={candidate} segmentResult={segmentResult && !!returned && returned.selection.id === target.id}
+    return <ClipVersionSheet key={`version-${target.id}`} clip={target} original={original} offered={candidate} segmentResult={segmentResult && !!returned && returned.selection.id === target.id}
       files={kind === "audio" ? soundFiles : videos} pause={() => setPlaying(false)}
       apply={(asset, mode) => {
         const next = replaceClipVersion(model, kind, target, asset, mode);

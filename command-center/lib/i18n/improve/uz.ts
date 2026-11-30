@@ -8,6 +8,7 @@ export const improveUz: ImproveDictionary = {
   lead: "«{name}» bilan nima qilishni tanlang. Bu yerda hech narsa boshlanmaydi: keyingi sahifada avval narx koʻrsatiladi, ishga tushirishni oʻzingiz bosasiz.",
   close: "Yopish",
   unavailable: "Bu serverda hozircha mavjud emas",
+  localColor: "Klip rangini qoʻlda sozlash · bepul",
   segment: "Manbaning faqat {start}–{end} soniyalari yuboriladi. Narxni hisoblashda kesim davomiyligi yuqoriga, butun soniyagacha yaxlitlanadi.",
   inEditor: "Muharrirda bajariladi",
   tools: {

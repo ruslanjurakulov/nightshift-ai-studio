@@ -39,7 +39,7 @@ import { MediaViewer } from "@/components/media/MediaViewer";
 import { MediaLibrary } from "@/components/media/MediaLibrary";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
 import { JobFeed } from "@/components/studio/JobFeed";
-import { newDocForAsset, type EditorAsset } from "@/lib/editor";
+import { newDocForAsset, addClip, toDoc, toModel, type EditorAsset } from "@/lib/editor";
 import type { LibraryAsset, MediaLibraryData } from "@/lib/media";
 
 const tx = en.improveAi;
@@ -405,6 +405,21 @@ describe("the editor", () => {
     const dialog = openMenu();
     expect(tools(dialog)).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${CLIP.id}&project=${P1}&clip=c1%3A0%3A10`);
+  });
+
+  it("opens color controls for the selected clip when no video edit model is available", async () => {
+    const doc = toDoc(addClip(toModel(newDocForAsset(CLIP)!), CLIP));
+    editor({ aiTools: [], doc });
+    const timeline = screen.getByRole("list", { name: en.editor.clipsTrack });
+    const cuts = within(timeline).getAllByRole("button", { name: new RegExp(CLIP.name!) });
+    fireEvent.click(cuts[cuts.length - 1]!);
+    expect(document.querySelectorAll('[data-editor-inspector-section="picture"]')).toHaveLength(1);
+    const dialog = openMenu();
+    fireEvent.click(within(dialog).getByRole("button", { name: tx.localColor }));
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-editor-inspector-section")).toBe("picture"));
+    expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes("/creative/jobs") && init?.method === "POST")).toBe(false);
   });
 
   it("the clip's Captions entry scrolls to the Captions panel", async () => {

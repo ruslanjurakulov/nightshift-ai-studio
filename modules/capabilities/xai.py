@@ -27,14 +27,13 @@ and never as "nothing was bought"; image ``quality`` ``auto`` bills whatever tie
 picks (it "currently uses low for generation"), so the tier is always sent
 explicitly and a job without one is refused.
 
-TERMS: the xAI terms (x.ai/legal/*) answered 403 to every automated read, so
-nothing about resale, commercial use or end-user duties was verified. The
-registry entries carry ``terms_gate: terms_review_required`` and stay unsellable
-until a person has read them.
+The edit candidate records the Enterprise Terms read on 2026-11-30. Its registry
+terms gate stays closed pending operator review and a real account probe.
 """
 
 from __future__ import annotations
 
+import base64
 import re
 from pathlib import Path
 from typing import List, Optional
@@ -52,6 +51,7 @@ from modules.capabilities.base import (
     SUCCEEDED,
     T2I,
     T2V,
+    VIDEO_EDIT,
     AdapterError,
     CapabilityRequest,
     HttpAdapter,
@@ -63,6 +63,8 @@ from modules.capabilities.base import (
     image_data_uri,
     is_url,
 )
+from modules.capabilities.video import read_frames
+from modules.media_library import sniff
 from modules.capabilities.safe_fetch import SafeResultMixin, sniff_image_mime, unconfirmed
 
 #: Where a result may live. The docs show ``vidgen.x.ai``; any ``x.ai`` subdomain is the maker's.
@@ -111,7 +113,50 @@ class _GrokBase(SafeResultMixin, HttpAdapter):
         return request.end_user if request.end_user and _USER.fullmatch(request.end_user) else None
 
 
-class GrokVideoAdapter(_GrokBase):
+class _GrokVideoTasks(_GrokBase):
+    def _start_video(self, endpoint: str, request: CapabilityRequest, vendor_model: str, body: dict) -> ProviderTask:
+        user = self._user(request)
+        if user:
+            body["user"] = user
+        data = self._submit(f"{self.base_url}/videos/{endpoint}", body)
+        rid = data.get("request_id") if isinstance(data, dict) else None
+        if not isinstance(rid, str) or not _ID.fullmatch(rid):
+            # The vendor answered 2xx: a job probably exists, and it bills.
+            raise unconfirmed("the answer carries no usable request_id")
+        return ProviderTask(self.key, vendor_model, rid)
+
+    def poll(self, task: ProviderTask) -> PollResult:
+        self.require_key()
+        rid = str(task.task_id or "")
+        if not _ID.fullmatch(rid):
+            raise AdapterError(E_NOT_FOUND, "task id has an unexpected shape")
+        data = self.get(f"{self.base_url}/videos/{rid}")
+        if not isinstance(data, dict):
+            raise AdapterError(E_BAD_RESPONSE, "the status answer is not a JSON object")
+        status = str(data.get("status") or "").lower()
+        if status == "done":
+            video = data.get("video") if isinstance(data.get("video"), dict) else {}
+            if video.get("respect_moderation") is False:
+                # "the field will be false and the video url field will be empty" - and the pricing page
+                # says a generation deemed in violation of the usage guidelines is still charged.
+                return PollResult(FAILED, error=_refused("xAI's moderation filtered the video (the link is empty)"))
+            url = video.get("url")
+            if not url:
+                raise AdapterError(E_BAD_RESPONSE, "done without video.url")
+            return self.checked_outputs(PollResult(SUCCEEDED, [Output("video/mp4", url=str(url))]))
+        if status in ("failed", "expired"):
+            if status == "expired":
+                return PollResult(FAILED, error=AdapterError(E_UNAVAILABLE, "the request expired at xAI before it finished"))
+            err = data.get("error") if isinstance(data.get("error"), dict) else {}
+            text = self.message(err.get("message") or err.get("code") or "the vendor reported the job failed")
+            code = _VIDEO_ERRORS.get(str(err.get("code") or ""), E_UNAVAILABLE)
+            if code == E_BAD_REQUEST and any(w in text.lower() for w in _POLICY_WORDS):
+                return PollResult(FAILED, error=_refused(text))   # invalid_argument also carries "blocked by moderation"
+            return PollResult(FAILED, error=AdapterError(code, text))
+        return PollResult(PENDING, vendor_state=status)
+
+
+class GrokVideoAdapter(_GrokVideoTasks):
     """Grok Imagine Video 1.5 and 1.5 Lite: text-to-video and image-to-video.
 
     The resolution and the duration are required and sent as given: the vendor's
@@ -119,8 +164,7 @@ class GrokVideoAdapter(_GrokBase):
     affect the total cost", so a default would bill a size nobody quoted. In
     image-to-video the clip always matches the picture's shape ("``aspect_ratio``
     is ignored"), so a job that names a ratio for it is refused, not ignored.
-    First/last-frame pins, keyframes, reference images/voices, editing and
-    extension are not wired."""
+    First/last-frame pins, keyframes, reference images/voices and extension are not wired here."""
 
     key = "video.xai"
     capabilities = (T2V, I2V)
@@ -185,45 +229,52 @@ class GrokVideoAdapter(_GrokBase):
             body["aspect_ratio"] = request.aspect_ratio or "16:9"
         if request.audio is not None:
             body["generate_audio"] = bool(request.audio)
-        user = self._user(request)
-        if user:
-            body["user"] = user
-        data = self._submit(f"{self.base_url}/videos/generations", body)
-        rid = data.get("request_id") if isinstance(data, dict) else None
-        if not isinstance(rid, str) or not _ID.fullmatch(rid):
-            # The vendor answered 2xx: a job probably exists, and it bills.
-            raise unconfirmed("the answer carries no usable request_id")
-        return ProviderTask(self.key, vendor_model, rid)
+        return self._start_video("generations", request, vendor_model, body)
 
-    def poll(self, task: ProviderTask) -> PollResult:
+
+class GrokVideoEditAdapter(_GrokVideoTasks):
+    """Send the private MP4 directly to xAI. Its edit endpoint inherits the source timing and aspect."""
+    key = "video.xai_edit"
+    capabilities = (VIDEO_EDIT,)
+    MODEL = "grok-imagine-video"
+    # The vendor accepts 8.7 s. The Studio registry and quote both use whole seconds.
+    MAX_SECONDS = 8
+    MAX_BYTES = 25 * 1024 * 1024
+
+    def submit(self, request: CapabilityRequest, vendor_model: str) -> ProviderTask:
         self.require_key()
-        rid = str(task.task_id or "")
-        if not _ID.fullmatch(rid):
-            raise AdapterError(E_NOT_FOUND, "task id has an unexpected shape")
-        data = self.get(f"{self.base_url}/videos/{rid}")
-        if not isinstance(data, dict):
-            raise AdapterError(E_BAD_RESPONSE, "the status answer is not a JSON object")
-        status = str(data.get("status") or "").lower()
-        if status == "done":
-            video = data.get("video") if isinstance(data.get("video"), dict) else {}
-            if video.get("respect_moderation") is False:
-                # "the field will be false and the video url field will be empty" - and the pricing page
-                # says a generation deemed in violation of the usage guidelines is still charged.
-                return PollResult(FAILED, error=_refused("xAI's moderation filtered the video (the link is empty)"))
-            url = video.get("url")
-            if not url:
-                raise AdapterError(E_BAD_RESPONSE, "done without video.url")
-            return self.checked_outputs(PollResult(SUCCEEDED, [Output("video/mp4", url=str(url))]))
-        if status in ("failed", "expired"):
-            if status == "expired":
-                return PollResult(FAILED, error=AdapterError(E_UNAVAILABLE, "the request expired at xAI before it finished"))
-            err = data.get("error") if isinstance(data.get("error"), dict) else {}
-            text = self.message(err.get("message") or err.get("code") or "the vendor reported the job failed")
-            code = _VIDEO_ERRORS.get(str(err.get("code") or ""), E_UNAVAILABLE)
-            if code == E_BAD_REQUEST and any(w in text.lower() for w in _POLICY_WORDS):
-                return PollResult(FAILED, error=_refused(text))   # invalid_argument also carries "blocked by moderation"
-            return PollResult(FAILED, error=AdapterError(code, text))
-        return PollResult(PENDING, vendor_state=status)
+        if request.capability != VIDEO_EDIT or vendor_model != self.MODEL:
+            raise AdapterError(E_BAD_REQUEST, "this edit requires grok-imagine-video", not_accepted=True)
+        prompt = request.prompt.strip()
+        if not prompt or len(prompt) > 500:
+            raise AdapterError(E_BAD_REQUEST, "describe the edit in up to 500 characters", not_accepted=True)
+        if (request.aspect_ratio or request.resolution or request.duration_s is not None or request.audio is not None
+                or request.input_images or request.end_image or request.negative_prompt or request.quality or request.image_size):
+            raise AdapterError(E_BAD_REQUEST, "the edit inherits the source format and duration", not_accepted=True)
+        if len(request.input_media) != 1:
+            raise AdapterError(E_BAD_REQUEST, "choose one source clip", not_accepted=True)
+        path = Path(request.input_media[0])
+        if path.suffix.lower() != ".mp4" or is_url(str(request.input_media[0])):
+            raise AdapterError(E_BAD_REQUEST, "choose a local MP4 clip", not_accepted=True)
+        try:
+            if not path.is_file() or not 0 < path.stat().st_size <= self.MAX_BYTES:
+                raise AdapterError(E_BAD_REQUEST, "choose an MP4 clip up to 25 MiB", not_accepted=True)
+            with path.open("rb") as source:
+                if sniff(source.read(64)) != "video/mp4":
+                    raise AdapterError(E_BAD_REQUEST, "the source is not an MP4 video", not_accepted=True)
+                reading = read_frames(str(path))
+                if (reading.refusal or reading.codec not in ("h264", "hevc", "av1") or
+                        reading.length is None or not 0 < reading.length <= self.MAX_SECONDS):
+                    raise AdapterError(E_BAD_REQUEST, "choose a single H.264, H.265 or AV1 MP4 clip of up to 8 seconds",
+                                       not_accepted=True)
+                source.seek(0)
+                data = source.read(self.MAX_BYTES + 1)
+        except OSError:
+            raise AdapterError(E_BAD_REQUEST, "the selected clip could not be read", not_accepted=True) from None
+        if not data or len(data) > self.MAX_BYTES:
+            raise AdapterError(E_BAD_REQUEST, "the selected clip could not be read within the size limit", not_accepted=True)
+        video = "data:video/mp4;base64," + base64.b64encode(data).decode("ascii")
+        return self._start_video("edits", request, vendor_model, {"model": vendor_model, "prompt": prompt, "video": {"url": video}})
 
 
 class GrokImageAdapter(_GrokBase):
@@ -292,4 +343,4 @@ class GrokImageAdapter(_GrokBase):
         return ProviderTask(self.key, vendor_model, None, outputs=[out])
 
 
-ADAPTERS = (GrokVideoAdapter, GrokImageAdapter)
+ADAPTERS = (GrokVideoAdapter, GrokImageAdapter, GrokVideoEditAdapter)

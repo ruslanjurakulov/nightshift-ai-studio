@@ -6994,6 +6994,61 @@
       }
     },
     {
+      "id": "grok-imagine-video-edit",
+      "display_name": "Grok Imagine Video Edit · MP4 · ≤720p",
+      "provider": "xai",
+      "adapter": "video.xai_edit",
+      "vendor_model": "grok-imagine-video",
+      "capabilities": [
+        "video_edit"
+      ],
+      "output": "video",
+      "inputs": {
+        "image_refs_max": 0
+      },
+      "aspect_ratios": [],
+      "resolutions": [],
+      "durations_s": [],
+      "audio_out": false,
+      "async": true,
+      "api_documented": {
+        "url": "https://docs.x.ai/developers/rest-api-reference/inference/videos",
+        "source": "vendor_docs_search",
+        "checked_at": "2026-11-30",
+        "evidence": "POST /v1/videos/edits with model grok-imagine-video, prompt and video.url (base64 MP4); GET /v1/videos/{request_id}.",
+        "note": "https://docs.x.ai/developers/model-capabilities/video/editing documents up to 8.7 seconds, same duration and aspect, output capped at 720p. Studio offers up to 8 whole seconds."
+      },
+      "pricing": {
+        "unit": "second",
+        "provider_usd_per_unit": 0.05,
+        "source_url": "https://docs.x.ai/developers/models/grok-imagine-video",
+        "as_of": "2026-11-30",
+        "confirmed": false,
+        "note": "Published output-video rate. An actual edit bill, including any input or refusal charges, has not been reconciled."
+      },
+      "credit_unit": "model_grok_imagine_video_edit_second",
+      "entitlement": "models_video:premium",
+      "terms_gate": "terms_review_required",
+      "terms_notes": [
+        "https://x.ai/legal/terms-of-service-enterprise (October 27, 2026; read November 30): the APIs may be integrated into a Bundled Service distributed to end users. Customers remain responsible for end-user use.",
+        "Operator review is outstanding for this workspace and its end-user terms. The model card lists US serving regions; Nightshift account and billing eligibility from Uzbekistan have not been verified. No paid probe or production sale."
+      ],
+      "attribution": null,
+      "api_exposure": "web_only",
+      "limits": {
+        "max_prompt_chars": 500,
+        "max_concurrent_per_org": 1,
+        "max_source_seconds": 8
+      },
+      "quality_tier": 3,
+      "speed_tier": 2,
+      "probe": {
+        "capability": "video_edit",
+        "prompt": "make the colours warmer",
+        "input_video": "generated"
+      }
+    },
+    {
       "id": "grok-imagine-video-1.5",
       "display_name": "Grok Imagine Video 1.5",
       "provider": "xai",
