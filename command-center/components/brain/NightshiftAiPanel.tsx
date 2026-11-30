@@ -1,7 +1,7 @@
 "use client";
 
 import { isResearchStarter, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
-import { clearResearchDraft, readResearchDraft, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
+import { clearResearchDraft, readResearchDraft, readResearchSend, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -288,11 +288,13 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const leaveResearchDraft = useCallback((options: { sent?: string; discard?: boolean } = {}) => {
     if (!activeResearchDraft) return;
+    // Opening recovered history can remount the composer before the storage-backed field has rendered.
+    const followUp = options.sent !== undefined ? readResearchDraft(activeResearchDraft) : null;
     if (options.discard || options.sent !== undefined) clearResearchDraft(activeResearchDraft);
     if (options.sent !== undefined) setConsumedDraft(options.sent);
     else setComposerVersion((version) => version + 1);
     setActiveResearchDraft(null);
-    setPrefill(null);
+    setPrefill(followUp?.trim() !== options.sent ? followUp : null);
   }, [activeResearchDraft]);
   const [busy, setBusy] = useState(false);
   /** The words in flight, or the ones whose turn failed: drawn as the person's bubble under the thread until answered. */
@@ -525,6 +527,52 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
   };
 
+  // A browser refresh never retries a write. An accepted first send is discovered through scoped history.
+  const recoverFirstSend = useRef<(current: () => boolean) => Promise<void>>(async () => {});
+  async function checkFirstSend() {
+    if (inFlight.current || openingRequest.current) return;
+    const restore = beginOpen();
+    try {
+      await recoverFirstSend.current(restore.current);
+    } finally {
+      restore.finish();
+    }
+  }
+  recoverFirstSend.current = async (current) => {
+    const attempt = activeResearchDraft ? readResearchSend(activeResearchDraft) : null;
+    if (!attempt) return;
+    const retry = () => void checkFirstSend();
+    const r = await historyCall(historyUrl(`attempt=${encodeURIComponent(attempt.requestId)}`), (body) => body);
+    if (!current()) return;
+    if (!r.ok) {
+      // Before 0259, the unchanged draft still has #1052's same-ID manual Send.
+      if (r.retry) setProblem({ text: r.message, retryLabel: c.checkAgain, retry });
+      return;
+    }
+    const { state, session: sid } = r.value;
+    if (state === "not_found") {
+      setProblem(null);
+      setRestoreFailed(false);
+      return;
+    }
+    if ((state !== "pending" && state !== "answered" && state !== "unanswered")
+      || typeof sid !== "string" || !UUID_RE.test(sid)) return;
+    if (state === "pending") {
+      setRestoreFailed(true);
+      setProblem({ text: c.researchAnswerPending, retryLabel: c.checkAgain, retry });
+      return;
+    }
+    const chat = await loadSession(sid, current);
+    if (!current()) return;
+    if (!chat.ok || (state === "answered" && !chat.value.hasAnswer)) {
+      setRestoreFailed(true);
+      setProblem({ text: chat.ok ? c.researchAnswerPending : chat.message, retryLabel: c.checkAgain, retry });
+      return;
+    }
+    announce(sid, null, attempt.text);
+    setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
+  };
+
   const read = useCallback(async () => {
     const restore = beginOpen();
     setLoad({ state: "loading" });
@@ -546,7 +594,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
       if (!sid || sessionRef.current !== sid) clear();
-      if (!sid) return;
+      if (!sid) {
+        if (fresh) await recoverFirstSend.current(restore.current);
+        return;
+      }
       const r = await loadSession(sid, restore.current);
       if (!restore.current() || r.ok) return;
       // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.

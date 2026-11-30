@@ -1,8 +1,8 @@
+import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
 import type { ResearchStarter } from "@/lib/brain/research-starter";
 
 const PREFIX = "nightshift.brain.research-draft.";
 const MAX_TEXT = 4_000; // ai_chat_settings.max_input_chars (0199).
-const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_ATTEMPT = MAX_TEXT * 6 + 128; // Allow JSON-escaped text and the request ID.
 
 export type ResearchDraftScope = {
@@ -38,23 +38,32 @@ export function saveResearchDraft(scope: ResearchDraftScope, text: string): void
   }
 }
 
+export function readResearchSend(scope: ResearchDraftScope): { text: string; requestId: string } | null {
+  try {
+    const raw = window.sessionStorage.getItem(key(scope) + ".send");
+    if (!raw || raw.length > MAX_ATTEMPT) return null;
+    const saved = JSON.parse(raw) as { text?: unknown; requestId?: unknown } | null;
+    if (typeof saved?.text === "string" && saved.text.length > 0 && saved.text.length <= MAX_TEXT
+      && typeof saved.requestId === "string" && BRAIN_REQUEST_ID.test(saved.requestId)) {
+      return { text: saved.text, requestId: saved.requestId };
+    }
+  } catch {
+    // A blocked store or malformed entry cannot be recovered.
+  }
+  return null;
+}
+
 /** A refresh can lose the response even when the server accepted the first message. */
 export function researchSendId(scope: ResearchDraftScope, text: string, nextId: () => string): string {
+  const saved = readResearchSend(scope);
+  if (saved?.text === text) return saved.requestId;
+  const requestId = nextId();
   try {
-    const store = window.sessionStorage;
-    const id = key(scope) + ".send";
-    const raw = store.getItem(id);
-    if (raw && raw.length <= MAX_ATTEMPT) {
-      let saved: { text?: unknown; requestId?: unknown } | null = null;
-      try { saved = JSON.parse(raw); } catch { /* A malformed entry is replaced below. */ }
-      if (saved?.text === text && typeof saved.requestId === "string" && REQUEST_ID.test(saved.requestId)) return saved.requestId;
-    }
-    const requestId = nextId();
-    if (text.length <= MAX_TEXT) store.setItem(id, JSON.stringify({ text, requestId }));
-    return requestId;
+    if (text.length <= MAX_TEXT) window.sessionStorage.setItem(key(scope) + ".send", JSON.stringify({ text, requestId }));
   } catch {
-    return nextId();
+    // A send still works when storage is unavailable.
   }
+  return requestId;
 }
 
 export function clearResearchDraft(scope: ResearchDraftScope): void {

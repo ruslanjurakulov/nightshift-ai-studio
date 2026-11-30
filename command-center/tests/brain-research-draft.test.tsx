@@ -17,6 +17,8 @@ let loseResponse = false;
 let acceptedBeforeReload = false;
 let savedReply = false;
 const historyReads: string[] = [];
+const attemptReads: string[] = [];
+let attemptState: "not_found" | "answered" | "pending" | "unanswered" = "not_found";
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
@@ -37,6 +39,8 @@ beforeEach(() => {
   acceptedBeforeReload = false;
   savedReply = false;
   historyReads.length = 0;
+  attemptReads.length = 0;
+  attemptState = "not_found";
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -50,6 +54,10 @@ beforeEach(() => {
       if (acceptedBeforeReload) return json({ error: "duplicate_request", session: { id: SID } }, 409);
       if (failSend) return json({ error: "unavailable" }, 503);
       return json({ session: { id: SID }, step: "asking", reply: "Fixture answer" });
+    }
+    if (url.startsWith("/api/brain/history") && url.includes("attempt=")) {
+      attemptReads.push(url);
+      return json({ state: attemptState, session: SID });
     }
     if (url.startsWith("/api/brain/history") && url.includes(`session=${SID}`)) {
       historyReads.push(url);
@@ -157,6 +165,40 @@ describe("recovering an edited research starter", () => {
     expect(location.search).toBe(`?brain=${SID}`);
     expect(readResearchDraft(scope)).toBeNull();
     await waitFor(() => expect(box().value).toBe(""));
+  });
+
+  it("reads a pending send on reload and restores the saved answer without posting again", async () => {
+    saveResearchDraft(scope, "My first idea");
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "pending";
+    openDraft();
+    await screen.findByText(/Your message is saved. An answer/);
+    expect(attemptReads).toHaveLength(1);
+    expect(attemptReads[0]).toContain("attempt=first-press");
+    expect(historyReads).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(send().disabled).toBe(true);
+
+    attemptState = "answered";
+    savedReply = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await screen.findByText("Recovered answer");
+    expect(attemptReads).toHaveLength(2);
+    expect(historyReads).toHaveLength(1);
+    expect(requests).toEqual([]);
+    expect(location.search).toBe(`?brain=${SID}`);
+    await waitFor(() => expect(box().value).toBe(""));
+  });
+
+  it("reopens an accepted but unanswered conversation without reusing the editor as a second send", async () => {
+    saveResearchDraft(scope, "A later edit");
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "unanswered";
+    openDraft();
+    await screen.findByText(/The earlier message is saved/);
+    expect(location.search).toBe(`?brain=${SID}`);
+    expect(box().value).toBe("A later edit");
+    expect(requests).toEqual([]);
   });
 
   it("keeps a follow-up typed while the first answer is pending", async () => {
