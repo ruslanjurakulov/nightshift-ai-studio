@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowUp, AtSign, ChevronDown, Clock, Languages, Lock, Maximize2, MonitorPlay, Plus, RectangleHorizontal, Settings2, X, type LucideIcon } from "lucide-react";
 import { DESK_TOOLS, pictureToolFor, type MediaDesk } from "@/lib/creative/desks";
 import { ATTACH_ACCEPT } from "@/lib/site/pending-attachment";
-import { AUTO_MODEL } from "@/lib/creative/improve";
+import { AUTO_MODEL, sameVideoCut, type ClipReturnTarget } from "@/lib/creative/improve";
+import { CutJobStatus } from "@/components/studio/CutJobStatus";
 import { Timecode } from "@/components/ui/Timecode";
 import { pendingSegmentPress, readSegmentPress, segmentPressInput } from "@/lib/creative/segmentPress";
 import { useI18n } from "@/lib/i18n/context";
@@ -43,6 +44,7 @@ import {
   blockedReason,
   buildParams,
   canQuote,
+  coerceJobs,
   defaultDescribeLanguage,
   durationsFor,
   effectiveQuality,
@@ -89,6 +91,7 @@ import {
   upscaleTargetsFor,
   type RelightLook,
   type StudioCapability,
+  type StudioJob,
   type StudioModel,
   type StudioPrefill,
   type UpscaleFactor,
@@ -142,6 +145,7 @@ export function GeneratePanel({
   orgId,
   models,
   initial = null,
+  editorContext,
   defaultStyleKitId = null,
   dna = null,
   sourceRequest = null,
@@ -171,6 +175,7 @@ export function GeneratePanel({
    * may turn it into a clip from words). One tool draws no tab row. Prices, the hold and the create call are unchanged.
    */
   only?: readonly StudioCapability[];
+  editorContext?: { project: string; target: ClipReturnTarget };
   /**
    * One create per quote in the panel layout too (the composer always has it): after a job is created from a quote, the key waits for a
    * fresh quote (words or a setting changed). The Studio canvas's inspector sets it: a second press must not start a second paid job.
@@ -355,7 +360,12 @@ export function GeneratePanel({
   }, [submitting]);
   // A box that unmounts mid-press (never by the page's own swap: it waits) is not pressing any more.
   useEffect(() => () => submittingRef.current?.(false), []);
-  const [notice, setNotice] = useState<{ kind: "ok" | "unconfirmed" } | { kind: "error"; code: CreativeError; detail?: string } | null>(null);
+  const [notice, setNotice] = useState<
+    | { kind: "ok" | "unconfirmed" }
+    | { kind: "cut"; input: string; replay: boolean; job: StudioJob | null }
+    | { kind: "error"; code: CreativeError; detail?: string }
+    | null
+  >(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const changeRef = useRef<HTMLButtonElement>(null);
   const generateRef = useRef<HTMLButtonElement>(null);
@@ -696,6 +706,8 @@ export function GeneratePanel({
   }, [currentInput]);
   const recovering = !!currentInput && currentInput === pendingInput;
 
+  const retryingEdit = recovering && !submitting && (!notice || notice.kind === "unconfirmed");
+
   // The composer's one send per quote: the quote a job was created with is spent. Enter or the key
   // sends again only after the words or a setting changed, which asks a fresh quote (a new object).
   const [spent, setSpent] = useState<QuoteState | null>(null);
@@ -761,7 +773,7 @@ export function GeneratePanel({
           max_credits: pressed.credits,
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; job?: { id?: unknown } };
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; replay?: boolean; job?: { id?: unknown } };
       if (res.ok) {
         // A truncated success response can follow a committed hold. Leave the press replayable
         // until the server identifies the job, including after the user reloads this page.
@@ -771,7 +783,12 @@ export function GeneratePanel({
         }
         pending?.clear();
         setPendingInput(null);
-        setNotice({ kind: "ok" });
+        if (input) {
+          const [job] = coerceJobs([body.job]);
+          setNotice({ kind: "cut", input, replay: body.replay === true, job: job && sameVideoCut(job, pressParams) ? job : null });
+        } else {
+          setNotice({ kind: "ok" });
+        }
         if (composer || onePerQuote || sourceRange) setSpent(pressed);
         onCreated?.(typeof body.job?.id === "string" ? { id: body.job.id } : null);
         // The hold was just placed: the header's credits (and the short-of-credits check below) read it now, not on the next page.
@@ -823,7 +840,7 @@ export function GeneratePanel({
   // how many are missing and opens the top-ups instead of pressing into a refusal. The database's 402 stays the backstop.
   const live = useLiveCredits(orgId);
   const shortBy =
-    quote.status === "ready" && !submitting && !recovering && live && quote.credits > live.available ? quote.credits - live.available : null;
+    quote.status === "ready" && !submitting && !recovering && !(sourceRange && quoteSpent) && live && quote.credits > live.available ? quote.credits - live.available : null;
   const isVoice = capability === "tts";
   const sourced = needsSource(capability);
   const recorded = needsRecording(capability);
@@ -1755,7 +1772,12 @@ export function GeneratePanel({
     <p id="gen-status" className={`min-h-[18px] text-xs${arrange || composer ? "" : " text-center"}`} aria-live="polite">
       {notice?.kind === "ok" ? (
         <span className="text-[var(--color-ok)]">{t.gen.started}</span>
-      ) : notice?.kind === "unconfirmed" || (recovering && !submitting && !notice) ? (
+      ) : notice?.kind === "cut" && notice.input === currentInput ? (
+        <span>
+          {notice.replay ? t.improveAi.editRecovered : t.gen.started}
+          {notice.job && <>{" "}<CutJobStatus key={notice.job.id} initial={notice.job} context={editorContext} /></>}
+        </span>
+      ) : retryingEdit ? (
         <span>{t.improveAi.retryUnconfirmed}</span>
       ) : locked || entReason ? (
         // A model this organization cannot buy: why, in words that match what the database does — not a red failure.
@@ -1838,14 +1860,18 @@ export function GeneratePanel({
   );
 
   // The price key's name: the tool's own sentence, or the page's verb ("Create · 12 credits") once the server priced it.
+  const actionVerb = retryingEdit ? { word: t.improveAi.retryEdit, priced: t.improveAi.retryEditPriced } : verb;
   const keyName =
-    verb && capability !== "describe"
+    actionVerb && capability !== "describe"
       ? quote.status === "ready"
-        ? fmt(verb.priced, { n: formatCredits(quote.credits, locale), unit: creditUnit(quote.credits, locale, t.shell.creditUnit) })
+        ? fmt(actionVerb.priced, { n: formatCredits(quote.credits, locale), unit: creditUnit(quote.credits, locale, t.shell.creditUnit) })
         : quote.status === "quoting"
           ? t.gen.quoting
-          : verb.word
+          : actionVerb.word
       : generateLabel(t, quote, locale, capability);
+  const sendLabel = submitting ? t.gen.starting
+    : quote.status === "quoting" ? t.gen.quoting
+    : capability === "describe" ? t.gen.describe : (actionVerb?.word ?? t.gen.generate);
 
   const dockBlock = (
     <div className="studio-dock flex flex-col gap-2" data-testid="gen-dock" data-at-top={dockAtTop ? "true" : undefined}>
@@ -1862,15 +1888,7 @@ export function GeneratePanel({
         aria-busy={submitting || quote.status === "quoting"}
         aria-describedby={`gen-status${goneRef}`}
         aria-label={submitting ? t.gen.starting : keyName}
-        label={
-          submitting
-            ? t.gen.starting
-            : quote.status === "quoting"
-              ? t.gen.quoting
-              : capability === "describe"
-                ? t.gen.describe
-                : (verb?.word ?? t.gen.generate)
-        }
+        label={sendLabel}
         credits={!submitting && quote.status === "ready" ? quote.credits : null}
         unit={quote.status === "ready" ? creditUnit(quote.credits, locale, t.shell.creditUnit) : undefined}
         locale={locale}
@@ -2032,14 +2050,6 @@ export function GeneratePanel({
       modelFacts,
       dnaBlock,
     ].filter(Boolean);
-    const sendLabel = submitting
-      ? t.gen.starting
-      : quote.status === "quoting"
-        ? t.gen.quoting
-        : capability === "describe"
-          ? t.gen.describe
-          : (verb?.word ?? t.gen.generate);
-
     return (
       <section className="studio-surface sc-composer" aria-labelledby="gen-title" data-testid="composer" data-capability={capability}>
         {title}

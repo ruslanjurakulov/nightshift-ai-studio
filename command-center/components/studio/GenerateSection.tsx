@@ -229,6 +229,7 @@ export function GenerateSection({
       orgId={orgId}
       models={models}
       initial={prefill?.value ?? null}
+      editorContext={project && returnTarget ? { project, target: returnTarget } : undefined}
       defaultStyleKitId={defaultStyleKitId}
       // A retried job or a template brings its own settings: DNA starts only the page's own form.
       dna={prefill && prefill.nonce > 0 ? null : dna}

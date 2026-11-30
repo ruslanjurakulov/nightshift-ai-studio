@@ -58,6 +58,9 @@ export const improveEn = {
   // Started from an editor project: what the Studio says and offers.
   fromProject: "You came from a project. When your result is ready, add it back with “Add to project”.",
   backToProject: "Back to the project",
+  retryEdit: "Retry edit",
+  retryEditPriced: "Retry edit · {n} {unit}",
+  editRecovered: "Existing edit found.",
   retryUnconfirmed: "Studio hasn’t received the job number. Retry this edit with the same settings to recover it.",
   reviewOriginalCut: "Review in original cut",
   addToProject: "Add to project",

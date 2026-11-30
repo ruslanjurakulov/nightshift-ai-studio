@@ -13,9 +13,9 @@
  * the editor from a clip (components/editor/CaptionsPanel), so for them the
  * entry opens the editor on its Captions panel instead of a link here.
  */
-import { isUuid } from "@/lib/creative/operations";
+import { isSourceRange, isUuid, parseEditorCut } from "@/lib/creative/operations";
 import { MODEL_ID_RE } from "@/lib/models-admin";
-import { modelsFor, promptRule, wordsMax, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
+import { modelsFor, promptRule, wordsMax, type StudioJob, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
 
 export type ImproveKind = "image" | "video" | "audio";
 
@@ -243,6 +243,30 @@ export function editorAddHref(projectId: string, assetId: string, target?: ClipR
   if (target) setClipParams(q, target);
   if (segmentOnly) q.set("segment", "1");
   return `/editor/${projectId}?${q.toString()}`;
+}
+
+/** An acknowledgement or progress read must still describe the cut the person submitted. */
+export function sameVideoCut(job: StudioJob, params: Record<string, unknown>): boolean {
+  const asked = params.source_range_ms;
+  const got = job.params.source_range_ms;
+  return job.capability === "video_edit" && isSourceRange(asked) && isSourceRange(got) &&
+    got[0] === asked[0] && got[1] === asked[1] && job.params.source_asset_id === params.source_asset_id &&
+    job.params.editor_cut === params.editor_cut;
+}
+
+/** Open the completed job's own cut. Carry the playhead only when it belongs to that exact trim. */
+export function completedCutHref(job: StudioJob, project?: string | null, target?: ClipReturnTarget | null): string | null {
+  if (job.capability !== "video_edit" || job.status !== "completed") return null;
+  const { editor_cut, source_asset_id: source, source_range_ms: range } = job.params;
+  const origin = parseEditorCut(editor_cut);
+  const asset = job.result_asset_ids[0];
+  if (!origin || !isUuid(source) || !isSourceRange(range) || !asset) return null;
+  const sameCut = project === origin.project && target?.id === origin.clip && target.source === source &&
+    Math.round(target.inS * 1000) === range[0] && Math.round(target.outS * 1000) === range[1];
+  return editorAddHref(origin.project, asset, {
+    id: origin.clip, source, inS: range[0] / 1000, outS: range[1] / 1000,
+    offsetMs: sameCut ? target.offsetMs : undefined,
+  }, true);
 }
 
 /** The capabilities, as the registry lists them, that the menu can offer (for the server read). */

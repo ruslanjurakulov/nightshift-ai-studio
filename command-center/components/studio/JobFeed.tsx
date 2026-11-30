@@ -17,8 +17,8 @@ import { useModelDurations } from "@/components/studio/useModelDurations";
 import { clockOffset, nextClockOffset } from "@/lib/creative/progress";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { editorAddHref, type ClipReturnTarget } from "@/lib/creative/improve";
-import { isSourceRange, isUuid, parseEditorCut, type CreativeError } from "@/lib/creative/operations";
+import { completedCutHref, editorAddHref, type ClipReturnTarget } from "@/lib/creative/improve";
+import type { CreativeError } from "@/lib/creative/operations";
 import { deskFor, deskHref } from "@/lib/creative/desks";
 import { registryName } from "@/lib/creative/model-names";
 import { refreshCredits } from "@/lib/credits-live";
@@ -495,23 +495,12 @@ function ScopedJobFeed({
   function resultActions(job: StudioJob, className = "studio-card-actions absolute bottom-2 right-2 z-10 flex gap-1.5"): ReactNode {
     const { done, href, kind } = look(job);
     if (!done || kind === "text") return null;
-    const range = job.params.source_range_ms;
-    const segment = job.capability === "video_edit" && range !== undefined;
-    const origin = segment ? parseEditorCut(job.params.editor_cut) : null;
-    const source = job.params.source_asset_id;
-    let destination = project;
-    let projectAction = t.improveAi.addToProject;
-    let target = job.capability !== "video_edit" && returnTarget?.source === source ? returnTarget : null;
-    if (origin && isSourceRange(range) && isUuid(source)) {
-      destination = origin.project;
-      projectAction = t.improveAi.reviewOriginalCut;
-      const sameCut = project === origin.project && returnTarget?.id === origin.clip && returnTarget.source === source &&
-        Math.round(returnTarget.inS * 1000) === range[0] && Math.round(returnTarget.outS * 1000) === range[1];
-      target = { id: origin.clip, source, inS: range[0] / 1000, outS: range[1] / 1000,
-        offsetMs: sameCut ? returnTarget.offsetMs : undefined };
-    }
-    const projectHref = destination && isSendKind(kind) && job.result_asset_ids[0]
-      ? editorAddHref(destination, job.result_asset_ids[0], target, segment) : null;
+    const segment = job.capability === "video_edit" && job.params.source_range_ms !== undefined;
+    const cutHref = completedCutHref(job, project, returnTarget);
+    const target = job.capability !== "video_edit" && returnTarget?.source === job.params.source_asset_id ? returnTarget : null;
+    const projectHref = cutHref ?? (project && isSendKind(kind) && job.result_asset_ids[0]
+      ? editorAddHref(project, job.result_asset_ids[0], target, segment) : null);
+    const projectAction = cutHref ? t.improveAi.reviewOriginalCut : t.improveAi.addToProject;
     const asSource = onUseAsSource ? sourceFromJob(job) : null;
     const toDescribe = onDescribe ? sourceFromJob(job) : null;
     // Animate and Enhance start from the finished picture itself, not from what it was made from.

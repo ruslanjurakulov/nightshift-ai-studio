@@ -148,8 +148,12 @@ const OTHER: StudioModel = { id: "up", displayName: "Upscaler", capabilities: ["
 let quotes: Array<Record<string, unknown>>;
 let creates: Array<Record<string, unknown>>;
 let truncateNextCreate: boolean;
+let replayJob: Record<string, unknown> | null;
+let readJob: Record<string, unknown> | null;
 beforeEach(() => {
   quotes = [];
+  replayJob = null;
+  readJob = null;
   creates = [];
   truncateNextCreate = false;
   vi.stubGlobal(
@@ -166,8 +170,9 @@ beforeEach(() => {
           truncateNextCreate = false;
           return new Response("{", { status: 201 });
         }
-        return json({ job: { id: "j1" } }, 201);
+        return replayJob ? json({ job: replayJob, replay: true }) : json({ job: { id: "j1" } }, 201);
       }
+      if (url === "/api/creative/jobs/j1") return json({ job: readJob ?? replayJob });
       if (url.startsWith("/api/creative/jobs")) return json({ jobs: [] });
       if (url.startsWith("/api/style-kits")) return json({ error: "not_available" }, 503);
       return json({}, 404);
@@ -491,23 +496,64 @@ describe("the composer", () => {
       sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:scene3`, prompt: "Warm lighting",
     });
     const onCreated = vi.fn();
-    const panel = () => withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" onCreated={onCreated} />);
-    const button = () => screen.findByRole("button", { name: "Generate · 7 credits" });
+    const panel = () => withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" onCreated={onCreated}
+      editorContext={{ project: ORG, target: { id: "scene3", source: LONG, inS: 6.5, outS: 9, offsetMs: 325 } }} />);
+    const retry = () => screen.findByRole("button", { name: "Retry edit · 7 credits" });
     const mounted = render(panel());
     truncateNextCreate = true;
-    fireEvent.click(await button());
+    fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
     await screen.findByText(t.improveAi.retryUnconfirmed);
+    expect((await retry()).textContent).toContain(t.improveAi.retryEdit);
     expect(onCreated).not.toHaveBeenCalled();
     mounted.unmount();
-    // The original hold used the last available credits. Replaying it needs no top-up.
+    // The first request used the last available credits. The server returns its completed result.
     seedCredits(ORG, { balance: 7, reserved: 7, available: 0 });
+    replayJob = { id: "j1", status: "completed", capability: "video_edit", params: creates[0].params, result_asset_ids: [VID] };
     render(panel());
-    fireEvent.click(await button());
+    fireEvent.click(await retry());
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "j1" }));
+    const link = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
+    const href = new URL(link.getAttribute("href")!, "https://localhost");
+    expect(href.pathname).toMatch(new RegExp(`/editor/${ORG}$`));
+    expect(Object.fromEntries(href.searchParams)).toEqual({ add: VID, clip: "scene3:6.5:9", source: LONG, offset: "325", segment: "1" });
     expect(creates).toHaveLength(2);
     expect(creates[0].idempotency_key).toBeTruthy();
     expect(creates[1]).toEqual(creates[0]);
   });
+
+  it.each([["queued", "scene3"], ["completed", "anotherCut"]])(
+    "acknowledges the existing %s job for %s without offering an unrelated result", async (status, clip) => {
+      const initial = start("video_edit", "v-edit", {
+        sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:scene3`, prompt: "Warm lighting",
+      });
+      replayJob = { id: "j1", capability: "video_edit", status, result_asset_ids: [VID],
+        params: { editor_cut: `${ORG}:${clip}`, source_asset_id: LONG, source_range_ms: [6500, 9000] } };
+      render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" />));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+      await screen.findByText(t.improveAi.editRecovered);
+      expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+    },
+  );
+
+  it.each([["j1", "completed"], ["j2", "completed"], ["j1", "failed"]])(
+    "tracks the acknowledged job when a status read returns %s / %s", async (id, status) => {
+      const params = { editor_cut: `${ORG}:scene3`, source_asset_id: LONG, source_range_ms: [6500, 9000] };
+      const initial = start("video_edit", "v-edit", {
+        sourceId: LONG, sourceRange: [6500, 9000], editorCut: params.editor_cut, prompt: "Warm lighting",
+      });
+      replayJob = { id: "j1", capability: "video_edit", status: "queued", params, result_asset_ids: [] };
+      readJob = { ...replayJob, id, status, result_asset_ids: [VID] };
+      render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" />));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+      if (id === "j1" && status === "completed") {
+        expect(await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeTruthy();
+      } else {
+        await screen.findByText(id === "j2" ? t.regionEdit.jobStale : t.gen.reasons.generic, { exact: false });
+        expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+      }
+      expect(creates).toHaveLength(1);
+    },
+  );
 
   it("restores the original trim and quote when reselecting the timeline source", async () => {
     const prompt = "warm light";
