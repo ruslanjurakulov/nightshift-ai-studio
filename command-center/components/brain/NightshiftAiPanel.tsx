@@ -1188,7 +1188,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setProblem(null);
       setAsking(null);
       announce(id, null);
-      return r;
+      return { ok: true, value: null };
     } finally {
       read.finish();
     }
