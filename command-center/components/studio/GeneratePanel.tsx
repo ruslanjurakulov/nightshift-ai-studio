@@ -7,7 +7,7 @@ import { DESK_TOOLS, pictureToolFor, type MediaDesk } from "@/lib/creative/desks
 import { ATTACH_ACCEPT } from "@/lib/site/pending-attachment";
 import { AUTO_MODEL } from "@/lib/creative/improve";
 import { Timecode } from "@/components/ui/Timecode";
-import { pendingSegmentPress } from "@/lib/creative/segmentPress";
+import { pendingSegmentPress, readSegmentPress, segmentPressInput } from "@/lib/creative/segmentPress";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
@@ -355,7 +355,7 @@ export function GeneratePanel({
   }, [submitting]);
   // A box that unmounts mid-press (never by the page's own swap: it waits) is not pressing any more.
   useEffect(() => () => submittingRef.current?.(false), []);
-  const [notice, setNotice] = useState<{ kind: "ok" } | { kind: "error"; code: CreativeError; detail?: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "unconfirmed" } | { kind: "error"; code: CreativeError; detail?: string } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const changeRef = useRef<HTMLButtonElement>(null);
   const generateRef = useRef<HTMLButtonElement>(null);
@@ -683,6 +683,19 @@ export function GeneratePanel({
   // One press at a time, even when two arrive before React re-renders (a double Enter, a double tap).
   const pressing = useRef(false);
   const pendingSegments = useRef(new Map<string, string>());
+  const [pendingInput, setPendingInput] = useState<string | null>(null);
+  const currentInput = sourceRange && effectiveModel && quote.status === "ready"
+    ? segmentPressInput(orgId, effectiveModel, params, quote.credits) : null;
+  useEffect(() => {
+    if (!currentInput) return;
+    let active = true;
+    void readSegmentPress(currentInput, pendingSegments.current).then(({ key }) => {
+      if (active && key) setPendingInput(currentInput);
+    });
+    return () => { active = false; };
+  }, [currentInput]);
+  const recovering = !!currentInput && currentInput === pendingInput;
+
   // The composer's one send per quote: the quote a job was created with is spent. Enter or the key
   // sends again only after the words or a setting changed, which asks a fresh quote (a new object).
   const [spent, setSpent] = useState<QuoteState | null>(null);
@@ -730,9 +743,10 @@ export function GeneratePanel({
     setSubmitting(true);
     setNotice(null);
     try {
-      const pending = capability === "video_edit" && pressParams.source_range_ms
-        ? await pendingSegmentPress(JSON.stringify([orgId, pressModel, pressParams, pressed.credits]), pendingSegments.current)
-        : null;
+      const input = capability === "video_edit" && pressParams.source_range_ms
+        ? segmentPressInput(orgId, pressModel, pressParams, pressed.credits) : null;
+      const pending = input ? await pendingSegmentPress(input, pendingSegments.current) : null;
+      if (input) setPendingInput(input);
       const res = await fetch("/api/creative/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -749,7 +763,14 @@ export function GeneratePanel({
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; job?: { id?: unknown } };
       if (res.ok) {
-        if (typeof body.job?.id === "string") pending?.clear();
+        // A truncated success response can follow a committed hold. Leave the press replayable
+        // until the server identifies the job, including after the user reloads this page.
+        if (pending && !(typeof body?.job?.id === "string" && body.job.id.trim())) {
+          setNotice({ kind: "unconfirmed" });
+          return;
+        }
+        pending?.clear();
+        setPendingInput(null);
         setNotice({ kind: "ok" });
         if (composer || onePerQuote || sourceRange) setSpent(pressed);
         onCreated?.(typeof body.job?.id === "string" ? { id: body.job.id } : null);
@@ -770,7 +791,11 @@ export function GeneratePanel({
         setNotice({ kind: "error", code, ...(detail ? { detail } : {}) });
         if (code === "price_changed" || code === "route_changed") setRequote((n) => n + 1);
         // The balance this page knew was not the database's: read it again.
-        if (code === "insufficient_credits") void refreshCredits(orgId);
+        if (code === "insufficient_credits") {
+          pending?.clear();
+          setPendingInput(null);
+          void refreshCredits(orgId);
+        }
         // A model no plan opens gets no plan dialog (it would offer plans that do not open it): the sentence says so.
         // Under Auto the hand-picked model is not the one refused: only the database's sentence tells.
         const noOffer =
@@ -778,7 +803,8 @@ export function GeneratePanel({
         if (plans && isUpsellCode(code) && !noOffer) setUpsell({ refusal: refusalFrom(code, body), open: true });
       }
     } catch {
-      setNotice({ kind: "error", code: "failed" });
+      setNotice(capability === "video_edit" && pressParams.source_range_ms
+        ? { kind: "unconfirmed" } : { kind: "error", code: "failed" });
     } finally {
       pressing.current = false;
       pressingRef.current?.(false);
@@ -797,7 +823,7 @@ export function GeneratePanel({
   // how many are missing and opens the top-ups instead of pressing into a refusal. The database's 402 stays the backstop.
   const live = useLiveCredits(orgId);
   const shortBy =
-    quote.status === "ready" && !submitting && live && quote.credits > live.available ? quote.credits - live.available : null;
+    quote.status === "ready" && !submitting && !recovering && live && quote.credits > live.available ? quote.credits - live.available : null;
   const isVoice = capability === "tts";
   const sourced = needsSource(capability);
   const recorded = needsRecording(capability);
@@ -1729,6 +1755,8 @@ export function GeneratePanel({
     <p id="gen-status" className={`min-h-[18px] text-xs${arrange || composer ? "" : " text-center"}`} aria-live="polite">
       {notice?.kind === "ok" ? (
         <span className="text-[var(--color-ok)]">{t.gen.started}</span>
+      ) : notice?.kind === "unconfirmed" || (recovering && !submitting && !notice) ? (
+        <span>{t.improveAi.retryUnconfirmed}</span>
       ) : locked || entReason ? (
         // A model this organization cannot buy: why, in words that match what the database does — not a red failure.
         <span className="text-[var(--color-muted)]" data-testid="gen-locked" data-lock={locked ?? entReason ?? undefined}>

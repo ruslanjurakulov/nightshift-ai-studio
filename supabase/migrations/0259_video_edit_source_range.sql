@@ -49,9 +49,9 @@ do $$
 declare
   body text := pg_get_functiondef('public.creative_job_source(uuid,text)'::regprocedure);
 begin
-  if to_regprocedure('public.creative_job_source_checked(uuid,text)') is null then
-    execute replace(body, 'FUNCTION public.creative_job_source(', 'FUNCTION public.creative_job_source_checked(');
-  end if;
+  -- On replay the older worker wrapper already delegates to this saved implementation.
+  if to_regprocedure('public.creative_job_source_checked(uuid,text)') is not null then return; end if;
+  execute replace(body, 'FUNCTION public.creative_job_source(', 'FUNCTION public.creative_job_source_checked(');
 end $$;
 revoke all on function public.creative_job_source_checked(uuid,text) from public, anon, authenticated, service_role;
 

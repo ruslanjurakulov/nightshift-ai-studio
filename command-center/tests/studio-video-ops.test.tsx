@@ -30,6 +30,7 @@ vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => null }));
 
+import { resetCreditsLive, seedCredits } from "@/lib/credits-live";
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
@@ -146,9 +147,11 @@ const OTHER: StudioModel = { id: "up", displayName: "Upscaler", capabilities: ["
 
 let quotes: Array<Record<string, unknown>>;
 let creates: Array<Record<string, unknown>>;
+let truncateNextCreate: boolean;
 beforeEach(() => {
   quotes = [];
   creates = [];
+  truncateNextCreate = false;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -159,6 +162,10 @@ beforeEach(() => {
       }
       if (url === "/api/creative/jobs" && init?.method === "POST") {
         creates.push(JSON.parse(String(init.body)));
+        if (truncateNextCreate) {
+          truncateNextCreate = false;
+          return new Response("{", { status: 201 });
+        }
         return json({ job: { id: "j1" } }, 201);
       }
       if (url.startsWith("/api/creative/jobs")) return json({ jobs: [] });
@@ -169,6 +176,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetCreditsLive();
   vi.unstubAllGlobals();
 });
 
@@ -476,6 +484,29 @@ describe("the composer", () => {
     expect((screen.getByRole("radio", { name: /keynote.mov/ }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("radio", { name: /promo.mp4/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(creates).toHaveLength(0);
+  });
+
+  it("replays an interrupted success response for the same cut after reopening Studio", async () => {
+    const initial = start("video_edit", "v-edit", {
+      sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:scene3`, prompt: "Warm lighting",
+    });
+    const onCreated = vi.fn();
+    const panel = () => withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" onCreated={onCreated} />);
+    const button = () => screen.findByRole("button", { name: "Generate · 7 credits" });
+    const mounted = render(panel());
+    truncateNextCreate = true;
+    fireEvent.click(await button());
+    await screen.findByText(t.improveAi.retryUnconfirmed);
+    expect(onCreated).not.toHaveBeenCalled();
+    mounted.unmount();
+    // The original hold used the last available credits. Replaying it needs no top-up.
+    seedCredits(ORG, { balance: 7, reserved: 7, available: 0 });
+    render(panel());
+    fireEvent.click(await button());
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "j1" }));
+    expect(creates).toHaveLength(2);
+    expect(creates[0].idempotency_key).toBeTruthy();
+    expect(creates[1]).toEqual(creates[0]);
   });
 
   it("restores the original trim and quote when reselecting the timeline source", async () => {

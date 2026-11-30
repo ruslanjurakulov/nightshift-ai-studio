@@ -53,6 +53,7 @@ export const improveRu: ImproveDictionary = {
   },
   fromProject: "Вы пришли из проекта. Когда результат будет готов, верните его кнопкой «Добавить в проект».",
   backToProject: "Назад к проекту",
+  retryUnconfirmed: "Студия не получила номер задания. Повторите правку с теми же настройками, чтобы восстановить задание.",
   reviewOriginalCut: "Посмотреть в исходном фрагменте",
   addToProject: "Добавить в проект",
   addToProjectFor: "Добавить в проект: {name}",

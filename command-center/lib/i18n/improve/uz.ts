@@ -53,6 +53,7 @@ export const improveUz: ImproveDictionary = {
   },
   fromProject: "Siz loyihadan keldingiz. Natija tayyor boʻlgach, uni «Loyihaga qoʻshish» tugmasi bilan qaytaring.",
   backToProject: "Loyihaga qaytish",
+  retryUnconfirmed: "Studio ish raqamini olmadi. Ishni tiklash uchun shu tahrirni ayni sozlamalar bilan qayta yuboring.",
   reviewOriginalCut: "Asl kesimda koʻrish",
   addToProject: "Loyihaga qoʻshish",
   addToProjectFor: "Loyihaga qoʻshish: {name}",
