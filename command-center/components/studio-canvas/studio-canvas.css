@@ -3,7 +3,7 @@
  * `cv-` prefix (the app already has `.node`, `.seg`, `.pill`…), with its tokens at the top of this file, scoped to the Studio.
  * Electric blue = the machine is working, neon lime = a person's mark (the token names still say violet and amber: same jobs);
  * light is emitted only by real state (a wire glows only while a node on it is working). Fixed chrome is layout, never laid over the work: the deck is its own row, the map keeps a
- * corner that Fit leaves empty, and the Library is glass over the board's edge so the board keeps its width.
+ * corner that Fit leaves empty, and the Library has its own column.
  */
 
 /* ── Nightshift Studio canvas tokens ───────────────────────────────────────────
@@ -653,10 +653,6 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   justify-content: center;
   pointer-events: none;
 }
-.cv-dockwrap[data-drawer] { left: calc(var(--drawer-w) + 22px); }
-/* The open Library takes a column out of the dock even when the board still fits one row. */
-.cv-dockwrap[data-drawer] .cv-deck { flex-wrap: wrap; height: auto; padding: 6px; }
-.cv-dockwrap[data-drawer] .cv-qnote { display: none; }
 .cv-deck {
   display: flex;
   flex: none;
@@ -832,17 +828,14 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-effect:disabled { opacity: 0.6; cursor: not-allowed; }
 .cv-effect-sw { width: 32px; height: 32px; flex: none; border-radius: 8px; }
 
-/* ── Library: glass over the board's left edge (the board keeps its width) ── */
+/* ── Library on the left of the board (desktop), bottom sheet on phones ── */
 .cv-drawer {
-  position: absolute;
-  z-index: 6;
-  top: 10px;
-  bottom: 10px;
-  left: 10px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: var(--drawer-w);
+  flex: none;
+  width: clamp(10rem, 27%, var(--drawer-w));
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 14px;
@@ -850,10 +843,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   border-radius: 16px;
   color: var(--text);
   background: var(--glass);
-  box-shadow: var(--lift-3);
-  backdrop-filter: blur(16px);
   touch-action: auto;
 }
+.cv-work > .cv-drawer { margin: 8px; }
 .cv-inspector-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .cv-inspector-title { margin: 0; font-size: 17px; font-weight: 600; }
 .cv-assets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }

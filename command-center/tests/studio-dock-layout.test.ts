@@ -28,9 +28,11 @@ describe("the canvas's docks never cover what is not theirs", () => {
     expect(block(".cv-dockwrap")).toMatch(/position:\s*absolute/);
     expect(block(".react-flow__panel.cv-mini")).toMatch(/margin:\s*12px 12px 80px/);
   });
-  it("keeps the desk dock's keys in view when the Library takes up part of the board", () => {
-    expect(css).toMatch(/^\.cv-dockwrap\[data-drawer\] \.cv-deck \{[^{}]*flex-wrap:\s*wrap;[^{}]*height:\s*auto;/m);
-    expect(css).toMatch(/^\.cv-dockwrap\[data-drawer\] \.cv-qnote \{\s*display:\s*none;/m);
+  it("keeps the desktop dock in the graph while the Library uses its own column", () => {
+    const canvas = readCss("components/studio-canvas/StudioCanvas.tsx");
+    expect(canvas).toMatch(/<div className="cv-work">\s*\{drawerEl\}\s*<Board/);
+    expect(block(".cv-drawer")).toMatch(/flex:\s*none/);
+    expect(css).toMatch(/@container \(max-width: 640px\) \{\s*\.cv-deck \{[^{}]*flex-wrap:\s*wrap/);
   });
   it("keys and docks show an edge of at least 3:1 on every ground (the hairline measured 1.22:1)", () => {
     const lum = (hex: string) => {

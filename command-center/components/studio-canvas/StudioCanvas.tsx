@@ -1042,6 +1042,7 @@ export function StudioCanvas({
       {barEl}
       {status}
       <div className="cv-work">
+        {drawerEl}
         <Board
           boardRef={boardRef}
           canvas={canvas}
@@ -1114,10 +1115,7 @@ export function StudioCanvas({
           {!firstRun && canvas.nodes.length === 0 && <p className="cv-hint">{c.firstRun.blank.desc}</p>}
           {toast}
           {live}
-          {/* The Library is glass over the board's left edge: the board keeps its width, so both panels can be open at once. */}
-          {drawerEl}
-          {/* The dock floats over the board's foot (Fit keeps that band clear); the Library pushes it right, never under it. */}
-          <div className="cv-dockwrap" data-drawer={drawer ? "" : undefined}>
+          <div className="cv-dockwrap">
             <div className="cv-deck" role="toolbar" aria-label={c.dock.label}>
               <button type="button" className="cv-kbtn" onClick={() => setPalette("add")} aria-haspopup="dialog" aria-label={c.dock.add} title={c.dock.add} data-testid="dock-add">
                 <Plus aria-hidden className="size-4" /> <span className="cv-klabel">{c.dock.add}</span>
