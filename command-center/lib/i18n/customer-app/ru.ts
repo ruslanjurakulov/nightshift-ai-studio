@@ -21,6 +21,7 @@ export const customerAppRu: CustomerAppDictionary = {
     audio: "Озвучка вашего текста.",
   },
   home: {
+    studioTitle: "Личная студия",
     title: "Что создадим?",
     lead: "Опишите своими словами. Цену вы увидите до того, как что-то будет создано.",
     continueTitle: "Продолжить",

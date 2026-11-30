@@ -499,3 +499,89 @@
   .ns-switch,
   .ns-switch::after { transition: none; }
 }
+
+/* The project dashboard uses the same surfaces as the editing workspace. */
+.hc-workspace-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.hc-workspace-head h1 {
+  margin: 0;
+  color: var(--color-fg);
+  font-size: clamp(1.35rem, 2.6vw, 1.9rem);
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+.hc-projects-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding-inline: .75rem;
+  border: 1px solid var(--color-border);
+  border-radius: .65rem;
+  background: var(--color-panel);
+  color: var(--color-fg);
+  font-size: .875rem;
+}
+.hc-projects-link:hover { border-color: var(--color-primary); }
+.hc-screen .hc-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--color-border);
+  border-radius: 1.1rem;
+  background: var(--color-panel);
+}
+.hc-screen .hc-title {
+  font-size: clamp(1.55rem, 3vw, 2.7rem);
+  text-align: start;
+}
+.hc-screen .hc-lead {
+  margin: .35rem 0 0;
+  text-align: start;
+}
+.hc-hero-mark {
+  position: absolute;
+  inset: 1.25rem 5% auto auto;
+  z-index: -1;
+  pointer-events: none;
+  color: var(--color-primary);
+  opacity: .23;
+}
+.hc-screen :is(.hc-card, .hc-tile) {
+  min-height: 92px;
+  border-radius: .8rem;
+}
+.hc-screen :is(.hc-card, .hc-tile):hover { border-color: var(--color-primary); }
+.hc-continue .hc-row {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+  grid-auto-columns: auto;
+}
+.hc-continue .hc-card { min-height: 67px; justify-content: center; }
+:root[data-theme="dark"] .hc-screen .hc-hero {
+  background:
+    radial-gradient(ellipse at 95% 2%, rgb(117 63 255 / .42), transparent 51%),
+    linear-gradient(152deg, #19132a, #110d1d 63%, #15112a);
+}
+:root[data-theme="dark"] .hc-hero-mark {
+  color: #e8dcff !important;
+  filter: drop-shadow(0 0 24px #9966ff);
+  opacity: .8;
+}
+:root[data-theme="dark"] .hc-screen :is(.hc-card, .hc-tile) {
+  background: linear-gradient(155deg, var(--color-panel-2), var(--color-panel));
+}
+:root[data-theme="dark"] .hc-screen .hc-tile-icon {
+  color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+@media (max-width: 639px) {
+  .hc-hero-mark { display: none !important; }
+}

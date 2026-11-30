@@ -1,3 +1,5 @@
+import { Activity, AlertTriangle, BellRing, Server } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag, when } from "@/components/owner-console/OwnerFacts";
@@ -55,23 +57,32 @@ export default async function OwnerConsoleHealth() {
               <>
                 <AsOf iso={b.asOf} f={f} />
                 <Kpis label={hz.alerts}>
-                  <Kpi label={hz.doctor} hint={h.doctor.at === null ? undefined : when(h.doctor.at, f)}>
+                  <Kpi label={hz.doctor} icon={<Activity size={16} />} hint={h.doctor.at === null ? undefined : when(h.doctor.at, f)}>
                     <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span>
                   </Kpi>
-                  <Kpi label={`${hz.alerts}: ${hz.critical}`}><Count n={h.alerts.critical} f={f} format={n} /></Kpi>
-                  <Kpi label={`${hz.alerts}: ${hz.warn}`}><Count n={h.alerts.warn} f={f} format={n} /></Kpi>
-                  <Kpi label={hz.criticalPlatform}><Count n={h.alerts.criticalPlatform} f={f} format={n} /></Kpi>
+                  <Kpi label={`${hz.alerts}: ${hz.critical}`} icon={<BellRing size={16} />}><Count n={h.alerts.critical} f={f} format={n} /></Kpi>
+                  <Kpi label={`${hz.alerts}: ${hz.warn}`} icon={<AlertTriangle size={16} />}><Count n={h.alerts.warn} f={f} format={n} /></Kpi>
+                  <Kpi label={hz.criticalPlatform} icon={<Server size={16} />}><Count n={h.alerts.criticalPlatform} f={f} format={n} /></Kpi>
                 </Kpis>
                 <p className="oc-note">{hz.alertsNote}</p>
 
                 <h2 className="oc-h2">{hz.queues}</h2>
-                <div className="grid gap-3 lg:grid-cols-2">
+                <div className="oc-dashboard-grid">
                   {queue(hz.creative, h.creative, true)}
                   {queue(hz.render, h.render, false)}
                 </div>
 
-                <h2 className="oc-h2">{hz.workers}</h2>
-                <section className="oc-card">
+                <div className="oc-dashboard-grid">
+                  {h.workers.length > 0 && (
+                    <OwnerReadout title={hz.workers} f={f} format={n}
+                      items={[
+                        { label: hz.fresh, count: h.workers.filter((worker) => worker.stale === false).length, tone: "ok" },
+                        { label: hz.stale, count: h.workers.filter((worker) => worker.stale === true).length, tone: "warn" },
+                        { label: f.tag.unknown, count: h.workers.filter((worker) => worker.stale === null).length },
+                      ]}
+                    />
+                  )}
+                  <section className={h.workers.length === 0 ? "oc-card oc-wide" : "oc-card"} aria-label={hz.workers}>
                   {h.workers.length === 0 ? (
                     <p className="oc-note">{hz.noWorkers}</p>
                   ) : (
@@ -88,7 +99,8 @@ export default async function OwnerConsoleHealth() {
                       ))}
                     </ul>
                   )}
-                </section>
+                  </section>
+                </div>
 
                 <h2 className="oc-h2">{hz.channels}</h2>
                 <section className="oc-card">

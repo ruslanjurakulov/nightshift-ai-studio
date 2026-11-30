@@ -21,6 +21,7 @@ export const customerAppUz: CustomerAppDictionary = {
     audio: "Matningiz uchun ovoz.",
   },
   home: {
+    studioTitle: "Shaxsiy Studio",
     title: "Nima yaratamiz?",
     lead: "Oʻz soʻzlaringiz bilan tasvirlang. Narxni hech narsa yaratilmasidan oldin koʻrasiz.",
     continueTitle: "Davom ettirish",

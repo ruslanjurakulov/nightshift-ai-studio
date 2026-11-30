@@ -22,6 +22,7 @@ export const customerAppEn = {
     audio: "A voice-over from your text.",
   },
   home: {
+    studioTitle: "Personal Studio",
     title: "What shall we create?",
     lead: "Describe it in your own words. You see the price before anything is made.",
     continueTitle: "Continue",

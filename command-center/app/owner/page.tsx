@@ -1,3 +1,5 @@
+import { Activity, CreditCard, Users, Wallet } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { Suspense } from "react";
 import { getDictionary } from "@/lib/i18n/server";
 import { AiKpiSkeleton } from "@/components/owner-console/AiKpiCards";
@@ -51,9 +53,9 @@ export default async function OwnerConsoleOverview() {
         {/* No second "as of" line here: the cards above end with the same facts build's as-of, and two identical lines stacked read
             as two different times. */}
         <Kpis label={c.sections.overview.title}>
-          <Kpi label={f.kpi.signups7d}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.paying}>{p ? <Count n={p.payingTotal} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.net30d}>
+          <Kpi label={f.kpi.signups7d} icon={<Users size={16} />}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
+          <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}>{p ? <Count n={p.payingTotal} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
+          <Kpi label={f.kpi.net30d} icon={<Wallet size={16} />}>
             {rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}
           </Kpi>
           <Kpi label={f.kpi.mrr}>{rev ? <FactValue fact={rev.mrr} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
@@ -72,11 +74,42 @@ export default async function OwnerConsoleOverview() {
               <Gap why={facts.providers.state === "unknown" ? facts.providers.why : ""} f={f} inline />
             )}
           </Kpi>
-          <Kpi label={f.kpi.critical}>{h ? <Count n={h.alerts.critical} f={f} format={n} /> : <Gap why={health.ok ? "" : health.why} f={f} inline />}</Kpi>
+          <Kpi label={f.kpi.critical} icon={<Activity size={16} />}>{h ? <Count n={h.alerts.critical} f={f} format={n} /> : <Gap why={health.ok ? "" : health.why} f={f} inline />}</Kpi>
           <Kpi label={f.kpi.doctor}>
             {h ? <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span> : <Gap why={health.ok ? "" : health.why} f={f} inline />}
           </Kpi>
         </Kpis>
+        {(plan || p || h) && (
+          <div className="oc-dashboard-grid oc-dashboard-grid-three">
+            {plan && (
+              <OwnerReadout title={c.dashboard.runway} f={f} format={n}
+                items={[
+                  { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
+                  { label: f.providers.due, count: plan.due.length, tone: "warn" },
+                  { label: f.providers.unknown, count: plan.unknown.length },
+                ]}
+                link={{ href: "/owner/providers", label: c.sections.providers.title }}
+              />
+            )}
+            {p && (
+              <OwnerReadout title={c.dashboard.planMix} f={f} format={n}
+                items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
+                empty={p.payingTotal === null ? f.tag.unknown : f.users.noPlans}
+                link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+              />
+            )}
+            {h && (
+              <OwnerReadout title={c.dashboard.serviceStatus} f={f} format={n}
+                items={[
+                  { label: f.health.creative, count: h.creative.queued },
+                  { label: f.health.render, count: h.render.queued },
+                  { label: f.health.critical, count: h.alerts.critical, tone: "fail" },
+                ]}
+                link={{ href: "/owner/health", label: c.sections.health.title }}
+              />
+            )}
+          </div>
+        )}
         <OwnerTools section={ownerSection("overview")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

@@ -356,3 +356,14 @@
 .editor-overview-pan input::-webkit-slider-thumb { appearance: none; width: var(--window-width); height: 44px; }
 .editor-overview-pan input::-moz-range-thumb { width: var(--window-width); height: 44px; border: 0; }
 .editor-overview-locate { min-height: 44px; min-width: 44px; justify-content: center; }
+
+:root[data-theme="dark"] #film-edit-workspace :is(.editor-media-group, .editor-monitor-group, .editor-inspector, .editor-tracks-group) {
+  border-color: var(--color-border);
+  background: linear-gradient(155deg, var(--color-panel-2), var(--color-panel) 64%);
+}
+:root[data-theme="dark"] #film-edit-workspace :is(.editor-monitor-group, .editor-tracks-group) {
+  box-shadow: inset 0 1px 0 rgb(207 169 255 / .12);
+}
+:root[data-theme="dark"] #film-edit-workspace .editor-overview-clip[data-selected] {
+  box-shadow: 0 0 0 1px var(--color-primary);
+}

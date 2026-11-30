@@ -105,6 +105,7 @@ const html = async (mod: { default: () => Promise<ReactElement> }) => renderToSt
 const pages = {
   overview: () => import("../app/owner/page"),
   users: () => import("../app/owner/users/page"),
+  subscriptions: () => import("../app/owner/subscriptions/page"),
   revenue: () => import("../app/owner/revenue/page"),
   providers: () => import("../app/owner/providers/page"),
   health: () => import("../app/owner/health/page"),
@@ -174,6 +175,18 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).toContain("#abcd1234");
     expect(out).toContain(`<td>${en.ownerConsole.facts.users.status.active}</td>`);
     expect(out).toContain(en.ownerConsole.facts.users.untrusted);
+  });
+
+  it("subscriptions: shows recorded plan counts, and keeps missing counts unknown", async () => {
+    const f = en.ownerConsole.facts;
+    const out = await html(await pages.subscriptions());
+    expect(out).toContain(">creator</dt>");
+    expect(out).toContain(">studio</dt>");
+    expect(out).toContain(f.users.pastDue);
+    s.load = { ok: true, facts: facts({ people: { state: "unknown", why: "read failed" } }) };
+    const missing = await html(await pages.subscriptions());
+    expect(missing).toContain(f.why.readFailed);
+    expect(missing).not.toContain(">creator</dt>");
   });
 
   it("revenue: a cut read says the figures may be understated", async () => {

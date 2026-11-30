@@ -1718,3 +1718,58 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   pointer-events: none;
 }
 .cv-empty > .cv-ecard { position: relative; }
+
+/* The violet Studio palette keeps the wire and media-track colors semantic. */
+:root[data-theme="dark"] :is(.cv-root, .cv-appbar, .cv-rail, .cv-tok, .app-shell:has([data-studio-canvas]) .ns-tabbar) {
+  --ground: #0c0a15;
+  --canvas: #110e1d;
+  --console: #171225;
+  --raise: #201833;
+  --key: #251e39;
+  --key-hi: #302449;
+  --rule: rgb(169 143 234 / .22);
+  --rule-strong: #75619c;
+  --edge: #7f6aa5;
+  --text: #f3edff;
+  --dim: #b9aed0;
+  --faint: #a396bb;
+  --grad: linear-gradient(135deg, #6133c2, #7746d6);
+  --cta-base: #6133c2;
+  --run: #aa84ff;
+  --run-hi: #c5a8ff;
+  --run-glow: rgb(172 127 255 / .63);
+  --violet-ink: #c5a8ff;
+  --violet-soft: rgb(154 96 255 / .18);
+  --violet-light: rgb(154 96 255 / .48);
+  --amber: #d0aeff;
+  --amber-ink: #e1c9ff;
+  --on-amber: #1c1033;
+  --amber-soft: rgb(187 132 255 / .18);
+  --amber-light: rgb(187 132 255 / .5);
+  --film: #0a0811;
+  --dot: rgb(177 149 237 / .16);
+  --node-bg: linear-gradient(156deg, #231a39, #151125 75%);
+  --glass: rgb(23 17 38 / .97);
+  --nebula: radial-gradient(ellipse at 12% 100%, rgb(45 183 166 / .13), transparent 43%),
+            radial-gradient(ellipse at 74% 3%, rgb(128 65 255 / .29), transparent 56%);
+  --flow: #b688ff;
+  --flow-glow: drop-shadow(0 0 4px #a771ff);
+  --art-working: linear-gradient(140deg, #25194a, #110d20 58%, #30164f);
+  --shimmer: rgb(172 127 255 / .28);
+  --glass-primary: #6939cf;
+  --glass-primary-edge-hi: #bb93ff;
+  --glass-primary-edge-lo: #513094;
+  --glass-primary-glow: 0 6px 24px -10px #a670ff;
+  --ln-video: #b188ff;
+  --ln-video-ink: #210f3d;
+}
+:root[data-theme="dark"] .cv-root :is(.cv-drawer, .cv-insp) {
+  border-color: var(--rule-strong);
+  background: linear-gradient(160deg, var(--raise), var(--console) 42%);
+}
+:root[data-theme="dark"] .cv-root .cv-lane {
+  border-top-color: var(--rule-strong);
+  background: var(--console);
+}
+:root[data-theme="dark"] .cv-root .cv-lane-head { background: var(--amber); }
+:root[data-theme="dark"] .cv-root .cv-lane-head::before { background: var(--amber); }

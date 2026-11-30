@@ -1,9 +1,10 @@
+import { CircleHelp, Clock3, Database, Plug } from "lucide-react";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, FactsUnavailable, Gap, Table, Tag } from "@/components/owner-console/OwnerFacts";
+import { AsOf, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
-import { fill, num, usd } from "@/lib/owner-analytics/format";
+import { fill, int, num, usd } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { loadOwnerFacts } from "../_facts";
@@ -86,6 +87,12 @@ export default async function OwnerConsoleProviders() {
             return (
               <>
                 <AsOf iso={plan.asOf} f={f} />
+                <Kpis>
+                  <Kpi label={pv.colProvider} icon={<Plug size={16} />}>{int(total, locale)}</Kpi>
+                  <Kpi label={pv.fine} icon={<Database size={16} />}>{int(plan.fine.length, locale)}</Kpi>
+                  <Kpi label={pv.due} icon={<Clock3 size={16} />}>{int(plan.due.length, locale)}</Kpi>
+                  <Kpi label={pv.unknown} icon={<CircleHelp size={16} />}>{int(plan.unknown.length, locale)}</Kpi>
+                </Kpis>
                 <h2 className="oc-h2">{fill(pv.plan, { days: plan.days })}</h2>
                 {total > 0 && <p className="oc-note">{fill(pv.planNote, { days: plan.days })}</p>}
                 {total === 0 ? (

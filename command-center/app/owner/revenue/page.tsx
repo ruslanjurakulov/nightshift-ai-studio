@@ -1,3 +1,5 @@
+import { ChartNoAxesCombined, CircleDollarSign, TrendingDown, Wallet } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
@@ -43,16 +45,20 @@ export default async function OwnerConsoleRevenue() {
               </p>
             )}
             <Kpis>
-              <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
-              <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
-              <Kpi label={f.kpi.mrr}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
-              <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
+              <Kpi label={r.net7} icon={<Wallet size={16} />}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
+              <Kpi label={r.net30} icon={<CircleDollarSign size={16} />}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
+              <Kpi label={f.kpi.mrr} icon={<ChartNoAxesCombined size={16} />}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
+              <Kpi label={f.kpi.churn} icon={<TrendingDown size={16} />}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
-            <h2 className="oc-h2">{r.title}</h2>
+            <OwnerReadout title={r.title} f={f} format={n}
+              items={[
+                { label: r.sales, count: rev.value.sales_30d, tone: "ok" },
+                { label: r.refunds, count: rev.value.refunds_30d, tone: "warn" },
+                { label: r.disputes, count: rev.value.disputes_30d, tone: "fail" },
+              ]}
+              link={{ href: "/owner-analytics/revenue", label: c.tools.analyticsRevenue }}
+            />
             <Kpis label={r.title}>
-              <Kpi label={r.sales}><span className="oc-val">{n(rev.value.sales_30d)}</span></Kpi>
-              <Kpi label={r.refunds}><span className="oc-val">{n(rev.value.refunds_30d)}</span></Kpi>
-              <Kpi label={r.disputes}><span className="oc-val">{n(rev.value.disputes_30d)}</span></Kpi>
               <Kpi label={r.payingWorkspaces}><span className="oc-val">{n(rev.value.paying_workspaces_30d)}</span></Kpi>
               <Kpi label={r.otherCurrency}><span className="oc-val">{n(rev.value.other_currency_payments_30d)}</span></Kpi>
             </Kpis>

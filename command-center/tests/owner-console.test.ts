@@ -7,7 +7,7 @@ import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 
 describe("the Owner Console's map", () => {
-  it("has the seven sections, in order, under /owner", () => {
+  it("has the eight sections, in order, under /owner", () => {
     expect(OWNER_SECTIONS.map((s) => s.key)).toEqual([...OWNER_SECTION_KEYS]);
     for (const s of OWNER_SECTIONS) expect(s.href === "/owner" || s.href.startsWith("/owner/"), s.href).toBe(true);
   });
@@ -16,6 +16,7 @@ describe("the Owner Console's map", () => {
     expect(currentOwnerSection("/owner")).toBe("overview");
     expect(currentOwnerSection("/owner/")).toBe("overview");
     expect(currentOwnerSection("/owner/revenue")).toBe("revenue");
+    expect(currentOwnerSection("/owner/subscriptions")).toBe("subscriptions");
     expect(currentOwnerSection("/owner/revenue/2026?x=1")).toBe("revenue");
     expect(currentOwnerSection("/owners")).toBeNull();
     expect(currentOwnerSection("/chronos/margin")).toBeNull();

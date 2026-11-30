@@ -173,8 +173,8 @@ const loadLayout = async () => (await import("../app/owner/layout")).default as 
 describe("OC-1: an Owner Console page refuses a non-owner by itself, not only through its layout", () => {
   const pages = ownerPages();
 
-  it("finds the seven console pages", () => {
-    expect(pages.length).toBe(7);
+  it("finds all eight console pages, including subscriptions", () => {
+    expect(pages.length).toBe(8);
   });
 
   // Next renders a segment's page without running the layout above it (a soft navigation whose router state tree already

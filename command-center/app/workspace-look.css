@@ -1,0 +1,72 @@
+/* Shared across the authenticated workspaces and their portalled dialogs. */
+:root.ds-skin:has(:is(.app-shell, .oc-root)):not([data-theme="light"]) {
+  --ds-bg: #0c0a15;
+  --ds-surface-1: #151125;
+  --ds-surface-2: #1c1630;
+  --ds-surface-3: #2a213e;
+  --ds-border: #36294f;
+  --ds-border-strong: #756394;
+  --ds-text: #f3efff;
+  --ds-text-2: #c5b8dc;
+  --ds-muted: #a99cbe;
+  --ds-accent: #bfa0ff;
+  --ds-accent-hover: #d5bdff;
+  --ds-accent-solid: #6c3bd6;
+  --ds-accent-solid-hover: #7648df;
+  --ds-accent-soft: #a67bff29;
+  --ds-select: #c6a8ff;
+  --ds-select-soft: #a67bff30;
+  --ds-on-select: #170e29;
+  --ds-focus: #c6a8ff;
+  --ds-success: #57e5b0;
+  --ds-hover: #c5a6ff13;
+  --ds-scrim: #090610c7;
+  --ds-veil-rgb: 12, 10, 21;
+  --ds-elev-1: 0 1px 2px #07051180;
+  --ds-elev-2: 0 8px 24px -12px #080511cc;
+  --ds-glow-accent: 0 0 0 1px #bd95ff63, 0 8px 24px -8px #9354fc85;
+  --ds-glow-select: 0 0 0 1px #c6a8ff80, 0 0 18px -2px #a87bff56;
+  --ns-lit-glow: #9d66ee80;
+  --glass-primary: #6c3bd6;
+  --glass-primary-edge-hi: #a27bec;
+  --glass-primary-edge-lo: #45228d;
+  --glass-primary-glow: 0 8px 20px -8px #9354fc85;
+  --glass-sheen: #ba98ff14;
+  --glow-primary: #9a62ec38;
+  --atmos-1: #9a62ec19;
+  --workspace-glow: radial-gradient(ellipse at 65% -20%, #8b4ff139, transparent 62%);
+  --workspace-panel: linear-gradient(150deg, #1d1630, #131020 72%);
+  --workspace-sheen: linear-gradient(124deg, #30204b 4%, #1c142e 55%, #171125);
+}
+
+:root:not([data-theme="light"]) :is(.app-shell, .oc-root) {
+  background: var(--workspace-glow), var(--color-bg);
+}
+
+:root:not([data-theme="light"]) .app-shell :is(.shell-sidebar, .shell-topbar) {
+  background-color: var(--color-panel);
+  background-image: var(--workspace-glow);
+}
+
+:root:not([data-theme="light"]) .app-shell .shell-sidebar {
+  background-image: radial-gradient(ellipse at -50% 62%, #3a7a8f26, transparent 52%),
+    linear-gradient(158deg, #1b142c, #111020 64%);
+}
+
+:root:not([data-theme="light"]) .app-shell .shell-sidebar a[aria-current="page"] {
+  background: linear-gradient(115deg, #6139a6, #30204f 90%);
+  color: var(--ds-text);
+  box-shadow: inset 0 0 0 1px #a67bf55c, 0 4px 18px -7px #884ae0;
+}
+
+/* Studio chat intentionally stays dark, including when the rest of the app uses its light theme. */
+.app-shell .ns-ai-dock {
+  --ds-bg: #100b1a;
+  --ds-surface-1: #181225;
+  --ds-surface-2: #211734;
+  --ds-border: #3b2c51;
+  --ds-accent: #bfa0ff;
+  --ds-accent-solid: #6c3bd6;
+  --ds-accent-soft: #a67bff29;
+  --ds-focus: #c6a8ff;
+}

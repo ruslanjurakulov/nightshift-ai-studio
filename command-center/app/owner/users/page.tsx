@@ -1,8 +1,9 @@
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag, when } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
-import { block, peopleView, type PlanCount } from "@/lib/owner-console/facts-view";
+import { block, peopleView } from "@/lib/owner-console/facts-view";
 import { int } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
@@ -28,20 +29,6 @@ export default async function OwnerConsoleUsers() {
   }
   const b = block(load.facts.people);
   const n = (v: number) => int(v, locale);
-  const plans = (rows: PlanCount[]) =>
-    rows.length === 0 ? (
-      <p className="oc-note">{u.noPlans}</p>
-    ) : (
-      <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0">
-        {rows.map((r) => (
-          <li key={r.plan} className="flex justify-between gap-3">
-            <span>{r.plan}</span>
-            <Count n={r.count} f={f} format={n} />
-          </li>
-        ))}
-      </ul>
-    );
-
   return (
     <OwnerPage {...head}>
       <div className="oc-stack">
@@ -67,15 +54,15 @@ export default async function OwnerConsoleUsers() {
                   <Kpi label={u.d30} hint={u.signedInFloor}><Count n={p.signedIn.d30} f={f} format={n} /></Kpi>
                 </Kpis>
                 <h2 className="oc-h2">{u.plans}</h2>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <section className="oc-card" aria-label={u.paying}>
-                    <h3 className="m-0 text-sm font-semibold">{u.paying}</h3>
-                    {plans(p.paying)}
-                  </section>
-                  <section className="oc-card" aria-label={u.trialing}>
-                    <h3 className="m-0 text-sm font-semibold">{u.trialing}</h3>
-                    {plans(p.trialing)}
-                  </section>
+                <div className="oc-dashboard-grid">
+                  <OwnerReadout title={u.paying} f={f} format={n}
+                    items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
+                    empty={p.payingTotal === null ? f.tag.unknown : u.noPlans}
+                  />
+                  <OwnerReadout title={u.trialing} f={f} format={n}
+                    items={p.trialing.map(({ plan, count }) => ({ label: plan, count }))}
+                    empty={u.noPlans}
+                  />
                 </div>
                 <Kpis label={u.plans}>
                   <Kpi label={u.pastDue}><Count n={p.pastDue} f={f} format={n} /></Kpi>

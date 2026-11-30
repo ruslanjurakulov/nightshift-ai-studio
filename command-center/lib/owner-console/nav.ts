@@ -10,7 +10,7 @@ import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 
 export const OWNER_CONSOLE_PATH = "/owner";
 
-export const OWNER_SECTION_KEYS = ["overview", "users", "revenue", "providers", "health", "ai", "settings"] as const;
+export const OWNER_SECTION_KEYS = ["overview", "providers", "users", "subscriptions", "revenue", "health", "settings", "ai"] as const;
 export type OwnerSectionKey = (typeof OWNER_SECTION_KEYS)[number];
 
 export type OwnerToolKey = keyof OwnerConsoleDictionary["tools"];
@@ -32,12 +32,31 @@ export const OWNER_SECTIONS: readonly OwnerSection[] = [
     ],
   },
   {
+    key: "providers",
+    href: `${OWNER_CONSOLE_PATH}/providers`,
+    tools: [
+      { key: "providers", href: "/providers" },
+      { key: "costs", href: "/owner-analytics/costs" },
+      { key: "modelRegistry", href: "/models?view=manage" },
+      { key: "modelKeys", href: "/model-keys" },
+      { key: "billing", href: "/billing" },
+    ],
+  },
+  {
     key: "users",
     href: `${OWNER_CONSOLE_PATH}/users`,
     tools: [
       { key: "analyticsUsers", href: "/owner-analytics/users" },
       { key: "analyticsUsage", href: "/owner-analytics/usage" },
       { key: "customers", href: "/customers" },
+    ],
+  },
+  {
+    key: "subscriptions",
+    href: `${OWNER_CONSOLE_PATH}/subscriptions`,
+    tools: [
+      { key: "analyticsRevenue", href: "/owner-analytics/revenue" },
+      { key: "analyticsUsers", href: "/owner-analytics/users" },
     ],
   },
   {
@@ -52,17 +71,6 @@ export const OWNER_SECTIONS: readonly OwnerSection[] = [
     ],
   },
   {
-    key: "providers",
-    href: `${OWNER_CONSOLE_PATH}/providers`,
-    tools: [
-      { key: "providers", href: "/providers" },
-      { key: "costs", href: "/owner-analytics/costs" },
-      { key: "modelRegistry", href: "/models?view=manage" },
-      { key: "modelKeys", href: "/model-keys" },
-      { key: "billing", href: "/billing" },
-    ],
-  },
-  {
     key: "health",
     href: `${OWNER_CONSOLE_PATH}/health`,
     tools: [
@@ -73,8 +81,8 @@ export const OWNER_SECTIONS: readonly OwnerSection[] = [
       { key: "audit", href: "/audit" },
     ],
   },
+  { key: "settings", href: `${OWNER_CONSOLE_PATH}/settings`, tools: [{ key: "security", href: "/security" }, { key: "audit", href: "/audit" }] },
   { key: "ai", href: `${OWNER_CONSOLE_PATH}/ai`, tools: [] },
-  { key: "settings", href: `${OWNER_CONSOLE_PATH}/settings`, tools: [{ key: "security", href: "/security" }] },
 ];
 
 export function ownerSection(key: OwnerSectionKey): OwnerSection {

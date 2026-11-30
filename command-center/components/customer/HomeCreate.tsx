@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Flame, Lightbulb, Loader2, Upload } from "lucide-react";
+import { ArrowUpRight, Flame, FolderOpen, Lightbulb, Loader2, Upload } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { coerceJobs, isActiveStatus } from "@/lib/creative/studio";
@@ -10,6 +10,7 @@ import { createHref } from "@/lib/customer/create";
 import { PROJECTS, TRENDS } from "@/lib/navigation";
 import { StartBox, type StartChannel } from "@/components/prompt/StartBox";
 import { UNKNOWN_START, type StartAvailable } from "@/lib/start-box";
+import { Wordmark } from "@/components/site/Wordmark";
 import "@/components/customer/customer.css";
 
 export type HomeProject = { id: string; title: string; updatedAt: string | null };
@@ -48,9 +49,18 @@ export function HomeCreate({
 
   return (
     <div className="hc-screen" data-testid="home-create">
+      <header className="hc-workspace-head">
+        <h1>{h.studioTitle}</h1>
+        <Link href={path(PROJECTS)} className="hc-projects-link">
+          <FolderOpen aria-hidden size={16} /> {t.nav.projects} <ArrowUpRight aria-hidden size={14} />
+        </Link>
+      </header>
       <section aria-labelledby="hc-title" className="hc-hero">
-        <h1 id="hc-title" className="hc-title">{h.title}</h1>
-        <p className="hc-lead">{h.lead}</p>
+        <div className="hc-hero-copy">
+          <h2 id="hc-title" className="hc-title">{h.title}</h2>
+          <p className="hc-lead">{h.lead}</p>
+        </div>
+        <Wordmark mark className="hc-hero-mark" height={100} />
         <StartBox agentOpen={agentOpen} available={available} channel={channel} />
       </section>
 
@@ -67,8 +77,7 @@ export function HomeCreate({
         </section>
       )}
 
-
-      <section aria-labelledby="hc-continue" className="hc-section">
+      <section aria-labelledby="hc-continue" className="hc-section hc-continue">
         <h2 id="hc-continue" className="hc-h2">{h.continueTitle}</h2>
         <ContinueRow projects={projects} working={working} />
       </section>

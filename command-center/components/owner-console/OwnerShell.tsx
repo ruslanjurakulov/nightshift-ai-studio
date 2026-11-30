@@ -3,21 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bot, ChevronDown, Coins, LayoutDashboard, Plug, Settings, Users } from "lucide-react";
+import { Activity, Bot, ChevronDown, Coins, CreditCard, LayoutDashboard, Plug, ShieldCheck, Users } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { OWNER_SECTIONS, currentOwnerSection, type OwnerSectionKey } from "@/lib/owner-console/nav";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { SkipLink } from "@/components/shell/SkipLink";
+import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 
 const ICONS: Record<OwnerSectionKey, typeof Users> = {
   overview: LayoutDashboard,
   users: Users,
   revenue: Coins,
+  subscriptions: CreditCard,
   providers: Plug,
   health: Activity,
   ai: Bot,
-  settings: Settings,
+  settings: ShieldCheck,
 };
 
 /**
@@ -83,29 +85,27 @@ export function OwnerShell({
     <div className="oc-root">
       <SkipLink />
       <aside className="oc-side">
-        <div className="oc-brand">
-          <span className="oc-mark" aria-hidden>
-            N
-          </span>
-          <span className="oc-brand-tx">{c.title}</span>
-        </div>
+        <Link href="/owner" className="oc-brand" aria-label={c.title}>
+          <Wordmark height={23} />
+        </Link>
         <nav aria-label={c.navLabel}>
           <ul role="list" className="oc-nav">
             {links}
           </ul>
         </nav>
         <div className="oc-foot">
-          {email && <p className="oc-email">{email}</p>}
-          <AccountSwitcher current={account} />
+          <span className="oc-owner-mark" aria-hidden><ShieldCheck size={17} /></span>
+          <div className="min-w-0">
+            <p className="oc-owner-name">{c.switcher.owner}</p>
+            {email && <p className="oc-email" title={email}>{email}</p>}
+          </div>
         </div>
       </aside>
 
       <header className="oc-top">
         <div className="oc-top-row">
           <span className="oc-brand">
-            <span className="oc-mark" aria-hidden>
-              N
-            </span>
+            <Wordmark mark height={23} />
             <span className="oc-brand-tx">{c.title}</span>
           </span>
           <div className="relative" ref={menu}>
@@ -137,9 +137,15 @@ export function OwnerShell({
         </nav>
       </header>
 
-      <main id="main" tabIndex={-1} className="oc-main">
-        {children}
-      </main>
+      <div className="oc-content">
+        <header className="oc-desktop-top">
+          <div className="oc-context"><ShieldCheck aria-hidden size={17} />{c.title}</div>
+          <AccountSwitcher current={account} compact />
+        </header>
+        <main id="main" tabIndex={-1} className="oc-main">
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
