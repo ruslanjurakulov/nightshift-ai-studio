@@ -98,20 +98,11 @@ export function useLiveLaneMedia(reading: FilmReading | null) {
     ...(musicId ? [musicId] : []),
     ...(base ? [...base.video, ...base.audio, ...(base.master ? [base.master] : [])].flatMap((p) => p.assetId ? [p.assetId] : []) : []),
   ], [base, musicId, stills]);
-  const { urls, durations, refresh } = useMediaUrls(assetIds, 6);
+  const { urls, durations, refresh, refreshThumbnail } = useMediaUrls(assetIds, 6);
   const currentUrls = useMemo(() => {
     const ids = new Set(assetIds);
     return new Map([...urls].filter(([id]) => ids.has(id)));
   }, [assetIds, urls]);
-  const renewed = useRef(new Map<string, string>());
-  const refreshThumbnail = useCallback((id: string, url: string) => {
-    // A missing thumbnail cannot break valid playback. Renew only an expired signature, once per link across the board.
-    const expiry = Number(new URLSearchParams(url.split("?")[1]).get("exp"));
-    if (expiry > 0 && expiry <= Date.now() / 1000 && renewed.current.get(id) !== url) {
-      renewed.current.set(id, url);
-      refresh(id);
-    }
-  }, [refresh]);
   const lane = useMemo(() => (reading ? liveLane(reading, durations) : null), [reading, durations]);
   return { reading, stills, musicId, base, urls: currentUrls, refresh, refreshThumbnail, lane };
 }

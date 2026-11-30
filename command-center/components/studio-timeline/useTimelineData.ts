@@ -172,12 +172,15 @@ export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
   const [urls, setUrls] = useState<ReadonlyMap<string, MediaUrls>>(new Map());
   const asked = useRef(new Set<string>());
   const pending = useRef(new Set<string>());
+  const failedThumbnails = useRef(new Map<string, { url: string; renewedAt?: number }>());
   const retries = useRef(new Map<string, { n: number; at: number }>());
   const key = [...new Set(ids)].sort().join(",");
 
-  const fetchOne = useCallback(async (id: string) => {
+  const fetchOne = useCallback(async (id: string, forThumbnail = false) => {
     pending.current.add(id);
-    const fail = () => setUrls((prev) => new Map(prev).set(id, { play: null, thumb: null, kind: null, durationS: null, failed: true }));
+    const fail = () => {
+      if (!forThumbnail) setUrls((prev) => new Map(prev).set(id, { play: null, thumb: null, kind: null, durationS: null, failed: true }));
+    };
     try {
       const res = await fetch(`/api/media/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "same-origin" });
       if (!res.ok) return fail();
@@ -185,15 +188,24 @@ export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
       const u = j.urls ?? {};
       const kind = j.asset?.kind ?? null;
       const d = j.asset?.durationS;
+      const thumbnail = u.thumb ?? (kind === "image" ? (u.display ?? u.original ?? null) : null);
+      const thumb = thumbnail === failedThumbnails.current.get(id)?.url ? null : thumbnail;
       const entry: MediaUrls = {
         play: kind === "video" || kind === "audio" ? (u.proxy ?? u.original ?? null) : null,
-        thumb: u.thumb ?? (kind === "image" ? (u.display ?? u.original ?? null) : null),
-        thumbnailVariant: u.thumb ?? null,
+        thumb,
+        thumbnailVariant: thumb && u.thumb ? thumb : null,
         kind,
         durationS: typeof d === "number" && Number.isFinite(d) && d > 0 ? d : null,
         unavailable: j.served === false || Object.keys(u).length === 0,
       };
-      setUrls((prev) => new Map(prev).set(id, entry));
+      setUrls((prev) => {
+        const existing = prev.get(id);
+        // Renewal for a poster must not replace a still-working preview with an unavailable file.
+        const next = forThumbnail && existing?.play && !entry.play
+          ? { ...existing, thumb: entry.thumb, thumbnailVariant: entry.thumbnailVariant }
+          : entry;
+        return new Map(prev).set(id, next);
+      });
     } catch {
       fail();
     } finally {
@@ -237,13 +249,33 @@ export function useMediaUrls(ids: readonly string[], maxConcurrent = Infinity) {
     [fetchOne],
   );
 
+  const refreshThumbnail = useCallback((id: string, url: string) => {
+    const last = failedThumbnails.current.get(id);
+    if (last?.url === url) return;
+    const failure = { url, renewedAt: last?.renewedAt };
+    failedThumbnails.current.set(id, failure);
+    setUrls((prev) => {
+      const existing = prev.get(id);
+      if (existing?.thumb !== url) return prev;
+      return new Map(prev).set(id, { ...existing, thumb: null, thumbnailVariant: null });
+    });
+    const expiry = Number(new URLSearchParams(url.split("?")[1]).get("exp"));
+    const now = Date.now();
+    // A second expired result can happen with a clock that is ahead. Leave the failed poster hidden after one renewal.
+    if (expiry > 0 && expiry <= now / 1000 && !pending.current.has(id)
+        && (failure.renewedAt === undefined || now - failure.renewedAt >= MEDIA_RETRY_WINDOW_MS)) {
+      failure.renewedAt = now;
+      void fetchOne(id, true);
+    }
+  }, [fetchOne]);
+
   const durations = useMemo(() => {
     const m = new Map<string, number>();
     for (const [id, u] of urls) if (u.durationS !== null) m.set(id, u.durationS);
     return m;
   }, [urls]);
 
-  return { urls, refresh, durations };
+  return { urls, refresh, refreshThumbnail, durations };
 }
 
 /** Longest audio decoded for a waveform: a 20-minute file decodes to about 460 MB of samples in the browser (Lens M6). */
@@ -254,31 +286,25 @@ export type Peaks = { state: "none" } | { state: "skipped" } | { state: "ready";
 const coarse = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
- * The real waveform of one audio file: decoded in the browser and reduced to `buckets` peaks. Keyed by the asset, not its signed link,
- * so a refreshed link does not decode the file again. Not decoded on a phone, or when the library has no length for the file or it is
- * longer than PEAKS_MAX_SECONDS: then `skipped`, and the lane says the waveform is not shown, never a drawn-on wave.
+ * Decode the audio into peaks in the browser. A renewed link can retry a failed read. Once decoded, the peaks belong to the asset
+ * and survive future link renewals. Phones and files with unknown or long durations display the skipped state.
  */
 export function usePeaks(assetId: string | null, url: string | null, durationS: number | null, buckets = 400): Peaks {
-  const [peaks, setPeaks] = useState<Peaks>({ state: "none" });
-  const urlRef = useRef(url);
-  urlRef.current = url;
-  const hasUrl = Boolean(url);
+  const [result, setResult] = useState<{ assetId: string; buckets: number; peaks: number[] } | null>(null);
+  const decoded = result?.assetId === assetId && result.buckets === buckets ? result : null;
+  const skipped = Boolean(assetId && url) && (durationS === null || durationS > PEAKS_MAX_SECONDS || coarse());
   useEffect(() => {
-    setPeaks({ state: "none" });
-    if (!assetId || !hasUrl || typeof window === "undefined") return;
-    if (durationS === null || durationS > PEAKS_MAX_SECONDS || coarse()) {
-      setPeaks({ state: "skipped" });
-      return;
-    }
+    if (!assetId || !url || skipped || decoded) return;
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
-    let cancelled = false;
+    const request = new AbortController();
     (async () => {
       let ctx: AudioContext | null = null;
       try {
-        const res = await fetch(urlRef.current as string, { credentials: "same-origin" });
+        const res = await fetch(url, { credentials: "same-origin", signal: request.signal });
         if (!res.ok) return;
         const buf = await res.arrayBuffer();
+        if (request.signal.aborted) return;
         ctx = new Ctx();
         const audio = await ctx.decodeAudioData(buf);
         const data = audio.getChannelData(0);
@@ -289,16 +315,16 @@ export function usePeaks(assetId: string | null, url: string | null, durationS: 
           for (let j = i * step; j < Math.min(data.length, (i + 1) * step); j++) m = Math.max(m, Math.abs(data[j]));
           out.push(m);
         }
-        if (!cancelled) setPeaks({ state: "ready", peaks: out });
+        if (!request.signal.aborted) setResult({ assetId, buckets, peaks: out });
       } catch {
         // Not decodable here: no wave is drawn.
       } finally {
         void ctx?.close().catch(() => undefined);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [assetId, hasUrl, durationS, buckets]);
-  return peaks;
+    return () => request.abort();
+  }, [assetId, url, skipped, decoded, buckets]);
+  if (!assetId || !url) return { state: "none" };
+  if (skipped) return { state: "skipped" };
+  return decoded ? { state: "ready", peaks: decoded.peaks } : { state: "none" };
 }

@@ -33,7 +33,7 @@ vi.mock("@/components/studio-canvas/StudioCanvas", () => ({
 }));
 
 const { StudioTimeline } = await import("../components/studio-timeline/StudioTimeline");
-const { useMediaUrls, MEDIA_RETRY_WINDOW_MS } = await import("../components/studio-timeline/useTimelineData");
+const { useMediaUrls, usePeaks, MEDIA_RETRY_WINDOW_MS } = await import("../components/studio-timeline/useTimelineData");
 
 type Answer = { status: number; body: unknown };
 let calls: { method: string; url: string; body: Record<string, unknown> | undefined }[] = [];
@@ -616,6 +616,30 @@ describe("media links (Lens N2)", () => {
   const ID = "0c000000-0000-4000-8000-0000000000e1";
   const ok = () => ({ status: 200, body: { asset: { kind: "video", durationS: 8 }, urls: { proxy: "/api/media/file/x" }, served: true } });
 
+  it.each(["/poster.webp?exp=9999999999", "/poster.webp?exp=1"])("keeps a playable video when its poster fails (%s)", async (poster) => {
+    const CLIP = "0c000000-0000-4000-8000-0000000000ef";
+    const shot = filmJson({}, [sceneJson(S1, 0, {
+      current_version: 1,
+      takes: [{ id: "0c000000-0000-4000-8000-0000000000ea", scene_id: S1, version: 1, shot_index: 1, kind: "clip", status: "completed", duration_s: 5, result_asset_id: CLIP }],
+    })]);
+    let reads = 0;
+    answer = (url) => url.endsWith(CLIP)
+      ? (++reads === 1
+        ? { status: 200, body: { asset: { kind: "video", durationS: 5 }, urls: { proxy: "/fixture/shot.mp4", thumb: poster }, served: true } }
+        : { status: 503, body: {} })
+      : { status: 200, body: { film: shot } };
+    const { container } = render(<StudioTimeline filmStudio filmId={FILM} />);
+    const video = () => container.querySelector<HTMLVideoElement>(".tl-video");
+    await waitFor(() => expect(video()?.getAttribute("src")).toBe("/fixture/shot.mp4"));
+    const image = container.querySelector<HTMLImageElement>(".tl-liblist img");
+    expect(image?.getAttribute("src")).toBe(poster);
+    await act(async () => fireEvent.error(image!));
+    expect(video()?.hidden).toBe(false);
+    expect(video()?.getAttribute("src")).toBe("/fixture/shot.mp4");
+    expect(container.querySelector(".tl-liblist img")).toBeNull();
+    expect(reads).toBe(poster.endsWith("=1") ? 2 : 1);
+  });
+
   it("shares a pending renewal when the same media error fires in several views", async () => {
     answer = () => ok();
     const { result } = renderHook(() => useMediaUrls([ID]));
@@ -658,6 +682,29 @@ describe("media links (Lens N2)", () => {
     await waitFor(() => expect(result.current.urls.get(ID)?.failed).toBe(true));
     expect(calls.length - before).toBe(2);
     expect(MEDIA_RETRY_WINDOW_MS).toBeLessThan(10 * 60_000);
+  });
+});
+
+describe("audio waveforms", () => {
+  it("draws from a renewed link after a failed read and reuses the decoded result on later renewals", async () => {
+    const read = vi.fn(async (url: string) => new Response(new Uint8Array(4), { status: url === "/expired.wav" ? 403 : 200 }));
+    const decode = vi.fn(async () => ({ getChannelData: () => new Float32Array([0.25, -1, 0.5, 0.75]) }));
+    vi.stubGlobal("fetch", read);
+    vi.stubGlobal("AudioContext", class {
+      decodeAudioData = decode;
+      close = async () => {};
+    });
+    const { result, rerender } = renderHook(({ url }) => usePeaks("audio-id", url, 5, 2), {
+      initialProps: { url: "/expired.wav" },
+    });
+    await act(async () => {});
+    expect(result.current.state).toBe("none");
+    rerender({ url: "/renewed.wav" });
+    await waitFor(() => expect(result.current).toEqual({ state: "ready", peaks: [1, 0.75] }));
+    rerender({ url: "/renewed-again.wav" });
+    expect(result.current.state).toBe("ready");
+    expect(read.mock.calls.map(([url]) => url)).toEqual(["/expired.wav", "/renewed.wav"]);
+    expect(decode).toHaveBeenCalledOnce();
   });
 });
 

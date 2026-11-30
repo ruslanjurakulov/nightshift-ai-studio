@@ -380,7 +380,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
   const seg = segmentAt(cur, p.t);
   const curUrls = seg ? media.urls.get(seg.assetId) : undefined;
   const curScene = cur?.sceneId ? view.scenes.find((s) => s.id === cur.sceneId) : undefined;
-  const curThumb = curScene ? thumbOf(curScene, film, media.urls) : null;
+  const curThumb = thumbSource(curScene, film, media.urls);
   const caption = clips.find((x) => x.track === "C1" && cur && x.sceneId === cur.sceneId)?.label ?? null;
   const selIndex = sel?.track === "V1" ? vClips.indexOf(sel) : -1;
 
@@ -388,7 +388,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     showClip(clip);
     pinScene(clip.sceneId ?? null);
   };
-  const library = { film, clips, media: media.urls, selected, onPick: pickClip, onThumbError: media.refresh };
+  const library = { film, clips, media: media.urls, selected, onPick: pickClip, onThumbError: media.refreshThumbnail };
   const scenePosition = curIndex >= 0 ? fmt(c.sceneOf, { n: pad(curIndex + 1), m: pad(vClips.length) }) : c.noScenes;
 
   const transport = (
@@ -426,7 +426,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
               <video ref={p.videoRef} className="tl-video" playsInline preload="auto" hidden={!curUrls?.play} onError={() => seg && media.refresh(seg.assetId)} />
               {/* A signed, short-lived link to the project's own file: nothing for next/image to optimise or cache. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb} alt="" onError={() => { const id = thumbAssetOf(curScene, film, media.urls); if (id) media.refresh(id); }} />}
+              {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb.url} alt="" onError={() => media.refreshThumbnail(curThumb.assetId, curThumb.url)} />}
               {/* A shot scene whose file cannot be shown here is said so; it is never called a draft. */}
               {!curUrls?.play && !curThumb && cur && !cur.draft && (
                 <div className="tl-draftscreen is-shot" data-testid="viewer-unavailable">
@@ -537,7 +537,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
           onSeek={seekFromControl}
           onMove={(from, to) => void moveScene(from, to)}
           onLocked={() => say(fmt(c.reorderLocked, { status: statusWord(view.film.status) }))}
-          onThumbError={media.refresh}
+          onThumbError={media.refreshThumbnail}
           actors={actors}
         />
         <Mixer levels={p.levels} film={film} />
@@ -577,14 +577,6 @@ function thumbSource(scene: FilmScene | undefined, film: TimelineFilm, urls: Rea
     if (take?.resultAssetId && url) return { assetId: take.resultAssetId, url };
   }
   return null;
-}
-
-function thumbAssetOf(scene: FilmScene | undefined, film: TimelineFilm, urls: ReadonlyMap<string, MediaUrls>): string | null {
-  return thumbSource(scene, film, urls)?.assetId ?? null;
-}
-
-function thumbOf(scene: FilmScene, film: TimelineFilm, urls: ReadonlyMap<string, MediaUrls>): string | null {
-  return thumbSource(scene, film, urls)?.url ?? null;
 }
 
 function ToolKey({ label, pressed, soon, disabled, onClick, testid, children }: { label: string; pressed?: boolean; soon?: boolean; disabled?: boolean; onClick: () => void; testid?: string; children: ReactNode }) {
@@ -847,7 +839,7 @@ type LibraryProps = {
   media: ReadonlyMap<string, MediaUrls>;
   selected: string | null;
   onPick: (clip: TimelineClip) => void;
-  onThumbError: (assetId: string) => void;
+  onThumbError: (assetId: string, url: string) => void;
 };
 
 function MobileScenePicker({ library, position, currentClip }: { library: LibraryProps; position: string; currentClip?: string }) {
@@ -933,7 +925,7 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scen
             {v1.length === 0 && <li className="tl-libnone">{c.noMatches}</li>}
             {v1.map((x) => {
               const s = x.sceneId ? scenes.get(x.sceneId) : undefined;
-              const thumb = s ? thumbOf(s, film, media) : null;
+              const thumb = s ? thumbSource(s, film, media) : null;
               const take = s ? chosenClip(s, film.sceneTakes.get(s.id) ?? []) : null;
               const len = x.measured ? clock(x.length) : fmt(c.plannedLength, { t: clock(x.length) });
               return (
@@ -941,7 +933,7 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scen
                   <button type="button" className="tl-libitem" aria-current={selected === x.id || undefined} onClick={() => onPick(x)} style={{ "--c": "var(--t-video)" } as CSSProperties}>
                     <span className={x.draft ? "tl-lth is-draft" : "tl-lth"}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {thumb && <img src={thumb} alt="" onError={() => { const id = thumbAssetOf(s, film, media); if (id) onThumbError(id); }} />}
+                      {thumb && <img src={thumb.url} alt="" onError={() => onThumbError(thumb.assetId, thumb.url)} />}
                     </span>
                     <span className="tl-lnm">
                       <b>{x.label}</b>
@@ -1176,7 +1168,7 @@ function Lanes({
   onSeek: (t: number) => void;
   onMove: (from: number, to: number) => void;
   onLocked: () => void;
-  onThumbError: (assetId: string) => void;
+  onThumbError: (assetId: string, url: string) => void;
   actors?: ReadonlyMap<string, TimelineActor[]>;
 }) {
   const { t: tr, fmt } = useI18n();
@@ -1277,7 +1269,7 @@ function Lanes({
               {lane.map((x, i) => {
                 const dragging = drag?.id === x.id;
                 const s = x.sceneId ? scenes.get(x.sceneId) : undefined;
-                const thumb = id === "V1" && s ? thumbOf(s, film, media) : null;
+                const thumb = id === "V1" && s ? thumbSource(s, film, media) : null;
                 const who = actors?.get(x.id) ?? [];
                 const cls = ["tl-clip", `is-${id.toLowerCase()}`, x.draft ? "is-draft" : "", x.short || x.trim ? "is-short" : "", selected === x.id ? "is-sel" : "", dragging ? "is-drag" : "", who.length ? "has-actor" : ""].filter(Boolean).join(" ");
                 const style = {
@@ -1337,7 +1329,7 @@ function Lanes({
                       <span className="tl-thumbs">
                         {/* An <img>, not a CSS background, so an expired link reports its error and is fetched again. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {thumb && <img src={thumb} alt="" draggable={false} onError={() => { const aid = thumbAssetOf(s, film, media); if (aid) onThumbError(aid); }} />}
+                        {thumb && <img src={thumb.url} alt="" draggable={false} onError={() => onThumbError(thumb.assetId, thumb.url)} />}
                       </span>
                     )}
                     {peaks?.state === "ready" && <Wave peaks={peaks.peaks} />}
