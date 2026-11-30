@@ -97,6 +97,8 @@ export function ChatShell({
   status,
   meter,
   prefill,
+  draft,
+  consumedDraft,
   starters,
   contained = false,
   titleAs: Title = "h1",
@@ -131,6 +133,10 @@ export function ChatShell({
   meter?: ReactNode;
   /** Words put in the box for the person to send (or not); never sent on their behalf, never over what they already typed. */
   prefill?: string | null;
+  /** Optional tab-local draft for a scoped Studio entry. */
+  draft?: { read: () => string | null; write: (text: string) => void } | null;
+  /** A recovered or successful send removes only the original words, leaving edits made while it was pending. */
+  consumedDraft?: string | null;
   /** Editable briefs offered by Studio before the first message. */
   starters?: { label: string; items: readonly { title: string; starter: string }[] };
   /** Inside a fixed-height column (the Studio's side panel): the thread scrolls inside the shell, not the page. */
@@ -147,8 +153,22 @@ export function ChatShell({
   const tail = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (prefill) setQuestion((cur) => cur || prefill);
-  }, [prefill]);
+    if (!draft && prefill) setQuestion((cur) => cur || prefill);
+  }, [draft, prefill]);
+
+  useIsoLayoutEffect(() => {
+    const saved = draft?.read();
+    if (saved != null) setQuestion(saved);
+  }, [draft]);
+
+  useEffect(() => {
+    if (consumedDraft != null) setQuestion((current) => current.trim() === consumedDraft ? "" : current);
+  }, [consumedDraft]);
+
+  const editQuestion = (next: string) => {
+    setQuestion(next);
+    draft?.write(next);
+  };
 
   useEffect(() => {
     if (copied === null) return;
@@ -242,7 +262,8 @@ export function ChatShell({
                   {choices.map(({ title, starter }) => (
                     <button key={title} type="button" className="btn-quiet" onClick={() => {
                       pickedStarter.current = starter;
-                      setQuestion((draft) => draft || starter);
+                      if (draft) editQuestion(starter);
+                      else setQuestion((current) => current || starter);
                       box.current?.focus();
                     }}>{title}</button>
                   ))}
@@ -349,7 +370,7 @@ export function ChatShell({
             value={question}
             placeholder={l.placeholder}
             aria-describedby={`${status ? `${inputId}-status ` : ""}${inputId}-keys ${inputId}-count`}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => editQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (sendsOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) {
                 e.preventDefault();

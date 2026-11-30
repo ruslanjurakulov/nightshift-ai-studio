@@ -9,6 +9,16 @@
 
 .btn-primary.editor-play-toggle { padding: 0; }
 
+.reference-guide-lane {
+  position: relative;
+  height: 44px;
+  cursor: crosshair;
+  color: var(--color-primary);
+  background: var(--color-accent-soft);
+  border-block: 1px dashed currentColor;
+}
+.reference-guide-lane:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
 .editor-marker-lane {
   --pin-w: 28px;
   position: relative;

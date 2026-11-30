@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { Chip } from "@/components/ui/Chip";
+import { ClipVersionSheet } from "./ClipVersionSheet";
+import { findReturnCut, replaceClipVersion } from "@/lib/editorClipVersion";
 import { ClipInspectorNav, focusEditorControl, type ClipInspectorSection } from "./ClipInspectorNav";
 import { EditorAssetList } from "./EditorAssetList";
 import { FilmClipSound } from "./FilmClipSound";
@@ -45,7 +47,7 @@ import { TimecodeSeek } from "./TimecodeSeek";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { ImproveWithAi } from "@/components/ai/ImproveWithAi";
-import { isImproveKind } from "@/lib/creative/improve";
+import { isImproveKind, type ClipReturnTarget } from "@/lib/creative/improve";
 import type { StudioModel } from "@/lib/creative/studio";
 import { VoiceOverRecorder } from "@/components/editor/VoiceOverRecorder";
 import { useFullLoadLinks } from "@/components/editor/useFullLoadLinks";
@@ -159,6 +161,11 @@ import { nextShuttle } from "@/lib/editor-shortcuts";
 import type { CoreAction } from "./useEditorShortcuts";
 import { DraftBanner } from "./DraftBanner";
 import { useEditorDraft } from "./useEditorDraft";
+import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { useReferenceGuide } from "./useReferenceGuide";
+import { ReferenceGuideLane, ReferenceGuideSteps } from "./ReferenceGuideLane";
+import { ReferenceRhythm } from "./ReferenceRhythm";
+import { SentenceEditPlan } from "./SentenceEditPlan";
 import { FilmOriginalPlayer, FilmOriginalSound } from "./FilmOriginal";
 import { FILM_EDITOR_WORKSPACE } from "@/lib/studio/filmEditor";
 import "./editor-film-workspace.css";
@@ -382,6 +389,8 @@ export function TimelineEditor({
   aiTools = null,
   aiModels = null,
   offerAssetId = null,
+  returnTarget = null,
+  segmentResult = false,
   focusPanel = null,
   multiRatio = false,
   hires = false,
@@ -412,6 +421,8 @@ export function TimelineEditor({
   aiModels?: readonly StudioModel[] | null;
   /** A finished AI result (a library file id) the Studio sent the person back with: offered as "Add to project". */
   offerAssetId?: string | null;
+  returnTarget?: ClipReturnTarget | null;
+  segmentResult?: boolean;
   /** Open scrolled to a panel ("Improve with AI" → Captions from the library). */
   focusPanel?: "captions" | null;
   /** May one export be asked in several frame sizes here (NIGHTSHIFT_MULTI_RATIO_EXPORT on AND migration 0129 applied,
@@ -437,13 +448,29 @@ export function TimelineEditor({
   const [savedTitle, setSavedTitle] = useState(initialTitle);
   const [rev, setRev] = useState(initialRev);
   // Beat markers found for a sound (file seconds, by sound id): the editor's, never the document's.
-  const [beatsBySound, setBeatsBySound] = useState<Record<string, number[]>>({});
+  const [beatMeasurements, setBeatMeasurements] = useState<Record<string, { assetId: string; beats: number[] }>>({});
+  const beatsBySound = useMemo(() => {
+    const shown: Record<string, number[]> = {};
+    for (const s of model.sounds) {
+      const entry = beatMeasurements[s.id];
+      if (entry?.assetId === s.asset_id) shown[s.id] = entry.beats;
+    }
+    return shown;
+  }, [beatMeasurements, model.sounds]);
   const [crossfadeAllNote, setCrossfadeAllNote] = useState<string | null>(null);
+  const returnCut = useMemo(() => findReturnCut(model, returnTarget), [model, returnTarget]);
+  const returnSelection = returnCut && { kind: "speed" in returnCut ? "clip" as const : "sound" as const, id: returnCut.id };
   const [selected, setSelected] = useState<Selection>(() => {
-    const first = toModel(doc).clips[0];
+    if (returnTarget || segmentResult) return returnSelection;
+    const first = model.clips[0];
     return first ? { kind: "clip", id: first.id } : null;
   });
-  const [playhead, setPlayhead] = useState(0);
+  const [playhead, setPlayhead] = useState(() => {
+    if (!returnCut) return 0;
+    const offset = (returnTarget?.offsetMs ?? 0) / 1000;
+    const length = "speed" in returnCut ? clipLength(returnCut) : soundLength(returnCut);
+    return returnCut.start_s + (offset < length ? offset : 0);
+  });
   // The editor's own clipboard: one picture clip of this project (copy / paste), never the system's.
   const [clipSection, setClipSection] = useState<ClipInspectorSection | null>(null);
   // Compact layouts open on essentials. A later resize or a different clip keeps the editor's choice.
@@ -485,6 +512,7 @@ export function TimelineEditor({
   // The editing core: the timeline tool, the in / out marks (editor state, never saved), the shuttle's rate
   // (J / K / L; 1 = normal play) and the preview's guides (this browser only).
   const [tool, setTool] = useState<EditTool>("trim");
+  const [proposal, setProposal] = useState<SentenceProposal | null>(null);
   const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const [coreStatus, setCoreStatus] = useState<string | null>(null);
   const [shuttle, setShuttle] = useState(1);
@@ -501,6 +529,8 @@ export function TimelineEditor({
   const markerScope = useMemo(() => userId && orgId
     ? { kind: "editor" as const, projectId, userId, orgId }
     : null, [projectId, userId, orgId]);
+  const guideKey = markerScope ? `nightshift:reference-guide:v1:${JSON.stringify([userId, orgId, projectId])}` : null;
+  const referenceGuide = useReferenceGuide(guideKey, model.fps, total);
   const markerModel = useTimelineMarkers(markerScope, model.fps, total);
   const markerTimes = useMemo(
     () => markerModel.markers.filter(marker => marker.inRange).map(marker => marker.seconds),
@@ -731,6 +761,7 @@ export function TimelineEditor({
 
   // ── preview ────────────────────────────────────────────────────────────────
   const video = useRef<HTMLVideoElement>(null);
+  const playheadControl = useRef<HTMLInputElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
   useStickyOffsets(pinned);
@@ -878,6 +909,13 @@ export function TimelineEditor({
       ? (clips.find((c) => c.id === selected.id) ?? null)
       : null;
   const canSplitAtPlayhead = clip !== null && canSplit(model, clip.id, playhead);
+  function reviewReferenceFrame(frame: number) {
+    const at = frame / model.fps;
+    referenceGuide.select(frame);
+    seekToTime(at);
+    const hit = clipAt(model, at);
+    if (hit) setSelected({ kind: "clip", id: hit.clip.id });
+  }
   function splitAtPlayhead() {
     if (!clip) return;
     const out = splitClip(model, clip.id, playhead);
@@ -1274,11 +1312,10 @@ export function TimelineEditor({
   }
 
   // ── "Add to project": a finished AI result, offered once, added only on the press ──
-  const [offer, setOffer] = useState<"open" | "added" | "failed" | "noDuration" | "closed">("open");
+  const [offer, setOffer] = useState<"open" | "added" | "replaced" | "failed" | "noDuration" | "closed">("open");
+  const [completedClipId, setCompletedClipId] = useState<string | null>(null);
+  const scopedOffer = !!returnTarget || segmentResult;
   const offerStatus = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (offer === "added") offerStatus.current?.focus();
-  }, [offer]);
   const offered = offerAssetId
     ? [...videos, ...imageFiles, ...soundFiles].find((a) => a.id.toLowerCase() === offerAssetId.toLowerCase())
     : undefined;
@@ -1286,6 +1323,11 @@ export function TimelineEditor({
   const inModel =
     !!offerAssetId &&
     [...model.clips, ...model.sounds, ...overlays].some((x) => x.asset_id.toLowerCase() === offerAssetId.toLowerCase());
+  const offerDone = (offer === "added" || offer === "replaced") && !!offered &&
+    (offered.kind === "audio" ? model.sounds : model.clips).some(c => c.id === completedClipId && c.asset_id === offered.id);
+  useEffect(() => {
+    if (offerDone) offerStatus.current?.focus();
+  }, [offerDone]);
   function onOfferAdd() {
     if (!offered) return;
     // Without a length a video or sound cannot be placed: say that, not "full".
@@ -1315,6 +1357,7 @@ export function TimelineEditor({
     setAssets((x) => ({ ...x, [offered.id]: offered }));
     apply(next);
     setSelected(pick);
+    setCompletedClipId(pick?.id ?? null);
     setOffer("added");
   }
 
@@ -1333,22 +1376,64 @@ export function TimelineEditor({
   }, []);
 
   /** "Improve with AI" for the file a clip or overlay shows (nothing without an organization to price in). */
-  function improveFor(assetId: string, withCaptions: boolean) {
+  function improveFor(assetId: string, withCaptions: boolean, target?: VideoClip | SoundClip) {
     const a = assets[assetId];
     if (!orgId || !a || !isImproveKind(a.kind)) return null;
+    const length = target ? ("speed" in target ? clipLength(target) : soundLength(target)) : 0;
+    const elapsed = target ? playhead - target.start_s : 0;
     return (
       <ImproveWithAi
         key={assetId}
         assetId={assetId}
         kind={a.kind}
+        durationS={a.durationS}
         name={a.name}
         available={aiTools}
         models={aiModels}
         project={projectId}
+        projectSave={dirty || saving ? { save, saving, error: errorText } : undefined}
+        returnTarget={target ? { id: target.id, source: assetId, inS: target.in_s, outS: target.out_s,
+          offsetMs: elapsed > 0 && elapsed < length ? Math.round(elapsed * 1000) : undefined } : undefined}
+        onLocalColor={target && a.kind === "video" ? from => {
+          setClipSection("picture");
+          focusEditorControl(from, '[data-editor-inspector-section="picture"]');
+        } : undefined}
         onCaptions={withCaptions ? () => goCaptions(assetId) : undefined}
         className={quietBtn}
       />
     );
+  }
+
+  function compareVersion(candidate?: EditorAsset) {
+    const pinned = !!candidate && scopedOffer;
+    const target = pinned ? returnCut : sound ?? clip;
+    const original = target && assets[target.asset_id];
+    if (!target || !original || original.kind === "image" || (candidate && candidate.kind !== original.kind)) return null;
+    const kind = original.kind;
+    return <ClipVersionSheet key={`version-${target.id}:${target.asset_id}:${target.in_s}:${target.out_s}`} clip={target} playhead={playhead} fps={model.fps} original={original} offered={candidate} pinned={pinned} segmentResult={pinned && segmentResult}
+      files={kind === "audio" ? soundFiles : videos} pause={() => {
+        setPlaying(false);
+        if (pinned && returnSelection) {
+          setSelected(returnSelection);
+          const end = target.start_s + ("speed" in target ? clipLength(target) : soundLength(target));
+          if (playhead < target.start_s || playhead >= end) setPlayhead(target.start_s);
+        }
+      }}
+      onVisit={seconds => {
+        setSelected({ kind: "speed" in target ? "clip" : "sound", id: target.id });
+        seekToTime(seconds);
+        playheadControl.current?.focus();
+      }}
+      apply={(asset, mode) => {
+        const next = replaceClipVersion(model, kind, target, asset, mode);
+        if (next === model) return;
+        setAssets(old => ({ ...old, [asset.id]: asset }));
+        apply(next);
+        if (asset.id === candidate?.id) {
+          setCompletedClipId(target.id);
+          setOffer("replaced");
+        }
+      }} />;
   }
 
   function onAddVideo(a: EditorAsset) {
@@ -1499,15 +1584,18 @@ export function TimelineEditor({
 
   return (
     <div className="flex flex-col gap-4" data-editor-root="" data-editor-film={filmWorkspace ? "" : undefined}>
-      {offerAssetId && offer !== "closed" && (offer === "added" || !inModel) ? (
+      {returnTarget && !returnCut && !selected && !offerAssetId && (
+        <p role="status" className="m-0 text-sm text-[var(--color-muted)]">{t.improveAi.changedCut}</p>
+      )}
+      {offerAssetId && offer !== "closed" && (offerDone || !inModel || !!returnCut) ? (
         <section
           aria-label={fmt(t.improveAi.offerTitle, { name: offered?.name ?? t.improveAi.unnamed })}
           className="panel flex flex-col gap-2 p-4 sm:p-5"
           data-testid="offer-add"
         >
-          {offer === "added" ? (
+          {offerDone ? (
             <p ref={offerStatus} tabIndex={-1} role="status" className="m-0 text-sm text-[var(--color-fg)] outline-none">
-              {t.improveAi.offerAdded}
+              {!dirty ? te.saved : offer === "replaced" ? t.improveAi.offerReplaced : t.improveAi.offerAdded}
             </p>
           ) : !offered ? (
             <p role="status" className="m-0 text-sm text-[var(--color-muted)]">
@@ -1518,23 +1606,26 @@ export function TimelineEditor({
               <h2 className="m-0 text-sm font-semibold">
                 {fmt(t.improveAi.offerTitle, { name: offered.name ?? t.improveAi.unnamed })}
               </h2>
-              <p className="m-0 text-xs text-[var(--color-muted)]">{t.improveAi.offerBody}</p>
+              <p className="m-0 text-xs text-[var(--color-muted)]">{scopedOffer ? returnCut && returnTarget
+                ? fmt(t.improveAi.resultCut, { start: returnTarget.inS, end: returnTarget.outS })
+                : t.improveAi.staleResult : t.improveAi.offerBody}</p>
               {offer === "failed" || offer === "noDuration" ? (
                 <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">
                   {offer === "noDuration" ? t.improveAi.offerNoDuration : t.improveAi.offerFailed}
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={onOfferAdd} className="btn-primary text-sm">
-                  {t.improveAi.offerAdd}
-                </button>
+                {compareVersion(offered)}
+                {!inModel && <button type="button" onClick={onOfferAdd} className={scopedOffer ? quietBtn : "btn-primary text-sm"}>
+                  {scopedOffer ? t.improveAi.addSeparate : t.improveAi.offerAdd}
+                </button>}
                 <button type="button" onClick={() => setOffer("closed")} className={quietBtn}>
                   {t.improveAi.offerNotNow}
                 </button>
               </div>
             </>
           )}
-          {offer === "added" || !offered ? (
+          {offerDone || !offered ? (
             <div>
               <button type="button" onClick={() => setOffer("closed")} className={quietBtn}>
                 {t.improveAi.close}
@@ -1956,7 +2047,11 @@ export function TimelineEditor({
               {te.core.previewSidecar}
             </label>
           )}
-          {sourceUrl && <div className="editor-film-compare"><FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} /></div>}
+          {sourceUrl ? <div className="editor-film-compare"><FilmOriginalPlayer url={sourceUrl} editingPlays={playing} stopEdit={() => setPlaying(false)} onError={refreshMaster} /></div>
+            : !filmWorkspace && src && !still && <div className="editor-film-compare">
+              <FilmOriginalPlayer key={at?.clip.asset_id} url={src} label={core.sentencePlan.original} sourceTime={at?.sourceS}
+                editingPlays={playing} stopEdit={() => setPlaying(false)} onError={() => refreshPreviewLinks(src)} />
+            </div>}
           <CaptionReviewHints cues={captionsOf(model)?.cues ?? []} pictureEnd={picture} />
           {/* The header panel's note about free export and nothing being published, here below the picture on a phone so the controls above start higher. */}
           <p className="m-0 text-center text-xs text-[var(--color-muted)] sm:hidden">
@@ -2016,6 +2111,7 @@ export function TimelineEditor({
               max={Math.max(total, 0.001)}
               step={1 / model.fps}
               value={Math.min(playhead, total)}
+              ref={playheadControl}
               {...scrub}
               aria-label={te.playhead}
               aria-valuetext={fmt(te.timeOf, {
@@ -2063,10 +2159,34 @@ export function TimelineEditor({
             <TimelineViewBar view={view} />
             <TimelineMarkers model={markerModel} locale={locale} position={playhead} onSeek={seekToTime} />
           </div>
+          <SentenceEditPlan onProposal={setProposal} model={model} files={soundFiles} assets={assets} selectedClipId={clip?.id}
+            storageKey={userId ? `ns.sentence-plan:${userId}:${orgId}:${projectId}:${rev}` : null}
+            onSeek={(at, id) => { seekToTime(at); setSelected({ kind: "clip", id }); }}
+            onCaptions={() => {
+              const panel = document.querySelector<HTMLElement>("[data-captions-panel]");
+              panel?.focus();
+              panel?.scrollIntoView({ block: "start" });
+            }}
+            onApply={(next, seconds, asset) => {
+              if (asset) setAssets(a => ({ ...a, [asset.id]: asset }));
+              apply(next);
+              seekToTime(seconds);
+              const hit = clipAt(next, seconds);
+              if (hit) setSelected({ kind: "clip", id: hit.clip.id });
+            }} />
+          <ReferenceRhythm key={guideKey ?? projectId} position={playhead} duration={total} markers={markerModel}
+            guide={referenceGuide} onReview={reviewReferenceFrame} canSplit={canSplitAtPlayhead} onSplit={splitAtPlayhead} />
           <ToolPicker tool={tool} onTool={setTool} />
           <TimelineOverview scroller={view.scroller} clips={clips} selectedClipId={clip?.id}
             playhead={playhead} total={total} onFollowPlayback={view.followPlayback} />
+          {referenceGuide.frames.length > 0 && <ReferenceGuideSteps frames={referenceGuide.frames} fps={model.fps}
+            playhead={playhead} onReview={reviewReferenceFrame} />}
           <TimelineStrip
+            referenceLane={referenceGuide.plan && referenceGuide.frames.length > 0 && (
+              <ReferenceGuideLane frames={referenceGuide.frames} mode={referenceGuide.plan.mode} fps={model.fps}
+                duration={total} playhead={playhead} onReview={reviewReferenceFrame} />
+            )}
+            proposal={proposal}
             rulerScrub={scrub}
             tool={tool}
             marks={marks}
@@ -2086,7 +2206,10 @@ export function TimelineEditor({
             playhead={playhead}
             selected={selected}
             assets={assets}
-            onSelect={setSelected}
+            onSelect={selection => {
+              setSelected(selection);
+              if (selection?.kind === "clip") showClip(selection.id);
+            }}
             onTrim={onTrim}
             onTrimEnd={onTrimEnd}
             beats={model.sounds.flatMap((x) => (beatsBySound[x.id] ? beatTimes(x, beatsBySound[x.id]) : []))}
@@ -2436,6 +2559,7 @@ export function TimelineEditor({
             {improveFor(overlay.asset_id, false)}
             </>
           ) : sound ? (
+            <>
             <SoundInspector
               key={sound.id}
               sound={sound}
@@ -2465,9 +2589,9 @@ export function TimelineEditor({
                     asset={assets[sound.asset_id]}
                     shown={beatsBySound[sound.id] ?? null}
                     onBeats={(id, beats) =>
-                      setBeatsBySound((b) => {
+                      setBeatMeasurements((b) => {
                         const next = { ...b };
-                        if (beats) next[id] = beats;
+                        if (beats) next[id] = { assetId: sound.asset_id, beats };
                         else delete next[id];
                         return next;
                       })
@@ -2477,6 +2601,9 @@ export function TimelineEditor({
               }
               onDelete={() => apply(removeSound(model, sound.id))}
             />
+            {compareVersion()}
+            {improveFor(sound.asset_id, false, sound)}
+            </>
           ) : clip ? (
             <>
             <ClipInspector
@@ -2589,7 +2716,8 @@ export function TimelineEditor({
               onMove={(by) => apply(moveClip(model, clip.id, by))}
               onDelete={() => apply(removeClip(model, clip.id))}
             />
-            {improveFor(clip.asset_id, true)}
+            {compareVersion()}
+            {improveFor(clip.asset_id, true, clip)}
             </>
           ) : text ? (
             <TextInspector
@@ -2619,6 +2747,12 @@ export function TimelineEditor({
         modelsStatus={captionModelsStatus}
         pictureEnd={picture}
         onChange={apply}
+        onVisitCue={time => {
+          const active = clipAt(model, time);
+          setSelected(active ? { kind: "clip", id: active.clip.id } : null);
+          seekToTime(time);
+          playheadControl.current?.focus();
+        }}
         preselect={captionsFor}
       />
 

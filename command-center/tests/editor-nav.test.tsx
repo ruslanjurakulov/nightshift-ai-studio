@@ -328,7 +328,7 @@ describe("no client-side way into the editor's project page", () => {
   it.each([
     ["components/editor/EditorHome.tsx", /<a href=\{path\(`\/editor\/\$\{p\.id\}`\)\}/, /loadDocument\(path\(`\/editor\/\$\{out\.value\.id\}`\)\)/],
     ["components/studio/Desks.tsx", /<a href=\{path\(`\/editor\/\$\{p\.id\}`\)\}/, null],
-    ["components/studio/GenerateSection.tsx", /<a href=\{path\(`\/editor\/\$\{project\}`\)\}/, null],
+    ["components/studio/GenerateSection.tsx", /<a href=\{path\(editorReturnHref\(project, returnTarget\)\)\}/, null],
     ["components/editor/SendToEditor.tsx", null, /loadDocument\(path\(`\/editor\/\$\{out\.value\.id\}/],
   ] as const)("%s goes in by a full load", (file, anchor, load) => {
     const src = readFileSync(join(ROOT, file), "utf8");
@@ -338,8 +338,8 @@ describe("no client-side way into the editor's project page", () => {
 
   it("links whose project address is computed (Add to project, an export-done notification) are full loads too", () => {
     const feed = readFileSync(join(ROOT, "components/studio/JobFeed.tsx"), "utf8");
-    expect(feed).toMatch(/<a\s+href=\{path\(editorAddHref\(/);
-    expect(feed).not.toMatch(/<Link\s+href=\{path\(editorAddHref\(/);
+    expect(feed).toMatch(/<a\s+href=\{path\(projectHref\)\}/);
+    expect(feed).not.toMatch(/<Link\s+href=\{path\(projectHref\)\}/);
     const bell = readFileSync(join(ROOT, "components/shell/NotificationBell.tsx"), "utf8");
     expect(bell.match(/<PageLink\s+href=\{href\}/g)).toHaveLength(2);
     expect(bell).not.toMatch(/<Link\s+href=\{href\}/);

@@ -395,3 +395,36 @@ def test_a_paid_plan_without_a_cap_row_is_refused_never_free_and_never_unlimited
         # to misread.
         out = su.run("update public.subscriptions set plan_id = 'lab_unknown' where org_id = %s", [sc.alice.org])
         assert not out.ok and out.sqlstate == "23503", out
+
+
+def test_research_attempt_lookup_is_read_only_and_scoped_to_the_original_author(conn, sc):
+    lookup = "select public.ai_chat_research_attempt(%s, %s, %s)"
+    tenant = sc.alice
+    args = [tenant.org, tenant.channel, "first-research-0259"]
+    session = tenant.ai_chat_session
+    with as_superuser(conn, commit=False) as su:
+        call = su.value(
+            "insert into public.ai_chat_calls (org_id, user_id, session_id, model, request_id) "
+            "values (%s, %s, %s, 'anthropic-claude-sonnet-5-5', %s) returning id",
+            [tenant.org, tenant.actor.uid, session, args[2]],
+        )
+        with acting(conn, tenant.actor) as user:
+            assert user.value(lookup, args) == {"state": "pending", "session": session}
+            assert user.value(lookup, [tenant.org, sc.bob.channel, args[2]]) is None
+            assert user.value(lookup, [sc.bob.org, tenant.channel, args[2]]) is None
+            assert not user.run("select outcome from public.ai_chat_calls").ok
+        with acting(conn, sc.bob.actor) as other:
+            assert other.value(lookup, args) is None
+        with acting(conn, ANON) as anon:
+            assert not anon.run(lookup, args).ok
+
+        su.rows("update public.ai_chat_calls set outcome = 'vendor_error' where id = %s returning 1", [call])
+        with acting(conn, tenant.actor) as user:
+            assert user.value(lookup, args) == {"state": "unanswered", "session": session}
+        su.rows(
+            "insert into public.ai_chat_messages (session_id, created_by, role, content) "
+            "values (%s, %s, 'assistant', 'Saved answer') returning 1",
+            [session, tenant.actor.uid],
+        )
+        with acting(conn, tenant.actor) as user:
+            assert user.value(lookup, args) == {"state": "answered", "session": session}

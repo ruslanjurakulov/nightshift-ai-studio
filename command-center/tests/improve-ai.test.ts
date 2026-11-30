@@ -8,12 +8,15 @@ import { describe, expect, it } from "vitest";
 import {
   IMPROVE_TOOLS,
   editorAddHref,
+  editorReturnHref,
   improveAvailable,
   improveHref,
   improveTools,
   isImproveKind,
   isStudioTool,
   parseIdParam,
+  parseClipReturnTarget,
+  improveModels,
   sellableToolList,
   type ImproveStudioTool,
 } from "@/lib/creative/improve";
@@ -29,7 +32,7 @@ const PROJECT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 describe("which tools fit which file", () => {
   it("lists exactly the tools that exist for each type", () => {
     expect([...IMPROVE_TOOLS.image]).toEqual(["upscale", "remove_bg", "edit", "i2v"]);
-    expect([...IMPROVE_TOOLS.video]).toEqual(["video_upscale", "captions", "dub", "voice_change"]);
+    expect([...IMPROVE_TOOLS.video]).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
     expect([...IMPROVE_TOOLS.audio]).toEqual(["voice_change", "dub"]);
   });
 
@@ -127,5 +130,32 @@ describe("the copy", () => {
     expect(text).not.toMatch(/owner|viewer|admin|openai|gemini|kling|veo|flux|elevenlabs|higgsfield|krea|topaz|whisper|deepgram/);
     const values = [en.improveAi, ru.improveAi, uz.improveAi].flatMap((d) => flat(d).map(([, v]) => v)).join(" ");
     expect(values).not.toMatch(/\d/);
+  });
+});
+
+describe("video-edit source constraints and clip handoff", () => {
+  const model = { id: "direct-edit", displayName: "Test editor", capabilities: ["video_edit"], beta: false, maxSourceSeconds: 10 };
+  it("keeps the cursor on both return paths and drops malformed offsets independently of the cut", () => {
+    const target = { id: "c4", source: ID, inS: 6.5, outS: 9, offsetMs: 1833 };
+    for (const href of [improveHref("video_edit", ID, PROJECT, { target }), editorReturnHref(PROJECT, target), editorAddHref(PROJECT, ID, target, true)]) {
+      const q = new URL(href!, "https://example.test").searchParams;
+      expect(parseClipReturnTarget(q.get("clip"), q.get("source"), q.get("offset"))).toEqual(target);
+    }
+    for (const bad of ["-1", "NaN", "1e3", ["123"], "123456789012"]) {
+      expect(parseClipReturnTarget("c4:6.5:9", ID, bad)).toEqual({ id: "c4", source: ID, inS: 6.5, outS: 9 });
+    }
+    expect(editorReturnHref(PROJECT)).toBe(`/editor/${PROJECT}`);
+  });
+  it("requires a measured compatible file and an explicit available model", () => {
+    const models = [model, { ...model, id: "preview", preview: true }, { ...model, id: "short", maxSourceSeconds: 4 }];
+    expect(improveModels(models, "video_edit", 9)).toEqual({ models: [model], auto: false });
+    expect(improveModels(models, "video_edit", null)?.models).toEqual([]);
+    expect(improveModels(models, "video_edit", 10.1)?.models).toEqual([]);
+  });
+  it("checks the clip ID, source asset and source interval before restoring context", () => {
+    expect(parseClipReturnTarget("c4:6.5:9", ID)).toEqual({ id: "c4", inS: 6.5, outS: 9, source: ID });
+    for (const value of ["c4:9:6", "c4:0:0", "../x:0:3", "c4:-1:2", "c4:0:Infinity"])
+      expect(parseClipReturnTarget(value, ID)).toBeNull();
+    expect(parseClipReturnTarget("c4:0:2", "foreign")).toBeNull();
   });
 });

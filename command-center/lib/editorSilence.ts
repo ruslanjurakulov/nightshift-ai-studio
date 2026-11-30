@@ -213,6 +213,16 @@ export type EnvelopeResult =
   | { status: "ready"; env: Float32Array; durationS: number; blockS: number }
   | { status: "too_large" | "unavailable" | "busy" | "no_sound" };
 
+/** Measure the original audio blocks touching an exact transcript gap, including its edges. */
+export function isGapQuiet(sound: Extract<EnvelopeResult, { status: "ready" }>, start: number, end: number): boolean | null {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > sound.durationS) return null;
+  const first = Math.floor(start / sound.blockS);
+  const after = Math.ceil(end / sound.blockS);
+  if (first >= after || after > sound.env.length) return null;
+  const threshold = Math.fround(10 ** (SILENCE_DB_DEFAULT / 20));
+  return sound.env.subarray(first, after).every(peak => peak < threshold);
+}
+
 const recent: number[] = [];
 let inFlight = false;
 const cache = new Map<string, Promise<unknown>>();
@@ -274,13 +284,13 @@ async function decodeFile(url: string, knownDurationS: number | null): Promise<D
  * answer is forgotten, so a later try may succeed.
  */
 export function analyseFile<R extends { status: string }>(
-  key: string,
+  key: string | null,
   url: string,
   knownDurationS: number | null,
   make: (d: DecodedSound) => R,
   now: number = Date.now(),
 ): Promise<R | FileProblem> {
-  const hit = cache.get(key) as Promise<R | FileProblem> | undefined;
+  const hit = key === null ? undefined : cache.get(key) as Promise<R | FileProblem> | undefined;
   if (hit) return hit;
   if (!analysisAllowed(now)) return Promise.resolve({ status: "busy" });
   recent.push(now);
@@ -295,10 +305,10 @@ export function analyseFile<R extends { status: string }>(
       inFlight = false;
     }
   })().then((r) => {
-    if (r.status === "unavailable") cache.delete(key);
+    if (key !== null && r.status === "unavailable") cache.delete(key);
     return r;
   });
-  cache.set(key, p as Promise<unknown>);
+  if (key !== null) cache.set(key, p as Promise<unknown>);
   return p;
 }
 

@@ -1,3 +1,5 @@
+import { getChannelPath } from "@/lib/channels-path-server";
+import { isSourceRange } from "@/lib/creative/operations";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { getDictionary } from "@/lib/i18n/server";
@@ -17,7 +19,7 @@ import { loadOperatorPreviewModels, loadStudioModels, loadSwitchedOffModels, rea
 import { loadUpsellCatalog } from "@/lib/server/upsell";
 import { GenerateSection } from "@/components/studio/GenerateSection";
 import { prefillFromQuery, withPreviews, type StudioPrefill } from "@/lib/creative/studio";
-import { cleanLinkWords, parseIdParam, prefillFromImprove } from "@/lib/creative/improve";
+import { cleanLinkWords, parseClipReturnTarget, parseIdParam, prefillFromImprove } from "@/lib/creative/improve";
 import { PENDING_PARAM } from "@/lib/site/prompt-link";
 import { IDEA_PARAM } from "@/lib/site/idea-handoff";
 import { NONCE_RE } from "@/lib/site/pending-attachment";
@@ -130,8 +132,25 @@ export default async function CreatePage({
   // With none of its models offered it fills nothing and the banner says so; it is never pointed at another model.
   const effectAsk = genOrgId ? effectFromQuery(q) : null;
   const effectPick = effectAsk ? resolveEffect(effectAsk.effect, panelModels) : null;
-  const formInitial =
-    effectAsk && effectPick?.state === "ready"
+  const projectId = parseIdParam(q.project);
+  const returnTarget = projectId ? parseClipReturnTarget(q.clip, q.source, q.offset) : null;
+  const range = returnTarget && initial?.capability === "video_edit" && initial.sourceId === returnTarget.source
+    ? [Math.round(returnTarget.inS * 1000), Math.round(returnTarget.outS * 1000)] as const : undefined;
+  const resumeJobId = range ? parseIdParam(q.cut_job) : null;
+  // A damaged timeline link must never open a quote for the full source.
+  if (one(q.tool) === "video_edit" && q.clip !== undefined && !isSourceRange(range)) {
+    const path = await getChannelPath();
+    return <section className="panel mx-auto grid max-w-lg gap-3 p-5">
+      <h1 className="text-lg font-semibold">{t.improveAi.cutUnavailable}</h1>
+      <p className="text-sm text-[var(--color-muted)]">{t.improveAi.reopenCut}</p>
+      <a className="btn-primary min-h-11 justify-self-start px-4" href={path(projectId ? `/editor/${projectId}` : "/editor")}>
+        {projectId ? t.improveAi.backToProject : t.nav.projects}
+      </a>
+    </section>;
+  }
+  const formInitial = initial && range && projectId && returnTarget
+    ? { ...initial, sourceRange: range, editorCut: `${projectId}:${returnTarget.id}` }
+    : effectAsk && effectPick?.state === "ready"
       ? effectPrefill(effectAsk.effect, effectPick.modelId, effectAsk.subject, effectAsk.sourceId)
       : initial;
   // A public animation sample's link (`sample=<its job>`, lib/site/sample-source.ts): resolved here against the shipped showcase data
@@ -329,7 +348,7 @@ export default async function CreatePage({
           // sidebar's rows is a client navigation to the same page, and without a
           // new key the panel would keep the tool it already had.
           <GenerateSection
-            key={`${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
+            key={`${genOrgId}:${projectId ?? ""}:${returnTarget?.id ?? ""}:${resumeJobId ?? ""}:${range?.join("-") ?? ""}:${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
             desk={desk}
             orgId={genOrgId}
             models={panelModels}
@@ -344,7 +363,9 @@ export default async function CreatePage({
             bottomBar={!frame}
             plans={plans}
             // From an editor project ("Improve with AI"): a finished result can be added back to it.
-            project={parseIdParam(q.project)}
+            project={projectId}
+            returnTarget={returnTarget}
+            resumeJobId={resumeJobId}
             // The start box's "AI edit" kept its words in this browser (lib/site/idea-handoff.ts): the composer takes them once.
             idea={ideaPickup}
             sample={sampleSource}

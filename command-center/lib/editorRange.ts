@@ -196,9 +196,12 @@ export function extractRange(
   model: EditorModel,
   from: number,
   to: number,
+  exactBounds = false,
 ): { model: EditorModel; removed: number } | { problem: RangeProblem } {
   const r = cutRange(model, from, to);
   if (typeof r === "string") return { problem: r };
+  // A reviewed transcript range must never snap outwards into surrounding words.
+  if (exactBounds && (ms(r.a) !== ms(from) || ms(r.b) !== ms(to))) return { problem: "too_close" };
   const clips = layout(r.model.clips);
   const keep = keepActiveDialogue(clips.filter((c) => !inside(c, r.a, r.b)));
   if (!keep.length) return { problem: "whole" };

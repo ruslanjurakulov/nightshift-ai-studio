@@ -54,5 +54,10 @@ jobs:
       - name: Install Python dependencies
         run: pip install -c constraints.txt -r requirements.txt
 
+      - name: Install media tools for clip and export tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Run unit tests
         run: python3 -m unittest discover tests -v

@@ -421,6 +421,9 @@ FUNCTIONS: Dict[str, Tuple[bool, bool]] = {
     # the source of a job it holds and attaches the job's library outputs
     "creative_source_problem": SERVICE,
     "creative_job_source": SERVICE,
+    "creative_job_source_checked": SERVICE,
+    "creative_job_segment_source": SERVICE,
+    "video_edit_valid_range": SERVICE,
     "attach_creative_job_assets": SERVICE,
     # voice tools (0050): a recording's length prices the job; read inside
     # creative_price only, never through the API
@@ -808,6 +811,8 @@ sec_owner_brain_0197.extend(TABLES, FUNCTIONS)
 import sec_ai_chat_0199  # noqa: E402
 
 sec_ai_chat_0199.extend(TABLES, FUNCTIONS)
+# Migration 0261 returns only the author’s request state through the public invoker wrapper.
+FUNCTIONS["ai_chat_research_attempt"] = USER
 
 # Migration 0201 (the customer's Nightshift Brain dashboard facts): tests/security/sec_brain_org_facts_0201.py
 import sec_brain_org_facts_0201  # noqa: E402

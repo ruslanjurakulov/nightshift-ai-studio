@@ -86,9 +86,9 @@ export function detectBeats(e: Float32Array, blockS: number): number[] {
 export type BeatsResult = { status: "ready"; beats: number[] } | FileProblem;
 
 /** The beats of a library file, found at most once per page (rate-limited with the silence analysis). */
-export function beatsFor(assetId: string, url: string, knownDurationS: number | null, now: number = Date.now()): Promise<BeatsResult> {
+export function beatsFor(assetId: string | null, url: string, knownDurationS: number | null, now: number = Date.now()): Promise<BeatsResult> {
   return analyseFile(
-    `beats:${assetId}`,
+    assetId === null ? null : `beats:${assetId}`,
     url,
     knownDurationS,
     (d) => {

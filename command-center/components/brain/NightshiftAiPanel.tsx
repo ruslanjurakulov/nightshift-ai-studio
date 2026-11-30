@@ -1,5 +1,7 @@
 "use client";
 
+import { isResearchStarter, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
+import { clearResearchDraft, readResearchDraft, readResearchSend, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -12,6 +14,10 @@ import { CONTACT_HREF, LEGAL } from "@/lib/legal";
 import { formatCredits } from "@/lib/credits";
 import { ChatShell, type ChatTurn } from "@/components/chat/ChatShell";
 import { ChatHistoryFrame, type ChatHistorySource, type HistoryResult } from "@/components/chat/ChatHistory";
+import { channelPath } from "@/lib/channels";
+import { RESEARCH_CARD_IDS, RESEARCH_CONVERSATION_PARAM } from "@/lib/research";
+import { ResearchSourcesList } from "@/components/brain/ResearchSourcesList";
+import { readResearchContext, type ResearchContext } from "@/lib/brain/research-context";
 import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
 import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton";
@@ -51,7 +57,7 @@ import "./nightshift-ai-panel.css";
 
 /** `reserved` / `reserved_until` (0232): turns held by storyboards being written and when the last hold ends; held is not used. */
 type Plan = { used: number | null; limit: number | null; trial_left: number | null; max_input_chars: number; reserved?: number; reserved_until?: string | null };
-type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string };
+type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext };
 type State =
   | { state: "loading" }
   | { state: "hidden" }
@@ -118,7 +124,7 @@ function readLease(v: unknown): PlanLease | null {
            index: typeof o.scenario_index === "number" ? o.scenario_index : null, proposal: typeof o.proposal_id === "number" ? o.proposal_id : null };
 }
 /** The history route's answer, with whether the same request could go differently a moment later (a 503, a dropped connection). */
-type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; message: string; retry: boolean };
+type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; notEnabled?: boolean; message: string; retry: boolean };
 /** Refusals a Retry cannot change: the same press would meet the same answer. */
 const NO_RETRY = [
   "chat_daily_cap", "chat_plan_required", "message_too_long", "session_closed", "short_not_available", "channel_required", "nothing_to_choose",
@@ -148,6 +154,14 @@ const pressId = () => `p${Date.now().toString(36)}${Math.random().toString(36).s
  * press, which would take the turns again. The route's own limit (maxDuration 300 s) bounds the wait.
  */
 const PLAN_WAIT_MS = 310_000;
+// A first turn can take up to the turn route's 300-second budget.
+const RESEARCH_WATCH_MS = 300_000;
+const RESEARCH_CHECK_MS = 5_000;
+type ResearchAttemptRead = HistoryRead<Record<string, unknown>>;
+type ResearchRecovery = {
+  attempt: NonNullable<ReturnType<typeof readResearchSend>>;
+  resend?: () => void;
+};
 type PendingPlan = { rid: string; index: number; title: string; at: number };
 const planKey = (sid: string) => `nightshift-ai-plan:${sid}`;
 function pendingPlan(sid: string): PendingPlan | null {
@@ -169,7 +183,7 @@ function keepPlan(sid: string, p: PendingPlan | null) {
 const HISTORY_ROUTE = "/api/brain/history";
 const INPUT_ID = "ns-ai-input";
 
-type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string } | null };
+type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext } | null };
 type PairedTurn = { key: string; q: string; a: string; msg: Msg | null };
 
 /**
@@ -214,13 +228,15 @@ export function pairTurns(messages: Msg[], noAnswer: string): PairedTurn[] {
   return out;
 }
 
-export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, fresh = false, takeIdea = false }: {
+export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, researchDraftScope = null, researchPreview, fresh = false, takeIdea = false }: {
   channelId: string | null;
   channelSlug: string;
   /** The first name the greeting uses (lib/owner-console/greeting.ts firstNameOf); none: a plain hello, never an address. */
   greetingName?: string | null;
   initialSession?: string | null;
   initialPrompt?: string | null;
+  researchDraftScope?: ResearchDraftScope | null;
+  researchPreview?: ReactNode;
   fresh?: boolean;
   takeIdea?: boolean;
 }) {
@@ -270,6 +286,26 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   // The models the server chose for the draft (the choose answer), named on the card; null = not chosen yet on this screen.
   const [models, setModels] = useState<FilmModels | null>(null);
   const [prefill, setPrefill] = useState<string | null>(initialPrompt ?? null);
+  const [activeResearchDraft, setActiveResearchDraft] = useState(researchDraftScope);
+  const [watchedFirstSend, setWatchedFirstSend] = useState<ResearchRecovery | null>(null);
+  const [composerVersion, setComposerVersion] = useState(0);
+  const [consumedDraft, setConsumedDraft] = useState<string | null>(null);
+  const researchDraft = useMemo(() => activeResearchDraft ? {
+    read: () => readResearchDraft(activeResearchDraft),
+    write: (text: string) => saveResearchDraft(activeResearchDraft, text),
+  } : null, [activeResearchDraft]);
+
+  const leaveResearchDraft = useCallback((options: { sent?: string; discard?: boolean } = {}) => {
+    if (!activeResearchDraft) return;
+    // Opening recovered history can remount the composer before the storage-backed field has rendered.
+    const followUp = options.sent !== undefined ? readResearchDraft(activeResearchDraft) : null;
+    if (options.discard || options.sent !== undefined) clearResearchDraft(activeResearchDraft);
+    if (options.sent !== undefined) setConsumedDraft(options.sent);
+    else setComposerVersion((version) => version + 1);
+    setActiveResearchDraft(null);
+    setWatchedFirstSend(null);
+    setPrefill(followUp?.trim() !== options.sent ? followUp : null);
+  }, [activeResearchDraft]);
   const [busy, setBusy] = useState(false);
   /** The words in flight, or the ones whose turn failed: drawn as the person's bubble under the thread until answered. */
   const [asking, setAsking] = useState<string | null>(null);
@@ -306,18 +342,21 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [opening, setOpening] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const openingRequest = useRef<symbol | null>(null);
-  const beginOpen = useCallback(() => {
+  // Opening another chat invalidates any older background response, even if the new read has already finished.
+  const historyReadVersion = useRef(0);
+  const beginOpen = useCallback((silent = false) => {
     const request = Symbol();
     const scope = selectedSession.current;
     const signal = life.current?.signal;
+    historyReadVersion.current++;
     openingRequest.current = request;
-    setOpening(true);
+    if (!silent) setOpening(true);
     return {
       current: () => openingRequest.current === request && selectedSession.current === scope && !signal?.aborted,
       finish: () => {
         if (openingRequest.current !== request) return;
         openingRequest.current = null;
-        if (!signal?.aborted) setOpening(false);
+        if (!silent && !signal?.aborted) setOpening(false);
       },
     };
   }, []);
@@ -342,7 +381,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return id;
   };
 
-  const announce = useCallback((sid: string, b: Brief | null) => {
+  const announce = useCallback((sid: string, b: Brief | null, submittedText?: string) => {
     if (typeof window === "undefined") return;
     dispatchBrainCanvas({ kind: "brief", detail: { session_id: sid, updated_at: new Date().toISOString() } });
     const u = new URL(window.location.href);
@@ -351,10 +390,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       u.searchParams.set("brain", sid);
       if (newSession) u.searchParams.delete("film");
       u.searchParams.delete("ai");
+      if (isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM))) {
+        u.searchParams.delete(RESEARCH_STARTER_PARAM);
+        setPrefill(null);
+        leaveResearchDraft({ sent: submittedText });
+      }
       window.history.replaceState(null, "", u.toString());
     }
     if (b) setBrief(b);
-  }, []);
+  }, [leaveResearchDraft]);
 
   // A ref: the router's identity is not a reason to read the conversation again.
   const router = useRouter();
@@ -366,6 +410,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Back to a new chat, the state only (the URL is the caller's). */
   const clear = useCallback(() => {
+    historyReadVersion.current++;
+    setWatchedFirstSend(null);
     setRestoreFailed(false);
     setOffer?.(null);
     setSession(null);
@@ -411,16 +457,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const historyCall = useCallback(
     // `failed` is what a passing failure is called: opening one chat, or (the list's own words) loading the chats.
-    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed): Promise<HistoryRead<T>> => {
+    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed, signal?: AbortSignal): Promise<HistoryRead<T>> => {
       try {
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store", signal });
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (res.ok && body) return { ok: true, value: read(body) };
         const err = typeof body?.error === "string" ? body.error : "";
         if (err === "gone") return { ok: false, gone: true, message: c.history.gone, retry: false };
         // A refusal that the same request would meet again is said without "try again", and offers no Retry.
         if (res.status === 401) return { ok: false, message: c.errors.session_ended, retry: false };
-        if (err === "not_enabled") return { ok: false, message: c.errors.not_enabled, retry: false };
+        if (err === "not_enabled") return { ok: false, notEnabled: true, message: c.errors.not_enabled, retry: false };
         if (res.status === 403) return { ok: false, message: c.history.forbidden, retry: false };
         if (res.status === 400) return { ok: false, message: c.history.badRequest, retry: false };
         if (res.status === 404) return { ok: false, message: c.history.notHere, retry: false };
@@ -434,7 +480,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One of this person's conversations here, through the scoped history route; switching to another clears the last one's film. */
   const loadSession = useCallback(
-    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<null>> => {
+    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<{ hasAnswer: boolean }>> => {
       const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`), (b) => b);
       if (!current()) return { ok: false, message: c.history.busy, retry: false };
       if (!r.ok) return r;
@@ -455,16 +501,21 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setChanging(null);
       setBrief(d.brief && d.brief.version === 1 ? d.brief : null);
       setMessages((d.messages ?? []).map((m) => ({
-        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState,
+        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState, researchContext: m.payload?.researchContext,
       })));
-      return { ok: true, value: null };
+      return { ok: true, value: { hasAnswer: (d.messages ?? []).some((m) => m.role === "assistant") } };
     },
     [c.history.busy, historyCall, historyUrl, setLive, setSession],
   );
 
   /** Retry under the same history guard as a first open. */
-  const reopen = useRef<(sid: string) => Promise<void>>(async () => {});
-  reopen.current = async (sid: string) => {
+  const reopen = useRef<(sid: string, submittedResearch?: string) => Promise<void>>(async () => {});
+  const awaitResearchAnswer = (sid: string, submitted: string) => {
+    setAsking(null);
+    setRestoreFailed(true);
+    setProblem({ text: c.researchAnswerPending, retryLabel: c.checkAgain, retry: () => void reopen.current(sid, submitted) });
+  };
+  reopen.current = async (sid: string, submittedResearch?: string) => {
     if (inFlight.current || openingRequest.current) return;
     const restore = beginOpen();
     setProblem(null);
@@ -472,7 +523,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const r = await loadSession(sid, restore.current);
       if (!restore.current()) return;
       if (r.ok) {
-        // The words a duplicate press left on screen are in the conversation now.
+        if (submittedResearch !== undefined) {
+          if (!r.value.hasAnswer) return awaitResearchAnswer(sid, submittedResearch);
+          announce(sid, null, submittedResearch);
+        }
         setAsking(null);
         return;
       }
@@ -481,11 +535,142 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         forget(sid);
         setReloadKey((k) => k + 1);
       }
-      setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      setProblem({ text: r.message, retryLabel: submittedResearch !== undefined ? c.checkAgain : undefined,
+        retry: r.retry ? () => void reopen.current(sid, submittedResearch) : null });
     } finally {
       restore.finish();
     }
   };
+
+  // Refreshing or losing a reply never retries a write. Discover an accepted first send through scoped history.
+  const readFirstSend = useCallback((requestId: string, signal?: AbortSignal) =>
+    historyCall(historyUrl(`attempt=${encodeURIComponent(requestId)}`), (body) => body, c.history.failed, signal),
+  [historyCall, historyUrl, c.history.failed]);
+  const recoverFirstSend = useRef<(current: () => boolean, recovery?: ResearchRecovery, known?: ResearchAttemptRead) => Promise<void>>(async () => {});
+  async function checkFirstSend(recovery?: ResearchRecovery, known?: ResearchAttemptRead) {
+    if (inFlight.current || openingRequest.current) return;
+    // A periodic read proving the answer is still pending should leave the composer and focus alone.
+    const restore = beginOpen(known?.ok === true && known.value.state === "pending");
+    try {
+      await recoverFirstSend.current(restore.current, recovery, known);
+    } finally {
+      restore.finish();
+    }
+  }
+  const checkFirstSendRef = useRef(checkFirstSend);
+  checkFirstSendRef.current = checkFirstSend;
+  recoverFirstSend.current = async (current, recovery, known) => {
+    if (!activeResearchDraft) return;
+    const attempt = recovery?.attempt ?? readResearchSend(activeResearchDraft);
+    if (!attempt) return;
+    const request = recovery ?? { attempt };
+    const retry = () => void checkFirstSend(request);
+    const watch = () => setWatchedFirstSend((previous) => previous?.attempt.requestId === attempt.requestId ? previous : request);
+    const showPending = () => {
+      watch();
+      setRestoreFailed(true);
+      setProblem((previous) => previous?.code === "research_pending"
+        ? previous : { text: c.researchAnswerPending, code: "research_pending", retryLabel: c.checkAgain, retry });
+    };
+    const r = known ?? await readFirstSend(attempt.requestId);
+    if (!current()) return;
+    // Before 0261, keep the explicit same-ID retry. When the read actually failed, retry the read first.
+    if ((r.ok && r.value.state === "not_found") || (!r.ok && r.notEnabled)) {
+      setWatchedFirstSend(null);
+      setProblem(recovery?.resend ? { text: c.errors.unavailable, retry: recovery.resend } : null);
+      setRestoreFailed(false);
+      return;
+    }
+    if (!r.ok) {
+      setRestoreFailed(true);
+      if (r.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem((previous) => r.retry && previous?.code === "research_pending" ? previous : {
+        text: r.message, code: r.retry ? "research_unconfirmed" : undefined, retryLabel: c.checkAgain, retry: r.retry ? retry : null,
+      });
+      return;
+    }
+    const { state, session: sid } = r.value;
+    if ((state !== "pending" && state !== "answered" && state !== "unanswered")
+      || typeof sid !== "string" || !UUID_RE.test(sid)) return;
+    if (state === "pending") {
+      showPending();
+      return;
+    }
+    const chat = await loadSession(sid, current);
+    if (!current()) return;
+    if (!chat.ok) {
+      setRestoreFailed(true);
+      if (chat.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem({ text: chat.message, retryLabel: c.checkAgain, retry: chat.retry ? retry : null });
+      return;
+    }
+    if (state === "answered" && !chat.value.hasAnswer) {
+      showPending();
+      return;
+    }
+    announce(sid, null, attempt.text);
+    setReloadKey((key) => key + 1);
+    setAsking(null);
+    setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
+  };
+
+  useEffect(() => {
+    if (!watchedFirstSend) return;
+    const recovery = watchedFirstSend;
+    const { requestId } = recovery.attempt;
+    const controller = new AbortController();
+    const scope = selectedSession.current;
+    const until = Date.now() + RESEARCH_WATCH_MS;
+    const canWatch = () => !controller.signal.aborted && selectedSession.current === scope && Date.now() < until
+      && document.visibilityState !== "hidden" && navigator.onLine !== false;
+    let timer: ReturnType<typeof setTimeout>;
+    let checking = false;
+
+    function expire() {
+      controller.abort();
+      clearTimeout(timer);
+      setWatchedFirstSend((current) => current === recovery ? null : current);
+    }
+
+    function schedule() {
+      if (canWatch()) timer = setTimeout(() => void check(), RESEARCH_CHECK_MS);
+    }
+
+    async function check() {
+      if (checking) return;
+      clearTimeout(timer);
+      if (!canWatch()) return;
+      if (inFlight.current || openingRequest.current) return schedule();
+      checking = true;
+      try {
+        const version = historyReadVersion.current;
+        const result = await readFirstSend(requestId, controller.signal);
+        if (!canWatch() || historyReadVersion.current !== version) return;
+        if (result.ok || !result.retry) {
+          await checkFirstSendRef.current(recovery, result);
+        }
+      } finally {
+        checking = false;
+        schedule();
+      }
+    }
+
+    // Wake immediately on reconnect or return to this tab, rather than running intervals in the background.
+    const resume = () => void check();
+    const expiry = setTimeout(expire, RESEARCH_WATCH_MS);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    schedule();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [readFirstSend, watchedFirstSend]);
 
   const read = useCallback(async () => {
     const restore = beginOpen();
@@ -508,7 +693,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
       if (!sid || sessionRef.current !== sid) clear();
-      if (!sid) return;
+      if (!sid) {
+        if (fresh) await recoverFirstSend.current(restore.current);
+        return;
+      }
       const r = await loadSession(sid, restore.current);
       if (!restore.current() || r.ok) return;
       // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
@@ -675,7 +863,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     <div className={bare ? "ns-ai-problem ns-ai-problem--bare" : "ns-ai-problem"} role="alert" data-problem={p.code || undefined}>
       <p className="m-0 flex items-start gap-2">
         <TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" />
-        <span>{p.text}</span>
+        <span>{watchedFirstSend && p.code === "research_pending" ? c.researchWatching
+          : watchedFirstSend && p.code === "research_unconfirmed" ? c.researchCheckingOnReconnect : p.text}</span>
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">
@@ -760,20 +949,45 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     let finishedSession = sessionRef.current;
     const openedNull = finishedSession === null;
     const current = pressScope();
+    const researchStart = openedNull && activeResearchDraft && body.action === "start" && typeof body.request_id === "string"
+      ? { text: label, requestId: body.request_id } : null;
+    // Use the request already in memory here, including when the browser has blocked sessionStorage.
+    const recoverInterruptedStart = async () => {
+      if (!researchStart || !current(finishedSession)) return false;
+      const restore = beginOpen();
+      try {
+        await recoverFirstSend.current(restore.current, { attempt: researchStart, resend: () => void run(label, body) });
+        if (restore.current()) finishedSession = sessionRef.current;
+      } finally {
+        restore.finish();
+      }
+      return false;
+    };
     dispatchBrainCanvas({ kind: "activity", detail: { session_id: finishedSession, phase: "thinking" } });
     try {
       const answer = await post(body, current, finishedSession);
       if (!answer) return false;
       const { res, d } = answer;
       const sid = (d.session as { id?: string } | undefined)?.id ?? finishedSession;
+      // A truncated success or an unstructured gateway error did not tell us whether the server took the turn.
+      if (researchStart && !sid && (res.ok || (res.status >= 500 && typeof d.error !== "string"))) {
+        return await recoverInterruptedStart();
+      }
       if (res.status === 409 && d.error === "duplicate_request") {
         // That press already went through (a network retry): show what the server has, add nothing.
         const prior = finishedSession;
         const r = sid ? await loadSession(sid, () => current(prior)) : null;
         if (r?.ok) finishedSession = sid;
         if (!current(finishedSession)) return false;
+        if (researchStart && sid && r?.ok && !r.value.hasAnswer) {
+          awaitResearchAnswer(sid, label);
+          return false;
+        }
+        if (researchStart && !sid) {
+          return await recoverInterruptedStart();
+        }
         if (!sid || !r || r.ok) {
-          if (sid) announce(sid, null);
+          if (sid) announce(sid, null, label);
           setAsking(null);
           return true;
         }
@@ -783,7 +997,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           forget(sid);
           setReloadKey((k) => k + 1);
         }
-        setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+        if (researchStart && r.retry) setRestoreFailed(true);
+        setProblem({ text: r.message, retryLabel: researchStart ? c.checkAgain : undefined,
+          retry: r.retry ? () => void reopen.current(sid, researchStart ? label : undefined) : null });
         return false;
       }
       // A chat the server just created is listed straight away.
@@ -823,13 +1039,14 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         setMessages((m) => [
           ...m,
           ...(label ? [{ key: localKey("u"), role: "user" as const, content: label }] : []),
-          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string },
+          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string, researchContext: readResearchContext(d.researchContext) },
         ]);
-        announce(sid, (d.brief as Brief) ?? null);
-      } else if (sid) announce(sid, null);
+        announce(sid, (d.brief as Brief) ?? null, label);
+      } else if (sid) announce(sid, null, label);
       setAsking(null);
       return true;
     } catch {
+      if (researchStart) return await recoverInterruptedStart();
       if (current(finishedSession)) setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
       return false;
     } finally {
@@ -869,7 +1086,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (changing) closeChange(false);
     // While a question card is open the box is its "own answer" (the card's options are buttons above it).
     if (card && step === "asking" && session) return answer(null, words);
-    const request_id = pressId();
+    const request_id = activeResearchDraft && !session ? researchSendId(activeResearchDraft, words, pressId) : pressId();
     return run(words, session ? { action: "turn", session, text: words, request_id } : { action: "start", channel: channelId, prompt: words, request_id });
   };
   /**
@@ -1088,7 +1305,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     clearBrainActivity();
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
-    if (!u.searchParams.has("brain")) return;
+    const researchEntry = isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM));
+    if (researchEntry) {
+      leaveResearchDraft({ discard: true });
+      u.searchParams.delete(RESEARCH_STARTER_PARAM);
+    }
+    if (!u.searchParams.has("brain")) {
+      if (researchEntry) window.history.replaceState(null, "", u.toString());
+      return;
+    }
     u.searchParams.delete("film");
     // The same path as forget(): the canvas draws ?brain= from the page's props, so a history.replaceState left it drawing the old
     // conversation beside the new chat (#900's leftover). A replace, so Back does not return to it; the re-read it causes is skipped.
@@ -1131,7 +1356,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setProblem(null);
       setAsking(null);
       announce(id, null);
-      return r;
+      return { ok: true, value: null };
     } finally {
       read.finish();
     }
@@ -1375,9 +1600,25 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     const last = i === paired.length - 1;
     const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (options ?? []) : [];
     const facts = m && m.scenarios?.length ? (m.factsState === "none" ? c.factsNone : m.factsState === "unknown" ? c.factsUnknown : null) : null;
-    const extra = facts || scenarios.length > 0 || (last && hasTail) ? (
+    const research = m?.researchContext;
+    const extra = facts || research || scenarios.length > 0 || (last && hasTail) ? (
       <>
-        {facts && <p className="chat-note">{facts}</p>}
+        {facts && !research && <p className="chat-note">{facts}</p>}
+        {research && (
+          <details className="chat-note">
+            <summary className="cursor-pointer min-h-11 content-center">{c.researchContext.title}</summary>
+            <ResearchSourcesList context={research} labels={c.researchContext} locale={locale} renderLink={channelId && session ? (kind) => (
+              <a
+                href={channelPath(channelSlug, `/research?${RESEARCH_CONVERSATION_PARAM}=${encodeURIComponent(session)}#${RESEARCH_CARD_IDS[kind]}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chat-meter-link"
+              >
+                {c.researchContext.openCurrent}<span className="sr-only"> {fmt(c.researchContext.openCurrentContext, { category: c.researchContext[kind] })}</span>
+              </a>
+            ) : undefined} />
+          </details>
+        )}
         {scenarios.length > 0 && (
           <div className="ns-ai-proposals grid gap-2">
             {scenarios.map((option, k) => (
@@ -1446,6 +1687,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const chat = (lead?: ReactNode) => (
     <ChatShell
+      key={composerVersion}
       lead={lead}
       headerAction={<StudioAiCollapseButton />}
       contained
@@ -1482,9 +1724,11 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       disabled={blocked}
       switchingSession={opening}
       sendBlocked={restoreFailed}
-      status={status}
+      status={activeResearchDraft && !viewer && researchPreview ? <>{status}{researchPreview}</> : status}
       meter={meter}
       prefill={prefill}
+      draft={researchDraft}
+      consumedDraft={consumedDraft}
       starters={!opening && !session ? {
         label: c.shell.starters,
         items: [
