@@ -688,13 +688,15 @@
   text-decoration: none;
 }
 .hc-asset-art {
+  position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 9;
+  overflow: hidden;
   color: var(--color-primary);
   background: linear-gradient(140deg, var(--color-accent-soft), var(--color-panel-2));
 }
-.hc-asset-art img { width: 100%; height: 100%; object-fit: cover; }
+.hc-asset-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .hc-asset-name {
   overflow: hidden;
   padding: .35rem .45rem;

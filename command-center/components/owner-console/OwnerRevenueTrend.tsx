@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined } from "lucide-react";
+import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import Link from "next/link";
 import { DrillChart } from "@/components/owner-analytics/DrillChart";
 import type { Dictionary } from "@/lib/i18n";
@@ -15,7 +15,7 @@ export function OwnerRevenueTrend({ trend, t }: { trend: MoneyPoint[]; t: Dictio
     <section className="oc-card oc-revenue-chart">
       <div className="oc-chart-head">
         <h2 className="oc-h2"><ChartNoAxesCombined size={17} aria-hidden />{d.revenueOverTime}</h2>
-        <Link href="/owner-analytics/revenue?period=30d" className="oc-tool" aria-label={t.ownerConsole.tools.analyticsRevenue}>{d.preset30d}<span aria-hidden>↗</span></Link>
+        <Link href="/owner-analytics/revenue?period=30d" className="oc-tool" aria-label={t.ownerConsole.tools.analyticsRevenue}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
       </div>
       <DrillChart title={d.revenueOverTime} unit="usd" area series={series} />
     </section>
