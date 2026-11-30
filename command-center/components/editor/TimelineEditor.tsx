@@ -2701,6 +2701,12 @@ export function TimelineEditor({
         modelsStatus={captionModelsStatus}
         pictureEnd={picture}
         onChange={apply}
+        onVisitCue={time => {
+          const active = clipAt(model, time);
+          setSelected(active ? { kind: "clip", id: active.clip.id } : null);
+          seekToTime(time);
+          playheadControl.current?.focus();
+        }}
         preselect={captionsFor}
       />
 

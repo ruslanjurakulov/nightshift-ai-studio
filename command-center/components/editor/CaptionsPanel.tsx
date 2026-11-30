@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Captions as CaptionsIcon, Download, FileUp, Merge, Plus, Scissors, Trash2 } from "lucide-react";
+import { Captions as CaptionsIcon, Download, FileUp, LocateFixed, Merge, Plus, Scissors, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { MAX_CUES, formatTime, type EditorAsset, type EditorModel } from "@/lib/editor";
@@ -33,6 +33,7 @@ import {
   splitCue,
   styleFor,
   updateCue,
+  type Cue,
   type CaptionJob,
   type CaptionLanguage,
   type CaptionPresetId,
@@ -41,6 +42,7 @@ import {
 } from "@/lib/captions";
 import { IMPORT_MAX_BYTES, addCue, captionsFromImport, parseCaptionFile } from "@/lib/captionCues";
 import { isCaptionStyleId } from "@/lib/captionStyleTable";
+import { formatTimecode } from "@/components/ui/Timecode";
 import { CaptionStylesPicker } from "./CaptionStylesPicker";
 import {
   apiErrorMessage,
@@ -102,6 +104,49 @@ export function recordingsOf(model: EditorModel, assets: Record<string, EditorAs
   return out;
 }
 
+/** Seek to the first project frame displaying the cue; a sub-frame cue can still be inspected at its exact start. */
+function cuePreviewTime(start: number, end: number, fps: number) {
+  const frame = Math.ceil(start * fps - 1e-9) / fps;
+  return frame >= start && frame < end ? frame : start;
+}
+
+/** Match pasted transcripts, including the commonly typed variants of the Uzbek apostrophe. */
+function captionSearchText(text: string, locale: string) {
+  return text.normalize("NFKC").toLocaleLowerCase(locale).replace(/[ʻʼ‘’`]/g, "'").replace(/\s+/g, " ").trim();
+}
+
+function CaptionLookup({ cues, fps, onVisit }: { cues: readonly Cue[]; fps: number; onVisit: (time: number) => void }) {
+  const { t, fmt, locale } = useI18n();
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(CUES_SHOWN);
+  const needle = captionSearchText(query, locale);
+  const matches = useMemo(() => needle
+    ? cues.map((cue, index) => ({ cue, index })).filter(({ cue }) => captionSearchText(cue.text, locale).includes(needle))
+    : [], [cues, locale, needle]);
+  return <div className="grid min-w-0 gap-2">
+    <label className="grid gap-1 text-sm">
+      {t.captions.searchCues}
+      <input type="search" value={query} maxLength={500} className={`${fieldClass} min-h-11`}
+        onChange={event => { setQuery(event.target.value); setLimit(CUES_SHOWN); }} />
+    </label>
+    {needle && <>
+      <p role="status" className="m-0 text-xs text-[var(--color-muted)]">{fmt(t.captions.searchMatches, { n: matches.length })}</p>
+      {matches.length > 0 && <ul aria-label={t.captions.searchCues} className="m-0 grid max-h-64 list-none gap-1 overflow-y-auto p-0">
+        {matches.slice(0, limit).map(({ cue, index }) => <li key={cue.id}>
+          <button type="button" onClick={() => onVisit(cuePreviewTime(cue.start_s, cue.end_s, fps))}
+            className="btn-quiet flex min-h-11 w-full min-w-0 items-center gap-2 px-3 text-left">
+            <span className="shrink-0 tabular-nums">{formatTimecode(cuePreviewTime(cue.start_s, cue.end_s, fps), "frames", { fps })}</span>
+            <span className="sr-only">{fmt(t.captions.cueText, { n: index + 1 })}</span>
+            <span className="min-w-0 break-words whitespace-pre-line">{cue.text}</span>
+          </button>
+        </li>)}
+      </ul>}
+      {matches.length > limit && <button type="button" className={`${quietBtn} min-h-11 justify-self-start`}
+        onClick={() => setLimit(n => n + CUES_SHOWN)}>+{Math.min(CUES_SHOWN, matches.length - limit)}</button>}
+    </>}
+  </div>;
+}
+
 function CueRow({
   n,
   text,
@@ -109,6 +154,7 @@ function CueRow({
   end,
   warning,
   onText,
+  onVisit,
   onTimes,
   onDelete,
   onMerge,
@@ -121,6 +167,7 @@ function CueRow({
   end: number;
   warning: "empty" | "too_long" | null;
   onText: (v: string) => void;
+  onVisit?: () => void;
   onTimes: (s: number, e: number) => void;
   onDelete: () => void;
   /** null = this is the last caption, there is nothing to join it with. */
@@ -207,6 +254,9 @@ function CueRow({
         </label>
       </div>
       <div className="flex flex-wrap gap-2">
+        {onVisit && <button type="button" onClick={onVisit} aria-label={where(tc.visitCue)} className={`${quietBtn} min-h-11`}>
+          <LocateFixed className="size-3.5" aria-hidden />{formatTime(start)}
+        </button>}
         <button type="button" onClick={onSplit} aria-label={where(tc.splitCueN)} className={quietBtn}>
           <Scissors className="size-3.5" aria-hidden />
           {tc.splitCue}
@@ -278,6 +328,7 @@ export function CaptionsPanel({
   models,
   modelsStatus = "ok",
   pictureEnd,
+  onVisitCue,
   onChange,
   preselect = null,
 }: {
@@ -293,6 +344,7 @@ export function CaptionsPanel({
    */
   modelsStatus?: "ok" | "not_enabled" | "error";
   pictureEnd: number;
+  onVisitCue?: (time: number) => void;
   /** `group`: the changes of one gesture (a slider drag) are one undo step. */
   onChange: (next: EditorModel, group?: string) => void;
   /** "Improve with AI" → Captions on a clip: that clip's recording is the one picked (a new nonce re-picks). */
@@ -940,6 +992,7 @@ export function CaptionsPanel({
         ) : (
           <>
             <p className="m-0 text-xs text-[var(--color-muted)]">{tc.burnedNote}</p>
+            {onVisitCue && <CaptionLookup cues={cues} fps={model.fps} onVisit={onVisitCue} />}
             <ul className="m-0 flex max-h-[420px] list-none flex-col gap-2 overflow-y-auto p-0 pr-1">
               {cues.slice(0, shown).map((c, i) => (
                 <CueRow
@@ -949,6 +1002,7 @@ export function CaptionsPanel({
                   start={c.start_s}
                   end={c.end_s}
                   warning={warnings[c.id] === "empty" || warnings[c.id] === "too_long" ? warnings[c.id] : null}
+                  onVisit={onVisitCue && (() => onVisitCue(cuePreviewTime(c.start_s, c.end_s, model.fps)))}
                   onText={(v) => onChange(updateCue(model, c.id, { text: v }))}
                   onTimes={(s, e) => onChange(updateCue(model, c.id, { start_s: s, end_s: e }))}
                   onDelete={() => onChange(removeCue(model, c.id))}
