@@ -15,6 +15,7 @@ export const aiChatRu: AiChatDictionary = {
   factsUnknown: "Данные канала сейчас не удалось прочитать, поэтому идеи основаны только на теме.",
   researchAnswerPending: "Сообщение сохранено. Ответ пока недоступен. Проверьте этот же диалог ещё раз.",
   researchWatching: "Сообщение сохранено. Пока вкладка открыта, Studio проверяет, появился ли ответ.",
+  researchCheckingOnReconnect: "Studio не удалось подтвердить отправку. Как только связь восстановится, Studio проверит тот же запрос.",
   researchAnswerUnavailable: "Предыдущее сообщение сохранено. В этом диалоге для него нет сохранённого ответа.",
   researchContext: {
     openCurrent: "Открыть текущие данные",

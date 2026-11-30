@@ -344,19 +344,19 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const openingRequest = useRef<symbol | null>(null);
   // Opening another chat invalidates any older background response, even if the new read has already finished.
   const historyReadVersion = useRef(0);
-  const beginOpen = useCallback(() => {
+  const beginOpen = useCallback((silent = false) => {
     const request = Symbol();
     const scope = selectedSession.current;
     const signal = life.current?.signal;
     historyReadVersion.current++;
     openingRequest.current = request;
-    setOpening(true);
+    if (!silent) setOpening(true);
     return {
       current: () => openingRequest.current === request && selectedSession.current === scope && !signal?.aborted,
       finish: () => {
         if (openingRequest.current !== request) return;
         openingRequest.current = null;
-        if (!signal?.aborted) setOpening(false);
+        if (!silent && !signal?.aborted) setOpening(false);
       },
     };
   }, []);
@@ -549,7 +549,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const recoverFirstSend = useRef<(current: () => boolean, recovery?: ResearchRecovery, known?: ResearchAttemptRead) => Promise<void>>(async () => {});
   async function checkFirstSend(recovery?: ResearchRecovery, known?: ResearchAttemptRead) {
     if (inFlight.current || openingRequest.current) return;
-    const restore = beginOpen();
+    // A periodic read proving the answer is still pending should leave the composer and focus alone.
+    const restore = beginOpen(known?.ok === true && known.value.state === "pending");
     try {
       await recoverFirstSend.current(restore.current, recovery, known);
     } finally {
@@ -562,35 +563,51 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (!activeResearchDraft) return;
     const attempt = recovery?.attempt ?? readResearchSend(activeResearchDraft);
     if (!attempt) return;
-    const retry = () => void checkFirstSend(recovery ?? { attempt });
+    const request = recovery ?? { attempt };
+    const retry = () => void checkFirstSend(request);
+    const watch = () => setWatchedFirstSend((previous) => previous?.attempt.requestId === attempt.requestId ? previous : request);
+    const showPending = () => {
+      watch();
+      setRestoreFailed(true);
+      setProblem((previous) => previous?.code === "research_pending"
+        ? previous : { text: c.researchAnswerPending, code: "research_pending", retryLabel: c.checkAgain, retry });
+    };
     const r = known ?? await readFirstSend(attempt.requestId);
     if (!current()) return;
     // Before 0259, keep the explicit same-ID retry. When the read actually failed, retry the read first.
-    if ((r.ok && r.value.state === "not_found") || (!r.ok && r.notEnabled && recovery?.resend)) {
+    if ((r.ok && r.value.state === "not_found") || (!r.ok && r.notEnabled)) {
       setWatchedFirstSend(null);
       setProblem(recovery?.resend ? { text: c.errors.unavailable, retry: recovery.resend } : null);
       setRestoreFailed(false);
       return;
     }
     if (!r.ok) {
-      if (recovery?.resend) setRestoreFailed(true);
-      if (r.retry || recovery?.resend) setProblem({ text: r.message, retryLabel: c.checkAgain, retry: r.retry ? retry : null });
+      setRestoreFailed(true);
+      if (r.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem((previous) => r.retry && previous?.code === "research_pending" ? previous : {
+        text: r.message, code: r.retry ? "research_unconfirmed" : undefined, retryLabel: c.checkAgain, retry: r.retry ? retry : null,
+      });
       return;
     }
     const { state, session: sid } = r.value;
     if ((state !== "pending" && state !== "answered" && state !== "unanswered")
       || typeof sid !== "string" || !UUID_RE.test(sid)) return;
     if (state === "pending") {
-      setWatchedFirstSend((previous) => previous?.attempt.requestId === attempt.requestId ? previous : recovery ?? { attempt });
-      setRestoreFailed(true);
-      setProblem({ text: c.researchAnswerPending, code: "research_pending", retryLabel: c.checkAgain, retry });
+      showPending();
       return;
     }
     const chat = await loadSession(sid, current);
     if (!current()) return;
-    if (!chat.ok || (state === "answered" && !chat.value.hasAnswer)) {
+    if (!chat.ok) {
       setRestoreFailed(true);
-      setProblem({ text: chat.ok ? c.researchAnswerPending : chat.message, retryLabel: c.checkAgain, retry });
+      if (chat.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem({ text: chat.message, retryLabel: c.checkAgain, retry: chat.retry ? retry : null });
+      return;
+    }
+    if (state === "answered" && !chat.value.hasAnswer) {
+      showPending();
       return;
     }
     announce(sid, null, attempt.text);
@@ -606,8 +623,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     const controller = new AbortController();
     const scope = selectedSession.current;
     const until = Date.now() + RESEARCH_WATCH_MS;
-    const canWatch = () => Date.now() < until && document.visibilityState !== "hidden" && navigator.onLine !== false;
+    const canWatch = () => !controller.signal.aborted && selectedSession.current === scope && Date.now() < until
+      && document.visibilityState !== "hidden" && navigator.onLine !== false;
     let timer: ReturnType<typeof setTimeout>;
+    let checking = false;
 
     function expire() {
       controller.abort();
@@ -616,33 +635,40 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
 
     function schedule() {
-      if (controller.signal.aborted) return;
-      const remaining = until - Date.now();
-      if (remaining <= 0) return expire();
-      timer = setTimeout(() => void check(), Math.min(RESEARCH_CHECK_MS, remaining));
+      if (canWatch()) timer = setTimeout(() => void check(), RESEARCH_CHECK_MS);
     }
 
     async function check() {
+      if (checking) return;
+      clearTimeout(timer);
+      if (!canWatch()) return;
+      if (inFlight.current || openingRequest.current) return schedule();
+      checking = true;
       try {
-        if (!canWatch() || inFlight.current || openingRequest.current || selectedSession.current !== scope) return;
         const version = historyReadVersion.current;
         const result = await readFirstSend(requestId, controller.signal);
-        if (controller.signal.aborted || !canWatch()
-          || historyReadVersion.current !== version || selectedSession.current !== scope) return;
-        if (result.ok && result.value.state !== "pending") {
+        if (!canWatch() || historyReadVersion.current !== version) return;
+        if (result.ok || !result.retry) {
           await checkFirstSendRef.current(recovery, result);
         }
       } finally {
+        checking = false;
         schedule();
       }
     }
 
+    // Wake immediately on reconnect or return to this tab, rather than running intervals in the background.
+    const resume = () => void check();
     const expiry = setTimeout(expire, RESEARCH_WATCH_MS);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
     schedule();
     return () => {
       controller.abort();
       clearTimeout(timer);
       clearTimeout(expiry);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [readFirstSend, watchedFirstSend]);
 
@@ -837,7 +863,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     <div className={bare ? "ns-ai-problem ns-ai-problem--bare" : "ns-ai-problem"} role="alert" data-problem={p.code || undefined}>
       <p className="m-0 flex items-start gap-2">
         <TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" />
-        <span>{p.code === "research_pending" && watchedFirstSend ? c.researchWatching : p.text}</span>
+        <span>{watchedFirstSend && p.code === "research_pending" ? c.researchWatching
+          : watchedFirstSend && p.code === "research_unconfirmed" ? c.researchCheckingOnReconnect : p.text}</span>
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">

@@ -69,6 +69,7 @@ beforeEach(() => {
     }
     if (url.startsWith("/api/brain/history") && url.includes("attempt=")) {
       attemptReads.push(url);
+      if (!navigator.onLine) throw new TypeError("Network unavailable");
       if (attemptGate) await attemptGate;
       if (attemptError) return json({ error: attemptError }, 503);
       return json({ state: attemptState, session: SID });
@@ -215,6 +216,44 @@ describe("recovering an edited research starter", () => {
     expect(attemptReads).toHaveLength(2);
   });
 
+  it("wakes once on reconnect after an offline first send and follows a pending answer", async () => {
+    vi.useFakeTimers();
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    openDraft();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    online.mockReturnValue(false);
+    loseResponse = "network";
+    await act(async () => { fireEvent.click(send()); });
+    expect(screen.getByText(/when the connection is available/)).toBeTruthy();
+    expect(screen.queryByText(/Your message is saved/)).toBeNull();
+    expect(send().disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(attemptReads).toHaveLength(1);
+
+    let release!: () => void;
+    attemptGate = new Promise((resolve) => { release = resolve; });
+    attemptState = "pending";
+    online.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(attemptReads).toHaveLength(2);
+    await act(async () => { release(); });
+    expect(screen.getByText(/Studio checks for it/)).toBeTruthy();
+
+    attemptState = "answered";
+    savedReply = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText("Recovered answer")).toBeTruthy();
+    expect(attemptReads).toHaveLength(3);
+    expect(historyReads).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    expect(attemptReads.every((url) => url.includes(`attempt=${requests[0].request_id}`))).toBe(true);
+  });
+
   it.each([null, "not_enabled"] as const)("keeps the explicit same-ID retry when status is missing (%j)", async (error) => {
     openDraft();
     await waitFor(() => expect(box().disabled).toBe(false));
@@ -311,7 +350,7 @@ describe("recovering an edited research starter", () => {
     expect(attemptReads).toHaveLength(1);
 
     online.mockReturnValue(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    await act(async () => { window.dispatchEvent(new Event("online")); });
     expect(screen.getByText("Recovered answer")).toBeTruthy();
     expect(location.search).toBe(`?brain=${SID}`);
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
@@ -333,7 +372,11 @@ describe("recovering an edited research starter", () => {
     visibility.mockReturnValue("visible");
     attemptState = "answered";
     savedReply = true;
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
     expect(attemptReads).toHaveLength(1);
     expect(screen.queryByText(/Studio checks for it/)).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
