@@ -513,6 +513,7 @@ describe("the composer", () => {
     fireEvent.click(await retry());
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "j1" }));
     const link = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
+    expect(screen.queryByRole("button", { name: "Generate · 7 credits" })).toBeNull();
     const href = new URL(link.getAttribute("href")!, "https://localhost");
     expect(href.pathname).toMatch(new RegExp(`/editor/${ORG}$`));
     expect(Object.fromEntries(href.searchParams)).toEqual({ add: VID, clip: "scene3:6.5:9", source: LONG, offset: "325", segment: "1" });

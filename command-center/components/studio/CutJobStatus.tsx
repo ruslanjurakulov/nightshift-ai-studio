@@ -1,5 +1,6 @@
 "use client";
 
+import { Clapperboard } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useChannelPath } from "@/lib/channels-client";
 import { completedCutHref, sameVideoCut, type ClipReturnTarget } from "@/lib/creative/improve";
@@ -52,7 +53,14 @@ export function CutJobStatus({ initial, context }: {
       {statusView(t, job.status).label}
       {read === "stale" && <> · {t.regionEdit.jobStale}</>}
       {isUnsuccessful(job.status) && <> · {failureReason(t, job)}</>}
-      {href && <> · <a className="tap-link text-[var(--color-primary)] underline" href={path(href)}>{t.improveAi.reviewOriginalCut}</a></>}
+      {href && (
+        <span className="mt-2 flex">
+          <a className="btn-primary min-h-11 w-full justify-center gap-2" href={path(href)}>
+            <Clapperboard aria-hidden className="size-4 shrink-0" />
+            {t.improveAi.reviewOriginalCut}
+          </a>
+        </span>
+      )}
     </span>
   );
 }

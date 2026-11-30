@@ -1767,15 +1767,18 @@ export function GeneratePanel({
       </div>
     ) : null;
 
+  const cutReceipt = notice?.kind === "cut" && notice.input === currentInput ? notice : null;
+  const trackingCut = !!cutReceipt?.job && quoteSpent;
+
   // What the press will do, or why it cannot: the same words under the panel's key and the composer's.
   const status = (
     <p id="gen-status" className={`min-h-[18px] text-xs${arrange || composer ? "" : " text-center"}`} aria-live="polite">
       {notice?.kind === "ok" ? (
         <span className="text-[var(--color-ok)]">{t.gen.started}</span>
-      ) : notice?.kind === "cut" && notice.input === currentInput ? (
+      ) : cutReceipt ? (
         <span>
-          {notice.replay ? t.improveAi.editRecovered : t.gen.started}
-          {notice.job && <>{" "}<CutJobStatus key={notice.job.id} initial={notice.job} context={editorContext} /></>}
+          {cutReceipt.replay ? t.improveAi.editRecovered : !cutReceipt.job && t.gen.started}
+          {cutReceipt.job && <>{" "}<CutJobStatus key={cutReceipt.job.id} initial={cutReceipt.job} context={editorContext} /></>}
         </span>
       ) : retryingEdit ? (
         <span>{t.improveAi.retryUnconfirmed}</span>
@@ -1878,7 +1881,7 @@ export function GeneratePanel({
       {/* The price key (components/ui/PriceButton): the action and the
           database's quote as two legends; its name is the same sentence.
           Short of credits, the same key opens the top-ups and says how many are missing. */}
-      {shortBy !== null && quote.status === "ready" ? (
+      {trackingCut ? null : shortBy !== null && quote.status === "ready" ? (
         shortKey("lg")
       ) : (
       <PriceButton
@@ -2095,7 +2098,7 @@ export function GeneratePanel({
                   maxLength={wordsMax(capability)}
                   autoFocus={autoFocusPrompt ?? initial !== null}
                   placeholder={t.gen.promptPh[capability]}
-                  aria-describedby={`gen-status sc-enter-hint${goneRef}`}
+                  aria-describedby={`gen-status${trackingCut ? "" : " sc-enter-hint"}${goneRef}`}
                   className="sc-input"
                 />
               </>
@@ -2198,7 +2201,7 @@ export function GeneratePanel({
             )}
             {composerExtra}
           </div>
-          {shortBy !== null && quote.status === "ready" ? (
+          {trackingCut ? null : shortBy !== null && quote.status === "ready" ? (
             shortKey("md")
           ) : (
           <PriceButton
@@ -2221,9 +2224,7 @@ export function GeneratePanel({
         {attachNote && <div className="sc-foot sc-attach-note">{attachNote}</div>}
         <div className="sc-foot">
           {status}
-          <span id="sc-enter-hint" className="sc-hint">
-            {th.enterHint}
-          </span>
+          {!trackingCut && <span id="sc-enter-hint" className="sc-hint">{th.enterHint}</span>}
         </div>
         {/* The model's facts are folded away here; the pill shows the default's name, so why it is not the asked one is said under the box. */}
         <div className={goneText ? "sc-foot" : undefined}>{goneNote}</div>
