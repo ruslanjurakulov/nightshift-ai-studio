@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChannelFacts } from "@/lib/brain/prompt";
 import { fakePlanLease } from "./helpers/fakePlanLease";
 /** 0211's plan lease, as the database keeps it (tests/helpers/fakePlanLease.ts). */
 const lease = fakePlanLease();
@@ -22,7 +23,10 @@ const FULL_LONG = { kind: "long", target_seconds: 300, aspect: "16:9", style: "n
 const scen = (o: Record<string, unknown> = {}) => ({ title: "T", idea: "I", story: { logline: "", conflict: "" }, credits: 1,
   scenes: [{ title: "a", duration_s: 30, visual_prompt: "v1" }, { title: "b", duration_s: 30, visual_prompt: "v2" }], ...o });
 
+const emptyFacts: ChannelFacts = { state: "none", source: null, name: "Chan", statuses: {}, ownRecent: [], competitorTop: [], audienceAsks: [] };
+
 const state = {
+  facts: emptyFacts,
   onSale: ["anthropic-claude-sonnet-5-5"],
   reserve: { data: { call_id: "call-1", used: 3, limit: 30 }, error: null } as { data: unknown; error: unknown },
   session: null as Record<string, unknown> | null,
@@ -72,7 +76,7 @@ vi.mock("@/lib/server/films", () => ({
   filmGate: async () => (state.filmOpen ? { ok: true, supabase: client, userId: "user-1" } : { ok: false, response: new Response(null, { status: 404 }) }),
 }));
 vi.mock("@/lib/server/brain/facts", () => ({
-  readChannelFacts: async () => ({ state: "none", source: null, name: "Chan", statuses: {}, ownRecent: [], competitorTop: [], audienceAsks: [] }),
+  readChannelFacts: async () => state.facts,
 }));
 vi.mock("@/lib/server/brain/quote", () => ({
   chatPricing: async () => ({ ok: true, spendable: 100, quote: async (l: number) => ({ ok: true, credits: ({ 60: 30, 180: 80, 300: 130 } as Record<number, number>)[l] ?? 999 }) }),
@@ -100,6 +104,7 @@ beforeEach(() => {
   state.reserve = { data: { call_id: "call-1", used: 3, limit: 30 }, error: null };
   state.session = { id: SESSION, org_id: ORG, channel_id: "chan-1", model: "anthropic-claude-sonnet-5-5", slots: {}, step: "asking", card: null, brief: {} };
   state.payload = null;
+  state.facts = emptyFacts;
   state.filmOpen = true;
   state.llm = { ok: true, text: JSON.stringify({ reply: "Which kind?", slots: {}, card: { thread_title: "New video", question: "Long or short?", options: ["Long", "Short", "Not sure"] } }), tokensIn: 10, tokensOut: 20 };
 });
@@ -130,6 +135,60 @@ describe("/api/brain/turn", () => {
     expect(fin).toMatchObject({ p_outcome: "ok", p_tokens_in: 10, p_step: "asking" });
     expect((fin.p_card as { slot: string }).slot).toBe("kind");
     expect((fin.p_brief as { version: number; status: string }).status).toBe("drafting");
+  });
+
+  it("returns and saves only the context of data passed to the model on this answer", async () => {
+    state.facts = {
+      ...emptyFacts, state: "data", source: "youtube",
+      research: {
+        research_own_channel: { status: "refreshing", source: "youtube", fetched_at: "2026-11-30T18:00:00+05:00",
+          data: { analytics: { views: 1000 }, recent_videos: [{ title: "Private research title" }] } },
+        research_comment_themes: { status: "ok", source: "nightshift", fetched_at: "2026-11-29T11:00:00Z",
+          data: { total_comments: 10 } },
+        research_competitors_view: { status: "ok", source: "youtube", data: { competitors: [{ status: "pending" }] } },
+      },
+    };
+    state.llm.text = JSON.stringify({ reply: "Which kind?", researchContext: { forged: true } });
+    const response = await turn();
+    expect(response.status).toBe(200);
+    const d = await response.json();
+    const expected = {
+      channel: { source: "youtube", asOf: "2026-11-30T13:00:00.000Z", refreshing: true },
+      comments: { source: "nightshift", asOf: "2026-11-29T11:00:00.000Z", refreshing: false },
+    };
+    expect(d.researchContext).toEqual(expected);
+    const finish = called("ai_chat_finish_turn")[0][1] as { p_payload: { researchContext: unknown } };
+    expect(finish.p_payload.researchContext).toEqual(expected);
+    expect(llm.mock.calls[0][2]).toContain("Private research title");
+    expect(JSON.stringify(d)).not.toContain("Private research title");
+  });
+
+  it("omits the context when the research read contains only unavailable or truncated data", async () => {
+    state.facts = {
+      ...emptyFacts, source: "youtube", state: "data",
+      research: {
+        research_own_channel: { status: "refreshing", source: "youtube", data: null },
+        research_comment_themes: { status: "ok", source: "nightshift", data: { truncated: true } },
+      },
+    };
+    const response = await turn();
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("researchContext");
+  });
+
+  it("keeps resolved competitor data with its snapshot and legacy data with an unknown date", async () => {
+    state.facts = {
+      ...emptyFacts, source: "youtube", state: "data",
+      research: { research_competitors_view: { status: "ok", source: "youtube", fetched_at: "2026-11-30T13:00:00Z",
+        data: { competitors: [{ status: "resolved", channel: { view_count: 2000 } }] } } },
+    };
+    expect((await (await turn()).json()).researchContext).toEqual({
+      competitors: { source: "youtube", asOf: "2026-11-30T13:00:00.000Z", refreshing: false },
+    });
+    state.facts = { ...emptyFacts, source: "nightshift", state: "data", ownRecent: [{ title: "Recent", views: 5 }] };
+    expect((await (await turn()).json()).researchContext).toEqual({
+      channel: { source: "nightshift", asOf: null, refreshing: false },
+    });
   });
 
   it("a vendor failure is recorded with its tokens unknown, says 'unavailable', and is never retried on another model", async () => {

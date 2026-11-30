@@ -13,6 +13,8 @@ import { CONTACT_HREF, LEGAL } from "@/lib/legal";
 import { formatCredits } from "@/lib/credits";
 import { ChatShell, type ChatTurn } from "@/components/chat/ChatShell";
 import { ChatHistoryFrame, type ChatHistorySource, type HistoryResult } from "@/components/chat/ChatHistory";
+import { LocalTime } from "@/components/ui/LocalTime";
+import { readResearchContext, type ResearchContext } from "@/lib/brain/research-context";
 import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
 import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton";
@@ -52,7 +54,7 @@ import "./nightshift-ai-panel.css";
 
 /** `reserved` / `reserved_until` (0232): turns held by storyboards being written and when the last hold ends; held is not used. */
 type Plan = { used: number | null; limit: number | null; trial_left: number | null; max_input_chars: number; reserved?: number; reserved_until?: string | null };
-type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string };
+type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext };
 type State =
   | { state: "loading" }
   | { state: "hidden" }
@@ -170,7 +172,7 @@ function keepPlan(sid: string, p: PendingPlan | null) {
 const HISTORY_ROUTE = "/api/brain/history";
 const INPUT_ID = "ns-ai-input";
 
-type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string } | null };
+type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext } | null };
 type PairedTurn = { key: string; q: string; a: string; msg: Msg | null };
 
 /**
@@ -460,7 +462,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setChanging(null);
       setBrief(d.brief && d.brief.version === 1 ? d.brief : null);
       setMessages((d.messages ?? []).map((m) => ({
-        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState,
+        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState, researchContext: m.payload?.researchContext,
       })));
       return { ok: true, value: null };
     },
@@ -828,7 +830,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         setMessages((m) => [
           ...m,
           ...(label ? [{ key: localKey("u"), role: "user" as const, content: label }] : []),
-          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string },
+          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string, researchContext: readResearchContext(d.researchContext) },
         ]);
         announce(sid, (d.brief as Brief) ?? null);
       } else if (sid) announce(sid, null);
@@ -1380,9 +1382,31 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     const last = i === paired.length - 1;
     const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (options ?? []) : [];
     const facts = m && m.scenarios?.length ? (m.factsState === "none" ? c.factsNone : m.factsState === "unknown" ? c.factsUnknown : null) : null;
-    const extra = facts || scenarios.length > 0 || (last && hasTail) ? (
+    const research = m?.researchContext;
+    const extra = facts || research || scenarios.length > 0 || (last && hasTail) ? (
       <>
-        {facts && <p className="chat-note">{facts}</p>}
+        {facts && !research && <p className="chat-note">{facts}</p>}
+        {research && (
+          <details className="chat-note">
+            <summary className="cursor-pointer min-h-11 content-center">{c.researchContext.title}</summary>
+            <ul className="grid list-disc gap-2 ps-4 pb-2">
+              {(["channel", "competitors", "comments"] as const).map((kind) => {
+                const entry = research[kind];
+                if (!entry) return null;
+                const labels = c.researchContext;
+                return (
+                  <li key={kind}>
+                    <p>{labels[kind]} · {labels[entry.source]}</p>
+                    {entry.asOf ? (
+                      <p>{kind === "comments" ? labels.lastComment : labels.latestSnapshot} · <LocalTime iso={entry.asOf} locale={locale} /></p>
+                    ) : <p>{labels.unknownDate}</p>}
+                    {entry.refreshing && <p>{labels.refreshing}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
         {scenarios.length > 0 && (
           <div className="ns-ai-proposals grid gap-2">
             {scenarios.map((option, k) => (

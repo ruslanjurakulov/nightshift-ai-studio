@@ -46,6 +46,7 @@ import { isLocale } from "@/lib/i18n/core";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
 import { createHash } from "node:crypto";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
+import { researchContextFor } from "@/lib/brain/research-context";
 import { readChannelFacts } from "@/lib/server/brain/facts";
 import { chatPricing } from "@/lib/server/brain/quote";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf } from "@/lib/server/brain/clip";
@@ -252,9 +253,11 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     return brainJson({ error: "content_refused", quota: uncharged(quota) }, 422);
   }
   const brief = buildBrief(s.id, answer.slots, null, "drafting");
-  const payload = answer.step === "proposing"
-    ? { scenarios: answer.scenarios, factsState: facts.state, factsSource: facts.source }
-    : { lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source };
+  const researchContext = researchContextFor(facts);
+  const payload = {
+    factsState: facts.state, factsSource: facts.source, researchContext,
+    ...(answer.step === "proposing" ? { scenarios: answer.scenarios } : { lengthOutOfRange: answer.lengthOutOfRange }),
+  };
   const done = await finish("ok", llm.tokensIn, llm.tokensOut, {
     // The character sheets and the draft's link survive a chat turn (Lens H1): read again just before this write, so a press made
     // meanwhile is kept too. Before this, a turn wrote a BRIEF without them and the paid pictures were lost from the sheet.
@@ -264,7 +267,7 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   return brainJson({
     // With the server's count of the messages planning each outline takes (computed, never stored: the payload above has none).
     reply: answer.reply, slots: answer.slots, step: answer.step, card: answer.card, scenarios: withPlanTurns(answer.scenarios, answer.slots.kind),
-    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, brief, quota,
+    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, researchContext, brief, quota,
   });
   } catch {
     // The vendor may or may not have been paid: the outcome is a failure with unknown tokens, never "pending" or "ok".

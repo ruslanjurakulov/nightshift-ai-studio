@@ -200,6 +200,30 @@ describe("opening one", () => {
     expect(body.messages.map((m: { content: string }) => m.content)).toEqual(["A heist", "Here are three ideas"]);
   });
 
+  it("reopens the recorded assistant snapshot without accepting extra fields or research on a user's message", async () => {
+    s.one = stored();
+    const payload = { researchContext: {
+      channel: { source: "youtube", asOf: "2026-11-20T19:30:00+05:00", refreshing: false, title: "Do not expose this" },
+      comments: { source: "nightshift", asOf: "invalid date" },
+      competitors: { source: "https://example.com" },
+      other: { source: "youtube", asOf: null },
+    } };
+    s.messages = [
+      { id: 3, role: "assistant", content: "Current answer", payload, created_at: "t3" },
+      { id: 2, role: "user", content: "Question", payload, created_at: "t2" },
+      { id: 1, role: "assistant", content: "An older answer", payload: null, created_at: "t1" },
+    ];
+    const res = await get(`?channel=c1&session=${S1}`);
+    expect(res.status).toBe(200);
+    const { messages } = await res.json();
+    expect(messages[0].payload).toBeNull();
+    expect(messages[1].payload).not.toHaveProperty("researchContext");
+    expect(messages[2].payload.researchContext).toEqual({
+      channel: { source: "youtube", asOf: "2026-11-20T14:30:00.000Z", refreshing: false },
+      comments: { source: "nightshift", asOf: null, refreshing: false },
+    });
+  });
+
   it.each([
     ["another person's", { created_by: "user-2" }],
     ["another workspace's", { org_id: OTHER_ORG }],
