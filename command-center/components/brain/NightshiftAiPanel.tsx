@@ -1,6 +1,7 @@
 "use client";
 
 import { isResearchStarter, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
+import { clearResearchDraft, readResearchDraft, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -219,13 +220,14 @@ export function pairTurns(messages: Msg[], noAnswer: string): PairedTurn[] {
   return out;
 }
 
-export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, fresh = false, takeIdea = false }: {
+export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, researchDraftScope = null, fresh = false, takeIdea = false }: {
   channelId: string | null;
   channelSlug: string;
   /** The first name the greeting uses (lib/owner-console/greeting.ts firstNameOf); none: a plain hello, never an address. */
   greetingName?: string | null;
   initialSession?: string | null;
   initialPrompt?: string | null;
+  researchDraftScope?: ResearchDraftScope | null;
   fresh?: boolean;
   takeIdea?: boolean;
 }) {
@@ -275,6 +277,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   // The models the server chose for the draft (the choose answer), named on the card; null = not chosen yet on this screen.
   const [models, setModels] = useState<FilmModels | null>(null);
   const [prefill, setPrefill] = useState<string | null>(initialPrompt ?? null);
+  const [activeResearchDraft, setActiveResearchDraft] = useState(researchDraftScope);
+  const [composerVersion, setComposerVersion] = useState(0);
+  const [consumedDraft, setConsumedDraft] = useState<string | null>(null);
+  const researchDraft = useMemo(() => activeResearchDraft ? {
+    read: () => readResearchDraft(activeResearchDraft),
+    write: (text: string) => saveResearchDraft(activeResearchDraft, text),
+  } : null, [activeResearchDraft]);
+
+  const leaveResearchDraft = useCallback((options: { sent?: string; discard?: boolean } = {}) => {
+    if (!activeResearchDraft) return;
+    if (options.discard || options.sent !== undefined) clearResearchDraft(activeResearchDraft);
+    if (options.sent !== undefined) setConsumedDraft(options.sent);
+    else setComposerVersion((version) => version + 1);
+    setActiveResearchDraft(null);
+    setPrefill(null);
+  }, [activeResearchDraft]);
   const [busy, setBusy] = useState(false);
   /** The words in flight, or the ones whose turn failed: drawn as the person's bubble under the thread until answered. */
   const [asking, setAsking] = useState<string | null>(null);
@@ -347,7 +365,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return id;
   };
 
-  const announce = useCallback((sid: string, b: Brief | null) => {
+  const announce = useCallback((sid: string, b: Brief | null, submittedText?: string) => {
     if (typeof window === "undefined") return;
     dispatchBrainCanvas({ kind: "brief", detail: { session_id: sid, updated_at: new Date().toISOString() } });
     const u = new URL(window.location.href);
@@ -359,11 +377,12 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       if (isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM))) {
         u.searchParams.delete(RESEARCH_STARTER_PARAM);
         setPrefill(null);
+        leaveResearchDraft({ sent: submittedText });
       }
       window.history.replaceState(null, "", u.toString());
     }
     if (b) setBrief(b);
-  }, []);
+  }, [leaveResearchDraft]);
 
   // A ref: the router's identity is not a reason to read the conversation again.
   const router = useRouter();
@@ -782,7 +801,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         if (r?.ok) finishedSession = sid;
         if (!current(finishedSession)) return false;
         if (!sid || !r || r.ok) {
-          if (sid) announce(sid, null);
+          if (sid) announce(sid, null, label);
           setAsking(null);
           return true;
         }
@@ -834,8 +853,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           ...(label ? [{ key: localKey("u"), role: "user" as const, content: label }] : []),
           { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string, researchContext: readResearchContext(d.researchContext) },
         ]);
-        announce(sid, (d.brief as Brief) ?? null);
-      } else if (sid) announce(sid, null);
+        announce(sid, (d.brief as Brief) ?? null, label);
+      } else if (sid) announce(sid, null, label);
       setAsking(null);
       return true;
     } catch {
@@ -1097,7 +1116,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     clearBrainActivity();
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
-    if (!u.searchParams.has("brain")) return;
+    const researchEntry = isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM));
+    if (researchEntry) {
+      leaveResearchDraft({ discard: true });
+      u.searchParams.delete(RESEARCH_STARTER_PARAM);
+    }
+    if (!u.searchParams.has("brain")) {
+      if (researchEntry) window.history.replaceState(null, "", u.toString());
+      return;
+    }
     u.searchParams.delete("film");
     // The same path as forget(): the canvas draws ?brain= from the page's props, so a history.replaceState left it drawing the old
     // conversation beside the new chat (#900's leftover). A replace, so Back does not return to it; the re-read it causes is skipped.
@@ -1487,6 +1514,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const chat = (lead?: ReactNode) => (
     <ChatShell
+      key={composerVersion}
       lead={lead}
       headerAction={<StudioAiCollapseButton />}
       contained
@@ -1526,6 +1554,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       status={status}
       meter={meter}
       prefill={prefill}
+      draft={researchDraft}
+      consumedDraft={consumedDraft}
       starters={!opening && !session ? {
         label: c.shell.starters,
         items: [

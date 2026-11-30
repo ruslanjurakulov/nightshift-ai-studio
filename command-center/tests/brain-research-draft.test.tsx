@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
+import { I18nProvider } from "@/lib/i18n/context";
+import { clearAllResearchDrafts, readResearchDraft, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/chronos/studio" }));
+
+const scope = { userId: "user-1", orgId: "org-1", channelId: "channel-1", starter: "audience-themes" } satisfies ResearchDraftScope;
+const SID = "aaaaaaaa-0000-4000-8000-000000000001";
+const starterUrl = "/chronos/studio?ai=new&starter=audience-themes";
+const requests: Record<string, unknown>[] = [];
+let failSend = false;
+let sendGate: Promise<void> | null = null;
+const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
+const send = () => screen.getByRole("button", { name: "Send", exact: true }) as HTMLButtonElement;
+
+function openDraft() {
+  window.history.replaceState(null, "", starterUrl);
+  return render(<I18nProvider locale="en">
+    <NightshiftAiPanel channelId="channel-1" channelSlug="chronos" fresh initialPrompt="Outline three videos."
+      researchDraftScope={scope} />
+  </I18nProvider>);
+}
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  requests.length = 0;
+  failSend = false;
+  sendGate = null;
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url === "/api/brain/turn") {
+      requests.push(JSON.parse(String(options?.body)));
+      if (sendGate) await sendGate;
+      if (failSend) return json({ error: "unavailable" }, 503);
+      return json({ session: { id: SID }, step: "asking", reply: "Fixture answer" });
+    }
+    if (url.startsWith("/api/brain/history")) return json({ sessions: [], next_before: null });
+    return json({ plan: { used: 0, limit: 30, max_input_chars: 2000 }, model: "available", canEdit: true, canRun: false, session: null });
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("research draft storage", () => {
+  it("keeps drafts separate by user, workspace, channel, and starter", () => {
+    saveResearchDraft(scope, "First workspace");
+    expect(readResearchDraft(scope)).toBe("First workspace");
+    expect(readResearchDraft({ ...scope, userId: "user-2" })).toBeNull();
+    expect(readResearchDraft({ ...scope, orgId: "org-2" })).toBeNull();
+    expect(readResearchDraft({ ...scope, channelId: "channel-2" })).toBeNull();
+    expect(readResearchDraft({ ...scope, starter: "competitor-research" })).toBeNull();
+  });
+
+  it("clears every research draft without removing other tab state", () => {
+    saveResearchDraft(scope, "One");
+    saveResearchDraft({ ...scope, orgId: "org-2" }, "");
+    sessionStorage.setItem("layout", "canvas");
+    clearAllResearchDrafts();
+    expect(sessionStorage.length).toBe(1);
+    expect(sessionStorage.getItem("layout")).toBe("canvas");
+  });
+});
+
+describe("recovering an edited research starter", () => {
+  it.each(["My unsent version", ""])("restores a deliberate edit after remount (%j) without sending", async (text) => {
+    const first = openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: text } });
+    first.unmount();
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    expect(box().value).toBe(text);
+    expect(requests).toEqual([]);
+  });
+
+  it("keeps edits after a refusal and clears the stored draft once sent", async () => {
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "My edited idea" } });
+    failSend = true;
+    fireEvent.click(send());
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(readResearchDraft(scope)).toBe("My edited idea");
+    failSend = false;
+    fireEvent.click(send());
+    await screen.findByText("Fixture answer");
+    expect(readResearchDraft(scope)).toBeNull();
+    expect(box().value).toBe("");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ action: "start", channel: "channel-1", prompt: "My edited idea" });
+    expect(location.search).toBe(`?brain=${SID}`);
+  });
+
+  it("keeps a follow-up typed while the first answer is pending", async () => {
+    let finish!: () => void;
+    sendGate = new Promise((resolve) => { finish = resolve; });
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "Send this first" } });
+    fireEvent.click(send());
+    await waitFor(() => expect(requests).toHaveLength(1));
+    fireEvent.change(box(), { target: { value: "Type the next question" } });
+    finish();
+    await screen.findByText("Fixture answer");
+    expect(box().value).toBe("Type the next question");
+    expect(readResearchDraft(scope)).toBeNull();
+  });
+
+  it("removes this draft and its starter query when the user starts a new chat", async () => {
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "Discard this" } });
+    const actions = screen.getAllByRole("button", { name: "New chat", exact: true });
+    fireEvent.click(actions[0]);
+    expect(readResearchDraft(scope)).toBeNull();
+    expect(box().value).toBe("");
+    expect(location.search).toBe("?ai=new");
+    expect(requests).toEqual([]);
+  });
+});

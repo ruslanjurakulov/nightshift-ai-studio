@@ -161,6 +161,9 @@ export default async function StudioPage({
           fresh={fresh}
           takeIdea={!researchStarter && fresh && one(sp.idea) === "1"}
           initialPrompt={initialPrompt}
+          researchDraftScope={researchStarter && user && orgId && scopedChannel
+            ? { userId: user.id, orgId, channelId: scopedChannel.channel_id, starter: researchStarter }
+            : null}
         />
       }
       column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")
