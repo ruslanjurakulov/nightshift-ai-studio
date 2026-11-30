@@ -128,6 +128,21 @@ describe("the Studio section", () => {
     expect(chat.props.takeIdea).toBe(false);
   });
 
+  it.each(["channel-analytics", "competitor-research", "audience-themes"] as const)("uses the localized %s draft only for a new scoped chat", async (starter) => {
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", "on");
+    vi.stubEnv("NIGHTSHIFT_FILM_STUDIO", "off");
+    h.org.mockResolvedValue({ supported: true, current: { id: ORG_A, role: "editor" } });
+    h.ctx.mockResolvedValue({ selection: "chronos", channels: [{ channel_id: "chronos", org_id: ORG_A }] });
+    const promptFor = async (sp: Record<string, string | string[]>) => {
+      const entry = await StudioPage({ searchParams: Promise.resolve(sp) });
+      return (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null }> }>).props.chat.props.initialPrompt;
+    };
+    expect(await promptFor({ ai: "new", starter })).toBe(en.research.aiPlan.prompts[starter]);
+    expect(await promptFor({ ai: "new", starter: [starter, starter] })).toBeNull();
+    expect(await promptFor({ ai: "new", starter: "arbitrary-prompt" })).toBeNull();
+    expect(await promptFor({ ai: "new", starter, brain: "11111111-1111-4111-8111-111111111111" })).toBeNull();
+  });
+
   it("the switch is read on the server only", () => {
     const root = join(__dirname, "..");
     for (const f of ["components/studio/Desks.tsx", "components/shell/CustomerSidebar.tsx", "components/studio/StudioHome.tsx", "components/films/FilmCanvas.tsx", "components/films/FilmList.tsx"]) {

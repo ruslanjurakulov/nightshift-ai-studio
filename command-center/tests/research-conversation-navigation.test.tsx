@@ -3,17 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchPage from "../app/(app)/[channel]/research/page";
 import { ALL_CHANNELS, ALL_CHANNELS_SLUG } from "../lib/channels";
 
-const { getChannelContext, rpc } = vi.hoisted(() => ({ getChannelContext: vi.fn(), rpc: vi.fn() }));
+const { getChannelContext, rpc, role } = vi.hoisted(() => ({ getChannelContext: vi.fn(), rpc: vi.fn(), role: vi.fn() }));
 
 vi.mock("@/lib/config", () => ({ isSupabaseConfigured: true }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
-vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole: async () => "viewer" }));
+vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole: role }));
 vi.mock("@/lib/i18n/server", async () => {
   const { en } = await import("../lib/i18n/en");
   return { getDictionary: async () => ({ locale: "en", t: en }) };
 });
-vi.mock("@/components/research/ResearchBoard", () => ({ ResearchBoard: () => null }));
+vi.mock("@/components/research/ResearchBoard", () => ({ ResearchBoard: ({ canPlanWithAI }: { canPlanWithAI: boolean }) => <div data-can-plan={canPlanWithAI} /> }));
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001";
 const renderPage = async (conversation?: string | string[]) =>
@@ -25,6 +25,7 @@ beforeEach(() => {
   getChannelContext.mockResolvedValue({
     selection: "science", slug: "science-daily", channels: [{ channel_id: "science", org_id: "org-1" }],
   });
+  role.mockResolvedValue("viewer");
   rpc.mockResolvedValue({ data: null, error: null });
 });
 
@@ -41,6 +42,16 @@ describe("Research navigation from Nightshift AI", () => {
 
   it.each([undefined, "https://elsewhere.example", ID + "?other=1", [ID, ID]])("ignores missing or malformed conversation input %j", async (value) => {
     expect(await renderPage(value)).not.toContain("Return to conversation");
+  });
+
+  it.each([
+    ["editor", "on", true],
+    ["viewer", "on", false],
+    ["editor", "off", false],
+  ])("offers drafting only for an editor with chat enabled (%s, %s)", async (currentRole, mode, enabled) => {
+    role.mockResolvedValue(currentRole);
+    vi.stubEnv("NIGHTSHIFT_AI_CHAT", mode);
+    expect(await renderPage()).toContain(`data-can-plan="${enabled}"`);
   });
 
   it("leaves the all-channels picker in place and makes no research read", async () => {

@@ -4,6 +4,14 @@ export const researchEn = {
   subtitle: "Your channel, the channels you compare it with, and what your viewers ask, from YouTube's own numbers.",
   returnToConversation: "Return to conversation",
   currentData: "This page shows the current channel data. The chat keeps the dates from when the AI answered.",
+  aiPlan: {
+    action: "Plan with AI",
+    prompts: {
+      "channel-analytics": "Use this channel’s available analytics and recent videos to suggest three video ideas. For each idea, say what evidence supports it and when it was collected if the date is known. Point out where the data is insufficient.",
+      "competitor-research": "Use the tracked competitors’ public videos and available data to suggest three original ideas for this channel. Say what observation supports each idea and how we can approach the topic differently. Mention the date when known and point out missing evidence.",
+      "audience-themes": "Use themes from this channel’s viewer comments to suggest three original videos that answer recurring questions. Show the theme behind each idea and when it was observed if known. Keep individual commenters anonymous and say where the sample is too small.",
+    },
+  },
   pickChannel: "Pick a single channel (top-right switcher) to research it.",
   notEnabled: "Research isn't switched on for this workspace yet. The platform operator turns it on.",
   readFailed: "This could not be read. Try again in a moment.",

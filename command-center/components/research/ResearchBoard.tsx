@@ -9,6 +9,7 @@ import { relativeTime, parseStoredTime } from "@/lib/format";
 import { formatNumber } from "@/lib/number-format";
 import { formatDay } from "@/lib/date-format";
 import { channelPath } from "@/lib/channels";
+import { researchStudioPath, type ResearchStarter } from "@/lib/brain/research-starter";
 import { pluralText } from "@/lib/plural";
 import {
   RESEARCH_CARD_IDS,
@@ -34,6 +35,7 @@ export interface ResearchBoardProps {
   slug: string;
   /** Editor or above: presentation only, the database decides again. */
   canEdit: boolean;
+  canPlanWithAI?: boolean;
   own: Panel<OwnData>;
   competitors: Panel<CompetitorsData>;
   topic: Panel<TopicData>;
@@ -102,7 +104,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
     return () => clearInterval(id);
   }, [refreshing, router]);
 
-  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit };
+  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit, canPlanWithAI: !!props.canPlanWithAI };
   const panels = [props.own, props.competitors, props.topic, props.themes];
   // 0202 not applied here: one note for the page, not four identical panels.
   if (panels.every((p) => p.status === "not_enabled")) {
@@ -149,6 +151,7 @@ interface Ctx {
   channel: string;
   slug: string;
   canEdit: boolean;
+  canPlanWithAI: boolean;
 }
 
 function ago(ctx: Ctx, iso: string | null): string {
@@ -325,6 +328,15 @@ function VideoList({ ctx, videos, own = false }: { ctx: Ctx; videos: VideoStats[
   );
 }
 
+function ResearchPlanLink({ ctx, starter, title }: { ctx: Ctx; starter: ResearchStarter; title: string }) {
+  return (
+    <Link href={channelPath(ctx.slug, researchStudioPath(starter))} prefetch={false}
+      className="btn-quiet min-h-11 text-sm no-underline">
+      {ctx.r.aiPlan.action}<span className="sr-only"> · {title}</span>
+    </Link>
+  );
+}
+
 function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
   const { r } = ctx;
   const d = panel.data;
@@ -338,6 +350,8 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
           {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} disabled={panel.status === "not_connected" || panel.status === "refreshing"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing") && d && (d.analytics || d.channel || d.recentVideos.length > 0) &&
+            <ResearchPlanLink ctx={ctx} starter="channel-analytics" title={r.own.title} />}
         </>
       }
     >
@@ -460,6 +474,9 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
           {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} disabled={panel.status === "refreshing" || panel.status === "not_connected"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing")
+            && list.some((item) => item.status === "resolved" && (item.channel || item.videos.length > 0)) &&
+            <ResearchPlanLink ctx={ctx} starter="competitor-research" title={r.competitors.title} />}
         </>
       }
     >
@@ -644,7 +661,13 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
       anchor testid={RESEARCH_CARD_IDS.comments}
       title={r.themes.title}
       source={r.sourceNightshift}
-      actions={<Fetched ctx={ctx} at={panel.fetchedAt} />}
+      actions={
+        <>
+          <Fetched ctx={ctx} at={panel.fetchedAt} />
+          {ctx.canPlanWithAI && panel.status === "ok" && d && (d.totalComments ?? 0) > 0 &&
+            <ResearchPlanLink ctx={ctx} starter="audience-themes" title={r.themes.title} />}
+        </>
+      }
     >
       <p className="m-0 text-sm text-[var(--color-muted)]">{fmt(r.themes.hint, { n: days })}</p>
       {d && panel.status === "ok" ? (

@@ -6,6 +6,14 @@ export const researchUz: ResearchDictionary = {
   subtitle: "Kanalingiz, solishtiradigan kanallaringiz va tomoshabinlar nimani soʻrayotgani — YouTubeʼning oʻz raqamlari boʻyicha.",
   returnToConversation: "Suhbatga qaytish",
   currentData: "Bu sahifada kanalning joriy maʼlumotlari koʻrsatilgan. Suhbatda AI javob bergan paytdagi maʼlumot sanalari saqlanadi.",
+  aiPlan: {
+    action: "AI bilan reja tuzish",
+    prompts: {
+      "channel-analytics": "Kanalning mavjud statistikasi va soʻnggi videolariga tayangan holda uchta video gʻoyasini taklif qil. Har bir gʻoyani qaysi dalil asoslashini va sana maʼlum boʻlsa, dalil qachon olinganini ayt. Maʼlumot yetishmagan joylarni koʻrsat.",
+      "competitor-research": "Kuzatilayotgan raqobatchilarning ochiq videolari va mavjud maʼlumotlari asosida shu kanalga uchta original video gʻoyasini taklif qil. Har bir gʻoyani qaysi kuzatuv asoslashini va mavzuga qanday boshqacha yondashish mumkinligini ayt. Maʼlum sanalarni yoz va dalil yetishmagan joylarni koʻrsat.",
+      "audience-themes": "Shu kanaldagi tomoshabin izohlarining mavzulariga tayangan holda takroriy savollarga javob beradigan uchta original video gʻoyasini taklif qil. Har bir gʻoyaning mavzusini va sana maʼlum boʻlsa, qachon kuzatilganini ayt. Izoh mualliflarining ismlarini keltirma va namuna kichik boʻlsa, buni yoz.",
+    },
+  },
   pickChannel: "Tadqiq qilish uchun bitta kanalni tanlang (yuqori oʻngdagi almashtirgich).",
   notEnabled: "Bu ish maydoni uchun tadqiqot hali yoqilmagan. Uni platforma operatori yoqadi.",
   readFailed: "Oʻqib boʻlmadi. Birozdan keyin qayta urinib koʻring.",

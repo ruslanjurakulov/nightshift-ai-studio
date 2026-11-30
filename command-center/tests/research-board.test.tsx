@@ -73,6 +73,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("AI planning from research", () => {
+  it("links each section with evidence to its own editable draft in the same channel", () => {
+    show(props({
+      canPlanWithAI: true,
+      competitors: parsePanel(answer("ok", { competitors: [{ id: "rival", status: "resolved",
+        channel: { youtube_channel_id: UC, title: "Rival", video_count: 3 }, videos: [] }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 18 }, { source: "nightshift" }), parseThemes),
+    }));
+    const sections = { "research-own": "channel-analytics", "research-competitors": "competitor-research", "research-themes": "audience-themes" };
+    for (const [section, starter] of Object.entries(sections)) {
+      const link = within(screen.getByTestId(section)).getByRole("link", { name: /Plan with AI/ });
+      expect(link.getAttribute("href")).toBe(`/chronos/studio?ai=new&starter=${starter}`);
+    }
+    expect(within(screen.getByTestId("research-topic")).queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no starter for unavailable analytics, unresolved competitors, or a zero-comment sample", () => {
+    show(props({
+      canPlanWithAI: true,
+      own: unreadPanel(false),
+      competitors: parsePanel(answer("refreshing", { competitors: [{ id: "pending", status: "pending" }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 0 }), parseThemes),
+    }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no planning action when the server has not enabled it for this viewer", () => {
+    show(props({ canEdit: false, canPlanWithAI: false }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+});
+
 describe("numbers as YouTube reported them", () => {
   it("keeps stable fragment targets for all three AI answer sources", () => {
     show(props());

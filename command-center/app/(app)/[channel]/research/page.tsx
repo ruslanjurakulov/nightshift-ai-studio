@@ -62,7 +62,8 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   // The only possible destination is that channel's Studio. The history route checks that the conversation belongs to the viewer.
   const requestedConversation = query[RESEARCH_CONVERSATION_PARAM];
   const orgId = channels.find((channel) => channel.channel_id === selection)?.org_id;
-  const conversation = typeof requestedConversation === "string" && UUID_RE.test(requestedConversation) && aiChatOpenFor(orgId, aiChatEnv())
+  const chatOpen = aiChatOpenFor(orgId, aiChatEnv());
+  const conversation = typeof requestedConversation === "string" && UUID_RE.test(requestedConversation) && chatOpen
     ? requestedConversation
     : null;
   // As typed (trimmed, capped): the database normalizes it, the same way it did when the search was asked for.
@@ -76,7 +77,7 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   ])) as Rpc[];
 
   // Presentation only: every writer checks the role again in the database.
-  const role = await resolveCurrentOrgRole();
+  const canEdit = atLeast(await resolveCurrentOrgRole(), "editor");
   return (
     <div className="rhythm ns-open stagger-enter">
       {header}
@@ -90,7 +91,8 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
       <ResearchBoard
         channel={channel}
         slug={slug}
-        canEdit={atLeast(role, "editor")}
+        canEdit={canEdit}
+        canPlanWithAI={canEdit && chatOpen}
         own={panelOf(own, parseOwn)}
         competitors={panelOf(competitors, parseCompetitors)}
         topic={panelOf(topic, parseTopic)}
