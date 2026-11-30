@@ -430,6 +430,8 @@ def test_a_provider_failure_after_submit_releases_the_hold(db, cap):
     "select public.creative_source_problem(%(org)s, 'video_reframe', jsonb_build_object('source_asset_id', %(asset)s::text))",
     "select public.creative_capability_supported('video_edit')",
     "select public.creative_job_source(%(job)s, 'w1')",
+    "select public.creative_job_segment_source(%(job)s, 'w1')",
+    "select public.creative_job_source_checked(%(job)s, 'w1')",
     "select public.creative_price(%(org)s, 'video_remove_bg', 'vops', jsonb_build_object('source_asset_id', %(asset)s::text))",
 ])
 def test_no_browser_reaches_the_internal_or_worker_side(db, role, uid, query):
@@ -447,3 +449,32 @@ def test_anon_cannot_quote_or_list(db):
     with pytest.raises(psycopg.Error) as e:
         db.act("anon", None, "select * from public.sellable_models('video_edit', 'web')")
     assert e.value.sqlstate == "42501"
+
+
+def test_video_edit_interval_prices_only_the_cut_and_requires_a_segment_aware_worker(db):
+    drain(db)
+    params = {**edit(db.assets["a_long"]), "source_range_ms": [6500, 9000]}
+    price = quote(db, UA, ORG_A, "video_edit", "vops", params)
+    assert (price["quantity"], price["credits"]) == (3, 1.5)
+    key = str(uuid.uuid4())
+    def submit():
+        return db.act("authenticated", UA, "select public.create_creative_job(%s,'video_edit','vops',%s::jsonb,'exact',%s,1.5)",
+                      [ORG_A, json.dumps(params), key])[0][0]
+    j = submit()["job"]
+    assert submit()["job"]["id"] == j["id"]
+    assert db.su("select amount::float from public.credit_reservations where job_id=%s", ["cj:" + j["id"]]) == [(1.5,)]
+    assert svc(db, "select id::text from public.claim_creative_job('cut')")[0][0] == j["id"]
+    assert not svc(db, "select public.creative_job_source(%s,'cut')", [j["id"]])[0][0]["ok"]
+    assert not svc(db, "select public.creative_job_segment_source(%s,'other')", [j["id"]])[0][0]["ok"]
+    info = svc(db, "select public.creative_job_segment_source(%s,'cut')", [j["id"]])[0][0]
+    assert info["ok"] and info["asset_id"] == params["source_asset_id"] and info["source_range_ms"] == [6500, 9000]
+    svc(db, "select public.finish_creative_job(%s,'cut',false,null,null,'test','x')", [j["id"]])
+
+
+@pytest.mark.parametrize("bounds", [None, {}, [1, 1], [2, 1], [0, 9000.1], ["0", 1000], [0, 40000]])
+def test_bad_video_edit_intervals_refused_before_hold(db, bounds):
+    before = footprint(db, ORG_A)
+    params = {**edit(db.assets["a_mp4"]), "source_range_ms": bounds}
+    for op in (quote, create):
+        assert err(lambda: op(db, UA, ORG_A, "video_edit", "vops", params))[1] in ("invalid_params", "source_unavailable")
+    assert footprint(db, ORG_A) == before

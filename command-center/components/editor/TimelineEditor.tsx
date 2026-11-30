@@ -385,6 +385,7 @@ export function TimelineEditor({
   aiModels = null,
   offerAssetId = null,
   returnTarget = null,
+  segmentResult = false,
   focusPanel = null,
   multiRatio = false,
   hires = false,
@@ -416,6 +417,7 @@ export function TimelineEditor({
   /** A finished AI result (a library file id) the Studio sent the person back with: offered as "Add to project". */
   offerAssetId?: string | null;
   returnTarget?: ClipReturnTarget | null;
+  segmentResult?: boolean;
   /** Open scrolled to a panel ("Improve with AI" → Captions from the library). */
   focusPanel?: "captions" | null;
   /** May one export be asked in several frame sizes here (NIGHTSHIFT_MULTI_RATIO_EXPORT on AND migration 0129 applied,
@@ -1381,7 +1383,7 @@ export function TimelineEditor({
     const original = target && assets[target.asset_id];
     if (!target || !original || original.kind === "image" || (candidate && candidate.kind !== original.kind)) return null;
     const kind = original.kind;
-    return <ClipVersionSheet key={target.id} clip={target} original={original} offered={candidate}
+    return <ClipVersionSheet key={target.id} clip={target} original={original} offered={candidate} segmentResult={segmentResult && !!returned && returned.selection.id === target.id}
       files={kind === "audio" ? soundFiles : videos} pause={() => setPlaying(false)}
       apply={(asset, mode) => {
         const next = replaceClipVersion(model, kind, target, asset, mode);

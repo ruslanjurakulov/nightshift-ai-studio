@@ -130,10 +130,13 @@ export default async function CreatePage({
   // With none of its models offered it fills nothing and the banner says so; it is never pointed at another model.
   const effectAsk = genOrgId ? effectFromQuery(q) : null;
   const effectPick = effectAsk ? resolveEffect(effectAsk.effect, panelModels) : null;
+  const returnTarget = parseIdParam(q.project) ? parseClipReturnTarget(q.clip, q.source) : null;
+  const range = returnTarget && initial?.capability === "video_edit" && initial.sourceId === returnTarget.source
+    ? [Math.round(returnTarget.inS * 1000), Math.round(returnTarget.outS * 1000)] as const : undefined;
   const formInitial =
     effectAsk && effectPick?.state === "ready"
       ? effectPrefill(effectAsk.effect, effectPick.modelId, effectAsk.subject, effectAsk.sourceId)
-      : initial;
+      : initial && range ? { ...initial, sourceRange: range } : initial;
   // A public animation sample's link (`sample=<its job>`, lib/site/sample-source.ts): resolved here against the shipped showcase data
   // only, to the sample's own starting picture; anything else is a refusal the form says out loud. The address never names a file.
   const sampleSource = resolveSampleSource(q[SAMPLE_PARAM], formInitial, SHOWCASE_ENTRIES, SHOWCASE_FILES);
@@ -329,7 +332,7 @@ export default async function CreatePage({
           // sidebar's rows is a client navigation to the same page, and without a
           // new key the panel would keep the tool it already had.
           <GenerateSection
-            key={`${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
+            key={`${range?.join("-") ?? ""}:${desk}:${formInitial?.capability ?? ""}:${formInitial?.sourceId ?? ""}:${askedStyle ?? ""}:${formInitial?.model ?? ""}:${formInitial?.auto ? "auto" : ""}:${formInitial?.voiceId ?? ""}:${typeof q.template === "string" ? q.template : ""}:${effectAsk?.effect.id ?? ""}:${formInitial?.prompt ?? ""}`}
             desk={desk}
             orgId={genOrgId}
             models={panelModels}
@@ -345,7 +348,7 @@ export default async function CreatePage({
             plans={plans}
             // From an editor project ("Improve with AI"): a finished result can be added back to it.
             project={parseIdParam(q.project)}
-            returnTarget={parseClipReturnTarget(q.clip, q.source)}
+            returnTarget={returnTarget}
             // The start box's "AI edit" kept its words in this browser (lib/site/idea-handoff.ts): the composer takes them once.
             idea={ideaPickup}
             sample={sampleSource}

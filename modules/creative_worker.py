@@ -614,6 +614,10 @@ class CreativeRest:
         out = self._rpc("creative_job_source", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
 
+    def job_segment_source(self, job_id: str, worker_id: str) -> Optional[dict]:
+        out = self._rpc("creative_job_segment_source", {"p_job": job_id, "p_worker": worker_id})
+        return out if isinstance(out, dict) else None
+
     def job_style(self, job_id: str, worker_id: str) -> Optional[dict]:
         out = self._rpc("creative_job_style", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
@@ -760,6 +764,41 @@ class _Refused(Exception):
         self.not_accepted = not_accepted
 
 
+def _cut_video_source(source: Path, request: GenerationRequest, info: Mapping[str, Any]) -> Tuple[Path, float]:
+    """Prepare the provider's only input from the same bounds the database priced."""
+    bounds = info.get("source_range_ms")
+    duration = _duration_s(info)
+    if (request.capability != "video_edit" or not isinstance(bounds, list) or len(bounds) != 2
+            or any(type(n) is not int for n in bounds) or bounds != request.params["source_range_ms"]
+            or duration is None or not 0 <= bounds[0] < bounds[1] <= round(duration * 1000)):
+        raise _Refused("source_unavailable", "the source interval cannot be used")
+    seconds = (bounds[1] - bounds[0]) / 1000
+    if request.quantity != math.ceil(seconds):
+        raise _Refused("source_unavailable", "the selected interval no longer matches the quote")
+    segment = source.with_name("segment.mp4")
+    mime = str(info.get("mime"))
+    if mime not in ml.DEMUXER or not mime.startswith("video/"):
+        raise _Refused("source_unavailable", "this video type cannot be trimmed")
+    try:
+        # Decode rather than copying from the preceding keyframe. Drop metadata, chapters
+        # and non-program streams so none of the original outside the cut is delivered.
+        cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", *ml.ffmpeg_limits.thread_options(),
+               "-protocol_whitelist", "file", "-f", ml.DEMUXER[mime], *ml.decoder_cap(mime),
+               "-ss", f"{bounds[0] / 1000:.3f}", "-i", str(source), "-t", f"{seconds:.3f}",
+               "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+               *ml.ffmpeg_limits.encode_thread_options(ml.ffmpeg_limits.DECODE_THREADS),
+               "-c:a", "aac", "-movflags", "+faststart", "-f", "mp4", str(segment)]
+        if ml.run_tool(cmd, lambda: None, timeout_s=180) == 0 and 0 < segment.stat().st_size <= 25 * 1024 * 1024:
+            measured = ml.run_probe("ffprobe", segment, "video/mp4").duration
+            if measured and abs(seconds - measured) <= 0.05 and math.ceil(measured) <= math.ceil(seconds):
+                return segment, measured
+    except (OSError, ml.IngestReject):
+        pass
+    segment.unlink(missing_ok=True)
+    raise _Refused("source_unavailable", "the selected interval could not be prepared at the quoted duration")
+
+
 class _Heartbeat:
     """Refreshes heartbeat_at while a job runs; notes when the job stops being
     this worker's (re-queued after a stall, or cancelled)."""
@@ -877,6 +916,8 @@ class CreativeWorker:
         mode = str(job.get("mode") or "exact")
         if mode != "exact" and mode not in ROUTED_MODES:
             raise _Refused("mode_not_supported", "this worker runs exact and routed jobs only")
+        if mode != "exact" and "source_range_ms" in (job.get("params") or {}):
+            raise _Refused("mode_not_supported", "select an exact model for this clip interval")
         if (job.get("payer") or "credits") != "credits":
             raise _Refused("payer_not_supported", "this worker settles credit-paid jobs only")
         self._check_hold(job)
@@ -908,8 +949,11 @@ class CreativeWorker:
         if request.capability in SOURCE_CAPABILITIES:
             # Before 'submitting': a refusal here costs nobody anything.
             info = self._source_answer(request)
-            request = replace(request, input_files=(self._source(request, info),),
-                              source_size=_pixel_size(info), source_duration_s=_duration_s(info))
+            path = self._source(request, info)
+            duration = _duration_s(info)
+            if "source_range_ms" in request.params:
+                path, duration = _cut_video_source(path, request, info)
+            request = replace(request, input_files=(path,), source_size=_pixel_size(info), source_duration_s=duration)
             if request.params.get("end_asset_id"):
                 request = replace(request, end_file=self._end_frame(request, info))
         base = request
@@ -1173,7 +1217,8 @@ class CreativeWorker:
         job, in the job's organization), re-checked right before the call."""
         if self.media_root is None:
             raise _Refused("source_unavailable", "this worker cannot read the media library")
-        info = self.queue.job_source(request.job_id, self.worker_id)
+        read = self.queue.job_segment_source if "source_range_ms" in request.params else self.queue.job_source
+        info = read(request.job_id, self.worker_id)
         if not isinstance(info, dict) or info.get("ok") is not True:
             problem = (info or {}).get("problem") if isinstance(info, dict) else None
             raise _Refused("source_unavailable", str(problem or "the source cannot be used"))
@@ -1475,6 +1520,8 @@ class CreativeWorker:
             provenance["provider"] = usage.provider
         if source:
             provenance["source_asset_id"] = source
+            if request.capability == "video_edit" and "source_range_ms" in request.params:
+                provenance["source_range_ms"] = request.params["source_range_ms"]
         end = str(request.params.get("end_asset_id") or "").lower()
         if end and request.end_file is not None:
             provenance["end_asset_id"] = end

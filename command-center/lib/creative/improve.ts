@@ -228,10 +228,11 @@ export function parseClipReturnTarget(value: unknown, source: unknown): ClipRetu
 }
 
 /** The editor link that offers a finished result for the project ("Add to project"). */
-export function editorAddHref(projectId: string, assetId: string, target?: ClipReturnTarget | null): string | null {
+export function editorAddHref(projectId: string, assetId: string, target?: ClipReturnTarget | null, segmentOnly = false): string | null {
   if (!isUuid(projectId) || !isUuid(assetId)) return null;
   const q = new URLSearchParams({ add: assetId });
   if (target) { q.set("clip", encodedTarget(target)); q.set("source", target.source); }
+  if (target && segmentOnly) q.set("segment", "1");
   return `/editor/${projectId}?${q.toString()}`;
 }
 

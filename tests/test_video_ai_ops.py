@@ -25,6 +25,8 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -450,6 +452,30 @@ class Worker(Tmp):
 
     def routes(self, status=None):
         return SUBMIT + [("GET", f"/v1/tasks/{TASK}", FakeResp(200, status or {"status": "done", "url": OUT}))]
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs a video encoder")
+    def test_only_frames_inside_the_quoted_cut_reach_the_provider(self):
+        from unittest.mock import patch
+
+        source = self.root / "original.mp4"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=96x64:r=30:d=1",
+                        "-f", "lavfi", "-i", "color=blue:s=96x64:r=30:d=1",
+                        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", str(source)], check=True)
+        put_asset(self.media, SRC, source.read_bytes())
+        bounds = [1200, 1800]
+        info = {**video_source(), "source_range_ms": bounds, "duration_s": 2}
+        j = op_job("video_edit", {"prompt": "amber", "source_range_ms": bounds})
+        j["quantity"] = "1"
+        with patch.object(SourceQueue, "job_segment_source", lambda q, *_: q.source, create=True):
+            q, session = self.run_job(j, info, self.routes(), downloads={OUT: FakeResp(200, content=MP4)})
+        self.assertTrue(q.finished["ok"], q.finished)
+        payload = session.calls[0][2]["json"]["video"].split(",", 1)[1]
+        received = self.root / "received.mp4"
+        received.write_bytes(base64.b64decode(payload))
+        self.assertAlmostEqual(ml.run_probe("ffprobe", received, "video/mp4").duration, 0.6, places=2)
+        frames = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(received), "-vf", "scale=1:1",
+                                          "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        self.assertTrue(frames and all(frames[i + 2] > 200 and frames[i] < 20 for i in range(0, len(frames), 3)))
 
     def test_each_op_runs_end_to_end_into_the_library_as_a_new_version(self):
         for cap, params in (("video_edit", {"prompt": "make it night"}), ("video_reframe", {"aspect_ratio": "9:16"}),

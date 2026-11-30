@@ -8,8 +8,8 @@ import { clipVersionStrings } from "@/lib/i18n/editor-clip-version";
 import { clipEnd, ms, soundLength, type EditorAsset, type SoundClip, type VideoClip } from "@/lib/editor";
 import { versionWindow, type WindowMode } from "@/lib/editorClipVersion";
 
-export function ClipVersionSheet({ clip, original, files, offered, pause, apply }: {
-  clip: VideoClip | SoundClip; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset;
+export function ClipVersionSheet({ clip, original, files, offered, segmentResult, pause, apply }: {
+  clip: VideoClip | SoundClip; original: EditorAsset; files: readonly EditorAsset[]; offered?: EditorAsset; segmentResult?: boolean;
   pause: () => void; apply: (candidate: EditorAsset, mode: WindowMode) => void;
 }) {
   const { locale, t, fmt } = useI18n();
@@ -30,7 +30,7 @@ export function ClipVersionSheet({ clip, original, files, offered, pause, apply 
   function pick(value: string) {
     setId(value);
     const asset = options.find(a => a.id === value);
-    setMode(asset && !versionWindow(clip, asset, "aligned") && versionWindow(clip, asset, "segment") ? "segment" : "aligned");
+    setMode(asset && ((segmentResult && asset.id === offered?.id) || !versionWindow(clip, asset, "aligned")) && versionWindow(clip, asset, "segment") ? "segment" : "aligned");
     offset.current = 0;
     compare(!!value);
   }

@@ -7,6 +7,7 @@ import { DESK_TOOLS, pictureToolFor, type MediaDesk } from "@/lib/creative/desks
 import { ATTACH_ACCEPT } from "@/lib/site/pending-attachment";
 import { AUTO_MODEL } from "@/lib/creative/improve";
 import { Timecode } from "@/components/ui/Timecode";
+import { pendingSegmentPress } from "@/lib/creative/segmentPress";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
@@ -367,16 +368,21 @@ export function GeneratePanel({
   const filePicker = useRef<HTMLInputElement>(null);
 
   // The models of this kind, the ones this organization can buy first (modelLock: the database refuses the others for it).
+  const sourceRange = capability === "video_edit" && sourceId === initial?.sourceId ? initial?.sourceRange : undefined;
   const available = useMemo(() => {
     const all = modelsFor(models, capability);
+    if (sourceRange) {
+      const seconds = Math.ceil((sourceRange[1] - sourceRange[0]) / 1000);
+      return all.filter(m => !m.preview && !m.lock && m.maxSourceSeconds != null && seconds <= m.maxSourceSeconds);
+    }
     return [...all.filter((m) => !m.lock), ...all.filter((m) => m.lock)];
-  }, [models, capability]);
+  }, [models, capability, sourceRange]);
   const usable = available.filter((m) => !m.lock);
   // Auto is offered where there is a choice to make (the router never picks a model the database refuses this organization).
-  const autoOffered = usable.length > 1;
+  const autoOffered = !sourceRange && usable.length > 1;
   const routed = auto && autoOffered;
   // A model the form came with that the owner switched off: nothing is picked for the person (0124).
-  const pickedOff = model !== "" && unavailable.includes(model) && !available.some((m) => m.id === model);
+  const pickedOff = model !== "" && (!!sourceRange || unavailable.includes(model)) && !available.some((m) => m.id === model);
   // The picked model if it can make this kind, else the first this organization can buy (never a locked one just because its
   // name sorts first), else the first at all (then its lock is named).
   const effectiveModel = pickedOff ? "" : available.some((m) => m.id === model) ? model : ((usable[0] ?? available[0])?.id ?? "");
@@ -465,6 +471,7 @@ export function GeneratePanel({
     duration: effectiveSeconds,
     resolution: effectiveRes,
     sourceId,
+    sourceRange,
     factor,
     styleKitId: effectiveStyle,
     voiceId,
@@ -488,6 +495,7 @@ export function GeneratePanel({
         duration: effectiveSeconds,
         resolution: effectiveRes,
         sourceId,
+        sourceRange,
         factor,
         styleKitId: effectiveStyle,
         voiceId,
@@ -502,7 +510,7 @@ export function GeneratePanel({
         imageSize: effectiveSize,
         noAspect: shapeless,
       }),
-    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
+    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, sourceRange, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
   );
   const paramsKey = JSON.stringify(params);
   // A price is asked for only once the form is complete (the picture, the words).
@@ -671,10 +679,11 @@ export function GeneratePanel({
 
   // One press at a time, even when two arrive before React re-renders (a double Enter, a double tap).
   const pressing = useRef(false);
+  const pendingSegments = useRef(new Map<string, string>());
   // The composer's one send per quote: the quote a job was created with is spent. Enter or the key
   // sends again only after the words or a setting changed, which asks a fresh quote (a new object).
   const [spent, setSpent] = useState<QuoteState | null>(null);
-  const quoteSpent = (composer || onePerQuote) && spent !== null && spent === quote;
+  const quoteSpent = (composer || onePerQuote || !!sourceRange) && spent !== null && spent === quote;
 
   const quoteRef = useRef(onQuote);
   quoteRef.current = onQuote;
@@ -718,6 +727,9 @@ export function GeneratePanel({
     setSubmitting(true);
     setNotice(null);
     try {
+      const pending = capability === "video_edit" && pressParams.source_range_ms
+        ? await pendingSegmentPress(JSON.stringify([orgId, pressModel, pressParams, pressed.credits]), pendingSegments.current)
+        : null;
       const res = await fetch("/api/creative/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -727,15 +739,16 @@ export function GeneratePanel({
           model: pressModel,
           ...(routed ? { mode: "auto" } : {}),
           params: pressParams,
-          idempotency_key: newIdempotencyKey(),
+          idempotency_key: pending?.key ?? newIdempotencyKey(),
           // The price the person saw on the button: the ceiling, never more.
           max_credits: pressed.credits,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; job?: { id?: unknown } };
       if (res.ok) {
+        if (typeof body.job?.id === "string") pending?.clear();
         setNotice({ kind: "ok" });
-        if (composer || onePerQuote) setSpent(pressed);
+        if (composer || onePerQuote || sourceRange) setSpent(pressed);
         onCreated?.(typeof body.job?.id === "string" ? { id: body.job.id } : null);
         // The hold was just placed: the header's credits (and the short-of-credits check below) read it now, not on the next page.
         void refreshCredits(orgId);
@@ -1329,7 +1342,7 @@ export function GeneratePanel({
         value={sourceId}
         compact
         media="video"
-        maxSeconds={current?.maxSourceSeconds ?? null}
+        maxSeconds={sourceRange ? null : current?.maxSourceSeconds ?? null}
         onChange={(id) => {
           setSourceId(id);
           edited();
@@ -1337,7 +1350,7 @@ export function GeneratePanel({
         libraryHref={path("/library")}
       />
       <span className="text-xs text-[var(--color-muted)]">
-        {capability === "video_upscale" ? t.gen.videoUpscaleNote : t.gen.videoOpNotes[capability as "video_edit" | "video_reframe" | "video_remove_bg"]}
+        {sourceRange ? fmt(t.improveAi.segment, { start: sourceRange[0] / 1000, end: sourceRange[1] / 1000 }) : capability === "video_upscale" ? t.gen.videoUpscaleNote : t.gen.videoOpNotes[capability as "video_edit" | "video_reframe" | "video_remove_bg"]}
       </span>
     </div>
   ) : null;

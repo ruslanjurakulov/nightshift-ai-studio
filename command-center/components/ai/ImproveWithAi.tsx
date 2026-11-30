@@ -211,12 +211,15 @@ function ImprovePanel({
   const firstFocus = useRef<HTMLInputElement>(null);
   const sendRef = useRef<HTMLAnchorElement>(null);
 
+  const editSeconds = returnTarget && durationS != null && returnTarget.outS <= durationS
+    ? Math.ceil((Math.round(returnTarget.outS * 1000) - Math.round(returnTarget.inS * 1000)) / 1000)
+    : returnTarget ? null : durationS;
   const rows = improveTools(kind).filter((tool) => tool !== "captions" || captionsWay !== null);
   /** Whether a tool can be opened here: sold, and (when the list is known) with at least one model to run it. */
   const isOpen = (tool: ImproveTool) => {
     if (tool === "video_edit" && (models === null || !available?.includes(tool))) return false;
     if (!improveAvailable(tool, available)) return false;
-    const list = improveModels(models, tool, durationS);
+    const list = improveModels(models, tool, editSeconds);
     return list === null || !isStudioTool(tool) || list.models.length > 0;
   };
   const [tool, setTool] = useState<ImproveTool>(() => rows.find(isOpen) ?? rows[0]!);
@@ -224,7 +227,7 @@ function ImprovePanel({
   const [prompt, setPrompt] = useState("");
 
   const toolOpen = isOpen(tool);
-  const list = improveModels(models, tool, durationS);
+  const list = improveModels(models, tool, editSeconds);
   const choices = list ? [...(list.auto ? [AUTO_MODEL] : []), ...list.models.map((m) => m.id)] : [];
   // The Studio starts on its first model (GeneratePanel's effectiveModel): so does this, until another is picked.
   const model = list && toolOpen ? (choices.includes(modelPick) ? modelPick : (list.models[0]?.id ?? "")) : "";
@@ -287,7 +290,7 @@ function ImprovePanel({
                 />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-sm font-semibold text-[var(--color-fg)]">{copy.label}</span>
-                  <span className="text-xs text-[var(--color-muted)]">{copy.hint}</span>
+                  <span className="text-xs text-[var(--color-muted)]">{r === "video_edit" && returnTarget ? fmt(tx.segment, { start: returnTarget.inS, end: returnTarget.outS }) : copy.hint}</span>
                   {ok && r === "captions" && captionsWay === "send" ? <span className="text-xs text-[var(--color-muted)]">{tx.inEditor}</span> : null}
                   {!ok ? <span className="text-xs text-[var(--color-warn)]">{tx.unavailable}</span> : null}
                 </span>

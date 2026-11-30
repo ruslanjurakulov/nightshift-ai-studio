@@ -102,6 +102,7 @@ export default async function EditorProjectPage({
         aiModels={aiModels}
         offerAssetId={parseIdParam(q.add)}
         returnTarget={parseClipReturnTarget(q.clip, q.source)}
+        segmentResult={q.segment === "1"}
         focusPanel={focus === "captions" ? "captions" : null}
         multiRatio={p.multiRatio}
         hires={p.hires}

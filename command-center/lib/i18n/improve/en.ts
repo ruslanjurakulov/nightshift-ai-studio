@@ -11,6 +11,7 @@ export const improveEn = {
   lead: "Choose what to do with “{name}”. Nothing starts here: the next page shows the price first, and you start it yourself.",
   close: "Close",
   unavailable: "Not available on this deployment yet",
+  segment: "Only {start}–{end} s of the source will be sent. The quote uses this interval, rounded up to whole seconds.",
   inEditor: "Made in the editor",
   tools: {
     upscale: { label: "Upscale", hint: "Make the picture sharper and bigger." },
