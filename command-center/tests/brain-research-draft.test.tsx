@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -19,6 +19,7 @@ let savedReply = false;
 const historyReads: string[] = [];
 const attemptReads: string[] = [];
 let attemptState: "not_found" | "answered" | "pending" | "unanswered" = "not_found";
+let attemptGate: Promise<void> | null = null;
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   historyReads.length = 0;
   attemptReads.length = 0;
   attemptState = "not_found";
+  attemptGate = null;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -57,6 +59,7 @@ beforeEach(() => {
     }
     if (url.startsWith("/api/brain/history") && url.includes("attempt=")) {
       attemptReads.push(url);
+      if (attemptGate) await attemptGate;
       return json({ state: attemptState, session: SID });
     }
     if (url.startsWith("/api/brain/history") && url.includes(`session=${SID}`)) {
@@ -73,6 +76,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -188,6 +193,80 @@ describe("recovering an edited research starter", () => {
     expect(requests).toEqual([]);
     expect(location.search).toBe(`?brain=${SID}`);
     await waitFor(() => expect(box().value).toBe(""));
+  });
+
+  it("checks a pending first send only while visible and online, then opens the answer without posting", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    saveResearchDraft(scope, "My first idea");
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "pending";
+    openDraft();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByText(/Studio checks for it/)).toBeTruthy();
+    expect(attemptReads).toHaveLength(1);
+
+    attemptState = "answered";
+    savedReply = true;
+    visibility.mockReturnValue("hidden");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    visibility.mockReturnValue("visible");
+    online.mockReturnValue(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(attemptReads).toHaveLength(1);
+
+    online.mockReturnValue(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText("Recovered answer")).toBeTruthy();
+    expect(location.search).toBe(`?brain=${SID}`);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(attemptReads).toHaveLength(2);
+    expect(historyReads).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  it("keeps a manual check after the automatic check expires", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    saveResearchDraft(scope, "My first idea");
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "pending";
+    openDraft();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+
+    visibility.mockReturnValue("visible");
+    attemptState = "answered";
+    savedReply = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(attemptReads).toHaveLength(1);
+    expect(screen.queryByText(/Studio checks for it/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Check again" })); });
+    expect(screen.getByText("Recovered answer")).toBeTruthy();
+    expect(requests).toEqual([]);
+  });
+
+  it("discards an automatic response after starting another chat", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    saveResearchDraft(scope, "My first idea");
+    researchSendId(scope, "My first idea", () => "first-press");
+    attemptState = "pending";
+    openDraft();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    let finish!: () => void;
+    attemptGate = new Promise((resolve) => { finish = resolve; });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(attemptReads).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "New chat" })[0]);
+    attemptState = "answered";
+    savedReply = true;
+    await act(async () => { finish(); });
+    expect(screen.queryByText("Recovered answer")).toBeNull();
+    expect(location.search).toBe("?ai=new");
+    expect(historyReads).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
   it("reopens an accepted but unanswered conversation without reusing the editor as a second send", async () => {

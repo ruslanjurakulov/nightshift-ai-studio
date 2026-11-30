@@ -14,6 +14,7 @@ export const aiChatUz: AiChatDictionary = {
   factsNone: "Bu kanalda hali statistika, raqobatchilar yoki izohlar haqida maʼlumot yoʻq, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
   factsUnknown: "Kanal maʼlumotlarini bu safar oʻqib boʻlmadi, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
   researchAnswerPending: "Xabaringiz saqlandi. Javob hali mavjud emas. Shu suhbatni koʻrish uchun qayta tekshiring.",
+  researchWatching: "Xabaringiz saqlandi. Varaq ochiq turganda Studio javob tayyor boʻlganini tekshirib turadi.",
   researchAnswerUnavailable: "Avvalgi xabar saqlangan. Shu suhbatda uning javobi saqlanmagan.",
   researchContext: {
     openCurrent: "Joriy maʼlumotni koʻrish",

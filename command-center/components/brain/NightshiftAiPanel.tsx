@@ -154,6 +154,10 @@ const pressId = () => `p${Date.now().toString(36)}${Math.random().toString(36).s
  * press, which would take the turns again. The route's own limit (maxDuration 300 s) bounds the wait.
  */
 const PLAN_WAIT_MS = 310_000;
+// A first turn can take up to the turn route's 300-second budget.
+const RESEARCH_WATCH_MS = 300_000;
+const RESEARCH_CHECK_MS = 5_000;
+type ResearchAttemptRead = { requestId: string; result: HistoryRead<Record<string, unknown>> };
 type PendingPlan = { rid: string; index: number; title: string; at: number };
 const planKey = (sid: string) => `nightshift-ai-plan:${sid}`;
 function pendingPlan(sid: string): PendingPlan | null {
@@ -279,6 +283,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [models, setModels] = useState<FilmModels | null>(null);
   const [prefill, setPrefill] = useState<string | null>(initialPrompt ?? null);
   const [activeResearchDraft, setActiveResearchDraft] = useState(researchDraftScope);
+  const [watchedFirstSend, setWatchedFirstSend] = useState<string | null>(null);
   const [composerVersion, setComposerVersion] = useState(0);
   const [consumedDraft, setConsumedDraft] = useState<string | null>(null);
   const researchDraft = useMemo(() => activeResearchDraft ? {
@@ -294,6 +299,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (options.sent !== undefined) setConsumedDraft(options.sent);
     else setComposerVersion((version) => version + 1);
     setActiveResearchDraft(null);
+    setWatchedFirstSend(null);
     setPrefill(followUp?.trim() !== options.sent ? followUp : null);
   }, [activeResearchDraft]);
   const [busy, setBusy] = useState(false);
@@ -332,10 +338,13 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [opening, setOpening] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const openingRequest = useRef<symbol | null>(null);
+  // Opening another chat invalidates any older background response, even if the new read has already finished.
+  const historyReadVersion = useRef(0);
   const beginOpen = useCallback(() => {
     const request = Symbol();
     const scope = selectedSession.current;
     const signal = life.current?.signal;
+    historyReadVersion.current++;
     openingRequest.current = request;
     setOpening(true);
     return {
@@ -397,6 +406,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Back to a new chat, the state only (the URL is the caller's). */
   const clear = useCallback(() => {
+    historyReadVersion.current++;
+    setWatchedFirstSend(null);
     setRestoreFailed(false);
     setOffer?.(null);
     setSession(null);
@@ -442,9 +453,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const historyCall = useCallback(
     // `failed` is what a passing failure is called: opening one chat, or (the list's own words) loading the chats.
-    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed): Promise<HistoryRead<T>> => {
+    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed, signal?: AbortSignal): Promise<HistoryRead<T>> => {
       try {
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store", signal });
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (res.ok && body) return { ok: true, value: read(body) };
         const err = typeof body?.error === "string" ? body.error : "";
@@ -528,21 +539,26 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   };
 
   // A browser refresh never retries a write. An accepted first send is discovered through scoped history.
-  const recoverFirstSend = useRef<(current: () => boolean) => Promise<void>>(async () => {});
-  async function checkFirstSend() {
+  const readFirstSend = useCallback((requestId: string, signal?: AbortSignal) =>
+    historyCall(historyUrl(`attempt=${encodeURIComponent(requestId)}`), (body) => body, c.history.failed, signal),
+  [historyCall, historyUrl, c.history.failed]);
+  const recoverFirstSend = useRef<(current: () => boolean, known?: ResearchAttemptRead) => Promise<void>>(async () => {});
+  async function checkFirstSend(known?: ResearchAttemptRead) {
     if (inFlight.current || openingRequest.current) return;
     const restore = beginOpen();
     try {
-      await recoverFirstSend.current(restore.current);
+      await recoverFirstSend.current(restore.current, known);
     } finally {
       restore.finish();
     }
   }
-  recoverFirstSend.current = async (current) => {
+  const checkFirstSendRef = useRef(checkFirstSend);
+  checkFirstSendRef.current = checkFirstSend;
+  recoverFirstSend.current = async (current, known) => {
     const attempt = activeResearchDraft ? readResearchSend(activeResearchDraft) : null;
-    if (!attempt) return;
+    if (!attempt || (known && known.requestId !== attempt.requestId)) return;
     const retry = () => void checkFirstSend();
-    const r = await historyCall(historyUrl(`attempt=${encodeURIComponent(attempt.requestId)}`), (body) => body);
+    const r = known?.result ?? await readFirstSend(attempt.requestId);
     if (!current()) return;
     if (!r.ok) {
       // Before 0259, the unchanged draft still has #1052's same-ID manual Send.
@@ -551,6 +567,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
     const { state, session: sid } = r.value;
     if (state === "not_found") {
+      setWatchedFirstSend(null);
       setProblem(null);
       setRestoreFailed(false);
       return;
@@ -558,8 +575,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if ((state !== "pending" && state !== "answered" && state !== "unanswered")
       || typeof sid !== "string" || !UUID_RE.test(sid)) return;
     if (state === "pending") {
+      setWatchedFirstSend(attempt.requestId);
       setRestoreFailed(true);
-      setProblem({ text: c.researchAnswerPending, retryLabel: c.checkAgain, retry });
+      setProblem({ text: c.researchAnswerPending, code: "research_pending", retryLabel: c.checkAgain, retry });
       return;
     }
     const chat = await loadSession(sid, current);
@@ -572,6 +590,52 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     announce(sid, null, attempt.text);
     setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
   };
+
+  useEffect(() => {
+    if (!watchedFirstSend) return;
+    const requestId = watchedFirstSend;
+    const controller = new AbortController();
+    const scope = selectedSession.current;
+    const until = Date.now() + RESEARCH_WATCH_MS;
+    const canWatch = () => Date.now() < until && document.visibilityState !== "hidden" && navigator.onLine !== false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    function expire() {
+      controller.abort();
+      clearTimeout(timer);
+      setWatchedFirstSend((current) => current === requestId ? null : current);
+    }
+
+    function schedule() {
+      if (controller.signal.aborted) return;
+      const remaining = until - Date.now();
+      if (remaining <= 0) return expire();
+      timer = setTimeout(() => void check(), Math.min(RESEARCH_CHECK_MS, remaining));
+    }
+
+    async function check() {
+      try {
+        if (!canWatch() || inFlight.current || openingRequest.current || selectedSession.current !== scope) return;
+        const version = historyReadVersion.current;
+        const result = await readFirstSend(requestId, controller.signal);
+        if (controller.signal.aborted || !canWatch()
+          || historyReadVersion.current !== version || selectedSession.current !== scope) return;
+        if (result.ok && result.value.state !== "pending") {
+          await checkFirstSendRef.current({ requestId, result });
+        }
+      } finally {
+        schedule();
+      }
+    }
+
+    const expiry = setTimeout(expire, RESEARCH_WATCH_MS);
+    schedule();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      clearTimeout(expiry);
+    };
+  }, [readFirstSend, watchedFirstSend]);
 
   const read = useCallback(async () => {
     const restore = beginOpen();
@@ -764,7 +828,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     <div className={bare ? "ns-ai-problem ns-ai-problem--bare" : "ns-ai-problem"} role="alert" data-problem={p.code || undefined}>
       <p className="m-0 flex items-start gap-2">
         <TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" />
-        <span>{p.text}</span>
+        <span>{p.code === "research_pending" && watchedFirstSend ? c.researchWatching : p.text}</span>
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">

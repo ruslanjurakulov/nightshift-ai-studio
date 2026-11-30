@@ -12,6 +12,7 @@ export const aiChatEn = {
   factsNone: "This channel has no statistics, competitor or comment data yet, so these ideas come from the topic alone.",
   factsUnknown: "The channel's data could not be read this time, so these ideas come from the topic alone.",
   researchAnswerPending: "Your message is saved. An answer isn’t available yet. Check again to read the same conversation.",
+  researchWatching: "Your message is saved. An answer isn’t available yet. Studio checks for it while this tab is open.",
   researchAnswerUnavailable: "The earlier message is saved. This conversation has no saved answer for it.",
   researchContext: {
     openCurrent: "View current data",
