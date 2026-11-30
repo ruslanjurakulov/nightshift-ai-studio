@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { I18nProvider } from "@/lib/i18n/context";
 import { clearAllResearchDrafts, readResearchDraft, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
+import { BRAIN_STREAM_CONTENT_TYPE } from "@/lib/brain/stream-events";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/chronos/studio" }));
 
@@ -13,13 +14,14 @@ const starterUrl = "/chronos/studio?ai=new&starter=audience-themes";
 const requests: Record<string, unknown>[] = [];
 let failSend = false;
 let sendGate: Promise<void> | null = null;
-let loseResponse = false;
+let loseResponse: false | "network" | "stream" | "gateway" | "empty" = false;
 let acceptedBeforeReload = false;
 let savedReply = false;
 const historyReads: string[] = [];
 const attemptReads: string[] = [];
 let attemptState: "not_found" | "answered" | "pending" | "unanswered" = "not_found";
 let attemptGate: Promise<void> | null = null;
+let attemptError: "unavailable" | "not_enabled" | null = null;
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
@@ -43,6 +45,7 @@ beforeEach(() => {
   attemptReads.length = 0;
   attemptState = "not_found";
   attemptGate = null;
+  attemptError = null;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -51,6 +54,11 @@ beforeEach(() => {
       if (sendGate) await sendGate;
       if (loseResponse) {
         acceptedBeforeReload = true;
+        if (loseResponse === "gateway") return new Response("Bad gateway", { status: 502 });
+        if (loseResponse === "empty") return new Response(null, { status: 200 });
+        if (loseResponse === "stream") return new Response('{"type":"phase","phase":"thinking"}\n', {
+          headers: { "content-type": BRAIN_STREAM_CONTENT_TYPE },
+        });
         throw new Error("connection interrupted");
       }
       if (acceptedBeforeReload) return json({ error: "duplicate_request", session: { id: SID } }, 409);
@@ -60,6 +68,7 @@ beforeEach(() => {
     if (url.startsWith("/api/brain/history") && url.includes("attempt=")) {
       attemptReads.push(url);
       if (attemptGate) await attemptGate;
+      if (attemptError) return json({ error: attemptError }, 503);
       return json({ state: attemptState, session: SID });
     }
     if (url.startsWith("/api/brain/history") && url.includes(`session=${SID}`)) {
@@ -140,11 +149,90 @@ describe("recovering an edited research starter", () => {
     expect(location.search).toBe(`?brain=${SID}`);
   });
 
+  it.each(["network", "stream", "gateway", "empty"] as const)("restores an interrupted first answer (%s) in the same tab without storage", async (failure) => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage blocked"); });
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    loseResponse = failure;
+    attemptState = "answered";
+    savedReply = true;
+    fireEvent.click(send());
+    await screen.findByText("Recovered answer");
+    await waitFor(() => expect(box().value).toBe(""));
+    expect(screen.getAllByText("My first idea")).toHaveLength(1);
+    expect(location.search).toBe(`?brain=${SID}`);
+    expect(attemptReads).toHaveLength(1);
+    expect(attemptReads[0]).toContain(`attempt=${requests[0].request_id}`);
+    expect(historyReads).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("keeps checking the interrupted first send when the model is still answering", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    openDraft();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    attemptState = "pending";
+    loseResponse = "network";
+    await act(async () => { fireEvent.click(send()); });
+    expect(screen.getByText(/Studio checks for it/)).toBeTruthy();
+    expect(send().disabled).toBe(true);
+    expect(attemptReads).toHaveLength(1);
+
+    attemptState = "answered";
+    savedReply = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText("Recovered answer")).toBeTruthy();
+    expect(requests).toHaveLength(1);
+    expect(attemptReads).toHaveLength(2);
+  });
+
+  it("offers another read when the interrupted first send cannot be checked", async () => {
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    attemptError = "unavailable";
+    loseResponse = "network";
+    fireEvent.click(send());
+    const check = await screen.findByRole("button", { name: "Check again" });
+    expect(send().disabled).toBe(true);
+    expect(box().value).toBe("My first idea");
+    expect(requests).toHaveLength(1);
+    attemptError = null;
+    attemptState = "answered";
+    savedReply = true;
+    fireEvent.click(check);
+    await screen.findByText("Recovered answer");
+    expect(requests).toHaveLength(1);
+    expect(attemptReads).toHaveLength(2);
+  });
+
+  it.each([null, "not_enabled"] as const)("keeps the explicit same-ID retry when status is missing (%j)", async (error) => {
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    attemptError = error;
+    loseResponse = "network";
+    fireEvent.click(send());
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(requests).toHaveLength(1);
+    expect(attemptReads).toHaveLength(1);
+    expect(send().disabled).toBe(false);
+    loseResponse = false;
+    acceptedBeforeReload = false;
+    fireEvent.click(retry);
+    await screen.findByText("Fixture answer");
+    expect(requests).toHaveLength(2);
+    expect(requests[1].request_id).toBe(requests[0].request_id);
+  });
+
   it("after reload reuses a lost first send and checks only history while the answer is missing", async () => {
     const first = openDraft();
     await waitFor(() => expect(box().disabled).toBe(false));
     fireEvent.change(box(), { target: { value: "My first idea" } });
-    loseResponse = true;
+    loseResponse = "network";
     fireEvent.click(send());
     await waitFor(() => expect(send().disabled).toBe(false));
     expect(requests).toHaveLength(1);
