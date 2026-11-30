@@ -22,6 +22,7 @@ const attemptReads: string[] = [];
 let attemptState: "not_found" | "answered" | "pending" | "unanswered" = "not_found";
 let attemptGate: Promise<void> | null = null;
 let attemptError: "unavailable" | "not_enabled" | null = null;
+let listReads = 0;
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
 
@@ -46,6 +47,7 @@ beforeEach(() => {
   attemptState = "not_found";
   attemptGate = null;
   attemptError = null;
+  listReads = 0;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -78,7 +80,10 @@ beforeEach(() => {
         ...(savedReply ? [{ id: 2, role: "assistant", content: "Recovered answer" }] : []),
       ] });
     }
-    if (url.startsWith("/api/brain/history")) return json({ sessions: [], next_before: null });
+    if (url.startsWith("/api/brain/history")) {
+      listReads++;
+      return json({ sessions: [], next_before: null });
+    }
     return json({ plan: { used: 0, limit: 30, max_input_chars: 2000 }, model: "available", canEdit: true, canRun: false, session: null });
   }));
 });
@@ -185,6 +190,7 @@ describe("recovering an edited research starter", () => {
     savedReply = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(screen.getByText("Recovered answer")).toBeTruthy();
+    expect(listReads).toBe(2);
     expect(requests).toHaveLength(1);
     expect(attemptReads).toHaveLength(2);
   });

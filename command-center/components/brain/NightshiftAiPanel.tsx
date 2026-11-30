@@ -594,6 +594,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       return;
     }
     announce(sid, null, attempt.text);
+    setReloadKey((key) => key + 1);
     setAsking(null);
     setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
   };
@@ -929,10 +930,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const restore = beginOpen();
       try {
         await recoverFirstSend.current(restore.current, { attempt: researchStart, resend: () => void run(label, body) });
-        if (restore.current() && sessionRef.current !== finishedSession) {
-          finishedSession = sessionRef.current;
-          setReloadKey((k) => k + 1);
-        }
+        if (restore.current()) finishedSession = sessionRef.current;
       } finally {
         restore.finish();
       }
