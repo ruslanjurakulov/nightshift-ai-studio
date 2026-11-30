@@ -11,6 +11,8 @@ import { formatDay } from "@/lib/date-format";
 import { channelPath } from "@/lib/channels";
 import { pluralText } from "@/lib/plural";
 import {
+  RESEARCH_CARD_IDS,
+  RESEARCH_CONVERSATION_PARAM,
   lastFailed,
   type ChannelStats,
   type CommentSample,
@@ -38,6 +40,7 @@ export interface ResearchBoardProps {
   themes: Panel<ThemesData>;
   /** The topic in the URL (?topic=), as typed. */
   topicQuery: string | null;
+  conversation?: string | null;
   /** The server's clock, so "fetched 3 min ago" reads the same on the server and in the browser. */
   nowMs: number;
 }
@@ -126,7 +129,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
       {!props.canEdit && <p className="g3-note">{r.viewerOnly}</p>}
       <OwnPanel ctx={ctx} panel={props.own} />
       <CompetitorsPanel ctx={ctx} panel={props.competitors} />
-      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} />
+      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} conversation={props.conversation} />
       <ThemesPanel ctx={ctx} panel={props.themes} />
       <Attribution r={r} />
     </div>
@@ -159,9 +162,9 @@ function Count({ ctx, value, hidden = false }: { ctx: Ctx; value: number | null;
   return <span className="tabular-nums">{formatNumber(value, ctx.locale, 0)}</span>;
 }
 
-function Card({ title, actions, children, source, testid }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string }) {
+function Card({ title, actions, children, source, testid, anchor }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string; anchor?: boolean }) {
   return (
-    <section className="section-card flex min-w-0 flex-col gap-3" aria-label={title} data-testid={testid}>
+    <section id={anchor ? testid : undefined} tabIndex={anchor ? -1 : undefined} className="section-card flex min-w-0 scroll-mt-[calc(var(--ns-header-h,4rem)+8rem)] flex-col gap-3" aria-label={title} data-testid={testid}>
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="t-panel m-0">{title}</h2>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -328,7 +331,7 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-own"
+      anchor testid={RESEARCH_CARD_IDS.channel}
       title={r.own.title}
       source={r.sourceYoutube}
       actions={
@@ -450,7 +453,7 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-competitors"
+      anchor testid={RESEARCH_CARD_IDS.competitors}
       title={r.competitors.title}
       source={r.sourceYoutube}
       actions={
@@ -509,7 +512,7 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   );
 }
 
-function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null }) {
+function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null; conversation?: string | null }) {
   const { r } = ctx;
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -520,6 +523,7 @@ function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicDa
   const d = panel.data;
   const go = (topic: string) => {
     const q = new URLSearchParams({ topic });
+    if (conversation) q.set(RESEARCH_CONVERSATION_PARAM, conversation);
     startTransition(() => router.push(`${channelPath(ctx.slug, "/research")}?${q.toString()}`, { scroll: false }));
   };
   const submit = async (e: FormEvent) => {
@@ -637,7 +641,7 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
   const days = d?.periodDays ?? 28;
   return (
     <Card
-      testid="research-themes"
+      anchor testid={RESEARCH_CARD_IDS.comments}
       title={r.themes.title}
       source={r.sourceNightshift}
       actions={<Fetched ctx={ctx} at={panel.fetchedAt} />}

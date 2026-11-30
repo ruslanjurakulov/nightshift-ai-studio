@@ -14,6 +14,8 @@ export const aiChatUz: AiChatDictionary = {
   factsNone: "Bu kanalda hali statistika, raqobatchilar yoki izohlar haqida maʼlumot yoʻq, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
   factsUnknown: "Kanal maʼlumotlarini bu safar oʻqib boʻlmadi, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
   researchContext: {
+    openCurrent: "Joriy maʼlumotni koʻrish",
+    openCurrentContext: "({category}, yangi varaqda ochiladi)",
     title: "AI olgan kanal maʼlumotlari",
     channel: "Kanal statistikasi",
     competitors: "Raqobatchilar maʼlumotlari",

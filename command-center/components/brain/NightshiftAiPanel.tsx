@@ -13,6 +13,8 @@ import { CONTACT_HREF, LEGAL } from "@/lib/legal";
 import { formatCredits } from "@/lib/credits";
 import { ChatShell, type ChatTurn } from "@/components/chat/ChatShell";
 import { ChatHistoryFrame, type ChatHistorySource, type HistoryResult } from "@/components/chat/ChatHistory";
+import { channelPath } from "@/lib/channels";
+import { RESEARCH_CARD_IDS, RESEARCH_CONVERSATION_PARAM } from "@/lib/research";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { readResearchContext, type ResearchContext } from "@/lib/brain/research-context";
 import { StateBlock } from "@/components/states/StateBlock";
@@ -1401,6 +1403,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
                       <p>{kind === "comments" ? labels.lastComment : labels.latestSnapshot} · <LocalTime iso={entry.asOf} locale={locale} /></p>
                     ) : <p>{labels.unknownDate}</p>}
                     {entry.refreshing && <p>{labels.refreshing}</p>}
+                    {channelId && session && (
+                      <a
+                        href={channelPath(channelSlug, `/research?${RESEARCH_CONVERSATION_PARAM}=${encodeURIComponent(session)}#${RESEARCH_CARD_IDS[kind]}`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="chat-meter-link"
+                      >
+                        {labels.openCurrent}<span className="sr-only"> {fmt(labels.openCurrentContext, { category: labels[kind] })}</span>
+                      </a>
+                    )}
                   </li>
                 );
               })}

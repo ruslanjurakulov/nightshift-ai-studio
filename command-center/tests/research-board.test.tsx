@@ -74,6 +74,15 @@ afterEach(() => {
 });
 
 describe("numbers as YouTube reported them", () => {
+  it("keeps stable fragment targets for all three AI answer sources", () => {
+    show(props());
+    for (const id of ["research-own", "research-competitors", "research-themes"]) {
+      const section = screen.getByTestId(id);
+      expect(section.id).toBe(id);
+      expect(section.getAttribute("tabindex")).toBe("-1");
+    }
+  });
+
   it("draws raw counts, hidden as hidden, unknown as not reported, and when they were fetched", () => {
     show(props());
     const own = screen.getByTestId("research-own");
@@ -229,6 +238,17 @@ describe("refresh and topic search", () => {
     fireEvent.change(screen.getByLabelText(en.topic.label), { target: { value: "deep sea" } });
     fireEvent.click(screen.getByRole("button", { name: en.topic.search }));
     await waitFor(() => expect(screen.getByText(en.errors.daily_limit)).toBeTruthy());
+  });
+
+  it("preserves a return to the conversation when searching for another topic", async () => {
+    const conversation = "aaaaaaaa-0000-4000-8000-000000000001";
+    vi.stubGlobal("fetch", vi.fn(() => json({ ok: true, status: "queued" })));
+    show(props({ conversation }));
+    fireEvent.change(screen.getByLabelText(en.topic.label), { target: { value: "deep sea" } });
+    fireEvent.click(screen.getByRole("button", { name: en.topic.search }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(
+      `/chronos/research?topic=deep+sea&conversation=${conversation}`, { scroll: false },
+    ));
   });
 
   it("topic results keep YouTube's order and link the channel on YouTube", () => {

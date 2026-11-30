@@ -4,6 +4,8 @@ import type { ResearchDictionary } from "./en";
 export const researchUz: ResearchDictionary = {
   title: "Tadqiqot",
   subtitle: "Kanalingiz, solishtiradigan kanallaringiz va tomoshabinlar nimani soʻrayotgani — YouTubeʼning oʻz raqamlari boʻyicha.",
+  returnToConversation: "Suhbatga qaytish",
+  currentData: "Bu sahifada kanalning joriy maʼlumotlari koʻrsatilgan. Suhbatda AI javob bergan paytdagi maʼlumot sanalari saqlanadi.",
   pickChannel: "Tadqiq qilish uchun bitta kanalni tanlang (yuqori oʻngdagi almashtirgich).",
   notEnabled: "Bu ish maydoni uchun tadqiqot hali yoqilmagan. Uni platforma operatori yoqadi.",
   readFailed: "Oʻqib boʻlmadi. Birozdan keyin qayta urinib koʻring.",

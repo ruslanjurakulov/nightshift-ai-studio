@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
@@ -5,12 +6,15 @@ import { PageHeader } from "@/components/PageHeader";
 import { Note } from "@/components/g3/Section";
 import { ResearchBoard } from "@/components/research/ResearchBoard";
 import { getChannelContext } from "@/lib/channels-server";
-import { ALL_CHANNELS } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { getDictionary } from "@/lib/i18n/server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
 import { isMissingFunction } from "@/lib/orgs";
 import {
+  RESEARCH_CONVERSATION_PARAM,
+  UUID_RE,
   parseCompetitors,
   parseOwn,
   parsePanel,
@@ -37,11 +41,11 @@ function panelOf<T>(res: Rpc, parse: (d: unknown) => T | null): Panel<T> {
  * functions (each checks the channel's organization itself). Nothing here calls YouTube or spends: Refresh writes a request row and
  * the queue worker fetches.
  */
-export default async function ResearchPage({ searchParams }: { searchParams: Promise<{ topic?: string | string[] }> }) {
+export default async function ResearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t } = await getDictionary();
   const header = <PageHeader icon="research" title={t.research.title} subtitle={t.research.subtitle} />;
-  const { selection, slug } = await getChannelContext();
+  const { selection, slug, channels } = await getChannelContext();
   if (selection === ALL_CHANNELS) {
     return (
       <div className="rhythm ns-open stagger-enter">
@@ -53,7 +57,14 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   const supabase = await createClient();
   if (!supabase) return <NotConfigured />;
 
-  const raw = (await searchParams).topic;
+  const query = await searchParams;
+  const raw = query.topic;
+  // The only possible destination is that channel's Studio. The history route checks that the conversation belongs to the viewer.
+  const requestedConversation = query[RESEARCH_CONVERSATION_PARAM];
+  const orgId = channels.find((channel) => channel.channel_id === selection)?.org_id;
+  const conversation = typeof requestedConversation === "string" && UUID_RE.test(requestedConversation) && aiChatOpenFor(orgId, aiChatEnv())
+    ? requestedConversation
+    : null;
   // As typed (trimmed, capped): the database normalizes it, the same way it did when the search was asked for.
   const topicQuery = typeof raw === "string" && raw.trim().length >= 2 ? raw.trim().slice(0, 80) : null;
   const channel = selection;
@@ -69,6 +80,13 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   return (
     <div className="rhythm ns-open stagger-enter">
       {header}
+      {conversation && (
+        <div className="sticky top-[var(--ns-header-h,4rem)] z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2">
+          <p className="m-0 flex-1 basis-56 text-sm text-[var(--color-muted)]">{t.research.currentData}</p>
+          <Link href={channelPath(slug, `/studio?brain=${encodeURIComponent(conversation)}`)}
+            className="btn-quiet min-h-11 text-sm no-underline">{t.research.returnToConversation}</Link>
+        </div>
+      )}
       <ResearchBoard
         channel={channel}
         slug={slug}
@@ -78,6 +96,7 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
         topic={panelOf(topic, parseTopic)}
         themes={panelOf(themes, parseThemes)}
         topicQuery={topicQuery}
+        conversation={conversation}
         nowMs={Date.now()}
       />
     </div>

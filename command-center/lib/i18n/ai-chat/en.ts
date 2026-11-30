@@ -12,6 +12,8 @@ export const aiChatEn = {
   factsNone: "This channel has no statistics, competitor or comment data yet, so these ideas come from the topic alone.",
   factsUnknown: "The channel's data could not be read this time, so these ideas come from the topic alone.",
   researchContext: {
+    openCurrent: "View current data",
+    openCurrentContext: "for {category} (opens in a new tab)",
     title: "Channel data shared with AI",
     channel: "Channel analytics",
     competitors: "Competitor data",

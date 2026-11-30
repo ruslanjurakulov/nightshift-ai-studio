@@ -37,6 +37,7 @@ const brief = { version: 1, kind: "short", title: "Alpha", idea: "idea Alpha", t
 let sent: Record<string, unknown>[] = [];
 let handoffStatus = 200;
 let historyGone = false;
+let researchContext: Record<string, unknown> | undefined;
 let calls: string[] = [];
 let total = 40;
 const assign = vi.fn();
@@ -47,6 +48,7 @@ beforeEach(() => {
   calls = [];
   handoffStatus = 200;
   historyGone = false;
+  researchContext = undefined;
   nav.replace.mockReset();
   total = 40;
   seen.props = null;
@@ -65,7 +67,7 @@ beforeEach(() => {
       if (/session=/.test(url) && historyGone) return json(404, { error: "gone" });
       if (/session=/.test(url)) {
         return json(200, { session: { id: S1, step: "proposing" }, card: null, brief: { version: 1, kind: "short" },
-          messages: [{ id: 1, role: "assistant", content: "Pick one", payload: { scenarios: [outline("Alpha"), outline("Beta")] } }] });
+          messages: [{ id: 1, role: "assistant", content: "Pick one", payload: { scenarios: [outline("Alpha"), outline("Beta")], researchContext } }] });
       }
       return json(200, { sessions: [], next_before: null });
     }
@@ -89,6 +91,26 @@ async function chosen() {
   await waitFor(() => expect(seen.props).not.toBeNull());
   return seen.props!;
 }
+
+describe("Nightshift AI answer research links", () => {
+  it("opens each source from a saved answer in the proper section for that channel and conversation", async () => {
+    researchContext = {
+      channel: { source: "youtube", asOf: null },
+      competitors: { source: "youtube", asOf: null },
+      comments: { source: "nightshift", asOf: null },
+    };
+    render(<I18nProvider locale="en"><NightshiftAiPanel channelId="c1" channelSlug="science-daily" /></I18nProvider>);
+    fireEvent.click(await screen.findByText(en.researchContext.title));
+    const links = screen.getAllByRole("link", { name: /View current data/ });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(
+      ["research-own", "research-competitors", "research-themes"].map((id) => `/science-daily/research?conversation=${S1}#${id}`),
+    );
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+  });
+});
 
 describe("Nightshift AI panel: Create is S2's FilmCreateButton", () => {
   it("is given the draft, quote_film's answer read by coerceQuote, and the live view as its progress", async () => {
