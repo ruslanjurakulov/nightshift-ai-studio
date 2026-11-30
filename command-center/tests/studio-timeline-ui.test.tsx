@@ -709,3 +709,57 @@ describe("the first frame (CI flakes on #824)", () => {
     expect(play.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("scene plan review", () => {
+  it("finds narration, previews one field and saves only that field and ordered IDs", async () => {
+    await open();
+    const query = screen.getByRole("searchbox", { name: c.search });
+    fireEvent.change(query, { target: { value: "WORDS." } });
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(c.sceneEdit.narration), { target: { value: "New line." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    expect(within(dialog).getByText("Words.")).toBeTruthy();
+    expect(within(dialog).getByText("New line.")).toBeTruthy();
+    expect(within(dialog).getByText(c.sceneEdit.price)).toBeTruthy();
+    expect(calls.filter(x => x.method !== "GET")).toHaveLength(0);
+    answer = () => ({ status: 200, body: { film: filmJson({ version: 4 }, [film().scenes[0], { ...film().scenes[1], narration: "New line." }]) } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.save }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter(x => x.method !== "GET")).toEqual([{ method: "PATCH", url: `/api/films/${FILM}`, body: {
+      version: 3, patch: { scenes: [{ id: S1 }, { id: S2, narration: "New line." }] },
+    }}]);
+    expect(screen.getByTestId(`clip-c1:${S2}`).textContent).toContain("New line.");
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const again = screen.getByRole("dialog");
+    fireEvent.click(within(again).getByRole("button", { name: c.sceneEdit.restore }));
+    expect(calls.filter(x => x.method === "PATCH")).toHaveLength(1);
+    answer = () => ({ status: 200, body: { film: filmJson({ version: 5 }, film().scenes) } });
+    fireEvent.click(within(again).getByRole("button", { name: c.sceneEdit.save }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter(x => x.method === "PATCH").at(-1)?.body).toEqual({
+      version: 4, patch: { scenes: [{ id: S1 }, { id: S2, narration: "Words." }] },
+    });
+  });
+
+  it("keeps typed text across a conflict, adopts untouched server fields and requires a new review", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(c.sceneEdit.visual), { target: { value: "New camera angle" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    const latest = filmJson({ version: 4 }, [{ ...film().scenes[0], narration: "Other edit", visual_prompt: "Other angle" }, film().scenes[1]]);
+    answer = (_, method) => method === "PATCH" ? { status: 409, body: { error: "film_changed" } } : { status: 200, body: { film: latest } };
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.save }));
+    await within(dialog).findByText(c.sceneEdit.conflict);
+    await waitFor(() => expect(calls.filter(x => x.url.endsWith(FILM) && x.method === "GET").length).toBeGreaterThan(1));
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.latest }));
+    await waitFor(() => expect((within(dialog).getByLabelText(c.sceneEdit.narration) as HTMLTextAreaElement).value).toBe("Other edit"));
+    expect((within(dialog).getByLabelText(c.sceneEdit.visual) as HTMLTextAreaElement).value).toBe("New camera angle");
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    expect(within(dialog).getByText("Other angle")).toBeTruthy();
+    expect(calls.filter(x => x.method === "PATCH")).toHaveLength(1);
+  });
+});
