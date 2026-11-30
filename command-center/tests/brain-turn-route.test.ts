@@ -56,6 +56,7 @@ const client = {
     const leased = lease.rpc(fn, args as Record<string, unknown>);
     if (leased) return leased;
     if (fn === "sellable_models") return { data: state.onSale.map((id) => ({ id })), error: null };
+    if (fn === "ai_chat_start") return { data: SESSION, error: null };
     if (fn === "ai_chat_reserve_turn") return state.reserve;
     // The owner's model reaches the server only as a reference (0199): never the id a member could read.
     if (fn === "ai_chat_quota") return { data: { used: 3, limit: 30, model_ref: ref("anthropic-claude-sonnet-5-5") }, error: null };
@@ -292,6 +293,17 @@ describe("/api/brain/turn", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "duplicate_request" });
     expect(llm).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["aaaaaaaa-0000-0000-0000-000000000002", { session: { id: "aaaaaaaa-0000-0000-0000-000000000002" } }],
+    ["", {}],
+  ])("a duplicate start never substitutes its new empty session for the original (%j)", async (details, session) => {
+    state.reserve = { data: null, error: { code: "NS409", message: "duplicate_request", details } };
+    const res = await post({ action: "start", channel: "chan-1", prompt: "A video like this", request_id: "same-press" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "duplicate_request", ...session });
+    expect(llm).not.toHaveBeenCalled();
   });
 
   it("a short draft is created as a script (create_film_draft takes topic|script), keyed by the proposal and the scenario", async () => {

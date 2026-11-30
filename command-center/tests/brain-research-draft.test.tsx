@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { I18nProvider } from "@/lib/i18n/context";
-import { clearAllResearchDrafts, readResearchDraft, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
+import { clearAllResearchDrafts, readResearchDraft, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/chronos/studio" }));
 
@@ -13,6 +13,10 @@ const starterUrl = "/chronos/studio?ai=new&starter=audience-themes";
 const requests: Record<string, unknown>[] = [];
 let failSend = false;
 let sendGate: Promise<void> | null = null;
+let loseResponse = false;
+let acceptedBeforeReload = false;
+let savedReply = false;
+const historyReads: string[] = [];
 const box = () => screen.getByRole("textbox", { name: "Your message to Nightshift AI" }) as HTMLTextAreaElement;
 const send = () => screen.getByRole("button", { name: "Send", exact: true }) as HTMLButtonElement;
 
@@ -29,14 +33,30 @@ beforeEach(() => {
   requests.length = 0;
   failSend = false;
   sendGate = null;
+  loseResponse = false;
+  acceptedBeforeReload = false;
+  savedReply = false;
+  historyReads.length = 0;
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === "/api/brain/turn") {
       requests.push(JSON.parse(String(options?.body)));
       if (sendGate) await sendGate;
+      if (loseResponse) {
+        acceptedBeforeReload = true;
+        throw new Error("connection interrupted");
+      }
+      if (acceptedBeforeReload) return json({ error: "duplicate_request", session: { id: SID } }, 409);
       if (failSend) return json({ error: "unavailable" }, 503);
       return json({ session: { id: SID }, step: "asking", reply: "Fixture answer" });
+    }
+    if (url.startsWith("/api/brain/history") && url.includes(`session=${SID}`)) {
+      historyReads.push(url);
+      return json({ session: { id: SID, step: "asking" }, messages: [
+        { id: 1, role: "user", content: "My first idea" },
+        ...(savedReply ? [{ id: 2, role: "assistant", content: "Recovered answer" }] : []),
+      ] });
     }
     if (url.startsWith("/api/brain/history")) return json({ sessions: [], next_before: null });
     return json({ plan: { used: 0, limit: 30, max_input_chars: 2000 }, model: "available", canEdit: true, canRun: false, session: null });
@@ -49,6 +69,14 @@ afterEach(() => {
 });
 
 describe("research draft storage", () => {
+  it("reuses the same text's send ID and gives edited text or a different scope its own ID", () => {
+    expect(researchSendId(scope, "First", () => "first-press")).toBe("first-press");
+    expect(researchSendId(scope, "First", () => "unused-press")).toBe("first-press");
+    expect(researchSendId(scope, "Edited", () => "edited-press")).toBe("edited-press");
+    expect(researchSendId({ ...scope, orgId: "org-2" }, "Edited", () => "other-press")).toBe("other-press");
+    clearAllResearchDrafts();
+    expect(researchSendId(scope, "Edited", () => "new-press")).toBe("new-press");
+  });
   it("keeps drafts separate by user, workspace, channel, and starter", () => {
     saveResearchDraft(scope, "First workspace");
     expect(readResearchDraft(scope)).toBe("First workspace");
@@ -97,6 +125,38 @@ describe("recovering an edited research starter", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]).toMatchObject({ action: "start", channel: "channel-1", prompt: "My edited idea" });
     expect(location.search).toBe(`?brain=${SID}`);
+  });
+
+  it("after reload reuses a lost first send and checks only history while the answer is missing", async () => {
+    const first = openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "My first idea" } });
+    loseResponse = true;
+    fireEvent.click(send());
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(requests).toHaveLength(1);
+    first.unmount();
+    loseResponse = false;
+    openDraft();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    expect(box().value).toBe("My first idea");
+    fireEvent.click(send());
+    await screen.findByText(/Your message is saved. An answer/);
+    expect(historyReads).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ action: "start", prompt: "My first idea", request_id: requests[0].request_id });
+    expect(location.search).toBe("?ai=new&starter=audience-themes");
+    expect(readResearchDraft(scope)).toBe("My first idea");
+    expect(send().disabled).toBe(true);
+
+    savedReply = true;
+    fireEvent.click(screen.getByRole("button", { name: "Check again", exact: true }));
+    await screen.findByText("Recovered answer");
+    expect(historyReads).toHaveLength(2);
+    expect(requests).toHaveLength(2);
+    expect(location.search).toBe(`?brain=${SID}`);
+    expect(readResearchDraft(scope)).toBeNull();
+    await waitFor(() => expect(box().value).toBe(""));
   });
 
   it("keeps a follow-up typed while the first answer is pending", async () => {

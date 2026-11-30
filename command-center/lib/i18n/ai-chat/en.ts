@@ -11,6 +11,7 @@ export const aiChatEn = {
   quotaReservedPlain: "{used} of {limit} messages today (this workspace), and {reserved} more held by a storyboard being written; what it does not need comes back within minutes",
   factsNone: "This channel has no statistics, competitor or comment data yet, so these ideas come from the topic alone.",
   factsUnknown: "The channel's data could not be read this time, so these ideas come from the topic alone.",
+  researchAnswerPending: "Your message is saved. An answer isn’t available yet. Check again to read the same conversation.",
   researchContext: {
     openCurrent: "View current data",
     openCurrentContext: "for {category} (opens in a new tab)",

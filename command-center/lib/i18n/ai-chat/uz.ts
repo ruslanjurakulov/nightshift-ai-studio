@@ -13,6 +13,7 @@ export const aiChatUz: AiChatDictionary = {
   quotaReservedPlain: "Bugun {limit} ta xabardan {used} tasi ishlatildi (shu ish maydoni), yana {reserved} tasi yozilayotgan raskadrovka uchun band; unga kerak boʻlmagani bir necha daqiqada qaytadi",
   factsNone: "Bu kanalda hali statistika, raqobatchilar yoki izohlar haqida maʼlumot yoʻq, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
   factsUnknown: "Kanal maʼlumotlarini bu safar oʻqib boʻlmadi, shuning uchun gʻoyalar faqat mavzuga asoslangan.",
+  researchAnswerPending: "Xabaringiz saqlandi. Javob hali mavjud emas. Shu suhbatni koʻrish uchun qayta tekshiring.",
   researchContext: {
     openCurrent: "Joriy maʼlumotni koʻrish",
     openCurrentContext: "({category}, yangi varaqda ochiladi)",

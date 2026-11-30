@@ -757,8 +757,8 @@ async function answerTurn(request: Request) {
     if (!loaded.ok) return loaded.res;
     const res = await runTurn(supabase, loaded.s, prompt, false, requestId);
     const d = await res.json();
-    // A duplicate names the conversation the first copy went to: that one, not the empty one just started.
-    return brainJson({ ...d, session: d.error === "duplicate_request" && d.session?.id ? d.session : { id: sid } }, res.status);
+    // Only the original conversation can recover a duplicate. A missing original must not name the new empty row.
+    return brainJson(d.error === "duplicate_request" ? d : { ...d, session: { id: sid } }, res.status);
   }
 
   const loaded = await loadSession(supabase, b.session);

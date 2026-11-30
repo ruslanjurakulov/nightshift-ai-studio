@@ -1,7 +1,7 @@
 "use client";
 
 import { isResearchStarter, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
-import { clearResearchDraft, readResearchDraft, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
+import { clearResearchDraft, readResearchDraft, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -463,7 +463,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One of this person's conversations here, through the scoped history route; switching to another clears the last one's film. */
   const loadSession = useCallback(
-    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<null>> => {
+    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<{ hasAnswer: boolean }>> => {
       const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`), (b) => b);
       if (!current()) return { ok: false, message: c.history.busy, retry: false };
       if (!r.ok) return r;
@@ -486,14 +486,19 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setMessages((d.messages ?? []).map((m) => ({
         key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState, researchContext: m.payload?.researchContext,
       })));
-      return { ok: true, value: null };
+      return { ok: true, value: { hasAnswer: (d.messages ?? []).some((m) => m.role === "assistant") } };
     },
     [c.history.busy, historyCall, historyUrl, setLive, setSession],
   );
 
   /** Retry under the same history guard as a first open. */
-  const reopen = useRef<(sid: string) => Promise<void>>(async () => {});
-  reopen.current = async (sid: string) => {
+  const reopen = useRef<(sid: string, submittedResearch?: string) => Promise<void>>(async () => {});
+  const awaitResearchAnswer = (sid: string, submitted: string) => {
+    setAsking(null);
+    setRestoreFailed(true);
+    setProblem({ text: c.researchAnswerPending, retryLabel: c.checkAgain, retry: () => void reopen.current(sid, submitted) });
+  };
+  reopen.current = async (sid: string, submittedResearch?: string) => {
     if (inFlight.current || openingRequest.current) return;
     const restore = beginOpen();
     setProblem(null);
@@ -501,7 +506,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const r = await loadSession(sid, restore.current);
       if (!restore.current()) return;
       if (r.ok) {
-        // The words a duplicate press left on screen are in the conversation now.
+        if (submittedResearch !== undefined) {
+          if (!r.value.hasAnswer) return awaitResearchAnswer(sid, submittedResearch);
+          announce(sid, null, submittedResearch);
+        }
         setAsking(null);
         return;
       }
@@ -510,7 +518,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         forget(sid);
         setReloadKey((k) => k + 1);
       }
-      setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      setProblem({ text: r.message, retryLabel: submittedResearch !== undefined ? c.checkAgain : undefined,
+        retry: r.retry ? () => void reopen.current(sid, submittedResearch) : null });
     } finally {
       restore.finish();
     }
@@ -801,6 +810,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         const r = sid ? await loadSession(sid, () => current(prior)) : null;
         if (r?.ok) finishedSession = sid;
         if (!current(finishedSession)) return false;
+        const researchStart = activeResearchDraft && body.action === "start";
+        if (researchStart && sid && r?.ok && !r.value.hasAnswer) {
+          awaitResearchAnswer(sid, label);
+          return false;
+        }
+        if (researchStart && !sid) {
+          setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
+          return false;
+        }
         if (!sid || !r || r.ok) {
           if (sid) announce(sid, null, label);
           setAsking(null);
@@ -812,7 +830,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           forget(sid);
           setReloadKey((k) => k + 1);
         }
-        setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+        if (researchStart && r.retry) setRestoreFailed(true);
+        setProblem({ text: r.message, retryLabel: researchStart ? c.checkAgain : undefined,
+          retry: r.retry ? () => void reopen.current(sid, researchStart ? label : undefined) : null });
         return false;
       }
       // A chat the server just created is listed straight away.
@@ -898,7 +918,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (changing) closeChange(false);
     // While a question card is open the box is its "own answer" (the card's options are buttons above it).
     if (card && step === "asking" && session) return answer(null, words);
-    const request_id = pressId();
+    const request_id = activeResearchDraft && !session ? researchSendId(activeResearchDraft, words, pressId) : pressId();
     return run(words, session ? { action: "turn", session, text: words, request_id } : { action: "start", channel: channelId, prompt: words, request_id });
   };
   /**
