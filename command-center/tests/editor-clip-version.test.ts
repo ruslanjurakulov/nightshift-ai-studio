@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sourceTimeAt, type VideoClip, type EditorAsset, newDocForAsset, toModel, toDoc, validateTimeline } from "@/lib/editor";
-import { adjacentComparisonFrame, comparisonFrameNumber, comparisonOffset, replaceClipVersion, versionWindow } from "@/lib/editorClipVersion";
+import { adjacentComparisonFrame, comparisonFrameNumber, comparisonOffset, reviewFrameInCut, replaceClipVersion, versionWindow } from "@/lib/editorClipVersion";
 
 const id = "41111111-1111-4111-8111-111111111111";
 const variant: EditorAsset = { id: "42222222-2222-4222-8222-222222222222", kind: "video", name: "Alternative", width: 640, height: 360, durationS: 2, viewUrl: null, thumbUrl: null };
@@ -43,6 +43,16 @@ describe("clip version replacement", () => {
     const next = step(ramp, offset, 30, 1)!;
     expect(next).toBeCloseTo(sourceTimeAt(ramp, 3.5 + 1 / 30) - ramp.in_s, 8);
     expect(step(ramp, next, 30, -1)).toBeCloseTo(offset, 8);
+  });
+  it("visits a frame inside the selected clip including when native playback stops at its out-point", () => {
+    const clip = { ...cut, start_s: 3.01, speed: 1, reverse: false };
+    expect(reviewFrameInCut(clip, 90.3, 30)).toBe(91);
+    expect(reviewFrameInCut(clip, 92.9, 30)).toBe(92);
+    expect(reviewFrameInCut(cut, 120, 30)).toBe(119);
+    expect(reviewFrameInCut(clip, null, 30)).toBeNull();
+    const shortSound = { id: "s", asset_id: id, start_s: 3.01, in_s: 1, out_s: 1.01, gain_db: 0, fade_in_s: 0, fade_out_s: 0 };
+    expect(reviewFrameInCut(shortSound, comparisonFrameNumber(shortSound, 0, 30), 30)).toBeNull();
+    expect(comparisonFrameNumber({ ...shortSound, out_s: 1.5 }, 0.09, 30)).toBe(93);
   });
   it("can use an exact segment while preserving cut position, IDs, effects and all other tracks", () => {
     expect(versionWindow(cut, variant, "aligned")).toBeNull();

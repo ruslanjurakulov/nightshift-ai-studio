@@ -483,7 +483,15 @@ describe("the editor", () => {
     fireEvent.click(sheet.getByRole("button", { name: "Return to timeline playhead" }));
     expect(original.currentTime).toBe(5.5);
     fireEvent.click(sheet.getByRole("button", { name: "Alternative" }));
-    expect(loadedPlayer().currentTime).toBe(0.5);
+    const preview = loadedPlayer();
+    expect(preview.currentTime).toBe(0.5);
+    // A native scrub immediately before the click may not have fired its timeupdate yet.
+    preview.currentTime = 0.875;
+    fireEvent.click(sheet.getByRole("button", { name: "Go to this frame on the timeline" }));
+    const playhead = screen.getByRole<HTMLInputElement>("slider", { name: en.editor.playhead });
+    await waitFor(() => expect(document.activeElement).toBe(playhead));
+    expect(Number(playhead.value)).toBeCloseTo(Math.floor(0.875 / 2 * model.fps) / model.fps);
+    expect(screen.getAllByRole<HTMLButtonElement>("button", { name: en.editor.undo })[0]?.disabled).toBe(true);
     expect(spendingCalls().filter(([, request]) => request?.method === "POST")).toEqual([]);
   });
 

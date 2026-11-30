@@ -753,6 +753,7 @@ export function TimelineEditor({
 
   // ── preview ────────────────────────────────────────────────────────────────
   const video = useRef<HTMLVideoElement>(null);
+  const playheadControl = useRef<HTMLInputElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const pinned = useRef<HTMLDivElement>(null);
   useStickyOffsets(pinned);
@@ -1402,6 +1403,11 @@ export function TimelineEditor({
           const end = target.start_s + ("speed" in target ? clipLength(target) : soundLength(target));
           if (playhead < target.start_s || playhead >= end) setPlayhead(target.start_s);
         }
+      }}
+      onVisit={seconds => {
+        setSelected({ kind: "speed" in target ? "clip" : "sound", id: target.id });
+        seekToTime(seconds);
+        playheadControl.current?.focus();
       }}
       apply={(asset, mode) => {
         const next = replaceClipVersion(model, kind, target, asset, mode);
@@ -2086,6 +2092,7 @@ export function TimelineEditor({
               max={Math.max(total, 0.001)}
               step={1 / model.fps}
               value={Math.min(playhead, total)}
+              ref={playheadControl}
               {...scrub}
               aria-label={te.playhead}
               aria-valuetext={fmt(te.timeOf, {

@@ -22,17 +22,29 @@ export function comparisonOffset(clip: MediaClip, playhead: number) {
 }
 
 /** Project frame at this source offset. A scrub between frames keeps its fractional position. */
-export function comparisonFrameNumber(clip: VideoClip, offset: number, fps: number): number | null {
-  if (clip.freeze || fps <= 0) return null;
+export function comparisonFrameNumber(clip: MediaClip, offset: number, fps: number): number | null {
+  if (fps <= 0 || ("speed" in clip && clip.freeze)) return null;
   const span = clip.out_s - clip.in_s;
   const source = Math.max(0, Math.min(span, offset));
-  const elapsed = clip.speed_curve?.length
-    ? rampOutTime(rampAbsolute(clip.speed_curve, span), source)
-    : (clip.reverse ? span - source : source) / clip.speed;
+  let elapsed = source;
+  if ("speed" in clip) {
+    elapsed = clip.speed_curve?.length
+      ? rampOutTime(rampAbsolute(clip.speed_curve, span), source)
+      : (clip.reverse ? span - source : source) / clip.speed;
+  }
   const frame = (clip.start_s + elapsed) * fps;
   // A Studio return link stores whole milliseconds. A restored frame can be half a millisecond off-grid.
   const nearest = Math.round(frame);
   return Math.abs(frame - nearest) <= 0.000501 * fps ? nearest : frame;
+}
+
+/** The visible project frame to visit. The exclusive out-point belongs to the following cut. */
+export function reviewFrameInCut(clip: MediaClip, frame: number | null, fps: number): number | null {
+  if (frame === null) return null;
+  const end = "speed" in clip ? clipEnd(clip) : ms(clip.start_s + soundLength(clip));
+  const first = Math.ceil(clip.start_s * fps - 1e-9);
+  const last = Math.ceil(end * fps - 1e-9) - 1;
+  return first <= last ? Math.min(last, Math.max(first, Math.floor(frame))) : null;
 }
 
 /** Offset of the adjacent project frame strictly inside this cut, ready to seek either take. */
