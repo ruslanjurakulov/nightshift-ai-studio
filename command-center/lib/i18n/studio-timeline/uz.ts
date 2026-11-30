@@ -83,6 +83,8 @@ export const studioTimelineUz: StudioTimelineDictionary = {
   plannedLength: "reja {t}",
   moveEarlier: "Sahnani oldinga surish",
   moveLater: "Sahnani keyinga surish",
+  levelSaving: "Ovoz sozlamalari saqlanmoqda…",
+  levelSaved: "Ovoz sozlamalari saqlandi.",
   levelSaveFailed: "Darajani saqlab boʻlmadi. Saqlangan qiymat qaytarildi.",
   waveSkipped: "Uzun tovush uchun toʻlqin koʻrsatilmaydi",
   footageShort: "Tasvir yetarli emas: film bu sahnani qabul qilmaydi",

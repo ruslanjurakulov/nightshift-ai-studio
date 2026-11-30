@@ -100,11 +100,11 @@ it("a late signed URL from the previous reading cannot appear under the new film
   expect([...result.current.urls.keys()]).toEqual([OTHER]);
 });
 
-it("re-signs an expired thumbnail once across cards, keeping its video playback intact on a missing poster", async () => {
+it.each([2, 9999999999])("re-signs an expired thumbnail once, keeping playback if the replacement fails (exp=%s)", async (expiry) => {
   const expired = "/poster.webp?exp=1";
   let attempts = 0;
   vi.stubGlobal("fetch", async (url: string) => url.endsWith(CLIP)
-    ? response("video", { proxy: "/review.mp4", thumb: ++attempts === 1 ? expired : "/renewed.webp?exp=9999999999" })
+    ? response("video", { proxy: "/review.mp4", thumb: ++attempts === 1 ? expired : `/renewed.webp?exp=${expiry}` })
     : response("image", { thumb: "/still.webp" }));
   const value = reading(FRAME, CLIP);
   const { result } = renderHook(() => useLiveLaneMedia(value));
@@ -114,9 +114,10 @@ it("re-signs an expired thumbnail once across cards, keeping its video playback 
     result.current.refreshThumbnail(CLIP, expired);
   });
   const renewed = result.current.urls.get(CLIP)!;
-  expect(renewed.thumbnailVariant).toBe("/renewed.webp?exp=9999999999");
+  expect(renewed.thumbnailVariant).toBe(`/renewed.webp?exp=${expiry}`);
   act(() => result.current.refreshThumbnail(CLIP, renewed.thumbnailVariant!));
   expect(attempts).toBe(2);
+  expect(result.current.urls.get(CLIP)?.thumbnailVariant).toBeNull();
   expect(result.current.urls.get(CLIP)?.play).toBe("/review.mp4");
 });
 

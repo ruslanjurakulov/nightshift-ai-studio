@@ -61,6 +61,15 @@ export function StudioAiDock({ panel, children, scope, entry, panelHidden, conte
     onCollapsedChange?.(closed, false);
   }, [onCollapsedChange, preference]);
 
+  const lastEntry = useRef(entry);
+  useEffect(() => {
+    const previous = lastEntry.current;
+    lastEntry.current = entry;
+    if (entry !== "new" || previous === entry) return;
+    setCollapsed(false);
+    onCollapsedChange?.(false, false);
+  }, [entry, onCollapsedChange]);
+
   function showCollapsed(next: boolean) {
     focusToggle.current = true;
     setCollapsed(next);

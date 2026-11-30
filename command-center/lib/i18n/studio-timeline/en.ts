@@ -88,6 +88,8 @@ export const studioTimelineEn = {
   plannedLength: "{t} planned",
   moveEarlier: "Move scene earlier",
   moveLater: "Move scene later",
+  levelSaving: "Saving audio settings…",
+  levelSaved: "Audio settings saved.",
   levelSaveFailed: "The level could not be saved. It is back at the saved value.",
   waveSkipped: "Waveform not shown for long audio",
   footageShort: "Footage too short: the film will refuse this scene",

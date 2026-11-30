@@ -264,10 +264,10 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
   .tl-ms { display: none; }
   .tl-th { padding: 0 6px; }
   .tl-hdrs, .tl-lanes-in { grid-template-rows: 30px repeat(6, 58px); }
-  .tl-phonebar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--rule); background: var(--console); }
-  .tl-phonebar .tl-trans { display: flex; }
+  .tl-phonebar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 8px; border-top: 1px solid var(--rule); background: var(--console); }
+  .tl-phonebar .tl-trans { display: flex; gap: 4px; }
   .tl-phonebar .tl-assemble { justify-self: end; }
-  .tl-assemble.is-compact .tl-price { height: 52px; flex-direction: column; justify-content: center; padding: 0 16px; }
+  .tl-assemble.is-compact .tl-price { height: 52px; flex-direction: column; justify-content: center; padding: 0 8px; max-width: 92px; overflow-wrap: anywhere; }
   .tl-assemble.is-compact .tl-price span { padding: 0; justify-content: center; }
   .tl-assemble.is-compact .tl-price span:last-child { border: 0; font-size: 12px; }
   .tl-assemble.is-compact .tl-note { position: absolute; left: 12px; right: 12px; bottom: 76px; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--rule); }
@@ -281,3 +281,38 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-plan-diff h3, .tl-plan-diff dt { font-weight: 600; }
 .tl-plan-diff dd { margin: 0; white-space: pre-wrap; }
 .tl-plan-diff dd + dt { margin-top: 0.5rem; }
+
+.tl-audio-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: 11px;
+  border: 1px solid var(--rule);
+  background: var(--key);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.tl-audio-sheet {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height: 80dvh;
+  overflow-y: auto;
+  color: var(--text);
+  background: var(--console);
+}
+.tl-audio-sheet h2 { padding-inline-end: 44px; font-size: 18px; font-weight: 600; }
+.tl-audio-sheet p { font-size: 13px; color: var(--dim); }
+.tl-audio-sheet .tl-audio-status { min-height: 1.5em; }
+.tl-audio-sheet .tl-row input[type="range"], .tl-audio-sheet .ui-close { min-height: 44px; }
+.tl-audio-sheet .ui-close { min-width: 44px; }
+
+@media (max-width: 360px) {
+  .tl-audio-trigger span { display: none; }
+}
