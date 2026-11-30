@@ -21,8 +21,8 @@ export function FilmOriginalSound({ url, time, playing, onError }: {
     onLoadedMetadata={() => { if (ref.current) sync(ref.current); }} />;
 }
 
-export function FilmOriginalPlayer({ url, editingPlays, stopEdit, onError }: {
-  url: string; editingPlays: boolean; stopEdit: () => void; onError: () => void;
+export function FilmOriginalPlayer({ url, editingPlays, stopEdit, onError, label, sourceTime }: {
+  url: string; editingPlays: boolean; stopEdit: () => void; onError: () => void; label?: string; sourceTime?: number;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -32,8 +32,13 @@ export function FilmOriginalPlayer({ url, editingPlays, stopEdit, onError }: {
   }, [editingPlays]);
   return (
     <details onToggle={e => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm text-[var(--color-fg)]">{t.editor.core.originalFilm}</summary>
-      {open && <video ref={video} controls playsInline preload="metadata" src={url} aria-label={t.editor.core.originalFilm}
+      <summary className="cursor-pointer text-sm text-[var(--color-fg)]">{label ?? t.editor.core.originalFilm}</summary>
+      {open && <video ref={video} controls playsInline preload="metadata" src={url} aria-label={label ?? t.editor.core.originalFilm}
+        onLoadedMetadata={e => {
+          if (sourceTime !== undefined && Number.isFinite(e.currentTarget.duration)) {
+            e.currentTarget.currentTime = Math.min(sourceTime, e.currentTarget.duration);
+          }
+        }}
         onKeyDown={event => event.stopPropagation()}
         className="mx-auto mt-2 block max-h-[45vh] max-w-full rounded-[var(--ns-r-panel)]" onPlay={stopEdit} onError={onError} />}
     </details>

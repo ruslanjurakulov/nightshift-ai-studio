@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { SoundWave } from "./SoundWave";
@@ -114,6 +115,8 @@ export function TimelineStrip({
   beats = [],
   tool = "trim",
   marks,
+  proposal,
+  referenceLane,
   markerTimes = [],
   onSeekMarker,
   onToolEdit,
@@ -151,6 +154,8 @@ export function TimelineStrip({
   tool?: EditTool;
   /** The in / out marks, drawn over the lanes (editor state, never saved). */
   marks?: Marks;
+  proposal?: SentenceProposal | null;
+  referenceLane?: ReactNode;
   markerTimes?: readonly number[];
   onSeekMarker?: (seconds: number) => void;
   /** A roll, slip or slide gesture: `commit` false while dragging (the editor keeps one undo step for it). */
@@ -320,6 +325,23 @@ export function TimelineStrip({
         className="ns-lanes-root relative flex flex-col gap-1.5"
         style={{ minWidth: `max(${(view?.zoom ?? 1) * 100}%, ${clips.length * 122}px)` }}
       >
+        {referenceLane}
+        {proposal && onSeekMarker && (
+          <div role="group" aria-label={te.core.sentencePlan.pending} data-edit-proposals="">
+            {([["cut", proposal.cutEnd], ["sound", proposal.soundEnd]] as const).map(([kind, end]) => {
+              if (end === null) return null;
+              const label = `${kind === "cut" ? te.core.sentencePlan.cut : te.core.sentencePlan.audio} · ${formatTime(proposal.start)} – ${formatTime(end)}`;
+              return <div key={kind} className="relative h-11">
+                <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded border border-dashed border-current bg-[var(--color-accent-soft)] opacity-70"
+                  style={{ left: pct(proposal.start), width: pct(end - proposal.start) }} />
+                <button type="button" aria-label={label} title={label}
+                  className="absolute inset-y-0 min-w-11 overflow-hidden truncate px-1 text-left text-xs"
+                  style={{ left: `min(${pct(proposal.start)}, calc(100% - 44px))`, width: pct(end - proposal.start) }}
+                  onClick={() => onSeekMarker(proposal.start)}>{label}</button>
+              </div>;
+            })}
+          </div>
+        )}
         {onSeekMarker && markerTimes.length > 0 && (
           <div className="editor-marker-lane" role="group" aria-label={t.studioTimeline.toolMarker}>
             {markerTimes.map(seconds => {
