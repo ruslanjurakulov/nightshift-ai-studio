@@ -123,9 +123,10 @@ describe("the Studio section", () => {
     h.org.mockResolvedValue({ supported: true, current: { id: ORG_A, role } });
     h.ctx.mockResolvedValue({ selection, channels: [{ channel_id: "chronos", org_id: channelOrg }] });
     const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new", [RESEARCH_STARTER_PARAM]: CHANNEL_RESEARCH_STARTER }) });
-    const { chat } = (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null; takeIdea: boolean }> }>).props;
+    const { chat } = (entry as ReactElement<{ chat: ReactElement<{ initialPrompt: string | null; takeIdea: boolean; researchPreview: ReactNode }> }>).props;
     expect(chat.props.initialPrompt).toBe(expected ? en.brainDash.channel.researchPrompt : null);
     expect(chat.props.takeIdea).toBe(false);
+    expect(Boolean(chat.props.researchPreview)).toBe(expected);
   });
 
   it.each(["channel-analytics", "competitor-research", "audience-themes"] as const)("uses the localized %s draft only for a new scoped chat", async (starter) => {

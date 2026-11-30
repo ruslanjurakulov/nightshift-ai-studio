@@ -16,7 +16,7 @@ import { ChatShell, type ChatTurn } from "@/components/chat/ChatShell";
 import { ChatHistoryFrame, type ChatHistorySource, type HistoryResult } from "@/components/chat/ChatHistory";
 import { channelPath } from "@/lib/channels";
 import { RESEARCH_CARD_IDS, RESEARCH_CONVERSATION_PARAM } from "@/lib/research";
-import { LocalTime } from "@/components/ui/LocalTime";
+import { ResearchSourcesList } from "@/components/brain/ResearchSourcesList";
 import { readResearchContext, type ResearchContext } from "@/lib/brain/research-context";
 import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
@@ -220,7 +220,7 @@ export function pairTurns(messages: Msg[], noAnswer: string): PairedTurn[] {
   return out;
 }
 
-export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, researchDraftScope = null, fresh = false, takeIdea = false }: {
+export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, researchDraftScope = null, researchPreview, fresh = false, takeIdea = false }: {
   channelId: string | null;
   channelSlug: string;
   /** The first name the greeting uses (lib/owner-console/greeting.ts firstNameOf); none: a plain hello, never an address. */
@@ -228,6 +228,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   initialSession?: string | null;
   initialPrompt?: string | null;
   researchDraftScope?: ResearchDraftScope | null;
+  researchPreview?: ReactNode;
   fresh?: boolean;
   takeIdea?: boolean;
 }) {
@@ -1418,32 +1419,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         {research && (
           <details className="chat-note">
             <summary className="cursor-pointer min-h-11 content-center">{c.researchContext.title}</summary>
-            <ul className="grid list-disc gap-2 ps-4 pb-2">
-              {(["channel", "competitors", "comments"] as const).map((kind) => {
-                const entry = research[kind];
-                if (!entry) return null;
-                const labels = c.researchContext;
-                return (
-                  <li key={kind}>
-                    <p>{labels[kind]} · {labels[entry.source]}</p>
-                    {entry.asOf ? (
-                      <p>{kind === "comments" ? labels.lastComment : labels.latestSnapshot} · <LocalTime iso={entry.asOf} locale={locale} /></p>
-                    ) : <p>{labels.unknownDate}</p>}
-                    {entry.refreshing && <p>{labels.refreshing}</p>}
-                    {channelId && session && (
-                      <a
-                        href={channelPath(channelSlug, `/research?${RESEARCH_CONVERSATION_PARAM}=${encodeURIComponent(session)}#${RESEARCH_CARD_IDS[kind]}`)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="chat-meter-link"
-                      >
-                        {labels.openCurrent}<span className="sr-only"> {fmt(labels.openCurrentContext, { category: labels[kind] })}</span>
-                      </a>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <ResearchSourcesList context={research} labels={c.researchContext} locale={locale} renderLink={channelId && session ? (kind) => (
+              <a
+                href={channelPath(channelSlug, `/research?${RESEARCH_CONVERSATION_PARAM}=${encodeURIComponent(session)}#${RESEARCH_CARD_IDS[kind]}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chat-meter-link"
+              >
+                {c.researchContext.openCurrent}<span className="sr-only"> {fmt(c.researchContext.openCurrentContext, { category: c.researchContext[kind] })}</span>
+              </a>
+            ) : undefined} />
           </details>
         )}
         {scenarios.length > 0 && (
@@ -1551,7 +1536,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       disabled={blocked}
       switchingSession={opening}
       sendBlocked={restoreFailed}
-      status={status}
+      status={activeResearchDraft && !viewer && researchPreview ? <>{status}{researchPreview}</> : status}
       meter={meter}
       prefill={prefill}
       draft={researchDraft}

@@ -20,7 +20,7 @@ function openDraft() {
   window.history.replaceState(null, "", starterUrl);
   return render(<I18nProvider locale="en">
     <NightshiftAiPanel channelId="channel-1" channelSlug="chronos" fresh initialPrompt="Outline three videos."
-      researchDraftScope={scope} />
+      researchDraftScope={scope} researchPreview={<p>Scoped research preview</p>} />
   </I18nProvider>);
 }
 
@@ -91,6 +91,7 @@ describe("recovering an edited research starter", () => {
     failSend = false;
     fireEvent.click(send());
     await screen.findByText("Fixture answer");
+    expect(screen.queryByText("Scoped research preview")).toBeNull();
     expect(readResearchDraft(scope)).toBeNull();
     expect(box().value).toBe("");
     expect(requests).toHaveLength(2);
@@ -117,8 +118,10 @@ describe("recovering an edited research starter", () => {
     openDraft();
     await waitFor(() => expect(box().disabled).toBe(false));
     fireEvent.change(box(), { target: { value: "Discard this" } });
+    expect(screen.getByText("Scoped research preview")).toBeTruthy();
     const actions = screen.getAllByRole("button", { name: "New chat", exact: true });
     fireEvent.click(actions[0]);
+    expect(screen.queryByText("Scoped research preview")).toBeNull();
     expect(readResearchDraft(scope)).toBeNull();
     expect(box().value).toBe("");
     expect(location.search).toBe("?ai=new");

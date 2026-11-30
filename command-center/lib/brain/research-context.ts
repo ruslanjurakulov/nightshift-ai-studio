@@ -7,7 +7,7 @@ const READERS = {
 } as const;
 
 type ResearchKind = keyof typeof READERS;
-const KINDS = Object.keys(READERS) as ResearchKind[];
+export const RESEARCH_CONTEXT_KINDS: readonly ResearchKind[] = Object.keys(READERS) as ResearchKind[];
 export type ResearchContext = Partial<Record<ResearchKind, {
   source: "youtube" | "nightshift";
   asOf: string | null;
@@ -28,11 +28,11 @@ export function researchContextFor(facts: ChannelFacts): ResearchContext | undef
   const context: ResearchContext = {};
   if (facts.source === "nightshift") {
     const present = { channel: facts.ownRecent.length, competitors: facts.competitorTop.length, comments: facts.audienceAsks.length };
-    for (const kind of KINDS) {
+    for (const kind of RESEARCH_CONTEXT_KINDS) {
       if (present[kind]) context[kind] = { source: "nightshift", asOf: null, refreshing: false };
     }
   } else {
-    for (const kind of KINDS) {
+    for (const kind of RESEARCH_CONTEXT_KINDS) {
       const envelope = record(facts.research?.[READERS[kind]]);
       const data = record(envelope?.data);
       if (!data || data.truncated === true || !envelope || (envelope.status !== "ok" && envelope.status !== "refreshing")) continue;
@@ -55,7 +55,7 @@ export function readResearchContext(value: unknown): ResearchContext | undefined
   const raw = record(value);
   if (!raw) return undefined;
   const context: ResearchContext = {};
-  for (const kind of KINDS) {
+  for (const kind of RESEARCH_CONTEXT_KINDS) {
     const entry = record(raw[kind]);
     if (entry?.source === "youtube" || entry?.source === "nightshift") {
       context[kind] = { source: entry.source, asOf: readTimestamp(entry.asOf), refreshing: entry.refreshing === true };

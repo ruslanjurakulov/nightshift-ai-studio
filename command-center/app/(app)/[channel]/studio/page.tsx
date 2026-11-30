@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps } from "react";
+import { Suspense, type ComponentProps, type ReactNode } from "react";
 import type { ChannelRow } from "@/lib/types";
 import StudioLoading from "./loading";
 import Link from "next/link";
@@ -28,6 +28,7 @@ import { loadOperatorPreviewModels, loadStudioModels, loadSwitchedOffModels } fr
 import { loadUpsellCatalog } from "@/lib/server/upsell";
 import { withPreviews } from "@/lib/creative/studio";
 import { canvasEffects } from "@/lib/effects/catalog";
+import { ResearchStarterPreview } from "@/components/brain/ResearchStarterPreview";
 import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { firstNameOf } from "@/lib/owner-console/greeting";
 import { aiChatEnv, aiChatOpenFor, ideaNeedsCreate } from "@/lib/brain/flag";
@@ -138,12 +139,24 @@ export default async function StudioPage({
   const starter = sp[RESEARCH_STARTER_PARAM];
   const researchStarter = fresh && isResearchStarter(starter) && org.current
     && scopedChannel?.org_id === org.current.id && atLeast(org.current.role, "editor") ? starter : null;
+  const researchDraftScope = researchStarter && user && orgId && scopedChannel
+    ? { userId: user.id, orgId, channelId: scopedChannel.channel_id, starter: researchStarter }
+    : null;
   let initialPrompt = (one(sp.prompt) ?? "").slice(0, 2000) || null;
+  let researchPreview: ReactNode = null;
   if (researchStarter) {
-    const { t } = await getDictionary();
+    const { t, locale } = await getDictionary();
     initialPrompt = researchStarter === CHANNEL_RESEARCH_STARTER
       ? t.brainDash.channel.researchPrompt
       : t.research.aiPlan.prompts[researchStarter];
+    if (researchDraftScope) {
+      const labels = t.aiChat.researchContext;
+      researchPreview = (
+        <Suspense fallback={<p className="chat-note" role="status">{labels.preview.loading}</p>}>
+          <ResearchStarterPreview channelId={researchDraftScope.channelId} channelSlug={slug} labels={labels} locale={locale} />
+        </Suspense>
+      );
+    }
   }
   const scope = `${user?.id ?? "anon"}:${orgId}`;
   return (
@@ -161,9 +174,8 @@ export default async function StudioPage({
           fresh={fresh}
           takeIdea={!researchStarter && fresh && one(sp.idea) === "1"}
           initialPrompt={initialPrompt}
-          researchDraftScope={researchStarter && user && orgId && scopedChannel
-            ? { userId: user.id, orgId, channelId: scopedChannel.channel_id, starter: researchStarter }
-            : null}
+          researchDraftScope={researchDraftScope}
+          researchPreview={researchPreview}
         />
       }
       column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")
