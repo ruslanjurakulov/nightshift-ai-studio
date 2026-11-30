@@ -6,7 +6,7 @@
  * replaces the first on the node so the first job drops off the canvas; and a working node offering Generate at all.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 vi.mock("next/navigation", () => ({
@@ -32,8 +32,10 @@ import { newNode, type CanvasState } from "@/lib/studio/canvas";
 import type { StudioModel } from "@/lib/creative/studio";
 import type { NodeStatus } from "@/components/studio-canvas/nodeState";
 import { dictionaries } from "@/lib/i18n";
+import { resetCreditsLive, seedCredits } from "@/lib/credits-live";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
+const USER = "22222222-2222-4222-8222-222222222222";
 const MODELS = [{ id: "pic", displayName: "Picture", capabilities: ["t2i"], beta: false }] as unknown as StudioModel[];
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -51,22 +53,24 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetCreditsLive();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
-function mount(status: NodeStatus, onCreated = vi.fn(), onPressing?: (on: boolean, token: string) => void) {
+function mount(status: NodeStatus, onCreated = vi.fn(), onPressing?: (on: boolean, token: string) => void, userId?: string, models = MODELS) {
   const n = newNode("image", 0, 0, "img", { draft: "a fox on a snowy ridge" });
   const state: CanvasState = { nodes: [n], wires: [], view: { x: 0, y: 0, k: 1 } };
   return render(
     <I18nProvider locale="en">
-      <ShellProvider operator={false} tools={UNKNOWN_TOOLS}>
+      <ShellProvider operator={false} tools={UNKNOWN_TOOLS} userId={userId}>
         <Inspector
           node={n}
           state={state}
           jobs={new Map()}
           status={status}
           closed={false}
-          data={{ orgId: ORG, models: MODELS, unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
+          data={{ orgId: ORG, models, unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
           previews={new Map()}
           nodeName={() => "Image"}
           sheet={false}
@@ -84,6 +88,95 @@ function mount(status: NodeStatus, onCreated = vi.fn(), onPressing?: (on: boolea
 }
 
 describe("the canvas inspector with the real composer", () => {
+  it("repeats the same paid request after a lost response and an unreadable success", async () => {
+    let post = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/creative/quote") return json({ quote: { credits: 4 } });
+      if (url === "/api/creative/jobs" && init?.method === "POST") {
+        post++;
+        if (post === 1) return Promise.reject(new TypeError("response lost after commit"));
+        if (post === 2) return Promise.resolve(new Response("unreadable answer", { status: 201 }));
+        if (post === 3) return json({ error: "unauthorized" }, 401);
+        return json({ job: { id: "j1" }, replay: true });
+      }
+      if (url.startsWith("/api/media")) return json({ available: true, assets: [], uploads: [] });
+      return json({}, 404);
+    });
+    const onCreated = vi.fn();
+    const view = mount("idle", onCreated);
+    const generate = () => screen.getByRole("button", { name: /^Generate/ });
+    await waitFor(() => expect(generate()).toHaveProperty("disabled", false));
+    fireEvent.click(generate());
+    await screen.findByText(dictionaries.en.creative.startUnconfirmed);
+    act(() => seedCredits(ORG, { balance: 4, reserved: 4, available: 0 }));
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.click(generate());
+    await waitFor(() => expect(creates()).toHaveLength(2));
+    await screen.findByText(dictionaries.en.creative.startUnconfirmed);
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.click(generate());
+    await screen.findByText(/Sign in to generate/);
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.click(generate());
+    await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith("j1"));
+    const bodies = creates().map(([, init]) => (init as RequestInit).body);
+    expect(bodies).toEqual([bodies[0], bodies[0], bodies[0], bodies[0]]);
+    act(() => resetCreditsLive());
+    expect(generate()).toHaveProperty("disabled", true);
+    fireEvent.change(view.container.querySelector("textarea")!, { target: { value: "a deer in the snow" } });
+    await waitFor(() => expect(generate()).toHaveProperty("disabled", false));
+    fireEvent.click(generate());
+    await waitFor(() => expect(creates()).toHaveLength(5));
+    const next = JSON.parse(String((creates()[4][1] as RequestInit).body));
+    expect(next.idempotency_key).not.toBe(JSON.parse(String(bodies[0])).idempotency_key);
+  });
+
+  it("recovers the original price and key after remount before the first response, for the same account only", async () => {
+    let price = 4;
+    let first = true;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/creative/quote") return json({ quote: { credits: price } });
+      if (url === "/api/creative/jobs" && init?.method === "POST") {
+        if (first) {
+          first = false;
+          return new Promise<Response>(() => {});
+        }
+        return json({ job: { id: "j1" }, replay: true });
+      }
+      if (url.startsWith("/api/media")) return json({ available: true, assets: [], uploads: [] });
+      return json({}, 404);
+    });
+    const button = () => screen.getByRole("button", { name: /^Generate/ });
+    const firstView = mount("idle", vi.fn(), undefined, USER);
+    await waitFor(() => expect(button()).toHaveProperty("disabled", false));
+    fireEvent.click(button());
+    expect(creates()).toHaveLength(1);
+    const receiptKey = Object.keys(sessionStorage).find((key) => key.includes(":creative:"))!;
+    expect(receiptKey).toBeTruthy();
+    expect(sessionStorage.getItem(receiptKey)).not.toContain("a fox on a snowy ridge");
+    firstView.unmount();
+
+    price = 9;
+    const otherView = mount("idle", vi.fn(), undefined, "other-account");
+    await screen.findByRole("button", { name: /9 credits/ });
+    expect(screen.queryByText(dictionaries.en.creative.startUnconfirmed)).toBeNull();
+    otherView.unmount();
+
+    const retired = mount("idle", vi.fn(), undefined, USER, [{ ...MODELS[0], id: "replacement", displayName: "Replacement" }]);
+    await screen.findByText(dictionaries.en.creative.startUnconfirmedUnavailable);
+    expect(await screen.findByRole("button", { name: /9 credits/ })).toHaveProperty("disabled", true);
+    expect(creates()).toHaveLength(1);
+    retired.unmount();
+
+    const onCreated = vi.fn();
+    mount("idle", onCreated, undefined, USER);
+    await screen.findByText(dictionaries.en.creative.startUnconfirmed);
+    fireEvent.click(screen.getByRole("button", { name: /4 credits/ }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledExactlyOnceWith("j1"));
+    expect(creates()[1][1]).toMatchObject({ body: (creates()[0][1] as RequestInit).body });
+    expect(sessionStorage.getItem(receiptKey)).toBeNull();
+  });
+
   it("one quote makes one job: presses after the first wait for a fresh quote", async () => {
     const onCreated = vi.fn();
     mount("idle", onCreated);

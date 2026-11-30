@@ -10,6 +10,8 @@ import { Timecode } from "@/components/ui/Timecode";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
+import { useShell } from "@/components/shell/ShellContext";
+import { creativeReceiptModel, creativeReceiptName, creativeReceiptParams, rememberCreativeStart, useCreativeStartReceipt } from "@/lib/creative/start-receipt";
 import { SourcePicker } from "@/components/studio/SourcePicker";
 import { ModelSheet } from "@/components/studio/ModelSheet";
 import { TierMarks } from "@/components/studio/TierMarks";
@@ -96,6 +98,22 @@ import {
 
 const QUOTE_DELAY_MS = 500;
 
+type ReadyQuote = Extract<QuoteState, { status: "ready" }>;
+interface GenerationIntent {
+  scope: string;
+  receiptName: string | null;
+  quote: ReadyQuote;
+  order: {
+    org_id: string;
+    capability: StudioCapability;
+    model: string;
+    mode?: "auto";
+    params: Record<string, unknown>;
+    idempotency_key: string;
+    max_credits: number;
+  };
+}
+
 /** desk.css draws the five common shapes; any other shape a model lists (3:2, 21:9, 4:5 ...) is drawn from its own ratio. */
 const DRAWN_SHAPES = ["16:9", "9:16", "1:1", "4:3", "3:4"];
 function shapeGlyph(a: string): CSSProperties | undefined {
@@ -126,7 +144,7 @@ export type PanelQuote = { state: "ready" | "short"; credits: number } | { state
  * database prices it (/api/creative/quote, debounced while typing); the price
  * is on the button, and pressing it sends exactly that price as `max_credits`
  * — a higher price is refused by the database, never charged. One idempotency
- * key per press. Nothing else here spends: switching tools, opening the model
+ * key per confirmed order. Nothing else here spends: switching tools, opening the model
  * sheet (which asks each model's price) and picking a picture only fill the form.
  *
  * Describe (0055) reads a library picture and writes a prompt for it: the
@@ -139,6 +157,7 @@ export type PanelQuote = { state: "ready" | "short"; credits: number } | { state
  */
 export function GeneratePanel({
   orgId,
+  intentId,
   models,
   initial = null,
   defaultStyleKitId = null,
@@ -237,6 +256,8 @@ export function GeneratePanel({
    */
   desk?: MediaDesk | null;
   orgId: string;
+  /** A canvas node shares its pending order between the inline composer and the inspector. */
+  intentId?: string;
   models: StudioModel[];
   /** "Try again" from the feed, a template, or the Library link: fills the form; spends nothing by itself. */
   initial?: StudioPrefill | null;
@@ -270,6 +291,7 @@ export function GeneratePanel({
 }) {
   const { t, fmt, locale } = useI18n();
   const path = useChannelPath();
+  const { userId } = useShell();
   // The tools this composer offers: its desk's, or every one.
   const tools: readonly StudioCapability[] = only && only.length > 0 ? only : desk ? DESK_TOOLS[desk] : PANEL_CAPABILITIES;
   // `desk` picks the tools; `arrange` is the desk's own look, which the composer does not use.
@@ -331,10 +353,11 @@ export function GeneratePanel({
   const [sound, setSound] = useState<boolean | null>(initial?.audio ?? null);
   // What the person has set, as asked (not the effective values, which also move when the models or the style kits load): a change
   // from the mounted form is theirs. Compared to the last key seen, so React's second effect run on mount is not a change.
-  const editKey = JSON.stringify([
-    capability, prompt, aspect, duration, resolution, model, auto, sourceId, factor, styleKitId, voiceId, targetLanguage, endFrameId,
-    target, shape, look, describeLanguage, quality, sound,
-  ]);
+  const edits = [
+    aspect, duration, resolution, model, auto, sourceId, factor, styleKitId, voiceId, targetLanguage, endFrameId,
+    target, shape, look, describeLanguage, quality, imageSize, sound,
+  ];
+  const editKey = JSON.stringify([capability, prompt, ...edits]);
   const seenEdit = useRef(editKey);
   const editRef = useRef(onEdit);
   editRef.current = onEdit;
@@ -344,9 +367,10 @@ export function GeneratePanel({
     editRef.current?.();
   }, [editKey]);
   const styles = useStyleKits(orgId);
-  const [quote, setQuote] = useState<QuoteState>({ status: "idle" });
+  const [observedQuote, setQuote] = useState<QuoteState>({ status: "idle" });
   const [requote, setRequote] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlyMap<string, GenerationIntent>>(() => new Map());
   const submittingRef = useRef(onSubmittingChange);
   submittingRef.current = onSubmittingChange;
   useEffect(() => {
@@ -362,7 +386,7 @@ export function GeneratePanel({
   // 0174: the rights acknowledgement step (null = closed), and the press it holds: the model and the quote the person pressed
   // with, and which input each subject is. The job starts with exactly these once every input is acknowledged.
   const [rightsAck, setRightsAck] = useState<RightsAckState | null>(null);
-  const ackPress = useRef<{ model: string; pressed: QuoteState; params: Record<string, unknown>; subjects: { key: RightsSubjectKey; id: string }[] } | null>(null);
+  const ackPress = useRef<GenerationIntent | null>(null);
   const tabRefs = useRef<Partial<Record<StudioCapability, HTMLButtonElement | null>>>({});
   const filePicker = useRef<HTMLInputElement>(null);
 
@@ -505,6 +529,47 @@ export function GeneratePanel({
     [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
   );
   const paramsKey = JSON.stringify(params);
+  // Find the press by the user's choices. Snap-to-model settings can drift under unchanged choices while the form is closed.
+  const intentScope = JSON.stringify([
+    userId, orgId, path("/studio"), intentId ?? `${layout}:${desk ?? "all"}`, capability, prompt.trim(), ...edits,
+  ]);
+  const receiptName = userId && orgId ? creativeReceiptName(intentScope) : null;
+  const { receipt, forget } = useCreativeStartReceipt(receiptName);
+  const scopeRef = useRef(intentScope);
+  scopeRef.current = intentScope;
+  const restoredModel = receipt && receiptName
+    ? available.find((m) => (
+      receipt.modelHash === creativeReceiptModel(receiptName, m.id) || receipt.modelHash === creativeReceiptModel(receiptName, m.id, true)
+    ))
+    : undefined;
+  const restoredAuto = Boolean(receipt && receiptName && restoredModel && receipt.modelHash === creativeReceiptModel(receiptName, restoredModel.id, true));
+  const restoredIntent = receipt && receiptName && restoredModel && restoredAuto === routed
+    && (restoredAuto || restoredModel.id === effectiveModel) && receipt.paramsHash === creativeReceiptParams(receiptName, params)
+    ? makeIntent({
+      status: "ready",
+      credits: receipt.ceiling,
+      ...(restoredAuto ? { routed: { model: restoredModel.id, name: restoredModel.displayName, reason: null } } : {}),
+    }, restoredModel.id, receipt.key, restoredAuto)
+    : null;
+  const retryIntent = unconfirmed.get(intentScope) ?? restoredIntent;
+  const unresolvedReceipt = Boolean(receipt && !retryIntent);
+  const quote = retryIntent?.quote ?? observedQuote;
+  function makeIntent(quote: ReadyQuote, model: string, key: string, useAuto = routed): GenerationIntent {
+    return {
+      scope: intentScope,
+      receiptName,
+      quote,
+      order: {
+        org_id: orgId,
+        capability,
+        model,
+        ...(useAuto ? { mode: "auto" } : {}),
+        params,
+        idempotency_key: key,
+        max_credits: quote.credits,
+      },
+    };
+  }
   // A price is asked for only once the form is complete (the picture, the words).
   const ready = canQuote(form, current);
 
@@ -673,8 +738,11 @@ export function GeneratePanel({
   const pressing = useRef(false);
   // The composer's one send per quote: the quote a job was created with is spent. Enter or the key
   // sends again only after the words or a setting changed, which asks a fresh quote (a new object).
-  const [spent, setSpent] = useState<QuoteState | null>(null);
-  const quoteSpent = (composer || onePerQuote) && spent !== null && spent === quote;
+  const [spentScope, setSpentScope] = useState<string | null>(null);
+  const quoteSpent = (composer || onePerQuote) && spentScope === intentScope;
+  useEffect(() => {
+    setSpentScope((prev) => prev === intentScope ? prev : null);
+  }, [intentScope]);
 
   const quoteRef = useRef(onQuote);
   quoteRef.current = onQuote;
@@ -703,52 +771,68 @@ export function GeneratePanel({
   }
 
   async function generate() {
-    if (quote.status !== "ready" || submitting || !ready || quoteSpent || pressing.current || rightsAck) return;
+    if (submitting || pressing.current || rightsAck || unresolvedReceipt) return;
+    if (retryIntent) return startJob(retryIntent);
+    if (quote.status !== "ready" || !ready || quoteSpent) return;
     // Auto sends back the model its quote named; otherwise the picked model.
     const pressModel = routed ? quote.routed?.model : effectiveModel;
     if (!pressModel) return;
-    await startJob(pressModel, quote, params);
+    await startJob(makeIntent(quote, pressModel, newIdempotencyKey()));
   }
 
   /** The job itself, for the model, the quote and the settings the person pressed with (the ones the dialog asked about). */
-  async function startJob(pressModel: string, pressed: QuoteState, pressParams: Record<string, unknown>) {
-    if (pressed.status !== "ready" || pressing.current) return;
+  async function startJob(intent: GenerationIntent) {
+    if (pressing.current || scopeRef.current !== intent.scope) return;
     pressing.current = true;
     pressingRef.current?.(true);
     setSubmitting(true);
     setNotice(null);
+    const { order } = intent;
+    const wasUnconfirmed = retryIntent?.order.idempotency_key === order.idempotency_key;
+    rememberCreativeStart(intent.receiptName, order.idempotency_key, order.max_credits, order.model, order.params, order.mode === "auto");
+    const noAnswer = () => setUnconfirmed((prev) => new Map(prev).set(intent.scope, intent));
+    const answered = () => {
+      forget(intent.receiptName, order.idempotency_key);
+      setUnconfirmed((prev) => {
+        if (prev.get(intent.scope)?.order.idempotency_key !== order.idempotency_key) return prev;
+        const next = new Map(prev);
+        next.delete(intent.scope);
+        return next;
+      });
+    };
     try {
       const res = await fetch("/api/creative/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          org_id: orgId,
-          capability,
-          model: pressModel,
-          ...(routed ? { mode: "auto" } : {}),
-          params: pressParams,
-          idempotency_key: newIdempotencyKey(),
-          // The price the person saw on the button: the ceiling, never more.
-          max_credits: pressed.credits,
-        }),
+        body: JSON.stringify(order),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; job?: { id?: unknown } };
-      if (res.ok) {
-        setNotice({ kind: "ok" });
-        if (composer || onePerQuote) setSpent(pressed);
-        onCreated?.(typeof body.job?.id === "string" ? { id: body.job.id } : null);
+      const code = asCreativeError(body?.error);
+      if ((res.status === 200 || res.status === 201) && typeof body?.job?.id === "string" && body.job.id.trim()) {
+        answered();
+        if (scopeRef.current === intent.scope) {
+          setNotice({ kind: "ok" });
+          if (composer || onePerQuote) setSpentScope(intent.scope);
+          onCreated?.({ id: body.job.id });
+        }
         // The hold was just placed: the header's credits (and the short-of-credits check below) read it now, not on the next page.
-        void refreshCredits(orgId);
+        void refreshCredits(order.org_id);
+      } else if (res.ok || (res.status >= 500 && code !== "model_temporarily_off") || res.status === 408 || !body || typeof body.error !== "string") {
+        noAnswer();
       } else {
-        const code = asCreativeError(body.error);
         const detail = typeof body.detail === "string" ? body.detail : undefined;
+        // These database refusals follow the replay lookup. If the earlier press succeeded we'd have received its job instead.
+        if (!wasUnconfirmed || code === "price_changed" || code === "route_changed" || code === "insufficient_credits" || code === "model_temporarily_off") {
+          answered();
+        }
+        if (scopeRef.current !== intent.scope) return;
         // 0174: the model needs this person to take responsibility for an input first. The database refused before pricing or
         // holding anything; the dialog asks, records, and this same press (model, price, settings) is sent again.
         const refused = code === "acknowledgement_required" ? parseRefusalDetail(detail) : null;
         if (refused) {
-          const subjects = inputSubjects(pressParams);
-          ackPress.current = { model: pressModel, pressed, params: pressParams, subjects };
-          void askRights(pressModel, subjects, refused);
+          const subjects = inputSubjects(order.params);
+          ackPress.current = intent;
+          void askRights(order.model, subjects, refused);
           return;
         }
         setNotice({ kind: "error", code, ...(detail ? { detail } : {}) });
@@ -759,10 +843,12 @@ export function GeneratePanel({
         // Under Auto the hand-picked model is not the one refused: only the database's sentence tells.
         const noOffer =
           code === "entitlement_required" && entitlementReason(routed ? undefined : current?.entitlement, detail) === "not_on_sale";
-        if (plans && isUpsellCode(code) && !noOffer) setUpsell({ refusal: refusalFrom(code, body), open: true });
+        if (plans && isUpsellCode(code) && !noOffer && (!retryIntent || code === "insufficient_credits")) {
+          setUpsell({ refusal: refusalFrom(code, body), open: true });
+        }
       }
     } catch {
-      setNotice({ kind: "error", code: "failed" });
+      noAnswer();
     } finally {
       pressing.current = false;
       pressingRef.current?.(false);
@@ -771,7 +857,8 @@ export function GeneratePanel({
   }
 
   const disabled =
-    submitting || quote.status !== "ready" || !ready || quoteSpent || !!locked || noLength || (routed ? !quote.routed : !effectiveModel);
+    submitting || unresolvedReceipt
+    || (!retryIntent && (quote.status !== "ready" || !ready || quoteSpent || !!locked || noLength || (routed ? !quote.routed : !effectiveModel)));
   const errorCode = notice?.kind === "error" ? notice.code : quote.status === "error" ? quote.code : null;
   const errorDetail = notice?.kind === "error" ? notice.detail : quote.status === "error" ? quote.detail : undefined;
   // An entitlement refusal in its own words: a first purchase opens it, or nothing does yet (entitlementReason).
@@ -781,7 +868,7 @@ export function GeneratePanel({
   // how many are missing and opens the top-ups instead of pressing into a refusal. The database's 402 stays the backstop.
   const live = useLiveCredits(orgId);
   const shortBy =
-    quote.status === "ready" && !submitting && live && quote.credits > live.available ? quote.credits - live.available : null;
+    !retryIntent && !unresolvedReceipt && quote.status === "ready" && !submitting && live && quote.credits > live.available ? quote.credits - live.available : null;
   const isVoice = capability === "tts";
   const sourced = needsSource(capability);
   const recorded = needsRecording(capability);
@@ -804,7 +891,7 @@ export function GeneratePanel({
 
   // The server's quote, told to a page that shows it elsewhere (the canvas's dock), with whether Generate can take it: short of
   // credits, or a reason it cannot run at all. Only a number the server returned; cleared when this form goes away.
-  const why = locked ? t.gen.lockWhy[locked] : blockedText ?? (quote.status === "error" ? apiErrorMessage(t, quote.code) : null);
+  const why = unresolvedReceipt ? t.creative.startUnconfirmedUnavailable : locked && !retryIntent ? t.gen.lockWhy[locked] : blockedText ?? (quote.status === "error" ? apiErrorMessage(t, quote.code) : null);
   const panelQuote: PanelQuote | null =
     why !== null
       ? { state: "blocked", why }
@@ -1711,6 +1798,13 @@ export function GeneratePanel({
     <p id="gen-status" className={`min-h-[18px] text-xs${arrange || composer ? "" : " text-center"}`} aria-live="polite">
       {notice?.kind === "ok" ? (
         <span className="text-[var(--color-ok)]">{t.gen.started}</span>
+      ) : unresolvedReceipt ? (
+        <span className="text-[var(--color-warn)]">{t.creative.startUnconfirmedUnavailable}</span>
+      ) : retryIntent && !submitting ? (
+        <span className="text-[var(--color-warn)]">
+          {errorCode === "unauthorized" || errorCode === "forbidden" || errorCode === "not_a_member" ? `${apiErrorMessage(t, errorCode)} ` : ""}
+          {t.creative.startUnconfirmed}
+        </span>
       ) : locked || entReason ? (
         // A model this organization cannot buy: why, in words that match what the database does — not a red failure.
         <span className="text-[var(--color-muted)]" data-testid="gen-locked" data-lock={locked ?? entReason ?? undefined}>
@@ -1866,7 +1960,7 @@ export function GeneratePanel({
             const p = ackPress.current;
             setRightsAck(null);
             ackPress.current = null;
-            if (p) void startJob(p.model, p.pressed, p.params);
+            if (p) void startJob(p);
           }}
           onClose={() => {
             setRightsAck(null);

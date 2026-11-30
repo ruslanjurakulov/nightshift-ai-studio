@@ -316,10 +316,11 @@ describe("the plan dialog in the Studio", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("other refusals open nothing", async () => {
+  it("an unconfirmed start keeps the retry available without opening a plan dialog", async () => {
     refuse = { status: 502, body: { error: "failed" } };
-    await refusedGenerate();
-    await screen.findByText(en.creative.errors.failed);
+    const { button } = await refusedGenerate();
+    await screen.findByText(en.creative.startUnconfirmed);
+    expect(button).toHaveProperty("disabled", false);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

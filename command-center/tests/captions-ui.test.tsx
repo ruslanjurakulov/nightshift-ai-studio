@@ -85,18 +85,22 @@ function Host({
   modelsStatus = "ok",
   assets = { [A]: asset(A) },
   locale = "en",
+  userId,
+  projectId,
 }: {
   model?: EditorModel;
   models?: CaptionModelOption[];
   modelsStatus?: "ok" | "not_enabled" | "error";
   assets?: Record<string, EditorAsset>;
   locale?: "en" | "ru" | "uz";
+  userId?: string;
+  projectId?: string;
 }) {
   const [model, setModel] = useState(initial);
   seen = model;
   return (
     <I18nProvider locale={locale}>
-      <CaptionsPanel orgId={ORG} projectTitle="My talk" model={model} assets={assets} models={models} modelsStatus={modelsStatus} pictureEnd={95} onChange={setModel} />
+      <CaptionsPanel orgId={ORG} userId={userId} projectId={projectId} projectTitle="My talk" model={model} assets={assets} models={models} modelsStatus={modelsStatus} pictureEnd={95} onChange={setModel} />
     </I18nProvider>
   );
 }
@@ -119,6 +123,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -131,6 +136,54 @@ const makeBtn = (n: number | null) =>
   screen.getByRole("button", { name: n === null ? tc.make : fmt(tc.makePriced, { n: String(n) }) });
 
 describe("the paid step: quote, price on the button, one priced press", () => {
+  it("replays an unreadable start after remount at the original price and opens the completed transcript", async () => {
+    let price = 6.2;
+    let posts = 0;
+    routes.push(
+      (url) => url.endsWith("/api/creative/quote") ? json({ quote: { credits: price } }) : undefined,
+      noTracks,
+      noJobs,
+      (url, init) => {
+        if (url.endsWith(`/api/captions/tracks/${TRACK}`)) return json({ track: { ...TRACK_ROW, words: WORDS } });
+        if (!url.endsWith("/api/creative/jobs") || init?.method !== "POST") return;
+        posts++;
+        if (posts === 1) return json({ error: "failed" }, 502);
+        return json({ job: { id: JOB, capability: "captions", status: "completed", params: { source_asset_id: A }, result: { track_id: TRACK }, quoted_credits: 6.2 }, replay: true });
+      },
+    );
+    const first = render(<Host userId="owner-of-edit" projectId="talk-project" />);
+    await waitFor(() => expect(makeBtn(6.2)).toHaveProperty("disabled", false));
+    fireEvent.click(makeBtn(6.2));
+    await screen.findByText(t.creative.startUnconfirmed);
+    first.unmount();
+
+    price = 9;
+    render(<Host userId="owner-of-edit" projectId="talk-project" />);
+    await screen.findByText(t.creative.startUnconfirmed);
+    fireEvent.click(makeBtn(6.2));
+    await waitFor(() => expect(calls("GET", `/api/captions/tracks/${TRACK}`)).toHaveLength(1));
+    const [original, retry] = calls("POST", "/api/creative/jobs");
+    expect(bodyOf(retry)).toEqual(bodyOf(original));
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("starts a fresh order when the spoken language changes after an unconfirmed press", async () => {
+    routes.push(quoteOk(3), noTracks, noJobs, (url, init) =>
+      url.endsWith("/api/creative/jobs") && init?.method === "POST" ? json({ error: "failed" }, 502) : undefined,
+    );
+    render(<Host />);
+    await waitFor(() => expect(makeBtn(3)).toHaveProperty("disabled", false));
+    fireEvent.click(makeBtn(3));
+    await screen.findByText(t.creative.startUnconfirmed);
+    fireEvent.change(screen.getByLabelText(tc.languageLabel), { target: { value: "uz" } });
+    await waitFor(() => expect(makeBtn(3)).toHaveProperty("disabled", false));
+    fireEvent.click(makeBtn(3));
+    await waitFor(() => expect(calls("POST", "/api/creative/jobs")).toHaveLength(2));
+    const [original, edited] = calls("POST", "/api/creative/jobs").map(bodyOf);
+    expect(edited.params.language).toBe("uz");
+    expect(edited.idempotency_key).not.toBe(original.idempotency_key);
+  });
+
   it("shows the database's price on the button and holds nothing until it is pressed", async () => {
     routes.push(quoteOk(6.2), noTracks, noJobs);
     render(<Host />);

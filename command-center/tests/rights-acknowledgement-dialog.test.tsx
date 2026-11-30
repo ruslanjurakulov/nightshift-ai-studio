@@ -300,10 +300,11 @@ describe("the Studio's generate flow", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: dictionaries.en.rightsAck.confirm }));
     await waitFor(() => expect(creates).toHaveLength(2));
     expect(acks).toEqual([{ kind: "likeness_photo", text_version: V1, subject: PIC, locale: "en" }]);
-    // The same press: the same model, settings and confirmed price; a fresh idempotency key is a new request (nothing was held).
+    // The continuation of the same press keeps its confirmed settings, price and idempotency key.
     const [first, second] = creates;
     expect(second.model).toBe(first.model);
     expect(second.params).toEqual(first.params);
+    expect(second.idempotency_key).toBe(first.idempotency_key);
     expect(second.max_credits).toBe(25);
     expect(second.params).toMatchObject({ source_asset_id: PIC });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
