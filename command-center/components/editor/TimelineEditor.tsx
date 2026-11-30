@@ -455,16 +455,18 @@ export function TimelineEditor({
   const [crossfadeAllNote, setCrossfadeAllNote] = useState<string | null>(null);
   // An older result must not default to the first clip if its target was removed, swapped or trimmed.
   const [returned] = useState(() => {
-    if (!offerAssetId || !returnTarget) return null;
+    if (!returnTarget) return null;
     const matches = (c: { id: string; asset_id: string; in_s: number; out_s: number }) => c.id === returnTarget.id &&
       c.asset_id === returnTarget.source && c.in_s === returnTarget.inS && c.out_s === returnTarget.outS;
+    const offset = (returnTarget.offsetMs ?? 0) / 1000;
+    const position = (start: number, length: number) => start + (offset < length ? offset : 0);
     const video = model.clips.find(matches);
-    if (video) return { selection: { kind: "clip" as const, id: video.id }, start: video.start_s };
+    if (video) return { selection: { kind: "clip" as const, id: video.id }, start: position(video.start_s, clipLength(video)) };
     const audio = model.sounds.find(matches);
-    return audio ? { selection: { kind: "sound" as const, id: audio.id }, start: audio.start_s } : null;
+    return audio ? { selection: { kind: "sound" as const, id: audio.id }, start: position(audio.start_s, soundLength(audio)) } : null;
   });
   const [selected, setSelected] = useState<Selection>(() => {
-    if (offerAssetId && returnTarget) return returned?.selection ?? null;
+    if (returnTarget) return returned?.selection ?? null;
     const first = model.clips[0];
     return first ? { kind: "clip", id: first.id } : null;
   });
@@ -1358,9 +1360,11 @@ export function TimelineEditor({
   }, []);
 
   /** "Improve with AI" for the file a clip or overlay shows (nothing without an organization to price in). */
-  function improveFor(assetId: string, withCaptions: boolean, target?: { id: string; in_s: number; out_s: number }) {
+  function improveFor(assetId: string, withCaptions: boolean, target?: VideoClip | SoundClip) {
     const a = assets[assetId];
     if (!orgId || !a || !isImproveKind(a.kind)) return null;
+    const length = target ? ("speed" in target ? clipLength(target) : soundLength(target)) : 0;
+    const elapsed = target ? playhead - target.start_s : 0;
     return (
       <ImproveWithAi
         key={assetId}
@@ -1371,7 +1375,9 @@ export function TimelineEditor({
         available={aiTools}
         models={aiModels}
         project={projectId}
-        returnTarget={target ? { id: target.id, source: assetId, inS: target.in_s, outS: target.out_s } : undefined}
+        projectSave={dirty || saving ? { save, saving, error: errorText } : undefined}
+        returnTarget={target ? { id: target.id, source: assetId, inS: target.in_s, outS: target.out_s,
+          offsetMs: elapsed > 0 && elapsed < length ? Math.round(elapsed * 1000) : undefined } : undefined}
         onLocalColor={target && a.kind === "video" ? from => {
           setClipSection("picture");
           focusEditorControl(from, '[data-editor-inspector-section="picture"]');
@@ -1546,6 +1552,9 @@ export function TimelineEditor({
 
   return (
     <div className="flex flex-col gap-4" data-editor-root="" data-editor-film={filmWorkspace ? "" : undefined}>
+      {returnTarget && !returned && !selected && (
+        <p role="status" className="m-0 text-sm text-[var(--color-muted)]">{t.improveAi.changedCut}</p>
+      )}
       {offerAssetId && offer !== "closed" && (offer === "added" || !inModel) ? (
         <section
           aria-label={fmt(t.improveAi.offerTitle, { name: offered?.name ?? t.improveAi.unnamed })}

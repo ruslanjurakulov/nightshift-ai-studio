@@ -154,7 +154,7 @@ export function improveHref(
   if (!isStudioTool(tool) || !isUuid(assetId)) return null;
   const q = new URLSearchParams({ tool, source: assetId });
   if (project && isUuid(project)) q.set("project", project);
-  if (q.has("project") && pick.target?.source === assetId) q.set("clip", encodedTarget(pick.target));
+  if (q.has("project") && pick.target?.source === assetId) setClipParams(q, pick.target);
   if (pick.model && (pick.model === AUTO_MODEL || MODEL_ID_RE.test(pick.model))) q.set("model", pick.model);
   const words = cleanImprovePrompt(tool, pick.prompt);
   if (words) q.set("prompt", words);
@@ -214,24 +214,33 @@ export function parseIdParam(v: unknown): string | null {
 }
 
 /** A navigation hint only. The editor checks the saved clip's source and trim before selecting it. */
-export interface ClipReturnTarget { id: string; source: string; inS: number; outS: number }
+export interface ClipReturnTarget { id: string; source: string; inS: number; outS: number; offsetMs?: number }
 
-function encodedTarget(target: ClipReturnTarget): string {
-  return [target.id, target.inS, target.outS].join(":");
+function setClipParams(q: URLSearchParams, target: ClipReturnTarget) {
+  q.set("source", target.source);
+  q.set("clip", [target.id, target.inS, target.outS].join(":"));
+  if (target.offsetMs && Number.isSafeInteger(target.offsetMs) && target.offsetMs > 0) q.set("offset", String(target.offsetMs));
 }
 
-export function parseClipReturnTarget(value: unknown, source: unknown): ClipReturnTarget | null {
+export function parseClipReturnTarget(value: unknown, source: unknown, offset?: unknown): ClipReturnTarget | null {
   if (typeof value !== "string" || typeof source !== "string" || !isUuid(source)) return null;
   const parts = /^([A-Za-z0-9_-]{1,64}):(\d{1,10}(?:\.\d{1,3})?):(\d{1,10}(?:\.\d{1,3})?)$/.exec(value);
   if (!parts || Number(parts[3]) <= Number(parts[2])) return null;
-  return { id: parts[1], source, inS: Number(parts[2]), outS: Number(parts[3]) };
+  const offsetMs = typeof offset === "string" && /^[1-9]\d{0,9}$/.test(offset) ? Number(offset) : undefined;
+  return { id: parts[1], source, inS: Number(parts[2]), outS: Number(parts[3]), ...(offsetMs ? { offsetMs } : {}) };
+}
+
+export function editorReturnHref(projectId: string, target?: ClipReturnTarget | null): string {
+  const q = new URLSearchParams();
+  if (target) setClipParams(q, target);
+  return `/editor/${projectId}${q.size ? `?${q}` : ""}`;
 }
 
 /** The editor link that offers a finished result for the project ("Add to project"). */
 export function editorAddHref(projectId: string, assetId: string, target?: ClipReturnTarget | null, segmentOnly = false): string | null {
   if (!isUuid(projectId) || !isUuid(assetId)) return null;
   const q = new URLSearchParams({ add: assetId });
-  if (target) { q.set("clip", encodedTarget(target)); q.set("source", target.source); }
+  if (target) setClipParams(q, target);
   if (target && segmentOnly) q.set("segment", "1");
   return `/editor/${projectId}?${q.toString()}`;
 }

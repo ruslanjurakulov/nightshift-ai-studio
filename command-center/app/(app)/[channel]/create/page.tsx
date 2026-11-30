@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { isSourceRange } from "@/lib/creative/operations";
 import { isSupabaseConfigured } from "@/lib/config";
@@ -134,7 +133,7 @@ export default async function CreatePage({
   const effectAsk = genOrgId ? effectFromQuery(q) : null;
   const effectPick = effectAsk ? resolveEffect(effectAsk.effect, panelModels) : null;
   const projectId = parseIdParam(q.project);
-  const returnTarget = projectId ? parseClipReturnTarget(q.clip, q.source) : null;
+  const returnTarget = projectId ? parseClipReturnTarget(q.clip, q.source, q.offset) : null;
   const range = returnTarget && initial?.capability === "video_edit" && initial.sourceId === returnTarget.source
     ? [Math.round(returnTarget.inS * 1000), Math.round(returnTarget.outS * 1000)] as const : undefined;
   // A damaged timeline link must never open a quote for the full source.
@@ -143,9 +142,9 @@ export default async function CreatePage({
     return <section className="panel mx-auto grid max-w-lg gap-3 p-5">
       <h1 className="text-lg font-semibold">{t.improveAi.cutUnavailable}</h1>
       <p className="text-sm text-[var(--color-muted)]">{t.improveAi.reopenCut}</p>
-      <Link className="btn-primary min-h-11 justify-self-start px-4" href={path(projectId ? `/editor/${projectId}` : "/editor")}>
+      <a className="btn-primary min-h-11 justify-self-start px-4" href={path(projectId ? `/editor/${projectId}` : "/editor")}>
         {projectId ? t.improveAi.backToProject : t.nav.projects}
-      </Link>
+      </a>
     </section>;
   }
   const formInitial = initial && range ? { ...initial, sourceRange: range }

@@ -9,6 +9,8 @@ export const improveUz: ImproveDictionary = {
   close: "Yopish",
   unavailable: "Bu serverda hozircha mavjud emas",
   localColor: "Klip rangini qoʻlda sozlash · bepul",
+  changedCut: "Saqlangan kesim oʻzgargan. Davom etish uchun taymlaynda klipni tanlang.",
+  saveBeforePrice: "Narxni koʻrish uchun taymlayndagi oʻzgarishlarni saqlang.",
   cutTimes: "Tanlangan kesim {start}–{end} s",
   cutUnavailable: "Bu kesimni ochib boʻlmadi",
   reopenCut: "Boshlanish va tugash vaqtlarini tiklash uchun taymlaynda klipni qayta tanlang.",

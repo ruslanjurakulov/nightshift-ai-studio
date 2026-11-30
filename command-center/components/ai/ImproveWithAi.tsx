@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, ArrowUp, Sparkles } from "lucide-react";
 import { LibraryDialog } from "@/components/media/LibraryDialog";
 import { SendDialog } from "@/components/editor/SendToEditor";
@@ -22,6 +22,8 @@ import {
   type ImproveKind,
   type ImproveTool,
 } from "@/lib/creative/improve";
+
+type ProjectSave = { save: () => Promise<void>; saving: boolean; error: string | null };
 
 /**
  * "Improve with AI" on a file: one button and the panel it opens, wherever the file is shown — a library tile, the
@@ -54,6 +56,7 @@ export function ImproveWithAi({
   orgId,
   project,
   returnTarget,
+  projectSave,
   durationS,
   onCaptions,
   onLocalColor,
@@ -73,6 +76,7 @@ export function ImproveWithAi({
   /** An editor project the person is working in: carried to the Studio so the result can be added back. */
   project?: string | null;
   returnTarget?: ClipReturnTarget;
+  projectSave?: ProjectSave;
   durationS?: number | null;
   /** In the editor: Captions jump to the Captions panel of this project. */
   onCaptions?: () => void;
@@ -140,6 +144,7 @@ export function ImproveWithAi({
           models={models}
           project={project}
           returnTarget={returnTarget}
+          projectSave={projectSave}
           durationS={durationS}
           captionsWay={captionsWay}
           opener={opener}
@@ -188,6 +193,7 @@ function ImprovePanel({
   models,
   project,
   returnTarget,
+  projectSave,
   durationS,
   captionsWay,
   opener,
@@ -203,6 +209,7 @@ function ImprovePanel({
   models: readonly StudioModel[] | null;
   project?: string | null;
   returnTarget?: ClipReturnTarget;
+  projectSave?: ProjectSave;
   durationS?: number | null;
   captionsWay: "here" | "send" | null;
   opener: React.RefObject<HTMLButtonElement | null>;
@@ -218,6 +225,14 @@ function ImprovePanel({
   const ids = useId();
   const firstFocus = useRef<HTMLInputElement>(null);
   const sendRef = useRef<HTMLAnchorElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const [savePressed, setSavePressed] = useState(false);
+  useEffect(() => {
+    if (savePressed && !projectSave) {
+      sendRef.current?.focus();
+      setSavePressed(false);
+    }
+  }, [projectSave, savePressed]);
 
   const editSeconds = returnTarget && durationS != null && returnTarget.outS <= durationS
     ? Math.ceil((Math.round(returnTarget.outS * 1000) - Math.round(returnTarget.inS * 1000)) / 1000)
@@ -251,7 +266,8 @@ function ImprovePanel({
     e.preventDefault();
     if (e.repeat || !canSend) return;
     // The same link the key is: a client move in the app, a full load out of the editor (lib/editor-nav, useFullLoadLinks).
-    sendRef.current?.click();
+    if (projectSave) saveRef.current?.click();
+    else sendRef.current?.click();
   }
 
   const modelName = (m: StudioModel) => (m.preview ? fmt(tp.preview, { name: m.displayName }) : m.beta ? fmt(tp.beta, { name: m.displayName }) : m.displayName);
@@ -382,9 +398,16 @@ function ImprovePanel({
                 />
                 <div className="flex items-center justify-between gap-3">
                   <span id={`${ids}-hint`} className="text-xs text-[var(--color-muted)] max-sm:sr-only">
-                    {tp.enterHint}
+                    {projectSave ? "" : tp.enterHint}
                   </span>
-                  {canSend ? (
+                  {projectSave && canSend ? (
+                    <button type="button" ref={saveRef} disabled={projectSave.saving}
+                      onClick={() => { setSavePressed(true); void projectSave.save(); }}
+                      className="btn-primary ml-auto min-h-11 shrink-0 gap-2 text-sm"
+                      data-testid="improve-save">
+                      {projectSave.saving ? t.editor.saving : t.editor.save}
+                    </button>
+                  ) : canSend ? (
                     <Link
                       ref={sendRef}
                       href={path(href as string)}
@@ -417,6 +440,9 @@ function ImprovePanel({
           </>
         )}
 
+        {projectSave && canSend && <p className="m-0 text-sm" role="status">
+          {savePressed && projectSave.error ? projectSave.error : tx.saveBeforePrice}
+        </p>}
         <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tp.note}</p>
       </div>
     </LibraryDialog>

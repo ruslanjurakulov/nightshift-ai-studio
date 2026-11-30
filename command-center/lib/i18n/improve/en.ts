@@ -12,6 +12,8 @@ export const improveEn = {
   close: "Close",
   unavailable: "Not available on this deployment yet",
   localColor: "Adjust clip color manually · free",
+  changedCut: "The saved cut has changed. Select a clip on the timeline to continue.",
+  saveBeforePrice: "Save your timeline edits to continue to the quote.",
   cutTimes: "Selected cut {start}–{end} s",
   cutUnavailable: "This cut could not be opened",
   reopenCut: "Select the clip again on the timeline to restore its start and end times.",

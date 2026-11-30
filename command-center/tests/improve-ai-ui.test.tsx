@@ -433,13 +433,27 @@ describe("the editor", () => {
     await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 
-  it("a picture overlay offers the picture tools (no captions)", () => {
+  it("keeps an unsaved overlay and the tool selection through a failed save and retry", async () => {
     editor({ aiTools: ["upscale", "remove_bg"] });
     fireEvent.click(screen.getByRole("button", { name: en.editor.overlay.add }));
     fireEvent.click(screen.getByRole("button", { name: /logo\.png/ }));
     const dialog = openMenu();
     expect(tools(dialog)).toEqual(["upscale", "remove_bg", "edit", "i2v"]);
     expect(rows(dialog)[2]!.dataset.state).toBe("unavailable");
+    let attempts = 0;
+    extra = (url, init) => {
+      if (url === `/api/editor/projects/${P1}` && init?.method === "PUT") {
+        attempts++;
+        return attempts === 1 ? json({ error: "not_available" }, 503) : json({ rev: 2 });
+      }
+    };
+    expect(within(dialog).queryByTestId("improve-send")).toBeNull();
+    fireEvent.click(within(dialog).getByTestId("improve-save"));
+    await within(dialog).findByText(en.editor.errors.not_available);
+    expect(within(dialog).queryByTestId("improve-send")).toBeNull();
+    fireEvent.click(within(dialog).getByTestId("improve-save"));
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByTestId("improve-send")));
+    expect(attempts).toBe(2);
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=upscale&source=${LOGO.id}&project=${P1}`);
   });
 

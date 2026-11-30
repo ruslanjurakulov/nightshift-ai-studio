@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   IMPROVE_TOOLS,
   editorAddHref,
+  editorReturnHref,
   improveAvailable,
   improveHref,
   improveTools,
@@ -134,6 +135,17 @@ describe("the copy", () => {
 
 describe("video-edit source constraints and clip handoff", () => {
   const model = { id: "direct-edit", displayName: "Test editor", capabilities: ["video_edit"], beta: false, maxSourceSeconds: 10 };
+  it("keeps the cursor on both return paths and drops malformed offsets independently of the cut", () => {
+    const target = { id: "c4", source: ID, inS: 6.5, outS: 9, offsetMs: 1833 };
+    for (const href of [improveHref("video_edit", ID, PROJECT, { target }), editorReturnHref(PROJECT, target), editorAddHref(PROJECT, ID, target, true)]) {
+      const q = new URL(href!, "https://example.test").searchParams;
+      expect(parseClipReturnTarget(q.get("clip"), q.get("source"), q.get("offset"))).toEqual(target);
+    }
+    for (const bad of ["-1", "NaN", "1e3", ["123"], "123456789012"]) {
+      expect(parseClipReturnTarget("c4:6.5:9", ID, bad)).toEqual({ id: "c4", source: ID, inS: 6.5, outS: 9 });
+    }
+    expect(editorReturnHref(PROJECT)).toBe(`/editor/${PROJECT}`);
+  });
   it("requires a measured compatible file and an explicit available model", () => {
     const models = [model, { ...model, id: "preview", preview: true }, { ...model, id: "short", maxSourceSeconds: 4 }];
     expect(improveModels(models, "video_edit", 9)).toEqual({ models: [model], auto: false });
