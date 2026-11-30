@@ -145,6 +145,8 @@ const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: 
 
 /** What a save to the project is doing: one at a time, so a level and a reorder never race on the same version (Lens M5). */
 type Busy = null | "reorder" | "gain";
+type LevelKey = "music_gain_db" | "duck_db";
+type LevelChanges = Partial<Record<LevelKey, number>>;
 
 function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; initialSceneId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
   const path = useChannelPath();
@@ -348,34 +350,46 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
     [view, patchFilm, onSaved, onReload, say, c],
   );
 
-  // The project's two real levels (films.music_gain_db, films.duck_db, −40…0 dB), saved through save_film. One save at a time; a
-  // refused or failed save says so and the slider returns to the saved value (it is driven by `film`, which did not change).
-  const saveGain = useCallback(
-    async (key: "music_gain_db" | "duck_db", db: number): Promise<boolean> => {
-      if (!view.editable) return false;
-      if (!claim("gain")) {
-        // Another save (a reorder) is on its way: the level is not dropped silently, it goes back and says why.
-        say(c.levelBusy);
-        return false;
+  // Keep pending levels in the editor. The inspector can unmount its sliders while the project stays open.
+  const [pendingLevels, setPendingLevels] = useState<LevelChanges | null>(null);
+  const queueLevel = (key: LevelKey, db: number) =>
+    setPendingLevels((changes) => ({ ...changes, [key]: db }));
+  const saveLevels = async (levels: LevelChanges) => {
+    if (!view.editable) return;
+    const patch = { ...levels };
+    if (patch.music_gain_db === film.musicGainDb) delete patch.music_gain_db;
+    if (patch.duck_db === film.duckDb) delete patch.duck_db;
+    if (Object.keys(patch).length === 0) return;
+
+    if (!claim("gain")) {
+      say(c.levelBusy);
+      return;
+    }
+    try {
+      const { res, json } = await patchFilm(patch);
+      if (res.ok) {
+        onSaved((json as { film?: unknown } | null)?.film);
+        return;
       }
-      try {
-        const { res, json } = await patchFilm({ [key]: db });
-        if (res.ok) {
-          onSaved((json as { film?: unknown } | null)?.film);
-          return true;
-        }
-        if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
-        say(c.levelSaveFailed);
-        return false;
-      } catch {
-        say(c.levelSaveFailed);
-        return false;
-      } finally {
-        release();
-      }
-    },
-    [view.editable, patchFilm, onSaved, onReload, say, c],
-  );
+      if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
+      say(c.levelSaveFailed);
+    } catch {
+      say(c.levelSaveFailed);
+    } finally {
+      release();
+    }
+  };
+  const saveLevelsRef = useRef(saveLevels);
+  saveLevelsRef.current = saveLevels;
+  useEffect(() => {
+    if (!pendingLevels) return;
+    const timer = window.setTimeout(() => {
+      void saveLevelsRef.current(pendingLevels).finally(() => {
+        setPendingLevels((current) => current === pendingLevels ? null : current);
+      });
+    }, LEVEL_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pendingLevels]);
 
   const seg = segmentAt(cur, p.t);
   const curUrls = seg ? media.urls.get(seg.assetId) : undefined;
@@ -458,7 +472,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
           </div>
           {transport}
         </section>
-        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={saveGain} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
+        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={queueLevel} pendingLevels={pendingLevels} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
       </div>
 
       <div className="tl-trow">
@@ -991,6 +1005,7 @@ function Inspector({
   film,
   clip,
   onGain,
+  pendingLevels,
   busy,
   statusWord,
   footer,
@@ -998,7 +1013,8 @@ function Inspector({
   refEl: React.RefObject<HTMLElement | null>;
   film: TimelineFilm;
   clip: TimelineClip | null;
-  onGain: (k: "music_gain_db" | "duck_db", db: number) => Promise<boolean>;
+  onGain: (key: LevelKey, db: number) => void;
+  pendingLevels: LevelChanges | null;
   busy: boolean;
   statusWord: (s: string) => string;
   footer: ReactNode;
@@ -1042,7 +1058,7 @@ function Inspector({
         {tab === "audio" && (
           <>
             {music ? (
-              <LevelSlider label={c.level} value={film.musicGainDb} db={db} disabled={!editable || busy} onCommit={(v) => onGain("music_gain_db", v)} testid="music-level" />
+              <LevelSlider label={c.level} value={pendingLevels?.music_gain_db ?? film.musicGainDb} db={db} disabled={!editable || busy} onChange={(v) => onGain("music_gain_db", v)} testid="music-level" />
             ) : (
               <OffRow label={c.level} note={c.notAvailable} />
             )}
@@ -1050,7 +1066,7 @@ function Inspector({
             <OffRow label={c.fadeOut} note={c.notAvailable} />
             <Toggle label={c.mute} note={c.notAvailable} />
             {music ? (
-              <LevelSlider label={c.duck} value={film.duckDb} db={db} disabled={!editable || busy} onCommit={(v) => onGain("duck_db", v)} testid="duck-level" />
+              <LevelSlider label={c.duck} value={pendingLevels?.duck_db ?? film.duckDb} db={db} disabled={!editable || busy} onChange={(v) => onGain("duck_db", v)} testid="duck-level" />
             ) : (
               <Toggle label={c.duck} note={c.notAvailable} />
             )}
@@ -1067,44 +1083,20 @@ function Inspector({
 
 export const LEVEL_DEBOUNCE_MS = 400;
 
-/**
- * A level saved to the project: the thumb follows the hand, and one save is sent a moment after it stops (never one per step). If the
- * save is refused the thumb goes back to the saved value, so the screen never shows a level the project does not have.
- */
-function LevelSlider({ label, value, db, disabled, onCommit, testid }: { label: string; value: number | null; db: (v: number | null) => string; disabled: boolean; onCommit: (v: number) => Promise<boolean>; testid: string }) {
-  const [v, setV] = useState<number | null>(value);
-  const timer = useRef<number | null>(null);
-  useEffect(() => setV(value), [value]);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const schedule = (next: number) => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      if (next === value) return;
-      void onCommit(next).then((ok) => {
-        if (!ok) setV(value);
-      });
-    }, LEVEL_DEBOUNCE_MS);
-  };
+function LevelSlider({ label, value, db, disabled, onChange, testid }: { label: string; value: number | null; db: (v: number | null) => string; disabled: boolean; onChange: (v: number) => void; testid: string }) {
   return (
     <label className={disabled ? "tl-row is-off" : "tl-row"} data-testid={testid}>
       <span>{label}</span>
-      <output>{db(v)}</output>
+      <output>{db(value)}</output>
       <input
         type="range"
         min={-40}
         max={0}
         step={0.5}
-        value={v ?? -40}
+        value={value ?? -40}
         disabled={disabled}
-        aria-valuetext={db(v)}
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          setV(next);
-          schedule(next);
-        }}
+        aria-valuetext={db(value)}
+        onChange={(e) => onChange(Number(e.target.value))}
       />
     </label>
   );

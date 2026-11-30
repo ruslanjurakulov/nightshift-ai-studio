@@ -108,6 +108,33 @@ describe("honest states", () => {
     fireEvent.click(screen.getByRole("button", { name: c.retry }));
     await screen.findByTestId("lanes");
   });
+
+  it("offers a Retry when the selected project never responds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let sent = 0;
+      let available = false;
+      vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+        if (url !== `/api/films/${FILM}`) return Promise.resolve(new Response(null, { status: 404 }));
+        sent += 1;
+        if (available) return Promise.resolve(Response.json({ film: film() }));
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }));
+      render(<StudioTimeline filmStudio filmId={FILM} />);
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(sent).toBe(1);
+      expect(screen.getByTestId("timeline-error")).toBeTruthy();
+      available = true;
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: c.retry })));
+      expect(sent).toBe(2);
+      expect(screen.getByTestId("lanes")).toBeTruthy();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("scene navigation", () => {
@@ -552,6 +579,36 @@ describe("Lens round 2", () => {
     await waitFor(() => expect(document.body.textContent).toContain(c.levelSaveFailed));
   });
 
+  it("saves both music controls together when leaving the Audio tab", async () => {
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const withMusic = (saved = false) => filmJson({
+      music_asset_id: MUSIC,
+      music_gain_db: saved ? -8 : -14,
+      duck_db: saved ? -12 : -9,
+      version: saved ? 4 : 3,
+    }, [sceneJson(S1, 0)]);
+    answer = (url, method) => url.startsWith("/api/media/")
+      ? { status: 404, body: {} }
+      : { status: 200, body: { film: withMusic(method === "PATCH") } };
+    await open();
+    fireEvent.pointerDown(screen.getByTestId(`clip-a2:${MUSIC}`), { clientX: 0, pointerId: 1 });
+    const slider = (id: string) => screen.getByTestId(id).querySelector("input")!;
+    const inspector = within(screen.getByTestId("inspector"));
+    fireEvent.change(slider("music-level"), { target: { value: "-8" } });
+    fireEvent.change(slider("duck-level"), { target: { value: "-12" } });
+    fireEvent.click(inspector.getByRole("tab", { name: c.tabVideo }));
+    expect(screen.queryByTestId("music-level")).toBeNull();
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { version: 3, patch: { music_gain_db: -8, duck_db: -12 } },
+    ]));
+    fireEvent.click(inspector.getByRole("tab", { name: c.tabAudio }));
+    await waitFor(() => {
+      expect(slider("music-level").value).toBe("-8");
+      expect(slider("duck-level").value).toBe("-12");
+      expect(slider("duck-level").disabled).toBe(false);
+    });
+  });
+
   it("a project that is not there (404) says so and offers the picker, not a Retry that cannot work", async () => {
     answer = () => ({ status: 404, body: { error: "not_found" } });
     render(<StudioTimeline filmStudio filmId={FILM} />);
@@ -581,7 +638,9 @@ describe("Lens round 3", () => {
     };
     const view = render(<StudioTimeline filmStudio filmId={FILM} />);
     await waitFor(() => expect(calls.some((x) => x.url === `/api/films/${FILM}`)).toBe(true));
+    const oldRead = vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/films/${FILM}`)?.[1]?.signal;
     view.rerender(<StudioTimeline filmStudio filmId={OTHER} />);
+    expect(oldRead?.aborted).toBe(true);
     await screen.findByTestId("lanes");
     // The old project's answer, version 9, lands now: it must not replace the new project nor raise its version guard.
     await act(async () => releaseOld({ status: 200, body: { film: filmJson({ version: 9, title: "Old" }, [sceneJson(S1, 0)]) } }));

@@ -5,6 +5,7 @@ import { filmErrorFromResponse, filmsApi, type FilmListItem, type FilmListScope 
 import { coerceTimelineFilm, startPolling, type PollVerdict, type TimelineFilm } from "@/lib/studio/timeline";
 
 export const FILM_POLL_MS = 6000;
+const FILM_READ_TIMEOUT_MS = 15_000;
 
 export type FilmLoad =
   | { state: "loading" }
@@ -14,10 +15,10 @@ export type FilmLoad =
   | { state: "error" }
   | { state: "ready"; film: TimelineFilm; raw: unknown };
 
-async function readFilm(id: string): Promise<FilmLoad> {
+async function readFilm(id: string, signal: AbortSignal): Promise<FilmLoad> {
   let res: Response;
   try {
-    res = await fetch(`/api/films/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "same-origin" });
+    res = await fetch(`/api/films/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "same-origin", signal });
   } catch {
     return { state: "error" };
   }
@@ -57,6 +58,7 @@ export function useTimelineFilm(filmId: string | null) {
   // would be dropped as "older" and a save would PATCH the old one.
   const filmRef = useRef(filmId);
   const gen = useRef(0);
+  const inFlight = useRef<{ controller: AbortController; result: Promise<PollVerdict> } | null>(null);
 
   const accept = useCallback((next: FilmLoad, from: number) => {
     if (from !== gen.current) return;
@@ -74,13 +76,23 @@ export function useTimelineFilm(filmId: string | null) {
   }, []);
 
   const reload = useCallback(async (): Promise<PollVerdict> => {
-    if (!filmId) return "stop";
+    if (!filmId || filmRef.current !== filmId) return "stop";
+    if (inFlight.current) return inFlight.current.result;
+
     const from = gen.current;
-    const next = await readFilm(filmId);
-    accept(next, from);
-    if (from !== gen.current) return "stop";
-    if (TERMINAL.includes(next.state)) return "stop";
-    return next.state === "ready" ? "ok" : "error";
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), FILM_READ_TIMEOUT_MS);
+    const result = readFilm(filmId, controller.signal).then((next): PollVerdict => {
+      if (from !== gen.current) return "stop";
+      accept(next, from);
+      if (TERMINAL.includes(next.state)) return "stop";
+      return next.state === "ready" ? "ok" : "error";
+    }).finally(() => {
+      window.clearTimeout(timeout);
+      if (inFlight.current?.controller === controller) inFlight.current = null;
+    });
+    inFlight.current = { controller, result };
+    return result;
   }, [filmId, accept]);
 
   useEffect(() => {
@@ -107,6 +119,8 @@ export function useTimelineFilm(filmId: string | null) {
     if (document.hidden) poll.pause();
     return () => {
       gen.current += 1;
+      inFlight.current?.controller.abort();
+      inFlight.current = null;
       poll.stop();
       document.removeEventListener("visibilitychange", onVisible);
     };
