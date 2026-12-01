@@ -230,6 +230,7 @@ describe("Nightshift AI panel: Create is S2's FilmCreateButton", () => {
     const to = new URL(String(nav.replace.mock.calls.at(-1)![0]), "http://x");
     expect(to.searchParams.has("brain")).toBe(false);
     expect(to.searchParams.has("film")).toBe(false);
+    expect(to.searchParams.get("ai")).toBe("new");
   });
 
   it("a conversation that is gone is taken off the URL with its film", async () => {

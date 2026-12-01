@@ -7,7 +7,7 @@ import { ErrorState } from "@/components/ReadError";
 import { PresentToggle } from "@/components/owner-analytics/Controls";
 import { Count, Kpi, Kpis, Tag } from "@/components/owner-console/OwnerFacts";
 import { OwnerAuditTrend } from "@/components/owner-console/OwnerAuditTrend";
-import { OwnerDetails, OwnerPage } from "@/components/owner-console/OwnerPage";
+import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { OwnerSecurityEvents } from "@/components/owner-console/OwnerSecurityEvents";
 import { OwnerSecurityPanel } from "@/components/security/OwnerSecurityPanel";
@@ -17,6 +17,7 @@ import {
   ownerSecurityAlerts, ownerSecurityTrail, securityDailyCounts, SECURITY_EVENT_LIMIT, SECURITY_SEVERITIES,
   type OwnerSecurityTrailRow,
 } from "@/lib/owner-console/security";
+import { ownerSection } from "@/lib/owner-console/nav";
 import { presentMode } from "@/lib/server/owner-analytics";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { readOwnerSecurity, readOwnerSecurityEvents } from "@/lib/server/owner-reads";
@@ -195,6 +196,7 @@ export default async function OwnerConsoleSettings() {
             <OwnerSecurityPanel state={security.state} security={data && present ? { ...data, admins: [] } : data} hideAdminList={present} />
           </OwnerDetails>
         )}
+        <OwnerTools section={ownerSection("settings")} c={c} nav={t.nav} />
       </div>
     </OwnerPage>
   );

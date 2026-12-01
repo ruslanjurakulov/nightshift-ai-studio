@@ -7,11 +7,12 @@ import type { ReactNode } from "react";
 
 const push = vi.fn();
 let pathname = "/chronos/command-center";
+let search = "";
 let operatorNow = true;
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useSearchParams: () => new URLSearchParams(""),
+  useSearchParams: () => new URLSearchParams(search),
   useRouter: () => ({ push, refresh: vi.fn(), back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -41,10 +42,12 @@ import { dictionaries, type Locale } from "@/lib/i18n";
 
 const LOCALES: Locale[] = ["en", "ru", "uz"];
 import { SideNav } from "@/components/SideNav";
+import { ShellProvider } from "@/components/shell/ShellContext";
 import { Header } from "@/components/Header";
 import { OwnerGlance } from "@/components/dashboard/OwnerGlance";
 import {
   ALL_SECTIONS,
+  NO_NAV_FEATURES,
   OPERATOR_TABS,
   isOperatorOnlySection,
   navGroupsFor,
@@ -72,6 +75,7 @@ const CHANNELS = [
 beforeEach(() => {
   operatorNow = true;
   pathname = "/chronos/command-center";
+  search = "";
   push.mockClear();
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 });
@@ -113,6 +117,21 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     render(withI18n(<SideNav operator />));
     const more = screen.getByRole("link", { name: en.ownerShell.tabMore });
     expect(more.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("offers separate Studio and AI destinations on the operator's phone", () => {
+    pathname = "/chronos/studio";
+    search = "ai=new";
+    render(withI18n(
+      <ShellProvider operator features={{ ...NO_NAV_FEATURES, aiChat: true }}>
+        <SideNav operator />
+      </ShellProvider>
+    ));
+    const nav = within(screen.getByRole("navigation", { name: en.ownerShell.tabsLabel }));
+    const ai = nav.getByRole("link", { name: en.studioCanvas.rail.nightshiftAi });
+    expect(ai.getAttribute("href")).toBe("/chronos/studio?ai=new");
+    expect(ai.getAttribute("aria-current")).toBe("page");
+    expect(nav.getByRole("link", { name: en.ownerShell.tabStudio }).getAttribute("aria-current")).toBeNull();
   });
 
   it("operatorTabCurrent maps sections to tabs", () => {

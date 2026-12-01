@@ -434,6 +434,16 @@ describe("LiveView after a handoff (React H1, Lens M1)", () => {
 });
 
 describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => {
+  it("opens a fresh AI plan without offering or mounting the personal canvas", async () => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    render(<StudioSplit dockScope="test:workspace" dockEntry="new" withCanvas={false}
+      chat={<textarea />} column={<PlanColumn initialSession={null} />} />);
+    expect(screen.queryByTestId("studio-tab-canvas")).toBeNull();
+    expect(screen.queryByTestId("plan-canvas-pane")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: c.plan.views.plan }));
+    expect(screen.getByTestId("plan-empty").textContent).toBe(c.plan.empty);
+  });
+
   it("the first send of a conversation opens the plan; a later send leaves the person in the chat, with a chip to the plan", async () => {
     const { StudioSplit } = await import("../components/studio-live/StudioSplit");
     render(<StudioSplit dockScope="test:workspace" chat={<textarea data-testid="box" defaultValue="half typed" />} column={<p data-testid="col">plan</p>} />);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { OWNER_SECTIONS, OWNER_SECTION_KEYS, currentOwnerSection } from "@/lib/owner-console/nav";
+import { OWNER_PRIMARY_SECTIONS, OWNER_SECTIONS, OWNER_SECTION_KEYS, currentOwnerSection, legacyOwnerSection, ownerLegacyTools } from "@/lib/owner-console/nav";
+import { navGroupsFor } from "@/lib/navigation";
 import { RESERVED_ROOT_SEGMENTS } from "@/lib/public-paths";
 import { isValidChannelId, isSection } from "@/lib/channels";
 import { en } from "@/lib/i18n/en";
@@ -29,6 +30,16 @@ describe("the Owner Console's map", () => {
         expect(isSection(first), tool.href).toBe(true);
       }
     }
+  });
+
+  it("groups every operator rail tool under one of the seven owner destinations and keeps the Studio frame", () => {
+    expect(OWNER_PRIMARY_SECTIONS).toHaveLength(7);
+    const tools = OWNER_PRIMARY_SECTIONS.flatMap(({ key }) => ownerLegacyTools(key).map(({ href }) => href));
+    expect(tools.sort()).toEqual(navGroupsFor(true).flatMap(({ items }) => items.map(({ href }) => href)).sort());
+    expect(legacyOwnerSection("/all-channels/security")).toBe("settings");
+    expect(legacyOwnerSection("/chronos/owner-analytics/users?period=7d")).toBe("users");
+    expect(legacyOwnerSection("/chronos/studio?ai=new")).toBeNull();
+    expect(legacyOwnerSection("/chronos/create/projects/draft")).toBeNull();
   });
 });
 

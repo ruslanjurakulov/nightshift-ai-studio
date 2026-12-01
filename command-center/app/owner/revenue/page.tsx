@@ -182,7 +182,7 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
           <p className="oc-note">{r.note}</p>
         </OwnerDetails>
         <p className="oc-note">{copy.profitScope}</p>
-        <OwnerTools section={ownerSection("revenue")} c={c} note={f.moreTools} />
+        <OwnerTools section={ownerSection("revenue")} c={c} nav={t.nav} note={f.moreTools} />
       </div>
     </OwnerPage>
   );

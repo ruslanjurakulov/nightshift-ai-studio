@@ -130,12 +130,13 @@ export default async function StudioPage({
       />
     </Suspense>
   );
-  // Nightshift AI (0199, docs/studio/NIGHTSHIFT_AI.md): docked on the left of the canvas, only where NIGHTSHIFT_AI_CHAT opens it.
+  // AI conversations and the personal canvas have separate entries in the studio workspace.
   if (!chatOpen) return canvas;
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const brain = one(sp.brain);
   const session = brain && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(brain) ? brain : null;
   const fresh = one(sp.ai) === "new" && !session;
+  if (!session && !fresh) return canvas;
   const starter = sp[RESEARCH_STARTER_PARAM];
   const researchStarter = fresh && isResearchStarter(starter) && org.current
     && scopedChannel?.org_id === org.current.id && atLeast(org.current.role, "editor") ? starter : null;
@@ -162,6 +163,7 @@ export default async function StudioPage({
   return (
     <StudioSplit
       key={`${scope}:${slug}`}
+      withCanvas={false}
       initialSession={session}
       dockScope={scope}
       dockEntry={fresh ? "new" : session}
@@ -180,7 +182,7 @@ export default async function StudioPage({
       }
       column={<PlanColumn initialSession={session} editorScope={filmStudio && user && org.current && atLeast(org.current.role, "editor")
         ? { orgId: org.current.id, userId: user.id, channel: slug, channelId: scopedChannel?.channel_id ?? null }
-        : null}>{canvas}</PlanColumn>}
+        : null} />}
     />
   );
 }
