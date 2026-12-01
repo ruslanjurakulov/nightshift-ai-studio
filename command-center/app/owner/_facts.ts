@@ -117,9 +117,10 @@ export async function loadOwnerFacts({
         period,
         revenueTrend: moneyRows ? moneySeries(moneyRows, period) : undefined,
         providerSpend: spendRows ? providerSpendActivity(spendRows, calendar) : undefined,
-        finance: moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
-        financeRevenue: trend === "finance" && moneyRows ? summarize(moneyRows, period) : undefined,
+        finance: trend === "finance" && moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
+        financeRevenue: moneyRows ? summarize(moneyRows, period) : undefined,
         recurringRevenueTrend: trend === "finance" && moneyRows ? recurringRevenueSeries(moneyRows, period) : undefined,
+        customerPurchases: trend === "overview" && moneyRows ? customerPurchases(moneyRows, period) : undefined,
       };
     }
     if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };

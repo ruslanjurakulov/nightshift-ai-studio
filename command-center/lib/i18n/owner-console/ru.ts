@@ -185,6 +185,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     unrouted: "Задач без указанной модели — {n}. График охватывает задачи с указанной моделью.",
   },
   dashboard: {
+    customerIntelligence: "Аналитика клиентов",
     details: "Подробнее",
     financeSnapshot: "Прибыль и убытки",
     auditSeverity: "Недавние события по уровню серьёзности",

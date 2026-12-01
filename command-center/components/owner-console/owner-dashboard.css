@@ -438,6 +438,17 @@
   font-weight: 700;
 }
 .oc-root[data-dashboard] .oc-readout-featured dd { margin: 0; }
+.oc-overview-actions { justify-content: flex-start; }
+.oc-root[data-dashboard] .oc-overview-kpis .oc-kpi:nth-child(4) { --oc-metric-ink: var(--color-primary); }
+.oc-root[data-dashboard] .oc-overview-lower .oc-metric-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.oc-overview-lower .oc-table { min-inline-size: 28rem; }
+@media (min-width: 48rem) {
+  .oc-overview-actions { justify-content: flex-end; }
+}
+@media (min-width: 75rem) {
+  .oc-root[data-dashboard] .oc-overview-lower .oc-metric-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .oc-root[data-dashboard] .oc-overview-lower .oc-table :is(th, td) { padding-block: .24rem; }
+}
 .oc-root[data-dashboard] .oc-chart-head .oc-h2 { display: flex; gap: .35rem; align-items: center; }
 .oc-root[data-dashboard] .oc-plan-pill {
   max-width: 100%;

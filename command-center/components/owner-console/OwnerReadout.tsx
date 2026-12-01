@@ -8,6 +8,7 @@ type ReadoutItem = {
   label: string;
   count: number | null;
   tone?: "ok" | "warn" | "fail";
+  format?: (count: number) => string;
 };
 
 const HEADING_ICONS = { bars: ChartBar, ring: ChartPie, rows: List, tiles: Layers3 };
@@ -62,14 +63,14 @@ export function OwnerReadout({
             </div>
           )}
           <dl className={`oc-readout ${readoutClass}`}>
-            {items.map(({ label, count, tone }, index) => (
+            {items.map(({ label, count, tone, format: formatValue = format }, index) => (
               <div className="oc-readout-item" data-tone={tone} key={label}
                 style={showRing ? { "--oc-item-color": itemColor(index) } as CSSProperties : undefined}>
                 <dt>{label}</dt>
                 <dd>
                   {showRing && formatShare && count !== null
-                    ? <span className="oc-val" title={format(count)}>{formatShare(count / total)}</span>
-                    : <Count n={count} f={f} format={format} />}
+                    ? <span className="oc-val" title={formatValue(count)}>{formatShare(count / total)}</span>
+                    : <Count n={count} f={f} format={formatValue} />}
                   {showBars && count !== null && (
                     <span aria-hidden className="oc-readout-track">
                       <span style={{ width: `${Math.max(0, count) / max * 100}%` }} />

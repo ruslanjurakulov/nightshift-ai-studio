@@ -8,7 +8,7 @@
 
 import type { Dictionary } from "@/lib/i18n";
 import { customerGrowth } from "@/lib/owner-console/customers";
-import { financeSeries } from "@/lib/owner-console/finance";
+import type { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
 import { recurringRevenueSeries } from "@/lib/owner-console/payments";
 import type { Cell, Table } from "./export";
 import { churn, ltvEstimate, moneySeries, mrrAt, summarize, type MoneyRow, type RevenueSummary, type SaleKind } from "./money";
@@ -124,6 +124,21 @@ export function financeSeriesTable(t: Dictionary, points: ReturnType<typeof fina
     preamble: [...preamble(d, f.trend, p, present), f.trendScope],
     columns: [d.date, d.gross, d.providerSpend],
     rows: points.map(({ x, gross, cost }) => [x, gross === null ? null : round2(gross), cost === null ? null : round2(cost)]),
+  };
+}
+
+export function executiveTable(t: Dictionary, metrics: ReturnType<typeof executiveMetrics>, p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const c = t.ownerConsole;
+  const money = (value: number | null) => value === null ? null : round2(value);
+  return {
+    name: c.sections.overview.title,
+    preamble: [...preamble(d, c.sections.overview.title, p, present), c.finance.profitScope],
+    columns: [d.category, d.amount],
+    rows: [
+      [d.net, money(metrics.net)], [d.grossProfit, money(metrics.profit)],
+      [d.providerSpend, money(metrics.spend)], [c.facts.revenue.payingWorkspaces, metrics.paying],
+    ],
   };
 }
 

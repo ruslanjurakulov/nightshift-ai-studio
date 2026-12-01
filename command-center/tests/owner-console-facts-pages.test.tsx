@@ -23,7 +23,10 @@ vi.mock("@/lib/i18n/server", async () => {
   const { en } = await import("../lib/i18n/en");
   return { getDictionary: async () => ({ locale: "en", t: en }), getLocale: async () => "en" };
 });
-vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); }, redirect: () => { throw new Error("NEXT_REDIRECT"); } }));
+vi.mock("next/navigation", () => ({
+  notFound: () => { throw new Error("NEXT_NOT_FOUND"); }, redirect: () => { throw new Error("NEXT_REDIRECT"); },
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock("@/lib/server/owner-console", () => ({
   requireOwnerConsole: async () => {
     if (!s.owner) throw new Error("NEXT_NOT_FOUND");

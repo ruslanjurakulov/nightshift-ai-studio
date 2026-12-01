@@ -1,6 +1,7 @@
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Coins, Cpu, Gauge, Plug, Wallet } from "lucide-react";
+import { ArrowUpRight, Coins, Cpu, Gauge, Plug, Wallet } from "lucide-react";
 import Link from "next/link";
 import { ExportButtons } from "@/components/owner-analytics/Controls";
+import { OwnerProviderPicker } from "@/components/owner-console/OwnerProviderPicker";
 import { OwnerModelTable } from "@/components/owner-console/OwnerModelTable";
 import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerPeriodLinks } from "@/components/owner-console/OwnerPeriodLinks";
@@ -79,31 +80,6 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
     </a>
   );
   const runOut = (line: PlanLine) => line.runsOutOn === "never" ? pv.never : cell(line.runsOutOn);
-  const previous = lines.at(selectedIndex - 1);
-  const next = lines[selectedIndex + 1] ?? lines[0];
-  const providerControls = selected && previous && next && lines.length > 1 ? (
-    <div className="oc-provider-controls">
-      <Link href={providerHref(previous)} className="oc-tool" scroll={false} aria-label={fill(m.previousProvider, { name: previous.name })}>
-        <ChevronLeft size={15} aria-hidden />
-      </Link>
-      <details key={selected.provider} className="oc-provider-picker">
-        <summary className="oc-tool">{m.chooseProvider}<ChevronDown size={14} aria-hidden /></summary>
-        <ul>
-          {lines.map((line) => (
-            <li key={line.provider}>
-              <Link href={providerHref(line)} className="oc-tool" scroll={false} aria-current={line === selected ? "true" : undefined}>
-                <bdi>{line.name}</bdi>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </details>
-      <Link href={providerHref(next)} className="oc-tool" scroll={false} aria-label={fill(m.nextProvider, { name: next.name })}>
-        <ChevronRight size={15} aria-hidden />
-      </Link>
-    </div>
-  ) : null;
-
   const rows = (lines: PlanLine[]) =>
     lines.map((l) => (
       <tr key={l.provider}>
@@ -150,7 +126,8 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
           </Kpi>
         </Kpis>
         <div className="oc-dashboard-grid oc-dashboard-grid-three oc-api-main">
-          <OwnerProviderBalance providers={prov} c={c} locale={locale} selected={selected} controls={providerControls} title={m.providerMonitor} />
+          <OwnerProviderBalance providers={prov} c={c} locale={locale} selected={selected} title={m.providerMonitor}
+            controls={<OwnerProviderPicker lines={lines} selectedIndex={selectedIndex} href={providerHref} m={m} />} />
           <OwnerReadout title={m.topSpend} f={f} format={currency}
             items={spend?.top.map((row) => ({ label: row.provider, count: row.usd })) ?? []}
             empty={spend ? d.noData : view?.truncated.spend ? m.incomplete : d.readFailed}

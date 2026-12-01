@@ -7,6 +7,7 @@ import {
   breakdownTable,
   cohortTable,
   customerGrowthTable,
+  executiveTable,
   financeSeriesTable,
   funnelTable,
   jobsSeriesTable,
@@ -22,7 +23,7 @@ import {
   signupsTable,
 } from "@/lib/owner-analytics/kpis";
 import { applyScope, moneySeries, summarize } from "@/lib/owner-analytics/money";
-import { financeSeries } from "@/lib/owner-console/finance";
+import { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
 import { providerSpendActivity } from "@/lib/owner-console/models";
 import { readCostEntries, readFxRates, readJobs, readMoney, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
 import { monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
@@ -37,6 +38,7 @@ import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/r
 /** Every table the hub can export, by the name its export button sends. Anything else is refused before anything is read. */
 export const EXPORTABLE = [
   "overview.kpis",
+  "overview.executive",
   "revenue.series",
   "revenue.mrr",
   "revenue.kinds",
@@ -83,13 +85,15 @@ export async function buildExport(
     if (inc) table.preamble = [...(table.preamble ?? []), d.includedInternal];
     return { ok: true as const, table };
   };
-  if (what === "finance.series") {
+  if (what === "finance.series" || what === "overview.executive") {
     const period = { ...p, to: new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString() };
     const [money, spend] = await Promise.all([readMoney(HISTORY_FROM, period.to), readSpend(period.from, period.to)]);
     if (!money.ok) return money;
     if (money.truncated) return { ok: false, reason: "error" };
-    const trend = spend.ok && !spend.truncated ? providerSpendActivity(applyScope(spend.data, inc), period).trend : null;
-    return done(financeSeriesTable(t, financeSeries(moneySeries(applyScope(money.data, inc), period), trend), period, present));
+    const providerSpend = spend.ok && !spend.truncated ? providerSpendActivity(applyScope(spend.data, inc), period) : undefined;
+    const rows = applyScope(money.data, inc);
+    if (what === "overview.executive") return done(executiveTable(t, executiveMetrics(summarize(rows, period), providerSpend), period, present));
+    return done(financeSeriesTable(t, financeSeries(moneySeries(rows, period), providerSpend?.trend ?? null), period, present));
   }
   if (what.startsWith("overview.") || what.startsWith("revenue.") || what === "users.plan_cohorts") {
     const money = await readMoneyFor(sel);

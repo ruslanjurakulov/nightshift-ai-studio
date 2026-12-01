@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { coerceBalanceRows, coerceSpendRows, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
 import { resolvePeriod, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
-import { moneySeries, type MoneyRow } from "@/lib/owner-analytics/money";
-import { financeSeriesTable } from "@/lib/owner-analytics/kpis";
-import { financeSeries } from "@/lib/owner-console/finance";
+import { moneySeries, summarize, type MoneyRow } from "@/lib/owner-analytics/money";
+import { executiveTable, financeSeriesTable } from "@/lib/owner-analytics/kpis";
+import { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
 import { providerSpendActivity } from "@/lib/owner-console/models";
 import { en } from "@/lib/i18n/en";
 
@@ -62,6 +62,16 @@ describe("owner analytics costs", () => {
     ]);
     expect(financeSeries(revenue, providerSpendActivity([...costs, spend({ unpriced: 1 })], period).trend).map(({ cost }) => cost))
       .toEqual([null, null, null]);
+  });
+
+  it("exports the four executive tiles from the same period and leaves incomplete profit blank", () => {
+    const rows = [sale("2026-10-05T10:00:00Z", 1000), sale("2026-09-30T10:00:00Z", 3500)];
+    const summary = summarize(rows, OCT);
+    const clean = executiveMetrics(summary, providerSpendActivity([spend({})], OCT));
+    expect(executiveTable(en, clean, OCT, false).rows.map((row) => row[1])).toEqual([10, 8, 2, 1]);
+    expect(executiveMetrics(summary, providerSpendActivity([spend({ unpriced: 1 })], OCT))).toEqual({
+      net: 10, spend: null, profit: null, paying: 1,
+    });
   });
 
   it("gives a month without entered costs no operating result, and flags a partial month", () => {

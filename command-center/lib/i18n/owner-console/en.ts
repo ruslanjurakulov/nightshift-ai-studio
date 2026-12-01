@@ -185,6 +185,7 @@ export const ownerConsoleEn = {
   },
   dashboard: {
     details: "Details",
+    customerIntelligence: "Customer Intelligence",
     financeSnapshot: "Profit & loss",
     auditSeverity: "Recent events by severity",
     planMix: "Subscriptions by plan",

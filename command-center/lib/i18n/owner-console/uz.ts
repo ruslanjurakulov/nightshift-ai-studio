@@ -60,7 +60,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   assistant: ownerAssistantUz,
   finance: {
     trend: "Daromad va xarajatlar dinamikasi",
-    trendScope: "Tanlangan davrdagi USD savdolari va mijozlarga xizmat ko‘rsatish uchun provayder xarajatlari jamlanmasi.",
+    trendScope: "Tanlangan davrdagi USD savdolari va mijozlarga xizmat koʻrsatish uchun provayder xarajatlari jamlanmasi.",
     shareOfRevenue: "Yalpi tushumdagi ulush",
     marginScope: "Yalpi foydaning sof tushumdagi ulushi",
     mrrTitle: "Oylik takroriy daromad",
@@ -185,6 +185,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     unrouted: "{n} ta vazifada model qayd etilmagan. Grafikda modeli qayd etilgan vazifalar koʻrsatiladi.",
   },
   dashboard: {
+    customerIntelligence: "Mijozlar tahlili",
     details: "Batafsil",
     financeSnapshot: "Foyda va zarar",
     auditSeverity: "Soʻnggi hodisalar jiddiyligi boʻyicha",
