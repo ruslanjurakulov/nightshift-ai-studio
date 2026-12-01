@@ -675,7 +675,7 @@
 @media (min-width: 64rem) {
   .oc-overview-main, .oc-api-main { grid-template-columns: minmax(0, 1.1fr) minmax(0, .92fr) minmax(0, .86fr); }
   .oc-api-lower { grid-template-columns: minmax(0, .85fr) minmax(0, 1.43fr); }
-  .oc-customer-main { grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); align-items: start; }
+  .oc-customer-main { grid-template-columns: minmax(0, 1.65fr) minmax(0, .9fr) minmax(0, 1fr); }
   .oc-detail-rail .oc-metric-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .oc-infra-bottom, .oc-infra-details { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
   .oc-subscription-activity:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
@@ -858,4 +858,43 @@
   .oc-root[data-dashboard] .oc-payment-card .oc-table-controls { width: 100%; justify-self: end; }
   .oc-root[data-dashboard] .oc-payment-card:has(.oc-table-controls) > :not(.oc-chart-head, .oc-table-controls) { grid-column: 1 / -1; }
   .oc-root[data-dashboard] .oc-payment-card .oc-table-wrap { max-block-size: 9.5rem; }
+}
+
+.oc-customer-main .oc-trend-card {
+  --oa-series-1: var(--color-primary);
+  --oa-series-2: var(--color-ok);
+  --oa-series-3: var(--oc-plot-3);
+}
+
+.oc-root[data-dashboard] .oc-customer-churn {
+  border-color: color-mix(in srgb, var(--color-fail) 30%, var(--oc-rule));
+  background:
+    radial-gradient(ellipse at 1% 48%, color-mix(in srgb, var(--color-fail) 12%, transparent), transparent 80%),
+    var(--oc-panel-glass, var(--oc-surface));
+}
+.oc-customer-churn-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .35rem;
+  margin: 0;
+}
+.oc-customer-churn-metrics > div {
+  padding: .25rem .35rem;
+  border: 1px solid var(--oc-rule);
+  border-radius: .35rem;
+  background: var(--oc-surface);
+}
+.oc-customer-churn-metrics dt { color: var(--color-muted); font-size: .72rem; }
+.oc-customer-churn-metrics dd { margin: .12rem 0 0; font-weight: 650; }
+.oc-customer-payments-link { justify-content: center; min-inline-size: 2rem; }
+.oc-customer-payments .oc-record-list li { align-items: start; font-size: .78rem; }
+.oc-customer-payments .oc-record-list li > :last-child { text-align: end; }
+.oc-customer-payments .oc-record-list .oc-why { display: block; font-size: .66rem; }
+.oc-customer-activity .oc-table { min-inline-size: 31rem; }
+@media (min-width: 38rem) and (max-width: 63.999rem) {
+  .oc-customer-main > .oc-trend-card { grid-column: 1 / -1; }
+}
+@media (min-width: 75rem) {
+  .oc-customer-payments .oc-record-list { gap: .16rem; }
+  .oc-customer-payments .oc-record-list li { padding-block: .22rem; }
 }

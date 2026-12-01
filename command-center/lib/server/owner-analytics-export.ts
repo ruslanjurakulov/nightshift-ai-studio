@@ -5,6 +5,7 @@ import type { PeriodSelection } from "@/lib/owner-analytics/period";
 import {
   breakdownTable,
   cohortTable,
+  customerGrowthTable,
   funnelTable,
   jobsSeriesTable,
   jobsTable,
@@ -36,6 +37,7 @@ export const EXPORTABLE = [
   "revenue.items",
   "revenue.events",
   "users.signups",
+  "users.growth",
   "users.funnel",
   "users.locale",
   "users.acquisition",
@@ -150,6 +152,10 @@ export async function buildExport(
   if (!peopleRead.ok) return peopleRead;
   const people = applyScope(peopleRead.data, inc);
   if (what === "users.signups") return done(signupsTable(d, people, p, present));
+  if (what === "users.growth") {
+    if (peopleRead.truncated) return { ok: false, reason: "error" };
+    return done(customerGrowthTable(t, people, p, present));
+  }
   if (what === "users.funnel") return done(funnelTable(d, people, p, present));
   if (what === "users.locale") return done(breakdownTable(d, people, p, present, "locale"));
   if (what === "users.acquisition") return done(breakdownTable(d, people, p, present, "acquisition"));

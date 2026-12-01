@@ -20,7 +20,7 @@ export function OwnerTrendCard({
   unit: "usd" | "count";
   t: Dictionary;
   detail: { href: string; label: string };
-  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.signups" | "usage.series" };
+  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.growth" | "usage.series" };
 }) {
   const d = t.ownerAnalytics;
   // Keep the exported calendar days stable even when the page stays open across midnight.

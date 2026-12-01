@@ -7,6 +7,7 @@
  */
 
 import type { Dictionary } from "@/lib/i18n";
+import { customerGrowth } from "@/lib/owner-console/customers";
 import type { Cell, Table } from "./export";
 import { churn, ltvEstimate, moneySeries, mrrAt, summarize, type MoneyRow, type RevenueSummary, type SaleKind } from "./money";
 import {
@@ -203,6 +204,17 @@ export function signupsTable(d: D, people: PersonRow[], p: Period, present: bool
     preamble: preamble(d, d.signupsOverTime, p, present),
     columns: [d.date, d.signups],
     rows: signupSeries(people, p).map((r) => [r.x, r.y]),
+  };
+}
+
+export function customerGrowthTable(t: Dictionary, people: PersonRow[], p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const c = t.ownerConsole.customerAnalytics;
+  return {
+    name: c.growth,
+    preamble: [...preamble(d, c.growth, p, present), c.growthScope],
+    columns: [d.date, c.confirmedAccounts, c.firstPayments, c.newInPeriod],
+    rows: customerGrowth(people, p).map(({ x, accounts, firstPaid, newAccounts }) => [x, accounts, firstPaid, newAccounts]),
   };
 }
 

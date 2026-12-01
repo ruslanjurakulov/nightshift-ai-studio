@@ -1,10 +1,11 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { grossProfit, summarizeSpend, type Profit } from "@/lib/owner-analytics/costs";
-import { HISTORY_FROM, jobsSeries, signupSeries } from "@/lib/owner-analytics/kpis";
+import { HISTORY_FROM, jobsSeries } from "@/lib/owner-analytics/kpis";
 import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
 import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
+import { customerGrowth, customerPurchases } from "@/lib/owner-console/customers";
 import { modelActivity, providerSpendActivity, type ModelActivity, type ProviderSpendActivity } from "@/lib/owner-console/models";
 import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
 import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
@@ -24,7 +25,8 @@ export type FactsLoad =
       ok: true;
       facts: OwnerFacts;
       revenueTrend?: MoneyPoint[];
-      signupTrend?: ReturnType<typeof signupSeries>;
+      customerGrowth?: ReturnType<typeof customerGrowth>;
+      customerPurchases?: ReturnType<typeof customerPurchases>;
       paymentActivity?: PaymentActivityData;
       providerSpend?: ProviderSpendActivity;
       finance?: Profit;
@@ -53,10 +55,17 @@ export async function loadOwnerFacts({
     const period = { ...calendar, to: facts.as_of };
     if (trend === "signups") {
       if (facts.people.state === "unknown") return { ok: true, facts };
-      const people = await readPeople();
-      return people.ok && !people.truncated
-        ? { ok: true, facts, period, signupTrend: signupSeries(people.data, period) }
-        : { ok: true, facts };
+      const [people, money] = await Promise.all([
+        readPeople(),
+        readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString()),
+      ]);
+      return {
+        ok: true,
+        facts,
+        period,
+        customerGrowth: people.ok && !people.truncated ? customerGrowth(people.data, period) : undefined,
+        customerPurchases: money.ok && !money.truncated ? customerPurchases(money.data, period) : undefined,
+      };
     }
     if (trend === "jobs") {
       if (facts.health.state === "unknown") return { ok: true, facts };
