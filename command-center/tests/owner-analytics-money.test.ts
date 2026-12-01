@@ -115,6 +115,16 @@ describe("owner analytics revenue", () => {
     expect(presented.columns).not.toContain(d.payment);
   });
 
+  it("exports each recorded amount in its own currency units", () => {
+    const rows = [
+      sale({ at: "2026-10-02T12:00:00Z", currency: "JPY", amountMinor: 1500 }),
+      sale({ at: "2026-10-02T11:00:00Z", currency: "KWD", amountMinor: 1500 }),
+      sale({ at: "2026-10-02T10:00:00Z", currency: "XYZ", amountMinor: 1500 }),
+    ];
+    const report = revenueEventsTable(d, rows, OCT, false);
+    expect(report.rows.map((row) => [row[6], row[7]])).toEqual([["JPY", 1500], ["KWD", 1.5], ["XYZ", null]]);
+  });
+
   it("states fees as unknown and omits the previous column when not comparing", () => {
     const k = revenueKpis([sale({ at: "2026-10-02T10:00:00Z" })], null, OCT);
     const t = overviewTable(d, k, null, OCT, false);

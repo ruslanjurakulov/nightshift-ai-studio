@@ -26,6 +26,7 @@ import { bucketFor, previousPeriod, tashkentDay, type Period } from "./period";
 import { bucketKey, bucketKeys, inWindow } from "./money";
 import { fill, tashkentDateTime } from "./format";
 import { TIMEZONE } from "./period";
+import { majorUnits } from "./tax";
 
 type D = Dictionary["ownerAnalytics"];
 
@@ -147,7 +148,7 @@ export function revenueEventsTable(d: D, money: MoneyRow[], p: Period, present: 
       charge(r),
       r.provider,
       r.currency ?? d.unknown,
-      r.amountMinor === null ? null : r.amountMinor / 100,
+      majorUnits(r.amountMinor, r.currency),
       ...(present ? [] : [r.paymentRef]),
     ]),
   };

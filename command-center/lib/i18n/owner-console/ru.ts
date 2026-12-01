@@ -58,6 +58,17 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
   retry: "Повторить",
   facts: ownerFactsRu,
   assistant: ownerAssistantRu,
+  paymentActivity: {
+    title: "История платежей",
+    search: "Поиск по недавним платежам",
+    all: "Все события",
+    empty: "За этот период платёжных событий нет.",
+    noMatch: "Нет результатов по этим фильтрам.",
+    rows: "Строки {first}–{last} из {total}",
+    limited: "Здесь доступны для поиска последние {shown} из {total} событий. CSV охватывает выбранный период.",
+    previous: "Предыдущая страница",
+    next: "Следующая страница",
+  },
   dashboard: {
     auditSeverity: "Недавние события по уровню серьёзности",
     planMix: "Подписки по тарифам",

@@ -569,3 +569,26 @@
 @media (min-width: 1200px) {
   .oc-signup-kpis .oc-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+
+.oc-payment-card .oc-table-controls { align-self: start; width: min(100%, 35rem); }
+.oc-payment-event {
+  display: inline-flex;
+  padding: .22rem .55rem;
+  border: 1px solid color-mix(in srgb, var(--oc-event-tone, var(--color-muted)) 48%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--oc-event-tone, var(--color-muted)) 12%, transparent);
+  color: var(--oc-event-tone, var(--color-muted));
+  font-weight: 570;
+  white-space: nowrap;
+}
+.oc-payment-event[data-event="sale"] { --oc-event-tone: var(--color-ok); }
+.oc-payment-event[data-event="refund"],
+.oc-payment-event[data-event="uncredited"] { --oc-event-tone: var(--color-warn); }
+.oc-payment-event[data-event="dispute"] { --oc-event-tone: var(--color-fail); }
+.oc-payment-muted { display: block; color: var(--color-muted); font-size: .78rem; }
+.oc-payment-amount { font-weight: 620; font-variant-numeric: tabular-nums; }
+.oc-payment-ref { display: inline-block; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-payment-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.oc-payment-page { display: flex; gap: .35rem; }
+.oc-payment-page .oc-tool { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.oc-payment-page .oc-tool:disabled { opacity: .48; cursor: default; }

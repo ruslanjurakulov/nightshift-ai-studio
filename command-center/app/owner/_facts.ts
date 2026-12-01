@@ -4,7 +4,8 @@ import { HISTORY_FROM, signupSeries } from "@/lib/owner-analytics/kpis";
 import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
 import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
-import { readMoney, readPeople } from "@/lib/server/owner-analytics";
+import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
+import { presentMode, readMoney, readPeople } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 
 /**
@@ -16,13 +17,13 @@ import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerF
  * answers the 404 rather than drawing "failed" — never a frame around nothing.
  */
 export type FactsLoad =
-  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[]; signupTrend?: ReturnType<typeof signupSeries>; period?: Period }
+  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[]; signupTrend?: ReturnType<typeof signupSeries>; paymentActivity?: PaymentActivityData; period?: Period }
   | { ok: false; kind: "second_factor" | "failed" };
 
 export async function loadOwnerFacts({
   trend,
   range = "30d",
-}: { trend?: "revenue" | "signups"; range?: TrendRange } = {}): Promise<FactsLoad> {
+}: { trend?: "revenue" | "signups" | "payments"; range?: TrendRange } = {}): Promise<FactsLoad> {
   try {
     const facts = await buildOwnerFacts();
     if (!trend) return { ok: true, facts };
@@ -40,9 +41,12 @@ export async function loadOwnerFacts({
     if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
     // The KPI calculation and the chart share the same cached read after the second-factor check.
     const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
-    return money.ok && !money.truncated
-      ? { ok: true, facts, period, revenueTrend: moneySeries(money.data, period) }
-      : { ok: true, facts };
+    if (!money.ok || money.truncated) return { ok: true, facts };
+    const revenueTrend = moneySeries(money.data, period);
+    if (trend === "payments") {
+      return { ok: true, facts, period, revenueTrend, paymentActivity: paymentActivity(money.data, period, await presentMode()) };
+    }
+    return { ok: true, facts, period, revenueTrend };
   } catch (e) {
     if (e instanceof OwnerOnlyError) notFound();
     if (e instanceof SecondFactorRequiredError) return { ok: false, kind: "second_factor" };

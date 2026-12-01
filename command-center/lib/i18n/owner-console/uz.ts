@@ -58,6 +58,17 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   retry: "Qayta urinish",
   facts: ownerFactsUz,
   assistant: ownerAssistantUz,
+  paymentActivity: {
+    title: "Toʻlovlar tarixi",
+    search: "Soʻnggi toʻlovlarni qidirish",
+    all: "Barcha hodisalar",
+    empty: "Bu davrda toʻlov hodisalari yoʻq.",
+    noMatch: "Filtrlarga mos natija topilmadi.",
+    rows: "{total} tadan {first}–{last}",
+    limited: "{total} ta hodisadan eng yangi {shown} tasi bu yerda qidiriladi. CSV tanlangan davrni qamrab oladi.",
+    previous: "Oldingi sahifa",
+    next: "Keyingi sahifa",
+  },
   dashboard: {
     auditSeverity: "Soʻnggi hodisalar jiddiyligi boʻyicha",
     planMix: "Tariflar boʻyicha obunalar",

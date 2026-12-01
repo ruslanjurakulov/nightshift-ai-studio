@@ -57,6 +57,17 @@ export const ownerConsoleEn = {
   retry: "Try again",
   facts: ownerFactsEn,
   assistant: ownerAssistantEn,
+  paymentActivity: {
+    title: "Payment activity",
+    search: "Search recent payments",
+    all: "All events",
+    empty: "No payment events in this period.",
+    noMatch: "Nothing matches these filters.",
+    rows: "Rows {first}–{last} of {total}",
+    limited: "The newest {shown} of {total} events are searchable here. CSV covers the selected period.",
+    previous: "Previous page",
+    next: "Next page",
+  },
   dashboard: {
     auditSeverity: "Recent events by severity",
     planMix: "Subscriptions by plan",
