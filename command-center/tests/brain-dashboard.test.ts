@@ -3,7 +3,6 @@ import {
   coerceFacts,
   forecast,
   minutesAgo,
-  sparkPoints,
   spendByTool,
   toolOfTag,
   usedShare,
@@ -133,10 +132,6 @@ describe("freshness and the spark line", () => {
     expect(minutesAgo("2026-11-21T12:05:00Z", NOW)).toBe(0);
   });
 
-  it("a quiet fortnight stays flat instead of being scaled up", () => {
-    expect(sparkPoints(days([0, 0, 0]))).toEqual([0, 0, 0]);
-    expect(sparkPoints(days([0, 5, 10]))).toEqual([0, 0.5, 1]);
-  });
 });
 
 import { QUESTIONS_THEME, coerceChannel, dataThroughDay } from "@/lib/brain/dashboard";

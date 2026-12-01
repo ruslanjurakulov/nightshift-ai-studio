@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Brain, Radio, Telescope } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
@@ -15,6 +16,7 @@ import { atLeast } from "@/lib/auth/roles-shared";
 import { readBrainProject } from "@/lib/server/brain-project";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
+import "@/components/brain/brain-dashboard.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -58,22 +60,23 @@ export default async function BrainPage() {
     ? channelPath(selectionSlug(channel.channelId, channels), CHANNEL_RESEARCH_STUDIO)
     : null;
   return (
-    <div className="rhythm ns-open">
-      <PageHeader
-        {...header}
-        actions={(
-          <>
-            <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
-              {t.nav.channels}
+    <div className="brain-hub">
+      <header className="brain-header">
+        <div className="brain-heading">
+          <span className="brain-icon" aria-hidden><Brain size={25} /></span>
+          <div><h1>{td.title}</h1><p>{td.subtitle}</p></div>
+        </div>
+        <div className="brain-actions">
+          <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
+            <Radio size={16} aria-hidden />{t.nav.channels}
+          </Link>
+          {selection !== ALL_CHANNELS && (
+            <Link href={channelPath(slug, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
+              <Telescope size={16} aria-hidden />{t.nav.research}
             </Link>
-            {selection !== ALL_CHANNELS ? (
-              <Link href={channelPath(slug, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
-                {t.nav.research}
-              </Link>
-            ) : null}
-          </>
-        )}
-      />
+          )}
+        </div>
+      </header>
       <BrainDashboard
         read={read}
         channel={channel}

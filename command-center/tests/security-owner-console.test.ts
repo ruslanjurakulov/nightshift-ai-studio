@@ -142,6 +142,7 @@ beforeEach(() => {
 
 const ROOT = join(__dirname, "..");
 const OWNER_DIR = join(ROOT, "app", "owner");
+const TOOL_PAGE = join("app", "owner", "[section]", "tools", "[...tool]", "page.tsx");
 
 function ownerPages(dir = OWNER_DIR): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -149,6 +150,14 @@ function ownerPages(dir = OWNER_DIR): string[] {
     if (statSync(p).isDirectory()) return ownerPages(p);
     return name === "page.tsx" ? [relative(ROOT, p)] : [];
   });
+}
+
+async function runOwnerPage(file: string) {
+  const Page = (await import(`../${file}`)).default;
+  const searchParams = Promise.resolve({});
+  return file === TOOL_PAGE
+    ? Page({ searchParams, params: Promise.resolve({ section: "settings", tool: ["security"] }) })
+    : Page({ searchParams });
 }
 
 /** Render a server component one level: what it returns, or the Next control-flow error it throws. */
@@ -173,8 +182,9 @@ const loadLayout = async () => (await import("../app/owner/layout")).default as 
 describe("OC-1: an Owner Console page refuses a non-owner by itself, not only through its layout", () => {
   const pages = ownerPages();
 
-  it("finds all eight console pages, including subscriptions", () => {
-    expect(pages.length).toBe(8);
+  it("finds the eight console pages and the Owner tool page", () => {
+    expect(pages.filter((file) => file !== TOOL_PAGE)).toHaveLength(8);
+    expect(pages).toContain(TOOL_PAGE);
   });
 
   // Next renders a segment's page without running the layout above it (a soft navigation whose router state tree already
@@ -183,20 +193,17 @@ describe("OC-1: an Owner Console page refuses a non-owner by itself, not only th
   it.each(pages)("%s answers the 404 to a signed-in customer", async (file) => {
     asCustomer();
     s.cookie = "on";
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).toBe("404");
+    expect(await outcome(() => runOwnerPage(file))).toBe("404");
   });
 
   it.each(pages)("%s answers the 404 to an admin who is not the platform owner", async (file) => {
     asAdmin();
     s.cookie = "on";
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).toBe("404");
+    expect(await outcome(() => runOwnerPage(file))).toBe("404");
   });
 
   it.each(pages)("%s does not render for a signed-out visitor", async (file) => {
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).not.toBe("rendered");
+    expect(await outcome(() => runOwnerPage(file))).not.toBe("rendered");
   });
 });
 
@@ -224,9 +231,8 @@ describe("OC-2b: every Owner Console page enforces the second factor on its own"
   it.each(pages)("%s sends a password-only owner session (with an authenticator) to verify the code", async (file) => {
     asOwner();
     s.aal = "aal1";
-    s.path = "/owner/revenue";
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).toMatch(/^\/login\/verify\?next=%2Fowner%2Frevenue/);
+    s.path = file === TOOL_PAGE ? "/owner/settings/tools/security" : "/owner/revenue";
+    expect(await outcome(() => runOwnerPage(file))).toBe(`/login/verify?next=${encodeURIComponent(s.path)}`);
   });
 
   it.each(pages)("%s sends an owner with no authenticator to enrol, even when is_platform_admin errored", async (file) => {
@@ -234,15 +240,13 @@ describe("OC-2b: every Owner Console page enforces the second factor on its own"
     s.admin = "error";
     s.owner = true;
     s.aal = "aal1";
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).toBe("/security");
+    expect(await outcome(() => runOwnerPage(file))).toBe("/security");
   });
 
   it.each(pages)("%s renders for the owner once the code was given", async (file) => {
     asOwner();
     s.aal = "aal2";
-    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
-    expect(await outcome(() => Page({}))).toBe("rendered");
+    expect(await outcome(() => runOwnerPage(file))).toBe("rendered");
   });
 });
 

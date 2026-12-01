@@ -1,5 +1,6 @@
 "use client";
 
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -77,8 +78,8 @@ export function OwnerShell({
         </nav>
         {dashboard && (
           <ul className="oc-nav oc-rail-utilities">
-            <li><Link href="/alerts" className="oc-link"><Bell size={15} aria-hidden />{c.tools.alerts}</Link></li>
-            <li><Link href="/audit" className="oc-link"><ScrollText size={15} aria-hidden />{c.tools.audit}</Link></li>
+            <li><Link href={ownerToolHref("/alerts")} className="oc-link"><Bell size={15} aria-hidden />{c.tools.alerts}</Link></li>
+            <li><Link href={ownerToolHref("/audit")} className="oc-link"><ScrollText size={15} aria-hidden />{c.tools.audit}</Link></li>
           </ul>
         )}
         <div className="oc-foot">

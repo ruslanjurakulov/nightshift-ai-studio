@@ -1,5 +1,6 @@
 "use client";
 
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { Bell, Search, ShieldCheck, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -21,7 +22,7 @@ export function OwnerDesktopControls() {
         title={c.shell.search} onClick={() => dialog.current?.showModal()}>
         <Search size={16} aria-hidden />
       </button>
-      <Link className="oc-icon-control" href="/alerts" aria-label={c.tools.alerts} title={c.tools.alerts}>
+      <Link className="oc-icon-control" href={ownerToolHref("/alerts")} aria-label={c.tools.alerts} title={c.tools.alerts}>
         <Bell size={16} aria-hidden />
       </Link>
       <Link className="oc-icon-control oc-account-shortcut" href="/owner/settings" aria-label={c.sections.settings.title} title={c.sections.settings.title}>

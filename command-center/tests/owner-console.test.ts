@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OWNER_PRIMARY_SECTIONS, OWNER_SECTIONS, OWNER_SECTION_KEYS, currentOwnerSection, legacyOwnerSection, ownerLegacyTools } from "@/lib/owner-console/nav";
+import { OWNER_TOOL_SECTIONS, ownerToolAt, ownerToolFromChannelUrl, ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { navGroupsFor } from "@/lib/navigation";
 import { RESERVED_ROOT_SEGMENTS } from "@/lib/public-paths";
 import { isValidChannelId, isSection } from "@/lib/channels";
@@ -8,6 +9,19 @@ import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 
 describe("the Owner Console's map", () => {
+  it("keeps legacy Owner reports in their section, with their queries", () => {
+    for (const [tool, section] of Object.entries(OWNER_TOOL_SECTIONS)) {
+      const href = ownerToolHref(tool);
+      expect(ownerToolAt(href)).toBe(tool);
+      expect(currentOwnerSection(href)).toBe(section);
+      expect(ownerToolFromChannelUrl(`/all-channels${tool}`, "?q=test")).toBe(`${href}?q=test`);
+    }
+    expect(ownerToolAt("/owner/users/tools/security")).toBeNull();
+    expect(ownerToolAt("/owner/users/tools/customers/extra")).toBeNull();
+    expect(ownerToolFromChannelUrl("/chronos/billing", "?period=7d")).toBeNull();
+    expect(ownerToolFromChannelUrl("/chronos/providers", "?yt=connected")).toBeNull();
+    expect(ownerToolFromChannelUrl("/chronos/studio", "?ai=new")).toBeNull();
+  });
   it("has the eight sections, in order, under /owner", () => {
     expect(OWNER_SECTIONS.map((s) => s.key)).toEqual([...OWNER_SECTION_KEYS]);
     for (const s of OWNER_SECTIONS) expect(s.href === "/owner" || s.href.startsWith("/owner/"), s.href).toBe(true);
