@@ -1,23 +1,28 @@
+import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
+import { ChartNoAxesCombined, CircleDollarSign, TrendingDown, Wallet } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
-import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
+import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
+import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { int, pct, usd } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
+import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { loadOwnerFacts } from "../_facts";
 
 export const dynamic = "force-dynamic";
 
 /** Owner Console — Revenue, from the owner's facts (0182's money rows: the same figures as Owner Analytics). Read-only. */
-export default async function OwnerConsoleRevenue() {
+export default async function OwnerConsoleRevenue({ searchParams }: { searchParams?: TrendSearch }) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
   const r = f.revenue;
   const head = { title: c.sections.revenue.title, subtitle: c.sections.revenue.subtitle };
-  const load = await loadOwnerFacts();
+  const range = await readTrendRange(searchParams);
+  const load = await loadOwnerFacts({ trend: "finance", range });
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
@@ -26,6 +31,9 @@ export default async function OwnerConsoleRevenue() {
     );
   }
   const rev = load.facts.revenue;
+  const d = t.ownerAnalytics;
+  const finance = load.finance;
+  const spend = load.providerSpend;
   const money = (v: number) => usd(v, locale);
   const n = (v: number) => int(v, locale);
 
@@ -43,19 +51,50 @@ export default async function OwnerConsoleRevenue() {
               </p>
             )}
             <Kpis>
-              <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
-              <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
-              <Kpi label={f.kpi.mrr}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
-              <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
+              <Kpi label={range === "7d" ? r.net7 : r.net30} icon={<Wallet size={16} />}>
+                <FactValue fact={range === "7d" ? rev.value.net_before_fees_7d : rev.value.net_before_fees_30d} f={f} format={money} />
+              </Kpi>
+              <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
+              <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
+              <Kpi label={d.grossMargin} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
-            <h2 className="oc-h2">{r.title}</h2>
-            <Kpis label={r.title}>
-              <Kpi label={r.sales}><span className="oc-val">{n(rev.value.sales_30d)}</span></Kpi>
-              <Kpi label={r.refunds}><span className="oc-val">{n(rev.value.refunds_30d)}</span></Kpi>
-              <Kpi label={r.disputes}><span className="oc-val">{n(rev.value.disputes_30d)}</span></Kpi>
-              <Kpi label={r.payingWorkspaces}><span className="oc-val">{n(rev.value.paying_workspaces_30d)}</span></Kpi>
-              <Kpi label={r.otherCurrency}><span className="oc-val">{n(rev.value.other_currency_payments_30d)}</span></Kpi>
-            </Kpis>
+            <div className="oc-dashboard-grid oc-finance-grid">
+              {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} period={load.period} />}
+              <OwnerReadout title={c.dashboard.financeSnapshot} layout="rows" f={f} format={money}
+                items={[
+                  { label: d.net, count: finance?.net ?? null },
+                  { label: d.providerSpend, count: finance?.spend ?? null },
+                  { label: d.grossProfit, count: finance?.grossProfit ?? null, tone: "ok" },
+                ]}
+                link={{ href: "/owner-analytics/costs", label: d.tabCosts }}
+              />
+            </div>
+            <div className="oc-dashboard-grid">
+              <OwnerReadout title={d.spendByProvider} f={f} format={money}
+                items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
+                empty={spend ? d.noData : d.readFailed}
+                link={{ href: "/owner-analytics/costs", label: c.tools.costs }}
+              />
+              <OwnerReadout title={r.title} layout="rows" f={f} format={n}
+                items={[
+                  { label: r.sales, count: rev.value.sales_30d, tone: "ok" },
+                  { label: r.refunds, count: rev.value.refunds_30d, tone: "warn" },
+                  { label: r.disputes, count: rev.value.disputes_30d, tone: "fail" },
+                  { label: r.payingWorkspaces, count: rev.value.paying_workspaces_30d },
+                ]}
+                link={{ href: "/owner-analytics/revenue", label: c.tools.analyticsRevenue }}
+              />
+            </div>
+            {spend?.incomplete && <p className="oc-note">{c.modelAnalytics.spendPartial}</p>}
+            <OwnerDetails label={c.dashboard.details}>
+              <Kpis label={r.title}>
+                <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
+                <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
+                <Kpi label={f.kpi.mrr}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
+                <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
+                <Kpi label={r.otherCurrency}><span className="oc-val">{n(rev.value.other_currency_payments_30d)}</span></Kpi>
+              </Kpis>
+            </OwnerDetails>
             <p className="oc-note">{r.note}</p>
           </>
         )}

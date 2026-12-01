@@ -53,10 +53,18 @@ export function Count({ n, f, format }: { n: number | null; f: F; format: (v: nu
   return n === null ? <Tag state="unknown" f={f} /> : <span className="oc-val">{format(n)}</span>;
 }
 
-export function Kpi({ label, children, hint }: { label: string; children: React.ReactNode; hint?: React.ReactNode }) {
+export function Kpi({ label, children, hint, icon }: {
+  label: string;
+  children: React.ReactNode;
+  hint?: React.ReactNode;
+  icon?: React.ReactNode;
+}) {
   return (
     <div className="oc-kpi">
-      <dt className="oc-kpi-label">{label}</dt>
+      <dt className="oc-kpi-label">
+        {icon && <span className="oc-kpi-ic" aria-hidden>{icon}</span>}
+        {label}
+      </dt>
       <dd className="oc-kpi-value">{children}</dd>
       {hint && <dd className="oc-kpi-hint">{hint}</dd>}
     </div>

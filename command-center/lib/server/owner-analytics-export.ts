@@ -6,6 +6,7 @@ import {
   breakdownTable,
   cohortTable,
   funnelTable,
+  jobsSeriesTable,
   jobsTable,
   overviewTable,
   planCohortTable,
@@ -41,6 +42,7 @@ export const EXPORTABLE = [
   "users.cohorts",
   "users.plan_cohorts",
   "usage.models",
+  "usage.series",
   "costs.providers",
   "costs.models",
   "costs.monthly",
@@ -137,10 +139,12 @@ export async function buildExport(
     if (!e.ok) return e;
     return done(monthlyTable(d, monthlyResults(applyScope(money.data, inc), applyScope(spend.data, inc), e.data, p, tashkentDayStartUtc), p, present));
   }
-  if (what === "usage.models") {
+  if (what === "usage.models" || what === "usage.series") {
     const jobs = await readJobs(p.from, p.to);
     if (!jobs.ok) return jobs;
-    return done(jobsTable(d, applyScope(jobs.data, inc), p, present));
+    if (what === "usage.models") return done(jobsTable(d, applyScope(jobs.data, inc), p, present));
+    if (jobs.truncated) return { ok: false, reason: "error" };
+    return done(jobsSeriesTable(d, jobs.data, p, present, inc));
   }
   const peopleRead = await readPeople();
   if (!peopleRead.ok) return peopleRead;

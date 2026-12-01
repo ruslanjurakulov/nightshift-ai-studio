@@ -1,7 +1,11 @@
+import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
+import { Activity, CreditCard, Users, Wallet } from "lucide-react";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { Suspense } from "react";
 import { getDictionary } from "@/lib/i18n/server";
 import { AiKpiSkeleton } from "@/components/owner-console/AiKpiCards";
-import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
+import { OwnerProviderBalance } from "@/components/owner-console/OwnerProviderBalance";
+import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, Tag } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { block, healthView, peopleView } from "@/lib/owner-console/facts-view";
@@ -22,7 +26,7 @@ export default async function OwnerConsoleOverview() {
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
-  const load = await loadOwnerFacts();
+  const load = await loadOwnerFacts({ trend: "overview" });
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
@@ -39,6 +43,9 @@ export default async function OwnerConsoleOverview() {
   const plan = facts.providers.state === "unknown" ? null : facts.providers.value.plan;
   const money = (v: number) => usd(v, locale);
   const n = (v: number) => int(v, locale);
+  const spend = load.providerSpend;
+  const finance = load.finance;
+  const d = t.ownerAnalytics;
 
   return (
     <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
@@ -50,33 +57,85 @@ export default async function OwnerConsoleOverview() {
         </Suspense>
         {/* No second "as of" line here: the cards above end with the same facts build's as-of, and two identical lines stacked read
             as two different times. */}
-        <Kpis label={c.sections.overview.title}>
-          <Kpi label={f.kpi.signups7d}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.paying}>{p ? <Count n={p.payingTotal} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.net30d}>
-            {rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}
-          </Kpi>
-          <Kpi label={f.kpi.mrr}>{rev ? <FactValue fact={rev.mrr} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.churn}>{rev ? <FactValue fact={rev.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.due} hint={plan && plan.unknown.length > 0 ? `${f.providers.unknown}: ${plan.unknown.length}` : undefined}>
-            {plan ? (
-              plan.due.length + plan.unknown.length + plan.fine.length === 0 ? (
-                <span className="oc-why">{f.providers.none}</span>
+        <div className="oc-dashboard-grid oc-dashboard-grid-three">
+          <OwnerProviderBalance providers={facts.providers} c={c} locale={locale} />
+          <OwnerReadout title={c.modelAnalytics.topSpend} f={f} format={money}
+            items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
+            empty={spend ? d.noData : d.readFailed} link={{ href: "/owner/providers", label: c.sections.providers.title }}
+          />
+          <OwnerReadout title={c.dashboard.runway} f={f} format={n}
+            items={plan ? [
+              { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
+              { label: f.providers.due, count: plan.due.length, tone: "warn" },
+              { label: f.providers.unknown, count: plan.unknown.length },
+            ] : []} empty={f.tag.unknown}
+            link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
+          />
+        </div>
+        <div className="oc-dashboard-grid oc-finance-grid">
+          <OwnerReadout layout="rows" title={c.sections.users.title} f={f} format={n}
+            items={p ? [
+              { label: f.users.total, count: p.signups.total },
+              { label: f.kpi.paying, count: p.payingTotal, tone: "ok" },
+              { label: f.kpi.signups7d, count: p.signups.d7 },
+              { label: f.users.pastDue, count: p.pastDue, tone: "warn" },
+            ] : []} empty={f.tag.unknown}
+            link={{ href: "/owner/users", label: c.tools.customers }}
+          />
+          <OwnerReadout layout="rows" title={c.dashboard.financeSnapshot} f={f} format={money}
+            items={[
+              { label: f.kpi.net30d, count: finance?.net ?? (rev?.net_before_fees_30d.state === "measured" ? rev.net_before_fees_30d.value : null) },
+              { label: d.providerSpend, count: finance?.spend ?? null },
+              { label: d.grossProfit, count: finance?.grossProfit ?? null, tone: "ok" },
+            ]}
+            link={{ href: "/owner/revenue", label: c.sections.revenue.title }}
+          />
+        </div>
+        <OwnerDetails label={c.dashboard.details}>
+          {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
+          {(p || h) && <div className="oc-dashboard-grid">
+            {p && <OwnerReadout layout="ring" title={c.dashboard.planMix} f={f} format={n}
+              items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
+              empty={p.payingTotal === null ? f.tag.unknown : f.users.noPlans}
+              link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+            />}
+            {h && <OwnerReadout title={c.dashboard.serviceStatus} f={f} format={n}
+              items={[
+                { label: f.health.creative, count: h.creative.queued },
+                { label: f.health.render, count: h.render.queued },
+                { label: f.health.critical, count: h.alerts.critical, tone: "fail" },
+              ]}
+              link={{ href: "/owner/health", label: c.sections.health.title }}
+            />}
+          </div>}
+          <Kpis label={c.sections.overview.title}>
+            <Kpi label={f.kpi.signups7d} icon={<Users size={16} />}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
+            <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}>{p ? <Count n={p.payingTotal} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
+            <Kpi label={f.kpi.net30d} icon={<Wallet size={16} />}>
+              {rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}
+            </Kpi>
+            <Kpi label={f.kpi.mrr}>{rev ? <FactValue fact={rev.mrr} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
+            <Kpi label={f.kpi.churn}>{rev ? <FactValue fact={rev.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
+            <Kpi label={f.kpi.due} hint={plan && plan.unknown.length > 0 ? `${f.providers.unknown}: ${plan.unknown.length}` : undefined}>
+              {plan ? (
+                plan.due.length + plan.unknown.length + plan.fine.length === 0 ? (
+                  <span className="oc-why">{f.providers.none}</span>
+                ) : (
+                  <span className="oc-fact">
+                    <span className="oc-val">{fill(f.dueOf, { n: plan.due.length, total: plan.due.length + plan.unknown.length + plan.fine.length })}</span>{" "}
+                    <Tag state="estimated" f={f} />
+                  </span>
+                )
               ) : (
-                <span className="oc-fact">
-                  <span className="oc-val">{fill(f.dueOf, { n: plan.due.length, total: plan.due.length + plan.unknown.length + plan.fine.length })}</span>{" "}
-                  <Tag state="estimated" f={f} />
-                </span>
-              )
-            ) : (
-              <Gap why={facts.providers.state === "unknown" ? facts.providers.why : ""} f={f} inline />
-            )}
-          </Kpi>
-          <Kpi label={f.kpi.critical}>{h ? <Count n={h.alerts.critical} f={f} format={n} /> : <Gap why={health.ok ? "" : health.why} f={f} inline />}</Kpi>
-          <Kpi label={f.kpi.doctor}>
-            {h ? <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span> : <Gap why={health.ok ? "" : health.why} f={f} inline />}
-          </Kpi>
-        </Kpis>
+                <Gap why={facts.providers.state === "unknown" ? facts.providers.why : ""} f={f} inline />
+              )}
+            </Kpi>
+            <Kpi label={f.kpi.critical} icon={<Activity size={16} />}>{h ? <Count n={h.alerts.critical} f={f} format={n} /> : <Gap why={health.ok ? "" : health.why} f={f} inline />}</Kpi>
+            <Kpi label={f.kpi.doctor}>
+              {h ? <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span> : <Gap why={health.ok ? "" : health.why} f={f} inline />}
+            </Kpi>
+          </Kpis>
+        </OwnerDetails>
         <OwnerTools section={ownerSection("overview")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

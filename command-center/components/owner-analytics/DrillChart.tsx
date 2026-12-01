@@ -13,9 +13,13 @@ export function DrillChart({
   tableId,
   title,
   unit,
+  area = false,
+  height,
 }: {
   series: Series[];
-  tableId: string;
+  tableId?: string;
+  area?: boolean;
+  height?: number;
   title: string;
   unit: "usd" | "count";
 }) {
@@ -26,19 +30,22 @@ export function DrillChart({
     <>
       <LineChart
         series={series}
+        area={area}
+        height={height}
+        wholeNumbers={unit === "count"}
         title={title}
         format={format}
         labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide }}
-        onSelectX={(x) => {
+        onSelectX={tableId ? (x) => {
           const row = document.getElementById(`${tableId}-${x}`);
           if (!row) return;
           document.querySelectorAll(`#${CSS.escape(tableId)} tr[data-focus]`).forEach((r) => r.removeAttribute("data-focus"));
           row.setAttribute("data-focus", "");
           const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           row.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
-        }}
+        } : undefined}
       />
-      {series.some((x) => x.points.some((pt) => pt.y !== null)) && <p className="oa-note">{d.drillHint}</p>}
+      {tableId && series.some((x) => x.points.some((pt) => pt.y !== null)) && <p className="oa-note">{d.drillHint}</p>}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { OwnerSection } from "@/lib/owner-console/nav";
@@ -37,7 +38,7 @@ export function OwnerPage({
  */
 export function OwnerTools({ section, c, note }: { section: OwnerSection; c: OwnerConsoleDictionary; note?: string }) {
   return (
-    <section className="oc-card" aria-labelledby={`oc-tools-${section.key}`}>
+    <section className="oc-card oc-owner-tools" aria-labelledby={`oc-tools-${section.key}`}>
       <p className="oc-note">{note ?? c.notBuilt}</p>
       {section.tools.length > 0 && (
         <>
@@ -57,5 +58,14 @@ export function OwnerTools({ section, c, note }: { section: OwnerSection; c: Own
         </>
       )}
     </section>
+  );
+}
+
+export function OwnerDetails({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <details className="oc-advanced">
+      <summary><span>{label}</span><ChevronDown size={16} aria-hidden /></summary>
+      <div className="oc-stack">{children}</div>
+    </details>
   );
 }

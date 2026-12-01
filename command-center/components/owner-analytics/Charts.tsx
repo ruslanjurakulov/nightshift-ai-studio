@@ -44,7 +44,6 @@ export interface ChartLabels {
 
 /** Drawn at the container's own width (no stretched viewBox): an 11px label must stay 11px on a phone. */
 const DEFAULT_W = 720;
-const H = 240;
 const PAD = { l: 52, r: 12, t: 12, b: 28 };
 
 function niceMax(v: number): number {
@@ -60,14 +59,21 @@ export function LineChart({
   labels,
   title,
   onSelectX,
+  area = false,
+  wholeNumbers = false,
+  height,
 }: {
   series: Series[];
+  area?: boolean;
+  wholeNumbers?: boolean;
+  height?: number;
   format: (n: number) => string;
   labels: ChartLabels;
   title: string;
   /** Drill-down: the x the owner clicked, so the page can scroll its table to that row. */
   onSelectX?: (x: string) => void;
 }) {
+  const H = height ?? 240;
   const id = useId();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
@@ -110,18 +116,27 @@ export function LineChart({
     return <p className="oa-empty">{labels.noData}</p>;
   }
 
-  function pathFor(s: Series): string {
+  const colorFor = (index: number) => `var(--oa-series-${index + 1}, ${SERIES_COLORS[index % SERIES_COLORS.length]})`;
+
+  function pathFor(s: Series, fillArea = false): string {
     let d = "";
     let pen = false;
+    let firstX = 0;
+    let lastX = 0;
+    const baseline = yAt(0).toFixed(1);
     for (const p of s.points) {
       const i = index.get(p.x);
       if (i === undefined || p.y === null) {
+        if (fillArea && pen) d += `L${lastX},${baseline}L${firstX},${baseline}Z`;
         pen = false;
         continue;
       }
-      d += `${pen ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(p.y).toFixed(1)}`;
+      lastX = Number(xAt(i).toFixed(1));
+      if (!pen) firstX = lastX;
+      d += `${pen ? "L" : "M"}${lastX},${yAt(p.y).toFixed(1)}`;
       pen = true;
     }
+    if (fillArea && pen) d += `L${lastX},${baseline}L${firstX},${baseline}Z`;
     return d;
   }
   function bandFor(s: Series): string | null {
@@ -146,7 +161,8 @@ export function LineChart({
     else if (e.key === "Escape") setHover(null);
   }
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
+  const divisions = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
+  const ticks = wholeNumbers ? [...new Set(divisions.map(Math.round))] : divisions;
   const hx = hover === null ? null : xs[hover];
 
   return (
@@ -178,7 +194,7 @@ export function LineChart({
                 <span
                   className="oa-swatch"
                   data-dashed={s.projected || undefined}
-                  style={{ borderColor: SERIES_COLORS[i % SERIES_COLORS.length] }}
+                  style={{ borderColor: colorFor(i) }}
                 />
                 {s.label}
                 {s.projected ? ` · ${labels.projection}` : ""}
@@ -190,6 +206,7 @@ export function LineChart({
       <div className="oa-plot" ref={plotRef}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
+          style={height === undefined ? undefined : { height }}
           role="img"
           aria-label={title}
           tabIndex={0}
@@ -218,11 +235,12 @@ export function LineChart({
           )}
           {series.map((s, i) => {
             if (hidden.has(s.key)) return null;
-            const color = SERIES_COLORS[i % SERIES_COLORS.length];
+            const color = colorFor(i);
             const band = s.projected ? bandFor(s) : null;
             return (
               <g key={s.key}>
                 {band && <path d={band} fill={color} opacity={0.12} />}
+                {area && !s.projected && <path d={pathFor(s, true)} fill={color} opacity={0.16} />}
                 <path
                   d={pathFor(s)}
                   fill="none"
@@ -249,7 +267,7 @@ export function LineChart({
                   cx={xAt(hover)}
                   cy={yAt(p.y)}
                   r={4}
-                  fill={SERIES_COLORS[i % SERIES_COLORS.length]}
+                  fill={colorFor(i)}
                   stroke="var(--oa-surface)"
                   strokeWidth={2}
                 />
@@ -270,7 +288,7 @@ export function LineChart({
               if (!p) return null;
               return (
                 <div key={s.key} className="oa-tooltip-row">
-                  <span className="oa-dot" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+                  <span className="oa-dot" style={{ background: colorFor(i) }} />
                   <span>
                     {s.label}
                     {s.projected ? ` · ${labels.projection}` : ""}
