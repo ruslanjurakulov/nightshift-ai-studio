@@ -26,7 +26,7 @@ export function OwnerReadout({
   const showRing = layout === "ring" && total > 0 && items.every(({ count }) => count !== null && count >= 0);
   const itemColor = (index: number) => {
     const tone = items[index].tone;
-    return tone ? `var(--color-${tone})` : `var(--oc-plot-${index % 5 + 1})`;
+    return tone ? `var(--color-${tone})` : `var(--oc-plot-${index % 6 + 1})`;
   };
   let accumulated = 0;
   const stops = showRing ? items.map(({ count }, index) => {

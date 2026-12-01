@@ -7,6 +7,7 @@ import type { Dictionary } from "@/lib/i18n";
 import { selectionQuery, type Period } from "@/lib/owner-analytics/period";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
+import { OwnerPeriodLinks } from "./OwnerPeriodLinks";
 
 export function OwnerTrendCard({
   title, series, unit, t, detail, toolbar, description, unavailable,
@@ -32,14 +33,7 @@ export function OwnerTrendCard({
         <h2 className="oc-h2"><ChartNoAxesCombined size={17} aria-hidden />{title}</h2>
         {toolbar && query !== undefined ? (
           <div className="oc-chart-controls">
-            <nav aria-label={d.period} className="oc-chart-periods">
-              {([["7d", d.preset7d], ["30d", d.preset30d]] as const).map(([value, label]) => (
-                <Link key={value} href={`${toolbar.route}?period=${value}`}
-                  className="oc-tool" aria-current={value === toolbar.period.preset ? "page" : undefined}
-                  scroll={false}
-                >{label}</Link>
-              ))}
-            </nav>
+            <OwnerPeriodLinks route={toolbar.route} period={toolbar.period} d={d} />
             {series && <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />}
           </div>
         ) : (

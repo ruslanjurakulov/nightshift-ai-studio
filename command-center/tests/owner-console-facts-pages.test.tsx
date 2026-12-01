@@ -209,6 +209,16 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toMatch(/<form|<button/);
   });
 
+  it("providers: unknown runway cannot read as a confirmed clear payment window", async () => {
+    const f = facts();
+    if (f.providers.state === "unknown") throw new Error("fixture");
+    f.providers.value.plan.due = [];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.providers());
+    expect(out).toContain(en.ownerConsole.modelAnalytics.dueUnknown);
+    expect(out).not.toContain("Nothing runs out in the next 10 days.");
+  });
+
   it("health: a malformed time from free-text events is unknown, and the page still renders", async () => {
     const f = facts();
     if (f.health.state === "unknown") throw new Error("fixture");

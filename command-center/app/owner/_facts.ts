@@ -4,8 +4,9 @@ import { HISTORY_FROM, jobsSeries, signupSeries } from "@/lib/owner-analytics/kp
 import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
 import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
+import { modelActivity, providerSpendActivity, type ModelActivity, type ProviderSpendActivity } from "@/lib/owner-console/models";
 import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
-import { presentMode, readJobs, readMoney, readPeople } from "@/lib/server/owner-analytics";
+import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 
 /**
@@ -17,13 +18,27 @@ import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerF
  * answers the 404 rather than drawing "failed" — never a frame around nothing.
  */
 export type FactsLoad =
-  | { ok: true; facts: OwnerFacts; revenueTrend?: MoneyPoint[]; signupTrend?: ReturnType<typeof signupSeries>; paymentActivity?: PaymentActivityData; jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean }; period?: Period }
+  | {
+      ok: true;
+      facts: OwnerFacts;
+      revenueTrend?: MoneyPoint[];
+      signupTrend?: ReturnType<typeof signupSeries>;
+      paymentActivity?: PaymentActivityData;
+      jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean };
+      modelAnalytics?: {
+        period: Period;
+        models: ModelActivity | null;
+        spend: ProviderSpendActivity | null;
+        truncated: { jobs: boolean; spend: boolean };
+      };
+      period?: Period;
+    }
   | { ok: false; kind: "second_factor" | "failed" };
 
 export async function loadOwnerFacts({
   trend,
   range = "30d",
-}: { trend?: "revenue" | "signups" | "payments" | "jobs"; range?: TrendRange } = {}): Promise<FactsLoad> {
+}: { trend?: "revenue" | "signups" | "payments" | "jobs" | "models"; range?: TrendRange } = {}): Promise<FactsLoad> {
   try {
     const facts = await buildOwnerFacts();
     if (!trend) return { ok: true, facts };
@@ -48,6 +63,22 @@ export async function loadOwnerFacts({
           period: calendar,
           series: jobs.ok && !jobs.truncated ? jobsSeries(jobs.data, calendar) : null,
           truncated: jobs.ok && jobs.truncated,
+        },
+      };
+    }
+    if (trend === "models") {
+      const [jobs, spend] = await Promise.all([
+        readJobs(calendar.from, calendar.to),
+        readSpend(calendar.from, calendar.to),
+      ]);
+      return {
+        ok: true,
+        facts,
+        modelAnalytics: {
+          period: calendar,
+          models: jobs.ok && !jobs.truncated ? modelActivity(jobs.data, calendar) : null,
+          spend: spend.ok && !spend.truncated ? providerSpendActivity(spend.data, calendar) : null,
+          truncated: { jobs: jobs.ok && jobs.truncated, spend: spend.ok && spend.truncated },
         },
       };
     }
