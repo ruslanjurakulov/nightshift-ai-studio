@@ -406,6 +406,7 @@ function Modes() {
       <SegmentedSwitch
         label={t.design.sections.modes}
         size="lg"
+        className="max-w-full flex-wrap"
         value={mode}
         onChange={setMode}
         options={(["t2i", "t2v", "tts", "edit"] as const).map((m) => ({ value: m, label: t.gen.tabs[m] }))}

@@ -969,9 +969,12 @@ export function StudioCanvas({
     />
   );
 
+  const heading = <h1 className="sr-only">{t.nav.studio}</h1>;
+
   if (!loaded) {
     return (
       <div className="cv-root" data-studio-canvas="" ref={rootRef}>
+        {heading}
         {/* The mobile chat tab can become active before this streamed board hydrates.
             Keep the initial markup independent of the tab until the header slot is known. */}
         {portalReady && barEl}
@@ -985,6 +988,7 @@ export function StudioCanvas({
   if (narrow) {
     return (
       <div className="cv-root is-flow" data-studio-canvas="" ref={rootRef} data-sheet={inspector || drawerEl ? "" : undefined}>
+        {heading}
         {barEl}
         {status}
         {laneEl}
@@ -1039,6 +1043,7 @@ export function StudioCanvas({
 
   return (
     <div className="cv-root" data-studio-canvas="" ref={rootRef} data-mode={space ? "hand" : mode}>
+      {heading}
       {barEl}
       {status}
       <div className="cv-work">

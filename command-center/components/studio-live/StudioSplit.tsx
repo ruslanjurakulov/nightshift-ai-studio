@@ -202,6 +202,7 @@ export function StudioSplit({
     <StudioScenarioContext.Provider value={scenarios}>
       <StudioSplitContext.Provider value={narrow ? { tab: shownTab, setTab, review, openReview } : null}>
         <div ref={rootRef} className="studio-split grid min-w-0 gap-4" data-tab={narrow ? shownTab : undefined} data-testid="studio-split">
+          {!withCanvas && <h1 className="sr-only">{t.nav.nightshiftAi}</h1>}
           {narrow ? (
             <SegTabs
               items={[

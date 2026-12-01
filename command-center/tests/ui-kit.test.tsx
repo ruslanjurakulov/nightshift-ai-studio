@@ -249,6 +249,12 @@ describe("SegmentedSwitch", () => {
     expect(radios.map((r) => r.tabIndex)).toEqual([-1, 0, -1, -1]);
   });
 
+  it("keeps the group keyboard-reachable when the selected option becomes disabled", () => {
+    render(<SegmentedSwitch label="Mode" options={OPTIONS} value="voice" onChange={() => {}} />);
+    const radios = within(screen.getByRole("radiogroup", { name: "Mode" })).getAllByRole("radio");
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1, -1]);
+  });
+
   it("arrow keys move and choose, skipping a disabled mode; Home/End jump", () => {
     const onChange = vi.fn();
     render(<SegmentedSwitch label="Mode" options={OPTIONS} value="video" onChange={onChange} />);
