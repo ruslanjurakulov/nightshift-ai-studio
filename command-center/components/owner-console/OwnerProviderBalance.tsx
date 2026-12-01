@@ -4,6 +4,7 @@ import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { fill, num, usd } from "@/lib/owner-analytics/format";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import type { OwnerFacts } from "@/lib/owner-console/facts-types";
+import type { ReactNode } from "react";
 import { Gap, Tag, when } from "./OwnerFacts";
 
 type ProviderCopy = OwnerConsoleDictionary["facts"]["providers"];
@@ -18,12 +19,19 @@ export function providerReasonClass(line: PlanLine) {
   return line.reason === "empty" ? "oc-flag-fail" : line.reason === "runs_out" ? "oc-flag" : "oc-why";
 }
 
-export function OwnerProviderBalance({ providers, c, locale }: { providers: OwnerFacts["providers"]; c: OwnerConsoleDictionary; locale: string }) {
+export function OwnerProviderBalance({ providers, c, locale, selected, controls, title }: {
+  providers: OwnerFacts["providers"];
+  c: OwnerConsoleDictionary;
+  locale: string;
+  selected?: PlanLine;
+  controls?: ReactNode;
+  title?: string;
+}) {
   const f = c.facts;
   const p = f.providers;
   const m = c.modelAnalytics;
   const plan = providers.state === "unknown" ? null : providers.value.plan;
-  const current = plan?.due[0] ?? plan?.unknown[0] ?? plan?.fine[0];
+  const current = selected ?? plan?.due[0] ?? plan?.unknown[0] ?? plan?.fine[0];
   const cell = (v: string | null) => v ?? <Tag state="unknown" f={f} />;
   const coverage = current?.left != null && current.amount != null && current.amount > 0
     ? Math.max(0, Math.min(1, current.left / current.amount))
@@ -31,7 +39,7 @@ export function OwnerProviderBalance({ providers, c, locale }: { providers: Owne
 
   return (
     <section className="oc-card oc-provider-watch">
-      <div className="oc-chart-head"><h2 className="oc-h2"><Wallet size={16} aria-hidden />{m.balanceWatch}</h2></div>
+      <div className="oc-chart-head"><h2 className="oc-h2"><Wallet size={16} aria-hidden />{title ?? m.balanceWatch}</h2>{controls}</div>
       {providers.state === "unknown" ? <Gap why={providers.why} f={f} /> : current ? (
         <>
           <div className="oc-provider-watch-name">

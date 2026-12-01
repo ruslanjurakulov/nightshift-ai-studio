@@ -13,11 +13,12 @@ type ReadoutItem = {
 const HEADING_ICONS = { bars: ChartBar, ring: ChartPie, rows: List, tiles: Layers3 };
 
 export function OwnerReadout({
-  title, items, format, f, empty, link, layout = "bars", featured, children,
+  title, items, format, formatShare, f, empty, link, layout = "bars", featured, children,
 }: {
   title: string;
   items: ReadoutItem[];
   format: (value: number) => string;
+  formatShare?: (ratio: number) => string;
   f: OwnerConsoleDictionary["facts"];
   empty?: string;
   layout?: keyof typeof HEADING_ICONS;
@@ -66,7 +67,9 @@ export function OwnerReadout({
                 style={showRing ? { "--oc-item-color": itemColor(index) } as CSSProperties : undefined}>
                 <dt>{label}</dt>
                 <dd>
-                  <Count n={count} f={f} format={format} />
+                  {showRing && formatShare && count !== null
+                    ? <span className="oc-val" title={format(count)}>{formatShare(count / total)}</span>
+                    : <Count n={count} f={f} format={format} />}
                   {showBars && count !== null && (
                     <span aria-hidden className="oc-readout-track">
                       <span style={{ width: `${Math.max(0, count) / max * 100}%` }} />

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { coerceSpendRows } from "@/lib/owner-analytics/costs";
 import { coerceJobRows } from "@/lib/owner-analytics/people";
 import { resolvePeriod } from "@/lib/owner-analytics/period";
-import { modelActivity, providerSpendActivity } from "@/lib/owner-console/models";
+import { modelActivity, providerOverviewTotals, providerRunwayDays, providerSpendActivity } from "@/lib/owner-console/models";
+import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 
 const { period } = resolvePeriod("7d", new Date("2026-11-21T06:00:00Z"));
 
@@ -36,8 +37,8 @@ describe("owner model analytics", () => {
 
   it("ranks recorded spend across sources and keeps unpriced and undated amounts distinguishable from zero", () => {
     const spend = coerceSpendRows([
-      { day: "2026-11-21", provider: "one", cost_rows: 1, usd_known: 1, unpriced_count: 0 },
-      { day: "2026-11-21", provider: "one", source: "pipeline", cost_rows: 1, usd_known: 2, unpriced_count: 0 },
+      { day: "2026-11-21", provider: "one", cost_rows: 1, usd_known: 2, unpriced_count: 0 },
+      { day: "2026-11-21", provider: "ONE", source: "pipeline", cost_rows: 1, usd_known: 1, unpriced_count: 0 },
       { day: "2026-11-21", provider: "two", cost_rows: 2, usd_known: 0, unpriced_count: 2 },
       { day: "2026-11-21", provider: "internal", cost_rows: 1, usd_known: 500, unpriced_count: 0, internal: true },
       { day: "2026-11-14", provider: "older", cost_rows: 1, usd_known: 8, unpriced_count: 0 },
@@ -45,8 +46,9 @@ describe("owner model analytics", () => {
     ]);
     expect(providerSpendActivity(spend, period)).toEqual({
       usd: 3, incomplete: true, trend: null, top: [{ provider: "one", usd: 3 }, { provider: "two", usd: null }],
+      byProvider: [{ provider: "one", usd: 3 }, { provider: "two", usd: null }],
     });
-    expect(providerSpendActivity(spend.filter((row) => row.day === null), period)).toEqual({ usd: null, incomplete: true, trend: null, top: [] });
+    expect(providerSpendActivity(spend.filter((row) => row.day === null), period)).toEqual({ usd: null, incomplete: true, trend: null, top: [], byProvider: [] });
     expect(providerSpendActivity(spend.filter((row) => row.internal).map((row) => ({ ...row, day: null })), period))
       .toMatchObject({ usd: 0, incomplete: false, top: [] });
   });
@@ -58,5 +60,22 @@ describe("owner model analytics", () => {
     expect(providerSpendActivity([single, { ...single, internal: true, usdKnown: 50 }], period).trend)
       .toEqual([0, 0, 0, 0, 0, 0, 8]);
     expect(providerSpendActivity([{ ...single, unpriced: 1 }], period).trend).toBeNull();
+  });
+
+  it("keeps native balances out of the USD subtotal and only ranks known manual funding estimates", () => {
+    const line: PlanLine = {
+      provider: "sample", name: "Sample", topUpUrl: null, basis: "measured", left: 54, perDay: 5,
+      unit: "usd", runsOutOn: "2026-12-01", payBy: null, amount: null, minimumTopUp: null, reason: "ok",
+      asOf: "2026-11-21T06:00:00Z", autoRecharge: false,
+    };
+    const native = { ...line, provider: "native", unit: "credits", left: 3400, perDay: 1000 };
+    const automatic = { ...line, provider: "auto", basis: "estimated", left: 2, autoRecharge: true } as const;
+    const unknown = { ...line, provider: "unknown", reason: "unknown", left: null, basis: "unknown" } as const;
+    expect(providerOverviewTotals([line, native, automatic, unknown])).toEqual({
+      usd: 56, usdCount: 2, usdEstimated: true, shortestRunway: 3,
+    });
+    expect(providerRunwayDays({ ...line, reason: "empty", perDay: null })).toBe(0);
+    expect(providerRunwayDays({ ...line, perDay: 0 })).toBeNull();
+    expect(providerOverviewTotals([native, unknown]).usd).toBeNull();
   });
 });
