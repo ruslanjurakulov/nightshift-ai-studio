@@ -53,20 +53,36 @@ export function Count({ n, f, format }: { n: number | null; f: F; format: (v: nu
   return n === null ? <Tag state="unknown" f={f} /> : <span className="oc-val">{format(n)}</span>;
 }
 
-export function Kpi({ label, children, hint, icon }: {
+export function Kpi({ label, children, hint, icon, trend }: {
   label: string;
   children: React.ReactNode;
   hint?: React.ReactNode;
   icon?: React.ReactNode;
+  trend?: readonly (number | null)[];
 }) {
+  // An incomplete or constant series has no trend to show.
+  const values = trend?.filter((value): value is number => value !== null && Number.isFinite(value)) ?? [];
+  const floor = Math.min(...values);
+  const range = Math.max(...values) - floor;
+  const line = values.length > 1 && values.length === trend?.length && range > 0
+    ? values.map((value, i) => `${i * 78 / (values.length - 1) + 1},${29 - (value - floor) / range * 26}`).join(" ")
+    : null;
   return (
-    <div className="oc-kpi">
+    <div className="oc-kpi" data-trend={line ? "true" : undefined}>
       <dt className="oc-kpi-label">
         {icon && <span className="oc-kpi-ic" aria-hidden>{icon}</span>}
         {label}
       </dt>
       <dd className="oc-kpi-value">{children}</dd>
       {hint && <dd className="oc-kpi-hint">{hint}</dd>}
+      {line && (
+        <dd className="oc-kpi-spark" aria-hidden>
+          <svg viewBox="0 0 80 32" fill="none">
+            <polygon points={`1,32 ${line} 79,32`} fill="currentColor" opacity=".16" />
+            <polyline points={line} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </dd>
+      )}
     </div>
   );
 }

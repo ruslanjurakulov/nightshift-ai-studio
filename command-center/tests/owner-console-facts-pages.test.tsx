@@ -153,10 +153,11 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).toMatch(/2 of 3<\/span> <span class="oc-tag oc-tag-estimated">/);
   });
 
-  it("overview: the four live cards come first, before the tiles; not at all when the facts did not load", async () => {
+  it("overview: the financial summary leads, with live operational cards in details", async () => {
     const out = await html(await pages.overview());
-    expect(out).toContain("kpis-slot");
-    expect(out.indexOf("kpis-slot")).toBeLessThan(out.indexOf("oc-kpis"));
+    expect(out).toContain(en.ownerConsole.facts.kpi.net30d);
+    expect(out).toMatch(/<details class="oc-advanced">.*data-testid="kpis-slot"/s);
+    expect(out.indexOf("oc-kpis")).toBeLessThan(out.indexOf("kpis-slot"));
     s.load = { ok: false, kind: "failed" };
     // FactsUnavailable already says why with its retry: a second "couldn't load" card under it would be noise.
     expect(await html(await pages.overview())).not.toContain("kpis-slot");
@@ -174,7 +175,7 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toContain("<script>alert(1)</script>");
     expect(out).toContain("&lt;script&gt;");
     expect(out).toContain("#abcd1234");
-    expect(out).toContain(`<td>${en.ownerConsole.facts.users.status.active}</td>`);
+    expect(out).toContain(`data-status="active">${en.ownerConsole.facts.users.status.active}</span>`);
     expect(out).toContain(en.ownerConsole.facts.users.untrusted);
   });
 

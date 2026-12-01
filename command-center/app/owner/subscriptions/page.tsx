@@ -76,7 +76,7 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
               <OwnerRevenueTrend trend={load.revenueTrend} period={load.period} t={t} route="/owner/subscriptions" />
             )}
             {activity && (
-              <OwnerReadout title={d.event} layout="rows" f={f} format={n}
+              <OwnerReadout title={d.event} layout="tiles" f={f} format={n}
                 items={PAYMENT_EVENTS.map((event) => ({ label: events[event], count: activity.counts[event], tone: tones[event] }))}
               />
             )}

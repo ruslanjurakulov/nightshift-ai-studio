@@ -51,29 +51,38 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
               </p>
             )}
             <Kpis>
-              <Kpi label={range === "7d" ? r.net7 : r.net30} icon={<Wallet size={16} />}>
+              <Kpi label={range === "7d" ? r.net7 : r.net30} icon={<Wallet size={16} />} trend={load.revenueTrend?.map(({ net }) => net)}>
                 <FactValue fact={range === "7d" ? rev.value.net_before_fees_7d : rev.value.net_before_fees_30d} f={f} format={money} />
               </Kpi>
               <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
               <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
               <Kpi label={d.grossMargin} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
-            <div className="oc-dashboard-grid oc-finance-grid">
+            <div className="oc-dashboard-grid oc-dashboard-grid-three oc-finance-summary">
               {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} period={load.period} />}
-              <OwnerReadout title={c.dashboard.financeSnapshot} layout="rows" f={f} format={money}
-                items={[
-                  { label: d.net, count: finance?.net ?? null },
-                  { label: d.providerSpend, count: finance?.spend ?? null },
-                  { label: d.grossProfit, count: finance?.grossProfit ?? null, tone: "ok" },
-                ]}
-                link={{ href: "/owner-analytics/costs", label: d.tabCosts }}
-              />
-            </div>
-            <div className="oc-dashboard-grid">
+              <section className="oc-card oc-margin-card" data-tone={(finance?.margin ?? 0) < 0 ? "fail" : undefined}>
+                <div className="oc-chart-head"><h2 className="oc-h2"><ChartNoAxesCombined size={15} aria-hidden />{d.grossMargin}</h2></div>
+                {finance?.margin != null && (
+                  <div className="oc-margin-meter" aria-hidden
+                    style={{ backgroundImage: `conic-gradient(from -90deg at 50% 100%, var(--oc-margin-ink) ${Math.min(1, Math.abs(finance.margin)) * 180}deg, var(--oc-surface-raised) 0)` }}
+                  />
+                )}
+                <span className="oc-margin-value"><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></span>
+              </section>
               <OwnerReadout title={d.spendByProvider} f={f} format={money}
                 items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
                 empty={spend ? d.noData : d.readFailed}
                 link={{ href: "/owner-analytics/costs", label: c.tools.costs }}
+              />
+            </div>
+            <div className="oc-dashboard-grid oc-finance-grid">
+              <OwnerReadout title={c.dashboard.financeSnapshot} layout="rows" f={f} format={money}
+                items={[
+                  { label: d.net, count: finance?.net ?? null },
+                  { label: d.providerSpend, count: finance?.spend ?? null },
+                ]}
+                featured={{ label: d.grossProfit, count: finance?.grossProfit ?? null, tone: (finance?.grossProfit ?? 0) < 0 ? "fail" : "ok" }}
+                link={{ href: "/owner-analytics/costs", label: d.tabCosts }}
               />
               <OwnerReadout title={r.title} layout="rows" f={f} format={n}
                 items={[

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { PeopleView } from "@/lib/owner-console/facts-view";
 import { normalizeQuery } from "@/components/media/libraryView";
-import { Table, Tag, when } from "./OwnerFacts";
+import { OwnerPlanChangeRows } from "./OwnerPlanChangeRows";
 
 export function OwnerPlanChanges({
   rows, f,
@@ -44,18 +44,7 @@ export function OwnerPlanChanges({
         )}
       </div>
       {matches.length > 0 ? (
-        <Table caption={u.recent} head={[u.colWorkspace, u.colPlan, u.colStatus, u.colWhen]}>
-          {matches.map((row, index) => (
-            <tr key={`${row.workspaceId ?? "workspace"}-${index}`}>
-              <td>
-                <bdi>{row.workspace ?? f.none}</bdi> <span className="oc-why">{row.workspaceId ? `#${row.workspaceId}` : ""}</span>
-              </td>
-              <td>{row.plan ?? f.none}</td>
-              <td>{row.status === null ? f.none : Object.hasOwn(u.status, row.status) ? u.status[row.status as keyof typeof u.status] : <Tag state="unknown" f={f} />}</td>
-              <td className="oc-nowrap">{when(row.at, f)}</td>
-            </tr>
-          ))}
-        </Table>
+        <OwnerPlanChangeRows rows={matches} f={f} />
       ) : (
         <p className="oc-note" role="status">{rows.length ? u.noMatch : u.noRecent}</p>
       )}

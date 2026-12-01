@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bot, ChevronDown, Coins, CreditCard, LayoutDashboard, Plug, ShieldCheck, Users } from "lucide-react";
+import { Activity, Bell, Bot, ChevronDown, Coins, CreditCard, LayoutDashboard, Plug, ScrollText, ShieldCheck, Users } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { OWNER_SECTIONS, currentOwnerSection, type OwnerSectionKey } from "@/lib/owner-console/nav";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
@@ -95,6 +95,12 @@ export function OwnerShell({
             {links}
           </ul>
         </nav>
+        {dashboard && (
+          <ul className="oc-nav oc-rail-utilities">
+            <li><Link href="/alerts" className="oc-link"><Bell size={15} aria-hidden />{c.tools.alerts}</Link></li>
+            <li><Link href="/audit" className="oc-link"><ScrollText size={15} aria-hidden />{c.tools.audit}</Link></li>
+          </ul>
+        )}
         <div className="oc-foot">
           <span className="oc-owner-mark" aria-hidden><ShieldCheck size={17} /></span>
           <div className="min-w-0">
@@ -141,7 +147,9 @@ export function OwnerShell({
 
       <div className="oc-content">
         <header className="oc-desktop-top">
-          {!dashboard && <div className="oc-context"><ShieldCheck aria-hidden size={17} />{c.title}</div>}
+          {dashboard
+            ? <div className="oc-context">Nightshift · {c.title}<ShieldCheck aria-hidden size={17} /></div>
+            : <div className="oc-context"><ShieldCheck aria-hidden size={17} />{c.title}</div>}
           <AccountSwitcher current={account} compact />
         </header>
         <main id="main" tabIndex={-1} className="oc-main">

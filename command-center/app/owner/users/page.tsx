@@ -1,13 +1,13 @@
-import { CalendarDays, CircleAlert, Clock3, UserPlus, UsersRound } from "lucide-react";
+import { CalendarDays, CreditCard, TrendingDown, UsersRound, Wallet } from "lucide-react";
 import { OwnerPlanChanges } from "@/components/owner-console/OwnerPlanChanges";
 import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
+import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { block, peopleView } from "@/lib/owner-console/facts-view";
-import { int } from "@/lib/owner-analytics/format";
+import { int, pct, usd } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
@@ -34,6 +34,9 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
   }
   const b = block(load.facts.people);
   const n = (v: number) => int(v, locale);
+  const money = (v: number) => usd(v, locale);
+  const percent = (v: number) => pct(v, locale);
+  const revenue = load.facts.revenue.state === "unknown" ? null : load.facts.revenue.value;
   return (
     <OwnerPage {...head}>
       <div className="oc-stack">
@@ -42,16 +45,23 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
         ) : (
           (() => {
             const p = peopleView(b.doc);
+            const signupTrend = load.signupTrend?.map(({ y }) => y);
             return (
               <>
                 <AsOf iso={b.asOf} f={f} />
                 <section className="oc-stack oc-signup-kpis">
-                  <Kpis label={u.signups}>
-                    <Kpi label={u.d1} icon={<UserPlus size={16} />}><Count n={p.signups.d1} f={f} format={n} /></Kpi>
-                    <Kpi label={u.d7} icon={<Clock3 size={16} />}><Count n={p.signups.d7} f={f} format={n} /></Kpi>
-                    <Kpi label={u.d30} icon={<CalendarDays size={16} />}><Count n={p.signups.d30} f={f} format={n} /></Kpi>
-                    <Kpi label={u.total} icon={<UsersRound size={16} />}><Count n={p.signups.total} f={f} format={n} /></Kpi>
-                    <Kpi label={u.unconfirmed} icon={<CircleAlert size={16} />}><Count n={p.signups.unconfirmedD30} f={f} format={n} /></Kpi>
+                  <Kpis label={c.sections.users.title}>
+                    <Kpi label={t.ownerAnalytics.signups} icon={<UsersRound size={16} />}><Count n={p.signups.total} f={f} format={n} /></Kpi>
+                    <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}><Count n={p.payingTotal} f={f} format={n} /></Kpi>
+                    <Kpi label={f.kpi.mrr} icon={<Wallet size={16} />}>
+                      {revenue ? <FactValue fact={revenue.mrr} f={f} format={money} /> : <Count n={null} f={f} format={money} />}
+                    </Kpi>
+                    <Kpi label={f.kpi.churn} icon={<TrendingDown size={16} />}>
+                      {revenue ? <FactValue fact={revenue.monthly_churn_30d} f={f} format={percent} /> : <Count n={null} f={f} format={percent} />}
+                    </Kpi>
+                    <Kpi label={range === "30d" ? u.d30 : u.d7} icon={<CalendarDays size={16} />} trend={signupTrend}>
+                      <Count n={range === "30d" ? p.signups.d30 : p.signups.d7} f={f} format={n} />
+                    </Kpi>
                   </Kpis>
                 </section>
                 <div className={load.signupTrend ? "oc-dashboard-grid oc-dashboard-grid-primary" : "oc-stack"}>
@@ -67,7 +77,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                       items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
                       empty={p.payingTotal === null ? f.tag.unknown : u.noPlans}
                     />
-                    <OwnerReadout title={u.trialing} f={f} format={n}
+                    <OwnerReadout layout="tiles" title={u.trialing} f={f} format={n}
                       items={p.trialing.map(({ plan, count }) => ({ label: plan, count }))}
                       empty={u.noPlans}
                     />
@@ -75,6 +85,13 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                 </div>
                 <OwnerPlanChanges rows={p.recent} f={f} />
                 <OwnerDetails label={c.dashboard.details}>
+                  <h2 className="oc-h2">{u.signups}</h2>
+                  <Kpis label={u.signups}>
+                    <Kpi label={u.d1}><Count n={p.signups.d1} f={f} format={n} /></Kpi>
+                    <Kpi label={u.d7}><Count n={p.signups.d7} f={f} format={n} /></Kpi>
+                    <Kpi label={u.d30}><Count n={p.signups.d30} f={f} format={n} /></Kpi>
+                    <Kpi label={u.unconfirmed}><Count n={p.signups.unconfirmedD30} f={f} format={n} /></Kpi>
+                  </Kpis>
                   <Kpis label={u.plans}>
                     <Kpi label={u.pastDue}><Count n={p.pastDue} f={f} format={n} /></Kpi>
                     <Kpi label={u.cancelling}><Count n={p.cancelling} f={f} format={n} /></Kpi>
