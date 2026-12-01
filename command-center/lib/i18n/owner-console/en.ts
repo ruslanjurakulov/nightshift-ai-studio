@@ -124,6 +124,12 @@ export const ownerConsoleEn = {
     serviceStatus: "Queue and service status",
     runway: "Provider balance forecast",
   },
+  shell: {
+    subtitle: "Platform operations, finance and customers",
+    search: "Find an Owner Command page",
+    close: "Close search",
+    noPages: "No matching pages.",
+  },
   switcher: {
     workspace: { user: "Personal Studio", owner: "Owner Command" },
     title: "Switch account",

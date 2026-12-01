@@ -125,6 +125,12 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     serviceStatus: "Очереди и состояние служб",
     runway: "Прогноз баланса провайдеров",
   },
+  shell: {
+    subtitle: "Работа платформы, финансы и клиенты",
+    search: "Найти страницу в консоли владельца",
+    close: "Закрыть поиск",
+    noPages: "Подходящих страниц нет.",
+  },
   switcher: {
     workspace: { user: "Личная студия", owner: "Консоль владельца" },
     title: "Сменить аккаунт",

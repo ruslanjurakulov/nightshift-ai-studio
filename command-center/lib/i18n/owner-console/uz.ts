@@ -125,6 +125,12 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     serviceStatus: "Navbat va xizmatlar holati",
     runway: "Provayder balansi prognozi",
   },
+  shell: {
+    subtitle: "Platforma holati, moliya va mijozlar",
+    search: "Ega konsolida sahifa topish",
+    close: "Qidiruvni yopish",
+    noPages: "Mos sahifa topilmadi.",
+  },
   switcher: {
     workspace: { user: "Shaxsiy Studio", owner: "Ega konsoli" },
     title: "Hisobni almashtirish",
