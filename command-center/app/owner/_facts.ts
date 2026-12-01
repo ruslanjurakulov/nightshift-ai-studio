@@ -9,6 +9,7 @@ import { modelActivity, providerSpendActivity, type ModelActivity, type Provider
 import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
 import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
+import { readProviderProbeLatencies, type ProviderProbeLatency } from "@/lib/server/owner-infrastructure";
 
 /**
  * The Owner Console pages' one read of the owner's facts. Lives inside the owner's zone (app/owner/), the only place outside
@@ -28,6 +29,7 @@ export type FactsLoad =
       providerSpend?: ProviderSpendActivity;
       finance?: Profit;
       jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean };
+      providerProbeLatencies?: ProviderProbeLatency[] | null;
       modelAnalytics?: {
         period: Period;
         models: ModelActivity | null;
@@ -58,10 +60,14 @@ export async function loadOwnerFacts({
     }
     if (trend === "jobs") {
       if (facts.health.state === "unknown") return { ok: true, facts };
-      const jobs = await readJobs(calendar.from, calendar.to);
+      const [jobs, providerProbeLatencies] = await Promise.all([
+        readJobs(calendar.from, calendar.to),
+        readProviderProbeLatencies(),
+      ]);
       return {
         ok: true,
         facts,
+        providerProbeLatencies,
         jobsTrend: {
           period: calendar,
           series: jobs.ok && !jobs.truncated ? jobsSeries(jobs.data, calendar) : null,

@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, BellRing, CircleAlert, ListOrdered, MonitorCog, RefreshCw, Server } from "lucide-react";
+import { Activity, ArrowUpRight, BellRing, Database, ListOrdered, MonitorCog, RefreshCw, Server } from "lucide-react";
 import Link from "next/link";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
@@ -11,6 +11,7 @@ import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
+import { PROVIDER_PROBE_SAMPLE_LIMIT } from "@/lib/server/owner-infrastructure";
 import { loadOwnerFacts } from "../_facts";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,10 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
     : null;
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
   const affectedChannels = h.channels.filter(channelNeedsLook).slice(0, 4);
+  const backlog = sum(h.creative.queued, h.render.queued);
+  const running = sum(h.creative.running, h.render.running);
+  const failed = sum(h.creative.failed24h, h.render.failed24h);
+  const probeLatencies = load.providerProbeLatencies;
 
   return (
     <OwnerPage {...head} actions={<>
@@ -68,11 +73,9 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
           <Kpi label={hz.freshWorkers} icon={<Server size={16} />} hint={stale !== null && stale > 0 ? fill(hz.staleWorkers, { n: n(stale) }) : undefined}>
             {count(fresh)}
           </Kpi>
-          <Kpi label={hz.queuedJobs} icon={<ListOrdered size={16} />}>{count(sum(h.creative.queued, h.render.queued))}</Kpi>
-          <Kpi label={hz.failedJobs} tone="fail" icon={<CircleAlert size={16} />}>{count(sum(h.creative.failed24h, h.render.failed24h))}</Kpi>
-          <Kpi label={hz.doctor} icon={<Activity size={16} />} hint={h.doctor.at === null ? undefined : when(h.doctor.at, f)}>
-            <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span>
-          </Kpi>
+          <Kpi label={hz.queueBacklog} icon={<ListOrdered size={16} />}>{count(backlog)}</Kpi>
+          <Kpi label={hz.storageUsed} icon={<Database size={16} />} hint={hz.telemetryUnavailable}><Tag state="unknown" f={f} /></Kpi>
+          <Kpi label={hz.uptime} icon={<Activity size={16} />} hint={hz.telemetryUnavailable}><Tag state="unknown" f={f} /></Kpi>
         </Kpis>
 
         <div className="oc-dashboard-grid oc-dashboard-grid-three oc-infra-summary">
@@ -85,32 +88,33 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             empty={workersKnown ? hz.noWorkers : f.tag.unknown}
             link={h.workers.length > 0 ? { href: "#worker-heartbeats", label: hz.workerDetails } : undefined}
           />
-          {trend && (
-            <OwnerTrendCard title={hz.jobTrend} description={hz.jobTrendNote} series={series} unit="count" t={t} height={104}
-              detail={{ href: `/owner-analytics/usage?period=${trend.period.preset}`, label: hz.jobAnalytics }}
-              toolbar={{ route: "/owner/health", period: trend.period, what: "usage.series" }}
-              unavailable={trend.truncated ? hz.jobTrendLimited : d.readFailed}
-            />
-          )}
-          <section className="oc-card oc-health-card">
-            <div className="oc-chart-head">
-              <h2 className="oc-h2"><BellRing size={17} aria-hidden />{hz.alerts}</h2>
-              <Link href="/alerts" className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
-            </div>
-            <dl className="oc-health-alerts">
-              <div data-tone={h.alerts.criticalPlatform !== null && h.alerts.criticalPlatform > 0 ? "fail" : undefined}><dt>{hz.criticalPlatform}</dt><dd>{count(h.alerts.criticalPlatform)}</dd></div>
-              <div data-tone={h.alerts.critical !== null && h.alerts.critical > 0 ? "fail" : undefined}><dt>{hz.critical}</dt><dd>{count(h.alerts.critical)}</dd></div>
-              <div data-tone={h.alerts.warn !== null && h.alerts.warn > 0 ? "warn" : undefined}><dt>{hz.warn}</dt><dd>{count(h.alerts.warn)}</dd></div>
+          <OwnerReadout title={hz.queueStatus} f={f} format={n}
+            items={queues.map(({ label, facts }) => ({ label, count: facts.queued }))}
+            link={{ href: "#background-jobs", label: hz.backgroundJobs }}
+          >
+            <p className="oc-note">{hz.queueSnapshot}</p>
+            <dl className="oc-infra-tile-strip">
+              <div><dt>{hz.running}</dt><dd>{count(running)}</dd></div>
+              <div data-tone={failed ? "fail" : undefined}><dt>{hz.failed24}</dt><dd>{count(failed)}</dd></div>
+              <div data-tone={h.creative.stuck ? "warn" : undefined}><dt>{hz.stuck}</dt><dd>{count(h.creative.stuck)}</dd></div>
             </dl>
-            <p className="oc-note">{hz.alertsNote}</p>
-          </section>
+          </OwnerReadout>
+          <OwnerReadout title={hz.providerLatency} f={f} format={(value) => fill(hz.latencyMs, { n: n(value) })}
+            items={probeLatencies?.map(({ provider, milliseconds }) => ({ label: provider, count: milliseconds })) ?? []}
+            empty={probeLatencies ? hz.noProbes : hz.probesUnavailable}
+            link={{ href: "/owner/providers", label: c.sections.providers.title }}
+          >
+            {probeLatencies && probeLatencies.length > 0 && (
+              <p className="oc-note">{fill(hz.probeScope, { limit: n(PROVIDER_PROBE_SAMPLE_LIMIT) })}</p>
+            )}
+          </OwnerReadout>
         </div>
 
         <div className="oc-dashboard-grid oc-infra-details">
-          {h.workers.length > 0 && (
-            <section className="oc-card oc-health-workers" id="worker-heartbeats">
-              <h2 className="oc-h2">{hz.workerDetails}</h2>
-              <p className="oc-note">{hz.workerNote}</p>
+          <section className="oc-card oc-health-workers" id="worker-heartbeats">
+            <div className="oc-chart-head"><h2 className="oc-h2"><Server size={17} aria-hidden />{hz.serverStorage}</h2></div>
+            <p className="oc-note">{hz.workerNote}</p>
+            {h.workers.length > 0 ? (
               <Table caption={hz.workerDetails} head={[hz.workers, d.kind, hz.workerState, hz.lastHeartbeat]}>
                 {h.workers.map((w) => (
                   <tr key={w.id}>
@@ -126,15 +130,26 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
                   </tr>
                 ))}
               </Table>
-            </section>
-          )}
+            ) : <p className="oc-note">{workersKnown ? hz.noWorkers : f.tag.unknown}</p>}
+            <dl className="oc-infra-tile-strip">
+              {[hz.cpu, hz.memory, hz.disk].map((label) => (
+                <div key={label}><dt>{label}</dt><dd><Tag state="unknown" f={f} /></dd></div>
+              ))}
+            </dl>
+          </section>
           <section className="oc-card oc-health-card">
             <div className="oc-chart-head">
-              <h2 className="oc-h2"><CircleAlert size={15} aria-hidden />{hz.channelWatch}</h2>
+              <h2 className="oc-h2"><BellRing size={17} aria-hidden />{hz.recentIncidents}</h2>
               <Link href="/alerts" className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
             </div>
+            <p className="oc-note">{hz.alertsNote}</p>
+            <dl className="oc-infra-tile-strip">
+              <div data-tone={h.alerts.criticalPlatform ? "fail" : undefined}><dt>{hz.criticalPlatform}</dt><dd>{count(h.alerts.criticalPlatform)}</dd></div>
+              <div data-tone={h.alerts.critical ? "fail" : undefined}><dt>{hz.critical}</dt><dd>{count(h.alerts.critical)}</dd></div>
+              <div data-tone={h.alerts.warn ? "warn" : undefined}><dt>{hz.warn}</dt><dd>{count(h.alerts.warn)}</dd></div>
+            </dl>
             {affectedChannels.length > 0 ? (
-              <ul className="oc-record-list oc-channel-status-list">
+              <ul className="oc-record-list oc-channel-status-list" aria-label={hz.channelWatch}>
                 {affectedChannels.map((channel) => {
                   const failures = channel.failures24h ?? 0;
                   const held = channel.held ?? 0;
@@ -157,9 +172,9 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
         </div>
 
         <div className="oc-dashboard-grid oc-infra-bottom">
-          <section className="oc-card oc-health-card">
+          <section className="oc-card oc-health-card" id="background-jobs">
             <div className="oc-chart-head">
-              <h2 className="oc-h2"><MonitorCog size={17} aria-hidden />{hz.queues}</h2>
+              <h2 className="oc-h2"><MonitorCog size={17} aria-hidden />{hz.backgroundJobs}</h2>
               <Link href="/jobs" className="oc-tool">{c.tools.jobs}<ArrowUpRight size={14} aria-hidden /></Link>
             </div>
             <Table caption={hz.queues} head={[hz.queueType, hz.queued, hz.running, hz.failed24, hz.oldest]}>
@@ -178,17 +193,33 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
               <div><dt>{hz.quota24}</dt><dd>{count(h.creative.quotaFailed24h)}</dd></div>
             </dl>
           </section>
-          <OwnerReadout title={c.dashboard.serviceStatus} layout="tiles" f={f} format={n}
-            items={[
-              { label: hz.running, count: sum(h.creative.running, h.render.running), tone: "ok" },
-              { label: hz.queued, count: sum(h.creative.queued, h.render.queued) },
-              { label: hz.failed24, count: sum(h.creative.failed24h, h.render.failed24h), tone: "fail" },
-            ]}
-            link={{ href: "/jobs", label: c.tools.jobs }}
-          />
+          <section className="oc-card oc-infra-environment">
+            <div className="oc-chart-head"><h2 className="oc-h2"><Activity size={17} aria-hidden />{hz.environments}</h2></div>
+            <p className="oc-note">{hz.environmentsUnavailable}</p>
+            <dl className="oc-infra-tile-strip">
+              {[hz.production, hz.staging, hz.development].map((label) => (
+                <div key={label}><dt>{label}</dt><dd><Tag state="unknown" f={f} /></dd></div>
+              ))}
+            </dl>
+            <dl className="oc-health-alerts">
+              <div data-tone={h.doctor.verdict === "fail" ? "fail" : undefined}>
+                <dt>{hz.doctor}</dt>
+                <dd>{f.doctor[h.doctor.verdict]}{h.doctor.at != null && <> · {when(h.doctor.at, f)}</>}</dd>
+              </div>
+            </dl>
+          </section>
         </div>
         <p className="oc-note">{hz.queueNote}</p>
 
+        {trend && (
+          <OwnerDetails label={hz.jobTrend}>
+            <OwnerTrendCard title={hz.jobTrend} description={hz.jobTrendNote} series={series} unit="count" t={t}
+              detail={{ href: `/owner-analytics/usage?period=${trend.period.preset}`, label: hz.jobAnalytics }}
+              toolbar={{ route: "/owner/health", period: trend.period, what: "usage.series" }}
+              unavailable={trend.truncated ? hz.jobTrendLimited : d.readFailed}
+            />
+          </OwnerDetails>
+        )}
         <OwnerDetails label={hz.channels}>
           <section className="oc-card">
             <h2 className="oc-h2">{hz.channels}</h2>
