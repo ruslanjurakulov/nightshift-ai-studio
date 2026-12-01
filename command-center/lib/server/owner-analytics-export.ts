@@ -11,6 +11,7 @@ import {
   jobsTable,
   overviewTable,
   planCohortTable,
+  recurringRevenueTable,
   revenueEventsTable,
   revenueItemsTable,
   revenueKindsTable,
@@ -33,6 +34,7 @@ import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/r
 export const EXPORTABLE = [
   "overview.kpis",
   "revenue.series",
+  "revenue.mrr",
   "revenue.kinds",
   "revenue.items",
   "revenue.events",
@@ -82,6 +84,11 @@ export async function buildExport(
     const rows = applyScope(money.data, inc);
     if (what === "users.plan_cohorts") return done(planCohortTable(d, rows, p, present));
     if (what === "revenue.series") return done(revenueSeriesTable(d, rows, p, present));
+    if (what === "revenue.mrr") {
+      if (money.truncated) return { ok: false, reason: "error" };
+      const to = new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString();
+      return done(recurringRevenueTable(t, rows, { ...p, to }, present));
+    }
     if (what === "revenue.events") return done(revenueEventsTable(d, rows, p, present));
     if (what === "revenue.kinds") return done(revenueKindsTable(d, summarize(rows, p), p, present));
     if (what === "revenue.items") return done(revenueItemsTable(d, summarize(rows, p), p, present));

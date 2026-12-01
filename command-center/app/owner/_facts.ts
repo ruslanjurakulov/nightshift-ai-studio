@@ -7,7 +7,7 @@ import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
 import { customerGrowth, customerPurchases } from "@/lib/owner-console/customers";
 import { modelActivity, providerSpendActivity, type ModelActivity, type ProviderSpendActivity } from "@/lib/owner-console/models";
-import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
+import { paymentActivity, recurringRevenueSeries, type PaymentActivityData } from "@/lib/owner-console/payments";
 import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
 import { readProviderProbeLatencies, type ProviderProbeLatency } from "@/lib/server/owner-infrastructure";
@@ -28,6 +28,7 @@ export type FactsLoad =
       customerGrowth?: ReturnType<typeof customerGrowth>;
       customerPurchases?: ReturnType<typeof customerPurchases>;
       paymentActivity?: PaymentActivityData;
+      recurringRevenueTrend?: ReturnType<typeof recurringRevenueSeries>;
       providerSpend?: ProviderSpendActivity;
       finance?: Profit;
       jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean };
@@ -118,13 +119,17 @@ export async function loadOwnerFacts({
         finance: moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
       };
     }
-    if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
+    if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     // The KPI calculation and the chart share the same cached read after the second-factor check.
     const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
-    if (!money.ok || money.truncated) return { ok: true, facts };
+    if (!money.ok || money.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     const revenueTrend = moneySeries(money.data, period);
     if (trend === "payments") {
-      return { ok: true, facts, period, revenueTrend, paymentActivity: paymentActivity(money.data, period, await presentMode()) };
+      return {
+        ok: true, facts, period, revenueTrend,
+        paymentActivity: paymentActivity(money.data, period, await presentMode()),
+        recurringRevenueTrend: recurringRevenueSeries(money.data, period),
+      };
     }
     return { ok: true, facts, period, revenueTrend };
   } catch (e) {

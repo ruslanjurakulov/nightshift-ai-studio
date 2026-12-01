@@ -678,7 +678,7 @@
   .oc-customer-main { grid-template-columns: minmax(0, 1.65fr) minmax(0, .9fr) minmax(0, 1fr); }
   .oc-detail-rail .oc-metric-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .oc-infra-bottom, .oc-infra-details { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
-  .oc-subscription-activity:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
+  .oc-subscription-activity { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 }
 
 @media (min-width: 64rem) {
@@ -895,6 +895,55 @@
   .oc-customer-main > .oc-trend-card { grid-column: 1 / -1; }
 }
 @media (min-width: 75rem) {
+  .oc-root[data-dashboard] .oc-customer-activity .oc-table-controls { width: min(100%, 29rem); }
+  .oc-customer-churn-metrics { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
+  .oc-customer-churn-metrics :is(dt, dd, .oc-why), .oc-customer-payments .oc-record-list { line-height: 1.3; }
   .oc-customer-payments .oc-record-list { gap: .16rem; }
-  .oc-customer-payments .oc-record-list li { padding-block: .22rem; }
+  .oc-customer-payments .oc-record-list li { padding-block: .18rem; }
+  .oc-customer-activity .oc-table :is(th, td) { padding-block: .24rem; }
 }
+
+.oc-subscription-mrr { display: flex; min-inline-size: 0; }
+.oc-root[data-dashboard] .oc-subscription-mrr .oc-trend-card { --oa-series-1: var(--color-ok); flex: 1; }
+.oc-billing-outcomes { display: grid; gap: .3rem; margin: 0; }
+.oc-billing-outcomes > div {
+  --oc-outcome-ink: var(--color-primary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .35rem;
+  padding: .25rem .43rem;
+  border-radius: .35rem;
+  background: color-mix(in srgb, var(--oc-outcome-ink) 9%, var(--oc-surface));
+  font-size: .75rem;
+}
+.oc-billing-outcomes [data-tone="ok"] { --oc-outcome-ink: var(--color-ok); }
+.oc-billing-outcomes [data-tone="warn"] { --oc-outcome-ink: var(--color-warn); }
+.oc-billing-outcomes [data-tone="fail"] { --oc-outcome-ink: var(--color-fail); }
+.oc-billing-outcomes dd { margin: 0; color: var(--oc-outcome-ink); font-weight: 650; }
+.oc-subscription-plan-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .38rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.oc-subscription-plan-list > li {
+  --oc-plan-ink: var(--color-primary);
+  min-inline-size: 0;
+  padding: .36rem .46rem;
+  border: 1px solid color-mix(in srgb, var(--oc-plan-ink) 32%, var(--oc-rule));
+  border-radius: .4rem;
+  background: linear-gradient(146deg, color-mix(in srgb, var(--oc-plan-ink) 16%, transparent), transparent), var(--oc-surface);
+  overflow-wrap: anywhere;
+}
+.oc-subscription-plan-list > li:nth-child(2) { --oc-plan-ink: var(--oc-plot-3); }
+.oc-subscription-plan-list > li:nth-child(3) { --oc-plan-ink: var(--color-ok); }
+.oc-subscription-plan-list > li:nth-child(4) { --oc-plan-ink: var(--color-warn); }
+.oc-root[data-dashboard] .oc-subscription-plan-list h3 { margin: 0 0 .22rem; font-size: .8rem; }
+.oc-subscription-plan-list dl { display: grid; grid-template-columns: 1fr 1fr; gap: .28rem; margin: 0; }
+.oc-subscription-plan-list dt { font-size: .67rem; color: var(--color-muted); }
+.oc-subscription-plan-list dd { margin: 0; color: var(--oc-plan-ink); font-size: .86rem; font-weight: 650; }
+.oc-subscription-exceptions li > div { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .4rem; }
+.oc-subscription-exceptions li > .oc-payment-amount { margin-inline-start: auto; font-size: .75rem; }
