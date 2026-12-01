@@ -105,9 +105,14 @@ export function LineChart({
     Math.max(0, ...visible.flatMap((s) => s.points.flatMap((p) => [p.y ?? 0, p.hi ?? 0]))),
   );
   const yMin = Math.min(0, ...visible.flatMap((s) => s.points.map((p) => p.lo ?? p.y ?? 0)));
-  const innerW = W - PAD.l - PAD.r;
+  const divisions = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
+  const ticks = (wholeNumbers ? [...new Set(divisions.map(Math.round))] : divisions)
+    .map((value) => ({ value, label: format(value) }));
+  // The localized labels can be wider than the original USD symbol, especially with compact units.
+  const left = Math.min(W - 100, Math.max(PAD.l, ...ticks.map(({ label }) => label.length * 9 + 12)));
+  const innerW = W - left - PAD.r;
   const innerH = H - PAD.t - PAD.b;
-  const xAt = (i: number) => PAD.l + (xs.length <= 1 ? innerW / 2 : (i / (xs.length - 1)) * innerW);
+  const xAt = (i: number) => left + (xs.length <= 1 ? innerW / 2 : (i / (xs.length - 1)) * innerW);
   const yAt = (v: number) => PAD.t + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
   const index = new Map(xs.map((x, i) => [x, i]));
 
@@ -161,8 +166,6 @@ export function LineChart({
     else if (e.key === "Escape") setHover(null);
   }
 
-  const divisions = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (yMax - yMin));
-  const ticks = wholeNumbers ? [...new Set(divisions.map(Math.round))] : divisions;
   const hx = hover === null ? null : xs[hover];
 
   return (
@@ -215,11 +218,11 @@ export function LineChart({
           onClick={() => hx && onSelectX?.(hx)}
           onKeyDown={key}
         >
-          {ticks.map((t) => (
-            <g key={t}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={yAt(t)} y2={yAt(t)} className="oa-grid" />
-              <text x={PAD.l - 6} y={yAt(t) + 4} textAnchor="end" className="oa-axis">
-                {format(t)}
+          {ticks.map(({ value, label }) => (
+            <g key={value}>
+              <line x1={left} x2={W - PAD.r} y1={yAt(value)} y2={yAt(value)} className="oa-grid" />
+              <text x={left - 6} y={yAt(value) + 4} textAnchor="end" className="oa-axis">
+                {label}
               </text>
             </g>
           ))}
