@@ -88,7 +88,7 @@ export function OwnerReadout({
       {featured && (
         <dl className="oc-readout-featured" data-tone={featured.tone}>
           <dt>{featured.label}</dt>
-          <dd><Count n={featured.count} f={f} format={format} /></dd>
+          <dd><Count n={featured.count} f={f} format={featured.format ?? format} /></dd>
         </dl>
       )}
     </section>

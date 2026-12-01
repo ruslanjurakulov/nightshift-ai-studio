@@ -186,6 +186,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   },
   dashboard: {
     customerIntelligence: "Mijozlar tahlili",
+    forecastScope: "Prognoz oxirgi 14 kunlik sarf surʼatida {days} kun ichida tugashi mumkin boʻlgan balanslarni belgilaydi.",
     details: "Batafsil",
     financeSnapshot: "Foyda va zarar",
     auditSeverity: "Soʻnggi hodisalar jiddiyligi boʻyicha",

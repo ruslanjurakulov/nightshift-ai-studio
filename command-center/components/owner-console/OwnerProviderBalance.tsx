@@ -57,7 +57,7 @@ export function OwnerProviderBalance({ providers, c, locale, selected, controls,
             <div><dt>{m.balanceDate}</dt><dd>{when(current.asOf ?? null, f)}</dd></div>
           </dl>
           {coverage !== null && plan && (
-            <progress className="oc-provider-coverage" value={coverage} max={1} aria-label={fill(p.plan, { days: plan.days })} />
+            <progress className="oc-provider-coverage" data-reason={current.reason} value={coverage} max={1} aria-label={fill(p.plan, { days: plan.days })} />
           )}
           <div className="oc-actions">
             {current.topUpUrl && (

@@ -186,6 +186,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
   },
   dashboard: {
     customerIntelligence: "Аналитика клиентов",
+    forecastScope: "Прогноз отмечает балансы, которые могут иссякнуть за {days} дн. при темпе расходов за последние 14 дней.",
     details: "Подробнее",
     financeSnapshot: "Прибыль и убытки",
     auditSeverity: "Недавние события по уровню серьёзности",

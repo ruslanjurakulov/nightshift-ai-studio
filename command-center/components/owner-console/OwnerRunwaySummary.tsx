@@ -43,7 +43,7 @@ export function OwnerRunwaySummary({ plan, c, locale, selected }: {
               )}
             </dl>
           )}
-          <p className="oc-note">{fill(p.planNote, { days: plan.days })}</p>
+          <p className="oc-note">{fill(selected ? c.dashboard.forecastScope : p.planNote, { days: plan.days })}</p>
         </>
       )}
     </OwnerReadout>

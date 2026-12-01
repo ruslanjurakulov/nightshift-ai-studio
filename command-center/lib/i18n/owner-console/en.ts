@@ -186,6 +186,7 @@ export const ownerConsoleEn = {
   dashboard: {
     details: "Details",
     customerIntelligence: "Customer Intelligence",
+    forecastScope: "The forecast flags balances that may run out within {days} days at the recorded 14-day spending pace.",
     financeSnapshot: "Profit & loss",
     auditSeverity: "Recent events by severity",
     planMix: "Subscriptions by plan",
