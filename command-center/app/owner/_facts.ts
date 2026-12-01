@@ -2,7 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { grossProfit, summarizeSpend, type Profit } from "@/lib/owner-analytics/costs";
 import { HISTORY_FROM, jobsSeries } from "@/lib/owner-analytics/kpis";
-import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
+import { moneySeries, summarize, type MoneyPoint, type RevenueSummary } from "@/lib/owner-analytics/money";
 import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
 import { customerGrowth, customerPurchases } from "@/lib/owner-console/customers";
@@ -31,6 +31,7 @@ export type FactsLoad =
       recurringRevenueTrend?: ReturnType<typeof recurringRevenueSeries>;
       providerSpend?: ProviderSpendActivity;
       finance?: Profit;
+      financeRevenue?: RevenueSummary;
       jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean };
       providerProbeLatencies?: ProviderProbeLatency[] | null;
       modelAnalytics?: {
@@ -117,6 +118,8 @@ export async function loadOwnerFacts({
         revenueTrend: moneyRows ? moneySeries(moneyRows, period) : undefined,
         providerSpend: spendRows ? providerSpendActivity(spendRows, calendar) : undefined,
         finance: moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
+        financeRevenue: trend === "finance" && moneyRows ? summarize(moneyRows, period) : undefined,
+        recurringRevenueTrend: trend === "finance" && moneyRows ? recurringRevenueSeries(moneyRows, period) : undefined,
       };
     }
     if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };

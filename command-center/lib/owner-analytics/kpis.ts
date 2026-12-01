@@ -8,6 +8,7 @@
 
 import type { Dictionary } from "@/lib/i18n";
 import { customerGrowth } from "@/lib/owner-console/customers";
+import { financeSeries } from "@/lib/owner-console/finance";
 import { recurringRevenueSeries } from "@/lib/owner-console/payments";
 import type { Cell, Table } from "./export";
 import { churn, ltvEstimate, moneySeries, mrrAt, summarize, type MoneyRow, type RevenueSummary, type SaleKind } from "./money";
@@ -112,6 +113,17 @@ export function recurringRevenueTable(t: Dictionary, money: MoneyRow[], p: Perio
     preamble: [...preamble(d, copy.recurringRevenue, p, present), copy.mrrScope],
     columns: [d.date, d.mrr],
     rows: recurringRevenueSeries(money, p).map(({ x, y }) => [x, y === null ? null : round2(y)]),
+  };
+}
+
+export function financeSeriesTable(t: Dictionary, points: ReturnType<typeof financeSeries>, p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const f = t.ownerConsole.finance;
+  return {
+    name: f.trend,
+    preamble: [...preamble(d, f.trend, p, present), f.trendScope],
+    columns: [d.date, d.gross, d.providerSpend],
+    rows: points.map(({ x, gross, cost }) => [x, gross === null ? null : round2(gross), cost === null ? null : round2(cost)]),
   };
 }
 

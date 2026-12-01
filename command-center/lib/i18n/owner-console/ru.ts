@@ -58,6 +58,14 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
   retry: "Повторить",
   facts: ownerFactsRu,
   assistant: ownerAssistantRu,
+  finance: {
+    trend: "Динамика выручки и расходов",
+    trendScope: "Накопленные продажи в USD и расходы на провайдеров для обслуживания клиентов за выбранный период.",
+    shareOfRevenue: "Доля валовой выручки",
+    marginScope: "Доля валовой прибыли в чистой выручке",
+    mrrTitle: "Ежемесячная регулярная выручка",
+    profitScope: "Валовая прибыль учитывает возвраты, споры и расходы на провайдеров для клиентов. Комиссии, накладные расходы и налоги рассчитываются отдельно.",
+  },
   paymentActivity: {
     initialSales: "Учтённые первые оплаты подписок",
     creditRate: "Доля зачисленных платежей",

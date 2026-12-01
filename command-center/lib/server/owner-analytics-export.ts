@@ -3,9 +3,11 @@ import type { Dictionary } from "@/lib/i18n";
 import type { Table } from "@/lib/owner-analytics/export";
 import type { PeriodSelection } from "@/lib/owner-analytics/period";
 import {
+  HISTORY_FROM,
   breakdownTable,
   cohortTable,
   customerGrowthTable,
+  financeSeriesTable,
   funnelTable,
   jobsSeriesTable,
   jobsTable,
@@ -19,8 +21,10 @@ import {
   revenueSeriesTable,
   signupsTable,
 } from "@/lib/owner-analytics/kpis";
-import { applyScope, summarize } from "@/lib/owner-analytics/money";
-import { readCostEntries, readFxRates, readJobs, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
+import { applyScope, moneySeries, summarize } from "@/lib/owner-analytics/money";
+import { financeSeries } from "@/lib/owner-console/finance";
+import { providerSpendActivity } from "@/lib/owner-console/models";
+import { readCostEntries, readFxRates, readJobs, readMoney, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
 import { monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
 import { tashkentDayStartUtc } from "@/lib/owner-analytics/period";
@@ -38,6 +42,7 @@ export const EXPORTABLE = [
   "revenue.kinds",
   "revenue.items",
   "revenue.events",
+  "finance.series",
   "users.signups",
   "users.growth",
   "users.funnel",
@@ -78,6 +83,14 @@ export async function buildExport(
     if (inc) table.preamble = [...(table.preamble ?? []), d.includedInternal];
     return { ok: true as const, table };
   };
+  if (what === "finance.series") {
+    const period = { ...p, to: new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString() };
+    const [money, spend] = await Promise.all([readMoney(HISTORY_FROM, period.to), readSpend(period.from, period.to)]);
+    if (!money.ok) return money;
+    if (money.truncated) return { ok: false, reason: "error" };
+    const trend = spend.ok && !spend.truncated ? providerSpendActivity(applyScope(spend.data, inc), period).trend : null;
+    return done(financeSeriesTable(t, financeSeries(moneySeries(applyScope(money.data, inc), period), trend), period, present));
+  }
   if (what.startsWith("overview.") || what.startsWith("revenue.") || what === "users.plan_cohorts") {
     const money = await readMoneyFor(sel);
     if (!money.ok) return money;

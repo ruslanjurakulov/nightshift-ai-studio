@@ -1,26 +1,32 @@
-import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
-import { ChartNoAxesCombined, CircleDollarSign, TrendingDown, Wallet } from "lucide-react";
-import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
-import { getDictionary } from "@/lib/i18n/server";
+import Link from "next/link";
+import { ArrowUpRight, ChartNoAxesCombined, CircleDollarSign, FileText, Layers3, Receipt, Wallet } from "lucide-react";
+import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, OwnerTrendDrawing, Table } from "@/components/owner-console/OwnerFacts";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, OwnerTrendDrawing } from "@/components/owner-console/OwnerFacts";
-import { ownerSection } from "@/lib/owner-console/nav";
+import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
+import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
+import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
+import { getDictionary } from "@/lib/i18n/server";
 import { int, pct, usd } from "@/lib/owner-analytics/format";
+import type { Amount } from "@/lib/owner-analytics/money";
+import { financeSeries } from "@/lib/owner-console/finance";
+import { ownerSection } from "@/lib/owner-console/nav";
+import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
-import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { loadOwnerFacts } from "../_facts";
 
 export const dynamic = "force-dynamic";
 
-/** Owner Console — Revenue, from the owner's facts (0182's money rows: the same figures as Owner Analytics). Read-only. */
+const total = (amount?: Amount) => amount?.unknownCount === 0 ? amount.usd : null;
+const deduct = (amount: number | null) => amount === null || amount === 0 ? amount : -amount;
+
 export default async function OwnerConsoleRevenue({ searchParams }: { searchParams?: TrendSearch }) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
   const r = f.revenue;
-  const head = { title: c.sections.revenue.title, subtitle: c.sections.revenue.subtitle };
+  const head = c.sections.revenue;
   const range = await readTrendRange(searchParams);
   const load = await loadOwnerFacts({ trend: "finance", range });
   if (!load.ok) {
@@ -30,99 +36,152 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
       </OwnerPage>
     );
   }
+
   const rev = load.facts.revenue;
   const d = t.ownerAnalytics;
+  const copy = c.finance;
   const finance = load.finance;
+  const revenue = load.financeRevenue;
   const spend = load.providerSpend;
+  const trend = load.revenueTrend;
+  const gross = total(revenue?.gross);
+  const net = total(revenue?.netBeforeFees);
+  const providerSpend = spend && !spend.incomplete ? spend.usd : null;
+  const profit = providerSpend === null ? null : finance?.grossProfit ?? null;
+  const margin = profit === null ? null : finance?.margin ?? null;
+  const profitTone = profit === null ? undefined : profit < 0 ? "fail" : "ok";
   const money = (v: number) => usd(v, locale);
+  const percent = (v: number) => pct(v, locale);
   const n = (v: number) => int(v, locale);
-  const net = load.revenueTrend;
-  const cost = spend?.trend;
-  // The existing money and spend reads share the calendar buckets and cutoff.
-  const dailyProfit = net && cost && net.length === cost.length && finance?.grossProfit != null
-    ? net.map(({ net }, i) => net === null ? null : net - cost[i])
+  const dailyCost = spend?.trend ?? null;
+  const dailyProfit = trend && dailyCost && trend.length === dailyCost.length && profit !== null
+    ? trend.map(({ net }, index) => net === null ? null : net - dailyCost[index])
     : undefined;
+  const points = trend ? financeSeries(trend, dailyCost) : null;
+  const series = points ? [
+    { key: "gross", label: d.gross, points: points.map(({ x, gross }) => ({ x, y: gross })) },
+    { key: "cost", label: d.providerSpend, points: points.map(({ x, cost }) => ({ x, y: cost })) },
+  ] : null;
+  const statement = [
+    { label: d.gross, value: gross },
+    { label: d.refunds, value: deduct(total(revenue?.refunds)), tone: "warn" },
+    { label: d.disputes, value: deduct(total(revenue?.disputes)), tone: "warn" },
+    { label: d.net, value: net, emphasis: true },
+    { label: d.providerSpend, value: deduct(providerSpend) },
+    { label: d.grossProfit, value: profit, tone: profitTone, emphasis: true },
+  ];
+  const spendLabel = (value: number) => providerSpend && providerSpend > 0
+    ? `${money(value)} · ${percent(value / providerSpend)}`
+    : money(value);
 
   return (
-    <OwnerPage {...head} actions={rev.state !== "unknown" && <AsOf iso={rev.as_of} f={f} />}>
+    <OwnerPage {...head} actions={<AsOf iso={load.facts.as_of} f={f} />}>
       <div className="oc-stack">
-        {rev.state === "unknown" ? (
-          <Gap why={rev.why} f={f} />
-        ) : (
-          <>
-            {rev.value.truncated && (
-              <p className="oc-note" data-tone="warn" role="status">
-                {r.truncated}
-              </p>
+        {rev.state === "unknown" && <Gap why={rev.why} f={f} />}
+        {rev.state !== "unknown" && rev.value.truncated && <p className="oc-note" data-tone="warn" role="status">{r.truncated}</p>}
+        <Kpis>
+          <Kpi label={d.gross} icon={<Wallet size={16} />} tone="ok" trend={trend?.map(({ gross }) => gross)}>
+            <Count n={gross} f={f} format={money} />
+          </Kpi>
+          <Kpi label={d.net} icon={<Receipt size={16} />} tone={net !== null && net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
+            <Count n={net} f={f} format={money} />
+          </Kpi>
+          <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} tone={profitTone === "fail" ? "fail" : undefined} trend={dailyProfit}>
+            <Count n={profit} f={f} format={money} />
+          </Kpi>
+          <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />} trend={dailyCost ?? undefined}>
+            <Count n={providerSpend} f={f} format={money} />
+          </Kpi>
+        </Kpis>
+
+        <div className="oc-dashboard-grid oc-dashboard-grid-three oc-finance-summary">
+          <OwnerTrendCard title={copy.trend} series={series} description={copy.trendScope} unit="usd" t={t}
+            detail={{ href: `/owner-analytics/costs?period=${range}`, label: c.tools.costs }}
+            toolbar={load.period ? { route: "/owner/revenue", period: load.period, what: "finance.series" } : undefined}
+          />
+          <section className="oc-card oc-margin-card" data-tone={margin !== null && margin < 0 ? "fail" : undefined}>
+            <div className="oc-chart-head"><h2 className="oc-h2"><ChartNoAxesCombined size={15} aria-hidden />{d.grossMargin}</h2></div>
+            <p className="oc-note">{copy.marginScope}</p>
+            {margin !== null && (
+              <div className="oc-margin-meter" aria-hidden
+                style={{ backgroundImage: `conic-gradient(from -90deg at 50% 100%, var(--oc-margin-ink) ${Math.max(0, Math.min(1, margin)) * 180}deg, var(--oc-surface-raised) 0)` }}
+              />
             )}
-            <Kpis>
-              <Kpi label={range === "7d" ? r.net7 : r.net30} icon={<Wallet size={16} />} trend={load.revenueTrend?.map(({ net }) => net)}>
-                <FactValue fact={range === "7d" ? rev.value.net_before_fees_7d : rev.value.net_before_fees_30d} f={f} format={money} />
-              </Kpi>
-              <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />} trend={spend?.trend ?? undefined}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
-              <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} trend={dailyProfit}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
-              <Kpi label={d.grossMargin} tone={finance?.margin == null ? undefined : finance.margin >= 0 ? "ok" : "fail"} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
-            </Kpis>
-            <div className="oc-dashboard-grid oc-dashboard-grid-three oc-finance-summary">
-              {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} period={load.period} />}
-              <section className="oc-card oc-margin-card" data-tone={(finance?.margin ?? 0) < 0 ? "fail" : undefined}>
-                <div className="oc-chart-head"><h2 className="oc-h2"><ChartNoAxesCombined size={15} aria-hidden />{d.grossMargin}</h2></div>
-                {finance?.margin != null && (
-                  <div className="oc-margin-meter" aria-hidden
-                    style={{ backgroundImage: `conic-gradient(from -90deg at 50% 100%, var(--oc-margin-ink) ${Math.min(1, Math.abs(finance.margin)) * 180}deg, var(--oc-surface-raised) 0)` }}
-                  />
-                )}
-                <span className="oc-margin-value"><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></span>
-              </section>
-              <OwnerReadout title={d.spendByProvider} f={f} format={money}
-                items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
-                empty={spend ? d.noData : d.readFailed}
-                link={{ href: "/owner-analytics/costs", label: c.tools.costs }}
-              />
-            </div>
-            <div className="oc-finance-metrics">
-              <Kpis>
-                <Kpi label={f.kpi.mrr} icon={<Wallet size={15} />}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
-                <Kpi label={r.payingWorkspaces} icon={<CircleDollarSign size={15} />}><Count n={rev.value.paying_workspaces_30d} f={f} format={n} /></Kpi>
-                <Kpi label={r.refunds} tone="warn"><Count n={rev.value.refunds_30d} f={f} format={n} /></Kpi>
-                <Kpi label={r.disputes} tone="fail"><Count n={rev.value.disputes_30d} f={f} format={n} /></Kpi>
-              </Kpis>
-            </div>
-            <div className="oc-dashboard-grid oc-finance-grid">
-              <OwnerReadout title={c.dashboard.financeSnapshot} layout="rows" f={f} format={money}
-                items={[
-                  { label: d.net, count: finance?.net ?? null },
-                  { label: d.providerSpend, count: finance?.spend ?? null },
-                ]}
-                featured={{ label: d.grossProfit, count: finance?.grossProfit ?? null, tone: (finance?.grossProfit ?? 0) < 0 ? "fail" : "ok" }}
-                link={{ href: "/owner-analytics/costs", label: d.tabCosts }}
-              />
-              <section className="oc-card oc-profit-hero" data-tone={finance?.grossProfit == null ? undefined : finance.grossProfit < 0 ? "fail" : "ok"}>
-                <div className="oc-chart-head">
-                  <h2 className="oc-h2"><CircleDollarSign size={17} aria-hidden />{d.grossProfit}</h2>
-                </div>
-                <strong><Count n={finance?.grossProfit ?? null} f={f} format={money} /></strong>
-                <OwnerTrendDrawing trend={dailyProfit} className="oc-profit-trend" />
-              </section>
-            </div>
+            <span className="oc-margin-value"><Count n={margin} f={f} format={percent} /></span>
+            {margin !== null && <span className="oc-margin-scale" aria-hidden><span>{percent(0)}</span><span>{percent(1)}</span></span>}
+          </section>
+          <OwnerReadout title={d.spendByProvider} f={f} format={spendLabel}
+            items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
+            empty={spend ? d.noData : d.readFailed}
+            link={{ href: `/owner-analytics/costs?period=${range}`, label: c.tools.costs }}
+          >
             {spend?.incomplete && <p className="oc-note">{c.modelAnalytics.spendPartial}</p>}
-            <OwnerDetails label={c.dashboard.details}>
+          </OwnerReadout>
+        </div>
+
+        <div className="oc-dashboard-grid oc-finance-strip">
+          <section className="oc-card oc-finance-mrr">
+            <div className="oc-chart-head"><h2 className="oc-h2"><Layers3 size={16} aria-hidden />{copy.mrrTitle}</h2></div>
+            <div className="oc-finance-mrr-reading">
+              {rev.state !== "unknown" ? <FactValue fact={rev.value.mrr} f={f} format={money} /> : <Count n={null} f={f} format={money} />}
+              <OwnerTrendDrawing trend={load.recurringRevenueTrend?.map(({ y }) => y)} className="oc-finance-mrr-trend" />
+            </div>
+          </section>
+          <div className="oc-finance-metrics">
+            <Kpis>
+              <Kpi label={r.payingWorkspaces} icon={<Wallet size={15} />}><Count n={revenue?.payingOrgs ?? null} f={f} format={n} /></Kpi>
+              <Kpi label={r.refunds} tone="warn"><Count n={revenue?.refundCount ?? null} f={f} format={n} /></Kpi>
+              <Kpi label={r.disputes} tone="fail"><Count n={revenue?.disputeCount ?? null} f={f} format={n} /></Kpi>
+            </Kpis>
+          </div>
+        </div>
+
+        <div className="oc-dashboard-grid oc-finance-grid">
+          <section className="oc-card oc-finance-statement">
+            <div className="oc-chart-head">
+              <h2 className="oc-h2"><FileText size={16} aria-hidden />{c.dashboard.financeSnapshot}</h2>
+              <Link href={`/owner-analytics/costs?period=${range}`} className="oc-tool" aria-label={d.tabCosts} title={d.tabCosts}>
+                <ArrowUpRight size={15} aria-hidden />
+              </Link>
+            </div>
+            <Table caption={c.dashboard.financeSnapshot} head={[d.category, d.amount, copy.shareOfRevenue]}>
+              {statement.map(({ label, value, tone, emphasis }) => (
+                <tr key={label} data-tone={tone} data-total={emphasis || undefined}>
+                  <th scope="row">{label}</th>
+                  <td><Count n={value} f={f} format={money} /></td>
+                  <td>{gross !== null && gross > 0 && value !== null ? percent(value / gross) : "—"}</td>
+                </tr>
+              ))}
+            </Table>
+          </section>
+          <section className="oc-card oc-profit-hero" data-tone={profitTone}>
+            <div className="oc-chart-head">
+              <h2 className="oc-h2"><CircleDollarSign size={17} aria-hidden />{d.grossProfit}</h2>
+            </div>
+            <strong><Count n={profit} f={f} format={money} /></strong>
+            <p className="oc-note">{copy.profitScope}</p>
+            <OwnerTrendDrawing trend={dailyProfit} className="oc-profit-trend" />
+          </section>
+        </div>
+
+        <OwnerDetails label={c.dashboard.details}>
+          {trend && <OwnerRevenueTrend trend={trend} t={t} period={load.period} />}
+          {rev.state !== "unknown" && (
+            <>
               <OwnerReadout title={r.title} layout="rows" f={f} format={n}
-                items={[
-                  { label: r.sales, count: rev.value.sales_30d, tone: "ok" },
-                ]}
+                items={[{ label: r.sales, count: rev.value.sales_30d, tone: "ok" }]}
                 link={{ href: "/owner-analytics/revenue", label: c.tools.analyticsRevenue }}
               />
               <Kpis label={r.title}>
                 <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
                 <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
-                <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
+                <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={percent} /></Kpi>
                 <Kpi label={r.otherCurrency}><span className="oc-val">{n(rev.value.other_currency_payments_30d)}</span></Kpi>
               </Kpis>
-            </OwnerDetails>
-            <p className="oc-note">{r.note}</p>
-          </>
-        )}
+            </>
+          )}
+        </OwnerDetails>
+        <p className="oc-note">{r.note}</p>
         <OwnerTools section={ownerSection("revenue")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

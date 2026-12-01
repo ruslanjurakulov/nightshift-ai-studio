@@ -57,6 +57,14 @@ export const ownerConsoleEn = {
   retry: "Try again",
   facts: ownerFactsEn,
   assistant: ownerAssistantEn,
+  finance: {
+    trend: "Revenue and expense trend",
+    trendScope: "Cumulative USD sales and provider costs for serving customers in the selected period.",
+    shareOfRevenue: "Share of gross revenue",
+    marginScope: "Gross profit as a share of net revenue",
+    mrrTitle: "Monthly recurring revenue",
+    profitScope: "Gross profit deducts refunds, disputes and customer provider spend. Fees, overhead and taxes are outside this calculation.",
+  },
   paymentActivity: {
     initialSales: "Recorded initial plan sales",
     creditRate: "Recorded credit rate",

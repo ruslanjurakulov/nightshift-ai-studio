@@ -58,6 +58,14 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   retry: "Qayta urinish",
   facts: ownerFactsUz,
   assistant: ownerAssistantUz,
+  finance: {
+    trend: "Daromad va xarajatlar dinamikasi",
+    trendScope: "Tanlangan davrdagi USD savdolari va mijozlarga xizmat ko‘rsatish uchun provayder xarajatlari jamlanmasi.",
+    shareOfRevenue: "Yalpi tushumdagi ulush",
+    marginScope: "Yalpi foydaning sof tushumdagi ulushi",
+    mrrTitle: "Oylik takroriy daromad",
+    profitScope: "Yalpi foyda hisobida qaytarishlar, nizolar va mijozlar uchun provayder xarajatlari chegiriladi. Komissiya, umumiy xarajatlar va soliqlar alohida hisoblanadi.",
+  },
   paymentActivity: {
     initialSales: "Qayd etilgan ilk obuna sotuvlari",
     creditRate: "Hisobga tushgan toʻlovlar ulushi",

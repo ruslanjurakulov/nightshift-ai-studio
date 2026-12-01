@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { coerceBalanceRows, coerceSpendRows, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
 import { resolvePeriod, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
-import type { MoneyRow } from "@/lib/owner-analytics/money";
+import { moneySeries, type MoneyRow } from "@/lib/owner-analytics/money";
+import { financeSeriesTable } from "@/lib/owner-analytics/kpis";
+import { financeSeries } from "@/lib/owner-console/finance";
+import { providerSpendActivity } from "@/lib/owner-console/models";
+import { en } from "@/lib/i18n/en";
 
 const NOW = new Date("2026-11-20T10:00:00Z");
 const OCT = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-10-31" }).period;
@@ -41,6 +45,23 @@ describe("owner analytics costs", () => {
     const gp = grossProfit(money, summarizeSpend([spend({})], OCT), OCT);
     expect(gp).toEqual({ net: 10, spend: 2, grossProfit: 8, margin: 0.8 });
     expect(grossProfit([{ ...money[0], amountMinor: null }], summarizeSpend([spend({})], OCT), OCT).net).toBeNull();
+  });
+
+  it("exports the cumulative finance trend and carries missing amounts forward", () => {
+    const period = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-10-03" }).period;
+    const rows = [
+      sale("2026-10-01T10:00:00Z", 1250),
+      { ...sale("2026-10-02T10:00:00Z", 0), amountMinor: null },
+      sale("2026-10-03T10:00:00Z", 500),
+    ];
+    const revenue = moneySeries(rows, period);
+    const costs = [spend({ day: "2026-10-01", usdKnown: 2.5 }), spend({ day: "2026-10-03" }), spend({ internal: true })];
+    const points = financeSeries(revenue, providerSpendActivity(costs, period).trend);
+    expect(financeSeriesTable(en, points, period, true).rows).toEqual([
+      ["2026-10-01", 12.5, 2.5], ["2026-10-02", null, 2.5], ["2026-10-03", null, 4.5],
+    ]);
+    expect(financeSeries(revenue, providerSpendActivity([...costs, spend({ unpriced: 1 })], period).trend).map(({ cost }) => cost))
+      .toEqual([null, null, null]);
   });
 
   it("gives a month without entered costs no operating result, and flags a partial month", () => {
