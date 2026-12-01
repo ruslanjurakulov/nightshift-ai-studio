@@ -5,7 +5,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import { ALL_CHANNELS_SLUG } from "@/lib/channels";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { OWNER_TOOL_SECTIONS, ownerToolAt, type OwnerToolPath } from "@/lib/owner-console/tool-routes";
-import { ownerAccess } from "@/lib/server/owner-analytics";
+import { requireOwnerConsole } from "@/lib/server/owner-console";
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 type ToolPage = (props: PageProps & { params: Promise<{ channel: string }> }) => React.ReactNode | Promise<React.ReactNode>;
@@ -34,9 +34,10 @@ const pages: Record<OwnerToolPath, () => Promise<{ default: ToolPage }>> = {
 };
 
 export default async function OwnerToolPage({ params, searchParams }: PageProps & { params: Promise<{ section: string; tool: string[] }> }) {
+  await requireOwnerConsole();
   const { section, tool } = await params;
   const path = ownerToolAt(`/owner/${section}/tools/${tool.join("/")}`);
-  if (!path || await ownerAccess() !== "owner") notFound();
+  if (!path) notFound();
 
   const [{ default: Tool }, { t }] = await Promise.all([pages[path](), getDictionary()]);
   const key = OWNER_TOOL_SECTIONS[path];
