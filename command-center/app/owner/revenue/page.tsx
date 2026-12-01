@@ -159,7 +159,6 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
               <h2 className="oc-h2"><CircleDollarSign size={17} aria-hidden />{d.grossProfit}</h2>
             </div>
             <strong><Count n={profit} f={f} format={money} /></strong>
-            <p className="oc-note">{copy.profitScope}</p>
             <OwnerTrendDrawing trend={dailyProfit} className="oc-profit-trend" />
           </section>
         </div>
@@ -180,8 +179,9 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
               </Kpis>
             </>
           )}
+          <p className="oc-note">{r.note}</p>
         </OwnerDetails>
-        <p className="oc-note">{r.note}</p>
+        <p className="oc-note">{copy.profitScope}</p>
         <OwnerTools section={ownerSection("revenue")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

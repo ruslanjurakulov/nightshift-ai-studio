@@ -479,7 +479,7 @@
 .oc-margin-value { margin: -2rem auto 0; z-index: 1; font-size: 1.35rem; font-weight: 700; }
 .oc-margin-card:not(:has(.oc-margin-meter)) .oc-margin-value { margin-block-start: 1rem; }
 .oc-margin-scale { display: flex; justify-content: space-between; width: min(100%, 9rem); margin-block-end: auto; color: var(--color-muted); font-size: .7rem; }
-.oc-finance-summary .oc-trend-card { --oa-series-1: var(--color-ok); --oa-series-2: var(--color-primary); }
+.oc-root[data-dashboard] .oc-finance-summary .oc-trend-card { --oa-series-1: var(--color-ok); --oa-series-2: var(--color-primary); }
 .oc-finance-mrr-reading {
   display: flex;
   align-items: end;
@@ -491,7 +491,7 @@
 }
 .oc-finance-mrr-trend { width: clamp(4rem, 32%, 8rem); flex: none; color: var(--color-ok); }
 .oc-finance-statement .oc-table th { white-space: normal; line-height: 1.3; }
-.oc-finance-statement .oc-table tbody th { background: transparent; color: var(--color-fg); font-weight: 500; }
+.oc-root[data-dashboard] .oc-finance-statement tbody th { background: transparent; color: var(--color-fg); font-weight: 500; }
 .oc-finance-statement .oc-table :is(td, thead th):not(:first-child) { text-align: end; }
 .oc-finance-statement .oc-table [data-total] { background: color-mix(in srgb, var(--color-primary) 9%, var(--oc-surface)); }
 .oc-finance-statement .oc-table [data-tone="ok"] { background: color-mix(in srgb, var(--color-ok) 13%, var(--oc-surface)); }
@@ -508,6 +508,7 @@
   .oc-root[data-dashboard] .oc-finance-summary {
     grid-template-columns: minmax(0, 1.38fr) minmax(0, .72fr) minmax(0, 1fr);
   }
+  .oc-root[data-dashboard] .oc-finance-statement .oc-table :is(th, td) { padding-block: .25rem; }
   .oc-root[data-dashboard] .oc-finance-summary:has(> :nth-child(2):last-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -683,7 +684,6 @@
 .oc-root[data-dashboard] .oc-profit-hero[data-tone="ok"] { --oc-profit-ink: var(--color-ok); }
 .oc-root[data-dashboard] .oc-profit-hero[data-tone="fail"] { --oc-profit-ink: var(--color-fail); }
 .oc-profit-hero strong { margin-block: auto; font-size: 2rem; font-variant-numeric: tabular-nums; }
-.oc-profit-hero .oc-note { max-inline-size: 34ch; }
 .oc-profit-hero .oc-profit-trend {
   position: absolute;
   inset-inline: auto 0;
