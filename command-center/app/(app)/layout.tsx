@@ -249,7 +249,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />
                 {header}
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                  <SideNav operator />
+                  <SideNav operator ownerMenu={ownerAccount && mfa !== "enrol_only"} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
                   <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
                 </div>

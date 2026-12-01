@@ -4,10 +4,11 @@ import Link from "next/link";
 import "./shell/studio-appbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
-import { PROJECTS, sidebarCurrent } from "@/lib/navigation";
+import { PROJECTS } from "@/lib/navigation";
 
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
+import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
 import { Wordmark } from "@/components/site/Wordmark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
@@ -76,13 +77,14 @@ export function Header({
   const { account, stale } = useLiveCreditsState(currentOrgId, credits, creditsReadAt);
 
   const pathname = usePathname();
+  const here = useCustomerCurrent();
 
   // Nightshift Studio is one workspace: its own bar replaces this one (the canvas portals its project bar into the
   // slot), so the page has ONE bar, not the app's plus the canvas's. Every other route keeps its bar unchanged.
   if (pathname === path("/studio")) {
     return (
       <header className="cv-appbar" data-studio-bar="">
-        <div id="studio-bar-slot" className="cv-appbar-slot" data-label={t.nav.studio} />
+        <div id="studio-bar-slot" className="cv-appbar-slot" data-label={here === "nightshiftAi" ? t.nav.nightshiftAi : t.nav.studio} />
         <div className="cv-appbar-tools">
           {/* Nobody is stranded here: the workspace and channel pickers at every width (one combined picker on a phone), and
               the language, view and account controls the full sidebar would have given. */}
@@ -111,8 +113,6 @@ export function Header({
   }
 
   if (!operator) {
-    const section = "/" + pathname.split("/").slice(2).join("/");
-    const here = sidebarCurrent(section);
     const hereLabel = here && here in t.nav ? t.nav[here as keyof typeof t.nav] : null;
     return (
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">

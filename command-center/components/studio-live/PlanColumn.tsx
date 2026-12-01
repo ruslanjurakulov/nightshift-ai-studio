@@ -132,12 +132,13 @@ const cardOf = (nodeId: string) => (/^scene#\d+:(keyframe|clip)$/.test(nodeId) ?
  */
 export function PlanColumn({ initialSession, children, editorScope = null }: {
   initialSession: string | null;
-  children: ReactNode;
+  children?: ReactNode;
   editorScope?: FilmEditorScope | null;
 }) {
   const { t } = useI18n();
   const c = t.studioLive;
   const p = c.plan;
+  const withCanvas = children != null;
   const phone = usePhone();
   const path = useChannelPath();
   const split = useContext(StudioSplitContext);
@@ -155,7 +156,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     lastUrl.current = url;
     setOwn(undefined);
   }, [url]);
-  const trackedSession = own !== undefined ? own.sid : url;
+  const trackedSession = lastUrl.current === url && own !== undefined ? own.sid : url;
   const proposal = offer && params?.get("ai") !== "new" && (!url || url === offer.sessionId)
     && (!trackedSession || trackedSession === offer.sessionId) ? offer : null;
   const session = trackedSession ?? proposal?.sessionId ?? null;
@@ -321,7 +322,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   }, [briefRead, session, urlFilmRaw, heardFilm, briefFilm]);
   // Read only while the plan is on screen: behind My canvas or the Chat tab nothing is polled; the last reading stays, and reading
   // resumes when the plan is shown again (useLiveGraph keeps a reading of the same film across the pause).
-  const onScreen = split ? split.tab === "plan" : view === "plan";
+  const onScreen = split ? split.tab === "plan" : !withCanvas || view === "plan";
   const target = useMemo<LiveTarget | null>(() => (filmId ? { kind: "film", id: filmId } : null), [filmId]);
   const live = useLiveGraph(target, onScreen);
   const filmKey = filmId ? `film:${filmId}` : null;
@@ -449,7 +450,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     setEnter(NONE);
   };
 
-  const showCanvas = (
+  const showCanvas = withCanvas && (
     <button type="button" className="cv-kbtn plan-key" onClick={() => choose("canvas")} data-testid="plan-show-canvas">
       {p.showCanvas}
     </button>
@@ -562,7 +563,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     );
 
   // What is on screen: the page's tabs below 1024 px, this column's own switch at a desk.
-  const shown: ColumnView = split ? (split.tab === "canvas" ? "canvas" : "plan") : view;
+  const shown: ColumnView = !withCanvas ? "plan" : split ? (split.tab === "canvas" ? "canvas" : "plan") : view;
   const absent = items?.absent ?? [];
   // "…in this plan" before Create, "…in this film" once it is being made (Pixel L2).
   const ab = making ? p.absentFilm : p.absent;
@@ -570,7 +571,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
 
   return (
     <div className="plan-col" data-view={shown} data-testid="studio-plan-column">
-      {split ? null : (
+      {!split && withCanvas && (
       <SegTabs
         items={[
           { id: "plan" as const, label: p.plan },
@@ -591,11 +592,12 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
       </p>
       <div className="plan-col-stack">
         {shown === "plan" ? (
-          <section {...tabPanelProps("plan-col", "plan")} className="cv-root lv-root plan-root" data-testid="plan-board-pane" data-phase={phase ?? "end"} data-stage={model?.stage}>
+          <section {...(withCanvas && !split ? tabPanelProps("plan-col", "plan") : {})} className="cv-root lv-root plan-root" data-testid="plan-board-pane" data-phase={phase ?? "end"} data-stage={model?.stage}>
             <header className="plan-head">
               <h2 className="ds-t-heading-xl plan-title" ref={titleRef} tabIndex={-1}>
                 {brief?.title || p.title}
               </h2>
+              {!withCanvas && <Link className="cv-kbtn plan-key" href={path("/studio")}>{p.showCanvas}</Link>}
               {statusLine ? (
                 <p className="ds-t-caption plan-status" role={statusLine.alert ? "alert" : "status"} data-testid={statusLine.id}>
                   {statusLine.text}
@@ -657,7 +659,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
             {!showingProposals && items && absentLine ? <p className="ds-t-caption plan-absent">{absentLine}</p> : null}
           </section>
         ) : null}
-        <div
+        {withCanvas && <div
           {...tabPanelProps("plan-col", "canvas")}
           className="plan-col-canvas"
           inert={shown !== "canvas"}
@@ -666,7 +668,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
           data-testid="plan-canvas-pane"
         >
           <CanvasActiveContext.Provider value={shown === "canvas"}>{children}</CanvasActiveContext.Provider>
-        </div>
+        </div>}
       </div>
     </div>
   );

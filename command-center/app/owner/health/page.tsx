@@ -34,7 +34,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
     );
   }
   const b = block(load.facts.health);
-  const tools = <OwnerTools section={ownerSection("health")} c={c} note={hz.ci} />;
+  const tools = <OwnerTools section={ownerSection("health")} c={c} nav={t.nav} note={hz.ci} />;
   if (!b.ok) {
     return <OwnerPage {...head}><div className="oc-stack"><Gap why={b.why} f={f} />{tools}</div></OwnerPage>;
   }

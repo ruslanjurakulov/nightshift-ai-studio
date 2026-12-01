@@ -280,7 +280,7 @@ export const TRENDS = "/trends";
 /** The customer's projects: Nightshift Studio's project shelf (the canvas projects and the editor's), which /editor redirects to. */
 export const PROJECTS = "/studio?shelf=projects";
 
-/** Nightshift AI opens a new conversation beside the canvas when the workspace enables chat. */
+/** Nightshift AI opens a new conversation with its own plan when the workspace enables chat. */
 export const NIGHTSHIFT_AI_ENTRY: NavItem = { href: "/studio?ai=new", key: "nightshiftAi" };
 
 export const CUSTOMER_RAIL: readonly NavItem[] = [

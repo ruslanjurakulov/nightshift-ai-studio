@@ -40,12 +40,14 @@ export function StudioSplit({
   initialSession = null,
   dockScope,
   dockEntry = null,
+  withCanvas = true,
 }: {
   chat: ReactNode;
   column: ReactNode;
   initialSession?: string | null;
   dockScope: string;
   dockEntry?: string | null;
+  withCanvas?: boolean;
 }) {
   const { t } = useI18n();
   const p = t.studioLive.plan;
@@ -66,7 +68,8 @@ export function StudioSplit({
   const chatPane = useRef<HTMLDivElement>(null);
   const [offer, setOffer] = useState<ScenarioOffer | null>(null);
   const scenarios = useMemo(() => ({ offer, setOffer }), [offer]);
-  const shownTab = collapsed && tab === "chat" ? (hasPlan || phase || offer ? "plan" : "canvas") : tab;
+  const shownTab = !withCanvas && tab === "canvas" ? "plan"
+    : collapsed && tab === "chat" ? (!withCanvas || hasPlan || phase || offer ? "plan" : "canvas") : tab;
   const rootRef = useRef<HTMLDivElement>(null);
   const focusTab = useRef<SplitTab | null>(null);
   const tabRef = useRef(shownTab);
@@ -204,7 +207,7 @@ export function StudioSplit({
               items={[
                 ...(collapsed ? [] : [{ id: "chat" as const, label: p.views.chat, dot: unread ? p.views.unread : undefined }]),
                 { id: "plan" as const, label: p.views.plan },
-                { id: "canvas" as const, label: p.canvas },
+                ...(withCanvas ? [{ id: "canvas" as const, label: p.canvas }] : []),
               ]}
               value={shownTab}
               onChange={setTab}

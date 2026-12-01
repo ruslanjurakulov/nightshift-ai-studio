@@ -3,26 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bell, Bot, ChevronDown, Coins, CreditCard, LayoutDashboard, Plug, ScrollText, ShieldCheck, Users } from "lucide-react";
+import { Bell, ChevronDown, ScrollText, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
-import { OWNER_SECTIONS, currentOwnerSection, type OwnerSectionKey } from "@/lib/owner-console/nav";
+import { currentOwnerSection } from "@/lib/owner-console/nav";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { SkipLink } from "@/components/shell/SkipLink";
 import { OwnerDesktopControls } from "./OwnerDesktopControls";
+import { OwnerSectionLinks } from "./OwnerSectionLinks";
 import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 import "./owner-dashboard.css";
-
-const ICONS: Record<OwnerSectionKey, typeof Users> = {
-  overview: LayoutDashboard,
-  users: Users,
-  revenue: Coins,
-  subscriptions: CreditCard,
-  providers: Plug,
-  health: Activity,
-  ai: Bot,
-  settings: ShieldCheck,
-};
 
 /**
  * The Owner Console's frame: a narrow sidebar (from `lg`) with the seven sections and, at its foot, the account switcher;
@@ -51,7 +41,7 @@ export function OwnerShell({
   // On a phone the current section can sit past the edge of the scrolling row: bring it into view (instantly, so reduced
   // motion needs nothing of its own).
   useEffect(() => {
-    row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    row.current?.querySelector('[aria-current]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [current]);
 
   useEffect(() => {
@@ -71,18 +61,7 @@ export function OwnerShell({
     };
   }, [open]);
 
-  const links = OWNER_SECTIONS.map((s) => {
-    const Icon = ICONS[s.key];
-    const on = s.key === current;
-    return (
-      <li key={s.key}>
-        <Link href={s.href} className="oc-link" aria-current={on ? "page" : undefined} data-section={s.key}>
-          <Icon aria-hidden className="size-4 shrink-0" strokeWidth={1.8} />
-          <span>{c.nav[s.key]}</span>
-        </Link>
-      </li>
-    );
-  });
+  const links = <OwnerSectionLinks nav={c.nav} current={current} className="oc-link" />;
 
   return (
     <div className="oc-root" data-dashboard={dashboard || undefined} data-section={current ?? undefined}>

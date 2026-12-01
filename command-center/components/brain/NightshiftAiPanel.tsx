@@ -404,7 +404,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
-  // Set when the panel itself took a gone conversation off the URL: the page comes back without ?brain=, which is no reason to
+  // Set when the panel itself took a gone conversation off the URL: the page comes back into the fresh AI view, with no reason to
   // read again (that would open the latest conversation in place of the new chat the person was left with).
   const dropped = useRef(false);
 
@@ -443,6 +443,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       if (u.searchParams.get("brain") !== sid) return;
       u.searchParams.delete("brain");
       u.searchParams.delete("film");
+      const view = u.searchParams.get("view");
+      if (view !== "live" && view !== "timeline") u.searchParams.set("ai", "new");
       // Only a page that was drawn with ?brain= comes back with different props; otherwise there is no re-read to skip.
       if (initialSession) dropped.current = true;
       routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
@@ -738,7 +740,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (idea) setPrefill(idea);
     const u = new URL(window.location.href);
     u.searchParams.delete("idea");
-    u.searchParams.delete("ai");
     window.history.replaceState(null, "", u.toString());
   }, [takeIdea]);
 
@@ -1305,19 +1306,24 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     clearBrainActivity();
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
+    const previous = u.href;
+    const wasFresh = u.searchParams.get("ai") === "new" && !u.searchParams.has("brain") && !u.searchParams.has("film");
     const researchEntry = isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM));
     if (researchEntry) {
       leaveResearchDraft({ discard: true });
       u.searchParams.delete(RESEARCH_STARTER_PARAM);
     }
-    if (!u.searchParams.has("brain")) {
-      if (researchEntry) window.history.replaceState(null, "", u.toString());
+    u.searchParams.delete("film");
+    // Refresh the server props so the plan drops the old conversation too.
+    u.searchParams.delete("brain");
+    u.searchParams.delete("prompt");
+    u.searchParams.delete("idea");
+    u.searchParams.set("ai", "new");
+    if (u.href === previous) return;
+    if (wasFresh) {
+      window.history.replaceState(null, "", u.toString());
       return;
     }
-    u.searchParams.delete("film");
-    // The same path as forget(): the canvas draws ?brain= from the page's props, so a history.replaceState left it drawing the old
-    // conversation beside the new chat (#900's leftover). A replace, so Back does not return to it; the re-read it causes is skipped.
-    u.searchParams.delete("brain");
     if (initialSession) dropped.current = true;
     routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
   };

@@ -103,9 +103,13 @@ describe("the Studio section", () => {
     const catalog = vi.spyOn(upsell, "loadUpsellCatalog").mockResolvedValue(null);
     try {
       const entry = await StudioPage({ searchParams: Promise.resolve({ ai: "new" }) });
-      const props = (entry as ReactElement<{ chat: ReactElement<{ fresh: boolean }>; dockEntry: string }>).props;
+      const props = (entry as ReactElement<{ chat: ReactElement<{ fresh: boolean }>; dockEntry: string; withCanvas: boolean; column: ReactElement<{ children?: ReactNode }> }>).props;
       expect(props.dockEntry).toBe("new");
       expect(props.chat.props.fresh).toBe(true);
+      expect(props.withCanvas).toBe(false);
+      expect(props.column.props.children).toBeUndefined();
+      const studio = await StudioPage({ searchParams: Promise.resolve({}) });
+      expect(studio.props).not.toHaveProperty("chat");
       expect(catalog).not.toHaveBeenCalled();
     } finally {
       catalog.mockRestore();

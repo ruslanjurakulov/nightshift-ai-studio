@@ -313,12 +313,12 @@ describe("Nightshift AI panel: the plan's lease (0211), followed across tabs and
     expect(screen.queryByText(en.history.noAnswer)).toBeNull();
   });
 
-  it("+ New takes ?brain= off through the router (the canvas follows), never a history.replaceState it cannot see", async () => {
-    window.history.replaceState(null, "", `/chronos/studio?brain=${S1}`);
+  it("New chat clears the old conversation and prompt while staying in Nightshift AI", async () => {
+    window.history.replaceState(null, "", `/chronos/studio?brain=${S1}&prompt=old`);
     mountProposal();
     await screen.findByText("Alpha");
     fireEvent.click(screen.getAllByRole("button", { name: en.shell.newChat })[0]);
-    expect(replace).toHaveBeenCalledWith("/chronos/studio", { scroll: false });
+    expect(replace).toHaveBeenCalledWith("/chronos/studio?ai=new", { scroll: false });
     window.history.replaceState(null, "", "/");
   });
 });

@@ -169,7 +169,7 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
           )}
           {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} period={load.period} t={t} route="/owner/subscriptions" />}
         </OwnerDetails>
-        <OwnerTools section={ownerSection("subscriptions")} c={c} note={f.moreTools} />
+        <OwnerTools section={ownerSection("subscriptions")} c={c} nav={t.nav} note={f.moreTools} />
       </div>
     </OwnerPage>
   );

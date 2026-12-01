@@ -37,7 +37,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
     );
   }
   const b = block(load.facts.people);
-  const tools = <OwnerTools section={ownerSection("users")} c={c} note={f.moreTools} />;
+  const tools = <OwnerTools section={ownerSection("users")} c={c} nav={t.nav} note={f.moreTools} />;
   if (!b.ok) {
     return <OwnerPage {...head}><div className="oc-stack"><Gap why={b.why} f={f} />{tools}</div></OwnerPage>;
   }
