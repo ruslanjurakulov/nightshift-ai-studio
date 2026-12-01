@@ -9,14 +9,16 @@ import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
 
 export function OwnerTrendCard({
-  title, series, unit, t, detail, toolbar,
+  title, series, unit, t, detail, toolbar, description, unavailable,
 }: {
   title: string;
-  series: Series[];
+  series: Series[] | null;
+  description?: string;
+  unavailable?: string;
   unit: "usd" | "count";
   t: Dictionary;
   detail: { href: string; label: string };
-  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.signups" };
+  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.signups" | "usage.series" };
 }) {
   const d = t.ownerAnalytics;
   // Keep the exported calendar days stable even when the page stays open across midnight.
@@ -38,13 +40,16 @@ export function OwnerTrendCard({
                 >{label}</Link>
               ))}
             </nav>
-            <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />
+            {series && <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />}
           </div>
         ) : (
           <Link href={detail.href} className="oc-tool" aria-label={detail.label}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
         )}
       </div>
-      <DrillChart title={title} unit={unit} area series={series} />
+      {description && <p className="oc-note">{description}</p>}
+      {series
+        ? <DrillChart title={title} unit={unit} area series={series} />
+        : <p className="oc-note" role="status">{unavailable ?? d.readFailed}</p>}
       {toolbar && <Link href={detail.href} className="oc-tool oc-action-link">{detail.label}<ArrowUpRight size={14} aria-hidden /></Link>}
     </section>
   );

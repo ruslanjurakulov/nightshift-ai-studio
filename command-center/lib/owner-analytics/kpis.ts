@@ -272,17 +272,26 @@ export function jobsTable(d: D, jobs: JobRow[], p: Period, present: boolean): Ta
   };
 }
 
-export function jobsSeries(jobs: JobRow[], p: Period): Array<{ x: string; ok: number; failed: number }> {
+export function jobsSeries(jobs: JobRow[], p: Period, includeInternal = false): Array<{ x: string; ok: number; failed: number }> {
   const bucket = bucketFor(p.days);
   const acc = new Map(bucketKeys(p).map((k) => [k, { ok: 0, failed: 0 }]));
   for (const j of jobs) {
-    if (j.internal) continue;
+    if (j.internal && !includeInternal) continue;
     const a = acc.get(bucketKey(j.day, bucket));
     if (!a) continue;
     if (j.status === "completed") a.ok += j.jobs;
     else if (j.status === "failed" || j.status === "cancelled" || j.status === "expired") a.failed += j.jobs;
   }
   return [...acc.entries()].map(([x, v]) => ({ x, ...v }));
+}
+
+export function jobsSeriesTable(d: D, jobs: JobRow[], p: Period, present: boolean, includeInternal: boolean): Table {
+  return {
+    name: d.jobsOverTime,
+    preamble: preamble(d, d.jobsOverTime, p, present),
+    columns: [d.date, d.jobsSucceeded, d.jobsFailed],
+    rows: jobsSeries(jobs, p, includeInternal).map(({ x, ok, failed }) => [x, ok, failed]),
+  };
 }
 
 export { previousPeriod, tashkentDay };

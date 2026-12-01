@@ -592,3 +592,49 @@
 .oc-payment-page { display: flex; gap: .35rem; }
 .oc-payment-page .oc-tool { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
 .oc-payment-page .oc-tool:disabled { opacity: .48; cursor: default; }
+
+.oc-health-grid > .oc-revenue-chart,
+:root[data-theme="dark"] .oc-health-grid > .oc-revenue-chart {
+  --oa-series-1: var(--color-ok);
+  --oa-series-2: var(--color-fail);
+}
+.oc-health-refresh { min-height: 44px; }
+.oc-health-card .oc-table th[scope="row"],
+.oc-health-workers .oc-table th[scope="row"] {
+  background: transparent;
+  color: var(--color-fg);
+  font-size: inherit;
+  vertical-align: top;
+}
+.oc-health-card .oc-table tr:last-child th,
+.oc-health-workers .oc-table tr:last-child th { border-bottom: 0; }
+.oc-health-queue-notes, .oc-health-alerts { display: grid; gap: .45rem; margin: 0; }
+.oc-health-queue-notes > div, .oc-health-alerts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: .45rem .65rem;
+  border-radius: .45rem;
+  background: var(--color-panel-2);
+}
+.oc-health-queue-notes dt, .oc-health-alerts dt { color: var(--color-muted); font-size: .85rem; }
+.oc-health-queue-notes dd, .oc-health-alerts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.oc-health-alerts [data-tone="fail"] dd { color: var(--color-fail); }
+.oc-health-alerts [data-tone="warn"] dd { color: var(--color-warn); }
+.oc-health-workers { scroll-margin-block-start: 8rem; }
+.oc-health-workers .oc-table-wrap { max-block-size: 19rem; }
+.oc-health-workers .oc-table thead th { position: sticky; top: 0; }
+.oc-health-status {
+  display: inline-block;
+  padding: .12rem .45rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: .76rem;
+  white-space: nowrap;
+}
+.oc-health-status[data-tone="ok"] { color: var(--color-ok); background: color-mix(in srgb, var(--color-ok) 10%, transparent); }
+.oc-health-status[data-tone="warn"] { color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 10%, transparent); }
+@media (min-width: 70rem) {
+  .oc-health-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+}

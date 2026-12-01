@@ -12,6 +12,7 @@ import { en } from "../lib/i18n/en";
 import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
 import type { OwnerFacts } from "../lib/owner-console/facts-types";
+import { resolvePeriod } from "../lib/owner-analytics/period";
 import type { PlanLine } from "../lib/owner-analytics/payment-plan";
 import { healthView, peopleView, num, channelNeedsLook } from "../lib/owner-console/facts-view";
 import { whyText } from "../components/owner-console/OwnerFacts";
@@ -227,6 +228,27 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).toContain(en.ownerConsole.facts.health.needsLook);
     expect(out).toContain(en.ownerConsole.facts.health.ci);
   });
+  it("health: a partial worker or queue response never becomes a measured total", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.workers = undefined;
+    f.health.value.queues = { creative: { queued: 3 } };
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    const kpis = out.split('<dl class="oc-kpis">')[1].split("</dl>")[0];
+    expect(kpis.match(/oc-tag-unknown/g)).toHaveLength(3);
+    expect(out).not.toContain(en.ownerConsole.facts.health.noWorkers);
+  });
+
+  it("health: a truncated 30-day job trend retains the 7-day choice and removes its CSV", async () => {
+    const { period } = resolvePeriod("30d", new Date(AS_OF));
+    s.load = { ok: true, facts: facts(), jobsTrend: { series: null, period, truncated: true } };
+    const out = await html(await pages.health());
+    expect(out).toContain(en.ownerConsole.facts.health.jobTrendLimited);
+    expect(out).toContain('href="/owner/health?period=7d"');
+    expect(out).not.toContain(en.ownerAnalytics.exportCsv);
+  });
+
 });
 
 describe("reading the facts", () => {
