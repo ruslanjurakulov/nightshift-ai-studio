@@ -1,3 +1,4 @@
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { ArrowUpRight, Wallet } from "lucide-react";
 import Link from "next/link";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
@@ -65,7 +66,7 @@ export function OwnerProviderBalance({ providers, c, locale, selected, controls,
                 {p.topUp}<ArrowUpRight size={14} aria-hidden /><span className="sr-only"> {p.newTab}</span>
               </a>
             )}
-            <Link href="/owner-analytics/runway" className="oc-tool">{c.tools.runway}<ArrowUpRight size={14} aria-hidden /></Link>
+            <Link href={ownerToolHref("/owner-analytics/runway")} className="oc-tool">{c.tools.runway}<ArrowUpRight size={14} aria-hidden /></Link>
           </div>
         </>
       ) : <p className="oc-note">{p.none}</p>}

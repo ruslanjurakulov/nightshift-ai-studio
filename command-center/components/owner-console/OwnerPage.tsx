@@ -1,3 +1,4 @@
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { Dictionary } from "@/lib/i18n";
@@ -53,7 +54,7 @@ export function OwnerTools({ section, c, nav, note }: { section: OwnerSection; c
           <ul role="list" className="oc-tools">
             {tools.map((tool) => (
               <li key={tool.href}>
-                <Link href={tool.href} className="oc-tool">
+                <Link href={ownerToolHref(tool.href)} className="oc-tool">
                   {tool.label}
                   <span aria-hidden>→</span>
                 </Link>
@@ -66,7 +67,7 @@ export function OwnerTools({ section, c, nav, note }: { section: OwnerSection; c
         <details className="oc-advanced w-full" data-owner-tool-directory={section.key}>
           <summary><span>{c.facts.moreTools}</span><ChevronDown size={16} aria-hidden /></summary>
           <ul role="list" className="oc-tools px-3 py-2">
-            {extra.map(({ href, label }) => <li key={href}><Link href={href} className="oc-tool" prefetch={false}>{label}<span aria-hidden>→</span></Link></li>)}
+            {extra.map(({ href, label }) => <li key={href}><Link href={ownerToolHref(href)} className="oc-tool" prefetch={false}>{label}<span aria-hidden>→</span></Link></li>)}
           </ul>
         </details>
       )}

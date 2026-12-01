@@ -1,3 +1,4 @@
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import Link from "next/link";
 import { ExportButtons } from "@/components/owner-analytics/Controls";
@@ -36,13 +37,13 @@ export function OwnerTrendCard({
           <div className="oc-chart-controls">
             <OwnerPeriodLinks route={toolbar.route} period={toolbar.period} d={d} />
             {series && <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />}
-            <Link href={detail.href} className="oc-tool oc-trend-detail" aria-label={detail.label} title={detail.label}>
+            <Link href={ownerToolHref(detail.href)} className="oc-tool oc-trend-detail" aria-label={detail.label} title={detail.label}>
               <span className="oc-panel-detail-label">{detail.label}</span>
               <ArrowUpRight size={15} aria-hidden />
             </Link>
           </div>
         ) : (
-          <Link href={detail.href} className="oc-tool" aria-label={detail.label}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
+          <Link href={ownerToolHref(detail.href)} className="oc-tool" aria-label={detail.label}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
         )}
       </div>
       {description && <p className="oc-note">{description}</p>}

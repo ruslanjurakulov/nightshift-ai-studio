@@ -245,12 +245,6 @@ export function minutesAgo(iso: string | null, now: number = Date.now()): number
   return Math.max(0, Math.floor((now - t) / 60_000));
 }
 
-/** Where the 14-day spark line sits, 0..1 per day; all zeros stay a flat line (never scaled up to look busy). */
-export function sparkPoints(daily: readonly DayPoint[]): number[] {
-  const max = Math.max(0, ...daily.map((d) => d.credits));
-  return daily.map((d) => (max > 0 ? Math.max(0, d.credits) / max : 0));
-}
-
 /** What a read of brain_org_facts ends as. Four outcomes that never blur. */
 export type BrainFactsRead =
   | { state: "ok"; facts: BrainFacts }

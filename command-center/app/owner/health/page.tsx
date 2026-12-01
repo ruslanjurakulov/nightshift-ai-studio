@@ -1,3 +1,4 @@
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { Activity, ArrowUpRight, BellRing, Database, ListOrdered, MonitorCog, RefreshCw, Server } from "lucide-react";
 import Link from "next/link";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
@@ -140,7 +141,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
           <section className="oc-card oc-health-card">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><BellRing size={17} aria-hidden />{hz.recentIncidents}</h2>
-              <Link href="/alerts" className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
+              <Link href={ownerToolHref("/alerts")} className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
             </div>
             <p className="oc-note">{hz.alertsNote}</p>
             <dl className="oc-infra-tile-strip">
@@ -175,7 +176,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
           <section className="oc-card oc-health-card" id="background-jobs">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><MonitorCog size={17} aria-hidden />{hz.backgroundJobs}</h2>
-              <Link href="/jobs" className="oc-tool">{c.tools.jobs}<ArrowUpRight size={14} aria-hidden /></Link>
+              <Link href={ownerToolHref("/jobs")} className="oc-tool">{c.tools.jobs}<ArrowUpRight size={14} aria-hidden /></Link>
             </div>
             <Table caption={hz.queues} head={[hz.queueType, hz.queued, hz.running, hz.failed24, hz.oldest]}>
               {queues.map(({ label, facts }) => (

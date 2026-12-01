@@ -1,3 +1,4 @@
+import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { ArrowUpRight, ChartNoAxesCombined, CircleDollarSign, FileText, Layers3, Receipt, Wallet } from "lucide-react";
 import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, OwnerTrendDrawing, Table } from "@/components/owner-console/OwnerFacts";
@@ -140,7 +141,7 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
           <section className="oc-card oc-finance-statement">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><FileText size={16} aria-hidden />{c.dashboard.financeSnapshot}</h2>
-              <Link href={`/owner-analytics/costs?period=${range}`} className="oc-tool" aria-label={d.tabCosts} title={d.tabCosts}>
+              <Link href={ownerToolHref(`/owner-analytics/costs?period=${range}`)} className="oc-tool" aria-label={d.tabCosts} title={d.tabCosts}>
                 <ArrowUpRight size={15} aria-hidden />
               </Link>
             </div>
