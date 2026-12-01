@@ -44,10 +44,19 @@ describe("owner model analytics", () => {
       { day: null, provider: "undated", cost_rows: 1, usd_known: 4, unpriced_count: 0 },
     ]);
     expect(providerSpendActivity(spend, period)).toEqual({
-      usd: 3, incomplete: true, top: [{ provider: "one", usd: 3 }, { provider: "two", usd: null }],
+      usd: 3, incomplete: true, trend: null, top: [{ provider: "one", usd: 3 }, { provider: "two", usd: null }],
     });
-    expect(providerSpendActivity(spend.filter((row) => row.day === null), period)).toEqual({ usd: null, incomplete: true, top: [] });
+    expect(providerSpendActivity(spend.filter((row) => row.day === null), period)).toEqual({ usd: null, incomplete: true, trend: null, top: [] });
     expect(providerSpendActivity(spend.filter((row) => row.internal).map((row) => ({ ...row, day: null })), period))
-      .toEqual({ usd: 0, incomplete: false, top: [] });
+      .toMatchObject({ usd: 0, incomplete: false, top: [] });
+  });
+
+  it("puts priced customer costs in the matching day and withholds incomplete trends", () => {
+    const period = resolvePeriod("7d", new Date("2026-11-30T09:00:00Z")).period;
+    const single = { day: period.endDay, source: "creative" as const, provider: "aurora", model: "a",
+      internal: false, costRows: 1, usdKnown: 8, unpriced: 0 };
+    expect(providerSpendActivity([single, { ...single, internal: true, usdKnown: 50 }], period).trend)
+      .toEqual([0, 0, 0, 0, 0, 0, 8]);
+    expect(providerSpendActivity([{ ...single, unpriced: 1 }], period).trend).toBeNull();
   });
 });

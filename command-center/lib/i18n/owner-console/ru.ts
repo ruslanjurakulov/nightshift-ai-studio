@@ -59,6 +59,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
   facts: ownerFactsRu,
   assistant: ownerAssistantRu,
   paymentActivity: {
+    recentExceptions: "Недавние отклонения по платежам",
     title: "История платежей",
     search: "Поиск по недавним платежам",
     all: "Все события",

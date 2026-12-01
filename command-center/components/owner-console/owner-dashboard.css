@@ -46,12 +46,12 @@
   --oc-rule: var(--color-border);
 }
 :root:not([data-theme="light"]) .oc-root[data-dashboard] {
-  --oc-canvas: #100e1d;
+  --oc-canvas: #0e1020;
   --oc-rail: #0d0b18;
-  --oc-surface: #151329;
+  --oc-surface: #13162b;
   --oc-surface-raised: #211b37;
   --oc-rule: #433365;
-  --oc-panel-glass: linear-gradient(148deg, #201a39, var(--oc-surface) 48%, #18152f);
+  --oc-panel-glass: linear-gradient(149deg, #211d3c, var(--oc-surface) 47%, #16172f);
   background: radial-gradient(ellipse at 58% -17%, #542e9766 0%, transparent 48%), var(--oc-canvas);
 }
 .oc-root[data-dashboard] .oc-page { gap: var(--oc-gap); padding-block-end: 1.25rem; }
@@ -156,10 +156,10 @@
     pointer-events: none;
     inset: 0;
     background:
-      radial-gradient(ellipse 170% 115% at 2% -4%, transparent 52%, #573cff33 53%, #b37bff91 54%, #704df83a 55%, transparent 57%),
-      radial-gradient(ellipse 180% 55% at -38% 104%, #106f6032 45%, #54eaca29 54%, #5affce85 55%, #365ad53c 56%, transparent 57%),
+      radial-gradient(ellipse 160% 67% at 106% 23%, transparent 49%, #643eff43 52%, #c399ffb8 53%, #6635f55e 54%, transparent 57%),
+      radial-gradient(ellipse 192% 45% at 114% 28%, transparent 54%, #4779ef42 56%, #53f2c8a9 57%, #27836b36 60%, transparent 64%),
       linear-gradient(165deg, #1f1840, transparent 39%, #161127 83%);
-    mask-image: linear-gradient(transparent 28%, black 60%, black 84%, transparent);
+    mask-image: linear-gradient(transparent 23%, black 45%, black 77%, transparent);
   }
   .oc-root[data-dashboard] .oc-side .oc-link { min-height: 34px; font-size: .77rem; }
   .oc-root[data-dashboard] .oc-brand { min-height: 39px; }
@@ -172,7 +172,7 @@
   }
   :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-desktop-top {
     background:
-      radial-gradient(ellipse 28% 760% at 30% -690%, #38265c 90%, #bd82ffbc 95%, #6631e8b0 96%, #261745a1 98%, transparent),
+      radial-gradient(ellipse 14% 230% at 34% -84%, #3e257766 61%, #9761e48f 69%, #c993ffca 72%, #7527f271 75%, transparent 86%),
       var(--oc-panel-glass);
   }
   .oc-root[data-dashboard] .oc-desktop-top .oc-context {
@@ -418,4 +418,48 @@
     color: var(--oc-metric-ink);
   }
   .oc-kpi-spark svg { width: 100%; filter: drop-shadow(0 0 3px currentColor); }
+}
+
+.oc-record-list { display: grid; gap: .3rem; padding: 0; margin: 0; list-style: none; }
+.oc-record-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem .5rem;
+  padding: .45rem 0;
+  border-block-end: 1px solid var(--oc-rule);
+}
+.oc-record-list li:last-child { border-block-end: 0; }
+.oc-root[data-dashboard] .oc-kpi[data-tone="ok"] { --oc-metric-ink: var(--color-ok); }
+
+@media (min-width: 64rem) {
+  .oc-root[data-dashboard] .oc-head > .oc-actions { align-items: center; gap: .45rem; }
+  .oc-root[data-dashboard] .oc-head .oc-asof {
+    border: 1px solid var(--oc-rule);
+    border-radius: .36rem;
+    padding: .3rem .47rem;
+    background: var(--oc-panel-glass, var(--oc-surface));
+  }
+  .oc-root[data-dashboard] :is(.oc-model-usage, .oc-payment-card) .oc-table-wrap {
+    max-block-size: 12rem;
+  }
+  .oc-root[data-dashboard] :is(.oc-model-usage, .oc-payment-card) .oc-table thead th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+  }
+  .oc-root[data-dashboard] .oc-advanced > summary { min-height: 34px; }
+  .oc-root[data-dashboard] .oc-audit-bars { height: 3.65rem; }
+  .oc-root[data-dashboard] .oc-security-trail .oc-note { line-height: 1.25; }
+  .oc-root[data-dashboard] .oc-security-trail .oc-table td { line-height: 1.26; }
+}
+@media (min-width: 75rem) {
+  .oc-ledger-grid { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .oc-ledger-grid:has(> :nth-child(2)) { grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr); }
+  .oc-ledger-grid .oc-metric-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+:root:not([data-theme="light"]) .oc-root[data-dashboard] .oa-trend-line {
+  filter: drop-shadow(0 0 2.5px #a379f794);
 }

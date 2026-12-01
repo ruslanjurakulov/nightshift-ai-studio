@@ -3,7 +3,7 @@ import { OwnerPaymentsTable } from "@/components/owner-console/OwnerPaymentsTabl
 import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
 import { Banknote, CircleAlert, CreditCard, UserMinus } from "lucide-react";
 import { OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
+import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, when } from "@/components/owner-console/OwnerFacts";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { selectionQuery } from "@/lib/owner-analytics/period";
@@ -43,19 +43,19 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
   const payments = load.facts.revenue;
   const n = (value: number) => int(value, locale);
   const activity = load.paymentActivity;
+  const recentExceptions = activity?.rows.filter(({ event }) => event !== "sale").slice(0, 3);
   const d = t.ownerAnalytics;
   const events = { sale: d.eventSale, refund: d.eventRefund, dispute: d.eventDispute, uncredited: d.eventUncredited };
   const tones = { sale: "ok", refund: "warn", dispute: "fail", uncredited: "warn" } as const;
   const exportQuery = load.period ? selectionQuery({ current: { ...load.period, preset: "custom" }, compare: false }) : undefined;
 
   return (
-    <OwnerPage {...head}>
+    <OwnerPage {...head} actions={<AsOf iso={load.facts.as_of} f={f} />}>
       <div className="oc-stack">
-        <AsOf iso={load.facts.as_of} f={f} />
         <Kpis>
           <Kpi label={users.paying} icon={<CreditCard size={16} />}><Count n={people?.payingTotal ?? null} f={f} format={n} /></Kpi>
-          <Kpi label={users.pastDue} icon={<CircleAlert size={16} />}><Count n={people?.pastDue ?? null} f={f} format={n} /></Kpi>
-          <Kpi label={users.canceled30} icon={<UserMinus size={16} />}><Count n={people?.canceledD30 ?? null} f={f} format={n} /></Kpi>
+          <Kpi label={users.pastDue} tone="warn" icon={<CircleAlert size={16} />}><Count n={people?.pastDue ?? null} f={f} format={n} /></Kpi>
+          <Kpi label={users.canceled30} tone="fail" icon={<UserMinus size={16} />}><Count n={people?.canceledD30 ?? null} f={f} format={n} /></Kpi>
           <Kpi label={f.kpi.mrr} icon={<Banknote size={16} />}>
             {payments.state === "unknown"
               ? <Gap why={payments.why} f={f} inline />
@@ -82,21 +82,36 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
             )}
           </div>
         )}
-        <section className="oc-card oc-payment-card oc-revenue-chart">
-          <div className="oc-chart-head">
-            <h2 className="oc-h2"><CreditCard size={17} aria-hidden />{c.paymentActivity.title}</h2>
-            {activity && exportQuery !== undefined && (
-              <div className="oc-chart-controls">
-                <ExportButtons what="revenue.events" query={exportQuery} reauthMinutes={EXPORT_REAUTH_MINUTES}
-                  title={c.paymentActivity.title} formats={["csv"]} key={exportQuery}
-                />
-              </div>
-            )}
-          </div>
-          {activity
-            ? <OwnerPaymentsTable activity={activity} key={`${exportQuery}:${activity.present}`} />
-            : <p className="oc-note">{payments.state === "unknown" ? f.why.readFailed : payments.value.truncated ? revenue.truncated : d.readFailed}</p>}
-        </section>
+        <div className="oc-dashboard-grid oc-ledger-grid">
+          <section className="oc-card oc-payment-card oc-revenue-chart">
+            <div className="oc-chart-head">
+              <h2 className="oc-h2"><CreditCard size={17} aria-hidden />{c.paymentActivity.title}</h2>
+              {activity && exportQuery !== undefined && (
+                <div className="oc-chart-controls">
+                  <ExportButtons what="revenue.events" query={exportQuery} reauthMinutes={EXPORT_REAUTH_MINUTES}
+                    title={c.paymentActivity.title} formats={["csv"]} key={exportQuery}
+                  />
+                </div>
+              )}
+            </div>
+            {activity
+              ? <OwnerPaymentsTable activity={activity} key={`${exportQuery}:${activity.present}`} />
+              : <p className="oc-note">{payments.state === "unknown" ? f.why.readFailed : payments.value.truncated ? revenue.truncated : d.readFailed}</p>}
+          </section>
+          {recentExceptions && recentExceptions.length > 0 && (
+            <section className="oc-card">
+              <div className="oc-chart-head"><h2 className="oc-h2"><CircleAlert size={15} aria-hidden />{c.paymentActivity.recentExceptions}</h2></div>
+              <ul className="oc-record-list">
+                {recentExceptions.map((row, index) => (
+                  <li key={`${row.at}:${index}`}>
+                    <span className="oc-payment-event" data-event={row.event}>{events[row.event]}</span>
+                    <span className="oc-note"><bdi>{row.provider === "unknown" ? d.unknown : row.provider}</bdi> · {when(row.at, f)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
         <OwnerTools section={ownerSection("subscriptions")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

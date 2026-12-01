@@ -49,17 +49,16 @@ export default async function OwnerConsoleOverview() {
   const d = t.ownerAnalytics;
 
   return (
-    <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
+    <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle} actions={<AsOf iso={facts.as_of} f={f} />}>
       <div className="oc-stack">
         <Kpis label={c.sections.overview.title}>
           <Kpi label={f.kpi.net30d} icon={<Wallet size={16} />} trend={load.revenueTrend?.map(({ net }) => net)}>
             {rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Count n={null} f={f} format={money} />}
           </Kpi>
-          <Kpi label={d.providerSpend} icon={<Coins size={16} />}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
+          <Kpi label={d.providerSpend} icon={<Coins size={16} />} trend={spend?.trend ?? undefined}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
           <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
           <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}><Count n={p?.payingTotal ?? null} f={f} format={n} /></Kpi>
         </Kpis>
-        <AsOf iso={facts.as_of} f={f} />
         <div className="oc-dashboard-grid oc-dashboard-grid-three">
           <OwnerProviderBalance providers={facts.providers} c={c} locale={locale} />
           <OwnerReadout title={c.modelAnalytics.topSpend} f={f} format={money}

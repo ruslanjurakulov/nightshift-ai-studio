@@ -59,6 +59,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   facts: ownerFactsUz,
   assistant: ownerAssistantUz,
   paymentActivity: {
+    recentExceptions: "Soʻnggi toʻlov muammolari",
     title: "Toʻlovlar tarixi",
     search: "Soʻnggi toʻlovlarni qidirish",
     all: "Barcha hodisalar",

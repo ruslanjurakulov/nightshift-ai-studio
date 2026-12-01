@@ -60,11 +60,13 @@ export function LineChart({
   title,
   onSelectX,
   area = false,
+  gradientArea = false,
   wholeNumbers = false,
   height,
 }: {
   series: Series[];
   area?: boolean;
+  gradientArea?: boolean;
   wholeNumbers?: boolean;
   height?: number;
   format: (n: number) => string;
@@ -218,6 +220,16 @@ export function LineChart({
           onClick={() => hx && onSelectX?.(hx)}
           onKeyDown={key}
         >
+          {area && gradientArea && (
+            <defs>
+              {series.map((s, i) => (
+                <linearGradient key={s.key} id={`${id}-fill-${i}`} x1="0%" x2="0%" y1="0%" y2="100%">
+                  <stop offset="0%" stopColor={colorFor(i)} stopOpacity=".36" />
+                  <stop offset="100%" stopColor={colorFor(i)} stopOpacity=".03" />
+                </linearGradient>
+              ))}
+            </defs>
+          )}
           {ticks.map(({ value, label }) => (
             <g key={value}>
               <line x1={left} x2={W - PAD.r} y1={yAt(value)} y2={yAt(value)} className="oa-grid" />
@@ -243,7 +255,9 @@ export function LineChart({
             return (
               <g key={s.key}>
                 {band && <path d={band} fill={color} opacity={0.12} />}
-                {area && !s.projected && <path d={pathFor(s, true)} fill={color} opacity={0.16} />}
+                {area && !s.projected && (
+                  <path d={pathFor(s, true)} fill={gradientArea ? `url(#${id}-fill-${i})` : color} opacity={gradientArea ? undefined : .16} />
+                )}
                 <path
                   d={pathFor(s)}
                   fill="none"
@@ -251,6 +265,7 @@ export function LineChart({
                   strokeWidth={2}
                   strokeDasharray={s.projected ? "6 5" : undefined}
                   vectorEffect="non-scaling-stroke"
+                  className={gradientArea ? "oa-trend-line" : undefined}
                   strokeLinejoin="round"
                 />
               </g>

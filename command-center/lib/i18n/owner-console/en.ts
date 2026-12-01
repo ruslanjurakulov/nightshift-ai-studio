@@ -58,6 +58,7 @@ export const ownerConsoleEn = {
   facts: ownerFactsEn,
   assistant: ownerAssistantEn,
   paymentActivity: {
+    recentExceptions: "Recent payment exceptions",
     title: "Payment activity",
     search: "Search recent payments",
     all: "All events",

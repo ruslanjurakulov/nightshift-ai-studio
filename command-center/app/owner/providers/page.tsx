@@ -88,13 +88,15 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
   const cols = [pv.colProvider, pv.colLeft, pv.colPace, pv.colRunsOut, pv.colPayBy, pv.colAmount, pv.topUp];
 
   return (
-    <OwnerPage {...head} actions={view && <OwnerPeriodLinks route="/owner/providers" period={view.period} d={d} />}>
+    <OwnerPage {...head} actions={<>
+      <AsOf iso={load.facts.as_of} f={f} />
+      {view && <OwnerPeriodLinks route="/owner/providers" period={view.period} d={d} />}
+    </>}>
       <div className="oc-stack">
-        <AsOf iso={load.facts.as_of} f={f} />
         <Kpis>
           <Kpi label={m.tracked} icon={<Plug size={16} />}><Count n={total} f={f} format={count} /></Kpi>
           <Kpi label={m.models} icon={<Cpu size={16} />}><Count n={models?.models ?? null} f={f} format={count} /></Kpi>
-          <Kpi label={m.spend} icon={<Coins size={16} />} hint={spend?.incomplete ? m.spendPartial : undefined}>
+          <Kpi label={m.spend} icon={<Coins size={16} />} trend={spend?.trend ?? undefined} hint={spend?.incomplete ? m.spendPartial : undefined}>
             {cell(spend?.usd == null ? null : currency(spend.usd))}
           </Kpi>
           <Kpi label={d.successRate} icon={<Gauge size={16} />} hint={models ? fill(m.finished, { n: count(models.finished) }) : undefined}>
@@ -120,28 +122,34 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
         </div>
 
         {view && (
-          <section className="oc-card oc-revenue-chart oc-model-usage">
-            <div className="oc-chart-head">
-              <h2 className="oc-h2"><Cpu size={17} aria-hidden />{d.jobsByModel}</h2>
-              {models && query !== undefined && (
-                <ExportButtons key={query} query={query} what="usage.models" formats={["csv"]} title={d.jobsByModel} reauthMinutes={EXPORT_REAUTH_MINUTES} />
-              )}
-            </div>
-            {models && models.unrouted > 0 && <p className="oc-note">{fill(m.unrouted, { n: count(models.unrouted) })}</p>}
-            {models ? <OwnerModelTable key={query} rows={models.rows} /> : <p className="oc-note" role="status">{view.truncated.jobs ? m.incomplete : d.readFailed}</p>}
-          </section>
+          <div className="oc-dashboard-grid oc-ledger-grid">
+            <section className="oc-card oc-revenue-chart oc-model-usage">
+              <div className="oc-chart-head">
+                <h2 className="oc-h2"><Cpu size={17} aria-hidden />{d.jobsByModel}</h2>
+                {models && query !== undefined && (
+                  <ExportButtons key={query} query={query} what="usage.models" formats={["csv"]} title={d.jobsByModel} reauthMinutes={EXPORT_REAUTH_MINUTES} />
+                )}
+              </div>
+              {models && models.unrouted > 0 && <p className="oc-note">{fill(m.unrouted, { n: count(models.unrouted) })}</p>}
+              {models ? <OwnerModelTable key={query} rows={models.rows} /> : <p className="oc-note" role="status">{view.truncated.jobs ? m.incomplete : d.readFailed}</p>}
+            </section>
+            {plan && total ? (
+              <OwnerReadout layout="tiles" title={c.dashboard.runway} f={f} format={count}
+                items={[
+                  { label: pv.due, count: plan.due.length, tone: "warn" },
+                  { label: pv.fine, count: plan.fine.length, tone: "ok" },
+                  { label: pv.unknown, count: plan.unknown.length },
+                ]}
+                link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
+              >
+                <p className="oc-note">{fill(pv.planNote, { days: plan.days })}</p>
+              </OwnerReadout>
+            ) : null}
+          </div>
         )}
 
         {plan && total !== 0 && (
           <OwnerDetails label={fill(pv.plan, { days: plan.days })}>
-            <OwnerReadout title={fill(pv.plan, { days: plan.days })} f={f} format={count}
-              items={[
-                { label: pv.due, count: plan.due.length, tone: "warn" },
-                { label: pv.fine, count: plan.fine.length, tone: "ok" },
-                { label: pv.unknown, count: plan.unknown.length },
-              ]}
-            />
-            <p className="oc-note">{fill(pv.planNote, { days: plan.days })}</p>
             <section className="oc-card">
               <h2 className="oc-h2">{pv.due}</h2>
               {plan.due.length === 0 ? (

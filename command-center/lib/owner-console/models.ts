@@ -1,5 +1,6 @@
 import { summarizeSpend, type SpendRow, type SpendTotal } from "@/lib/owner-analytics/costs";
-import type { Period } from "@/lib/owner-analytics/period";
+import { bucketKey, bucketKeys } from "@/lib/owner-analytics/money";
+import { bucketFor, type Period } from "@/lib/owner-analytics/period";
 import { jobsByModel, rate, type JobRow } from "@/lib/owner-analytics/people";
 
 const MIX_LIMIT = 5;
@@ -28,7 +29,8 @@ function pricedSpend(total: SpendTotal): number | null {
 }
 
 export function providerSpendActivity(rows: SpendRow[], period: Period) {
-  const summary = summarizeSpend(rows.filter(({ internal }) => !internal), period);
+  const customerRows = rows.filter(({ internal }) => !internal);
+  const summary = summarizeSpend(customerRows, period);
   const totals = new Map<string, SpendTotal>();
   for (const { provider, total } of summary.byProvider) {
     const sum = totals.get(provider) ?? { rows: 0, unpriced: 0, usd: 0 };
@@ -40,9 +42,20 @@ export function providerSpendActivity(rows: SpendRow[], period: Period) {
   const ranked = [...totals]
     .map(([provider, total]) => ({ provider, usd: pricedSpend(total) }))
     .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || a.provider.localeCompare(b.provider));
+  const incomplete = summary.customer.unpriced > 0 || summary.undated > 0;
+  const dailySpend = incomplete ? null : new Map(bucketKeys(period).map((day) => [day, 0]));
+  if (dailySpend) {
+    const bucket = bucketFor(period.days);
+    for (const row of customerRows) {
+      if (row.day === null || row.day < period.startDay || row.day > period.endDay) continue;
+      const day = bucketKey(row.day, bucket);
+      dailySpend.set(day, (dailySpend.get(day) ?? 0) + row.usdKnown);
+    }
+  }
   return {
     usd: summary.undated > 0 && summary.customer.rows === 0 ? null : pricedSpend(summary.customer),
-    incomplete: summary.customer.unpriced > 0 || summary.undated > 0,
+    incomplete,
+    trend: dailySpend ? [...dailySpend.values()] : null,
     top: ranked.slice(0, MIX_LIMIT),
   };
 }

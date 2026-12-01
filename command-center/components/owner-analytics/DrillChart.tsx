@@ -14,11 +14,13 @@ export function DrillChart({
   title,
   unit,
   area = false,
+  gradientArea,
   height,
 }: {
   series: Series[];
   tableId?: string;
   area?: boolean;
+  gradientArea?: boolean;
   height?: number;
   title: string;
   unit: "usd" | "count";
@@ -31,6 +33,7 @@ export function DrillChart({
       <LineChart
         series={series}
         area={area}
+        gradientArea={gradientArea}
         height={height}
         wholeNumbers={unit === "count"}
         title={title}

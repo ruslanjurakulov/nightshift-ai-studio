@@ -38,13 +38,12 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
   const n = (v: number) => int(v, locale);
 
   return (
-    <OwnerPage {...head}>
+    <OwnerPage {...head} actions={rev.state !== "unknown" && <AsOf iso={rev.as_of} f={f} />}>
       <div className="oc-stack">
         {rev.state === "unknown" ? (
           <Gap why={rev.why} f={f} />
         ) : (
           <>
-            <AsOf iso={rev.as_of} f={f} />
             {rev.value.truncated && (
               <p className="oc-note" data-tone="warn" role="status">
                 {r.truncated}
@@ -54,9 +53,9 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
               <Kpi label={range === "7d" ? r.net7 : r.net30} icon={<Wallet size={16} />} trend={load.revenueTrend?.map(({ net }) => net)}>
                 <FactValue fact={range === "7d" ? rev.value.net_before_fees_7d : rev.value.net_before_fees_30d} f={f} format={money} />
               </Kpi>
-              <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
+              <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />} trend={spend?.trend ?? undefined}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
               <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
-              <Kpi label={d.grossMargin} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
+              <Kpi label={d.grossMargin} tone={finance?.margin == null ? undefined : finance.margin >= 0 ? "ok" : "fail"} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
             <div className="oc-dashboard-grid oc-dashboard-grid-three oc-finance-summary">
               {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} period={load.period} />}

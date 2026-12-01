@@ -56,19 +56,19 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
 
   return (
-    <OwnerPage {...head} actions={
+    <OwnerPage {...head} actions={<>
+      <AsOf iso={b.asOf} f={f} />
       <a href={`/owner/health?period=${range}`} className="oc-tool oc-health-refresh">
         <RefreshCw size={15} aria-hidden />{hz.refresh}
       </a>
-    }>
+    </>}>
       <div className="oc-stack">
-        <AsOf iso={b.asOf} f={f} />
         <Kpis>
           <Kpi label={hz.freshWorkers} icon={<Server size={16} />} hint={stale !== null && stale > 0 ? fill(hz.staleWorkers, { n: n(stale) }) : undefined}>
             {count(fresh)}
           </Kpi>
           <Kpi label={hz.queuedJobs} icon={<ListOrdered size={16} />}>{count(sum(h.creative.queued, h.render.queued))}</Kpi>
-          <Kpi label={hz.failedJobs} icon={<CircleAlert size={16} />}>{count(sum(h.creative.failed24h, h.render.failed24h))}</Kpi>
+          <Kpi label={hz.failedJobs} tone="fail" icon={<CircleAlert size={16} />}>{count(sum(h.creative.failed24h, h.render.failed24h))}</Kpi>
           <Kpi label={hz.doctor} icon={<Activity size={16} />} hint={h.doctor.at === null ? undefined : when(h.doctor.at, f)}>
             <span className={h.doctor.verdict === "fail" ? "oc-flag-fail" : undefined}>{f.doctor[h.doctor.verdict]}</span>
           </Kpi>

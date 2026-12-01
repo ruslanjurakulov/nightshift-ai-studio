@@ -38,7 +38,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
   const percent = (v: number) => pct(v, locale);
   const revenue = load.facts.revenue.state === "unknown" ? null : load.facts.revenue.value;
   return (
-    <OwnerPage {...head}>
+    <OwnerPage {...head} actions={b.ok && <AsOf iso={b.asOf} f={f} />}>
       <div className="oc-stack">
         {!b.ok ? (
           <Gap why={b.why} f={f} />
@@ -48,7 +48,6 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
             const signupTrend = load.signupTrend?.map(({ y }) => y);
             return (
               <>
-                <AsOf iso={b.asOf} f={f} />
                 <section className="oc-stack oc-signup-kpis">
                   <Kpis label={c.sections.users.title}>
                     <Kpi label={t.ownerAnalytics.signups} icon={<UsersRound size={16} />}><Count n={p.signups.total} f={f} format={n} /></Kpi>
@@ -83,7 +82,17 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                     />
                   </div>
                 </div>
-                <OwnerPlanChanges rows={p.recent} f={f} />
+                <div className="oc-dashboard-grid oc-ledger-grid">
+                  <OwnerPlanChanges rows={p.recent} f={f} />
+                  <OwnerReadout title={u.plans} layout="tiles" f={f} format={n}
+                    items={[
+                      { label: u.pastDue, count: p.pastDue, tone: "warn" },
+                      { label: u.cancelling, count: p.cancelling, tone: "warn" },
+                      { label: u.canceled30, count: p.canceledD30, tone: "fail" },
+                    ]}
+                    link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+                  />
+                </div>
                 <OwnerDetails label={c.dashboard.details}>
                   <h2 className="oc-h2">{u.signups}</h2>
                   <Kpis label={u.signups}>
@@ -91,11 +100,6 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                     <Kpi label={u.d7}><Count n={p.signups.d7} f={f} format={n} /></Kpi>
                     <Kpi label={u.d30}><Count n={p.signups.d30} f={f} format={n} /></Kpi>
                     <Kpi label={u.unconfirmed}><Count n={p.signups.unconfirmedD30} f={f} format={n} /></Kpi>
-                  </Kpis>
-                  <Kpis label={u.plans}>
-                    <Kpi label={u.pastDue}><Count n={p.pastDue} f={f} format={n} /></Kpi>
-                    <Kpi label={u.cancelling}><Count n={p.cancelling} f={f} format={n} /></Kpi>
-                    <Kpi label={u.canceled30}><Count n={p.canceledD30} f={f} format={n} /></Kpi>
                   </Kpis>
                   <h2 className="oc-h2">{u.signedIn}</h2>
                   <Kpis label={u.signedIn}>

@@ -61,8 +61,8 @@ export default async function OwnerConsoleSettings() {
               {covered === null ? <Tag state="unknown" f={f} /> : fill(d.of, { n: count(covered), total: count(admins) })}
             </Kpi>
             <Kpi label={d.events} icon={<ScrollText size={16} />} trend={daily?.map(({ count }) => count)}><Count n={trail?.rows.length ?? null} f={f} format={count} /></Kpi>
-            <Kpi label={d.warnings} icon={<BellRing size={16} />}><Count n={trail?.counts.warning ?? null} f={f} format={count} /></Kpi>
-            <Kpi label={d.critical} icon={<ShieldAlert size={16} />}><Count n={trail?.counts.critical ?? null} f={f} format={count} /></Kpi>
+            <Kpi label={d.warnings} tone="warn" icon={<BellRing size={16} />}><Count n={trail?.counts.warning ?? null} f={f} format={count} /></Kpi>
+            <Kpi label={d.critical} tone="fail" icon={<ShieldAlert size={16} />}><Count n={trail?.counts.critical ?? null} f={f} format={count} /></Kpi>
           </Kpis></div>
         )}
         <div className="oc-dashboard-grid oc-security-grid">

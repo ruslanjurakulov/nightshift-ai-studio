@@ -53,12 +53,13 @@ export function Count({ n, f, format }: { n: number | null; f: F; format: (v: nu
   return n === null ? <Tag state="unknown" f={f} /> : <span className="oc-val">{format(n)}</span>;
 }
 
-export function Kpi({ label, children, hint, icon, trend }: {
+export function Kpi({ label, children, hint, icon, trend, tone }: {
   label: string;
   children: React.ReactNode;
   hint?: React.ReactNode;
   icon?: React.ReactNode;
   trend?: readonly (number | null)[];
+  tone?: "ok" | "warn" | "fail";
 }) {
   // An incomplete or constant series has no trend to show.
   const values = trend?.filter((value): value is number => value !== null && Number.isFinite(value)) ?? [];
@@ -68,7 +69,7 @@ export function Kpi({ label, children, hint, icon, trend }: {
     ? values.map((value, i) => `${i * 78 / (values.length - 1) + 1},${29 - (value - floor) / range * 26}`).join(" ")
     : null;
   return (
-    <div className="oc-kpi" data-trend={line ? "true" : undefined}>
+    <div className="oc-kpi" data-tone={tone} data-trend={line ? "true" : undefined}>
       <dt className="oc-kpi-label">
         {icon && <span className="oc-kpi-ic" aria-hidden>{icon}</span>}
         {label}
