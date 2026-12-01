@@ -4,9 +4,8 @@ import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useState } from "react";
 import { normalizeQuery } from "@/components/media/libraryView";
 import { useI18n } from "@/lib/i18n/context";
-import { majorUnits } from "@/lib/owner-analytics/tax";
-import { currencyCode, int, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
-import { PAYMENT_EVENTS, PAYMENT_PAGE_SIZE, type PaymentActivityData, type PaymentActivityRow } from "@/lib/owner-console/payments";
+import { int, tashkentDateTime } from "@/lib/owner-analytics/format";
+import { PAYMENT_EVENTS, PAYMENT_PAGE_SIZE, paymentAmountLabel, type PaymentActivityData } from "@/lib/owner-console/payments";
 import { Table } from "./OwnerFacts";
 
 export function OwnerPaymentsTable({ activity }: { activity: PaymentActivityData }) {
@@ -27,13 +26,6 @@ export function OwnerPaymentsTable({ activity }: { activity: PaymentActivityData
   );
   const start = page * PAYMENT_PAGE_SIZE;
   const visible = matches.slice(start, start + PAYMENT_PAGE_SIZE);
-  const amountLabel = (row: PaymentActivityRow) => {
-    const amount = majorUnits(row.amountMinor, row.currency);
-    if (amount === null || row.currency === null) return d.unknown;
-    return row.currency === "USD"
-      ? usd(amount, locale)
-      : currencyCode(amount, row.currency, locale);
-  };
 
   if (!activity.rows.length) return <p className="oc-note" role="status">{p.empty}</p>;
 
@@ -67,7 +59,7 @@ export function OwnerPaymentsTable({ activity }: { activity: PaymentActivityData
                   <span className="oc-payment-muted">{row.charge === "renewal" ? d.renewal : row.charge === "initial" ? d.initial : kinds[row.kind]}</span>
                 </td>
                 <td><bdi>{row.provider === "unknown" ? d.unknown : row.provider}</bdi></td>
-                <td><span className="oc-payment-amount">{amountLabel(row)}</span></td>
+                <td><span className="oc-payment-amount">{paymentAmountLabel(row, locale) ?? d.unknown}</span></td>
                 {!activity.present && <td><bdi className="oc-payment-ref" title={row.reference ?? undefined}>{row.reference ?? d.unknown}</bdi></td>}
               </tr>
             ))}

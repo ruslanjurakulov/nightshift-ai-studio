@@ -1,33 +1,48 @@
 import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
+import { ExportButtons } from "@/components/owner-analytics/Controls";
 import { Activity, ChartNoAxesCombined, Coins, CreditCard, Users, Wallet } from "lucide-react";
 import { OwnerPlanChangeRows } from "@/components/owner-console/OwnerPlanChangeRows";
+import { OwnerPeriodLinks } from "@/components/owner-console/OwnerPeriodLinks";
+import { OwnerProviderPicker } from "@/components/owner-console/OwnerProviderPicker";
+import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { Suspense } from "react";
 import { getDictionary } from "@/lib/i18n/server";
 import { AiKpiSkeleton } from "@/components/owner-console/AiKpiCards";
+import { KpiRetry } from "@/components/owner-console/KpiRetry";
 import { OwnerProviderBalance } from "@/components/owner-console/OwnerProviderBalance";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, Tag } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { block, healthView, peopleView } from "@/lib/owner-console/facts-view";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
+import type { Amount } from "@/lib/owner-analytics/money";
+import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
+import { selectionQuery } from "@/lib/owner-analytics/period";
+import { executiveMetrics } from "@/lib/owner-console/finance";
+import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
+import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { loadOwnerFacts } from "./_facts";
 import { OwnerAiKpis } from "./_kpis";
 
 export const dynamic = "force-dynamic";
 
+type OverviewSearch = Promise<Awaited<TrendSearch> & { provider?: string | string[] }>;
+const amount = (value?: Amount, sign = 1) => value?.unknownCount === 0 ? (value.usd === 0 ? 0 : value.usd * sign) : null;
+
 /**
  * Owner Console — Overview: the platform at a glance, from the owner's facts. It checks the platform owner itself first (the
  * layout's 404 is not a lock on a page). Read-only: every tile links on to the page that holds its detail.
  */
-export default async function OwnerConsoleOverview() {
+export default async function OwnerConsoleOverview({ searchParams }: { searchParams?: OverviewSearch }) {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
   const c = t.ownerConsole;
   const f = c.facts;
-  const load = await loadOwnerFacts({ trend: "overview" });
+  const range = await readTrendRange(searchParams);
+  const load = await loadOwnerFacts({ trend: "overview", range });
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
@@ -44,55 +59,83 @@ export default async function OwnerConsoleOverview() {
   const plan = facts.providers.state === "unknown" ? null : facts.providers.value.plan;
   const money = (v: number) => usd(v, locale);
   const n = (v: number) => int(v, locale);
+  const percent = (v: number) => pct(v, locale);
   const spend = load.providerSpend;
-  const finance = load.finance;
+  const revenue = load.financeRevenue;
+  const metrics = executiveMetrics(revenue, spend);
+  const profitTone = metrics.profit === null ? undefined : metrics.profit >= 0 ? "ok" : "fail";
+  const trend = load.revenueTrend;
+  const cost = spend?.trend;
+  const profitTrend = metrics.profit !== null && trend && cost && trend.length === cost.length
+    ? trend.map(({ net }, i) => net === null ? null : net - cost[i])
+    : undefined;
   const d = t.ownerAnalytics;
+  const m = c.modelAnalytics;
+  const a = c.customerAnalytics;
+  const head = c.sections.overview;
+  const lines = plan ? [...plan.due, ...plan.unknown, ...plan.fine] : [];
+  const providerParam = (await searchParams)?.provider;
+  const requestedIndex = lines.findIndex(({ provider }) => provider === providerParam);
+  const defaultIndex = plan?.due.length ? 0 : Math.max(0, lines.findIndex(({ left }) => left !== null));
+  const selectedIndex = requestedIndex < 0 ? defaultIndex : requestedIndex;
+  const selected = lines[selectedIndex];
+  const providerHref = (line: PlanLine) => `/owner?${new URLSearchParams({ period: range, provider: line.provider })}`;
+  const exportQuery = load.period ? selectionQuery({ current: { ...load.period, preset: "custom" }, compare: false }) : undefined;
 
   return (
-    <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle} actions={<AsOf iso={facts.as_of} f={f} />}>
+    <OwnerPage {...head} actions={
+      <div className="oc-chart-controls oc-overview-actions">
+        <AsOf iso={facts.as_of} f={f} />
+        {load.period && <OwnerPeriodLinks route="/owner" period={load.period} d={d} query={requestedIndex >= 0 ? { provider: selected.provider } : undefined} />}
+        <KpiRetry label={f.health.refresh} busy={c.assistant.kpi.loading} compact />
+        {revenue && exportQuery !== undefined && <ExportButtons key={exportQuery} what="overview.executive" query={exportQuery} title={head.title}
+          reauthMinutes={EXPORT_REAUTH_MINUTES} formats={["csv"]} />}
+      </div>
+    }>
       <div className="oc-stack">
-        <Kpis label={c.sections.overview.title}>
-          <Kpi label={f.kpi.net30d} icon={<Wallet size={16} />} trend={load.revenueTrend?.map(({ net }) => net)}>
-            {rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Count n={null} f={f} format={money} />}
-          </Kpi>
-          <Kpi label={d.providerSpend} icon={<Coins size={16} />} trend={spend?.trend ?? undefined}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
-          <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
-          <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}><Count n={p?.payingTotal ?? null} f={f} format={n} /></Kpi>
-        </Kpis>
-        <div className="oc-dashboard-grid oc-dashboard-grid-three">
-          <OwnerProviderBalance providers={facts.providers} c={c} locale={locale} />
-          <OwnerReadout title={c.modelAnalytics.topSpend} f={f} format={money}
-            items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
-            empty={spend ? d.noData : d.readFailed} link={{ href: "/owner/providers", label: c.sections.providers.title }}
-          />
-          <OwnerReadout layout="tiles" title={c.dashboard.runway} f={f} format={n}
-            items={plan ? [
-              { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
-              { label: f.providers.due, count: plan.due.length, tone: "warn" },
-              { label: f.providers.unknown, count: plan.unknown.length },
-            ] : []} empty={f.tag.unknown}
-            link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
-          />
+        <div className="oc-overview-kpis">
+          <Kpis label={head.title}>
+            <Kpi label={d.net} icon={<Wallet size={16} />} tone={metrics.net !== null && metrics.net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
+              <Count n={metrics.net} f={f} format={money} />
+            </Kpi>
+            <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} tone={profitTone} trend={profitTrend}><Count n={metrics.profit} f={f} format={money} /></Kpi>
+            <Kpi label={d.providerSpend} icon={<Coins size={16} />} trend={cost ?? undefined}><Count n={metrics.spend} f={f} format={money} /></Kpi>
+            <Kpi label={f.revenue.payingWorkspaces} icon={<CreditCard size={16} />}><Count n={metrics.paying} f={f} format={n} /></Kpi>
+          </Kpis>
         </div>
-        <div className="oc-dashboard-grid oc-finance-grid">
-          <OwnerReadout layout="tiles" title={c.sections.users.title} f={f} format={n}
-            items={p ? [
-              { label: f.users.total, count: p.signups.total },
-              { label: f.kpi.paying, count: p.payingTotal, tone: "ok" },
-              { label: f.kpi.signups7d, count: p.signups.d7 },
-              { label: f.users.pastDue, count: p.pastDue, tone: "warn" },
-            ] : []} empty={f.tag.unknown}
-            link={{ href: "/owner/users", label: c.tools.customers }}
+        <div className="oc-dashboard-grid oc-dashboard-grid-three oc-overview-main">
+          <OwnerProviderBalance providers={facts.providers} c={c} locale={locale} selected={selected} title={m.providerMonitor}
+            controls={<OwnerProviderPicker lines={lines} selectedIndex={selectedIndex} href={providerHref} m={m} />} />
+          <OwnerReadout title={m.topSpend} f={f} format={money}
+            items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
+            empty={spend ? d.noData : d.readFailed} link={{ href: `/owner/providers?period=${range}`, label: c.sections.providers.title }}
           >
-            {p && p.recent.length > 0 && <OwnerPlanChangeRows rows={p.recent.slice(0, 3)} f={f} />}
+            {spend?.incomplete && <p className="oc-note">{m.spendPartial}</p>}
+          </OwnerReadout>
+          <OwnerRunwaySummary plan={plan} c={c} locale={locale} selected={selected} />
+        </div>
+        <div className="oc-dashboard-grid oc-finance-grid oc-overview-lower">
+          <OwnerReadout layout="tiles" title={c.dashboard.customerIntelligence} f={f} format={n}
+            items={[
+              { label: a.confirmedAccounts, count: p?.signups.total ?? null },
+              { label: f.kpi.paying, count: p?.payingTotal ?? null, tone: "ok" },
+              { label: f.kpi.mrr, count: rev && !rev.truncated && rev.mrr.state === "measured" ? rev.mrr.value : null, format: money, tone: "ok" },
+              { label: a.repeats, count: load.customerPurchases?.repeatRate ?? null, format: percent },
+            ]}
+            link={{ href: `/owner/users?period=${range}`, label: c.tools.customers }}
+          >
+            {p && (p.recent.length > 0 ? <OwnerPlanChangeRows rows={p.recent.slice(0, 3)} f={f} /> : <p className="oc-note">{f.users.noRecent}</p>)}
           </OwnerReadout>
           <OwnerReadout layout="rows" title={c.dashboard.financeSnapshot} f={f} format={money}
             items={[
-              { label: f.kpi.net30d, count: finance?.net ?? (rev?.net_before_fees_30d.state === "measured" ? rev.net_before_fees_30d.value : null) },
-              { label: d.providerSpend, count: finance?.spend ?? null },
+              { label: d.gross, count: amount(revenue?.gross) },
+              { label: d.refunds, count: amount(revenue?.refunds, -1), tone: "warn" },
+              { label: d.disputes, count: amount(revenue?.disputes, -1), tone: "warn" },
+              { label: d.net, count: metrics.net },
+              { label: d.providerSpend, count: metrics.spend === null || metrics.spend === 0 ? metrics.spend : -metrics.spend },
             ]}
-            featured={{ label: d.grossProfit, count: finance?.grossProfit ?? null, tone: (finance?.grossProfit ?? 0) < 0 ? "fail" : "ok" }}
-            link={{ href: "/owner/revenue", label: c.sections.revenue.title }}
+            featured={{ label: d.grossProfit, count: metrics.profit, tone: profitTone }}
+            link={{ href: `/owner/revenue?period=${range}`, label: c.sections.revenue.title }}
           />
         </div>
         <OwnerDetails label={c.dashboard.details}>
@@ -116,6 +159,7 @@ export default async function OwnerConsoleOverview() {
             />}
           </div>}
           <Kpis label={c.sections.overview.title}>
+            <Kpi label={f.kpi.net30d}>{rev ? <FactValue fact={rev.net_before_fees_30d} f={f} format={money} /> : <Count n={null} f={f} format={money} />}</Kpi>
             <Kpi label={f.kpi.signups7d} icon={<Users size={16} />}>{p ? <Count n={p.signups.d7} f={f} format={n} /> : <Gap why={people.ok ? "" : people.why} f={f} inline />}</Kpi>
             <Kpi label={f.kpi.mrr}>{rev ? <FactValue fact={rev.mrr} f={f} format={money} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>
             <Kpi label={f.kpi.churn}>{rev ? <FactValue fact={rev.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /> : <Gap why={facts.revenue.state === "unknown" ? facts.revenue.why : ""} f={f} inline />}</Kpi>

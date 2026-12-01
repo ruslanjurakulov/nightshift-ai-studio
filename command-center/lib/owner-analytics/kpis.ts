@@ -7,6 +7,9 @@
  */
 
 import type { Dictionary } from "@/lib/i18n";
+import { customerGrowth } from "@/lib/owner-console/customers";
+import type { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
+import { recurringRevenueSeries } from "@/lib/owner-console/payments";
 import type { Cell, Table } from "./export";
 import { churn, ltvEstimate, moneySeries, mrrAt, summarize, type MoneyRow, type RevenueSummary, type SaleKind } from "./money";
 import {
@@ -99,6 +102,43 @@ export function revenueSeriesTable(d: D, money: MoneyRow[], p: Period, present: 
     preamble: preamble(d, d.revenueOverTime, p, present),
     columns: [d.date, d.gross, d.refunds, d.net],
     rows: moneySeries(money, p).map((r) => [r.x, r.gross === null ? null : round2(r.gross), r.refunds === null ? null : round2(r.refunds), r.net === null ? null : round2(r.net)]),
+  };
+}
+
+export function recurringRevenueTable(t: Dictionary, money: MoneyRow[], p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const copy = t.ownerConsole.paymentActivity;
+  return {
+    name: copy.recurringRevenue,
+    preamble: [...preamble(d, copy.recurringRevenue, p, present), copy.mrrScope],
+    columns: [d.date, d.mrr],
+    rows: recurringRevenueSeries(money, p).map(({ x, y }) => [x, y === null ? null : round2(y)]),
+  };
+}
+
+export function financeSeriesTable(t: Dictionary, points: ReturnType<typeof financeSeries>, p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const f = t.ownerConsole.finance;
+  return {
+    name: f.trend,
+    preamble: [...preamble(d, f.trend, p, present), f.trendScope],
+    columns: [d.date, d.gross, d.providerSpend],
+    rows: points.map(({ x, gross, cost }) => [x, gross === null ? null : round2(gross), cost === null ? null : round2(cost)]),
+  };
+}
+
+export function executiveTable(t: Dictionary, metrics: ReturnType<typeof executiveMetrics>, p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const c = t.ownerConsole;
+  const money = (value: number | null) => value === null ? null : round2(value);
+  return {
+    name: c.sections.overview.title,
+    preamble: [...preamble(d, c.sections.overview.title, p, present), c.finance.profitScope],
+    columns: [d.category, d.amount],
+    rows: [
+      [d.net, money(metrics.net)], [d.grossProfit, money(metrics.profit)],
+      [d.providerSpend, money(metrics.spend)], [c.facts.revenue.payingWorkspaces, metrics.paying],
+    ],
   };
 }
 
@@ -203,6 +243,17 @@ export function signupsTable(d: D, people: PersonRow[], p: Period, present: bool
     preamble: preamble(d, d.signupsOverTime, p, present),
     columns: [d.date, d.signups],
     rows: signupSeries(people, p).map((r) => [r.x, r.y]),
+  };
+}
+
+export function customerGrowthTable(t: Dictionary, people: PersonRow[], p: Period, present: boolean): Table {
+  const d = t.ownerAnalytics;
+  const c = t.ownerConsole.customerAnalytics;
+  return {
+    name: c.growth,
+    preamble: [...preamble(d, c.growth, p, present), c.growthScope],
+    columns: [d.date, c.confirmedAccounts, c.firstPayments, c.newInPeriod],
+    rows: customerGrowth(people, p).map(({ x, accounts, firstPaid, newAccounts }) => [x, accounts, firstPaid, newAccounts]),
   };
 }
 

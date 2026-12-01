@@ -2,6 +2,7 @@ import { summarizeSpend, type SpendRow, type SpendTotal } from "@/lib/owner-anal
 import { bucketKey, bucketKeys } from "@/lib/owner-analytics/money";
 import { bucketFor, type Period } from "@/lib/owner-analytics/period";
 import { jobsByModel, rate, type JobRow } from "@/lib/owner-analytics/people";
+import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 
 const MIX_LIMIT = 5;
 
@@ -31,16 +32,17 @@ function pricedSpend(total: SpendTotal): number | null {
 export function providerSpendActivity(rows: SpendRow[], period: Period) {
   const customerRows = rows.filter(({ internal }) => !internal);
   const summary = summarizeSpend(customerRows, period);
-  const totals = new Map<string, SpendTotal>();
+  const totals = new Map<string, { provider: string; total: SpendTotal }>();
   for (const { provider, total } of summary.byProvider) {
-    const sum = totals.get(provider) ?? { rows: 0, unpriced: 0, usd: 0 };
-    sum.rows += total.rows;
-    sum.unpriced += total.unpriced;
-    sum.usd += total.usd;
-    totals.set(provider, sum);
+    const key = provider.toLowerCase();
+    const entry = totals.get(key) ?? { provider, total: { rows: 0, unpriced: 0, usd: 0 } };
+    entry.total.rows += total.rows;
+    entry.total.unpriced += total.unpriced;
+    entry.total.usd += total.usd;
+    totals.set(key, entry);
   }
-  const ranked = [...totals]
-    .map(([provider, total]) => ({ provider, usd: pricedSpend(total) }))
+  const ranked = [...totals.values()]
+    .map(({ provider, total }) => ({ provider, usd: pricedSpend(total) }))
     .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || a.provider.localeCompare(b.provider));
   const incomplete = summary.customer.unpriced > 0 || summary.undated > 0;
   const dailySpend = incomplete ? null : new Map(bucketKeys(period).map((day) => [day, 0]));
@@ -57,7 +59,27 @@ export function providerSpendActivity(rows: SpendRow[], period: Period) {
     incomplete,
     trend: dailySpend ? [...dailySpend.values()] : null,
     top: ranked.slice(0, MIX_LIMIT),
+    byProvider: ranked,
   };
 }
 
 export type ProviderSpendActivity = ReturnType<typeof providerSpendActivity>;
+
+/** A whole-day estimate in the provider's own unit. A zero or unknown pace gives no finite estimate. */
+export function providerRunwayDays(line: PlanLine): number | null {
+  if (line.reason === "empty") return 0;
+  if (line.reason === "unknown" || line.left === null || line.perDay === null || line.perDay <= 0) return null;
+  const days = line.left / line.perDay;
+  return Number.isFinite(days) ? Math.max(0, Math.floor(days)) : null;
+}
+
+export function providerOverviewTotals(lines: readonly PlanLine[]) {
+  const usdBalances = lines.filter((line) => line.unit === "usd" && line.left !== null && line.basis !== "unknown");
+  const manualRunways = lines.filter((line) => !line.autoRecharge).map(providerRunwayDays).filter((days) => days !== null);
+  return {
+    usd: usdBalances.length ? usdBalances.reduce((sum, line) => sum + (line.left ?? 0), 0) : null,
+    usdCount: usdBalances.length,
+    usdEstimated: usdBalances.some((line) => line.basis === "estimated"),
+    shortestRunway: manualRunways.length ? Math.min(...manualRunways) : null,
+  };
+}

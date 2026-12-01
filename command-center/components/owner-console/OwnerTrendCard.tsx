@@ -10,16 +10,17 @@ import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
 import { OwnerPeriodLinks } from "./OwnerPeriodLinks";
 
 export function OwnerTrendCard({
-  title, series, unit, t, detail, toolbar, description, unavailable,
+  title, series, unit, t, detail, toolbar, description, unavailable, height = 121,
 }: {
   title: string;
   series: Series[] | null;
   description?: string;
   unavailable?: string;
+  height?: number;
   unit: "usd" | "count";
   t: Dictionary;
   detail: { href: string; label: string };
-  toolbar?: { route: string; period: Period; what: "revenue.series" | "users.signups" | "usage.series" };
+  toolbar?: { route: string; period: Period; what: "revenue.series" | "revenue.mrr" | "finance.series" | "users.growth" | "usage.series" };
 }) {
   const d = t.ownerAnalytics;
   // Keep the exported calendar days stable even when the page stays open across midnight.
@@ -28,13 +29,17 @@ export function OwnerTrendCard({
     compare: false,
   }) : undefined;
   return (
-    <section className="oc-card oc-revenue-chart">
+    <section className="oc-card oc-revenue-chart oc-trend-card">
       <div className="oc-chart-head">
         <h2 className="oc-h2"><ChartNoAxesCombined size={17} aria-hidden />{title}</h2>
         {toolbar && query !== undefined ? (
           <div className="oc-chart-controls">
             <OwnerPeriodLinks route={toolbar.route} period={toolbar.period} d={d} />
             {series && <ExportButtons key={query} query={query} what={toolbar.what} formats={["csv"]} title={title} reauthMinutes={EXPORT_REAUTH_MINUTES} />}
+            <Link href={detail.href} className="oc-tool oc-trend-detail" aria-label={detail.label} title={detail.label}>
+              <span className="oc-panel-detail-label">{detail.label}</span>
+              <ArrowUpRight size={15} aria-hidden />
+            </Link>
           </div>
         ) : (
           <Link href={detail.href} className="oc-tool" aria-label={detail.label}>{d.preset30d}<ArrowUpRight size={14} aria-hidden /></Link>
@@ -42,9 +47,8 @@ export function OwnerTrendCard({
       </div>
       {description && <p className="oc-note">{description}</p>}
       {series
-        ? <DrillChart title={title} unit={unit} area gradientArea series={series} height={143} />
+        ? <DrillChart title={title} unit={unit} area gradientArea series={series} height={height} />
         : <p className="oc-note" role="status">{unavailable ?? d.readFailed}</p>}
-      {toolbar && <Link href={detail.href} className="oc-tool oc-action-link">{detail.label}<ArrowUpRight size={14} aria-hidden /></Link>}
     </section>
   );
 }

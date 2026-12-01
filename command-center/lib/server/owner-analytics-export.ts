@@ -3,13 +3,18 @@ import type { Dictionary } from "@/lib/i18n";
 import type { Table } from "@/lib/owner-analytics/export";
 import type { PeriodSelection } from "@/lib/owner-analytics/period";
 import {
+  HISTORY_FROM,
   breakdownTable,
   cohortTable,
+  customerGrowthTable,
+  executiveTable,
+  financeSeriesTable,
   funnelTable,
   jobsSeriesTable,
   jobsTable,
   overviewTable,
   planCohortTable,
+  recurringRevenueTable,
   revenueEventsTable,
   revenueItemsTable,
   revenueKindsTable,
@@ -17,8 +22,10 @@ import {
   revenueSeriesTable,
   signupsTable,
 } from "@/lib/owner-analytics/kpis";
-import { applyScope, summarize } from "@/lib/owner-analytics/money";
-import { readCostEntries, readFxRates, readJobs, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
+import { applyScope, moneySeries, summarize } from "@/lib/owner-analytics/money";
+import { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
+import { providerSpendActivity } from "@/lib/owner-console/models";
+import { readCostEntries, readFxRates, readJobs, readMoney, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
 import { monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
 import { tashkentDayStartUtc } from "@/lib/owner-analytics/period";
@@ -31,11 +38,15 @@ import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/r
 /** Every table the hub can export, by the name its export button sends. Anything else is refused before anything is read. */
 export const EXPORTABLE = [
   "overview.kpis",
+  "overview.executive",
   "revenue.series",
+  "revenue.mrr",
   "revenue.kinds",
   "revenue.items",
   "revenue.events",
+  "finance.series",
   "users.signups",
+  "users.growth",
   "users.funnel",
   "users.locale",
   "users.acquisition",
@@ -74,12 +85,27 @@ export async function buildExport(
     if (inc) table.preamble = [...(table.preamble ?? []), d.includedInternal];
     return { ok: true as const, table };
   };
+  if (what === "finance.series" || what === "overview.executive") {
+    const period = { ...p, to: new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString() };
+    const [money, spend] = await Promise.all([readMoney(HISTORY_FROM, period.to), readSpend(period.from, period.to)]);
+    if (!money.ok) return money;
+    if (money.truncated) return { ok: false, reason: "error" };
+    const providerSpend = spend.ok && !spend.truncated ? providerSpendActivity(applyScope(spend.data, inc), period) : undefined;
+    const rows = applyScope(money.data, inc);
+    if (what === "overview.executive") return done(executiveTable(t, executiveMetrics(summarize(rows, period), providerSpend), period, present));
+    return done(financeSeriesTable(t, financeSeries(moneySeries(rows, period), providerSpend?.trend ?? null), period, present));
+  }
   if (what.startsWith("overview.") || what.startsWith("revenue.") || what === "users.plan_cohorts") {
     const money = await readMoneyFor(sel);
     if (!money.ok) return money;
     const rows = applyScope(money.data, inc);
     if (what === "users.plan_cohorts") return done(planCohortTable(d, rows, p, present));
     if (what === "revenue.series") return done(revenueSeriesTable(d, rows, p, present));
+    if (what === "revenue.mrr") {
+      if (money.truncated) return { ok: false, reason: "error" };
+      const to = new Date(Math.min(Date.now(), Date.parse(p.to))).toISOString();
+      return done(recurringRevenueTable(t, rows, { ...p, to }, present));
+    }
     if (what === "revenue.events") return done(revenueEventsTable(d, rows, p, present));
     if (what === "revenue.kinds") return done(revenueKindsTable(d, summarize(rows, p), p, present));
     if (what === "revenue.items") return done(revenueItemsTable(d, summarize(rows, p), p, present));
@@ -150,6 +176,10 @@ export async function buildExport(
   if (!peopleRead.ok) return peopleRead;
   const people = applyScope(peopleRead.data, inc);
   if (what === "users.signups") return done(signupsTable(d, people, p, present));
+  if (what === "users.growth") {
+    if (peopleRead.truncated) return { ok: false, reason: "error" };
+    return done(customerGrowthTable(t, people, p, present));
+  }
   if (what === "users.funnel") return done(funnelTable(d, people, p, present));
   if (what === "users.locale") return done(breakdownTable(d, people, p, present, "locale"));
   if (what === "users.acquisition") return done(breakdownTable(d, people, p, present, "acquisition"));

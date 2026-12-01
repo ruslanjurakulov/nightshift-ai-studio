@@ -1,14 +1,16 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { grossProfit, summarizeSpend, type Profit } from "@/lib/owner-analytics/costs";
-import { HISTORY_FROM, jobsSeries, signupSeries } from "@/lib/owner-analytics/kpis";
-import { moneySeries, type MoneyPoint } from "@/lib/owner-analytics/money";
+import { HISTORY_FROM, jobsSeries } from "@/lib/owner-analytics/kpis";
+import { moneySeries, summarize, type MoneyPoint, type RevenueSummary } from "@/lib/owner-analytics/money";
 import { resolvePeriod, type Period } from "@/lib/owner-analytics/period";
 import type { TrendRange } from "@/lib/owner-console/trend";
+import { customerGrowth, customerPurchases } from "@/lib/owner-console/customers";
 import { modelActivity, providerSpendActivity, type ModelActivity, type ProviderSpendActivity } from "@/lib/owner-console/models";
-import { paymentActivity, type PaymentActivityData } from "@/lib/owner-console/payments";
+import { paymentActivity, recurringRevenueSeries, type PaymentActivityData } from "@/lib/owner-console/payments";
 import { presentMode, readJobs, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError, type OwnerFacts } from "@/lib/server/owner-brain-facts";
+import { readProviderProbeLatencies, type ProviderProbeLatency } from "@/lib/server/owner-infrastructure";
 
 /**
  * The Owner Console pages' one read of the owner's facts. Lives inside the owner's zone (app/owner/), the only place outside
@@ -23,11 +25,15 @@ export type FactsLoad =
       ok: true;
       facts: OwnerFacts;
       revenueTrend?: MoneyPoint[];
-      signupTrend?: ReturnType<typeof signupSeries>;
+      customerGrowth?: ReturnType<typeof customerGrowth>;
+      customerPurchases?: ReturnType<typeof customerPurchases>;
       paymentActivity?: PaymentActivityData;
+      recurringRevenueTrend?: ReturnType<typeof recurringRevenueSeries>;
       providerSpend?: ProviderSpendActivity;
       finance?: Profit;
+      financeRevenue?: RevenueSummary;
       jobsTrend?: { series: ReturnType<typeof jobsSeries> | null; period: Period; truncated: boolean };
+      providerProbeLatencies?: ProviderProbeLatency[] | null;
       modelAnalytics?: {
         period: Period;
         models: ModelActivity | null;
@@ -51,17 +57,28 @@ export async function loadOwnerFacts({
     const period = { ...calendar, to: facts.as_of };
     if (trend === "signups") {
       if (facts.people.state === "unknown") return { ok: true, facts };
-      const people = await readPeople();
-      return people.ok && !people.truncated
-        ? { ok: true, facts, period, signupTrend: signupSeries(people.data, period) }
-        : { ok: true, facts };
-    }
-    if (trend === "jobs") {
-      if (facts.health.state === "unknown") return { ok: true, facts };
-      const jobs = await readJobs(calendar.from, calendar.to);
+      const [people, money] = await Promise.all([
+        readPeople(),
+        readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString()),
+      ]);
       return {
         ok: true,
         facts,
+        period,
+        customerGrowth: people.ok && !people.truncated ? customerGrowth(people.data, period) : undefined,
+        customerPurchases: money.ok && !money.truncated ? customerPurchases(money.data, period) : undefined,
+      };
+    }
+    if (trend === "jobs") {
+      if (facts.health.state === "unknown") return { ok: true, facts };
+      const [jobs, providerProbeLatencies] = await Promise.all([
+        readJobs(calendar.from, calendar.to),
+        readProviderProbeLatencies(),
+      ]);
+      return {
+        ok: true,
+        facts,
+        providerProbeLatencies,
         jobsTrend: {
           period: calendar,
           series: jobs.ok && !jobs.truncated ? jobsSeries(jobs.data, calendar) : null,
@@ -100,16 +117,23 @@ export async function loadOwnerFacts({
         period,
         revenueTrend: moneyRows ? moneySeries(moneyRows, period) : undefined,
         providerSpend: spendRows ? providerSpendActivity(spendRows, calendar) : undefined,
-        finance: moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
+        finance: trend === "finance" && moneyRows && spendRows ? grossProfit(moneyRows, summarizeSpend(spendRows, calendar), period) : undefined,
+        financeRevenue: moneyRows ? summarize(moneyRows, period) : undefined,
+        recurringRevenueTrend: trend === "finance" && moneyRows ? recurringRevenueSeries(moneyRows, period) : undefined,
+        customerPurchases: trend === "overview" && moneyRows ? customerPurchases(moneyRows, period) : undefined,
       };
     }
-    if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts };
+    if (facts.revenue.state === "unknown" || facts.revenue.value.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     // The KPI calculation and the chart share the same cached read after the second-factor check.
     const money = await readMoney(HISTORY_FROM, new Date(asOf.getTime() + 86_400_000).toISOString());
-    if (!money.ok || money.truncated) return { ok: true, facts };
+    if (!money.ok || money.truncated) return { ok: true, facts, period: trend === "payments" ? period : undefined };
     const revenueTrend = moneySeries(money.data, period);
     if (trend === "payments") {
-      return { ok: true, facts, period, revenueTrend, paymentActivity: paymentActivity(money.data, period, await presentMode()) };
+      return {
+        ok: true, facts, period, revenueTrend,
+        paymentActivity: paymentActivity(money.data, period, await presentMode()),
+        recurringRevenueTrend: recurringRevenueSeries(money.data, period),
+      };
     }
     return { ok: true, facts, period, revenueTrend };
   } catch (e) {

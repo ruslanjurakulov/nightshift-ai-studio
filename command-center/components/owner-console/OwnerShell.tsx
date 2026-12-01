@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { OWNER_SECTIONS, currentOwnerSection, type OwnerSectionKey } from "@/lib/owner-console/nav";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { SkipLink } from "@/components/shell/SkipLink";
+import { OwnerDesktopControls } from "./OwnerDesktopControls";
 import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 import "./owner-dashboard.css";
@@ -148,9 +149,17 @@ export function OwnerShell({
       <div className="oc-content">
         <header className="oc-desktop-top">
           {dashboard
-            ? <div className="oc-context">Nightshift · {c.title}<ShieldCheck aria-hidden size={17} /></div>
+            ? (
+                <div className="oc-context oc-account-heading">
+                  <strong>Nightshift — {c.title}<ShieldCheck aria-hidden size={16} /></strong>
+                  <span>{c.shell.subtitle}</span>
+                </div>
+              )
             : <div className="oc-context"><ShieldCheck aria-hidden size={17} />{c.title}</div>}
-          <AccountSwitcher current={account} compact />
+          <div className="oc-account-tools">
+            <AccountSwitcher current={account} compact />
+            {dashboard && <OwnerDesktopControls />}
+          </div>
         </header>
         <main id="main" tabIndex={-1} className="oc-main">
           {children}

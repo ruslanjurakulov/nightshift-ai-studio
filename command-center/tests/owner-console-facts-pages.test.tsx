@@ -23,7 +23,10 @@ vi.mock("@/lib/i18n/server", async () => {
   const { en } = await import("../lib/i18n/en");
   return { getDictionary: async () => ({ locale: "en", t: en }), getLocale: async () => "en" };
 });
-vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); }, redirect: () => { throw new Error("NEXT_REDIRECT"); } }));
+vi.mock("next/navigation", () => ({
+  notFound: () => { throw new Error("NEXT_NOT_FOUND"); }, redirect: () => { throw new Error("NEXT_REDIRECT"); },
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock("@/lib/server/owner-console", () => ({
   requireOwnerConsole: async () => {
     if (!s.owner) throw new Error("NEXT_NOT_FOUND");
@@ -247,7 +250,10 @@ describe("owner console pages from the owner's facts", () => {
     s.load = { ok: true, facts: f };
     const out = await html(await pages.health());
     const kpis = out.split('<dl class="oc-kpis">')[1].split("</dl>")[0];
-    expect(kpis.match(/oc-tag-unknown/g)).toHaveLength(3);
+    expect(kpis.match(/oc-tag-unknown/g)).toHaveLength(4);
+    expect(kpis).toContain(en.ownerConsole.facts.health.queueBacklog);
+    expect(kpis).toContain(en.ownerConsole.facts.health.storageUsed);
+    expect(kpis).toContain(en.ownerConsole.facts.health.uptime);
     expect(out).not.toContain(en.ownerConsole.facts.health.noWorkers);
   });
 

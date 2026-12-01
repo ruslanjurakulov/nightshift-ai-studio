@@ -8,16 +8,18 @@ type ReadoutItem = {
   label: string;
   count: number | null;
   tone?: "ok" | "warn" | "fail";
+  format?: (count: number) => string;
 };
 
 const HEADING_ICONS = { bars: ChartBar, ring: ChartPie, rows: List, tiles: Layers3 };
 
 export function OwnerReadout({
-  title, items, format, f, empty, link, layout = "bars", featured, children,
+  title, items, format, formatShare, f, empty, link, layout = "bars", featured, children,
 }: {
   title: string;
   items: ReadoutItem[];
   format: (value: number) => string;
+  formatShare?: (ratio: number) => string;
   f: OwnerConsoleDictionary["facts"];
   empty?: string;
   layout?: keyof typeof HEADING_ICONS;
@@ -46,6 +48,12 @@ export function OwnerReadout({
     <section className="oc-card">
       <div className="oc-chart-head">
         <h2 className="oc-h2"><HeadingIcon size={15} className="oc-readout-heading-icon" aria-hidden />{title}</h2>
+        {link && (
+          <Link href={link.href} className="oc-tool oc-readout-detail" aria-label={link.label} title={link.label}>
+            <span className="oc-panel-detail-label">{link.label}</span>
+            <ArrowUpRight size={15} aria-hidden />
+          </Link>
+        )}
       </div>
       {items.length > 0 ? (
         <div className={showRing ? "oc-readout-ring-layout" : undefined}>
@@ -55,12 +63,14 @@ export function OwnerReadout({
             </div>
           )}
           <dl className={`oc-readout ${readoutClass}`}>
-            {items.map(({ label, count, tone }, index) => (
+            {items.map(({ label, count, tone, format: formatValue = format }, index) => (
               <div className="oc-readout-item" data-tone={tone} key={label}
                 style={showRing ? { "--oc-item-color": itemColor(index) } as CSSProperties : undefined}>
                 <dt>{label}</dt>
                 <dd>
-                  <Count n={count} f={f} format={format} />
+                  {showRing && formatShare && count !== null
+                    ? <span className="oc-val" title={formatValue(count)}>{formatShare(count / total)}</span>
+                    : <Count n={count} f={f} format={formatValue} />}
                   {showBars && count !== null && (
                     <span aria-hidden className="oc-readout-track">
                       <span style={{ width: `${Math.max(0, count) / max * 100}%` }} />
@@ -78,13 +88,8 @@ export function OwnerReadout({
       {featured && (
         <dl className="oc-readout-featured" data-tone={featured.tone}>
           <dt>{featured.label}</dt>
-          <dd><Count n={featured.count} f={f} format={format} /></dd>
+          <dd><Count n={featured.count} f={f} format={featured.format ?? format} /></dd>
         </dl>
-      )}
-      {link && (
-        <Link href={link.href} className="oc-tool oc-action-link">
-          {link.label} <ArrowUpRight size={15} aria-hidden />
-        </Link>
       )}
     </section>
   );
