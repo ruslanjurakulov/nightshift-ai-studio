@@ -46,6 +46,12 @@ export function OwnerReadout({
     <section className="oc-card">
       <div className="oc-chart-head">
         <h2 className="oc-h2"><HeadingIcon size={15} className="oc-readout-heading-icon" aria-hidden />{title}</h2>
+        {link && (
+          <Link href={link.href} className="oc-tool oc-readout-detail" aria-label={link.label} title={link.label}>
+            <span className="oc-panel-detail-label">{link.label}</span>
+            <ArrowUpRight size={15} aria-hidden />
+          </Link>
+        )}
       </div>
       {items.length > 0 ? (
         <div className={showRing ? "oc-readout-ring-layout" : undefined}>
@@ -80,11 +86,6 @@ export function OwnerReadout({
           <dt>{featured.label}</dt>
           <dd><Count n={featured.count} f={f} format={format} /></dd>
         </dl>
-      )}
-      {link && (
-        <Link href={link.href} className="oc-tool oc-action-link">
-          {link.label} <ArrowUpRight size={15} aria-hidden />
-        </Link>
       )}
     </section>
   );

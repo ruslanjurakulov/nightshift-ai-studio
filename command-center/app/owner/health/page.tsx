@@ -86,7 +86,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             link={h.workers.length > 0 ? { href: "#worker-heartbeats", label: hz.workerDetails } : undefined}
           />
           {trend && (
-            <OwnerTrendCard title={hz.jobTrend} description={hz.jobTrendNote} series={series} unit="count" t={t}
+            <OwnerTrendCard title={hz.jobTrend} description={hz.jobTrendNote} series={series} unit="count" t={t} height={104}
               detail={{ href: `/owner-analytics/usage?period=${trend.period.preset}`, label: hz.jobAnalytics }}
               toolbar={{ route: "/owner/health", period: trend.period, what: "usage.series" }}
               unavailable={trend.truncated ? hz.jobTrendLimited : d.readFailed}
@@ -177,7 +177,6 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
               <div><dt>{hz.stuck}</dt><dd>{count(h.creative.stuck)}</dd></div>
               <div><dt>{hz.quota24}</dt><dd>{count(h.creative.quotaFailed24h)}</dd></div>
             </dl>
-            <p className="oc-note">{hz.queueNote}</p>
           </section>
           <OwnerReadout title={c.dashboard.serviceStatus} layout="tiles" f={f} format={n}
             items={[
@@ -188,6 +187,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             link={{ href: "/jobs", label: c.tools.jobs }}
           />
         </div>
+        <p className="oc-note">{hz.queueNote}</p>
 
         <OwnerDetails label={hz.channels}>
           <section className="oc-card">

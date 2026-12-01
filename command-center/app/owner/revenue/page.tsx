@@ -60,7 +60,7 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
                 <FactValue fact={range === "7d" ? rev.value.net_before_fees_7d : rev.value.net_before_fees_30d} f={f} format={money} />
               </Kpi>
               <Kpi label={d.providerSpend} icon={<CircleDollarSign size={16} />} trend={spend?.trend ?? undefined}><Count n={finance?.spend ?? null} f={f} format={money} /></Kpi>
-              <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
+              <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} trend={dailyProfit}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
               <Kpi label={d.grossMargin} tone={finance?.margin == null ? undefined : finance.margin >= 0 ? "ok" : "fail"} icon={<TrendingDown size={16} />}><Count n={finance?.margin ?? null} f={f} format={(v) => pct(v, locale)} /></Kpi>
             </Kpis>
             <div className="oc-dashboard-grid oc-dashboard-grid-three oc-finance-summary">
@@ -79,6 +79,14 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
                 empty={spend ? d.noData : d.readFailed}
                 link={{ href: "/owner-analytics/costs", label: c.tools.costs }}
               />
+            </div>
+            <div className="oc-finance-metrics">
+              <Kpis>
+                <Kpi label={f.kpi.mrr} icon={<Wallet size={15} />}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
+                <Kpi label={r.payingWorkspaces} icon={<CircleDollarSign size={15} />}><Count n={rev.value.paying_workspaces_30d} f={f} format={n} /></Kpi>
+                <Kpi label={r.refunds} tone="warn"><Count n={rev.value.refunds_30d} f={f} format={n} /></Kpi>
+                <Kpi label={r.disputes} tone="fail"><Count n={rev.value.disputes_30d} f={f} format={n} /></Kpi>
+              </Kpis>
             </div>
             <div className="oc-dashboard-grid oc-finance-grid">
               <OwnerReadout title={c.dashboard.financeSnapshot} layout="rows" f={f} format={money}
@@ -102,16 +110,12 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
               <OwnerReadout title={r.title} layout="rows" f={f} format={n}
                 items={[
                   { label: r.sales, count: rev.value.sales_30d, tone: "ok" },
-                  { label: r.refunds, count: rev.value.refunds_30d, tone: "warn" },
-                  { label: r.disputes, count: rev.value.disputes_30d, tone: "fail" },
-                  { label: r.payingWorkspaces, count: rev.value.paying_workspaces_30d },
                 ]}
                 link={{ href: "/owner-analytics/revenue", label: c.tools.analyticsRevenue }}
               />
               <Kpis label={r.title}>
                 <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
                 <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
-                <Kpi label={f.kpi.mrr}><FactValue fact={rev.value.mrr} f={f} format={money} /></Kpi>
                 <Kpi label={f.kpi.churn}><FactValue fact={rev.value.monthly_churn_30d} f={f} format={(v) => pct(v, locale)} /></Kpi>
                 <Kpi label={r.otherCurrency}><span className="oc-val">{n(rev.value.other_currency_payments_30d)}</span></Kpi>
               </Kpis>

@@ -104,7 +104,6 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
             {cell(models?.success == null ? null : pct(models.success, locale))}
           </Kpi>
         </Kpis>
-        {view && <p className="oc-note">{m.scope}</p>}
         <div className="oc-dashboard-grid oc-dashboard-grid-three oc-api-main">
           <OwnerProviderBalance providers={prov} c={c} locale={locale} />
           <OwnerReadout title={m.topSpend} f={f} format={currency}
@@ -151,6 +150,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
                 <ExportButtons key={query} query={query} what="usage.models" formats={["csv"]} title={d.jobsByModel} reauthMinutes={EXPORT_REAUTH_MINUTES} />
               )}
             </div>
+            <p className="oc-note">{m.scope}</p>
             {models && models.unrouted > 0 && <p className="oc-note">{fill(m.unrouted, { n: count(models.unrouted) })}</p>}
             {models ? <OwnerModelTable key={query} rows={models.rows} /> : <p className="oc-note" role="status">{view.truncated.jobs ? m.incomplete : d.readFailed}</p>}
           </section>

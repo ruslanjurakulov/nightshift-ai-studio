@@ -82,15 +82,12 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
               <OwnerRevenueTrend trend={load.revenueTrend} period={load.period} t={t} route="/owner/subscriptions" />
             )}
             {activity && (
-              <OwnerReadout title={d.event} layout="tiles" f={f} format={n}
+              <OwnerReadout title={d.event} layout="rows" f={f} format={n}
                 items={PAYMENT_EVENTS.map((event) => ({ label: events[event], count: activity.counts[event], tone: tones[event] }))}
-              >
-                {mrrExplanation}
-              </OwnerReadout>
+              />
             )}
           </div>
         )}
-        {!activity && mrrExplanation}
         {(people?.trialing.length || recentExceptions?.length) ? (
           <div className="oc-dashboard-grid oc-subscription-activity">
             {people && (
@@ -129,6 +126,7 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
             ? <OwnerPaymentsTable activity={activity} key={`${exportQuery}:${activity.present}`} />
             : <p className="oc-note">{payments.state === "unknown" ? f.why.readFailed : payments.value.truncated ? revenue.truncated : d.readFailed}</p>}
         </section>
+        {mrrExplanation}
         <OwnerTools section={ownerSection("subscriptions")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>
