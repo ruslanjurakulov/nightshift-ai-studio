@@ -43,7 +43,7 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
   const payments = load.facts.revenue;
   const mrr = payments.state === "unknown" ? null : payments.value.mrr;
   const mrrExplanation = mrr?.state === "unknown" ? (
-    <p className="oc-note">{f.kpi.mrr} · <FactValue fact={mrr} f={f} format={(value) => usd(value, locale)} /></p>
+    <p className="oc-note">{f.kpi.mrr} · <Gap why={mrr.why} f={f} inline /></p>
   ) : payments.state === "unknown" ? (
     <p className="oc-note">{f.kpi.mrr} · <Gap why={payments.why} f={f} inline /></p>
   ) : null;
