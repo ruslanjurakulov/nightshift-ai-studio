@@ -42,7 +42,7 @@ export function OwnerTrendCard({
       </div>
       {description && <p className="oc-note">{description}</p>}
       {series
-        ? <DrillChart title={title} unit={unit} area gradientArea series={series} height={143} />
+        ? <DrillChart title={title} unit={unit} area gradientArea series={series} height={121} />
         : <p className="oc-note" role="status">{unavailable ?? d.readFailed}</p>}
       {toolbar && <Link href={detail.href} className="oc-tool oc-action-link">{detail.label}<ArrowUpRight size={14} aria-hidden /></Link>}
     </section>

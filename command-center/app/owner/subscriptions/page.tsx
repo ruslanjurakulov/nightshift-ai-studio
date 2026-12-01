@@ -41,6 +41,12 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
   const b = block(load.facts.people);
   const people = b.ok ? peopleView(b.doc) : null;
   const payments = load.facts.revenue;
+  const mrr = payments.state === "unknown" ? null : payments.value.mrr;
+  const mrrExplanation = mrr?.state === "unknown" ? (
+    <p className="oc-note">{f.kpi.mrr} · <FactValue fact={mrr} f={f} format={(value) => usd(value, locale)} /></p>
+  ) : payments.state === "unknown" ? (
+    <p className="oc-note">{f.kpi.mrr} · <Gap why={payments.why} f={f} inline /></p>
+  ) : null;
   const n = (value: number) => int(value, locale);
   const activity = load.paymentActivity;
   const recentExceptions = activity?.rows.filter(({ event }) => event !== "sale").slice(0, 3);
@@ -57,9 +63,9 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
           <Kpi label={users.pastDue} tone="warn" icon={<CircleAlert size={16} />}><Count n={people?.pastDue ?? null} f={f} format={n} /></Kpi>
           <Kpi label={users.canceled30} tone="fail" icon={<UserMinus size={16} />}><Count n={people?.canceledD30 ?? null} f={f} format={n} /></Kpi>
           <Kpi label={f.kpi.mrr} icon={<Banknote size={16} />}>
-            {payments.state === "unknown"
-              ? <Gap why={payments.why} f={f} inline />
-              : <FactValue fact={payments.value.mrr} f={f} format={(value) => usd(value, locale)} />}
+            {mrr && mrr.state !== "unknown"
+              ? <FactValue fact={mrr} f={f} format={(value) => usd(value, locale)} />
+              : <Count n={null} f={f} format={n} />}
           </Kpi>
         </Kpis>
         {!b.ok && <Gap why={b.why} f={f} />}
@@ -78,10 +84,13 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
             {activity && (
               <OwnerReadout title={d.event} layout="tiles" f={f} format={n}
                 items={PAYMENT_EVENTS.map((event) => ({ label: events[event], count: activity.counts[event], tone: tones[event] }))}
-              />
+              >
+                {mrrExplanation}
+              </OwnerReadout>
             )}
           </div>
         )}
+        {!activity && mrrExplanation}
         {(people?.trialing.length || recentExceptions?.length) ? (
           <div className="oc-dashboard-grid oc-subscription-activity">
             {people && (

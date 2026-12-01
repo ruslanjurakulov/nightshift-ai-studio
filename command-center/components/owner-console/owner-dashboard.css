@@ -521,3 +521,21 @@
   .oc-infra-bottom, .oc-infra-details { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
   .oc-subscription-activity:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
 }
+
+@media (min-width: 64rem) {
+  .oc-root[data-dashboard] .oc-chart-controls .oa-export > button {
+    min-height: 32px;
+    padding: .25rem .5rem;
+  }
+  .oc-root[data-dashboard] .oc-subscription-activity .oc-record-list {
+    gap: .15rem;
+  }
+  .oc-root[data-dashboard] .oc-subscription-activity .oc-record-list li {
+    padding-block: .2rem;
+  }
+  .oc-root[data-dashboard] .oc-subscription-activity .oc-payment-event {
+    font-size: .74rem;
+    padding: .12rem .38rem;
+  }
+  .oc-root[data-dashboard] .oc-health-workers .oc-table-wrap { max-block-size: 10rem; }
+}
