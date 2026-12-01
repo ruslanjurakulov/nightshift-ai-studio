@@ -54,6 +54,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
       ]
     : null;
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
+  const affectedChannels = h.channels.filter(channelNeedsLook).slice(0, 4);
 
   return (
     <OwnerPage {...head} actions={<>
@@ -106,6 +107,56 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
         </div>
 
         <div className="oc-dashboard-grid oc-infra-details">
+          {h.workers.length > 0 && (
+            <section className="oc-card oc-health-workers" id="worker-heartbeats">
+              <h2 className="oc-h2">{hz.workerDetails}</h2>
+              <p className="oc-note">{hz.workerNote}</p>
+              <Table caption={hz.workerDetails} head={[hz.workers, d.kind, hz.workerState, hz.lastHeartbeat]}>
+                {h.workers.map((w) => (
+                  <tr key={w.id}>
+                    <th scope="row"><bdi>{w.id}</bdi></th>
+                    <td><bdi>{w.kind ?? d.unknown}</bdi></td>
+                    <td>
+                      {w.stale === null ? <Tag state="unknown" f={f} /> : (
+                        <span className="oc-health-status" data-tone={w.stale ? "warn" : "ok"}>{w.stale ? hz.stale : hz.fresh}</span>
+                      )}
+                      {w.state && <bdi className="oc-why"> {w.state}</bdi>}
+                    </td>
+                    <td className="oc-nowrap">{when(w.updatedAt, f)}</td>
+                  </tr>
+                ))}
+              </Table>
+            </section>
+          )}
+          <section className="oc-card oc-health-card">
+            <div className="oc-chart-head">
+              <h2 className="oc-h2"><CircleAlert size={15} aria-hidden />{hz.channelWatch}</h2>
+              <Link href="/alerts" className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
+            </div>
+            {affectedChannels.length > 0 ? (
+              <ul className="oc-record-list oc-channel-status-list">
+                {affectedChannels.map((channel) => {
+                  const failures = channel.failures24h ?? 0;
+                  const held = channel.held ?? 0;
+                  const credentials = channel.rejected || channel.tokenStored === false ||
+                    (channel.credentialStatus !== null && channel.credentialStatus !== "connected");
+                  return (
+                    <li key={channel.id}>
+                      <bdi>{channel.name ?? channel.id}</bdi>
+                      <div>
+                        {failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
+                        {held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
+                        {credentials && <span className="oc-flag">{hz.colYoutube}</span>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="oc-note">{h.channels.length ? hz.channelsClear : hz.noChannels}</p>}
+          </section>
+        </div>
+
+        <div className="oc-dashboard-grid oc-infra-bottom">
           <section className="oc-card oc-health-card">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><MonitorCog size={17} aria-hidden />{hz.queues}</h2>
@@ -128,28 +179,14 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             </dl>
             <p className="oc-note">{hz.queueNote}</p>
           </section>
-          {h.workers.length > 0 && (
-            <section className="oc-card oc-health-workers" id="worker-heartbeats">
-              <h2 className="oc-h2">{hz.workerDetails}</h2>
-              <p className="oc-note">{hz.workerNote}</p>
-              <Table caption={hz.workerDetails} head={[hz.workers, d.kind, hz.workerState, hz.lastHeartbeat]}>
-                {h.workers.map((w) => (
-                  <tr key={w.id}>
-                    <th scope="row"><bdi>{w.id}</bdi></th>
-                    <td><bdi>{w.kind ?? d.unknown}</bdi></td>
-                    <td>
-                      {w.stale === null ? <Tag state="unknown" f={f} /> : (
-                        <span className="oc-health-status" data-tone={w.stale ? "warn" : "ok"}>{w.stale ? hz.stale : hz.fresh}</span>
-                      )}
-                      {w.state && <bdi className="oc-why"> {w.state}</bdi>}
-                    </td>
-                    <td className="oc-nowrap">{when(w.updatedAt, f)}</td>
-                  </tr>
-                ))}
-              </Table>
-            </section>
-          )}
-
+          <OwnerReadout title={c.dashboard.serviceStatus} layout="tiles" f={f} format={n}
+            items={[
+              { label: hz.running, count: sum(h.creative.running, h.render.running), tone: "ok" },
+              { label: hz.queued, count: sum(h.creative.queued, h.render.queued) },
+              { label: hz.failed24, count: sum(h.creative.failed24h, h.render.failed24h), tone: "fail" },
+            ]}
+            link={{ href: "/jobs", label: c.tools.jobs }}
+          />
         </div>
 
         <OwnerDetails label={hz.channels}>

@@ -99,6 +99,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     off: "Лента безопасности платформы отключена. Защита аккаунта и журнал аудита доступны по ссылкам.",
   },
   modelAnalytics: {
+    providerOverview: "Состояние провайдеров",
     dueUnknown: "Срок пополнения для некоторых провайдеров пока неизвестен.",
     tracked: "Провайдеры под наблюдением",
     models: "Модели в работе",

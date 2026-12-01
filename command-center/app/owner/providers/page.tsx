@@ -1,6 +1,7 @@
 import { ArrowUpRight, Coins, Cpu, Gauge, Plug } from "lucide-react";
 import { ExportButtons } from "@/components/owner-analytics/Controls";
 import { OwnerModelTable } from "@/components/owner-console/OwnerModelTable";
+import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerPeriodLinks } from "@/components/owner-console/OwnerPeriodLinks";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
@@ -104,7 +105,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
           </Kpi>
         </Kpis>
         {view && <p className="oc-note">{m.scope}</p>}
-        <div className="oc-dashboard-grid oc-dashboard-grid-three">
+        <div className="oc-dashboard-grid oc-dashboard-grid-three oc-api-main">
           <OwnerProviderBalance providers={prov} c={c} locale={locale} />
           <OwnerReadout title={m.topSpend} f={f} format={currency}
             items={spend?.top.map((row) => ({ label: row.provider, count: row.usd })) ?? []}
@@ -121,31 +122,38 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
           />
         </div>
 
-        {view && (
-          <div className="oc-dashboard-grid oc-ledger-grid">
-            <section className="oc-card oc-revenue-chart oc-model-usage">
+        {plan && total !== 0 && (
+          <div className="oc-dashboard-grid oc-api-lower">
+            <OwnerRunwaySummary plan={plan} c={c} locale={locale} />
+            <section className="oc-card oc-provider-summary">
               <div className="oc-chart-head">
-                <h2 className="oc-h2"><Cpu size={17} aria-hidden />{d.jobsByModel}</h2>
-                {models && query !== undefined && (
-                  <ExportButtons key={query} query={query} what="usage.models" formats={["csv"]} title={d.jobsByModel} reauthMinutes={EXPORT_REAUTH_MINUTES} />
-                )}
+                <h2 className="oc-h2"><Plug size={15} aria-hidden />{m.providerOverview}</h2>
               </div>
-              {models && models.unrouted > 0 && <p className="oc-note">{fill(m.unrouted, { n: count(models.unrouted) })}</p>}
-              {models ? <OwnerModelTable key={query} rows={models.rows} /> : <p className="oc-note" role="status">{view.truncated.jobs ? m.incomplete : d.readFailed}</p>}
+              <Table caption={m.providerOverview} head={[pv.colProvider, pv.colLeft, pv.colPace, pv.colRunsOut]}>
+                {[...plan.due, ...plan.unknown, ...plan.fine].slice(0, 5).map((line) => (
+                  <tr key={line.provider}>
+                    <th scope="row"><bdi>{line.name}</bdi><span className={`oc-provider-status ${providerReasonClass(line)}`}>{pv.reason[line.reason]}</span></th>
+                    <td>{cell(amountIn(line.left, line.unit))}</td>
+                    <td>{cell(amountIn(line.perDay, line.unit))}</td>
+                    <td>{runOut(line)}</td>
+                  </tr>
+                ))}
+              </Table>
             </section>
-            {plan && total ? (
-              <OwnerReadout layout="tiles" title={c.dashboard.runway} f={f} format={count}
-                items={[
-                  { label: pv.due, count: plan.due.length, tone: "warn" },
-                  { label: pv.fine, count: plan.fine.length, tone: "ok" },
-                  { label: pv.unknown, count: plan.unknown.length },
-                ]}
-                link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
-              >
-                <p className="oc-note">{fill(pv.planNote, { days: plan.days })}</p>
-              </OwnerReadout>
-            ) : null}
           </div>
+        )}
+
+        {view && (
+          <section className="oc-card oc-revenue-chart oc-model-usage">
+            <div className="oc-chart-head">
+              <h2 className="oc-h2"><Cpu size={17} aria-hidden />{d.jobsByModel}</h2>
+              {models && query !== undefined && (
+                <ExportButtons key={query} query={query} what="usage.models" formats={["csv"]} title={d.jobsByModel} reauthMinutes={EXPORT_REAUTH_MINUTES} />
+              )}
+            </div>
+            {models && models.unrouted > 0 && <p className="oc-note">{fill(m.unrouted, { n: count(models.unrouted) })}</p>}
+            {models ? <OwnerModelTable key={query} rows={models.rows} /> : <p className="oc-note" role="status">{view.truncated.jobs ? m.incomplete : d.readFailed}</p>}
+          </section>
         )}
 
         {plan && total !== 0 && (

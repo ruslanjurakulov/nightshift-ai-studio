@@ -48,10 +48,10 @@
 :root:not([data-theme="light"]) .oc-root[data-dashboard] {
   --oc-canvas: #0e1020;
   --oc-rail: #0d0b18;
-  --oc-surface: #13162b;
-  --oc-surface-raised: #211b37;
-  --oc-rule: #433365;
-  --oc-panel-glass: linear-gradient(149deg, #211d3c, var(--oc-surface) 47%, #16172f);
+  --oc-surface: #14182e;
+  --oc-surface-raised: #211f39;
+  --oc-rule: #49416b;
+  --oc-panel-glass: linear-gradient(133deg, #242442, #15172d 49%, #171b33);
   background: radial-gradient(ellipse at 58% -17%, #542e9766 0%, transparent 48%), var(--oc-canvas);
 }
 .oc-root[data-dashboard] .oc-page { gap: var(--oc-gap); padding-block-end: 1.25rem; }
@@ -143,7 +143,7 @@
 .oc-root[data-dashboard] .oc-owner-tools .oc-tool { min-width: 0; }
 
 @media (min-width: 64rem) {
-  .oc-root[data-dashboard] { grid-template-columns: 13.15rem minmax(0, 1fr); }
+  .oc-root[data-dashboard] { grid-template-columns: 14.15rem minmax(0, 1fr); }
   .oc-root[data-dashboard] .oc-side {
     isolation: isolate;
     background: var(--oc-rail);
@@ -154,12 +154,12 @@
     position: absolute;
     z-index: -1;
     pointer-events: none;
-    inset: 0;
+    inset: 48% -42% -2% -33%;
+    transform: rotate(-25deg);
     background:
-      radial-gradient(ellipse 160% 67% at 106% 23%, transparent 49%, #643eff43 52%, #c399ffb8 53%, #6635f55e 54%, transparent 57%),
-      radial-gradient(ellipse 192% 45% at 114% 28%, transparent 54%, #4779ef42 56%, #53f2c8a9 57%, #27836b36 60%, transparent 64%),
-      linear-gradient(165deg, #1f1840, transparent 39%, #161127 83%);
-    mask-image: linear-gradient(transparent 23%, black 45%, black 77%, transparent);
+      radial-gradient(ellipse 90% 58% at 45% 56%, transparent 67%, #275b8d50 73%, #72ffdbd0 75%, #9f69ffbb 77%, transparent 82%),
+      radial-gradient(ellipse 45% 45% at 55% 31%, #5f248960, transparent);
+    mask-image: linear-gradient(transparent 5%, #000 29%, #000 76%, transparent 96%);
   }
   .oc-root[data-dashboard] .oc-side .oc-link { min-height: 34px; font-size: .77rem; }
   .oc-root[data-dashboard] .oc-brand { min-height: 39px; }
@@ -172,7 +172,8 @@
   }
   :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-desktop-top {
     background:
-      radial-gradient(ellipse 14% 230% at 34% -84%, #3e257766 61%, #9761e48f 69%, #c993ffca 72%, #7527f271 75%, transparent 86%),
+      linear-gradient(46deg, transparent 41%, #4025823b 45%, #9157f4bc 49%, #caa2ffca 50%, #6c35d36e 51%, transparent 56%) 32% 0 / 32% 100% no-repeat,
+      radial-gradient(ellipse at 44% -55%, #6139a668, transparent 54%),
       var(--oc-panel-glass);
   }
   .oc-root[data-dashboard] .oc-desktop-top .oc-context {
@@ -184,8 +185,9 @@
   .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-row { min-height: 36px; }
   .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-nm { font-size: .78rem; }
   .oc-root[data-dashboard] .oc-page { padding: .5rem .85rem 1rem; }
+  .oc-root[data-dashboard] .oc-h1 { font-size: 1.34rem; }
   .oc-root[data-dashboard] .oc-head {
-    min-height: 2.7rem;
+    min-height: 2.5rem;
     gap: .3rem .6rem;
   }
   .oc-root[data-dashboard] .oc-side [aria-current="page"],
@@ -218,7 +220,9 @@
   .oc-root[data-dashboard] .oc-owner-tools .oc-tool { min-height: 30px; }
   .oc-root[data-dashboard] .oc-owner-tools > .oc-note { order: 1; }
   .oc-finance-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
-  .oc-root[data-dashboard] .oc-card { padding: .55rem .65rem; gap: .42rem; }
+  .oc-root[data-dashboard] .oc-card { padding: .48rem .62rem; gap: .36rem; }
+  .oc-root[data-dashboard] .oc-kpi { padding-block: .42rem; }
+  .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi) .oc-kpi-value { font-size: 1.25rem; }
   .oc-root[data-dashboard] .oc-provider-watch-name { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .oc-root[data-dashboard] .oc-provider-balance,
   .oc-root[data-dashboard] .oc-health-queue-notes,
@@ -462,4 +466,58 @@
 
 :root:not([data-theme="light"]) .oc-root[data-dashboard] .oa-trend-line {
   filter: drop-shadow(0 0 2.5px #a379f794);
+}
+
+.oc-root[data-dashboard] .oc-provider-forecast {
+  display: grid;
+  gap: .2rem;
+  margin: .08rem 0;
+  font-size: .76rem;
+}
+.oc-provider-forecast > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .6rem;
+  border-block-end: 1px solid var(--oc-rule);
+  padding: .22rem .2rem;
+}
+.oc-provider-forecast dt { color: var(--color-muted); }
+.oc-provider-forecast dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.oc-provider-summary th[scope="row"] { color: var(--color-fg); background: transparent; }
+.oc-provider-status { display: block; margin-block-start: .09rem; font-size: .68rem; font-weight: 400; }
+.oc-channel-status-list > li { align-items: start; font-size: .8rem; }
+.oc-channel-status-list > li > div { display: flex; flex-wrap: wrap; gap: .22rem; }
+
+.oc-root[data-dashboard] .oc-profit-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 9rem;
+  --oc-profit-ink: var(--color-primary);
+  border-color: color-mix(in srgb, var(--oc-profit-ink) 45%, var(--oc-rule));
+  background:
+    radial-gradient(ellipse at 100% 121%, color-mix(in srgb, var(--oc-profit-ink) 25%, transparent), transparent 78%),
+    var(--oc-panel-glass, var(--oc-surface));
+}
+.oc-profit-hero[data-tone="ok"] { --oc-profit-ink: var(--color-ok); }
+.oc-profit-hero[data-tone="fail"] { --oc-profit-ink: var(--color-fail); }
+.oc-profit-hero strong { margin-block: auto; font-size: 2rem; font-variant-numeric: tabular-nums; }
+.oc-profit-hero .oc-profit-trend {
+  position: absolute;
+  inset-inline: auto 0;
+  bottom: 0;
+  width: 56%;
+  z-index: -1;
+  color: var(--oc-profit-ink);
+  filter: drop-shadow(0 0 5px currentColor);
+}
+
+@media (min-width: 64rem) {
+  .oc-overview-main, .oc-api-main { grid-template-columns: minmax(0, 1.1fr) minmax(0, .92fr) minmax(0, .86fr); }
+  .oc-api-lower { grid-template-columns: minmax(0, .85fr) minmax(0, 1.43fr); }
+  .oc-customer-main { grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); align-items: start; }
+  .oc-detail-rail .oc-metric-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .oc-infra-bottom, .oc-infra-details { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
+  .oc-subscription-activity:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
 }

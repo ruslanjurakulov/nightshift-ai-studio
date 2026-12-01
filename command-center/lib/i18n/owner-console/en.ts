@@ -98,6 +98,7 @@ export const ownerConsoleEn = {
     off: "The platform security feed is disabled. Account protection and the audit log are available from their links.",
   },
   modelAnalytics: {
+    providerOverview: "Provider overview",
     dueUnknown: "Top-up timing is still unknown for some providers.",
     tracked: "Providers tracked",
     models: "Models with activity",

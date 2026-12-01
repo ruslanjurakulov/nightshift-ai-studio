@@ -82,36 +82,44 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
             )}
           </div>
         )}
-        <div className="oc-dashboard-grid oc-ledger-grid">
-          <section className="oc-card oc-payment-card oc-revenue-chart">
-            <div className="oc-chart-head">
-              <h2 className="oc-h2"><CreditCard size={17} aria-hidden />{c.paymentActivity.title}</h2>
-              {activity && exportQuery !== undefined && (
-                <div className="oc-chart-controls">
-                  <ExportButtons what="revenue.events" query={exportQuery} reauthMinutes={EXPORT_REAUTH_MINUTES}
-                    title={c.paymentActivity.title} formats={["csv"]} key={exportQuery}
-                  />
-                </div>
-              )}
-            </div>
-            {activity
-              ? <OwnerPaymentsTable activity={activity} key={`${exportQuery}:${activity.present}`} />
-              : <p className="oc-note">{payments.state === "unknown" ? f.why.readFailed : payments.value.truncated ? revenue.truncated : d.readFailed}</p>}
-          </section>
-          {recentExceptions && recentExceptions.length > 0 && (
-            <section className="oc-card">
-              <div className="oc-chart-head"><h2 className="oc-h2"><CircleAlert size={15} aria-hidden />{c.paymentActivity.recentExceptions}</h2></div>
-              <ul className="oc-record-list">
-                {recentExceptions.map((row, index) => (
-                  <li key={`${row.at}:${index}`}>
-                    <span className="oc-payment-event" data-event={row.event}>{events[row.event]}</span>
-                    <span className="oc-note"><bdi>{row.provider === "unknown" ? d.unknown : row.provider}</bdi> · {when(row.at, f)}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
+        {(people?.trialing.length || recentExceptions?.length) ? (
+          <div className="oc-dashboard-grid oc-subscription-activity">
+            {people && (
+              <OwnerReadout title={users.trialing} layout="tiles" f={f} format={n}
+                items={people.trialing.map(({ plan, count }) => ({ label: plan, count }))}
+                empty={users.noPlans}
+              />
+            )}
+            {recentExceptions && recentExceptions.length > 0 && (
+              <section className="oc-card">
+                <div className="oc-chart-head"><h2 className="oc-h2"><CircleAlert size={15} aria-hidden />{c.paymentActivity.recentExceptions}</h2></div>
+                <ul className="oc-record-list">
+                  {recentExceptions.map((row, index) => (
+                    <li key={`${row.at}:${index}`}>
+                      <span className="oc-payment-event" data-event={row.event}>{events[row.event]}</span>
+                      <span className="oc-note"><bdi>{row.provider === "unknown" ? d.unknown : row.provider}</bdi> · {when(row.at, f)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        ) : null}
+        <section className="oc-card oc-payment-card oc-revenue-chart">
+          <div className="oc-chart-head">
+            <h2 className="oc-h2"><CreditCard size={17} aria-hidden />{c.paymentActivity.title}</h2>
+            {activity && exportQuery !== undefined && (
+              <div className="oc-chart-controls">
+                <ExportButtons what="revenue.events" query={exportQuery} reauthMinutes={EXPORT_REAUTH_MINUTES}
+                  title={c.paymentActivity.title} formats={["csv"]} key={exportQuery}
+                />
+              </div>
+            )}
+          </div>
+          {activity
+            ? <OwnerPaymentsTable activity={activity} key={`${exportQuery}:${activity.present}`} />
+            : <p className="oc-note">{payments.state === "unknown" ? f.why.readFailed : payments.value.truncated ? revenue.truncated : d.readFailed}</p>}
+        </section>
         <OwnerTools section={ownerSection("subscriptions")} c={c} note={f.moreTools} />
       </div>
     </OwnerPage>

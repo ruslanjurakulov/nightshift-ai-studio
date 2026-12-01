@@ -106,6 +106,8 @@ export const ownerFactsRu: typeof ownerFactsEn = {
     none: "Провайдеры пока не отслеживаются.",
   },
   health: {
+    channelWatch: "Каналы, требующие внимания",
+    channelsClear: "В текущих записях нет отмеченных каналов.",
     refresh: "Обновить",
     freshWorkers: "Воркеры с недавним сигналом",
     staleWorkers: "Устаревших сигналов: {n}",

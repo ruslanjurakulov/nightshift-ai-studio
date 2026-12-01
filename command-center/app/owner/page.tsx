@@ -1,6 +1,7 @@
 import { OwnerRevenueTrend } from "@/components/owner-console/OwnerRevenueTrend";
 import { Activity, ChartNoAxesCombined, Coins, CreditCard, Users, Wallet } from "lucide-react";
 import { OwnerPlanChangeRows } from "@/components/owner-console/OwnerPlanChangeRows";
+import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { Suspense } from "react";
 import { getDictionary } from "@/lib/i18n/server";
@@ -59,20 +60,13 @@ export default async function OwnerConsoleOverview() {
           <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />}><Count n={finance?.grossProfit ?? null} f={f} format={money} /></Kpi>
           <Kpi label={f.kpi.paying} icon={<CreditCard size={16} />}><Count n={p?.payingTotal ?? null} f={f} format={n} /></Kpi>
         </Kpis>
-        <div className="oc-dashboard-grid oc-dashboard-grid-three">
+        <div className="oc-dashboard-grid oc-dashboard-grid-three oc-overview-main">
           <OwnerProviderBalance providers={facts.providers} c={c} locale={locale} />
           <OwnerReadout title={c.modelAnalytics.topSpend} f={f} format={money}
             items={spend?.top.map(({ provider, usd }) => ({ label: provider, count: usd })) ?? []}
             empty={spend ? d.noData : d.readFailed} link={{ href: "/owner/providers", label: c.sections.providers.title }}
           />
-          <OwnerReadout layout="tiles" title={c.dashboard.runway} f={f} format={n}
-            items={plan ? [
-              { label: f.providers.fine, count: plan.fine.length, tone: "ok" },
-              { label: f.providers.due, count: plan.due.length, tone: "warn" },
-              { label: f.providers.unknown, count: plan.unknown.length },
-            ] : []} empty={f.tag.unknown}
-            link={{ href: "/owner-analytics/runway", label: c.tools.runway }}
-          />
+          <OwnerRunwaySummary plan={plan} c={c} locale={locale} />
         </div>
         <div className="oc-dashboard-grid oc-finance-grid">
           <OwnerReadout layout="tiles" title={c.sections.users.title} f={f} format={n}

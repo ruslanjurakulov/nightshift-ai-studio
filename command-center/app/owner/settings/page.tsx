@@ -1,4 +1,4 @@
-import { ArrowUpRight, BellRing, KeyRound, ScrollText, ShieldAlert, ShieldCheck, Users } from "lucide-react";
+import { ArrowUpRight, BellRing, KeyRound, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { ErrorState } from "@/components/ReadError";
 import { PresentToggle } from "@/components/owner-analytics/Controls";
@@ -111,14 +111,13 @@ export default async function OwnerConsoleSettings() {
               </section>
             )}
             {data && (
-              <section className="oc-card">
-                <div className="oc-chart-head"><h2 className="oc-h2"><Users size={16} aria-hidden />{s.adminsTitle}</h2></div>
-                <dl className="oc-health-alerts oc-security-status">
-                  <div><dt>{s.roleOwner}</dt><dd><Count n={admins > 0 ? data.admins.filter(({ role }) => role === "owner").length : null} f={f} format={count} /></dd></div>
-                  <div><dt>{s.roleAdmin}</dt><dd><Count n={admins > 0 ? data.admins.filter(({ role }) => role === "admin").length : null} f={f} format={count} /></dd></div>
-                  <div><dt>{d.verified}</dt><dd>{covered === null ? <Tag state="unknown" f={f} /> : fill(d.of, { n: count(covered), total: count(admins) })}</dd></div>
-                </dl>
-              </section>
+              <OwnerReadout title={s.adminsTitle} layout="tiles" f={f} format={count}
+                items={[
+                  { label: s.roleOwner, count: admins > 0 ? data.admins.filter(({ role }) => role === "owner").length : null },
+                  { label: s.roleAdmin, count: admins > 0 ? data.admins.filter(({ role }) => role === "admin").length : null },
+                  { label: d.verified, count: covered, tone: "ok" },
+                ]}
+              />
             )}
             <section className="oc-card oc-audit-card">
               <div className="oc-chart-head">

@@ -63,35 +63,35 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                     </Kpi>
                   </Kpis>
                 </section>
-                <div className={load.signupTrend ? "oc-dashboard-grid oc-dashboard-grid-primary" : "oc-stack"}>
-                  {load.signupTrend && load.period && (
-                    <OwnerTrendCard title={t.ownerAnalytics.signupsOverTime} unit="count" t={t}
-                      series={[{ key: "signups", label: t.ownerAnalytics.signups, points: load.signupTrend }]}
-                      detail={{ href: `/owner-analytics/users?period=${range}`, label: c.tools.analyticsUsers }}
-                      toolbar={{ route: "/owner/users", period: load.period, what: "users.signups" }}
-                    />
-                  )}
+                <div className="oc-dashboard-grid oc-customer-main">
                   <div className="oc-stack">
-                    <OwnerReadout layout="ring" title={u.paying} f={f} format={n}
+                    {load.signupTrend && load.period && (
+                      <OwnerTrendCard title={t.ownerAnalytics.signupsOverTime} unit="count" t={t}
+                        series={[{ key: "signups", label: t.ownerAnalytics.signups, points: load.signupTrend }]}
+                        detail={{ href: `/owner-analytics/users?period=${range}`, label: c.tools.analyticsUsers }}
+                        toolbar={{ route: "/owner/users", period: load.period, what: "users.signups" }}
+                      />
+                    )}
+                    <OwnerPlanChanges rows={p.recent} f={f} />
+                  </div>
+                  <div className="oc-stack oc-detail-rail">
+                    <OwnerReadout title={u.paying} f={f} format={n}
                       items={p.paying.map(({ plan, count }) => ({ label: plan, count }))}
                       empty={p.payingTotal === null ? f.tag.unknown : u.noPlans}
                     />
-                    <OwnerReadout layout="tiles" title={u.trialing} f={f} format={n}
+                    <OwnerReadout title={u.plans} layout="tiles" f={f} format={n}
+                      items={[
+                        { label: u.pastDue, count: p.pastDue, tone: "warn" },
+                        { label: u.cancelling, count: p.cancelling, tone: "warn" },
+                        { label: u.canceled30, count: p.canceledD30, tone: "fail" },
+                      ]}
+                      link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+                    />
+                    <OwnerReadout title={u.trialing} layout="rows" f={f} format={n}
                       items={p.trialing.map(({ plan, count }) => ({ label: plan, count }))}
                       empty={u.noPlans}
                     />
                   </div>
-                </div>
-                <div className="oc-dashboard-grid oc-ledger-grid">
-                  <OwnerPlanChanges rows={p.recent} f={f} />
-                  <OwnerReadout title={u.plans} layout="tiles" f={f} format={n}
-                    items={[
-                      { label: u.pastDue, count: p.pastDue, tone: "warn" },
-                      { label: u.cancelling, count: p.cancelling, tone: "warn" },
-                      { label: u.canceled30, count: p.canceledD30, tone: "fail" },
-                    ]}
-                    link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
-                  />
                 </div>
                 <OwnerDetails label={c.dashboard.details}>
                   <h2 className="oc-h2">{u.signups}</h2>

@@ -104,6 +104,8 @@ export const ownerFactsEn = {
     none: "No provider is tracked yet.",
   },
   health: {
+    channelWatch: "Channels needing attention",
+    channelsClear: "No channel is flagged in the current records.",
     refresh: "Refresh",
     freshWorkers: "Recent worker heartbeats",
     staleWorkers: "{n} stale",

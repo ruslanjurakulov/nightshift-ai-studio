@@ -106,6 +106,8 @@ export const ownerFactsUz: typeof ownerFactsEn = {
     none: "Hali hech bir provayder kuzatilmayapti.",
   },
   health: {
+    channelWatch: "Eʼtibor talab qilayotgan kanallar",
+    channelsClear: "Joriy yozuvlarda eʼtibor talab qiladigan kanal yoʻq.",
     refresh: "Yangilash",
     freshWorkers: "Yaqinda signal bergan ishchilar",
     staleWorkers: "{n} ta signal eskirgan",

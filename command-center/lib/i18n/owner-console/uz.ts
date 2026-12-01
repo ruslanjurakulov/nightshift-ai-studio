@@ -99,6 +99,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     off: "Platforma xavfsizlik lentasi oʻchirilgan. Hisob himoyasi va audit jurnali havolalar orqali ochiladi.",
   },
   modelAnalytics: {
+    providerOverview: "Provayderlar holati",
     dueUnknown: "Ayrim provayderlar uchun balansni qachon toʻldirish kerakligi hali nomaʼlum.",
     tracked: "Kuzatilayotgan provayderlar",
     models: "Ishlatilgan modellar",

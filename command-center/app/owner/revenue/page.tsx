@@ -3,7 +3,7 @@ import { ChartNoAxesCombined, CircleDollarSign, TrendingDown, Wallet } from "luc
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { getDictionary } from "@/lib/i18n/server";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
-import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis } from "@/components/owner-console/OwnerFacts";
+import { AsOf, Count, FactValue, FactsUnavailable, Gap, Kpi, Kpis, OwnerTrendDrawing } from "@/components/owner-console/OwnerFacts";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { int, pct, usd } from "@/lib/owner-analytics/format";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
@@ -36,6 +36,12 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
   const spend = load.providerSpend;
   const money = (v: number) => usd(v, locale);
   const n = (v: number) => int(v, locale);
+  const net = load.revenueTrend;
+  const cost = spend?.trend;
+  // The existing money and spend reads share the calendar buckets and cutoff.
+  const dailyProfit = net && cost && net.length === cost.length && finance?.grossProfit != null
+    ? net.map(({ net }, i) => net === null ? null : net - cost[i])
+    : undefined;
 
   return (
     <OwnerPage {...head} actions={rev.state !== "unknown" && <AsOf iso={rev.as_of} f={f} />}>
@@ -83,6 +89,16 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
                 featured={{ label: d.grossProfit, count: finance?.grossProfit ?? null, tone: (finance?.grossProfit ?? 0) < 0 ? "fail" : "ok" }}
                 link={{ href: "/owner-analytics/costs", label: d.tabCosts }}
               />
+              <section className="oc-card oc-profit-hero" data-tone={finance?.grossProfit == null ? undefined : finance.grossProfit < 0 ? "fail" : "ok"}>
+                <div className="oc-chart-head">
+                  <h2 className="oc-h2"><CircleDollarSign size={17} aria-hidden />{d.grossProfit}</h2>
+                </div>
+                <strong><Count n={finance?.grossProfit ?? null} f={f} format={money} /></strong>
+                <OwnerTrendDrawing trend={dailyProfit} className="oc-profit-trend" />
+              </section>
+            </div>
+            {spend?.incomplete && <p className="oc-note">{c.modelAnalytics.spendPartial}</p>}
+            <OwnerDetails label={c.dashboard.details}>
               <OwnerReadout title={r.title} layout="rows" f={f} format={n}
                 items={[
                   { label: r.sales, count: rev.value.sales_30d, tone: "ok" },
@@ -92,9 +108,6 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
                 ]}
                 link={{ href: "/owner-analytics/revenue", label: c.tools.analyticsRevenue }}
               />
-            </div>
-            {spend?.incomplete && <p className="oc-note">{c.modelAnalytics.spendPartial}</p>}
-            <OwnerDetails label={c.dashboard.details}>
               <Kpis label={r.title}>
                 <Kpi label={r.net7}><FactValue fact={rev.value.net_before_fees_7d} f={f} format={money} /></Kpi>
                 <Kpi label={r.net30}><FactValue fact={rev.value.net_before_fees_30d} f={f} format={money} /></Kpi>
