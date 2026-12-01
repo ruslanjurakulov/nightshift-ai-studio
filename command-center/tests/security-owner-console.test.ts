@@ -173,8 +173,8 @@ const loadLayout = async () => (await import("../app/owner/layout")).default as 
 describe("OC-1: an Owner Console page refuses a non-owner by itself, not only through its layout", () => {
   const pages = ownerPages();
 
-  it("finds the seven console pages", () => {
-    expect(pages.length).toBe(7);
+  it("finds all eight console pages, including subscriptions", () => {
+    expect(pages.length).toBe(8);
   });
 
   // Next renders a segment's page without running the layout above it (a soft navigation whose router state tree already
@@ -183,20 +183,20 @@ describe("OC-1: an Owner Console page refuses a non-owner by itself, not only th
   it.each(pages)("%s answers the 404 to a signed-in customer", async (file) => {
     asCustomer();
     s.cookie = "on";
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).toBe("404");
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).toBe("404");
   });
 
   it.each(pages)("%s answers the 404 to an admin who is not the platform owner", async (file) => {
     asAdmin();
     s.cookie = "on";
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).toBe("404");
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).toBe("404");
   });
 
   it.each(pages)("%s does not render for a signed-out visitor", async (file) => {
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).not.toBe("rendered");
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).not.toBe("rendered");
   });
 });
 
@@ -225,8 +225,8 @@ describe("OC-2b: every Owner Console page enforces the second factor on its own"
     asOwner();
     s.aal = "aal1";
     s.path = "/owner/revenue";
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).toMatch(/^\/login\/verify\?next=%2Fowner%2Frevenue/);
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).toMatch(/^\/login\/verify\?next=%2Fowner%2Frevenue/);
   });
 
   it.each(pages)("%s sends an owner with no authenticator to enrol, even when is_platform_admin errored", async (file) => {
@@ -234,15 +234,15 @@ describe("OC-2b: every Owner Console page enforces the second factor on its own"
     s.admin = "error";
     s.owner = true;
     s.aal = "aal1";
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).toBe("/security");
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).toBe("/security");
   });
 
   it.each(pages)("%s renders for the owner once the code was given", async (file) => {
     asOwner();
     s.aal = "aal2";
-    const Page = (await import(`../${file}`)).default as () => unknown;
-    expect(await outcome(() => Page())).toBe("rendered");
+    const Page = (await import(`../${file}`)).default as (props: Record<string, never>) => unknown;
+    expect(await outcome(() => Page({}))).toBe("rendered");
   });
 });
 

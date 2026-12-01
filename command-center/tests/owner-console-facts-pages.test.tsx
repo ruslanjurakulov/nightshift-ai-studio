@@ -12,6 +12,7 @@ import { en } from "../lib/i18n/en";
 import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
 import type { OwnerFacts } from "../lib/owner-console/facts-types";
+import { resolvePeriod } from "../lib/owner-analytics/period";
 import type { PlanLine } from "../lib/owner-analytics/payment-plan";
 import { healthView, peopleView, num, channelNeedsLook } from "../lib/owner-console/facts-view";
 import { whyText } from "../components/owner-console/OwnerFacts";
@@ -101,10 +102,11 @@ function facts(over: Partial<OwnerFacts> = {}): OwnerFacts {
   };
 }
 // The markup escapes an apostrophe; the tests compare the text a person reads.
-const html = async (mod: { default: () => Promise<ReactElement> }) => renderToStaticMarkup(await mod.default()).replace(/&#x27;/g, "'");
+const html = async (mod: { default: (props: Record<string, never>) => Promise<ReactElement> }) => renderToStaticMarkup(await mod.default({})).replace(/&#x27;/g, "'");
 const pages = {
   overview: () => import("../app/owner/page"),
   users: () => import("../app/owner/users/page"),
+  subscriptions: () => import("../app/owner/subscriptions/page"),
   revenue: () => import("../app/owner/revenue/page"),
   providers: () => import("../app/owner/providers/page"),
   health: () => import("../app/owner/health/page"),
@@ -120,7 +122,7 @@ describe("owner console pages from the owner's facts", () => {
   it.each(Object.keys(pages))("%s: anyone but the owner gets the 404 before the facts are read", async (k) => {
     s.owner = false;
     const mod = await pages[k as keyof typeof pages]();
-    await expect(mod.default()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(mod.default({})).rejects.toThrow("NEXT_NOT_FOUND");
     expect(s.loadCalls).toBe(0);
   });
 
@@ -151,10 +153,11 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).toMatch(/2 of 3<\/span> <span class="oc-tag oc-tag-estimated">/);
   });
 
-  it("overview: the four live cards come first, before the tiles; not at all when the facts did not load", async () => {
+  it("overview: the financial summary leads, with live operational cards in details", async () => {
     const out = await html(await pages.overview());
-    expect(out).toContain("kpis-slot");
-    expect(out.indexOf("kpis-slot")).toBeLessThan(out.indexOf("oc-kpis"));
+    expect(out).toContain(en.ownerConsole.facts.kpi.net30d);
+    expect(out).toMatch(/<details class="oc-advanced">.*data-testid="kpis-slot"/s);
+    expect(out.indexOf("oc-kpis")).toBeLessThan(out.indexOf("kpis-slot"));
     s.load = { ok: false, kind: "failed" };
     // FactsUnavailable already says why with its retry: a second "couldn't load" card under it would be noise.
     expect(await html(await pages.overview())).not.toContain("kpis-slot");
@@ -172,8 +175,20 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toContain("<script>alert(1)</script>");
     expect(out).toContain("&lt;script&gt;");
     expect(out).toContain("#abcd1234");
-    expect(out).toContain(`<td>${en.ownerConsole.facts.users.status.active}</td>`);
+    expect(out).toContain(`data-status="active">${en.ownerConsole.facts.users.status.active}</span>`);
     expect(out).toContain(en.ownerConsole.facts.users.untrusted);
+  });
+
+  it("subscriptions: shows recorded plan counts, and keeps missing counts unknown", async () => {
+    const f = en.ownerConsole.facts;
+    const out = await html(await pages.subscriptions());
+    expect(out).toContain(">creator</dt>");
+    expect(out).toContain(">studio</dt>");
+    expect(out).toContain(f.users.pastDue);
+    s.load = { ok: true, facts: facts({ people: { state: "unknown", why: "read failed" } }) };
+    const missing = await html(await pages.subscriptions());
+    expect(missing).toContain(f.why.readFailed);
+    expect(missing).not.toContain(">creator</dt>");
   });
 
   it("revenue: a cut read says the figures may be understated", async () => {
@@ -195,6 +210,16 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toMatch(/<form|<button/);
   });
 
+  it("providers: unknown runway cannot read as a confirmed clear payment window", async () => {
+    const f = facts();
+    if (f.providers.state === "unknown") throw new Error("fixture");
+    f.providers.value.plan.due = [];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.providers());
+    expect(out).toContain(en.ownerConsole.modelAnalytics.dueUnknown);
+    expect(out).not.toContain("Nothing runs out in the next 10 days.");
+  });
+
   it("health: a malformed time from free-text events is unknown, and the page still renders", async () => {
     const f = facts();
     if (f.health.state === "unknown") throw new Error("fixture");
@@ -214,6 +239,27 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).toContain(en.ownerConsole.facts.health.needsLook);
     expect(out).toContain(en.ownerConsole.facts.health.ci);
   });
+  it("health: a partial worker or queue response never becomes a measured total", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.workers = undefined;
+    f.health.value.queues = { creative: { queued: 3 } };
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    const kpis = out.split('<dl class="oc-kpis">')[1].split("</dl>")[0];
+    expect(kpis.match(/oc-tag-unknown/g)).toHaveLength(3);
+    expect(out).not.toContain(en.ownerConsole.facts.health.noWorkers);
+  });
+
+  it("health: a truncated 30-day job trend retains the 7-day choice and removes its CSV", async () => {
+    const { period } = resolvePeriod("30d", new Date(AS_OF));
+    s.load = { ok: true, facts: facts(), jobsTrend: { series: null, period, truncated: true } };
+    const out = await html(await pages.health());
+    expect(out).toContain(en.ownerConsole.facts.health.jobTrendLimited);
+    expect(out).toContain('href="/owner/health?period=7d"');
+    expect(out).not.toContain(en.ownerAnalytics.exportCsv);
+  });
+
 });
 
 describe("reading the facts", () => {

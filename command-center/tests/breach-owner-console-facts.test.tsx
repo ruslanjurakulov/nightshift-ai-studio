@@ -46,7 +46,7 @@ describe("health page: a credential status that names an Object.prototype key", 
     it(`draws "${status}" as unknown, never crashes or draws an empty flag`, async () => {
       s.load = { ok: true, facts: withStatus(status) };
       const mod = await import("../app/owner/health/page");
-      const html = renderToStaticMarkup((await mod.default()) as ReactElement);
+      const html = renderToStaticMarkup((await mod.default({})) as ReactElement);
       // The cell for ch-z must carry the "unknown" tag, exactly as for any other status the dictionary does not know.
       const row = html.slice(html.indexOf("ch-z"));
       const cells = row.slice(0, row.indexOf("</tr>")).split("<td>");
@@ -109,7 +109,7 @@ describe("users page: a customer-typed workspace name cannot reorder the text ar
     vi.resetModules();
     vi.doMock("@/app/owner/_facts", () => ({ loadOwnerFacts: async () => s.load }));
     const mod = await import("../app/owner/users/page");
-    const html = renderToStaticMarkup((await mod.default()) as ReactElement);
+    const html = renderToStaticMarkup((await mod.default({})) as ReactElement);
     expect(html).toMatch(/<bdi[^>]*>‮evil co<\/bdi>|dir="auto"[^>]*>‮evil co</);
   });
 });
