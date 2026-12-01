@@ -658,3 +658,29 @@
 .oc-provider-watch .oc-tool { min-height: 44px; }
 .oc-model-usage .oc-table-controls { width: min(100%, 35rem); }
 .oc-model-usage .oc-table td:first-child { overflow-wrap: anywhere; min-width: 8rem; }
+
+.oc-audit-present .oa-chip {
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  color: var(--color-fg);
+  background: var(--color-panel-2);
+}
+.oc-audit-present .oa-chip[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+.oc-audit-card .oc-table-controls { align-self: start; width: min(100%, 34rem); }
+.oc-audit-card .oc-table td:not(:first-child) { overflow-wrap: anywhere; }
+.oc-audit-card .oc-table td:nth-child(2) { min-width: 8rem; }
+.oc-audit-severity {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: .15rem .45rem;
+  font-size: .76rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.oc-audit-severity[data-severity="critical"] { color: var(--color-fail); border-color: currentColor; }
+.oc-audit-severity[data-severity="warning"] { color: var(--color-warn); border-color: currentColor; }
