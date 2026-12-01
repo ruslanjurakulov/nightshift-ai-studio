@@ -784,6 +784,8 @@
 .oc-page-search[open] { display: grid; gap: .6rem; }
 .oc-page-search .oc-table-search { min-height: 44px; }
 .oc-page-search .oc-link { min-height: 44px; }
+.oc-page-search .oc-search-result { display: grid; align-content: center; gap: 2px; }
+.oc-search-result small { color: var(--color-muted); font-size: .72rem; }
 .oc-page-search::backdrop { background: rgb(8 6 17 / 62%); }
 .oc-root[data-dashboard] .oc-vendor-mark {
   display: grid;

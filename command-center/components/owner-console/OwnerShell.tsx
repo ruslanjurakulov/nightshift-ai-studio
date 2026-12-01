@@ -36,6 +36,7 @@ export function OwnerShell({
   const dashboard = current !== null && current !== "ai";
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const accountPanel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLElement>(null);
 
@@ -47,6 +48,7 @@ export function OwnerShell({
 
   useEffect(() => {
     if (!open) return;
+    accountPanel.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]')?.focus();
     // Escape returns focus to the button that opened it (an outside click closes without moving focus).
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -104,7 +106,7 @@ export function OwnerShell({
               className="oc-acct"
               aria-expanded={open}
               aria-haspopup="dialog"
-              aria-controls="oc-acct-pop"
+              aria-controls={open ? "oc-acct-pop" : undefined}
               aria-label={`${c.switcher.title}: ${c.switcher.owner}`}
               onClick={() => setOpen((o) => !o)}
               data-testid="owner-account-button"
@@ -113,8 +115,11 @@ export function OwnerShell({
               <ChevronDown aria-hidden className="size-4" />
             </button>
             {open && (
-              <div className="oc-pop" id="oc-acct-pop" role="dialog" aria-label={c.switcher.title}>
-                <AccountSwitcher current={account} onDone={() => setOpen(false)} />
+              <div className="oc-pop" ref={accountPanel} id="oc-acct-pop" role="dialog" aria-label={c.switcher.title}>
+                <AccountSwitcher current={account} onDone={() => {
+                  setOpen(false);
+                  button.current?.focus();
+                }} />
               </div>
             )}
           </div>

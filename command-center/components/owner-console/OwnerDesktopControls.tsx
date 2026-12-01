@@ -1,6 +1,6 @@
 "use client";
 
-import { ownerToolHref } from "@/lib/owner-console/tool-routes";
+import { ownerToolHref, OWNER_TOOL_SECTIONS, type OwnerToolPath } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { Bell, Search, ShieldCheck, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -11,10 +11,40 @@ import { OWNER_SECTIONS } from "@/lib/owner-console/nav";
 export function OwnerDesktopControls() {
   const { t } = useI18n();
   const c = t.ownerConsole;
+  const d = t.ownerAnalytics;
   const [query, setQuery] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const normalized = normalizeQuery(query);
-  const pages = OWNER_SECTIONS.filter(({ key }) => normalizeQuery(c.nav[key]).includes(normalized));
+  const toolLabels: Record<OwnerToolPath, string> = {
+    "/owner-analytics": d.title,
+    "/owner-analytics/users": c.tools.analyticsUsers,
+    "/owner-analytics/usage": c.tools.analyticsUsage,
+    "/owner-analytics/costs": d.tabCosts,
+    "/owner-analytics/runway": d.tabRunway,
+    "/owner-analytics/revenue": c.tools.analyticsRevenue,
+    "/owner-analytics/forecast": d.tabForecast,
+    "/owner-analytics/tax": d.tabTax,
+    "/customers": c.tools.customers,
+    "/providers": c.tools.providers,
+    "/model-keys": c.tools.modelKeys,
+    "/margin": c.tools.margin,
+    "/billing": c.tools.billing,
+    "/alerts": c.tools.alerts,
+    "/errors": c.tools.errors,
+    "/logs": c.tools.logs,
+    "/jobs": c.tools.jobs,
+    "/security": c.tools.security,
+    "/audit": c.tools.audit,
+  };
+  const sections = OWNER_SECTIONS.map(({ key, href }) => ({ href, label: c.nav[key], group: "" }));
+  const tools = (Object.entries(toolLabels) as [OwnerToolPath, string][]).map(([path, label]) => ({
+    href: ownerToolHref(path),
+    label,
+    group: c.nav[OWNER_TOOL_SECTIONS[path]],
+  }));
+  const pages = normalized
+    ? [...sections, ...tools].filter(({ label, group }) => normalizeQuery(`${label} ${group}`).includes(normalized))
+    : sections;
 
   return (
     <div className="oc-header-controls">
@@ -53,8 +83,12 @@ export function OwnerDesktopControls() {
         </label>
         {pages.length > 0 ? (
           <ul className="oc-nav">
-            {pages.map(({ key, href }) => (
-              <li key={key}><Link href={href} className="oc-link" onClick={() => dialog.current?.close()}>{c.nav[key]}</Link></li>
+            {pages.map(({ label, href, group }) => (
+              <li key={href}>
+                <Link href={href} className="oc-link oc-search-result" onClick={() => dialog.current?.close()}>
+                  <span>{label}</span>{group && <small>{group}</small>}
+                </Link>
+              </li>
             ))}
           </ul>
         ) : <p className="oc-note" role="status">{c.shell.noPages}</p>}
