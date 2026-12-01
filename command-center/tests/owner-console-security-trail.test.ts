@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SecurityEvent } from "@/lib/owner-reads";
-import { ownerSecurityTrail, securityDailyCounts, SECURITY_EVENT_LIMIT } from "@/lib/owner-console/security";
+import { ownerSecurityAlerts, ownerSecurityTrail, securityDailyCounts, SECURITY_EVENT_LIMIT } from "@/lib/owner-console/security";
 
 const event: SecurityEvent = {
   id: 1, kind: "credits.grant", severity: "critical", at: "2026-11-21T07:00:00Z",
@@ -30,6 +30,21 @@ describe("Owner Console security trail", () => {
     expect(trail.rows[0].at).toBeNull();
     expect(trail.counts).toEqual({ critical: SECURITY_EVENT_LIMIT, warning: 0, notice: 0, info: 0 });
   });
+
+  it("shows warning and critical credit or price events only in the billing panel", () => {
+    const trail = ownerSecurityTrail([
+      event,
+      { ...event, id: 2, kind: "member.role", severity: "warning" },
+      { ...event, id: 3, kind: "price.change", severity: "notice" },
+      { ...event, id: 4, kind: "price.remove", severity: "warning" },
+      { ...event, id: 5, kind: "security.gate", severity: "critical" },
+    ], true);
+    const alerts = ownerSecurityAlerts(trail.rows);
+    expect(alerts.suspicious.map(({ id }) => id)).toEqual([2, 5]);
+    expect(alerts.billing.map(({ id }) => id)).toEqual([1, 4]);
+    expect(alerts.billing[0].target).toBeNull();
+  });
+
   it("bins only the supplied recent records by Tashkent calendar day", () => {
     const day = new Date("2026-11-21T05:00:00Z");
     const rows = ownerSecurityTrail([

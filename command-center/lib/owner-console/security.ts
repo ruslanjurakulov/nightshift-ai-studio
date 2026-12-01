@@ -22,6 +22,19 @@ export function ownerSecurityTrail(events: SecurityEvent[], present: boolean) {
 
 export type OwnerSecurityTrailRow = ReturnType<typeof ownerSecurityTrail>["rows"][number];
 
+const BILLING_SECURITY_KINDS = new Set([
+  "credits.grant", "credits.reverse", "credits.price", "price.add", "price.change", "price.remove",
+]);
+
+/** Both summaries come from the same bounded security trail and keep its newest-first order. */
+export function ownerSecurityAlerts(rows: OwnerSecurityTrailRow[]) {
+  const alerts = rows.filter(({ severity }) => severity === "critical" || severity === "warning");
+  return {
+    suspicious: alerts.filter(({ kind }) => !BILLING_SECURITY_KINDS.has(kind)).slice(0, 3),
+    billing: alerts.filter(({ kind }) => BILLING_SECURITY_KINDS.has(kind)).slice(0, 3),
+  };
+}
+
 export function securityDailyCounts(rows: OwnerSecurityTrailRow[], now: Date) {
   const day = Date.parse(`${tashkentDay(now)}T00:00:00Z`);
   const dayMs = 86_400_000;
