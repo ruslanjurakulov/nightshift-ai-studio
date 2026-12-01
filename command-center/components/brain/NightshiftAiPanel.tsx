@@ -1307,6 +1307,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
     const previous = u.href;
+    const wasFresh = u.searchParams.get("ai") === "new" && !u.searchParams.has("brain") && !u.searchParams.has("film");
     const researchEntry = isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM));
     if (researchEntry) {
       leaveResearchDraft({ discard: true });
@@ -1319,6 +1320,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     u.searchParams.delete("idea");
     u.searchParams.set("ai", "new");
     if (u.href === previous) return;
+    if (wasFresh) {
+      window.history.replaceState(null, "", u.toString());
+      return;
+    }
     if (initialSession) dropped.current = true;
     routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
   };

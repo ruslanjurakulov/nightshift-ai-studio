@@ -124,6 +124,7 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     search = "ai=new";
     render(withI18n(
       <ShellProvider operator features={{ ...NO_NAV_FEATURES, aiChat: true }}>
+        <Header operator />
         <SideNav operator />
       </ShellProvider>
     ));
@@ -132,6 +133,7 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     expect(ai.getAttribute("href")).toBe("/chronos/studio?ai=new");
     expect(ai.getAttribute("aria-current")).toBe("page");
     expect(nav.getByRole("link", { name: en.ownerShell.tabStudio }).getAttribute("aria-current")).toBeNull();
+    expect(document.getElementById("studio-bar-slot")?.dataset.label).toBe(en.nav.nightshiftAi);
   });
 
   it("operatorTabCurrent maps sections to tabs", () => {
