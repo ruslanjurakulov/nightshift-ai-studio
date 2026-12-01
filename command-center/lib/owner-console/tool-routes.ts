@@ -3,6 +3,7 @@ import type { OwnerPrimaryKey } from "./nav";
 
 /** Reports and administration tools with a stable address inside Owner Command. */
 export const OWNER_TOOL_SECTIONS = {
+  "/command-center": "overview",
   "/owner-analytics": "overview",
   "/owner-analytics/users": "users",
   "/owner-analytics/usage": "users",
@@ -13,6 +14,8 @@ export const OWNER_TOOL_SECTIONS = {
   "/owner-analytics/tax": "revenue",
   "/customers": "users",
   "/providers": "providers",
+  "/models": "providers",
+  "/developers": "providers",
   "/model-keys": "providers",
   "/margin": "revenue",
   "/billing": "subscriptions",
@@ -22,6 +25,7 @@ export const OWNER_TOOL_SECTIONS = {
   "/jobs": "health",
   "/security": "settings",
   "/audit": "settings",
+  "/design": "settings",
 } as const satisfies Record<string, OwnerPrimaryKey>;
 
 export type OwnerToolPath = keyof typeof OWNER_TOOL_SECTIONS;
@@ -45,11 +49,13 @@ export function ownerToolAt(pathname: string): OwnerToolPath | null {
   return path && ownerToolHref(path) === pathname ? path : null;
 }
 
-/** Explicitly scoped billing reports and YouTube connection flows keep their channel. */
+const CHANNEL_TOOLS = new Set<OwnerToolPath>(["/command-center", "/billing", "/providers", "/models", "/developers"]);
+
+/** Existing links that explicitly name a channel keep that scope. */
 export function ownerToolFromChannelUrl(pathname: string, search: string): string | null {
   const [, channel, ...segments] = pathname.split("/");
   if (!channel || channel === "owner") return null;
   const path = toolPath("/" + segments.join("/"));
-  if (!path || ((path === "/billing" || path === "/providers") && channel !== ALL_CHANNELS_SLUG)) return null;
+  if (!path || (channel !== ALL_CHANNELS_SLUG && CHANNEL_TOOLS.has(path))) return null;
   return ownerToolHref(path + search);
 }

@@ -47,7 +47,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (s: string) => `/chronos${s}` }));
-vi.mock("@/lib/channels-server", () => ({ getChannelContext: async () => ({ slug: "chronos" }) }));
+vi.mock("@/lib/channels-path-server", () => ({ getChannelPath: async () => (s: string) => `/chronos${s}` }));
 vi.mock("@/components/feedback/ToastProvider", () => ({ useToast: () => ({ success: () => {}, error: () => {} }) }));
 vi.mock("@/lib/auth/org-roles", () => ({ isOperator: async () => state.operator }));
 // The Owner account in view (lib/server/owner-view): these cases are the operator looking as the operator.

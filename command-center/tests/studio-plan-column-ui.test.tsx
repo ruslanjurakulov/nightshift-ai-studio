@@ -187,6 +187,24 @@ describe("Plan column: switching", () => {
     expect(screen.getByTestId("plan-thinking")).toBeTruthy();
   });
 
+  it("removes the old plan before navigation to a new conversation commits", async () => {
+    await openOn(A, withScenes(2));
+    expect(card("scene#1")).toBeTruthy();
+    act(() => { dispatchBrainCanvas({ kind: "reset", detail: null }); });
+    expect(search.get("brain")).toBe(A);
+    expect(screen.queryByTestId("plan-card-scene#1")).toBeNull();
+    await activity(A, "planning");
+    expect(screen.queryByTestId("plan-card-scene#1")).toBeNull();
+    expect(screen.queryByTestId("plan-storyboard")).toBeNull();
+
+    await activity(null, "thinking");
+    answers.push({ status: 200, body: { brief: withScenes(1) } });
+    await briefDone(B);
+    await flush();
+    expect(card("scene#1")).toBeTruthy();
+    expect(readUrls.at(-1)).toContain(B);
+  });
+
   it("on B, A's storyboard does not switch the column to A", async () => {
     byUrl = (u) => ({ status: 200, body: { brief: u.includes(B) ? withScenes(1) : withScenes(4) } });
     search = new URLSearchParams(`brain=${B}`);

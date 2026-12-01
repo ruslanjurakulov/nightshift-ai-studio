@@ -1300,10 +1300,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const editorHref = (filmId: string) => `/${encodeURIComponent(channelSlug)}/create/projects/${encodeURIComponent(filmId)}`;
   const newChat = () => {
     if (openingRequest.current || inFlight.current) return;
-    const was = sessionRef.current;
     clear();
-    if (was) dispatchBrainCanvas({ kind: "activity", detail: { session_id: was, phase: "end" } });
-    clearBrainActivity();
+    dispatchBrainCanvas({ kind: "reset", detail: null });
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
     const previous = u.href;
@@ -1313,6 +1311,14 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       leaveResearchDraft({ discard: true });
       u.searchParams.delete(RESEARCH_STARTER_PARAM);
     }
+    // A failed history load may have left text the person can only recover by starting fresh.
+    if (!restoreFailed && (!activeResearchDraft || !researchEntry)) {
+      setPrefill(null);
+      setComposerVersion((version) => version + 1);
+    }
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.getElementById(INPUT_ID)?.focus();
+    });
     u.searchParams.delete("film");
     // Refresh the server props so the plan drops the old conversation too.
     u.searchParams.delete("brain");

@@ -2,9 +2,8 @@
  * The Owner Console's map (/owner, the platform owner's account in the account switcher). Pure: the shell, the pages and
  * the tests read the same list.
  *
- * The console's own sections are the seven below. Until a section's page is built (S8 fills them), it lists the existing
- * owner tools that already hold its data: those keep their URLs and their pages, and are not rewritten. A tool link is a
- * bare section path ("/margin"): the middleware puts the remembered channel in front of it, as for any section link.
+ * Each dashboard lists the tools that hold its detailed data. The route map in tool-routes.ts keeps platform reports
+ * in Owner Command and leaves the original section paths available for channel navigation.
  */
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { navGroupsFor, splitPath, STUDIO_SCREENS, type NavItem, type NavKey } from "@/lib/navigation";

@@ -7,6 +7,7 @@ export type { BrainPhase };
 /** Browser events shared by Nightshift AI and the board beside it. */
 export const BRAIN_BRIEF_EVENT = "nightshift:brain-brief";
 export const BRAIN_ACTIVITY_EVENT = "nightshift:brain-activity";
+export const BRAIN_RESET_EVENT = "nightshift:brain-reset";
 
 /** While a storyboard is written: windows arrived of all, and chapters complete of all. */
 export type BrainActivityPlan = { windows: number; of: number; chapters_written: number; chapters: number };
@@ -33,7 +34,8 @@ export type BrainHandoff = { session_id: string; film_id: string };
 export type BrainCanvasEvent =
   | { kind: "brief"; detail: { session_id: string; updated_at: string } }
   | { kind: "activity"; detail: BrainActivity }
-  | { kind: "handoff"; detail: BrainHandoff };
+  | { kind: "handoff"; detail: BrainHandoff }
+  | { kind: "reset"; detail: null };
 
 const FILM_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -72,7 +74,13 @@ export function dispatchBrainCanvas(e: BrainCanvasEvent): boolean {
   if (e.kind === "handoff" && !isBrainHandoff(e.detail)) return false;
   // Remember active work for a listener that mounts late.
   if (e.kind === "activity") lastByWindow.set(window, e.detail);
-  const name = e.kind === "brief" ? BRAIN_BRIEF_EVENT : e.kind === "handoff" ? BRAIN_HANDOFF_EVENT : BRAIN_ACTIVITY_EVENT;
+  if (e.kind === "reset") clearBrainActivity();
+  const name = {
+    brief: BRAIN_BRIEF_EVENT,
+    activity: BRAIN_ACTIVITY_EVENT,
+    handoff: BRAIN_HANDOFF_EVENT,
+    reset: BRAIN_RESET_EVENT,
+  }[e.kind];
   window.dispatchEvent(new CustomEvent(name, { detail: e.detail }));
   return true;
 }
