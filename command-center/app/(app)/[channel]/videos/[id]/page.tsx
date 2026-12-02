@@ -359,8 +359,7 @@ export default async function VideoDetail({
           >
             {t.videoDetail.back}
           </Link>
-          <h1 className="t-hero mt-2 truncate">{video.title ?? video.video_id}</h1>
-          <p className="t-lead mt-4">
+          <p className="t-lead mt-2">
             {video.topic ?? t.videoDetail.noTopic} ·{" "}
             {held
               ? video.held_at
