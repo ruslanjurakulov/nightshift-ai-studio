@@ -12,7 +12,7 @@ import { currencyCode, fill, int, pct, usd } from "@/lib/owner-analytics/format"
 import { majorUnits } from "@/lib/owner-analytics/tax";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
-import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
+import { ownerTrendHref, readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { loadOwnerFacts } from "../_facts";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +28,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
   const d = t.ownerAnalytics;
   const head = c.sections.users;
   const range = await readTrendRange(searchParams);
+  const subscriptionsHref = ownerTrendHref("/owner/subscriptions", range);
   const load = await loadOwnerFacts({ trend: "signups", range });
   if (!load.ok) {
     return (
@@ -86,7 +87,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
           <OwnerReadout title={a.topPlans} f={f} format={n}
             items={p.paying.slice(0, 5).map(({ plan, count }) => ({ label: plan, count }))}
             empty={p.payingTotal === null ? f.tag.unknown : u.noPlans}
-            link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+            link={{ href: subscriptionsHref, label: c.sections.subscriptions.title }}
           >
             <p className="oc-note">{u.paying}</p>
           </OwnerReadout>
@@ -101,7 +102,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
             <section className="oc-card oc-customer-payments">
               <div className="oc-chart-head">
                 <h2 className="oc-h2"><Receipt size={16} aria-hidden />{a.recentPayments}</h2>
-                <Link href="/owner/subscriptions" className="oc-tool oc-customer-payments-link" aria-label={c.sections.subscriptions.title} title={c.sections.subscriptions.title}>
+                <Link href={subscriptionsHref} className="oc-tool oc-customer-payments-link" aria-label={c.sections.subscriptions.title} title={c.sections.subscriptions.title}>
                   <ArrowUpRight size={15} aria-hidden />
                 </Link>
               </div>
@@ -129,7 +130,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
                 { label: u.cancelling, count: p.cancelling, tone: "warn" },
                 { label: u.canceled30, count: p.canceledD30, tone: "fail" },
               ]}
-              link={{ href: "/owner/subscriptions", label: c.sections.subscriptions.title }}
+              link={{ href: subscriptionsHref, label: c.sections.subscriptions.title }}
             />
             <OwnerReadout title={u.trialing} layout="rows" f={f} format={n}
               items={p.trialing.map(({ plan, count }) => ({ label: plan, count }))}

@@ -149,9 +149,16 @@ export function FactsUnavailable({ kind, f, verifyHref, retryHref }: { kind: "se
 }
 
 /** A table that scrolls inside its card at phone width instead of pushing the page sideways. */
-export function Table({ caption, head, children }: { caption: string; head: string[]; children: React.ReactNode }) {
+export function Table({
+  caption, head, children, scrollRef,
+}: {
+  caption: string;
+  head: string[];
+  children: React.ReactNode;
+  scrollRef?: React.Ref<HTMLDivElement>;
+}) {
   return (
-    <div className="oc-table-wrap" role="region" aria-label={caption} tabIndex={0}>
+    <div ref={scrollRef} className="oc-table-wrap" role="region" aria-label={caption} tabIndex={0}>
       <table className="oc-table">
         <caption className="sr-only">{caption}</caption>
         <thead>

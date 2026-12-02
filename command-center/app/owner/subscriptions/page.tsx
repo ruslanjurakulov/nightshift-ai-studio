@@ -11,7 +11,7 @@ import { selectionQuery } from "@/lib/owner-analytics/period";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
 import { block, peopleView } from "@/lib/owner-console/facts-view";
 import { PAYMENT_EVENTS, paymentAmountLabel } from "@/lib/owner-console/payments";
-import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
+import { ownerTrendHref, readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
@@ -75,7 +75,7 @@ export default async function OwnerSubscriptions({ searchParams }: { searchParam
           <OwnerReadout layout="ring" title={c.dashboard.planMix} f={f} format={n} formatShare={percent}
             items={people?.paying.map(({ plan, count }) => ({ label: plan, count })) ?? []}
             empty={!people || people.payingTotal === null ? f.tag.unknown : users.noPlans}
-            link={{ href: "/owner/users", label: c.sections.users.title }}
+            link={{ href: ownerTrendHref("/owner/users", range), label: c.sections.users.title }}
           >
             <p className="oc-note">{users.paying}</p>
           </OwnerReadout>

@@ -592,7 +592,7 @@
 .oc-payment-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
 .oc-payment-page { display: flex; gap: .35rem; }
 .oc-payment-page .oc-tool { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
-.oc-payment-page .oc-tool:disabled { opacity: .48; cursor: default; }
+.oc-payment-page .oc-tool:is(:disabled, [aria-disabled="true"]) { opacity: .48; cursor: default; }
 
 .oc-health-grid > .oc-revenue-chart,
 :root[data-theme="dark"] .oc-health-grid > .oc-revenue-chart {
