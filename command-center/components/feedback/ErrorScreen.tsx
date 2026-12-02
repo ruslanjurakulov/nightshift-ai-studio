@@ -23,10 +23,12 @@ export function ErrorScreen({
   error,
   reset,
   homeHref,
+  pendingLabel,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
   homeHref: string;
+  pendingLabel?: string;
 }) {
   const { t } = usePublicI18n();
   const digest = safeDigest(error.digest);
@@ -45,9 +47,9 @@ export function ErrorScreen({
         <h1 className="g5-boundary-title">{t.ux.errorTitle}</h1>
         <p className="g5-state-body">{t.ux.errorBody}</p>
         <div className="g5-state-actions">
-          <button type="button" onClick={reset} className="btn-primary">
+          <button type="button" onClick={reset} className="btn-primary" disabled={!!pendingLabel}>
             <RotateCcw aria-hidden className="size-4" />
-            {t.ux.errorRetry}
+            {pendingLabel ?? t.ux.errorRetry}
           </button>
           <Link href={homeHref} className="btn-quiet">
             {t.ux.errorHome}

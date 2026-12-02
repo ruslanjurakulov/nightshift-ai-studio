@@ -10,7 +10,6 @@ import { ownerSection } from "@/lib/owner-console/nav";
 import { block, peopleView } from "@/lib/owner-console/facts-view";
 import { currencyCode, fill, int, pct, usd } from "@/lib/owner-analytics/format";
 import { majorUnits } from "@/lib/owner-analytics/tax";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { loadOwnerFacts } from "../_facts";
@@ -32,7 +31,7 @@ export default async function OwnerConsoleUsers({ searchParams }: { searchParams
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/users")} retryHref="/owner/users" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/users" range={range} />
       </OwnerPage>
     );
   }

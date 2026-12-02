@@ -77,6 +77,12 @@
 .oc-root[data-dashboard] .oc-sub { font-size: .8rem; }
 .oc-root[data-dashboard] .oc-kpis,
 .oc-root[data-dashboard] .ai-kpis { gap: var(--oc-gap); }
+.oc-loading-status { margin: 0; font-size: .85rem; color: var(--color-muted); }
+.oc-loading-layout {
+  display: grid;
+  gap: var(--oc-gap, .8rem);
+}
+.oc-loading-tile { display: grid; align-content: start; gap: .55rem; }
 .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi) {
   --oc-metric-ink: var(--color-primary);
   position: relative;

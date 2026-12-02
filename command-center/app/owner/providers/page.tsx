@@ -14,7 +14,6 @@ import { ownerSection } from "@/lib/owner-console/nav";
 import { providerOverviewTotals, providerRunwayDays } from "@/lib/owner-console/models";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { selectionQuery } from "@/lib/owner-analytics/period";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
@@ -44,7 +43,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/providers")} retryHref="/owner/providers" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/providers" range={range} />
       </OwnerPage>
     );
   }
