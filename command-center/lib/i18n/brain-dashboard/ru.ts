@@ -32,6 +32,7 @@ export const brainDashRu: BrainDashDictionary = {
     noHistory: "История кредитов недоступна.",
     monitoring: "Мониторинг канала",
     ready: "Данные доступны",
+    updating: "Обновляется",
     waiting: "Ожидаем данные",
     attention: "Требует внимания",
     choose: "Выберите канал",

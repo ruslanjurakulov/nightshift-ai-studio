@@ -70,6 +70,7 @@ describe("Brain navigation", () => {
 
     const html = renderToStaticMarkup(await BrainPage());
     expect(html).toContain(`data-research-href="/science-daily${CHANNEL_RESEARCH_STUDIO.replace("&", "&amp;")}"`);
+    expect(html).toContain('href="/science-daily/research"');
   });
 
   it.each(["viewer", "off", "foreign", "failed"])("hides the channel starter if %s", async (condition) => {

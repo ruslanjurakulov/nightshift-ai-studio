@@ -162,6 +162,7 @@
 }
 .brain-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .brain-status[data-tone="ok"] { color: var(--brain-green); }
+.brain-status[data-tone="pending"] { color: var(--brain-violet); }
 .brain-status[data-tone="warn"] { color: var(--brain-warn); }
 .brain-chip { list-style: none; background: var(--brain-surface); overflow-wrap: anywhere; }
 

@@ -111,18 +111,58 @@ function Note({ tone = "muted", children }: { tone?: "muted" | "warn" | "fail"; 
   );
 }
 
-/** "Ask for fresh numbers": one request row (S10's research_request_refresh) and nothing else; the reading is the worker's. */
-function RefreshKey({ channelId, canRefresh }: { channelId: string; canRefresh: boolean }) {
+type RefreshResult =
+  | { state: "idle" | "busy" | "limit" | "forbidden" | "not_connected" | "failed" }
+  | { state: "asked"; revision: string | null }
+  | { state: "recent"; nextAt: number | null };
+
+const REFRESH_POLL_MS = 15_000;
+const REFRESH_POLL_LIMIT = 20;
+
+/** Queue one request. While it runs, read the dashboard again without making any more requests to the worker. */
+function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
+  channelId: string;
+  canRefresh: boolean;
+  refreshing: boolean;
+  revision: string | null;
+}) {
   const { t, locale } = useI18n();
   const tc = t.brainDash.channel;
   const router = useRouter();
   const busy = useRef(false);
-  const [state, setState] = useState<"idle" | "busy" | "asked" | "recent" | "limit" | "forbidden" | "not_connected" | "failed">("idle");
-  const [nextAt, setNextAt] = useState<string | null>(null);
+  const [result, setResult] = useState<RefreshResult>({ state: "idle" });
+  const [gaveUp, setGaveUp] = useState(false);
+  const state = result.state === "asked" && result.revision !== revision ? "idle" : result.state;
+  const pending = refreshing || state === "asked";
+  const nextAt = result.state === "recent" ? result.nextAt : null;
+
+  useEffect(() => {
+    if (!pending) return;
+    setGaveUp(false);
+    let checks = 0;
+    const timer = setInterval(() => {
+      if (++checks > REFRESH_POLL_LIMIT) {
+        clearInterval(timer);
+        setGaveUp(true);
+        return;
+      }
+      if (document.visibilityState === "visible") router.refresh();
+    }, REFRESH_POLL_MS);
+    return () => clearInterval(timer);
+  }, [pending, router]);
+
+  useEffect(() => {
+    if (nextAt === null) return;
+    const timer = setTimeout(() => {
+      setResult((current) => current.state === "recent" && current.nextAt === nextAt ? { state: "idle" } : current);
+    }, Math.max(0, nextAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [nextAt]);
+
   async function ask() {
     if (busy.current) return;
     busy.current = true;
-    setState("busy");
+    setResult({ state: "busy" });
     try {
       const res = await fetch("/api/brain/refresh", {
         method: "POST",
@@ -130,30 +170,34 @@ function RefreshKey({ channelId, canRefresh }: { channelId: string; canRefresh: 
         body: JSON.stringify({ channel_id: channelId }),
       });
       const body = (await res.json().catch(() => ({}))) as { status?: string; error?: string; next_at?: string };
-      setNextAt(typeof body.next_at === "string" ? body.next_at : null);
-      setState(
-        res.ok
-          ? body.status === "recent" ? "recent" : "asked"
-          : body.error === "daily_limit" ? "limit"
+      if (res.ok) {
+        const timestamp = typeof body.next_at === "string" ? Date.parse(body.next_at) : NaN;
+        setResult(body.status === "recent"
+          ? { state: "recent", nextAt: Number.isFinite(timestamp) ? timestamp : null }
+          : { state: "asked", revision });
+        router.refresh();
+      } else {
+        setResult({ state: body.error === "daily_limit" ? "limit"
           : body.error === "forbidden" ? "forbidden"
           : body.error === "not_connected" ? "not_connected"
-          : "failed",
-      );
-      if (res.ok) router.refresh();
+          : "failed" });
+      }
     } catch {
-      setState("failed");
+      setResult({ state: "failed" });
     } finally {
       busy.current = false;
     }
   }
   // Below editor the route refuses (S10's 42501), so the key is not offered; the sentence says who can ask.
   if (!canRefresh) return <p className="m-0 text-xs text-[var(--color-muted)]">{tc.refreshForbidden}</p>;
-  // A request is open (or the numbers are fresh): a second press would only return the same answer.
-  const settled = state === "asked" || state === "recent" || state === "limit" || state === "forbidden" || state === "not_connected";
+  // When the server has already acknowledged the queue, keep the submit key disabled through retries of the read.
+  const blocked = refreshing || (pending && !gaveUp) || (state === "recent" && nextAt !== null) ||
+    state === "busy" || state === "limit" || state === "forbidden" || state === "not_connected";
   const bad = state === "failed" || state === "limit" || state === "forbidden" || state === "not_connected";
-  const next = nextAt && !Number.isNaN(Date.parse(nextAt)) ? formatDayTime(new Date(nextAt), locale) : null;
+  const next = nextAt === null ? null : formatDayTime(new Date(nextAt), locale);
   const message =
-    state === "asked" ? tc.refreshAsked
+    pending && gaveUp ? t.research.stillWaiting
+    : state === "asked" && !refreshing ? tc.refreshAsked
     : state === "recent" ? (next ? fmt(tc.refreshRecentUntil, { time: next }) : tc.refreshRecent)
     : state === "not_connected" ? tc.notConnected
     : state === "limit" ? tc.budget
@@ -168,9 +212,9 @@ function RefreshKey({ channelId, canRefresh }: { channelId: string; canRefresh: 
         // aria-disabled, not disabled: a disabled button drops keyboard focus to <body>. The busy ref and this guard refuse
         // the second press instead.
         onClick={() => {
-          if (state !== "busy" && !settled) void ask();
+          if (!blocked) void ask();
         }}
-        aria-disabled={state === "busy" || settled}
+        aria-disabled={blocked}
         aria-busy={state === "busy"}
         data-refresh={state}
       >
@@ -186,6 +230,7 @@ function RefreshKey({ channelId, canRefresh }: { channelId: string; canRefresh: 
         {bad ? <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
         {message}
       </span>
+      {pending && gaveUp && <RetryKey />}
     </div>
   );
 }
@@ -211,10 +256,13 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
   const { n, date } = useFormat(locale);
   const fetchedAt = "fetchedAt" in read ? read.fetchedAt : null;
   const channelId = "channelId" in read ? read.channelId : null;
+  const refreshing = read.state === "refreshing" || (read.state === "ok" && read.refreshing === true);
+  const revision = ("requestFinishedAt" in read ? read.requestFinishedAt : null) ?? fetchedAt;
   const missing = (v: number | null) => (v === null ? <Missing>{td.unknown}</Missing> : n(v));
   const attention = read.state === "failed" || read.state === "not_connected" || read.state === "budget_exhausted" ||
     read.state === "not_enabled" || ("remedy" in read && read.remedy !== null);
-  const status = attention ? c.attention : read.state === "ok" ? c.ready : read.state === "pick_channel" ? c.choose : c.waiting;
+  const status = attention ? c.attention : refreshing ? c.updating : read.state === "ok" ? c.ready : read.state === "pick_channel" ? c.choose : c.waiting;
+  const tone = attention ? "warn" : refreshing ? "pending" : read.state === "ok" ? "ok" : "idle";
   const gained = read.state === "ok" ? read.analytics?.subsGained ?? null : null;
   const lost = read.state === "ok" ? read.analytics?.subsLost ?? null : null;
   const maxChange = Math.max(gained ?? 0, lost ?? 0);
@@ -225,11 +273,12 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
     </Link>
   );
   return (
-    <Card title={c.monitoring} icon={Radio} right={<span className="brain-status" data-tone={attention ? "warn" : read.state === "ok" ? "ok" : "idle"}>{status}</span>}>
+    <Card title={c.monitoring} icon={Radio} right={<span className="brain-status" data-tone={tone}>{status}</span>}>
       <div className="brain-reading">
         <strong dir="auto">{read.state === "ok" && read.title ? read.title : tc.title}</strong>
         <Fetched iso={fetchedAt} now={now} />
       </div>
+      {refreshing && <Note>{tc.refreshing}</Note>}
       {read.state === "ok" ? (
         <>
           <div className="brain-inline-stat"><span>{tc.videoCount}</span><strong>{missing(read.videoCount)}</strong></div>
@@ -305,9 +354,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
         <StateBlock compact actions={connect}>{tc.notConnected}</StateBlock>
       ) : read.state === "budget_exhausted" ? (
         <StateBlock compact tone="warn">{tc.budget}</StateBlock>
-      ) : read.state === "refreshing" ? (
-        <Note>{tc.refreshing}</Note>
-      ) : read.state === "no_data" ? (
+      ) : read.state === "refreshing" ? null : read.state === "no_data" ? (
         // Numbers read from another YouTube account are withheld (S10); the remedy line below says so instead of "none yet".
         read.remedy === "channel_mismatch" ? null : <Note>{tc.noData}</Note>
       ) : read.state === "failed" ? (
@@ -337,7 +384,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
           </Link>
         )}
         {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" && (
-          <RefreshKey channelId={channelId} canRefresh={canRefresh} />
+          <RefreshKey key={channelId} channelId={channelId} canRefresh={canRefresh} refreshing={refreshing} revision={revision} />
         )}
       </div>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tc.lag}</p>

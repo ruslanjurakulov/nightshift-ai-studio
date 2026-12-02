@@ -162,6 +162,15 @@ describe("the channel card reads S10's envelope as it comes", () => {
     expect(coerceChannel("ch", null, null).state).toBe("failed");
   });
 
+  it("keeps the previous reading during a refresh only when the server still returns its data", () => {
+    const current = env("refreshing", { channel: { subscriber_count: 450, view_count: 1200 }, analytics: { subscribers_gained: 18 } });
+    expect(coerceChannel("ch", current, null)).toMatchObject({
+      state: "ok", refreshing: true, fetchedAt: current.fetched_at, subscribers: 450, views: 1200, analytics: { subsGained: 18 },
+    });
+    expect(coerceChannel("ch", { ...current, data: null }, null).state).toBe("refreshing");
+    expect(coerceChannel("ch", { ...current, remedy_code: "channel_mismatch" }, null).state).toBe("refreshing");
+  });
+
   it("themes are labels with counts, capped, only from an ok themes answer", () => {
     const own = env("ok", { channel: { view_count: 1 } });
     const themes = env("ok", { questions: { count: 4, samples: [] }, words: [{ untrusted_word: "<b>music</b>", count: 3 }, { nope: 1 }] });

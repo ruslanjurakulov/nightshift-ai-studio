@@ -303,11 +303,13 @@ export type ChannelRead =
   | { state: "pick_channel" }
   | { state: "no_channel" }
   | { state: "failed" }
-  | { state: Exclude<ChannelStatus, "ok" | "not_enabled">; channelId: string; fetchedAt: string | null; remedy: RemedyCode | null }
+  | { state: Exclude<ChannelStatus, "ok" | "not_enabled">; channelId: string; fetchedAt: string | null; remedy: RemedyCode | null; requestFinishedAt?: string | null }
   | {
       state: "ok";
       channelId: string;
       fetchedAt: string | null;
+      requestFinishedAt?: string | null;
+      refreshing?: boolean;
       /** The last refresh failed (retry); the numbers shown are the last good ones, with their own fetched time. */
       remedy: RemedyCode | null;
       title: string | null;
@@ -344,10 +346,13 @@ export function coerceChannel(channelId: string, own: unknown, themes: unknown):
   if (!env || !st) return { state: "failed" };
   if (st === "not_enabled") return { state: "not_enabled" };
   const fetchedAt = str(env.fetched_at);
-  if (st !== "ok") {
-    return { state: st, channelId, fetchedAt, remedy: remedyOf(env) };
+  const requestFinishedAt = str(obj(env.last_request)?.finished_at);
+  const data = obj(env.data);
+  if (st !== "ok" && (st !== "refreshing" || !data || env.remedy_code === "channel_mismatch")) {
+    return { state: st, channelId, fetchedAt, remedy: remedyOf(env), requestFinishedAt };
   }
-  const d = obj(env.data) ?? {};
+  // The reader keeps the last verified snapshot in the response while its next request is running.
+  const d = data ?? {};
   // S10 (0199): the channel's counters are nested under data.channel (null when nothing is cached yet).
   const ch = obj(d.channel);
   const uploads = firstArray(d, ["recent_videos"]).flatMap((u) => {
@@ -379,6 +384,8 @@ export function coerceChannel(channelId: string, own: unknown, themes: unknown):
     state: "ok",
     channelId,
     fetchedAt: str(ch?.fetched_at) ?? fetchedAt,
+    requestFinishedAt,
+    refreshing: st === "refreshing",
     remedy: remedyOf(env),
     title: str(ch?.title),
     subscribers: ch?.subscribers_hidden === true ? null : num(ch?.subscriber_count),

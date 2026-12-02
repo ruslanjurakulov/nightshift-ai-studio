@@ -54,11 +54,15 @@ export default async function BrainPage() {
     context,
   ]);
   const canEdit = atLeast(role, "editor");
-  const researchHref = canEdit && aiChatOpenFor(org.current.id, aiChatEnv()) && channel.state === "ok"
+  const monitoredChannel = channel.state === "ok"
     && inSelection(channel.channelId, scope)
     && channels.some((c) => c.channel_id === channel.channelId && c.org_id === org.current?.id)
-    ? channelPath(selectionSlug(channel.channelId, channels), CHANNEL_RESEARCH_STUDIO)
+    ? selectionSlug(channel.channelId, channels)
     : null;
+  const researchHref = monitoredChannel && canEdit && aiChatOpenFor(org.current.id, aiChatEnv())
+    ? channelPath(monitoredChannel, CHANNEL_RESEARCH_STUDIO)
+    : null;
+  const researchChannel = selection === ALL_CHANNELS ? monitoredChannel : slug;
   return (
     <div className="brain-hub">
       <header className="brain-header">
@@ -70,8 +74,8 @@ export default async function BrainPage() {
           <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
             <Radio size={16} aria-hidden />{t.nav.channels}
           </Link>
-          {selection !== ALL_CHANNELS && (
-            <Link href={channelPath(slug, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
+          {researchChannel && (
+            <Link href={channelPath(researchChannel, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
               <Telescope size={16} aria-hidden />{t.nav.research}
             </Link>
           )}
