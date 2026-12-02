@@ -121,6 +121,7 @@
 .oa-bar-note { grid-column: 2 / -1; color: var(--oa-dim); font-size: 0.8125rem; }
 
 .oa-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.oa-table-wrap:focus-visible { outline: 2px solid var(--ds-focus, var(--color-primary)); outline-offset: 2px; }
 .oa table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
 .oa th, .oa td { padding: 6px 8px; border-bottom: 1px solid var(--oa-rule); text-align: left; white-space: nowrap; }
 .oa th { color: var(--oa-dim); font-weight: 500; }

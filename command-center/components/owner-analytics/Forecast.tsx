@@ -6,6 +6,7 @@
  * MRR solid and every projected line dashed and labelled.
  */
 
+import { ReportTableRegion } from "./ReportTableRegion";
 import { useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
@@ -173,7 +174,7 @@ export function Forecast({
       />
 
       {ready && (
-        <div className="oa-table-wrap">
+        <ReportTableRegion label={d.forecastTitle}>
         <table>
           <caption className="sr-only">{d.forecastTitle}</caption>
           <thead>
@@ -215,7 +216,7 @@ export function Forecast({
             })}
           </tbody>
         </table>
-        </div>
+        </ReportTableRegion>
       )}
       {ready && (
         <p className="oa-note">

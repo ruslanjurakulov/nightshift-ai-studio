@@ -104,7 +104,7 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
               : []),
           ]}
         />
-        <DataTable table={signupsTable(d, people, p, present)} id="oa-users-signups" emptyText={d.noData} unknownText={d.unknown} />
+        <DataTable table={signupsTable(d, people, p, present)} id="oa-users-signups" label={d.signupsOverTime} emptyText={d.noData} unknownText={d.unknown} />
       </section>
 
       <div className="oa-cols">
@@ -119,13 +119,13 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
               note: s.ofSignups === null ? (s.key === "signup" ? undefined : fill(d.notEnoughDataN, { n: steps[0].count })) : pct(s.ofSignups, locale),
             }))}
           />
-          <DataTable table={funnelTable(d, people, p, present)} id="oa-users-funnel" emptyText={d.noData} unknownText={d.notEnoughData} />
+          <DataTable table={funnelTable(d, people, p, present)} id="oa-users-funnel" label={d.funnel} emptyText={d.noData} unknownText={d.notEnoughData} />
         </section>
         <section className="oa-card">
           <CardHead title={d.byLocale} what="users.locale" ctx={ctx} note={d.countryNote} />
-          <DataTable table={breakdownTable(d, people, p, present, "locale")} id="oa-users-locale" emptyText={d.noData} unknownText={d.unknown} />
+          <DataTable table={breakdownTable(d, people, p, present, "locale")} id="oa-users-locale" label={d.byLocale} emptyText={d.noData} unknownText={d.unknown} />
           <CardHead title={d.byAcquisition} what="users.acquisition" ctx={ctx} note={d.acqNote} />
-          <DataTable table={breakdownTable(d, people, p, present, "acquisition")} id="oa-users-acq" emptyText={d.noData} unknownText={d.unknown} />
+          <DataTable table={breakdownTable(d, people, p, present, "acquisition")} id="oa-users-acq" label={d.byAcquisition} emptyText={d.noData} unknownText={d.unknown} />
         </section>
       </div>
 
@@ -133,14 +133,14 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
         <CardHead title={d.cohorts} what="users.cohorts" ctx={ctx} note={d.cohortsNote} />
         {cohortAct ? (
           <>
-            <CohortHeatmap
+            <CohortHeatmap label={d.cohorts}
               rows={cohorts.map((c) => ({ key: c.key, label: c.key, size: c.size, cells: c.cells }))}
               monthTemplate={d.monthN}
               sizeLabel={d.cohortSize}
               labels={{ noData: d.noData }}
             />
             <p className="oa-note">{fill(d.cohortsUnread, { month: cohortRead.fromMonth })}</p>
-            <DataTable table={cohortTable(d, people, cohortAct, cohortRead.fromMonth, p, present)} id="oa-users-cohorts" emptyText={d.noData} unknownText={d.notRead} />
+            <DataTable table={cohortTable(d, people, cohortAct, cohortRead.fromMonth, p, present)} id="oa-users-cohorts" label={d.cohorts} emptyText={d.noData} unknownText={d.notRead} />
           </>
         ) : (
           <p className="oa-note">{d.readFailed}</p>
@@ -149,13 +149,13 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
 
       <section className="oa-card">
         <CardHead title={d.planCohorts} what="users.plan_cohorts" ctx={ctx} note={d.planCohortsNote} />
-        <CohortHeatmap
+        <CohortHeatmap label={d.planCohorts}
           rows={plans.map((c) => ({ key: c.key, label: `${c.plan === "?" ? d.notRecorded : c.plan} · ${c.month}`, size: c.size, cells: c.cells }))}
           monthTemplate={d.monthN}
           sizeLabel={d.cohortSize}
           labels={{ noData: d.noData }}
         />
-        <DataTable table={planCohortTable(d, sales, p, present)} id="oa-users-plancohorts" emptyText={d.noData} unknownText={d.notRead} />
+        <DataTable table={planCohortTable(d, sales, p, present)} id="oa-users-plancohorts" label={d.planCohorts} emptyText={d.noData} unknownText={d.notRead} />
       </section>
     </HubFrame>
   );
