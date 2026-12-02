@@ -10,7 +10,7 @@
  * (The Back arrow and the section shell's way home go through navigate(): tests/editor-nav.test.tsx's source test.)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const refresh = vi.fn();
 const push = vi.fn();
@@ -226,7 +226,7 @@ describe("switching organization from the editor's page", () => {
       </I18nProvider>,
     );
     fireEvent.click(screen.getAllByRole("button")[0]);
-    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Organization" })).getByRole("button", { name: /Second/ }));
     expect(sent()).toEqual({ method: "post", action: "/api/org/switch", orgId: "o2" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -240,5 +240,27 @@ describe("switching organization from the editor's page", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/org/select")).toBe(true);
     expect(refresh).toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the workspace choices available and announces a failed desktop switch", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<I18nProvider locale="en"><OrgSwitcher orgs={ORGS} currentId="o1" /></I18nProvider>);
+    const trigger = screen.getByRole("button", { name: "Organization" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByText("Second"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("status")).toBeTruthy();
+    const choice = within(dialog).getByRole("button", { name: /Second/ });
+    expect(choice.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(choice);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    finish(new Response(JSON.stringify({ error: "org_unavailable" }), { status: 503 }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not switch. Try again.");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(choice);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/all-channels"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

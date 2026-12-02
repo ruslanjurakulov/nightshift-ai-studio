@@ -39,6 +39,7 @@ export function ContextSwitcher({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const selectingOrg = useRef(false);
   const openerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -55,6 +56,7 @@ export function ContextSwitcher({
   const small = manyChannels && manyOrgs ? (org?.name ?? null) : null;
 
   function pickChannel(id: string) {
+    if (selectingOrg.current) return;
     setOpen(false);
     rememberChannel(selectionSlug(id, channels));
     // Out of (or into) the editor's project page by a full load (lib/editor-nav.ts).
@@ -62,11 +64,11 @@ export function ContextSwitcher({
   }
 
   async function pickOrg(id: string) {
+    if (selectingOrg.current) return;
     if (id === currentOrgId) {
       setOpen(false);
       return;
     }
-    if (busy) return;
     const home = `/${ALL_CHANNELS_SLUG}`;
     if (needsDocumentLoad(home)) {
       // Leaving the editor's page is a full load, which may be cancelled at its unsaved-changes prompt: the switch
@@ -75,16 +77,21 @@ export function ContextSwitcher({
       submitOrganizationSwitch(id);
       return;
     }
+    selectingOrg.current = true;
     setBusy(true);
     setFailed(false);
-    if (await switchOrganization(id)) {
+    try {
+      if (!(await switchOrganization(id))) {
+        setFailed(true);
+        return;
+      }
       setOpen(false);
       // A full load already reads everything afresh; only a client transition needs the refresh.
-      if (navigate(`/${ALL_CHANNELS_SLUG}`, router) === "client") router.refresh();
-    } else {
-      setFailed(true);
+      if (navigate(home, router) === "client") router.refresh();
+    } finally {
+      selectingOrg.current = false;
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   return (
@@ -137,6 +144,9 @@ export function ContextSwitcher({
                 <X aria-hidden className="size-4" />
               </button>
             </div>
+            {busy && (
+              <p role="status" className="text-sm text-[var(--color-muted)]">{t.ux.loading}</p>
+            )}
             {failed && (
               <p role="alert" className="text-sm text-[var(--color-fail)]">
                 {t.ownerShell.ctxFailed}
@@ -166,6 +176,7 @@ export function ContextSwitcher({
                   tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
                 }))}
                 onPick={pickChannel}
+                disabled={busy}
               />
             )}
           </div>
@@ -195,10 +206,10 @@ function PickList({
           <li key={it.id}>
             <button
               type="button"
-              disabled={disabled}
+              aria-disabled={disabled || undefined}
               aria-current={it.active ? "true" : undefined}
               onClick={() => onPick(it.id)}
-              className="btn-sky is-quiet pill min-h-11 w-full justify-start gap-3 border-transparent px-3 py-2 text-left disabled:opacity-60"
+              className="btn-sky is-quiet pill min-h-11 w-full justify-start gap-3 border-transparent px-3 py-2 text-left aria-disabled:opacity-60"
               style={{ background: it.active ? "var(--color-panel-2)" : "transparent" }}
             >
               {it.tone && (
