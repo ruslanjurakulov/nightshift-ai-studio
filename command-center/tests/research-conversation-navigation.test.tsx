@@ -16,8 +16,8 @@ vi.mock("@/lib/i18n/server", async () => {
 vi.mock("@/components/research/ResearchBoard", () => ({ ResearchBoard: ({ canPlanWithAI }: { canPlanWithAI: boolean }) => <div data-can-plan={canPlanWithAI} /> }));
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001";
-const renderPage = async (conversation?: string | string[]) =>
-  renderToStaticMarkup(await ResearchPage({ searchParams: Promise.resolve({ conversation }) }));
+const renderPage = async (conversation?: string | string[], topic?: string) =>
+  renderToStaticMarkup(await ResearchPage({ searchParams: Promise.resolve({ conversation, topic }) }));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -54,9 +54,28 @@ describe("Research navigation from Nightshift AI", () => {
     expect(await renderPage()).toContain(`data-can-plan="${enabled}"`);
   });
 
-  it("leaves the all-channels picker in place and makes no research read", async () => {
+  it("links to Channels when the workspace has no available channels and makes no research read", async () => {
     getChannelContext.mockResolvedValue({ selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, channels: [] });
-    expect(await renderPage(ID)).not.toContain("Return to conversation");
+    const html = await renderPage(ID);
+    expect(html).toContain('href="/all-channels/channels"');
+    expect(html).toContain("No channels are available");
+    expect(html).not.toContain("Return to conversation");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("links to each available channel by its display slug, carrying the topic but not the conversation", async () => {
+    getChannelContext.mockResolvedValue({
+      selection: ALL_CHANNELS,
+      slug: ALL_CHANNELS_SLUG,
+      channels: [
+        { channel_id: "science", name: "Science Daily" },
+        { channel_id: "history", name: "History Desk" },
+      ],
+    });
+    const html = await renderPage(ID, "  ocean & coast  ");
+    expect(html).toContain('href="/science-daily/research?topic=ocean+%26+coast"');
+    expect(html).toContain('href="/history-desk/research?topic=ocean+%26+coast"');
+    expect(html).not.toContain(ID);
     expect(rpc).not.toHaveBeenCalled();
   });
 

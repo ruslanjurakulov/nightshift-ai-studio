@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
@@ -6,7 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Note } from "@/components/g3/Section";
 import { ResearchBoard } from "@/components/research/ResearchBoard";
 import { getChannelContext } from "@/lib/channels-server";
-import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, channelSlug } from "@/lib/channels";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { getDictionary } from "@/lib/i18n/server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
@@ -46,19 +47,45 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   const { t } = await getDictionary();
   const header = <PageHeader icon="research" title={t.research.title} subtitle={t.research.subtitle} />;
   const { selection, slug, channels } = await getChannelContext();
+  const query = await searchParams;
+  const raw = query.topic;
+  // As typed (trimmed, capped): the database normalizes it, the same way it did when the search was asked for.
+  const topicQuery = typeof raw === "string" && raw.trim().length >= 2 ? raw.trim().slice(0, 80) : null;
   if (selection === ALL_CHANNELS) {
+    const search = topicQuery ? `?${new URLSearchParams({ topic: topicQuery })}` : "";
     return (
       <div className="rhythm ns-open stagger-enter">
         {header}
-        <Note>{t.research.pickChannel}</Note>
+        {channels.length > 0 ? (
+          <section aria-labelledby="research-channel-title" className="flex flex-col gap-3">
+            <h2 id="research-channel-title" className="m-0 text-base font-semibold">{t.research.pickChannel}</h2>
+            <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
+              {channels.map((channel) => (
+                <li key={channel.channel_id} className="min-w-0">
+                  <Link
+                    href={channelPath(channelSlug(channel, channels), `/research${search}`)}
+                    prefetch={false}
+                    className="panel flex min-h-12 items-center justify-between gap-3 px-4 py-3 text-sm font-medium no-underline hover:bg-[var(--color-hover)]"
+                  >
+                    <span className="min-w-0 break-words">{channel.name}</span>
+                    <ArrowRight className="size-4 shrink-0 text-[var(--color-primary)]" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <div className="flex flex-col items-start gap-3">
+            <Note>{t.research.noChannels}</Note>
+            <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 no-underline">{t.nav.channels}</Link>
+          </div>
+        )}
       </div>
     );
   }
   const supabase = await createClient();
   if (!supabase) return <NotConfigured />;
 
-  const query = await searchParams;
-  const raw = query.topic;
   // The only possible destination is that channel's Studio. The history route checks that the conversation belongs to the viewer.
   const requestedConversation = query[RESEARCH_CONVERSATION_PARAM];
   const orgId = channels.find((channel) => channel.channel_id === selection)?.org_id;
@@ -66,8 +93,6 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   const conversation = typeof requestedConversation === "string" && UUID_RE.test(requestedConversation) && chatOpen
     ? requestedConversation
     : null;
-  // As typed (trimmed, capped): the database normalizes it, the same way it did when the search was asked for.
-  const topicQuery = typeof raw === "string" && raw.trim().length >= 2 ? raw.trim().slice(0, 80) : null;
   const channel = selection;
   const [own, competitors, topic, themes] = (await Promise.all([
     supabase.rpc("research_own_channel", { p_channel: channel }),
