@@ -86,6 +86,7 @@ beforeEach(() => {
   ownerFrame = false;
   pathname = "/chronos/command-center";
   search = "";
+  window.history.replaceState(null, "", "/");
   push.mockClear();
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
   Element.prototype.scrollIntoView ??= vi.fn();
@@ -300,6 +301,19 @@ describe("the owner's phone header", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("keeps the Research topic and drops the old conversation after a phone channel switch", () => {
+    pathname = "/chronos/research";
+    window.history.replaceState(null, "", `${pathname}?topic=audience&conversation=old-thread`);
+    header();
+
+    fireEvent.click(document.querySelector("[data-context-switcher]") as HTMLElement);
+    const sheet = screen.getByRole("dialog", { name: en.ownerShell.ctxLabel });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Extinct World/ }));
+
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith("/extinct-world/research?topic=audience");
+  });
+
   it("renders no picker with a single organization and a single channel", () => {
     render(withI18n(<Header operator orgs={[ORGS[0]]} currentOrgId="o1" channels={[CHANNELS[0]]} selection="chronos" email="owner@example.com" />));
     expect(document.querySelector("[data-context-switcher]")).toBeNull();
@@ -340,6 +354,18 @@ describe("channel context in the shared header", () => {
     const studio = container.querySelector("[data-studio-bar]");
     expect(studio?.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain("Extinct World");
     expect(screen.getByRole("button", { name: en.channels.switcherLabel }).textContent).toContain("Extinct World");
+  });
+
+  it("switches from the Studio header to the same project shelf in the other channel", () => {
+    pathname = "/chronos/studio";
+    window.history.replaceState(null, "", `${pathname}?shelf=projects&kind=edit&project=old-project`);
+    render(withI18n(<Header operator={false} channels={CHANNELS} selection="chronos" />));
+
+    fireEvent.click(screen.getByRole("button", { name: en.channels.switcherLabel }));
+    fireEvent.click(screen.getByRole("option", { name: /Extinct World/ }));
+
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith("/extinct-world/studio?shelf=projects&kind=edit");
   });
 });
 

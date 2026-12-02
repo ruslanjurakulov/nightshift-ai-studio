@@ -71,9 +71,10 @@ export function ChannelSwitcher({
 
   function choose(next: string) {
     setOpen(false);
+    if (next === selection) return;
     rememberChannel(selectionSlug(next, channels));
     // Out of (or into) the editor's project page by a full load (lib/editor-nav.ts).
-    navigate(channelSwitchHref(next, channels, pathname), router);
+    navigate(channelSwitchHref(next, channels, pathname, window.location.search), router);
   }
 
   const triggerClass = "btn-sky is-quiet pill h-10 max-w-[104px] gap-2 px-3 sm:max-w-[220px] sm:gap-3 sm:px-4";
