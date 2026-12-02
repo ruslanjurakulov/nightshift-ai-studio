@@ -105,7 +105,12 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     const empty = container.querySelector("[data-library-empty]") as HTMLElement;
     expect(empty).not.toBeNull();
     expect(within(empty).getByText(tm.empty)).toBeTruthy();
-    expect(within(empty).getByText(tm.upload)).toBeTruthy();
+    const upload = screen.getByRole("button", { name: tm.upload });
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const openPicker = vi.spyOn(picker, "click");
+    fireEvent.click(upload);
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(picker.hidden).toBe(true);
     // The other way in, never a dead end (also where nothing can be uploaded): what is made in Create lands here.
     expect(within(empty).getByRole("link", { name: tm.emptyCreate }).getAttribute("href")).toBe("/x/create");
     expect(container.querySelector("[data-library-skeleton]")).toBeNull();
@@ -116,6 +121,23 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     const { container } = render(withI18n(<MediaLibrary orgId={ORG} />));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.readFailed));
     expect(container.querySelector("[data-library-empty]")).toBeNull();
+  });
+
+  it("does not claim the library is empty on a failed server read and can retry", async () => {
+    let resolve!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => (resolve = r)));
+    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([], [], { error: "read_failed" })} />));
+    const retry = screen.getByRole("button", { name: en.common.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(container.querySelector("[data-library-empty]")).toBeNull();
+    await act(async () => {
+      resolve(new Response(JSON.stringify(lib([asset("image", "recovered.png", 1)])), { status: 200 }));
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(tile("recovered.png")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: tm.search }));
   });
 
   it("the route's loading.tsx is the library skeleton", async () => {
@@ -159,7 +181,24 @@ describe("chips, search, sort", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "nothing-like-this" } });
     expect(screen.getByText(tm.noMatches)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tm.showAll }));
-    expect(names()).toHaveLength(3);
+    expect(names()).toEqual(["Open beach.png", "Open voice.mp3", "Open intro.mp4"]);
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: tm.search }));
+  });
+
+  it("stops loading a failed server search before retrying the same query", async () => {
+    fetchMock.mockImplementationOnce(() => json({ error: "read_failed" }, 502))
+      .mockImplementationOnce(() => json(lib([b], [], { query: "intro" })));
+    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a], [], { truncated: true })} />));
+    fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "intro" } });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.readFailed));
+    expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(screen.queryByText(tm.noMatches)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: en.common.retry }));
+    await waitFor(() => expect(tile("intro.mp4")).toBeTruthy());
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `/api/media?org=${ORG}&q=intro`,
+      `/api/media?org=${ORG}&q=intro`,
+    ]);
   });
 });
 

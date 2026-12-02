@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useChannelPath } from "@/lib/channels-client";
-import { Check, FolderInput, Images, Search, Upload } from "lucide-react";
+import { Check, ChevronDown, FolderInput, Images, Search, Upload } from "lucide-react";
 import { StatusPill } from "@/components/ui";
 import { useI18n } from "@/lib/i18n/context";
 import { useDay } from "@/components/usage/useDay";
@@ -150,13 +150,14 @@ export function MediaLibrary({
   const tm = t.media;
   const tf = tm.folders;
   const tu = t.libraryUx;
-  const [data, setData] = useState<MediaLibraryData | null>(initial ?? null);
+  const [data, setData] = useState<MediaLibraryData | null>(initial?.error ? null : initial ?? null);
   const [progress, setProgress] = useState<{ name: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
+  const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
   const [fileErrors, setFileErrors] = useState<{ failed: number; n: number; list: string[] } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -188,6 +189,8 @@ export function MediaLibrary({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const input = useRef<HTMLInputElement>(null);
+  const uploadTrigger = useRef<HTMLButtonElement>(null);
+  const libraryRegion = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const tiles = useRef(new Map<string, HTMLButtonElement>());
   const allButton = useRef<HTMLButtonElement>(null);
@@ -321,17 +324,23 @@ export function MediaLibrary({
     if (serverQuery) q.set("q", serverQuery);
     try {
       const res = await fetch(`/api/media?${q.toString()}`, { cache: "no-store" });
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return false;
       if (!res.ok) {
         setReadFailed(true);
-        return;
+        return false;
       }
       const next = (await res.json()) as MediaLibraryData;
-      if (seq !== readSeq.current) return;
+      if (seq !== readSeq.current) return false;
+      if (!next.available || next.error) {
+        setReadFailed(true);
+        return false;
+      }
       setData(next);
-      setReadFailed(Boolean(next.error));
+      setReadFailed(false);
+      return true;
     } catch {
       if (seq === readSeq.current) setReadFailed(true);
+      return false;
     }
   }, [orgId, folder, serverQuery]);
 
@@ -395,15 +404,14 @@ export function MediaLibrary({
   // The answer on screen may still be the last folder's for a moment: narrow
   // it here too, so a folder never shows a file that is not in it.
   const assets = useMemo(() => inFolder(data?.assets ?? [], foldersOn ? folder : null), [data, foldersOn, folder]);
-  const switching = Boolean(data) && foldersOn && ((data?.folder ?? null) !== folder || (data?.query ?? "") !== serverQuery);
+  const waitingForView = Boolean(data) && ((foldersOn && (data?.folder ?? null) !== folder) || (data?.query ?? "") !== serverQuery);
+  const switching = waitingForView && !readFailed;
   const counts = useMemo(() => countByFilter(assets), [assets]);
   const shown = useMemo(() => visibleAssets(assets, view, (k) => tm.kinds[k], locale), [assets, view, tm, locale]);
   // An upload waits where it will land: in All files every one, in a folder
   // the ones asked into it (0051; before it, none name a folder).
-  const pending = useMemo(
-    () => visibleUploads((data?.uploads ?? []).filter((u) => folder === null || u.folderId === folder), view),
-    [data, view, folder],
-  );
+  const folderUploads = useMemo(() => (data?.uploads ?? []).filter((u) => folder === null || u.folderId === folder), [data, folder]);
+  const pending = useMemo(() => visibleUploads(folderUploads, view), [folderUploads, view]);
   const comparisonAllowed = selecting && !viewerId && !dialog && !bulkConfirm && !bulkBusy;
   const comparisonOrigin = typeof window === "undefined" ? "" : window.location.origin;
   const compareReady = comparisonAllowed ? savedAssetComparisonInput(shown, [...selected], comparisonOrigin) : null;
@@ -470,14 +478,32 @@ export function MediaLibrary({
     if (foldersOn && folder && !foldersState?.error && !folderList.some((f) => f.id === folder)) setFolder(null);
   }, [foldersOn, folder, folderList, foldersState]);
 
+  async function retryRead(button: HTMLButtonElement) {
+    if (retrying) return;
+    setRetrying(true);
+    const restored = await refresh();
+    if (restored && (document.activeElement === button || document.activeElement === document.body)) {
+      focusNext.current = () => searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
+    }
+    setRetrying(false);
+  }
+
+  const readError = readFailed && (
+    <div className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-library-error>
+      <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{tm.readFailed}</p>
+      <button
+        type="button"
+        aria-disabled={retrying || undefined}
+        onClick={(event) => void retryRead(event.currentTarget)}
+        className="btn-quiet min-h-11"
+      >
+        {retrying ? t.common.retrying : t.common.retry}
+      </button>
+    </div>
+  );
+
   if (!data) {
-    return readFailed ? (
-      <div role="alert" className="panel p-5 sm:p-6 text-sm text-[var(--color-fail)]">
-        {tm.readFailed}
-      </div>
-    ) : (
-      <LibrarySkeleton label={tm.loading} />
-    );
+    return readFailed ? readError : <LibrarySkeleton label={tm.loading} />;
   }
 
   const canUpload = data.host.media && data.host.staging;
@@ -488,11 +514,11 @@ export function MediaLibrary({
   // (0045 missing, or the read failed) says nothing.
   const checkingDown = pipelineIsDown(data.pipeline) && data.uploads.some(isWaitingForCheck);
   const libraryEmpty =
-    folder === null && serverQuery === "" && !switching && assets.length === 0 && data.uploads.length === 0 && progress === null;
+    folder === null && serverQuery === "" && !waitingForView && assets.length === 0 && data.uploads.length === 0 && progress === null;
   // Nothing at all, and no folder to show either: the first-run empty state.
   const nothingAtAll = libraryEmpty && (!foldersOn || folderList.length === 0);
   const folderEmpty =
-    openFolder !== null && !switching && assets.length === 0 && serverQuery === "" && pending.length === 0 && progress === null;
+    openFolder !== null && !waitingForView && assets.length === 0 && serverQuery === "" && folderUploads.length === 0 && progress === null;
   // Only an editor files an upload; a viewer's upload goes to All files, and the folder says so.
   const uploadFolder = foldersOn && canEditFolders && openFolder ? openFolder : null;
   const nothingShown = shown.length === 0 && pending.length === 0 && progress === null;
@@ -633,7 +659,7 @@ export function MediaLibrary({
   /**
    * Dismiss a refused or expired card: one POST, then the card leaves the list
    * and focus moves to the next card that can also be dismissed (else the one
-   * before it, else the search box, else the file picker when the page has
+   * before it, else the search box, else the upload button when the page has
    * nothing left but its empty state), so the keyboard never falls back to the
    * top of the page. The line in the live region says what happened. Never throws.
    */
@@ -663,7 +689,8 @@ export function MediaLibrary({
     }
     if (gone) {
       focusNext.current = () =>
-        (nextId ? document.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ?? searchInput.current ?? input.current;
+        (nextId ? document.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ??
+        searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
       // A read started before this dismissal may still be in flight with the card in it: make it stale so it cannot bring the card back.
       readSeq.current += 1;
       setData((prev) => (prev ? { ...prev, uploads: prev.uploads.filter((x) => x.id !== u.id) } : prev));
@@ -848,17 +875,19 @@ export function MediaLibrary({
         : fmt(tf.truncated, { shown: data.assets.length })
       : null;
 
-  const uploadButton = (large = false, quiet = false) => (
-    <label
-      htmlFor={inputId}
-      aria-disabled={busy}
-      className={`${quiet ? "btn-quiet" : "btn-primary"} ${large ? "min-h-12 px-6" : "px-5"} ${
-        busy ? "pointer-events-none opacity-40" : "cursor-pointer"
-      }`}
+  const uploadButton = (
+    <button
+      ref={uploadTrigger}
+      type="button"
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) input.current?.click();
+      }}
+      className="btn-primary min-h-11 max-w-full gap-2 px-4 aria-disabled:opacity-50"
     >
-      <Upload size={large ? 16 : 14} aria-hidden />
-      {progress ? fmt(tm.uploading, { name: progress.name, pct: progress.pct }) : tm.upload}
-    </label>
+      <Upload className="size-4 shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{progress ? fmt(tm.uploading, { name: progress.name, pct: progress.pct }) : tm.upload}</span>
+    </button>
   );
 
   const headingId = `${inputId}-assets`;
@@ -868,7 +897,7 @@ export function MediaLibrary({
   dropGate.current = { allowed: canUpload && !busy && !viewerId && dialog === null, start: (files) => void uploadFiles(files) };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div ref={libraryRegion} tabIndex={-1} className="flex min-w-0 flex-col gap-4" data-media-library>
       {dragging && (
         <div
           aria-hidden
@@ -878,22 +907,13 @@ export function MediaLibrary({
           {uploadFolder ? fmt(tu.dropHereFolder, { folder: uploadFolder.name }) : tu.dropHere}
         </div>
       )}
-      {!canUpload && <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{tm.noHost}</div>}
-      {canUpload && !data.host.signing && (
-        <div className="panel p-5 sm:p-6 text-sm text-[var(--color-muted)]">{tm.noSigning}</div>
-      )}
-      {readFailed && (
-        <div role="alert" className="panel p-5 sm:p-6 text-sm text-[var(--color-fail)]">
-          {tm.readFailed}
-        </div>
-      )}
+      {readError}
 
       <input
         ref={input}
         type="file"
         accept={UPLOAD_ACCEPT}
-        className="sr-only"
-        id={inputId}
+        hidden
         disabled={busy}
         multiple
         onChange={(e) => {
@@ -902,47 +922,61 @@ export function MediaLibrary({
         }}
       />
 
-      <section className="panel flex flex-col gap-3 p-5 sm:p-6" aria-label={tm.storage}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="t-label">{tm.storage}</span>
-            <span className="text-sm">{storageLine}</span>
-            {usedPct !== null && (
-              <div
-                className="h-1.5 w-56 max-w-full overflow-hidden rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)]"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={usedPct}
-                aria-label={tm.storage}
-              >
-                <div className="h-full bg-[var(--color-primary)]" style={{ width: `${usedPct}%` }} />
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {queue && (
-              <button
-                type="button"
-                disabled={stopping}
-                onClick={() => {
-                  cancelQueue.current = true;
-                  setStopping(true);
-                }}
-                className="btn-quiet disabled:opacity-40"
-              >
-                {tu.cancelQueue}
-              </button>
-            )}
-            {uploadButton(false, nothingAtAll)}
-          </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-start gap-2" data-library-actions>
+          {canUpload && uploadButton}
+          {queue && (
+            <button
+              type="button"
+              disabled={stopping}
+              onClick={() => {
+                cancelQueue.current = true;
+                setStopping(true);
+              }}
+              className="btn-quiet min-h-11 disabled:opacity-40"
+            >
+              {tu.cancelQueue}
+            </button>
+          )}
+          {canUpload || usedPct !== null ? <details className="group min-w-0 max-w-xl">
+            <summary className="btn-quiet flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 [&::-webkit-details-marker]:hidden">
+              <span>{tm.storage}</span>
+              <span className="text-xs text-[var(--color-muted)]">{storageLine}</span>
+              <ChevronDown className="size-4 shrink-0 group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="panel mt-2 flex flex-col gap-2 px-4 py-3 text-xs leading-relaxed text-[var(--color-muted)]">
+              {usedPct !== null && (
+                <div
+                  className="h-1.5 w-56 max-w-full overflow-hidden rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)]"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={usedPct}
+                  aria-label={tm.storage}
+                >
+                  <div className="h-full bg-[var(--color-primary)]" style={{ width: `${usedPct}%` }} />
+                </div>
+              )}
+              {canUpload && (
+                <>
+                  <p className="m-0">
+                    {tm.accepted}
+                    {maxLabel ? ` · ${fmt(tm.maxSize, { max: maxLabel })}` : ""}
+                  </p>
+                  <p className="m-0">{tm.checkNote}</p>
+                  <p className="m-0 pointer-coarse:hidden max-sm:hidden">{tu.dropHint}</p>
+                </>
+              )}
+            </div>
+          </details> : (
+            <p className="m-0 flex min-h-11 flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium">{tm.storage}</span>
+              <span className="text-xs text-[var(--color-muted)]">{storageLine}</span>
+            </p>
+          )}
         </div>
-        <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">
-          {tm.accepted}
-          {maxLabel ? ` · ${fmt(tm.maxSize, { max: maxLabel })}` : ""}
-        </p>
-        <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.checkNote}</p>
-        {canUpload && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)] pointer-coarse:hidden max-sm:hidden">{tu.dropHint}</p>}
+        {!canUpload && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noHost}</p>}
+        {canUpload && !data.host.signing && <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tm.noSigning}</p>}
         {error && (
           <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">
             {error}
@@ -958,7 +992,7 @@ export function MediaLibrary({
             </ul>
           </div>
         )}
-      </section>
+      </div>
 
       {nothingAtAll ? (
         <section className="panel ns-desk flex flex-col items-center gap-5 px-6 py-14 text-center" data-library-empty>
@@ -970,9 +1004,8 @@ export function MediaLibrary({
           </span>
           <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{tm.empty}</p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            {canUpload && uploadButton(true)}
             {/* The other way in: what is made in Create lands here. Never a dead end, even where nothing can be uploaded. */}
-            <Link href={channelPath("/create")} className="btn-quiet inline-flex min-h-11 items-center px-4 text-sm" data-testid="library-empty-create">
+            <Link href={channelPath("/create")} className={`${canUpload ? "btn-quiet" : "btn-primary"} inline-flex min-h-11 items-center px-4 text-sm`} data-testid="library-empty-create">
               {tm.emptyCreate}
             </Link>
           </div>
@@ -1091,7 +1124,7 @@ export function MediaLibrary({
               <p className="m-0 text-xs text-[var(--color-muted)]">{tf.searching}</p>
             )}
 
-            {folderEmpty ? (
+            {waitingForView && readFailed ? null : folderEmpty ? (
               <div className="panel flex flex-col items-center gap-3 px-6 py-10 text-center" data-folder-empty>
                 <p className="m-0 max-w-[46ch] text-sm leading-relaxed text-[var(--color-muted)]">
                   {canEditFolders ? tf.emptyFolder : tf.emptyFolderReadOnly}
@@ -1103,13 +1136,19 @@ export function MediaLibrary({
             ) : libraryEmpty ? (
               <div className="panel flex flex-col items-center gap-4 px-6 py-10 text-center" data-library-empty-all>
                 <p className="m-0 max-w-[46ch] text-sm leading-relaxed text-[var(--color-muted)]">{tf.emptyAll}</p>
-                {canUpload && uploadButton()}
               </div>
             ) : nothingShown ? (
               <div className="panel flex flex-col items-center gap-3 px-6 py-10 text-center" data-library-no-match>
                 <p className="m-0 text-sm text-[var(--color-muted)]">{switching ? tm.loading : tm.noMatches}</p>
                 {isNarrowed(view) && !switching && (
-                  <button type="button" onClick={() => setView(DEFAULT_VIEW)} className="btn-quiet">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setView((current) => ({ ...current, filter: DEFAULT_VIEW.filter, query: "" }));
+                      searchInput.current?.focus();
+                    }}
+                    className="btn-quiet"
+                  >
                     {tm.showAll}
                   </button>
                 )}

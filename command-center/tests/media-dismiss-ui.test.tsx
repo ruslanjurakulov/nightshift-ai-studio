@@ -147,14 +147,14 @@ describe("dismissing", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: `Dismiss ${first[0]}` }));
   });
 
-  it("the last card to go leaves focus on the search box when there are files, else on the file picker", async () => {
+  it("the last card to go leaves focus on the visible upload button in an empty library", async () => {
     // Nothing else in the library: the page falls back to its empty state, which has no search box.
-    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([up("expired", "late.mov", "upload_window_passed")])} />));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([up("expired", "late.mov", "upload_window_passed")])} />));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Dismiss late.mov" }));
     });
     await waitFor(() => expect(dismissButtons()).toHaveLength(0));
-    expect(document.activeElement).toBe(container.querySelector('input[type="file"]'));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.media.upload }));
     expect(document.activeElement).not.toBe(document.body);
   });
 
