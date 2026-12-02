@@ -215,6 +215,8 @@ select.ns-field { padding-right: 12px; }
 }
 .g5-cc > * { min-width: 0; }
 .g5-cc-main, .g5-cc-side { display: flex; flex-direction: column; gap: 32px; }
+/* The summary can be wider than the status column even on a desktop. */
+.g5-system-status-summary > .ns-lamp-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .g5-run-title { margin: 6px 0 0; font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 .g5-run-lead { margin: 8px 0 0; max-width: 56ch; font-size: 1rem; line-height: 1.55; color: var(--color-muted); }
 .g5-tiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
