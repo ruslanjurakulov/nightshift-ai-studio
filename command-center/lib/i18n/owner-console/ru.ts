@@ -26,7 +26,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     ai: { title: "Nightshift AI владельца", subtitle: "Спрашивайте Nightshift AI о собственных данных платформы." },
     settings: { title: "Безопасность и аудит", subtitle: "Защита аккаунта и журнал аудита." },
   },
-  notBuilt: "Эта страница ещё создаётся. Пока что те же данные — в инструментах ниже.",
+  workspaceTools: "Инструменты рабочего пространства",
   aiNotBuilt: "Nightshift AI владельца пока недоступен. Здесь ничего не спрашивается и не отвечается.",
   settingsNotBuilt: "Эти настройки скоро появятся здесь. Пока эта страница ничего не меняет.",
   toolsTitle: "Открыть сейчас",

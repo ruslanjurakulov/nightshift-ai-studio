@@ -207,7 +207,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
             ))}
           </OwnerDetails>
         )}
-        <OwnerTools section={ownerSection("providers")} c={c} nav={t.nav} note={f.moreTools} />
+        <OwnerTools section={ownerSection("providers")} c={c} nav={t.nav} />
       </div>
     </OwnerPage>
   );

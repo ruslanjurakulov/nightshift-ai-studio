@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OWNER_PRIMARY_SECTIONS, OWNER_SECTIONS, OWNER_SECTION_KEYS, currentOwnerSection, legacyOwnerSection, ownerLegacyTools } from "@/lib/owner-console/nav";
-import { OWNER_TOOL_SECTIONS, ownerToolAt, ownerToolFromChannelUrl, ownerToolHref } from "@/lib/owner-console/tool-routes";
+import { OWNER_TOOL_SECTIONS, ownerChannelHref, ownerToolAt, ownerToolFromChannelUrl, ownerToolHref } from "@/lib/owner-console/tool-routes";
 import { navGroupsFor } from "@/lib/navigation";
 import { RESERVED_ROOT_SEGMENTS } from "@/lib/public-paths";
 import { isValidChannelId, isSection } from "@/lib/channels";
@@ -23,6 +23,12 @@ describe("the Owner Console's map", () => {
     expect(ownerToolFromChannelUrl("/chronos/models", "?view=manage")).toBeNull();
     expect(ownerToolFromChannelUrl("/chronos/command-center", "")).toBeNull();
     expect(ownerToolFromChannelUrl("/chronos/studio", "?ai=new")).toBeNull();
+  });
+  it("retains a report's filters and anchor while leaving channel-specific links scoped", () => {
+    expect(ownerChannelHref("/all-channels/owner-analytics/runway?period=7d#balances"))
+      .toBe("/owner/providers/tools/owner-analytics/runway?period=7d#balances");
+    expect(ownerChannelHref("/chronos/billing?period=7d")).toBe("/chronos/billing?period=7d");
+    expect(ownerChannelHref("/chronos/studio?ai=new")).toBe("/chronos/studio?ai=new");
   });
   it("has the eight sections, in order, under /owner", () => {
     expect(OWNER_SECTIONS.map((s) => s.key)).toEqual([...OWNER_SECTION_KEYS]);

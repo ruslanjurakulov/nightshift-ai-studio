@@ -132,7 +132,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // customer is never asked (no lookup). Decided by the database's own answer (lib/server/owner-view), never by the cookie.
   const ownerAccount = operator ? await isPlatformOwner() : false;
   const frame = ownerFrame(operator, (await cookies()).get(OWNER_MODE_COOKIE)?.value, ownerAccount);
-  if (path && ownerAccount && frame && mfa !== "enrol_only") {
+  const ownerCommand = ownerAccount && frame && mfa !== "enrol_only";
+  if (path && ownerCommand) {
     const detail = ownerToolFromChannelUrl(path, headerStore.get(SEARCH_HEADER) ?? "");
     if (detail) redirect(detail);
   }
@@ -253,7 +254,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />
                 {header}
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                  <SideNav operator ownerMenu={ownerAccount && mfa !== "enrol_only"} />
+                  <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
                   <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
                 </div>
@@ -273,7 +274,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 </div>
               </div>
             )}
-            <CommandPalette scope={scope} operator={frame} />
+            <CommandPalette scope={scope} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
             <InstallHint />
             <PendingSweep />

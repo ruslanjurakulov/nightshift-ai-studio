@@ -26,7 +26,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     ai: { title: "Ega uchun Nightshift AI", subtitle: "Nightshift AIʼdan platformaning oʻz maʼlumotlari haqida soʻrang." },
     settings: { title: "Xavfsizlik va audit", subtitle: "Hisob himoyasi va audit jurnalini koʻring." },
   },
-  notBuilt: "Bu sahifa hali tayyorlanmoqda. Shu paytgacha xuddi shu maʼlumotlar quyidagi vositalarda.",
+  workspaceTools: "Ish maydoni vositalari",
   aiNotBuilt: "Ega uchun Nightshift AI hali mavjud emas. Bu yerda hech narsa soʻralmaydi va javob berilmaydi.",
   settingsNotBuilt: "Bu sozlamalar tez orada shu yerda boʻladi. Hozircha bu sahifa hech narsani oʻzgartirmaydi.",
   toolsTitle: "Hozir ochish",

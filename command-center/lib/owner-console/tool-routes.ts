@@ -59,3 +59,9 @@ export function ownerToolFromChannelUrl(pathname: string, search: string): strin
   if (!path || (channel !== ALL_CHANNELS_SLUG && CHANNEL_TOOLS.has(path))) return null;
   return ownerToolHref(path + search);
 }
+
+/** Prefer a canonical Owner link when an Owner Command entry already has a workspace URL. */
+export function ownerChannelHref(href: string): string {
+  const pathname = href.split(/[?#]/, 1)[0];
+  return ownerToolFromChannelUrl(pathname, href.slice(pathname.length)) ?? href;
+}

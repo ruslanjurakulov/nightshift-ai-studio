@@ -9,6 +9,8 @@ const push = vi.fn();
 let pathname = "/chronos/command-center";
 let search = "";
 let operatorNow = true;
+let platformOwner = false;
+let ownerFrame = false;
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
@@ -30,6 +32,10 @@ vi.mock("@/components/navigation/NavigationProvider", () => ({
   useNavigation: () => ({ canGoBack: () => false, goBack: vi.fn(), channelName: () => null, showChannel: false }),
 }));
 vi.mock("@/lib/auth/org-roles", () => ({ isOperator: async () => operatorNow }));
+vi.mock("@/lib/server/owner-view", () => ({
+  isPlatformOwner: async () => platformOwner,
+  viewingAsOperator: async () => ownerFrame,
+}));
 vi.mock("@/lib/i18n/server", async () => {
   const { dictionaries } = await import("@/lib/i18n");
   return { getDictionary: async () => ({ locale: "en", t: dictionaries.en }) };
@@ -74,6 +80,8 @@ const CHANNELS = [
 
 beforeEach(() => {
   operatorNow = true;
+  platformOwner = false;
+  ownerFrame = false;
   pathname = "/chronos/command-center";
   search = "";
   push.mockClear();
@@ -181,6 +189,21 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     const listed = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     for (const h of railHrefs) expect(listed, h).toContain(h);
     expect(screen.getByRole("heading", { level: 1, name: en.nav.allSections })).toBeTruthy();
+  });
+
+  it("the sections page links platform reports directly from Owner Command and keeps channel-specific tools scoped", async () => {
+    const { default: AllSectionsPage } = await import("../app/(app)/[channel]/sections/page");
+    platformOwner = true;
+    ownerFrame = true;
+    render(await AllSectionsPage());
+    expect(screen.getByRole("link", { name: en.nav.customers }).getAttribute("href")).toBe("/owner/users/tools/customers");
+    expect(screen.getByRole("link", { name: en.nav.research }).getAttribute("href")).toBe("/chronos/research");
+    expect(screen.getByRole("link", { name: en.nav.billing }).getAttribute("href")).toBe("/chronos/billing");
+
+    cleanup();
+    ownerFrame = false;
+    render(await AllSectionsPage());
+    expect(screen.getByRole("link", { name: en.nav.customers }).getAttribute("href")).toBe("/chronos/customers");
   });
 
   it("SideNav has no hamburger icon, drawer or Menu button left for the owner", () => {

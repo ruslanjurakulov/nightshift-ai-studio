@@ -183,7 +183,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
             </Kpi>
           </Kpis>
         </OwnerDetails>
-        <OwnerTools section={ownerSection("overview")} c={c} nav={t.nav} note={f.moreTools} />
+        <OwnerTools section={ownerSection("overview")} c={c} nav={t.nav} />
       </div>
     </OwnerPage>
   );
