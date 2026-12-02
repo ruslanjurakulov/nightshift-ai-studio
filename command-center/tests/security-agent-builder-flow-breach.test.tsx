@@ -340,7 +340,7 @@ describe("Breach: React Flow's own events and forged connections", () => {
     expect(screen.getByRole("button", { name: /Download validated draft/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Save private draft to cloud" })).toHaveProperty("disabled", true);
     edgesChange([{ type: "remove", id: "image->review" }]);
-    expect(screen.getByText("NEEDS REVIEW")).toBeTruthy();
+    expect(screen.getByText(copy.screen.review)).toBeTruthy();
   });
 
   it("onBeforeDelete refuses while focus is off the canvas, so a stray Backspace cannot strip a review", async () => {
