@@ -11,7 +11,7 @@ export default async function LibraryLoading() {
   const { t } = await getDictionary();
   return (
     <div className="rhythm">
-      <PageHeader icon="library" title={t.media.title} />
+      <PageHeader icon="library" title={t.media.title} compactPhone />
       <LibrarySkeleton label={t.media.loading} />
     </div>
   );

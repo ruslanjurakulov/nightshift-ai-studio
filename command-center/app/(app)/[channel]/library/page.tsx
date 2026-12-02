@@ -39,7 +39,7 @@ export default async function LibraryPage({
   const { t } = await getDictionary();
   const org = await getOrgContext();
   const header = (name: string) => (
-    <PageHeader icon="library" title={t.media.title} subtitle={fmt(t.media.subtitle, { org: name })} />
+    <PageHeader icon="library" title={t.media.title} subtitle={fmt(t.media.subtitle, { org: name })} compactPhone />
   );
   const note = (text: string) => (
     <div className="rhythm ns-open">
@@ -63,6 +63,7 @@ export default async function LibraryPage({
     <div className="rhythm ns-open">
       {header(org.current.name)}
       <MediaLibrary
+        key={org.current.id}
         orgId={org.current.id}
         initial={lib}
         canEditFolders={atLeast(org.current.role, "editor")}
