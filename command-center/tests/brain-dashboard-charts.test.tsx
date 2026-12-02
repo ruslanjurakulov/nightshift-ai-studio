@@ -64,6 +64,23 @@ describe("Brain charts use measured amounts", () => {
     expect(screen.getByText("Views will appear after a video gets its first statistics reading.")).toBeTruthy();
     expect(container.querySelector(".brain-credit-plot")).toBeNull();
   });
+
+  it("uses the same video destination in the ranking and the recent table, with the measurement date", () => {
+    const withDate = { ...facts, recentVideos: facts.recentVideos.map((video) =>
+      video.videoId === "first" ? { ...video, snapshotDate: "2026-12-01" } : video) };
+    const href = "/science-daily/videos/first";
+    render(<I18nProvider locale="en">
+      <BrainDashboard read={{ state: "ok", facts: withDate }} channel={{ state: "not_enabled" }}
+        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} researchHref={null} videoHrefs={{ first: href }} />
+    </I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Video performance" }));
+    const ranking = within(screen.getByRole("region", { name: "Activity analysis" }));
+    expect(ranking.getByRole("link", { name: "First video" }).getAttribute("href")).toBe(href);
+    expect(ranking.getByText("Dec 1, 2026").closest("time")?.dateTime).toBe("2026-12-01");
+    expect(ranking.queryByRole("link", { name: "Second video" })).toBeNull();
+    const recent = within(screen.getByRole("table"));
+    expect(recent.getByRole("link", { name: "First video" }).getAttribute("href")).toBe(href);
+  });
 });
 
 describe("Brain channel monitoring", () => {
@@ -75,7 +92,7 @@ describe("Brain channel monitoring", () => {
   const dashboard = (channel: ChannelRead) => (
     <I18nProvider locale="en">
       <BrainDashboard read={{ state: "ok", facts }} channel={channel} renderedAt={snapshot.fetched_at}
-        canRefresh activeProject={null} researchHref={null} />
+        canRefresh activeProject={null} researchHref={null} videoHrefs={{}} />
     </I18nProvider>
   );
   const refreshButton = () => screen.getByRole("button", { name: "Ask for fresh numbers" });
