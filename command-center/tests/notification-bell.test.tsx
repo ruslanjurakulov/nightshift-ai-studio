@@ -73,7 +73,7 @@ function bellView(orgId: string | null, locale: Locale = "en", channels: Channel
   return (
     <I18nProvider locale={locale}>
       <NotificationBell orgId={orgId} channels={channels} />
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
 
