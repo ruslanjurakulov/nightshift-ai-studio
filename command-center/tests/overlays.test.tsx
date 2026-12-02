@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { ReactNode } from "react";
 
 const push = vi.fn();
+const createDataClient = vi.fn();
 let pathname = "/chronos/videos";
 
 vi.mock("next/navigation", () => ({
@@ -18,8 +19,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-// No Supabase in a unit test: the components degrade to "no data".
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => null }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => createDataClient() }));
 vi.mock("@/components/navigation/NavigationProvider", () => ({
   useNavigation: () => ({ canGoBack: () => false, goBack: vi.fn(), channelName: () => null, showChannel: false }),
 }));
@@ -40,6 +40,7 @@ function withI18n(ui: ReactNode, locale: Locale = "en") {
 beforeEach(() => {
   pathname = "/chronos/videos";
   push.mockClear();
+  createDataClient.mockReset().mockReturnValue(null);
   // jsdom has no matchMedia; nothing here depends on it beyond existing.
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 });
@@ -82,6 +83,84 @@ describe("command palette", () => {
       window.dispatchEvent(new CustomEvent("chronos:palette-open"));
     });
   }
+
+  function searchClient(load: (table: string, channels: string[], signal: AbortSignal) => Promise<unknown>) {
+    return {
+      from(table: string) {
+        let channels: string[] = [];
+        const query = {
+          select: () => query,
+          eq: (_column: string, id: string) => { channels = [id]; return query; },
+          in: (_column: string, ids: string[]) => { channels = ids; return query; },
+          or: () => query,
+          order: () => query,
+          limit: () => query,
+          abortSignal: (signal: AbortSignal) => load(table, channels, signal),
+        };
+        return query;
+      },
+    };
+  }
+
+  it("opens videos under their current channel name while searching the whole workspace", async () => {
+    const load = vi.fn(async (table: string) => ({
+      data: table === "videos" ? [{ video_id: "v1", title: "Octopus film", topic: null, channel_id: "old-id" }] : [],
+      error: null,
+    }));
+    createDataClient.mockReturnValue(searchClient(load));
+    render(withI18n(<CommandPalette scope={{ selection: "chronos", orgChannelIds: ["chronos", "old-id"], includeGlobal: false }}
+      channelSlugs={{ chronos: "chronos", "old-id": "night-owl-studio" }} />));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Octopus" } });
+    await screen.findByRole("button", { name: "Octopus film" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/night-owl-studio/videos/v1");
+    expect(load).toHaveBeenCalledWith("videos", ["chronos", "old-id"], expect.any(AbortSignal));
+  });
+
+  it("ignores a late answer from another workspace while the palette stays open", async () => {
+    let release!: (value: unknown) => void;
+    const late = new Promise((resolve) => { release = resolve; });
+    let oldSignal: AbortSignal | undefined;
+    createDataClient.mockReturnValue(searchClient(async (table, channels, signal) => {
+      if (table !== "videos") return { data: [], error: null };
+      if (channels[0] === "old") {
+        oldSignal = signal;
+        return late;
+      }
+      return { data: [{ video_id: "new-clip", title: "Current studio film", channel_id: "new" }], error: null };
+    }));
+    const palette = (id: string) => withI18n(<CommandPalette scope={{ selection: id, orgChannelIds: [id], includeGlobal: false }} />);
+    const { rerender } = render(palette("old"));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "film" } });
+    expect(oldSignal?.aborted).toBe(false);
+    rerender(palette("new"));
+    await screen.findByRole("button", { name: "Current studio film" });
+    await act(async () => release({ data: [{ video_id: "old-clip", title: "Previous studio film" }], error: null }));
+    expect(oldSignal?.aborted).toBe(true);
+    expect(screen.queryByText("Previous studio film")).toBeNull();
+    expect(screen.getByRole("button", { name: "Current studio film" })).toBeTruthy();
+  });
+
+  it("retries a failed search without closing the palette", async () => {
+    let failed = true;
+    createDataClient.mockReturnValue(searchClient(async (table) => ({
+      data: table === "videos" && !failed ? [{ video_id: "v1", title: "Octopus film" }] : [],
+      error: failed ? { message: "offline" } : null,
+    })));
+    render(withI18n(<CommandPalette scope={unscopedScope()} />));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    fireEvent.change(input, { target: { value: "Octopus" } });
+    const retry = await screen.findByRole("button", { name: dictionaries.en.ux.errorRetry });
+    failed = false;
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: "Octopus film" });
+    expect(document.activeElement).toBe(input);
+  });
 
   it("is a labelled modal dialog that opens on the search field", () => {
     render(withI18n(<CommandPalette scope={unscopedScope()} />));

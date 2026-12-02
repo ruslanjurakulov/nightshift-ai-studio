@@ -139,18 +139,17 @@ export function Header({
             <ChannelSwitcher channels={channels} selection={selection} />
           </div>
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
-            <span className="hidden sm:contents">
-              <button
-                type="button"
-                onClick={openPalette}
-                aria-label={t.ops.palettePlaceholder}
-                className="btn-sky is-quiet pill h-10 gap-2 px-3.5"
-              >
-                <Search aria-hidden className="size-4" strokeWidth={2} />
-                <span className="hidden text-sm md:inline">{t.customerApp.shell.search}</span>
-                <span className="tnum pill border border-[var(--color-border)] px-1.5 text-xs">⌘K</span>
-              </button>
-            </span>
+            <button
+              type="button"
+              onClick={openPalette}
+              aria-label={t.ops.palettePlaceholder}
+              aria-haspopup="dialog"
+              className="btn-sky is-quiet pill size-11 shrink-0 justify-center gap-2 p-0 sm:h-10 sm:w-auto sm:px-3.5"
+            >
+              <Search aria-hidden className="size-4" strokeWidth={2} />
+              <span className="hidden text-sm md:inline">{t.customerApp.shell.search}</span>
+              <span className="tnum pill hidden border border-[var(--color-border)] px-1.5 text-xs sm:inline">⌘K</span>
+            </button>
             <CreditMenu account={account} plan={plan} stale={stale} />
             {/* The customer's own, database-backed inbox (migration 0064). */}
             <NotificationBell orgId={currentOrgId} channels={channels} />
