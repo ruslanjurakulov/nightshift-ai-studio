@@ -20,7 +20,7 @@ import type { Amount } from "@/lib/owner-analytics/money";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import { selectionQuery } from "@/lib/owner-analytics/period";
 import { executiveMetrics } from "@/lib/owner-console/finance";
-import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
+import { ownerTrendHref, readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
@@ -46,7 +46,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner")} retryHref="/owner" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner" range={range} />
       </OwnerPage>
     );
   }
@@ -140,7 +140,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
         </div>
         <OwnerDetails label={c.dashboard.details}>
           <Suspense fallback={<AiKpiSkeleton a={c.assistant} />}>
-            <OwnerAiKpis c={c} locale={locale} verifyHref={mfaVerifyUrl("/owner")} />
+            <OwnerAiKpis c={c} locale={locale} verifyHref={mfaVerifyUrl(ownerTrendHref("/owner", range))} />
           </Suspense>
           {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
           {(p || h) && <div className="oc-dashboard-grid">

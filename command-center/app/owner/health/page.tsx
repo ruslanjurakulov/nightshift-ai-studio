@@ -10,7 +10,6 @@ import { fill, int } from "@/lib/owner-analytics/format";
 import { block, channelNeedsLook, healthView } from "@/lib/owner-console/facts-view";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { PROVIDER_PROBE_SAMPLE_LIMIT } from "@/lib/server/owner-infrastructure";
 import { loadOwnerFacts } from "../_facts";
@@ -30,7 +29,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/health")} retryHref="/owner/health" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/health" range={range} />
       </OwnerPage>
     );
   }

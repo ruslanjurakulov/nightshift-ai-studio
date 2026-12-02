@@ -13,6 +13,7 @@ import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
 import type { OwnerFacts } from "../lib/owner-console/facts-types";
 import { resolvePeriod } from "../lib/owner-analytics/period";
+import type { TrendSearch } from "../lib/owner-console/trend";
 import type { PlanLine } from "../lib/owner-analytics/payment-plan";
 import { healthView, peopleView, num, channelNeedsLook } from "../lib/owner-console/facts-view";
 import { whyText } from "../components/owner-console/OwnerFacts";
@@ -105,7 +106,8 @@ function facts(over: Partial<OwnerFacts> = {}): OwnerFacts {
   };
 }
 // The markup escapes an apostrophe; the tests compare the text a person reads.
-const html = async (mod: { default: (props: Record<string, never>) => Promise<ReactElement> }) => renderToStaticMarkup(await mod.default({})).replace(/&#x27;/g, "'");
+const html = async (mod: { default: (props: { searchParams?: TrendSearch }) => Promise<ReactElement> }, period?: string) =>
+  renderToStaticMarkup(await mod.default({ searchParams: period ? Promise.resolve({ period }) : undefined })).replace(/&#x27;/g, "'");
 const pages = {
   overview: () => import("../app/owner/page"),
   users: () => import("../app/owner/users/page"),
@@ -129,19 +131,23 @@ describe("owner console pages from the owner's facts", () => {
     expect(s.loadCalls).toBe(0);
   });
 
-  it.each(Object.keys(pages))("%s: a session that needs the second factor is sent to verify it, and nothing else is drawn", async (k) => {
+  const reportPaths = { overview: "/owner", users: "/owner/users", subscriptions: "/owner/subscriptions", revenue: "/owner/revenue", providers: "/owner/providers", health: "/owner/health" };
+  it.each(Object.keys(pages))("%s: verification returns to the selected period", async (k) => {
     s.load = { ok: false, kind: "second_factor" };
-    const out = await html(await pages[k as keyof typeof pages]());
+    const key = k as keyof typeof pages;
+    const out = await html(await pages[key](), "7d");
     expect(out).toContain(en.ownerConsole.facts.needsSecondFactor);
-    expect(out).toMatch(/href="\/login\/verify\?next=%2Fowner/);
+    expect(out).toContain(`href="/login/verify?next=${encodeURIComponent(reportPaths[key] + "?period=7d")}"`);
     expect(out).not.toContain("oc-kpis");
   });
 
-  it.each(Object.keys(pages))("%s: a failed read says so with a retry, not a page of zeros", async (k) => {
+  it.each(Object.keys(pages))("%s: a retry reads the selected period without replacing failed figures with zeros", async (k) => {
     s.load = { ok: false, kind: "failed" };
-    const out = await html(await pages[k as keyof typeof pages]());
+    const key = k as keyof typeof pages;
+    const out = await html(await pages[key](), "7d");
     expect(out).toContain(en.ownerConsole.facts.loadFailed);
     expect(out).toContain(en.ownerConsole.facts.retry);
+    expect(out).toContain(`href="${reportPaths[key]}?period=7d"`);
     expect(out).not.toContain("$0.00");
   });
 
