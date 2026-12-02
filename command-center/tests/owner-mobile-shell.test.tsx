@@ -249,6 +249,43 @@ describe("the owner's phone header", () => {
   });
 });
 
+describe("channel context in the shared header", () => {
+  it.each([false, true])("updates both pickers when a link changes the channel and the layout is reused (operator %s)", (operator) => {
+    const header = () => withI18n(<Header operator={operator} channels={CHANNELS} selection="chronos" />);
+    const { container, rerender } = render(header());
+    const mobile = container.querySelector("[data-context-switcher]");
+    const desktop = screen.getByRole("button", { name: en.channels.switcherLabel });
+
+    expect(mobile?.getAttribute("aria-label")).toContain("Chronos Documentary Channel");
+    expect(desktop.textContent).toContain("Chronos Documentary Channel");
+
+    pathname = "/extinct-world/videos/v1";
+    rerender(header());
+    expect(mobile?.getAttribute("aria-label")).toContain("Extinct World");
+    expect(desktop.textContent).toContain("Extinct World");
+
+    pathname = "/chronos/command-center";
+    rerender(header());
+    expect(mobile?.getAttribute("aria-label")).toContain("Chronos Documentary Channel");
+    expect(desktop.textContent).toContain("Chronos Documentary Channel");
+  });
+
+  it("shows the aggregate context when the operator returns to the every-channel URL", () => {
+    pathname = "/all-channels/command-center";
+    const { container } = render(withI18n(<Header operator channels={CHANNELS} selection="chronos" />));
+    expect(container.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain(en.channels.allChannels);
+    expect(screen.getByRole("button", { name: en.channels.switcherLabel }).textContent).toContain(en.channels.allChannels);
+  });
+
+  it("keeps the server selection in the Studio editor bar", () => {
+    pathname = "/chronos/studio";
+    const { container } = render(withI18n(<Header operator={false} channels={CHANNELS} selection="extinct" />));
+    const studio = container.querySelector("[data-studio-bar]");
+    expect(studio?.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain("Extinct World");
+    expect(screen.getByRole("button", { name: en.channels.switcherLabel }).textContent).toContain("Extinct World");
+  });
+});
+
 describe("owner shell copy", () => {
   it("is complete and the same shape in en, ru and uz", () => {
     const keys = (o: object) => Object.keys(o).sort();
