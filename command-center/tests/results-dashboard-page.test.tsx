@@ -44,7 +44,15 @@ function flatten(node: unknown, out: ReactElement[] = []): ReactElement[] {
 beforeEach(() => {
   delete process.env.NIGHTSHIFT_RESULTS_DASHBOARD;
   h.org.mockReset().mockResolvedValue({ supported: true, orgs: [], current: { id: "o1" } });
-  h.channelCtx.mockReset().mockResolvedValue({ slug: "alpha", selection: "chanA1" });
+  h.channelCtx.mockReset().mockResolvedValue({
+    slug: "alpha",
+    selection: "chanA1",
+    channels: [
+      { channel_id: "chanA1", name: "Alpha", org_id: "o1" },
+      { channel_id: "chanA2", name: "Beta History", org_id: "o1" },
+      { channel_id: "foreign", name: "Foreign", org_id: "o2" },
+    ],
+  });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -61,12 +69,13 @@ describe("results page", () => {
     const { default: Page } = await import("../app/(app)/[channel]/analytics/results/page");
     const tree = flatten(await Page());
     const dash = tree.find((e) => (e.props as { initialChannel?: string }).initialChannel !== undefined)!;
-    expect(dash.props).toMatchObject({ initialChannel: "chanA1", videosHref: "/alpha/videos", channelsHref: "/alpha/channels" });
+    expect(dash.props).toMatchObject({ initialChannel: "chanA1", channelsHref: "/alpha/channels" });
+    expect((dash.props as { videoPaths: Record<string, string> }).videoPaths).toEqual({ chanA1: "/alpha/videos", chanA2: "/beta-history/videos" });
   });
 
   it("opens on all channels (null) when the URL is the every-channel one", async () => {
     vi.stubEnv("NIGHTSHIFT_RESULTS_DASHBOARD", "on");
-    h.channelCtx.mockResolvedValue({ slug: "all-channels", selection: "__all__" });
+    h.channelCtx.mockResolvedValue({ slug: "all-channels", selection: "__all__", channels: [] });
     const { default: Page } = await import("../app/(app)/[channel]/analytics/results/page");
     const dash = flatten(await Page()).find((e) => (e.props as { initialChannel?: string }).initialChannel !== undefined)!;
     expect((dash.props as { initialChannel: string | null }).initialChannel).toBeNull();
