@@ -361,6 +361,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     <section className={styles.hero}>
       <h1>{screen.title}</h1>
       <p>{screen.summary}</p>
+      <a className={styles.canvasJump} href="#workflow-canvas">{copy.canvasLabel}</a>
     </section>
     <div className={styles.workspace}>
       <aside className={styles.controls}>
@@ -405,7 +406,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
         {/* The same words as the canvas's status line, which is the one live region: announced once, not twice. */}
         <p className={styles.notice}>{notice}</p>
       </aside>
-      <section className={styles.canvas} aria-label={screen.graphLabel}>
+      <section id="workflow-canvas" tabIndex={-1} className={styles.canvas} aria-label={screen.graphLabel}>
         <div className={styles.canvasHeader}>
           <h2>{graph.name || screen.untitled}</h2>
           <span className={exportable ? styles.passed : styles.failed} title={empty ? copy.emptyReason : undefined}>{exportable ? screen.valid : screen.review}</span>
