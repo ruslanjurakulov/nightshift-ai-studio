@@ -56,6 +56,12 @@ body .app-shell.atmos {
   letter-spacing: -0.025em;
 }
 .app-shell .ns-pagehead .t-lead { max-width: 60ch; }
+.app-shell .operator-workspace .ns-pagehead { gap: .75rem; }
+.app-shell .operator-workspace .ns-pagehead .t-hero {
+  font-size: var(--ds-fs-heading-xl);
+  line-height: var(--ds-lh-heading-xl);
+}
+.app-shell .operator-workspace .ns-pagehead .t-lead { margin-block-start: .5rem; }
 
 /* ── Sidebar ───────────────────────────────────────────────────────────────── */
 .shell-sidebar { background: var(--shell-bg); }
