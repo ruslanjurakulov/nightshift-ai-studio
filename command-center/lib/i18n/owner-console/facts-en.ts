@@ -20,6 +20,7 @@ export const ownerFactsEn = {
   verify: "Verify",
   retry: "Try again",
   moreTools: "More detail",
+  openingTool: "Opening page…",
   none: "—",
   kpi: {
     signups7d: "Signups, 7 days",

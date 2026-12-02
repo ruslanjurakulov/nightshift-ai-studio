@@ -22,6 +22,7 @@ export const ownerFactsRu: typeof ownerFactsEn = {
   verify: "Подтвердить",
   retry: "Повторить",
   moreTools: "Подробнее",
+  openingTool: "Открываем страницу…",
   none: "—",
   kpi: {
     signups7d: "Регистрации, 7 дней",
