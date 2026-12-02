@@ -6292,7 +6292,7 @@ export const en = {
       graphLabel: "Workflow node graph",
       untitled: "Untitled workflow",
       valid: "Valid graph",
-      review: "NEEDS REVIEW",
+      review: "Needs review",
       nodes: "Nodes {n}",
       connections: "Connections {n}",
       execution: "Execution disabled",

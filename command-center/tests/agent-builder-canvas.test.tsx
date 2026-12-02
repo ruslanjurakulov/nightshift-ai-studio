@@ -291,7 +291,7 @@ describe("Agent Builder canvas on React Flow", () => {
     expect(screen.getByText(copy.empty)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Download validated draft/ })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Save private draft to cloud" })).toHaveProperty("disabled", true);
-    expect(screen.getByText("NEEDS REVIEW").getAttribute("title")).toBe(copy.emptyReason);
+    expect(screen.getByText(copy.screen.review).getAttribute("title")).toBe(copy.emptyReason);
     expect(screen.getAllByText(copy.emptyReason).length).toBeGreaterThan(0);
   });
 
