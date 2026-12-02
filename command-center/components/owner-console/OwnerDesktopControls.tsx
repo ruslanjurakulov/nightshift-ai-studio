@@ -3,10 +3,12 @@
 import { ownerToolHref, OWNER_TOOL_SECTIONS, type OwnerToolPath } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { Bell, Search, ShieldCheck, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeQuery } from "@/components/media/libraryView";
 import { useI18n } from "@/lib/i18n/context";
 import { OWNER_SECTIONS } from "@/lib/owner-console/nav";
+import { OwnerLinkStatus } from "./OwnerToolLink";
 
 export function OwnerDesktopControls() {
   const { t } = useI18n();
@@ -14,6 +16,16 @@ export function OwnerDesktopControls() {
   const d = t.ownerAnalytics;
   const [query, setQuery] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+  const pathname = usePathname();
+  const search = useSearchParams()?.toString();
+  const current = search ? `${pathname}?${search}` : pathname;
+  const finishSearch = useCallback(() => {
+    if (!dialog.current?.open) return;
+    dialog.current.close();
+    document.getElementById("main")?.focus({ preventScroll: true });
+  }, []);
+  // Keep the selected result in the dialog until the destination commits.
+  useEffect(() => { finishSearch(); }, [current, finishSearch]);
   const normalized = normalizeQuery(query);
   const toolLabels: Record<OwnerToolPath, string> = {
     "/command-center": c.tools.commandCenter,
@@ -57,10 +69,10 @@ export function OwnerDesktopControls() {
         <Search size={16} aria-hidden />
       </button>
       <Link className="oc-icon-control" href={ownerToolHref("/alerts")} aria-label={c.tools.alerts} title={c.tools.alerts}>
-        <Bell size={16} aria-hidden />
+        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<Bell size={16} />} />
       </Link>
       <Link className="oc-icon-control oc-account-shortcut" href="/owner/settings" aria-label={c.sections.settings.title} title={c.sections.settings.title}>
-        <ShieldCheck size={16} aria-hidden />
+        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<ShieldCheck size={16} />} />
       </Link>
       <dialog
         ref={dialog}
@@ -89,8 +101,12 @@ export function OwnerDesktopControls() {
           <ul className="oc-nav">
             {pages.map(({ label, href, group }) => (
               <li key={href}>
-                <Link href={href} className="oc-link oc-search-result" onClick={() => dialog.current?.close()}>
-                  <span>{label}</span>{group && <small>{group}</small>}
+                <Link href={href} className="oc-link oc-search-result" aria-label={group ? `${label} ${group}` : label}
+                  onNavigate={() => { if (href === current) finishSearch(); }}>
+                  <div className="grid min-w-0 gap-0.5">
+                    <span>{label}</span>{group && <small>{group}</small>}
+                  </div>
+                  <OwnerLinkStatus opening={c.facts.openingTool} />
                 </Link>
               </li>
             ))}

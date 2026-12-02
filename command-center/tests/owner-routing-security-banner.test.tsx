@@ -31,7 +31,7 @@ vi.mock("@/lib/i18n/context", async () => {
   const { fmt } = await import("../lib/i18n");
   return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
-vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
+vi.mock("next/link", () => ({ useLinkStatus: () => ({ pending: false }), default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/components/feedback/ToastProvider", () => ({
   useToast: () => ({ success: h.toast, error: h.toastError, info: h.toastInfo, show: vi.fn(), dismiss: vi.fn() }),
 }));

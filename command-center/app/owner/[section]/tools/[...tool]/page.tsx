@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
+import { OwnerLinkStatus } from "@/components/owner-console/OwnerToolLink";
 import { getDictionary } from "@/lib/i18n/server";
 import { ALL_CHANNELS_SLUG } from "@/lib/channels";
 import { ownerSection } from "@/lib/owner-console/nav";
@@ -47,8 +48,9 @@ export default async function OwnerToolPage({ params, searchParams }: PageProps 
   const key = OWNER_TOOL_SECTIONS[path];
   return (
     <div className="oc-detail">
-      <Link className="oc-tool oc-detail-back" href={ownerSection(key).href}>
-        <ArrowLeft size={15} aria-hidden />{t.ownerConsole.nav[key]}
+      <Link className="oc-tool oc-detail-back" href={ownerSection(key).href} aria-label={t.ownerConsole.nav[key]}>
+        <OwnerLinkStatus opening={t.ownerConsole.facts.openingTool} indicator={<ArrowLeft size={15} />} />
+        {t.ownerConsole.nav[key]}
       </Link>
       <Tool searchParams={searchParams} params={Promise.resolve({ channel: ALL_CHANNELS_SLUG })} />
     </div>

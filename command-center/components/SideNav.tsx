@@ -137,7 +137,7 @@ export function SideNav({
 
 function OwnerToolNavigation({ section }: { section: OwnerPrimaryKey | null }) {
   const { t } = useI18n();
-  const links = <OwnerSectionLinks nav={t.ownerConsole.nav} current={section} className="side-link whitespace-nowrap" detailed />;
+  const links = <OwnerSectionLinks nav={t.ownerConsole.nav} opening={t.ownerConsole.facts.openingTool} current={section} className="side-link whitespace-nowrap" detailed />;
   return (
     <>
       <aside className="sticky top-[72px] z-30 hidden h-[calc(100dvh-72px)] w-[236px] shrink-0 overflow-y-auto border-r border-[var(--color-border)] px-3 py-5 lg:block">

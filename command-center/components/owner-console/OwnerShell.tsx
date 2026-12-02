@@ -11,6 +11,7 @@ import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { SkipLink } from "@/components/shell/SkipLink";
 import { OwnerDesktopControls } from "./OwnerDesktopControls";
 import { OwnerSectionLinks } from "./OwnerSectionLinks";
+import { OwnerLinkStatus } from "./OwnerToolLink";
 import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 import "./owner-dashboard.css";
@@ -64,7 +65,7 @@ export function OwnerShell({
     };
   }, [open]);
 
-  const links = <OwnerSectionLinks nav={c.nav} current={current} className="oc-link" />;
+  const links = <OwnerSectionLinks nav={c.nav} opening={c.facts.openingTool} current={current} className="oc-link" />;
 
   return (
     <div className="oc-root" data-dashboard={dashboard || undefined} data-section={current ?? undefined}>
@@ -80,8 +81,8 @@ export function OwnerShell({
         </nav>
         {dashboard && (
           <ul className="oc-nav oc-rail-utilities">
-            <li><Link href={ownerToolHref("/alerts")} className="oc-link"><Bell size={15} aria-hidden />{c.tools.alerts}</Link></li>
-            <li><Link href={ownerToolHref("/audit")} className="oc-link"><ScrollText size={15} aria-hidden />{c.tools.audit}</Link></li>
+            <li><Link href={ownerToolHref("/alerts")} className="oc-link" aria-label={c.tools.alerts}><OwnerLinkStatus opening={c.facts.openingTool} indicator={<Bell size={15} />} />{c.tools.alerts}</Link></li>
+            <li><Link href={ownerToolHref("/audit")} className="oc-link" aria-label={c.tools.audit}><OwnerLinkStatus opening={c.facts.openingTool} indicator={<ScrollText size={15} />} />{c.tools.audit}</Link></li>
           </ul>
         )}
         <div className="oc-foot">
