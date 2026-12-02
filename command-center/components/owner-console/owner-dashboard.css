@@ -1004,6 +1004,28 @@
   box-shadow: inset 0 1px 0 rgb(189 150 255 / 8%);
 }
 .oc-detail .section-open .section-head { margin-bottom: 9px; }
+/* Owner tools render without the workspace layout that normally styles these fields. */
+:where(.oc-detail) .ns-field {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--ns-rule-strong);
+  border-radius: var(--ns-r-key);
+  background: var(--ns-key);
+  color: var(--color-fg);
+  font-size: 1rem;
+}
+:where(.oc-detail) .ns-field::placeholder { color: var(--color-muted); }
+:where(.oc-detail) .ns-field:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--ns-act); }
+:where(.oc-detail) .ns-field:focus-visible:not(:disabled, [aria-disabled="true"]) {
+  outline: 3px solid var(--ns-focus);
+  outline-offset: 2px;
+}
+:where(.oc-detail) .ns-field:is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .oc-detail .g4 .ns-desk:has(.g4-figures) { padding: 0; gap: 8px; border: 0; background: none; box-shadow: none; }
 .oc-detail .g4 .g4-figures { gap: 8px; }
 .oc-detail .g4 .g4-figures > * {
