@@ -13,13 +13,14 @@ type Props = Omit<ComponentProps<typeof Link>, "aria-label" | "children"> & {
 
 export function OwnerLinkStatus({ indicator, opening, size = 15 }: { indicator?: ReactNode; opening: string; size?: number }) {
   const { pending } = useLinkStatus();
+  // Keep the absolutely positioned announcement inside a horizontally scrolling menu.
   return (
-    <>
-      <span aria-hidden className="inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+    <span className="relative inline-grid shrink-0 place-items-center" style={{ width: size, height: size }}>
+      <span aria-hidden>
         {pending ? <LoaderCircle size={size} className="oc-tool-spinner text-[var(--color-primary)] motion-safe:animate-spin" /> : indicator}
       </span>
       <span role="status" className="sr-only">{pending ? opening : ""}</span>
-    </>
+    </span>
   );
 }
 
