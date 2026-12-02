@@ -25,7 +25,7 @@ export const ownerConsoleEn = {
     ai: { title: "Owner Nightshift AI", subtitle: "Ask Nightshift AI about the platform's own data." },
     settings: { title: "Security & Audit", subtitle: "Review account safeguards and follow the audit trail." },
   },
-  notBuilt: "This page is being built. Until it is, the tools below hold the same data.",
+  workspaceTools: "Workspace tools",
   aiNotBuilt: "Owner Nightshift AI is not available yet. Nothing is asked or answered here.",
   settingsNotBuilt: "These settings arrive here soon. Nothing on this page changes anything yet.",
   toolsTitle: "Open now",

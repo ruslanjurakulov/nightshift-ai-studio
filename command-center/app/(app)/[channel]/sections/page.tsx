@@ -8,6 +8,8 @@ import { getDictionary } from "@/lib/i18n/server";
 import { navGroupsFor } from "@/lib/navigation";
 import { adsFactoryEnabled } from "@/lib/adsFactory/flag";
 import { characterStudioEnabled } from "@/lib/characterStudio/model";
+import { isPlatformOwner, viewingAsOperator } from "@/lib/server/owner-view";
+import { ownerChannelHref } from "@/lib/owner-console/tool-routes";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -22,6 +24,7 @@ export default async function AllSectionsPage() {
   if (!(await isOperator())) notFound();
   const { t } = await getDictionary();
   const path = await getChannelPath();
+  const inOwnerCommand = await viewingAsOperator() && await isPlatformOwner();
 
   return (
     <div className="rhythm ns-open stagger-enter">
@@ -33,10 +36,11 @@ export default async function AllSectionsPage() {
           <ul className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 lg:grid-cols-3">
             {group.items.map(({ href, key }) => {
               const Icon = ICONS[key];
+              const workspaceHref = path(href);
               return (
                 <li key={href}>
                   <Link
-                    href={path(href)}
+                    href={inOwnerCommand ? ownerChannelHref(workspaceHref) : workspaceHref}
                     className="flex min-h-12 items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-panel)] px-3 py-2 text-sm text-[var(--color-fg)] transition-colors hover:bg-[var(--color-hover)]"
                   >
                     <Icon aria-hidden className="size-[18px] shrink-0 text-[var(--color-muted)]" strokeWidth={1.75} />
