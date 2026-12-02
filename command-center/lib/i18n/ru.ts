@@ -610,6 +610,8 @@ export const ru: Dictionary = {
   },
   videoDetail: {
     back: "← Библиотека видео",
+    detailsTitle: "Сведения о видео",
+    readFailed: "Сервер не смог загрузить сведения о видео. Повторите попытку чуть позже.",
     notFound: "Видео не найдено",
     notFoundBodyA: "Видео с id",
     notFoundBodyB: "нет в библиотеке.",

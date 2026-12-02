@@ -629,6 +629,8 @@ export const en = {
   },
   videoDetail: {
     back: "← Video Library",
+    detailsTitle: "Video details",
+    readFailed: "The server could not load the video details. Try again in a moment.",
     notFound: "Video Not Found",
     notFoundBodyA: "No video with id",
     notFoundBodyB: "exists in the library.",

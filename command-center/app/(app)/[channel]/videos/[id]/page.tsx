@@ -15,6 +15,8 @@ import { publishOnApproveReleased } from "@/lib/server/release-flags";
 import { CopyButton } from "@/components/feedback/CopyButton";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
+import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/ReadError";
 import { Panel, StatCard, EmptyState, StatusPill } from "@/components/ui";
 import { ViewsSparkline } from "@/components/videos/ViewsSparkline";
 import { VideoLifecycle } from "@/components/videos/VideoLifecycle";
@@ -94,6 +96,7 @@ export default async function VideoDetail({
   // The flag (server, default off) hides only the entry points that turn it on (the Channels page): with the switch off and the
   // flag off the panel says "Approve" and shows nothing about the feature, as before the feature existed.
   const released = publishOnApproveReleased();
+  let videoReadFailed = !supabase;
   let video: VideoRow | null = null;
   let snapshots: MetricsSnapshotRow[] = [];
   let events: SystemEventRow[] = [];
@@ -137,7 +140,8 @@ export default async function VideoDetail({
         .order("measured_date", { ascending: false })
         .limit(1000),
     ]);
-    video = (vid.data as VideoRow | null) ?? null;
+    videoReadFailed = Boolean(vid.error);
+    if (!videoReadFailed) video = (vid.data as VideoRow | null) ?? null;
     // A video id is valid whatever channel is selected — but not across
     // organizations. RLS lets a platform admin read every tenant's video; the
     // page answers exactly as it does for a video that does not exist, and
@@ -225,18 +229,18 @@ export default async function VideoDetail({
   if (!video) {
     return (
       <div className="rhythm stagger-enter">
-        <Link
-          href={path("/videos")}
-          className="tap-link tnum text-xs text-[var(--color-primary)] hover:underline"
-        >
-          {t.videoDetail.back}
-        </Link>
-        <Panel title={t.videoDetail.notFound}>
-          <EmptyState>
-            {t.videoDetail.notFoundBodyA} <span className="mono text-[var(--color-fg)]">{id}</span>{" "}
-            {t.videoDetail.notFoundBodyB}
-          </EmptyState>
-        </Panel>
+        <PageHeader
+          icon="videos"
+          title={videoReadFailed ? t.videoDetail.detailsTitle : t.videoDetail.notFound}
+          subtitle={videoReadFailed ? undefined : (
+            <>
+              {t.videoDetail.notFoundBodyA} <span className="mono break-all text-[var(--color-fg)]">{id}</span>{" "}
+              {t.videoDetail.notFoundBodyB}
+            </>
+          )}
+          actions={<Link className="btn-quiet" href={path("/videos")}>{t.videoDetail.back}</Link>}
+        />
+        {videoReadFailed && <ErrorState message={t.videoDetail.readFailed} keepRetryFocus />}
       </div>
     );
   }
