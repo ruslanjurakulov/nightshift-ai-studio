@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 vi.mock("next/navigation", () => ({
@@ -26,12 +26,12 @@ vi.mock("next/link", () => ({
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
 
 type Result = { data?: unknown; count?: number | null; error: { code?: string; message: string } | null };
-let list: Result;
+let list: Result | Promise<Result>;
 let count: Result;
 const rpc = vi.fn();
 const filters: Array<[string, unknown]> = [];
 
-function builder(result: () => Result) {
+function builder(result: () => Result | Promise<Result>) {
   const q: unknown = new Proxy(function () {}, {
     get(_t, prop) {
       if (prop === "then") return (res: (v: Result) => unknown) => Promise.resolve(result()).then(res);
@@ -66,11 +66,21 @@ const note = (id: string, kind: string, data: Record<string, unknown>, read_at: 
 });
 
 function mount(orgId: string | null = "org-1", locale: Locale = "en", channels: ChannelRow[] = []) {
-  return render(
+  return render(bellView(orgId, locale, channels));
+}
+
+function bellView(orgId: string | null, locale: Locale = "en", channels: ChannelRow[] = []) {
+  return (
     <I18nProvider locale={locale}>
       <NotificationBell orgId={orgId} channels={channels} />
     </I18nProvider>,
   );
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 const channel = (id: string, name: string, thumb?: string) =>
@@ -196,7 +206,66 @@ describe("NotificationBell", () => {
     fireEvent.click(await screen.findByRole("link"));
     await waitFor(() => expect(rpc).toHaveBeenCalled());
     // The optimistic count is rolled back: it still reads one unread.
-    expect(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    expect(await screen.findByText(t.markError)).toBeTruthy();
+  });
+
+  it("clears the old inbox as soon as the workspace changes", async () => {
+    list = { data: [note("a", "storyboard_ready", { storyboard_id: SB })], error: null };
+    count = { count: 1, error: null };
+    const { rerender } = mount();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    await screen.findByText(t.storyboardReady.title);
+
+    const next = deferred<Result>();
+    list = next.promise;
+    count = { count: 0, error: null };
+    rerender(bellView("org-2"));
+    expect(screen.queryByText(t.storyboardReady.title)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.bell }));
+    expect(await screen.findByText(t.loading)).toBeTruthy();
+    await act(async () => next.resolve({ data: [], error: null }));
+    expect(await screen.findByText(t.empty)).toBeTruthy();
+  });
+
+  it("keeps the latest inbox if an older refresh finishes last", async () => {
+    mount();
+    await waitFor(() => expect(filters).toContainEqual(["eq", ["org_id", "org-1"]]));
+    const old = deferred<Result>();
+    list = old.promise;
+    await act(async () => { fireEvent.focus(window); });
+
+    list = { data: [note("b", "storyboard_ready", { storyboard_id: SB })], error: null };
+    count = { count: 1, error: null };
+    fireEvent.click(screen.getByRole("button", { name: t.bell }));
+    await screen.findByText(t.storyboardReady.title);
+    await act(async () => old.resolve({ data: [note("a", "credits_low", {})], error: null }));
+    expect(screen.getByText(t.storyboardReady.title)).toBeTruthy();
+    expect(screen.queryByText(t.creditsLow.title)).toBeNull();
+    expect(screen.getByRole("button", { name: fmt(t.bellUnread, { n: 1 }) })).toBeTruthy();
+  });
+
+  it("rolls back only the unsuccessful read when two notifications are opened", async () => {
+    const a = note("a", "storyboard_ready", { storyboard_id: SB });
+    const b = note("b", "credits_low", {});
+    list = { data: [a, b], error: null };
+    count = { count: 2, error: null };
+    const first = deferred<Result>();
+    const second = deferred<Result>();
+    rpc.mockImplementation((name, args) => name !== "mark_notification_read"
+      ? Promise.resolve({ error: null })
+      : args.p_id === "a" ? first.promise : second.promise);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 2 }) }));
+    fireEvent.click(await screen.findByRole("link", { name: new RegExp(t.storyboardReady.title) }));
+    fireEvent.click(screen.getByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    fireEvent.click(await screen.findByRole("link", { name: new RegExp(t.creditsLow.title) }));
+    list = { data: [a, { ...b, read_at: now() }], error: null };
+    count = { count: 1, error: null };
+    await act(async () => second.resolve({ data: true, error: null }));
+    await act(async () => first.resolve({ error: { message: "offline" } }));
+    expect(screen.getByRole("button", { name: fmt(t.bellUnread, { n: 1 }) })).toBeTruthy();
   });
 
   it("mark all names the organization the bell is for", async () => {
