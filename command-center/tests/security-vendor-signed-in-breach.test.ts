@@ -39,7 +39,7 @@ function fakeBuild(over: Record<string, string> = {}): string {
   writeFileSync(
     path.join(chunks, "70-desk.js"),
     'e("ul",{className:"fx-grid"});e("ul",{className:"cv-effects"});e("div",{id:"credit-prices"});' +
-      'e("div",{className:"g2-key-field"});a=t.providers.routingAutopilot;b=t.create.voiceModelDropped;t="00B / Direct model provider review"',
+      'e("div",{className:"g2-key-field"});a=t.providers.routingAutopilot;b=t.create.voiceModelDropped;e("section",{id:"workflow-canvas"})',
   );
   mkdirSync(path.join(root, ".next", "server", "app"), { recursive: true });
   writeFileSync(path.join(root, ".next", "server", "app", "_not-found.html"), "<html>404</html>");
