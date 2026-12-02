@@ -27,7 +27,8 @@ export function OwnerPaymentsTable({ activity }: { activity: PaymentActivityData
   const matches = activity.rows.filter((row) =>
     (!event || event === row.event) &&
     (!query || [
-      providerLabel(row.provider),
+      row.provider,
+      row.provider === "unknown" ? d.unknown : null,
       activity.present ? null : row.reference,
       row.item,
       row.currency,
