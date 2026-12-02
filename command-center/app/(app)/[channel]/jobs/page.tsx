@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
+import { ErrorState } from "@/components/ReadError";
 import { EmptyState, StatCard } from "@/components/ui";
 import { Section } from "@/components/g3/Section";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
@@ -17,6 +18,9 @@ import { relativeTime, statusTone, storedMs } from "@/lib/format";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+const EVENT_LIMIT = 500;
+type JobEvent = Pick<SystemEventRow, "job_id" | "video_id" | "agent" | "ts" | "status" | "event" | "duration_ms">;
+
 interface DerivedJob {
   id: string;
   keyedBy: "job_id" | "video_id";
@@ -24,13 +28,14 @@ interface DerivedJob {
   agents: string[];
   events: number;
   latestEvent: string;
-  startedAt: string | null;
-  completedAt: string | null;
+  firstRecordedAt: string | null;
+  lastRecordedAt: string | null;
   durationMs: number | null;
 }
 
-function jobStatusFrom(tone: ReturnType<typeof statusTone>): JobStatus {
-  switch (tone) {
+function jobStatusFrom(status: JobEvent["status"]): JobStatus {
+  const recorded = status?.trim().toLowerCase();
+  switch (statusTone(recorded)) {
     case "run":
       return "RUNNING";
     case "fail":
@@ -38,15 +43,15 @@ function jobStatusFrom(tone: ReturnType<typeof statusTone>): JobStatus {
     case "ok":
       return "COMPLETED";
     default:
-      return "QUEUED";
+      return recorded === "queued" ? "QUEUED" : "UNKNOWN";
   }
 }
 
-function deriveJobs(events: SystemEventRow[]): DerivedJob[] {
+function deriveJobs(events: JobEvent[]): DerivedJob[] {
   // Group by job_id when present; otherwise treat a video's run as one job
   // keyed by video_id. Events with neither key aren't jobs (they're system
   // passes) and are left out here.
-  const groups = new Map<string, { keyedBy: "job_id" | "video_id"; rows: SystemEventRow[] }>();
+  const groups = new Map<string, { keyedBy: "job_id" | "video_id"; rows: JobEvent[] }>();
   for (const e of events) {
     let key: string | null = null;
     let keyedBy: "job_id" | "video_id" = "job_id";
@@ -67,20 +72,16 @@ function deriveJobs(events: SystemEventRow[]): DerivedJob[] {
   for (const { keyedBy, rows } of groups.values()) {
     // rows are newest-first (query order).
     const latest = rows[0];
-    const times = rows
-      .map((r) => (storedMs(r.ts) ?? 0))
-      .filter((t) => !Number.isNaN(t));
-    const earliestTs = times.length ? new Date(Math.min(...times)).toISOString() : null;
-    const latestTs = times.length ? new Date(Math.max(...times)).toISOString() : null;
-    const tone = statusTone(latest.status);
-    const status = jobStatusFrom(tone);
+    const times = rows.map((r) => storedMs(r.ts)).filter((time) => time !== null);
+    const first = times.length ? Math.min(...times) : null;
+    const last = storedMs(latest.ts);
+    const status = jobStatusFrom(latest.status);
 
     // Duration: prefer an explicit duration_ms on the latest event; else the
     // wall-clock span of the job's events when it's finished.
-    let durationMs: number | null = latest.duration_ms ?? null;
-    if (durationMs === null && (status === "COMPLETED" || status === "FAILED") && earliestTs && latestTs) {
-      const span = new Date(latestTs).getTime() - (storedMs(earliestTs) ?? 0);
-      durationMs = span > 0 ? span : null;
+    let durationMs = latest.duration_ms ?? null;
+    if (durationMs === null && (status === "COMPLETED" || status === "FAILED") && first !== null && last !== null && last > first) {
+      durationMs = last - first;
     }
 
     jobs.push({
@@ -90,47 +91,54 @@ function deriveJobs(events: SystemEventRow[]): DerivedJob[] {
       agents: Array.from(new Set(rows.map((r) => r.agent).filter((a): a is string => Boolean(a)))),
       events: rows.length,
       latestEvent: latest.event,
-      startedAt: earliestTs,
-      completedAt: status === "COMPLETED" || status === "FAILED" ? latestTs : null,
+      firstRecordedAt: first === null ? null : new Date(first).toISOString(),
+      lastRecordedAt: last === null ? null : new Date(last).toISOString(),
       durationMs,
     });
   }
 
   // Active (running) first, then failed, then by most recent activity.
-  const rank: Record<JobStatus, number> = { RUNNING: 0, FAILED: 1, QUEUED: 2, COMPLETED: 3 };
+  const rank: Record<JobStatus, number> = { RUNNING: 0, FAILED: 1, QUEUED: 2, COMPLETED: 3, UNKNOWN: 4 };
   return jobs.sort((a, b) => {
     if (rank[a.status] !== rank[b.status]) return rank[a.status] - rank[b.status];
-    return new Date(b.startedAt ?? 0).getTime() - new Date(a.startedAt ?? 0).getTime();
+    return (storedMs(b.lastRecordedAt) ?? Number.MIN_SAFE_INTEGER) - (storedMs(a.lastRecordedAt) ?? Number.MIN_SAFE_INTEGER);
   });
 }
 
-function durationLabel(ms: number | null): string {
-  if (ms === null) return "N/A";
+function durationLabel(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
-  return `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+async function readEvents(): Promise<JobEvent[] | null> {
+  try {
+    const [supabase, scope] = await Promise.all([createClient(), getChannelScope()]);
+    if (!supabase) return null;
+    const { data, error } = await scopeQuery(
+      supabase.from("system_events").select("job_id, video_id, agent, ts, status, event, duration_ms"),
+      scope, { nullIsGlobal: true },
+    )
+      .order("ts", { ascending: false })
+      .limit(EVENT_LIMIT);
+    return error || !Array.isArray(data) ? null : data;
+  } catch {
+    return null;
+  }
 }
 
 export default async function JobsPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
-  const { t, locale } = await getDictionary();
-  // Scope channel-owned queries to the selected channel (view control;
-  // RLS still decides what may be read at all).
-  const scope = await getChannelScope();
-
-  const supabase = await createClient();
-  let events: SystemEventRow[] = [];
-  let dbError = false;
-
-  if (supabase) {
-    const ev = await scopeQuery(
-        supabase.from("system_events").select("*"),
-        scope, { nullIsGlobal: true },
-      )
-      .order("ts", { ascending: false })
-      .limit(500);
-    if (ev.error) dbError = true;
-    events = (ev.data as SystemEventRow[]) ?? [];
+  const [{ t, locale }, events] = await Promise.all([getDictionary(), readEvents()]);
+  const header = <PageHeader icon="jobs" title={t.jobs.title} subtitle={t.jobs.subtitle} />;
+  if (events === null) {
+    return (
+      <div className="rhythm ns-open">
+        {header}
+        <ErrorState message={t.jobs.dbErr} />
+      </div>
+    );
   }
 
   const jobs = deriveJobs(events);
@@ -140,19 +148,17 @@ export default async function JobsPage() {
 
   return (
     <div className="rhythm ns-open stagger-enter">
-      <PageHeader icon="jobs" title={t.jobs.title} subtitle={t.jobs.subtitle} />
+      {header}
 
       <div className="g3-figures">
-        <StatCard label={t.jobs.jobs} value={<AnimatedNumber value={jobs.length} />} sub={t.jobs.jobsSub} />
+        <StatCard label={t.jobs.jobs} value={<AnimatedNumber value={jobs.length} />} sub={fmt(t.jobs.jobsSub, { n: EVENT_LIMIT })} />
         <StatCard label={t.jobs.running} value={<AnimatedNumber value={running} />} tone={running ? "run" : "idle"} sub={running ? t.jobs.inProgress : t.jobs.noneActive} />
         <StatCard label={t.jobs.failed} value={<AnimatedNumber value={failed} />} tone={failed ? "fail" : "ok"} sub={failed ? t.jobs.needsAttention : t.jobs.none} />
         <StatCard label={t.jobs.completed} value={<AnimatedNumber value={completed} />} tone="ok" sub={t.jobs.finishedOk} />
       </div>
 
       <Section title={t.jobs.panel} desk>
-        {dbError ? (
-          <EmptyState>{t.jobs.dbErr}</EmptyState>
-        ) : jobs.length === 0 ? (
+        {jobs.length === 0 ? (
           <EmptyState>{t.jobs.empty}</EmptyState>
         ) : (
           <>
@@ -185,11 +191,11 @@ export default async function JobsPage() {
                       <div className="tnum g3-sub">{fmt(t.jobs.eventsN, { n: j.events })}</div>
                     </td>
                     <td className="tnum g3-sub" data-label={t.jobs.thLatest}>{j.latestEvent}</td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thStarted}>{relativeTime(j.startedAt, locale)}</td>
+                    <td className="tnum g3-sub" data-label={t.jobs.thStarted}>{j.firstRecordedAt ? relativeTime(j.firstRecordedAt, locale) : t.common.dash}</td>
                     <td className="tnum g3-sub" data-label={t.jobs.thCompleted}>
-                      {j.completedAt ? relativeTime(j.completedAt, locale) : t.common.dash}
+                      {j.lastRecordedAt ? relativeTime(j.lastRecordedAt, locale) : t.common.dash}
                     </td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thDuration}>{durationLabel(j.durationMs)}</td>
+                    <td className="tnum g3-sub" data-label={t.jobs.thDuration}>{j.durationMs === null ? t.common.dash : durationLabel(j.durationMs)}</td>
                     <td className="g3-cell-status" data-label={t.jobs.thStatus}>
                       <JobStatusLamp status={j.status} />
                     </td>
