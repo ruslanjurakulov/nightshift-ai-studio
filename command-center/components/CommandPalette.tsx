@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { navigate } from "@/lib/editor-nav";
 import { createClient } from "@/lib/supabase/client";
-import { orgWide, scopeQuery, type ChannelScope } from "@/lib/channels";
+import { channelPath, orgWide, scopeQuery, type ChannelScope } from "@/lib/channels";
 import { useI18n } from "@/lib/i18n/context";
 import type { Dictionary } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
@@ -27,6 +27,9 @@ const NAV: { href: string; key: NavKey; hotkey?: string }[] = [
   { href: "/home", key: "home" },
   { href: "/command-center", key: "command", hotkey: "d" },
   { href: "/channels", key: "channels", hotkey: "h" },
+  { href: "/studio", key: "studio" },
+  { href: "/brain", key: "brain" },
+  { href: "/research", key: "research" },
   // The Videos shelf itself: /videos is only a redirect to it now (lib/studioRoutes ZOMBIE_SECTIONS).
   { href: "/studio?shelf=videos", key: "videos", hotkey: "v" },
   { href: "/pipeline", key: "pipeline", hotkey: "p" },
@@ -65,7 +68,12 @@ interface Item {
   label: string;
   sub?: string;
   href: string;
+  channelId?: string | null;
 }
+
+type VideoResult = { video_id: string; title: string | null; topic: string | null; channel_id: string | null };
+type EventResult = { event_key: string; event: string; agent: string | null; ts: string; video_id: string | null; channel_id: string | null };
+type SearchData = { scopeKey: string; videos: VideoResult[]; events: EventResult[]; failed: boolean };
 
 function isTyping(el: EventTarget | null): boolean {
   const t = el as HTMLElement | null;
@@ -79,77 +87,72 @@ function isTyping(el: EventTarget | null): boolean {
  * panel. Searches real videos and recent events (fetched lazily on open via the
  * authenticated browser client, so RLS applies). Mounted once in the app shell.
  */
-export function CommandPalette({ scope, operator = false, ownerCommand = false }: { scope: ChannelScope; operator?: boolean; ownerCommand?: boolean }) {
+export function CommandPalette({ scope, channelSlugs, operator = false, ownerCommand = false }: {
+  scope: ChannelScope;
+  channelSlugs?: Record<string, string>;
+  operator?: boolean;
+  ownerCommand?: boolean;
+}) {
   // Only the places this viewer's rail offers; the layout would bounce the rest.
   const nav = useMemo(() => NAV.filter((n) => sectionAllowed(n.href.slice(1), operator)), [operator]);
   const router = useRouter();
   const { t, locale } = useI18n();
-  // Every href below is a section path. The channel comes from the URL you are
-  // already on, so a jump never quietly changes which channel you are viewing.
+  // Navigation commands stay in the current channel. Search hits can belong to another channel in this workspace.
   const path = useChannelPath();
-  const destination = useCallback((href: string) => {
-    const workspaceHref = path(href);
+  const destination = useCallback((href: string, channelId?: string | null) => {
+    const slug = channelId && channelSlugs && Object.hasOwn(channelSlugs, channelId) ? channelSlugs[channelId] : null;
+    const workspaceHref = slug ? channelPath(slug, href) : path(href);
     return ownerCommand ? ownerChannelHref(workspaceHref) : workspaceHref;
-  }, [ownerCommand, path]);
+  }, [channelSlugs, ownerCommand, path]);
   const { canGoBack, goBack } = useNavigation();
   const [open, setOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [videos, setVideos] = useState<Item[]>([]);
-  const [events, setEvents] = useState<Item[]>([]);
-  const loaded = useRef(false);
+  const [data, setData] = useState<SearchData | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const helpRef = useRef<HTMLDivElement>(null);
   const helpTitleId = useId();
 
-  // Search the whole current organization, whichever channel is selected —
-  // never every tenant a platform admin's RLS can read. A switch of
-  // organization changes the key, and the next open fetches afresh.
+  // A workspace switch immediately hides the old results and cancels any read still in flight.
   const scopeKey = JSON.stringify(orgWide(scope));
-  useEffect(() => {
-    loaded.current = false;
-    setVideos([]);
-    setEvents([]);
-  }, [scopeKey]);
+  const searchData = data?.scopeKey === scopeKey ? data : null;
 
-  const loadData = useCallback(async () => {
-    if (loaded.current) return;
-    loaded.current = true;
+  useEffect(() => {
+    if (!open || searchData) return;
     const supabase = createClient();
-    if (!supabase) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     const current = JSON.parse(scopeKey) as ChannelScope;
-    const [vid, ev] = await Promise.all([
-      uploadedOnly(scopeQuery(supabase.from("videos").select("video_id,title,topic"), current)).order("published_at", { ascending: false }).limit(50),
-      scopeQuery(supabase.from("system_events").select("event_key,event,agent,ts,video_id"), current, { nullIsGlobal: true }).order("ts", { ascending: false }).limit(100),
-    ]);
-    setVideos(
-      (vid.data ?? []).map((v: { video_id: string; title: string | null; topic: string | null }) => ({
-        id: `v:${v.video_id}`,
-        section: "videos" as const,
-        label: v.title ?? v.video_id,
-        sub: v.topic ?? undefined,
-        href: `/videos/${v.video_id}`,
-      })),
-    );
-    setEvents(
-      (ev.data ?? []).map((e: { event_key: string; event: string; agent: string | null; ts: string; video_id: string | null }) => ({
-        id: `e:${e.event_key}`,
-        section: "events" as const,
-        label: e.event,
-        sub: `${e.agent ? agentLabel(e.agent, t.ownerShell.agentNames) : t.common.system} · ${relativeTime(e.ts, locale)}`,
-        href: e.video_id ? `/videos/${e.video_id}` : operator ? "/logs" : "/command-center",
-      })),
-    );
-  }, [scopeKey, operator, locale, t.common.system, t.ownerShell.agentNames]);
+    async function load() {
+      const empty = { scopeKey, videos: [], events: [], failed: false };
+      if (!supabase) {
+        setData(empty);
+        return;
+      }
+      try {
+        const [videos, events] = await Promise.all([
+          uploadedOnly(scopeQuery(supabase.from("videos").select("video_id,title,topic,channel_id"), current))
+            .order("published_at", { ascending: false }).limit(50).abortSignal(signal),
+          scopeQuery(supabase.from("system_events").select("event_key,event,agent,ts,video_id,channel_id"), current, { nullIsGlobal: true })
+            .order("ts", { ascending: false }).limit(100).abortSignal(signal),
+        ]);
+        if (!signal.aborted) setData({ scopeKey, videos: videos.data ?? [], events: events.data ?? [], failed: !!(videos.error || events.error) });
+      } catch {
+        if (!signal.aborted) setData({ ...empty, failed: true });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [open, scopeKey, searchData]);
 
   const openPalette = useCallback(() => {
     setOpen(true);
     setQuery("");
     setActive(0);
-    void loadData();
-  }, [loadData]);
+  }, []);
 
   // Global hotkeys: Cmd/Ctrl+K, "?" for help, and G-then-key navigation.
   useEffect(() => {
@@ -162,7 +165,6 @@ export function CommandPalette({ scope, operator = false, ownerCommand = false }
         setOpen((v) => !v);
         setQuery("");
         setActive(0);
-        void loadData();
         return;
       }
       if (isTyping(e.target)) return;
@@ -197,7 +199,7 @@ export function CommandPalette({ scope, operator = false, ownerCommand = false }
       window.removeEventListener("chronos:palette-open", onOpenEvent);
       if (gTimer) clearTimeout(gTimer);
     };
-  }, [destination, loadData, nav, openPalette, router]);
+  }, [destination, nav, openPalette, router]);
 
   // Escape closes either dialog from anywhere inside it and hands focus back to
   // whatever opened it; the palette lands on its search field.
@@ -216,27 +218,42 @@ export function CommandPalette({ scope, operator = false, ownerCommand = false }
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     const back: Item[] = canBack ? [{ id: BACK_ID, section: "nav", label: t.navigation.back, href: "" }] : [];
-    const all = [...back, ...navItems, ...videos, ...events];
-    if (!q) return [...back, ...navItems];
-    return all.filter((i) => i.label.toLowerCase().includes(q) || (i.sub ?? "").toLowerCase().includes(q)).slice(0, 40);
-  }, [query, navItems, videos, events, canBack, t]);
+    const base = [...back, ...navItems];
+    if (!q) return base;
+    const videos: Item[] = (searchData?.videos ?? []).map((video) => ({
+      id: `v:${video.video_id}`, section: "videos", label: video.title ?? video.video_id,
+      sub: video.topic ?? undefined, href: `/videos/${encodeURIComponent(video.video_id)}`, channelId: video.channel_id,
+    }));
+    const events: Item[] = (searchData?.events ?? []).map((event) => ({
+      id: `e:${event.event_key}`, section: "events", label: event.event,
+      sub: `${event.agent ? agentLabel(event.agent, t.ownerShell.agentNames) : t.common.system} · ${relativeTime(event.ts, locale)}`,
+      href: event.video_id ? `/videos/${encodeURIComponent(event.video_id)}` : operator ? "/logs" : "/command-center",
+      channelId: event.channel_id,
+    }));
+    return [...base, ...videos, ...events].filter((i) => i.label.toLowerCase().includes(q) || (i.sub ?? "").toLowerCase().includes(q)).slice(0, 40);
+  }, [query, navItems, searchData, canBack, t, locale, operator]);
+
+  const activeIndex = Math.min(active, Math.max(0, results.length - 1));
+  useEffect(() => {
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, open]);
 
   function choose(item: Item) {
     setOpen(false);
     if (item.id === BACK_ID) goBack();
-    else navigate(destination(item.href), router);
+    else navigate(destination(item.href, item.channelId), router);
   }
 
   function onListKey(e: React.KeyboardEvent) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActive((a) => Math.min(a + 1, results.length - 1));
+      setActive(Math.min(activeIndex + 1, Math.max(0, results.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
+      setActive(Math.max(activeIndex - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (results[active]) choose(results[active]);
+      if (results[activeIndex]) choose(results[activeIndex]);
     }
   }
 
@@ -282,9 +299,18 @@ export function CommandPalette({ scope, operator = false, ownerCommand = false }
                 ✕
               </button>
             </div>
-            <ul className="g3-pal-list">
-              {results.length === 0 && (
-                <li className="g3-pal-empty">{t.ops.paletteNoResults}</li>
+            <ul className="g3-pal-list" ref={listRef}>
+              {query.trim() && searchData?.failed && (
+                <li className="g3-pal-empty flex flex-wrap items-center justify-center gap-2">
+                  <span role="status">{t.ux.errorTitle}</span>
+                  <button type="button" className="btn-quiet min-h-11" onClick={() => {
+                    inputRef.current?.focus();
+                    setData(null);
+                  }}>{t.ux.errorRetry}</button>
+                </li>
+              )}
+              {results.length === 0 && !searchData?.failed && (
+                <li className="g3-pal-empty" role="status">{searchData ? t.ops.paletteNoResults : t.ux.loading}</li>
               )}
               {results.map((item, i) => (
                 <Fragment key={item.id}>
@@ -299,7 +325,7 @@ export function CommandPalette({ scope, operator = false, ownerCommand = false }
                       onMouseEnter={() => setActive(i)}
                       onClick={() => choose(item)}
                       className="g3-pal-row"
-                      data-active={i === active ? "true" : undefined}
+                      data-active={i === activeIndex ? "true" : undefined}
                     >
                       <span className="min-w-0 truncate">{item.label}</span>
                       {item.sub && <span className="g3-pal-sub">{item.sub}</span>}

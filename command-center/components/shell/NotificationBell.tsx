@@ -228,7 +228,7 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
           aria-modal="false"
           aria-labelledby={titleId}
           tabIndex={-1}
-          className="fixed inset-x-3 top-full z-50 mt-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] shadow-[var(--shadow-elevated)] outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:w-96"
+          className="fixed inset-x-3 top-[var(--ns-shell-h,4rem)] z-50 mt-3 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] shadow-[var(--shadow-elevated)] outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-96"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2">
             <span id={titleId} className="text-xs font-bold text-[var(--color-fg)]">
