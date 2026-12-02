@@ -275,6 +275,9 @@
 .brain-ranking-label { margin-bottom: 4px; font-size: .83rem; }
 .brain-ranking-label > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brain-ranking-label strong { flex: none; font-variant-numeric: tabular-nums; }
+.brain-ranking-date { display: block; margin-top: 3px; color: var(--brain-muted); font-size: .72rem; }
+.brain-ranking-label .brain-video-link { overflow: visible; }
+.brain-ranking-label .brain-video-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .brain-bar {
   height: 7px;
   border-radius: 99px;
@@ -296,8 +299,9 @@
 .brain-table tbody tr { border-bottom: 1px solid var(--brain-edge); }
 .brain-table tbody tr:last-child { border-bottom: 0; }
 .brain-table tbody tr:hover, .brain-table tbody tr:focus-within { background: var(--brain-surface); }
-.brain-table a { display: inline-flex; align-items: center; gap: 6px; min-height: 35px; color: var(--brain-ink); text-decoration: none; }
-.brain-table a:hover { text-decoration: underline; }
-.brain-table a span { overflow-wrap: anywhere; }
-.brain-table a svg { flex: none; color: var(--brain-violet); }
+.brain-video-link { display: inline-flex; align-items: center; gap: 6px; min-height: 35px; color: var(--brain-ink); text-decoration: none; }
+.brain-video-link:hover { text-decoration: underline; }
+.brain-video-link svg { flex: none; color: var(--brain-violet); }
+.brain-table th span { overflow-wrap: anywhere; }
+@media (pointer: coarse) { .brain-video-link { min-height: 44px; } }
 .brain-retention { padding: 4px 12px 8px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-panel); }

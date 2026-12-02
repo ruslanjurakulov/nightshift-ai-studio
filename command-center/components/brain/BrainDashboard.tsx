@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUpRight, Clock3, Coins, Database, Film, Radio, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import { BrainActivity, BrainBar, BrainOverview } from "./BrainActivity";
+import { BrainVideoLink } from "./BrainVideoLink";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -523,7 +524,10 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   );
 }
 
-function ProjectsCard({ facts }: { facts: BrainFacts }) {
+function ProjectsCard({ facts, videoHrefs }: {
+  facts: BrainFacts;
+  videoHrefs: Readonly<Partial<Record<string, string>>>;
+}) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const c = td.overview;
@@ -546,11 +550,10 @@ function ProjectsCard({ facts }: { facts: BrainFacts }) {
             </thead>
             <tbody>
               {facts.recentVideos.map((video) => {
-                const videoPath = `/videos/${encodeURIComponent(video.videoId)}`;
-                const href = video.channelId ? `/${encodeURIComponent(video.channelId)}${videoPath}` : path(videoPath);
+                const href = Object.hasOwn(videoHrefs, video.videoId) ? videoHrefs[video.videoId] : undefined;
                 return (
                   <tr key={`${video.channelId ?? ""}:${video.videoId}`}>
-                    <th scope="row"><Link href={href}><span dir="auto">{video.title ?? video.videoId}</span><ArrowUpRight aria-hidden size={13} /></Link></th>
+                    <th scope="row"><BrainVideoLink title={video.title ?? video.videoId} href={href} /></th>
                     <td>{stat(video.views)}</td>
                     <td>{stat(video.likes)}</td>
                     <td>{stat(video.comments)}</td>
@@ -617,9 +620,11 @@ export function BrainDashboard({
   canRefresh,
   activeProject,
   researchHref,
+  videoHrefs,
 }: {
   activeProject: React.ReactNode;
   researchHref: string | null;
+  videoHrefs: Readonly<Partial<Record<string, string>>>;
   read: BrainFactsRead;
   channel: ChannelRead;
   /** When the server read this, so the clock starts where the server's HTML did. */
@@ -667,7 +672,7 @@ export function BrainDashboard({
       <BrainOverview facts={facts} channel={channel} />
       <div className="brain-layout">
         <div className="brain-stack">
-          {facts ? <><BrainActivity facts={facts} /><ProjectsCard facts={facts} /></> : factsState}
+          {facts ? <><BrainActivity facts={facts} videoHrefs={videoHrefs} /><ProjectsCard facts={facts} videoHrefs={videoHrefs} /></> : factsState}
           {activeProject}
         </div>
         <div className="brain-stack">

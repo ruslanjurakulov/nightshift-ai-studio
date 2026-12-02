@@ -7,6 +7,7 @@ import { fmt } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/number-format";
 import { netCredits, type BrainFacts, type ChannelRead, type DayPoint } from "@/lib/brain/dashboard";
+import { BrainVideoLink } from "./BrainVideoLink";
 
 export function BrainOverview({ facts, channel }: { facts: BrainFacts | null; channel: ChannelRead }) {
   const { t, locale } = useI18n();
@@ -102,7 +103,10 @@ export function BrainBar({ value, max }: { value: number | null; max: number }) 
   return <div className="brain-bar" aria-hidden="true"><span style={{ width: `${width}%` }} /></div>;
 }
 
-function VideoActivity({ videos }: { videos: BrainFacts["recentVideos"] }) {
+function VideoActivity({ videos, videoHrefs }: {
+  videos: BrainFacts["recentVideos"];
+  videoHrefs: Readonly<Partial<Record<string, string>>>;
+}) {
   const { t, locale } = useI18n();
   const c = t.brainDash.overview;
   const measured = videos.flatMap((video) => video.views === null ? [] : [{ ...video, views: video.views }])
@@ -115,21 +119,33 @@ function VideoActivity({ videos }: { videos: BrainFacts["recentVideos"] }) {
     <figure className="brain-chart">
       <figcaption>{c.videoScope}</figcaption>
       <ol className="brain-ranking">
-        {measured.map((video) => (
-          <li key={video.videoId}>
-            <div className="brain-ranking-label">
-              <span dir="auto" title={video.title ?? video.videoId}>{video.title ?? video.videoId}</span>
-              <strong>{formatNumber(video.views, locale)}</strong>
-            </div>
-            <BrainBar value={video.views} max={max} />
-          </li>
-        ))}
+        {measured.map((video) => {
+          const href = Object.hasOwn(videoHrefs, video.videoId) ? videoHrefs[video.videoId] : undefined;
+          const snapshot = video.snapshotDate ? Date.parse(video.snapshotDate) : NaN;
+          return (
+            <li key={video.videoId}>
+              <div className="brain-ranking-label">
+                <BrainVideoLink title={video.title ?? video.videoId} href={href} />
+                <strong>{formatNumber(video.views, locale)}</strong>
+              </div>
+              <BrainBar value={video.views} max={max} />
+              {video.snapshotDate && Number.isFinite(snapshot) && (
+                <time className="brain-ranking-date" dateTime={video.snapshotDate}>
+                  <span className="sr-only">{c.snapshot} </span>{formatDay(new Date(snapshot), locale, "UTC")}
+                </time>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </figure>
   );
 }
 
-export function BrainActivity({ facts }: { facts: BrainFacts }) {
+export function BrainActivity({ facts, videoHrefs = {} }: {
+  facts: BrainFacts;
+  videoHrefs?: Readonly<Partial<Record<string, string>>>;
+}) {
   const { t } = useI18n();
   const c = t.brainDash.overview;
   const exempt = facts.spendable === "exempt";
@@ -145,7 +161,7 @@ export function BrainActivity({ facts }: { facts: BrainFacts }) {
           <button type="button" aria-pressed={view === "videos"} onClick={() => setSelected("videos")}>{c.videosTab}</button>
         </div>}
       </header>
-      {view === "credits" ? <CreditActivity daily={facts.daily} /> : <VideoActivity videos={facts.recentVideos} />}
+      {view === "credits" ? <CreditActivity daily={facts.daily} /> : <VideoActivity videos={facts.recentVideos} videoHrefs={videoHrefs} />}
     </section>
   );
 }

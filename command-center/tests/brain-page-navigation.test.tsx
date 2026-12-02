@@ -24,8 +24,11 @@ vi.mock("@/lib/i18n/server", async () => {
   return { getDictionary: async () => ({ locale: "en", t: en }) };
 });
 vi.mock("@/components/brain/BrainDashboard", () => ({
-  BrainDashboard: ({ canRefresh, researchHref }: { canRefresh: boolean; researchHref: string | null }) =>
-    <div data-can-refresh={canRefresh} data-research-href={researchHref ?? undefined} />,
+  BrainDashboard: ({ canRefresh, researchHref, videoHrefs }: {
+    canRefresh: boolean; researchHref: string | null; videoHrefs: Record<string, string>;
+  }) => <div data-can-refresh={canRefresh} data-research-href={researchHref ?? undefined}>
+    {Object.entries(videoHrefs).map(([id, href]) => <a key={id} href={href}>{id}</a>)}
+  </div>,
 }));
 
 beforeEach(() => {
@@ -71,6 +74,25 @@ describe("Brain navigation", () => {
     const html = renderToStaticMarkup(await BrainPage());
     expect(html).toContain(`data-research-href="/science-daily${CHANNEL_RESEARCH_STUDIO.replace("&", "&amp;")}"`);
     expect(html).toContain('href="/science-daily/research"');
+  });
+
+  it("links workspace videos to their owning channel's current slug, with a fallback for older rows", async () => {
+    const scope = { selection: "other", orgChannelIds: ["other", "channel-123"] };
+    const channels = [
+      { channel_id: "other", name: "Documentaries", org_id: "org-1" },
+      { channel_id: "channel-123", name: "Science Daily", org_id: "org-1" },
+      { channel_id: "foreign", name: "Foreign channel", org_id: "org-2" },
+    ];
+    getChannelContext.mockResolvedValue({ selection: scope.selection, slug: "documentaries", scope, channels });
+    readBrainFacts.mockResolvedValue({ state: "ok", facts: { recentVideos: [
+      { videoId: "v1", channelId: "channel-123" },
+      { videoId: "legacy", channelId: null },
+      { videoId: "unavailable", channelId: "foreign" },
+    ] } });
+    const html = renderToStaticMarkup(await BrainPage());
+    expect(html).toContain('href="/science-daily/videos/v1"');
+    expect(html).toContain('href="/documentaries/videos/legacy"');
+    expect(html).not.toContain("/videos/unavailable");
   });
 
   it.each(["viewer", "off", "foreign", "failed"])("hides the channel starter if %s", async (condition) => {
