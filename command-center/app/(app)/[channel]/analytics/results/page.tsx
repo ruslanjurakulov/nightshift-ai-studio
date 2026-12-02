@@ -8,7 +8,7 @@ import "@/components/results/results.css";
 import { getDictionary } from "@/lib/i18n/server";
 import { getOrgContext } from "@/lib/orgs-server";
 import { getChannelContext } from "@/lib/channels-server";
-import { ALL_CHANNELS, channelPath } from "@/lib/channels";
+import { ALL_CHANNELS, channelPath, channelSlug } from "@/lib/channels";
 import { resultsDashboardEnabled } from "@/lib/resultsDashboard/flag";
 
 export const dynamic = "force-dynamic";
@@ -28,13 +28,17 @@ export default async function ResultsPage() {
   const header = <PageHeader icon="analytics" title={t.resultsDashboard.title} subtitle={t.resultsDashboard.subtitle} />;
   if (!org.supported) return <div className="rhythm ns-open">{header}<Note>{t.org.notMigrated}</Note></div>;
   if (!org.current) return <div className="rhythm ns-open">{header}<Note>{t.org.noOrg}</Note></div>;
-  const { slug, selection } = await getChannelContext();
+  const { slug, selection, channels } = await getChannelContext();
+  const videoPaths = Object.fromEntries(channels
+    .filter((channel) => channel.org_id === org.current?.id)
+    .map((channel) => [channel.channel_id, channelPath(channelSlug(channel, channels), "/videos")]));
   return (
     <div className="rhythm ns-open stagger-enter">
       {header}
       <ResultsDashboard
+        key={JSON.stringify([org.current.id, selection])}
         initialChannel={selection === ALL_CHANNELS ? null : selection}
-        videosHref={channelPath(slug, "/videos")}
+        videoPaths={videoPaths}
         channelsHref={channelPath(slug, "/channels")}
       />
     </div>

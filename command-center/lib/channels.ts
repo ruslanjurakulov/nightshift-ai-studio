@@ -25,7 +25,7 @@ import type {
 } from "@/lib/types";
 import { storedMs } from "@/lib/format";
 import { RESERVED_ROOT_SEGMENTS } from "@/lib/public-paths";
-import { landingSection, sectionAllowed } from "@/lib/navigation";
+import { landingSection, RESULTS_DASHBOARD_PATH, sectionAllowed } from "@/lib/navigation";
 
 /** Remembers the last channel viewed, so "/" knows where to send you. It is a
  *  memory, not the selection — the URL is the selection. */
@@ -258,7 +258,7 @@ export function appRedirect(opts: {
   if (!opts.operator && !isScoped(opts.selection) && opts.channels.length > 0) {
     target = channelSlug(opts.channels[0], opts.channels);
   }
-  const allowed = sectionAllowed(rest[0] ?? "", opts.operator);
+  const allowed = `/${rest.join("/")}` === RESULTS_DASHBOARD_PATH || sectionAllowed(rest[0] ?? "", opts.operator);
   if (target === slug && allowed) return null;
   const tail = allowed ? rest : [landingSection(opts.operator)];
   return ["", target, ...tail].join("/") + (allowed ? (opts.search ?? "") : "");

@@ -277,6 +277,7 @@ export const RAIL_HIDDEN_KEYS: readonly NavKey[] = ["accounts", "trends", ...STU
 
 /** The customer's Trends screen: the trend templates (S3's /api/templates), each one opening Create prefilled. */
 export const TRENDS = "/trends";
+export const RESULTS_DASHBOARD_PATH = "/analytics/results";
 /** The customer's projects: Nightshift Studio's project shelf (the canvas projects and the editor's), which /editor redirects to. */
 export const PROJECTS = "/studio?shelf=projects";
 

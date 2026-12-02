@@ -193,6 +193,15 @@ describe("appRedirect", () => {
     );
   });
 
+  it("allows the member results report under operator analytics and canonicalizes its channel", () => {
+    const opts = { ...base, operator: false, honestSlug: "chronos", selection: "default" };
+    expect(appRedirect({ ...opts, path: "/chronos/analytics/results" })).toBeNull();
+    expect(appRedirect({ ...opts, path: "/default/analytics/results", search: "?example=1" })).toBe("/chronos/analytics/results?example=1");
+    for (const path of ["/chronos/analytics", "/chronos/analytics/results/extra"]) {
+      expect(appRedirect({ ...opts, path })).toBe("/chronos/home");
+    }
+  });
+
   it("keeps Getting Started away from a customer everywhere, and sends its URL to Home; the operator keeps it", () => {
     // Not a customer section, rail entry, tab or sidebar row...
     expect(CUSTOMER_NAV_KEYS).not.toContain("onboarding");

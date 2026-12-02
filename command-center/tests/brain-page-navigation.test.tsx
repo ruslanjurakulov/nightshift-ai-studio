@@ -46,8 +46,16 @@ describe("Brain navigation", () => {
     const html = renderToStaticMarkup(await BrainPage());
     expect(html).toContain('href="/science-daily/channels"');
     expect(html).toContain('href="/science-daily/research"');
+    expect(html).not.toContain('/analytics/results"');
     expect(html).toContain('data-can-refresh="false"');
     expect(readBrainChannel).toHaveBeenCalledWith(scope);
+  });
+
+  it("offers results in the open channel only when the member report is enabled", async () => {
+    const scope = { selection: "channel-123", orgChannelIds: ["channel-123"] };
+    getChannelContext.mockResolvedValue({ selection: scope.selection, slug: "science-daily", scope });
+    vi.stubEnv("NIGHTSHIFT_RESULTS_DASHBOARD", "on");
+    expect(renderToStaticMarkup(await BrainPage())).toContain('href="/science-daily/analytics/results"');
   });
 
   it("links to Channels from the aggregate view even when the workspace has one channel", async () => {

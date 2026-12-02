@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Brain, Radio, Telescope } from "lucide-react";
+import { Brain, ChartNoAxesCombined, Radio, Telescope } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
@@ -16,6 +16,8 @@ import { atLeast } from "@/lib/auth/roles-shared";
 import { readBrainProject } from "@/lib/server/brain-project";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
+import { RESULTS_DASHBOARD_PATH } from "@/lib/navigation";
+import { resultsDashboardEnabled } from "@/lib/resultsDashboard/flag";
 import "@/components/brain/brain-dashboard.css";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +73,11 @@ export default async function BrainPage() {
           <div><h1>{td.title}</h1><p>{td.subtitle}</p></div>
         </div>
         <div className="brain-actions">
+          {resultsDashboardEnabled() && (
+            <Link href={channelPath(slug, RESULTS_DASHBOARD_PATH)} className="btn-quiet min-h-11 text-sm no-underline">
+              <ChartNoAxesCombined size={16} aria-hidden />{t.resultsDashboard.title}
+            </Link>
+          )}
           <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
             <Radio size={16} aria-hidden />{t.nav.channels}
           </Link>
