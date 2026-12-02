@@ -68,6 +68,7 @@ describe("Studio section navigation", () => {
     ["/nova/studio", false],
     ["/nova/studio?shelf=projects", false],
     ["/nova/studio?view=timeline", false],
+    ["/nova/videos/run-123", true],
     ["/nova/editor/image/123", false],
     ["/nova/create/projects/123", false],
   ] as const)("scopes narrow standalone navigation at %s", (page, compact) => {
