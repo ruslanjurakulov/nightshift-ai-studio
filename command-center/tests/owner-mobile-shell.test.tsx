@@ -51,6 +51,7 @@ import { SideNav } from "@/components/SideNav";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import { Header } from "@/components/Header";
 import { OwnerGlance } from "@/components/dashboard/OwnerGlance";
+import { OwnerShell } from "@/components/owner-console/OwnerShell";
 import {
   ALL_SECTIONS,
   NO_NAV_FEATURES,
@@ -86,6 +87,7 @@ beforeEach(() => {
   search = "";
   push.mockClear();
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+  Element.prototype.scrollIntoView ??= vi.fn();
 });
 afterEach(cleanup);
 
@@ -215,6 +217,29 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
 });
 
 describe("the owner's phone header", () => {
+  it("opens the same Owner Command search from both headers", () => {
+    pathname = "/owner/subscriptions";
+    const { container } = render(withI18n(<OwnerShell email={null}><h1>Subscriptions</h1></OwnerShell>));
+    const name = en.ownerConsole.shell.search;
+    const mobile = within(container.querySelector(".oc-top") as HTMLElement).getByRole("button", { name });
+    const desktop = within(container.querySelector(".oc-desktop-top") as HTMLElement).getByRole("button", { name });
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    expect(container.querySelectorAll("dialog")).toHaveLength(1);
+    expect(mobile.getAttribute("aria-controls")).toBe(dialog.id);
+    expect(desktop.getAttribute("aria-controls")).toBe(dialog.id);
+    const showModal = vi.fn(() => dialog.setAttribute("open", ""));
+    Object.defineProperty(dialog, "showModal", { value: showModal });
+
+    fireEvent.click(mobile);
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(mobile);
+    const search = within(dialog);
+    fireEvent.change(search.getByRole("searchbox"), { target: { value: "customers" } });
+    expect(search.getByRole("link", { name: en.ownerConsole.nav.users }).getAttribute("href")).toBe("/owner/users");
+    expect(search.getByRole("link", { name: `${en.ownerConsole.tools.customers} ${en.ownerConsole.dashboard.details}` }).getAttribute("href"))
+      .toBe("/owner/users/tools/customers");
+  });
+
   function header() {
     return render(
       withI18n(<Header operator orgs={ORGS} currentOrgId="o1" channels={CHANNELS} selection="chronos" email="owner@example.com" />),

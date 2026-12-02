@@ -112,6 +112,9 @@
   .oc-top { display: none; }
 }
 .oc-top-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 1rem; }
+.oc-top-actions { display: flex; align-items: center; flex: none; gap: .4rem; }
+.oc-top-actions .oc-icon-control { inline-size: 44px; block-size: 44px; }
+.oc-top-actions .oc-acct { white-space: nowrap; }
 .oc-acct {
   display: inline-flex;
   align-items: center;
