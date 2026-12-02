@@ -6,7 +6,7 @@ import { formatDay } from "@/lib/date-format";
 import { fmt } from "@/lib/i18n";
 import { useI18n } from "@/lib/i18n/context";
 import { formatNumber } from "@/lib/number-format";
-import type { BrainFacts, ChannelRead, DayPoint } from "@/lib/brain/dashboard";
+import { netCredits, type BrainFacts, type ChannelRead, type DayPoint } from "@/lib/brain/dashboard";
 
 export function BrainOverview({ facts, channel }: { facts: BrainFacts | null; channel: ChannelRead }) {
   const { t, locale } = useI18n();
@@ -38,6 +38,7 @@ export function BrainOverview({ facts, channel }: { facts: BrainFacts | null; ch
 function CreditActivity({ daily }: { daily: readonly DayPoint[] }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
+  const label = td.credits;
   const n = (value: number) => formatNumber(value, locale);
   const date = (iso: string) => {
     const parsed = Date.parse(iso);
@@ -48,17 +49,17 @@ function CreditActivity({ daily }: { daily: readonly DayPoint[] }) {
   const max = Math.max(0, ...daily.map(({ credits }) => credits));
   const min = Math.min(0, ...daily.map(({ credits }) => credits));
   const scale = max - min;
-  if (scale === 0) return <p className="brain-chart-empty">{td.overview.noTransactions}</p>;
+  if (scale === 0) return <p className="brain-chart-empty">{td.overview.zeroNet}</p>;
 
   const baseline = (-min / scale) * 100;
-  const total = daily.reduce((sum, point) => sum + point.credits, 0);
+  const total = netCredits(daily);
   const peak = daily.reduce((a, b) => a.credits >= b.credits ? a : b);
+  const refund = daily.reduce((a, b) => a.credits <= b.credits ? a : b);
   const ticks = [...new Set([max, 0, min])];
-  const label = fmt(td.credits.trendSummary, { max: n(peak.credits), day: date(peak.day), total: n(total) });
 
   return (
     <figure className="brain-chart">
-      <figcaption>{td.credits.trend}</figcaption>
+      <figcaption>{label.trend}</figcaption>
       <div className="brain-chart-axes" aria-hidden="true">
         {ticks.map((tick) => (
           <span key={tick} className="brain-chart-tick" style={{ bottom: `${((tick - min) / scale) * 100}%` }}>{n(tick)}</span>
@@ -78,7 +79,13 @@ function CreditActivity({ daily }: { daily: readonly DayPoint[] }) {
       <div className="brain-chart-dates" aria-hidden="true">
         <span>{date(daily[0].day)}</span><span>{date(daily[daily.length - 1].day)}</span>
       </div>
-      <p className="brain-chart-note">{label}</p>
+      <p className="brain-chart-note"><strong>{fmt(label.trendTotal, { total: n(total) })}</strong></p>
+      <ul className="brain-chart-legend">
+        {peak.credits > 0 && <li>{fmt(label.trendPeak, { amount: n(peak.credits), day: date(peak.day) })}</li>}
+        {refund.credits < 0 && (
+          <li data-color="green">{fmt(label.trendRefund, { amount: n(-refund.credits), day: date(refund.day) })}</li>
+        )}
+      </ul>
       <details className="brain-chart-details">
         <summary>{td.overview.dailyValues}</summary>
         <dl>{daily.map(({ day, credits }) => (

@@ -38,10 +38,20 @@ describe("Brain charts use measured amounts", () => {
     const refund = container.querySelector<HTMLElement>('.brain-credit-column span[data-refund="true"]');
     expect(refund?.style.bottom).toBe("0%");
     expect(refund?.style.height).toBe("20%");
+    expect(screen.getByText("Net spending: 30 credits")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Video performance" }));
     const list = within(screen.getByRole("list"));
     expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["First video50", "Second video30"]);
     expect(screen.queryByText("Waiting for statistics")).toBeNull();
+  });
+
+  it("names the largest refund on a refund-only chart and omits the spending peak", () => {
+    render(<I18nProvider locale="en"><BrainActivity facts={{ ...facts, daily: [
+      { day: "2026-11-30", credits: 0 }, { day: "2026-12-01", credits: -10 },
+    ] }} /></I18nProvider>);
+    expect(screen.getByText("Net spending: -10 credits")).toBeTruthy();
+    expect(screen.getByText(/Largest daily net refund: 10/)).toBeTruthy();
+    expect(screen.queryByText(/Highest daily net spending/)).toBeNull();
   });
 
   it("gives an exempt workspace video analysis without rendering a zero-spend chart", () => {

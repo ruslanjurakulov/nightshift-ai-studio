@@ -25,10 +25,11 @@ describe("spend by tool", () => {
     expect(toolOfTag("ads")).toBe("other");
   });
 
-  it("sums tags into tools, every tool present, junk ignored", () => {
-    const s = spendByTool({ "cj:t2i": 3, "cj:edit": "2.5", run: 40, nonsense: "x", neg: -5 });
-    expect(s.image).toBe(5.5);
+  it("nets charges and refunds when more than one ledger tag belongs to the same tool", () => {
+    const s = spendByTool({ "cj:t2i": 3, "cj:edit": "2.5", "cj:upscale": -2, run: 40, nonsense: "x", neg: -5 });
+    expect(s.image).toBe(3.5);
     expect(s.channel_videos).toBe(40);
+    expect(s.other).toBe(-5);
     expect(s.chat).toBe(0);
     expect(Object.keys(s)).toHaveLength(8);
   });
@@ -40,6 +41,15 @@ describe("the credit forecast is an estimate from the last 14 days, or no date a
     // 28 credits in one busy day out of 14: 2 a day, not 28.
     const f = forecast({ spendable: 20, daily: days([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28]), renewsAt: null, historyStart: OLD }, NOW);
     expect(f).toMatchObject({ state: "estimate", avgPerDay: 2, daysLeft: 10, runsOutOn: "2026-12-01" });
+  });
+
+  it("counts refunds from a different day in the forecast and treats exact decimal cancellation as zero", () => {
+    const source = { spendable: 20, renewsAt: null, historyStart: OLD };
+    const quiet = Array<number>(11).fill(0);
+    const withRefund = forecast({ ...source, daily: days([...quiet, 28, -14, 0]) }, NOW);
+    expect(withRefund).toMatchObject({ state: "estimate", avgPerDay: 1, daysLeft: 20 });
+    const offset = forecast({ ...source, daily: days([...quiet, 0.1, 0.2, -0.3]) }, NOW);
+    expect(offset).toEqual({ state: "no_spend", avgPerDay: 0 });
   });
 
   it("a young workspace divides by the days it existed, not by 14, and gives no date before a week", () => {
