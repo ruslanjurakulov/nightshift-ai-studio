@@ -256,6 +256,64 @@ describe("BulkPay (pay all providers)", () => {
     { ...base, id: "b", name: "Beta", usdPerDay: 2 },
   ] as ProviderView[];
   const topups = () => h.fetch.mock.calls.filter((c) => c[0] === "/api/billing/topup");
+  const savedSelections = () => h.fetch.mock.calls
+    .filter(([url]) => url === "/api/billing/settings")
+    .map(([, init]) => JSON.parse(init.body));
+  const selection = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+
+  it("serializes rapid selection changes for each provider without holding other providers", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    expect(selection("Alpha").checked).toBe(true);
+    await tap(selection("Beta"));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "b", include_in_bulk: false },
+    ]);
+    await act(async () => finish(jsonRes({})));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "b", include_in_bulk: false },
+      { provider: "a", include_in_bulk: true },
+    ]);
+    expect(selection("Alpha").checked).toBe(true);
+    expect(selection("Beta").checked).toBe(false);
+  });
+
+  it("rolls back the latest selection to the last saved value when its write fails", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    h.fetch.mockResolvedValueOnce(jsonRes({}, 503));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    expect(selection("Alpha").checked).toBe(true);
+    expect(savedSelections()).toHaveLength(1);
+    await act(async () => finish(jsonRes({})));
+    expect(selection("Alpha").checked).toBe(false);
+    expect(h.toastError).toHaveBeenCalledWith(en.ownerSafety.settingFailed, { title: "Alpha" });
+  });
+
+  it("reasserts the latest selection after a superseded write fails", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    await act(async () => finish(jsonRes({}, 503)));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "a", include_in_bulk: true },
+    ]);
+    expect(selection("Alpha").checked).toBe(true);
+    expect(h.toastError).not.toHaveBeenCalled();
+  });
 
   it("walks with a frozen list: controls lock, the sheet names provider and amount, a double tap records once", async () => {
     const { BulkPay } = await import("../components/billing/TopupControls");
