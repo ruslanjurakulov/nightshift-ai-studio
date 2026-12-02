@@ -4,18 +4,46 @@ import { ownerToolHref, OWNER_TOOL_SECTIONS, type OwnerToolPath } from "@/lib/ow
 import Link from "next/link";
 import { Bell, Search, ShieldCheck, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEventHandler, type RefObject } from "react";
 import { normalizeQuery } from "@/components/media/libraryView";
 import { useI18n } from "@/lib/i18n/context";
 import { OWNER_SECTIONS } from "@/lib/owner-console/nav";
 import { OwnerLinkStatus } from "./OwnerToolLink";
 
-export function OwnerDesktopControls() {
+const searchId = "oc-page-search";
+
+export function OwnerSearchButton({ onClick }: { onClick: MouseEventHandler<HTMLButtonElement> }) {
+  const { t } = useI18n();
+  const label = t.ownerConsole.shell.search;
+  return (
+    <button className="oc-icon-control" type="button" aria-label={label} aria-haspopup="dialog"
+      aria-controls={searchId} title={label} onClick={onClick}>
+      <Search size={16} aria-hidden />
+    </button>
+  );
+}
+
+export function OwnerDesktopControls({ onSearch }: { onSearch: MouseEventHandler<HTMLButtonElement> }) {
+  const { t } = useI18n();
+  const c = t.ownerConsole;
+  return (
+    <div className="oc-header-controls">
+      <OwnerSearchButton onClick={onSearch} />
+      <Link className="oc-icon-control" href={ownerToolHref("/alerts")} aria-label={c.tools.alerts} title={c.tools.alerts}>
+        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<Bell size={16} />} />
+      </Link>
+      <Link className="oc-icon-control oc-account-shortcut" href="/owner/settings" aria-label={c.sections.settings.title} title={c.sections.settings.title}>
+        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<ShieldCheck size={16} />} />
+      </Link>
+    </div>
+  );
+}
+
+export function OwnerPageSearch({ dialog }: { dialog: RefObject<HTMLDialogElement | null> }) {
   const { t } = useI18n();
   const c = t.ownerConsole;
   const d = t.ownerAnalytics;
   const [query, setQuery] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
   const search = useSearchParams()?.toString();
   const current = search ? `${pathname}?${search}` : pathname;
@@ -23,7 +51,7 @@ export function OwnerDesktopControls() {
     if (!dialog.current?.open) return;
     dialog.current.close();
     document.getElementById("main")?.focus({ preventScroll: true });
-  }, []);
+  }, [dialog]);
   // Keep the selected result in the dialog until the destination commits.
   useEffect(() => { finishSearch(); }, [current, finishSearch]);
   const normalized = normalizeQuery(query);
@@ -63,56 +91,48 @@ export function OwnerDesktopControls() {
     : sections;
 
   return (
-    <div className="oc-header-controls">
-      <button className="oc-icon-control" type="button" aria-label={c.shell.search} aria-haspopup="dialog"
-        title={c.shell.search} onClick={() => dialog.current?.showModal()}>
-        <Search size={16} aria-hidden />
-      </button>
-      <Link className="oc-icon-control" href={ownerToolHref("/alerts")} aria-label={c.tools.alerts} title={c.tools.alerts}>
-        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<Bell size={16} />} />
-      </Link>
-      <Link className="oc-icon-control oc-account-shortcut" href="/owner/settings" aria-label={c.sections.settings.title} title={c.sections.settings.title}>
-        <OwnerLinkStatus opening={c.facts.openingTool} size={16} indicator={<ShieldCheck size={16} />} />
-      </Link>
-      <dialog
-        ref={dialog}
-        className="oc-page-search"
-        aria-labelledby="oc-page-search-title"
-        onClose={() => setQuery("")}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.currentTarget.close();
-          }
-        }}
-      >
-        <div className="oc-chart-head">
-          <h2 id="oc-page-search-title" className="oc-h2">{c.shell.search}</h2>
-          <button className="oc-icon-control" aria-label={c.shell.close} type="button" onClick={() => dialog.current?.close()}>
-            <X size={16} aria-hidden />
-          </button>
-        </div>
-        <label className="oc-table-search">
-          <Search aria-hidden size={16} />
-          <span className="sr-only">{c.shell.search}</span>
-          <input type="search" autoFocus value={query} placeholder={c.shell.search} onChange={(event) => setQuery(event.target.value)} />
-        </label>
-        {pages.length > 0 ? (
-          <ul className="oc-nav">
-            {pages.map(({ label, href, group }) => (
+    <dialog
+      ref={dialog}
+      id={searchId}
+      className="oc-page-search"
+      aria-labelledby="oc-page-search-title"
+      onClose={() => setQuery("")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.currentTarget.close();
+        }
+      }}
+    >
+      <div className="oc-chart-head">
+        <h2 id="oc-page-search-title" className="oc-h2">{c.shell.search}</h2>
+        <button className="oc-icon-control" aria-label={c.shell.close} type="button" onClick={() => dialog.current?.close()}>
+          <X size={16} aria-hidden />
+        </button>
+      </div>
+      <label className="oc-table-search">
+        <Search aria-hidden size={16} />
+        <span className="sr-only">{c.shell.search}</span>
+        <input type="search" autoFocus value={query} placeholder={c.shell.search} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {pages.length > 0 ? (
+        <ul className="oc-nav">
+          {pages.map(({ label, href, group }) => {
+            const detail = group === label ? c.dashboard.details : group;
+            return (
               <li key={href}>
-                <Link href={href} className="oc-link oc-search-result" aria-label={group ? `${label} ${group}` : label}
+                <Link href={href} className="oc-link oc-search-result" aria-label={detail ? `${label} ${detail}` : label}
                   onNavigate={() => { if (href === current) finishSearch(); }}>
                   <div className="grid min-w-0 gap-0.5">
-                    <span>{label}</span>{group && <small>{group}</small>}
+                    <span>{label}</span>{detail && <small>{detail}</small>}
                   </div>
                   <OwnerLinkStatus opening={c.facts.openingTool} />
                 </Link>
               </li>
-            ))}
-          </ul>
-        ) : <p className="oc-note" role="status">{c.shell.noPages}</p>}
-      </dialog>
-    </div>
+            );
+          })}
+        </ul>
+      ) : <p className="oc-note" role="status">{c.shell.noPages}</p>}
+    </dialog>
   );
 }
