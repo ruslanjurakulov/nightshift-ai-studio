@@ -13,6 +13,7 @@ import { OwnerShell } from "@/components/owner-console/OwnerShell";
 import { AppSkin } from "@/components/shell/AppSkin";
 import { OWNER_CONSOLE, OWNER_MODE_COOKIE } from "@/lib/owner-mode";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -29,18 +30,19 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  */
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   if (!isSupabaseConfigured) notFound();
+  const headerStore = await headers();
+  const path = headerStore.get(PATH_HEADER) ?? OWNER_CONSOLE;
+  const returnTo = safeNextPath(path + (headerStore.get(SEARCH_HEADER) ?? ""), path);
   const user = await getUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(OWNER_CONSOLE)}`);
+  if (!user) redirect(`/login?next=${encodeURIComponent(returnTo)}`);
 
   const lookup = await operatorLookup();
   const access = await ownerAccess();
   // The second factor is the admin's rule, and the platform owner is an admin: when the database has said "owner", that is
   // the answer even if the separate admin lookup failed — otherwise a failed lookup would let the owner in without the code.
   const mfa = await currentMfaAction(user, lookup.operator || access === "owner");
-  const headerStore = await headers();
-  const path = headerStore.get(PATH_HEADER) ?? OWNER_CONSOLE;
   // The query survives the code: /owner/revenue?period=… comes back to the same view, as the app's layout does it.
-  if (mfa === "challenge") redirect(mfaVerifyUrl(`${path}${headerStore.get(SEARCH_HEADER) ?? ""}`));
+  if (mfa === "challenge") redirect(mfaVerifyUrl(returnTo));
   if (mfa === "enrol_only") redirect(ENROL_PATH);
 
   const { t } = await getDictionary();
