@@ -1,9 +1,12 @@
 import "server-only";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { getDictionary } from "@/lib/i18n/server";
 import type { Dictionary } from "@/lib/i18n";
 import { getChannelPath } from "@/lib/channels-path-server";
+import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type ReadFailure } from "@/lib/server/owner-analytics";
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
@@ -50,8 +53,11 @@ export async function hubContext(params: Params): Promise<{ access: Access; ctx:
  * What the page says when it shows no figures. A customer who types the URL learns nothing but "not available": no title, no
  * description of what the page holds (the same as the margin page).
  */
-/** The page the owner is on, for "sign in again and come back here". Only a path of ours: never a full URL. */
+/** The report the owner will return to after signing in again. */
 async function currentPath(): Promise<string> {
+  const request = await headers();
+  const report = request.get(PATH_HEADER);
+  if (report) return safeNextPath(report + (request.get(SEARCH_HEADER) ?? ""), report);
   const path = await getChannelPath();
   return path("owner-analytics");
 }

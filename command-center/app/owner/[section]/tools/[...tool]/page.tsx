@@ -5,6 +5,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import { ALL_CHANNELS_SLUG } from "@/lib/channels";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { OWNER_TOOL_SECTIONS, ownerToolAt, type OwnerToolPath } from "@/lib/owner-console/tool-routes";
+import { ownerTrendHref, readTrendRange } from "@/lib/owner-console/trend";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -45,9 +46,11 @@ export default async function OwnerToolPage({ params, searchParams }: PageProps 
 
   const [{ default: Tool }, { t }] = await Promise.all([pages[path](), getDictionary()]);
   const key = OWNER_TOOL_SECTIONS[path];
+  const dashboard = ownerSection(key).href;
+  const back = path.startsWith("/owner-analytics") ? ownerTrendHref(dashboard, await readTrendRange(searchParams)) : dashboard;
   return (
     <div className="oc-detail">
-      <Link className="oc-tool oc-detail-back" href={ownerSection(key).href}>
+      <Link className="oc-tool oc-detail-back" href={back}>
         <ArrowLeft size={15} aria-hidden />{t.ownerConsole.nav[key]}
       </Link>
       <Tool searchParams={searchParams} params={Promise.resolve({ channel: ALL_CHANNELS_SLUG })} />

@@ -13,6 +13,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { createClient } from "@/lib/supabase/client";
 import { PRESETS, type Preset } from "@/lib/owner-analytics/period";
 import { fill } from "@/lib/owner-analytics/format";
+import { safeNextPath } from "@/lib/safe-redirect";
+import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 
 const PRESET_KEY: Record<Preset, "presetToday" | "preset7d" | "preset30d" | "presetMtd" | "presetQtd" | "presetYtd" | "presetCustom"> = {
   today: "presetToday",
@@ -46,9 +48,12 @@ export function PeriodPicker({
   const pathname = usePathname();
   const params = useSearchParams();
   const [pending, start] = useTransition();
-  const [custom, setCustom] = useState(preset === "custom");
-  const [s, setS] = useState(startDay);
-  const [e, setE] = useState(endDay);
+  const appliedRange = JSON.stringify([pathname, params.get("period"), params.get("start"), params.get("end"), preset, startDay, endDay]);
+  const initialDraft = { appliedRange, custom: preset === "custom", start: startDay, end: endDay };
+  const [draft, setDraft] = useState(initialDraft);
+  // Back/Forward restores the report's dates while React keeps this picker mounted.
+  if (draft.appliedRange !== appliedRange) setDraft(initialDraft);
+  const { custom, start: startDate, end: endDate } = draft;
 
   function go(next: Record<string, string | null>) {
     const q = new URLSearchParams(params.toString());
@@ -68,14 +73,14 @@ export function PeriodPicker({
           className="oa-chip"
           aria-pressed={preset === p && !custom}
           onClick={() => {
-            setCustom(false);
+            setDraft({ ...initialDraft, custom: false });
             go({ period: p, start: null, end: null });
           }}
         >
           {d[PRESET_KEY[p]]}
         </button>
       ))}
-      <button type="button" className="oa-chip" aria-pressed={custom} onClick={() => setCustom(true)}>
+      <button type="button" className="oa-chip" aria-pressed={custom} onClick={() => setDraft({ ...draft, custom: true })}>
         {d.presetCustom}
       </button>
       {custom && (
@@ -83,16 +88,16 @@ export function PeriodPicker({
           className="oa-picker"
           onSubmit={(ev) => {
             ev.preventDefault();
-            go({ period: "custom", start: s, end: e });
+            go({ period: "custom", start: startDate, end: endDate });
           }}
         >
           <label className="oa-dim text-xs">
             {d.from}{" "}
-            <input type="date" value={s} max={maxDay} onChange={(ev) => setS(ev.target.value)} required />
+            <input type="date" value={startDate} max={maxDay} onChange={(ev) => setDraft({ ...draft, start: ev.target.value })} required />
           </label>
           <label className="oa-dim text-xs">
             {d.to}{" "}
-            <input type="date" value={e} max={maxDay} min={s} onChange={(ev) => setE(ev.target.value)} required />
+            <input type="date" value={endDate} max={maxDay} min={startDate} onChange={(ev) => setDraft({ ...draft, end: ev.target.value })} required />
           </label>
           <button type="submit" className="oa-chip">
             {d.apply}
@@ -182,6 +187,8 @@ export function ExportButtons({
   const buttons = useRef<Partial<Record<Format, HTMLButtonElement | null>>>({});
   const last = useRef<Format>(formats[0]);
   const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const next = safeNextPath(search ? `${pathname}?${search}` : pathname, pathname);
   // Focus goes back to the button the owner pressed — after the prompt closes, and after the file is made.
   const refocus = () => requestAnimationFrame(() => buttons.current[last.current]?.focus());
   const close = () => {
@@ -278,13 +285,13 @@ export function ExportButtons({
       )}
       {state.kind === "expired" && (
         <span className="oa-note" data-tone="warn" role="alert">
-          {d.sessionEnded} <Link href={`/login?next=${encodeURIComponent(pathname)}`}>{d.signInAgain}</Link>
+          {d.sessionEnded} <Link href={`/login?next=${encodeURIComponent(next)}`}>{d.signInAgain}</Link>
         </span>
       )}
       {state.kind === "mfa" && (
         <span className="oa-note" data-tone="warn" role="alert">
           {d.mfaNeeded}{" "}
-          <Link href={`/login?next=${encodeURIComponent(pathname)}`}>{d.signInAgain}</Link>
+          <Link href={mfaVerifyUrl(next)}>{d.signInAgain}</Link>
         </span>
       )}
       {state.kind === "tooLarge" && (
