@@ -162,7 +162,8 @@ export function OwnerShell({
           {children}
         </main>
       </div>
-      {dashboard && <OwnerPageSearch dialog={search} />}
+      {/* Keep the dialog mounted through navigation to Owner AI, which has its own header. */}
+      <OwnerPageSearch dialog={search} />
     </div>
   );
 }

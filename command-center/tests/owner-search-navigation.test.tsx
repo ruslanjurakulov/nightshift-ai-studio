@@ -34,12 +34,12 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function selectSecurity(container: HTMLElement) {
+function selectResult(container: HTMLElement, query = "Security", href = security) {
   const controls = container.querySelector(".oc-header-controls") as HTMLElement;
   fireEvent.click(within(controls).getByRole("button", { name: en.ownerConsole.shell.search }));
   const dialog = screen.getByRole("dialog") as HTMLDialogElement;
-  fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Security" } });
-  const result = Array.from(dialog.querySelectorAll("a")).find((link) => link.getAttribute("href") === security);
+  fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: query } });
+  const result = Array.from(dialog.querySelectorAll("a")).find((link) => link.getAttribute("href") === href);
   expect(result).toBeTruthy();
   fireEvent.click(result!);
   return dialog;
@@ -48,7 +48,7 @@ function selectSecurity(container: HTMLElement) {
 describe("Owner search result navigation", () => {
   it("keeps the chosen result available while loading and focuses main after navigation", () => {
     const { container, rerender } = render(renderConsole());
-    const dialog = selectSecurity(container);
+    const dialog = selectResult(container);
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector(`a[href="${security}"]`)).toBeTruthy();
 
@@ -58,16 +58,27 @@ describe("Owner search result navigation", () => {
     expect(document.activeElement).toBe(screen.getByRole("main"));
   });
 
+  it("finishes a search opened from a dashboard when the destination has a different header", () => {
+    const { container, rerender } = render(renderConsole());
+    const dialog = selectResult(container, "Nightshift AI", "/owner/ai");
+    expect(dialog.open).toBe(true);
+
+    state.pathname = "/owner/ai";
+    rerender(renderConsole());
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
   it("waits for a query change and closes immediately when the selected page is already open", () => {
     state.pathname = security;
     state.search = "view=details";
     const { container, rerender } = render(renderConsole());
-    const dialog = selectSecurity(container);
+    const dialog = selectResult(container);
     expect(dialog.open).toBe(true);
 
     state.search = "";
     rerender(renderConsole());
     expect(dialog.open).toBe(false);
-    expect(selectSecurity(container).open).toBe(false);
+    expect(selectResult(container).open).toBe(false);
   });
 });
