@@ -240,7 +240,7 @@ export default async function VideoDetail({
           )}
           actions={<Link className="btn-quiet" href={path("/videos")}>{t.videoDetail.back}</Link>}
         />
-        {videoReadFailed && <ErrorState message={t.videoDetail.readFailed} keepRetryFocus />}
+        {videoReadFailed && <ErrorState message={t.videoDetail.readFailed} retryFocusId="main" />}
       </div>
     );
   }

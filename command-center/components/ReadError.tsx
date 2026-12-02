@@ -15,30 +15,30 @@ export function ErrorState({
   message,
   onRetry,
   compact = false,
-  keepRetryFocus = false,
+  retryFocusId,
 }: {
   /** A more specific, already-translated line; defaults to the generic one. */
   message?: string;
   onRetry?: () => void;
   compact?: boolean;
-  /** A page-level retry may replace the error with its contents. Keep keyboard focus on the page. */
-  keepRetryFocus?: boolean;
+  /** Focusable element that remains on the page when a successful server retry replaces the error. */
+  retryFocusId?: string;
 }) {
   const { t } = usePublicI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
-  const pendingPage = useRef<string | null>(null);
+  const pendingRetry = useRef<{ page: string; focusId: string } | null>(null);
 
   useEffect(() => {
-    if (!pending) pendingPage.current = null;
+    if (!pending) pendingRetry.current = null;
   }, [pending]);
 
   useEffect(() => () => {
-    const page = pendingPage.current;
-    if (!page) return;
+    const destination = pendingRetry.current;
+    if (!destination) return;
     requestAnimationFrame(() => {
-      if (window.location.href === page && document.activeElement === document.body) {
-        document.getElementById("main")?.focus({ preventScroll: true });
+      if (window.location.href === destination.page && document.activeElement === document.body) {
+        document.getElementById(destination.focusId)?.focus({ preventScroll: true });
       }
     });
   }, []);
@@ -49,8 +49,8 @@ export function ErrorState({
       onRetry();
       return;
     }
-    if (keepRetryFocus && event.currentTarget === document.activeElement) {
-      pendingPage.current = window.location.href;
+    if (retryFocusId && event.currentTarget === document.activeElement) {
+      pendingRetry.current = { page: window.location.href, focusId: retryFocusId };
     }
     start(() => router.refresh());
   }
@@ -66,8 +66,8 @@ export function ErrorState({
         <button
           type="button"
           onClick={retry}
-          disabled={pending && !keepRetryFocus}
-          aria-disabled={pending && keepRetryFocus ? true : undefined}
+          disabled={pending && !retryFocusId}
+          aria-disabled={pending && retryFocusId ? true : undefined}
           className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
         >
           {pending ? t.common.retrying : t.common.retry}
