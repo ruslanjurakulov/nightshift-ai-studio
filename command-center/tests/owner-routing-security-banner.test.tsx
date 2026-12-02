@@ -257,16 +257,24 @@ describe("SecurityBoard", () => {
       data: { id: "new1", totp: { qr_code: "data:image/svg+xml;utf8,<svg/>", secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/Nightshift:me?secret=JBSWY3DPEHPK3PXP" } },
       error: null,
     });
-    await tap(screen.getByRole("button", { name: en.security.startEnroll }));
+    const connect = screen.getByRole("button", { name: en.security.startEnroll });
+    connect.focus();
+    await tap(connect);
+    expect(document.activeElement).toBe(screen.getByText(en.security.scanHint));
     const link = screen.getByRole("link", { name: en.ownerSafety.openApp });
     expect(link.getAttribute("href")).toBe("otpauth://totp/Nightshift:me?secret=JBSWY3DPEHPK3PXP");
     await tap(screen.getByRole("button", { name: en.ownerSafety.copySecret }));
     expect(writeText).toHaveBeenCalledWith("JBSWY3DPEHPK3PXP");
     // cancel removes the unfinished factor and returns to the start
-    h.mfa.unenroll.mockResolvedValue({ error: null });
-    await tap(screen.getByRole("button", { name: en.ownerSafety.cancelEnroll }));
+    let finishCancel!: (result: { error: null }) => void;
+    h.mfa.unenroll.mockReturnValue(new Promise((resolve) => { finishCancel = resolve; }));
+    const cancel = screen.getByRole("button", { name: en.ownerSafety.cancelEnroll });
+    fireEvent.click(cancel);
+    expect(cancel.getAttribute("aria-busy")).toBe("true");
+    expect(screen.getByRole("button", { name: en.security.verify }).getAttribute("aria-busy")).toBe("false");
+    await act(async () => finishCancel({ error: null }));
     expect(h.mfa.unenroll).toHaveBeenCalledWith({ factorId: "new1" });
-    expect(screen.getByRole("button", { name: en.security.startEnroll })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.security.startEnroll }));
     expect(h.toastInfo).toHaveBeenCalledWith(en.ownerSafety.enrollCancelled);
   });
 
@@ -294,6 +302,47 @@ describe("SecurityBoard", () => {
       fireEvent.submit(form);
     });
     expect(h.mfa.verify).toHaveBeenCalledTimes(1);
+  });
+
+  it("describes a rejected code next to the focused field and clears the error on correction", async () => {
+    await board([]);
+    h.mfa.enroll.mockResolvedValue({ data: { id: "n", totp: { qr_code: "x", secret: "S", uri: "otpauth://x" } }, error: null });
+    h.mfa.challenge.mockResolvedValue({ data: { id: "c1" }, error: null });
+    h.mfa.verify.mockResolvedValueOnce({ error: { code: "mfa_verification_failed" } });
+    await tap(screen.getByRole("button", { name: en.security.startEnroll }));
+    const code = screen.getByLabelText(en.security.codeLabel);
+    fireEvent.change(code, { target: { value: "123456" } });
+    const verify = screen.getByRole("button", { name: en.security.verify });
+    verify.focus();
+    await tap(verify);
+    const alert = within(code.closest("form")!).getByRole("alert");
+    expect(alert.textContent).toBe(en.security.verifyFailed);
+    expect(code.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(code);
+    fireEvent.change(code, { target: { value: "654321" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(code.hasAttribute("aria-invalid")).toBe(false);
+    h.mfa.verify.mockResolvedValueOnce({ error: null });
+    await tap(verify);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.security.startEnroll }));
+  });
+
+  it("recovers after a challenge request rejects without marking the code invalid", async () => {
+    await board([]);
+    h.mfa.enroll.mockResolvedValue({ data: { id: "n", totp: { qr_code: "x", secret: "S", uri: "otpauth://x" } }, error: null });
+    h.mfa.challenge.mockRejectedValueOnce(new Error("offline"));
+    await tap(screen.getByRole("button", { name: en.security.startEnroll }));
+    const code = screen.getByLabelText(en.security.codeLabel);
+    fireEvent.change(code, { target: { value: "123456" } });
+    const verify = screen.getByRole("button", { name: en.security.verify });
+    await tap(verify);
+    const alert = within(code.closest("form")!).getByRole("alert");
+    expect(alert.textContent).toBe(en.mfa.failed);
+    expect(code.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(code.hasAttribute("aria-invalid")).toBe(false);
+    expect(verify.hasAttribute("disabled")).toBe(false);
+    expect(h.mfa.verify).not.toHaveBeenCalled();
   });
 });
 
