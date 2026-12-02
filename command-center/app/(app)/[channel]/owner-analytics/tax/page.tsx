@@ -1,3 +1,4 @@
+import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegion";
 import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { FxForm } from "@/components/owner-analytics/CostForms";
@@ -44,7 +45,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
         <CardHead title={d.taxRegister} what="tax.register" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
         <DataTable
           table={register}
-          id="oa-tax-register"
+          id="oa-tax-register" label={d.taxRegister}
           unknownText={d.unknown}
           emptyText={d.noData}
           format={amountCols}
@@ -58,7 +59,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
           <CardHead title={d.monthlyTotals} what="tax.monthly" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
           <DataTable
             table={totalsTable(d, monthlyTotals(rows), d.monthlyTotals, p, present)}
-            id="oa-tax-monthly"
+            id="oa-tax-monthly" label={d.monthlyTotals}
             unknownText={d.incomplete}
             emptyText={d.noData}
             format={[undefined, undefined, (n) => int(n, locale), amount, amount, (n) => int(n, locale)]}
@@ -68,7 +69,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
           <CardHead title={d.quarterlyTotals} what="tax.quarterly" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
           <DataTable
             table={totalsTable(d, quarterlyTotals(rows), d.quarterlyTotals, p, present)}
-            id="oa-tax-quarterly"
+            id="oa-tax-quarterly" label={d.quarterlyTotals}
             unknownText={d.incomplete}
             emptyText={d.noData}
             format={[undefined, undefined, (n) => int(n, locale), amount, amount, (n) => int(n, locale)]}
@@ -80,7 +81,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
         <section className="oa-card">
           <CardHead title={d.fxTitle} ctx={ctx} note={d.fxNote} />
           {fx.data.length > 0 && (
-            <div className="oa-table-wrap">
+            <ReportTableRegion label={d.fxTitle}>
               <table>
                 <thead>
                   <tr>
@@ -103,7 +104,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ReportTableRegion>
           )}
           <FxForm maxDay={tashkentDay(ctx.now)} currencies={currencies.length ? currencies : ["USD"]} period={{ startDay: p.startDay, endDay: p.endDay }} />
         </section>

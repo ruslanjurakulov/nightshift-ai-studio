@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportTableRegion } from "./ReportTableRegion";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -54,7 +55,7 @@ export function InternalOrgs({ rows }: { rows: InternalOrgView[] }) {
         <h2>{d.internalOrgs}</h2>
         <p className="oa-note">{d.internalOrgsNote}</p>
       </div>
-      <div className="oa-table-wrap">
+      <ReportTableRegion label={d.internalOrgs}>
         <table>
           <thead>
             <tr>
@@ -81,7 +82,7 @@ export function InternalOrgs({ rows }: { rows: InternalOrgView[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ReportTableRegion>
       <form
         className="oa-picker"
         onSubmit={(e) => {

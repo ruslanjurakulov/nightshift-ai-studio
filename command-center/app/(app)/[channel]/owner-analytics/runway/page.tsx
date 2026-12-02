@@ -89,7 +89,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
         <CardHead title={d.runwayProviders} what="runway.providers" ctx={ctx} />
         <DataTable
           table={runwayProvidersTable(d, rows, nowMs, ctx.present)}
-          id="oa-runway-providers"
+          id="oa-runway-providers" label={d.runwayProviders}
           unknownText={d.unknown}
           emptyText={d.runwayNoProviders}
           format={[undefined, undefined, money$, undefined, money$, money$, money$, money$, money$, days, undefined, undefined]}
@@ -107,7 +107,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
         <CardHead title={d.runwayModels} what="runway.models" ctx={ctx} note={d.runwayModelsNote} />
         <DataTable
           table={runwayModelsTable(d, rows, nowMs, ctx.present)}
-          id="oa-runway-models"
+          id="oa-runway-models" label={d.runwayModels}
           unknownText={d.unknown}
           emptyText={d.runwayNoModels}
           format={[undefined, undefined, n$, n$, (n) => num(n, locale, 2), undefined, n$, money$, undefined, undefined, undefined]}

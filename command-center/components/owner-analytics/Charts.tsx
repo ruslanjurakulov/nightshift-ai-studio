@@ -11,6 +11,7 @@
  *   points, so measured history never wears a confidence interval it does not have.
  */
 
+import { ReportTableRegion } from "./ReportTableRegion";
 import type React from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { pct } from "@/lib/owner-analytics/format";
@@ -383,11 +384,13 @@ export interface HeatRow {
 
 /** A cohort heatmap: one hue, light to dark by share. A month that has not happened yet is blank, not 0%. */
 export function CohortHeatmap({
+  label,
   rows,
   monthTemplate,
   sizeLabel,
   labels,
 }: {
+  label: string;
   rows: HeatRow[];
   /** "M{n}": a string, not a function, because a server page renders this client component. */
   monthTemplate: string;
@@ -400,8 +403,9 @@ export function CohortHeatmap({
   if (rows.length === 0) return <p className="oa-empty">{labels.noData}</p>;
   const width = Math.max(...rows.map((r) => r.cells.length));
   return (
-    <div className="oa-table-wrap">
+    <ReportTableRegion label={label}>
       <table className="oa-heat">
+        <caption className="sr-only">{label}</caption>
         <thead>
           <tr>
             <th scope="col" />
@@ -437,6 +441,6 @@ export function CohortHeatmap({
           ))}
         </tbody>
       </table>
-    </div>
+    </ReportTableRegion>
   );
 }

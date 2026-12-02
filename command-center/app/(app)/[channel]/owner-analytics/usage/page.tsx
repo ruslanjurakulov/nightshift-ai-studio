@@ -76,7 +76,7 @@ export default async function OwnerAnalyticsUsage({ searchParams }: { searchPara
         />
         <DataTable
           table={{ name: d.jobsOverTime, columns: [d.date, d.jobsSucceeded, d.jobsFailed], rows: series.map((x) => [x.x, x.ok, x.failed]) }}
-          id="oa-usage-series"
+          id="oa-usage-series" label={d.jobsOverTime}
           unknownText={d.unknown}
         />
       </section>
@@ -85,7 +85,7 @@ export default async function OwnerAnalyticsUsage({ searchParams }: { searchPara
         <CardHead title={d.jobsByModel} what="usage.models" ctx={ctx} />
         <DataTable
           table={jobsTable(d, inP(p), p, present)}
-          id="oa-usage-models" emptyText={d.noData}
+          id="oa-usage-models" label={d.jobsByModel} emptyText={d.noData}
           unknownText={d.notEnoughData}
           format={[undefined, undefined, n$, (n) => `${num(n, locale)}%`, (n) => fill(d.seconds, { n: n$(n) }), (n) => num(n, locale, 2)]}
         />
