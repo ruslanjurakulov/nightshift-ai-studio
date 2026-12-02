@@ -81,6 +81,16 @@ describe("breadcrumbs", () => {
     expect(crumbs[4]).toEqual({ kind: "detail", segment: "a b", parent: "videos", href: "/chronos/videos/a%20b" });
   });
 
+  it("gives the member results report a route back to Brain", () => {
+    const route = "/chronos/analytics/results";
+    expect(breadcrumbs(route)).toEqual([
+      { kind: "channel", slug: "chronos" },
+      { kind: "section", key: "brain", href: "/chronos/brain" },
+      { kind: "detail", segment: "results", parent: "analytics", href: route },
+    ]);
+    expect(parentPath(route)).toBe("/chronos/brain");
+  });
+
   it("survives a malformed escape instead of throwing during render", () => {
     expect(breadcrumbs("/c/videos/%E0%A4%A")[4]).toMatchObject({ segment: "%E0%A4%A" });
   });

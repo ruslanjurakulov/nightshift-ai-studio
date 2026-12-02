@@ -424,6 +424,7 @@ export const CUSTOMER_SIDEBAR: CustomerSidebar = {
 
 /** Customer destination for a channel-relative route, including the screens reached inside each workspace. */
 export function sidebarCurrent(section: string, aiConversation = false): string | null {
+  if (section === RESULTS_DASHBOARD_PATH) return "brain";
   const parts = section.split("/").filter(Boolean);
   const first = "/" + (parts[0] ?? "");
   if (first === CUSTOMER_HOME) return "home";
@@ -550,6 +551,13 @@ export function breadcrumbs(pathname: string): Crumb[] {
   const { slug, segments } = splitPath(pathname);
   if (!slug) return [];
   const at = (p: string) => `/${slug}${p}`;
+  if (`/${segments.join("/")}` === RESULTS_DASHBOARD_PATH) {
+    return [
+      { kind: "channel", slug },
+      { kind: "section", key: "brain", href: at("/brain") },
+      { kind: "detail", segment: "results", parent: "analytics", href: at(RESULTS_DASHBOARD_PATH) },
+    ];
+  }
   const crumbs: Crumb[] = [{ kind: "channel", slug }, { kind: "section", key: "command", href: at(HOME) }];
   if (segments.length === 0) return crumbs;
 
@@ -585,6 +593,7 @@ function decodeSegment(segment: string): string {
 export function parentPath(pathname: string): string | null {
   const { slug, segments } = splitPath(pathname);
   if (!slug) return null;
+  if (`/${segments.join("/")}` === RESULTS_DASHBOARD_PATH) return `/${slug}/brain`;
   if (segments.length === 0) return `/${slug}${HOME}`;
   if (segments.length === 1) {
     if ("/" + segments[0] === HOME) return null;

@@ -17,6 +17,7 @@ function crumbLabel(crumb: Crumb, t: Dictionary, channelName: (slug: string) => 
     case "section":
       return t.nav[crumb.key];
     case "detail":
+      if (crumb.parent === "analytics" && crumb.segment === "results") return t.resultsDashboard.title;
       if (crumb.parent === "channels" && crumb.segment === "new") return t.channels.add;
       if (crumb.parent === "channels" && crumb.segment === "connect") return t.connectPicker.crumb;
       // Studio → Projects (lib/navigation STUDIO_PROJECTS) sits under /create without being a rail entry of its own.
