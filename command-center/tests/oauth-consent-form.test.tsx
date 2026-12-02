@@ -120,7 +120,7 @@ describe("Allow and Deny keep their places and their size", () => {
 describe("a refused Allow names its remedy", () => {
   it("uses the monthly limit label as the field name and the hint as its description", () => {
     setup();
-    const field = screen.getByRole("textbox", { name: "Monthly limit", exact: true });
+    const field = screen.getByRole("textbox", { name: "Monthly limit" });
     expect(field.getAttribute("aria-describedby")).toBe("oauth-limit-hint oauth-limit-echo");
   });
 
