@@ -22,6 +22,7 @@ export const ownerFactsUz: typeof ownerFactsEn = {
   verify: "Tasdiqlash",
   retry: "Qayta urinish",
   moreTools: "Batafsil",
+  openingTool: "Sahifa ochilmoqda…",
   none: "—",
   kpi: {
     signups7d: "Roʻyxatdan oʻtish, 7 kun",

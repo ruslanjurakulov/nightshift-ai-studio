@@ -3,14 +3,15 @@
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Bell, ChevronDown, ScrollText, ShieldCheck } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { currentOwnerSection } from "@/lib/owner-console/nav";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { SkipLink } from "@/components/shell/SkipLink";
-import { OwnerDesktopControls } from "./OwnerDesktopControls";
+import { OwnerDesktopControls, OwnerPageSearch, OwnerSearchButton } from "./OwnerDesktopControls";
 import { OwnerSectionLinks } from "./OwnerSectionLinks";
+import { OwnerLinkStatus } from "./OwnerToolLink";
 import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 import "./owner-dashboard.css";
@@ -40,6 +41,14 @@ export function OwnerShell({
   const accountPanel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLElement>(null);
+  const search = useRef<HTMLDialogElement>(null);
+
+  function openSearch(event: MouseEvent<HTMLButtonElement>) {
+    setOpen(false);
+    // The native dialog restores the focus it finds when opening, including on a platform that doesn't focus a tapped button.
+    event.currentTarget.focus();
+    search.current?.showModal();
+  }
 
   // On a phone the current section can sit past the edge of the scrolling row: bring it into view (instantly, so reduced
   // motion needs nothing of its own).
@@ -65,7 +74,7 @@ export function OwnerShell({
     };
   }, [open]);
 
-  const links = <OwnerSectionLinks nav={c.nav} current={current} className="oc-link" />;
+  const links = <OwnerSectionLinks nav={c.nav} opening={c.facts.openingTool} current={current} className="oc-link" />;
 
   return (
     <div className="oc-root" data-dashboard={dashboard || undefined} data-section={current ?? undefined}>
@@ -81,8 +90,8 @@ export function OwnerShell({
         </nav>
         {dashboard && (
           <ul className="oc-nav oc-rail-utilities">
-            <li><Link href={ownerToolHref("/alerts")} className="oc-link"><Bell size={15} aria-hidden />{c.tools.alerts}</Link></li>
-            <li><Link href={ownerToolHref("/audit")} className="oc-link"><ScrollText size={15} aria-hidden />{c.tools.audit}</Link></li>
+            <li><Link href={ownerToolHref("/alerts")} className="oc-link" aria-label={c.tools.alerts}><OwnerLinkStatus opening={c.facts.openingTool} indicator={<Bell size={15} />} />{c.tools.alerts}</Link></li>
+            <li><Link href={ownerToolHref("/audit")} className="oc-link" aria-label={c.tools.audit}><OwnerLinkStatus opening={c.facts.openingTool} indicator={<ScrollText size={15} />} />{c.tools.audit}</Link></li>
           </ul>
         )}
         <div className="oc-foot">
@@ -100,29 +109,32 @@ export function OwnerShell({
             <Wordmark mark height={23} />
             <span className="oc-brand-tx">{c.title}</span>
           </span>
-          <div className="relative" ref={menu}>
-            <button
-              ref={button}
-              type="button"
-              className="oc-acct"
-              aria-expanded={open}
-              aria-haspopup="dialog"
-              aria-controls={open ? "oc-acct-pop" : undefined}
-              aria-label={`${c.switcher.title}: ${c.switcher.owner}`}
-              onClick={() => setOpen((o) => !o)}
-              data-testid="owner-account-button"
-            >
-              {c.switcher.owner}
-              <ChevronDown aria-hidden className="size-4" />
-            </button>
-            {open && (
-              <div className="oc-pop" ref={accountPanel} id="oc-acct-pop" role="dialog" aria-label={c.switcher.title}>
-                <AccountSwitcher current={account} onDone={() => {
-                  setOpen(false);
-                  button.current?.focus();
-                }} />
-              </div>
-            )}
+          <div className="oc-top-actions">
+            {dashboard && <OwnerSearchButton onClick={openSearch} />}
+            <div className="relative" ref={menu}>
+              <button
+                ref={button}
+                type="button"
+                className="oc-acct"
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                aria-controls={open ? "oc-acct-pop" : undefined}
+                aria-label={`${c.switcher.title}: ${c.switcher.owner}`}
+                onClick={() => setOpen((o) => !o)}
+                data-testid="owner-account-button"
+              >
+                {c.switcher.owner}
+                <ChevronDown aria-hidden className="size-4" />
+              </button>
+              {open && (
+                <div className="oc-pop" ref={accountPanel} id="oc-acct-pop" role="dialog" aria-label={c.switcher.title}>
+                  <AccountSwitcher current={account} onDone={() => {
+                    setOpen(false);
+                    button.current?.focus();
+                  }} />
+                </div>
+              )}
+            </div>
           </div>
         </div>
         <nav aria-label={c.navLabel} className="oc-top-nav" ref={row}>
@@ -144,13 +156,15 @@ export function OwnerShell({
             : <div className="oc-context"><ShieldCheck aria-hidden size={17} />{c.title}</div>}
           <div className="oc-account-tools">
             <AccountSwitcher current={account} compact />
-            {dashboard && <OwnerDesktopControls />}
+            {dashboard && <OwnerDesktopControls onSearch={openSearch} />}
           </div>
         </header>
         <main id="main" tabIndex={-1} className="oc-main">
           {children}
         </main>
       </div>
+      {/* Keep the dialog mounted through navigation to Owner AI, which has its own header. */}
+      <OwnerPageSearch dialog={search} />
     </div>
   );
 }
