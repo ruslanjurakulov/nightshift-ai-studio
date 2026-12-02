@@ -148,6 +148,11 @@
 
 /* ── page ── */
 .oc-main { min-width: 0; outline: none; }
+
+/* Alpha on the unit and struck price makes small text fail contrast on the filled key. */
+.oc-root .ns-price-button:not(:disabled) .ns-price-tag :is(.ns-tc-unit, .ns-price-was) {
+  opacity: 1;
+}
 .oc-page { max-width: 72rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; display: flex; flex-direction: column; gap: 1.25rem; }
 @media (min-width: 40rem) {
   .oc-page { padding: 2rem 2rem 3rem; }
