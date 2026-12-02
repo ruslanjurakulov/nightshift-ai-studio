@@ -450,7 +450,8 @@ function main() {
     // Property reads only these two components make (the dictionary chunk holds the keys as `routingAutopilot:`, not `.x`).
     [".routingAutopilot", "the Providers page's routing panel"],
     [".voiceModelDropped", "the Create form"],
-    ["Direct model provider review", "the Agent Builder"],
+    // Agent Builder receives translated copy from the server. Its canvas anchor stays in the client chunk.
+    ["workflow-canvas", "the Agent Builder"],
   ]) {
     if (![...texts.values()].some((t) => t.includes(marker))) fail2(`no chunk contains ${marker} (${screen}) — that screen is not in the build, so a pass would mean nothing.`);
   }
