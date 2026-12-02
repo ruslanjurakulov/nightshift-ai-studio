@@ -162,14 +162,14 @@ function mockFetch() {
   }) as typeof fetch;
 }
 
-function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, draftChannel, operator = false, active }: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
+function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, draftChannel, operator = false, active, channel = "chronos" }: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean; channel?: string } = {}) {
   return (
     <I18nProvider locale="en">
       <ShellProvider operator={operator} tools={tools}>
         <StudioCanvas
           data={{ orgId: ORG, models: [], unavailable: [], plans: null, dna: null, defaultStyleKitId: null, effects: [] }}
           userId="u1"
-          channel="chronos"
+          channel={channel}
           filmStudio={filmStudio}
           draftChannel={draftChannel}
           active={active}
@@ -178,7 +178,7 @@ function canvasTree({ tools = UNKNOWN_TOOLS, filmStudio = false, draftChannel, o
     </I18nProvider>
   );
 }
-function mount(o: { tools?: ToolAvailability; filmStudio?: boolean; draftChannel?: { id: string; name: string } | null; operator?: boolean; active?: boolean } = {}) {
+function mount(o?: Parameters<typeof canvasTree>[0]) {
   return render(canvasTree(o));
 }
 
@@ -243,6 +243,56 @@ describe("first run", () => {
     });
     expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
     expect(panel.generateClicks).toBe(0);
+  });
+
+  it("flushes the last edit on pagehide before the debounced save runs", async () => {
+    const words = "Samarqand tongda";
+    const page = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: words } });
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+    expect(sessionStorage.getItem(KEY + ":brief")).toBe(words);
+    expect(localStorage.getItem(KEY)).toBeNull();
+
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+
+    expect(JSON.parse(localStorage.getItem(KEY)!).nodes[0]).toMatchObject({ kind: "prompt", draft: words });
+    expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
+    page.unmount();
+    mount();
+    expect(await screen.findByTestId("canvas-board")).toBeTruthy();
+    expect(screen.queryByTestId("canvas-first-run")).toBeNull();
+  });
+
+  it("flushes the old channel during navigation without replacing the new channel's layout", async () => {
+    const other = layoutKey(ORG, "other", "u1");
+    const saved = JSON.stringify({ nodes: [node("other", "prompt", 16, { draft: "Other channel" })], wires: [], view: { x: 3, y: 4, k: 1 } });
+    localStorage.setItem(other, saved);
+    const { rerender } = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: "Chronos draft" } });
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+
+    rerender(canvasTree({ channel: "other" }));
+
+    expect(JSON.parse(localStorage.getItem(KEY)!).nodes[0].draft).toBe("Chronos draft");
+    expect(sessionStorage.getItem(KEY + ":brief")).toBeNull();
+    expect(localStorage.getItem(other)).toBe(saved);
+    expect(document.querySelector('[data-node-id="other"]')).not.toBeNull();
+  });
+
+  it("warns about another tab's save and retains the local edit without overwriting it", async () => {
+    const page = mount();
+    fireEvent.change(await screen.findByTestId("first-run-words"), { target: { value: "My unsaved edit" } });
+    fireEvent.click(screen.getByRole("button", { name: c.firstRun.keepIdea }));
+    const newer = JSON.stringify({ nodes: [node("newer", "prompt", 60, { draft: "Newer saved draft" })], wires: [] });
+    localStorage.setItem(KEY, newer);
+
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+
+    expect(screen.getByText(c.saveChanged)).toBeTruthy();
+    expect(document.querySelectorAll('[data-node-id]')).toHaveLength(1);
+    page.unmount();
+    expect(localStorage.getItem(KEY)).toBe(newer);
+    expect(sessionStorage.getItem(KEY + ":brief")).toBe("My unsaved edit");
   });
 
   it("does not recover another member's tab draft", async () => {

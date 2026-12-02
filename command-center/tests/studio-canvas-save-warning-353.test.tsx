@@ -200,10 +200,10 @@ describe.each(["en", "ru", "uz"] as const)("353 existing save warning (%s)", (lo
       if (blocked && key === KEY) throw Error("Synthetic storage write error");
       originalSet.call(this, key, value);
     });
+    store({ nodes: [], wires: [] });
+    const prior = window.localStorage.getItem(KEY);
     mount({ locale });
     await screen.findByTestId("canvas-first-run");
-    await waitFor(() => expect(writes.mock.calls.some(([key]) => key === KEY)).toBe(true));
-    const prior = window.localStorage.getItem(KEY);
     const status = document.querySelector('.cv-strip-warn[role="status"]')!;
     expect(status).toBeTruthy();
     expect(status.textContent).toBe("");
@@ -217,6 +217,7 @@ describe.each(["en", "ru", "uz"] as const)("353 existing save warning (%s)", (lo
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(2);
     expect(document.body.textContent).toContain("353 safe synthetic working words");
     expect(window.localStorage.getItem(KEY)).toBe(prior);
+    expect(writes.mock.calls.filter(([key]) => key === KEY)).toHaveLength(2);
     expect(screen.queryByTestId("canvas-storage-retry")).toBeNull();
     expect(screen.queryByTestId("canvas-layout-download")).toBeNull();
     expect(status.querySelector("button, a")).toBeNull();

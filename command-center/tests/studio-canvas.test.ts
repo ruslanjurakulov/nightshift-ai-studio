@@ -185,15 +185,15 @@ describe("persistence (this browser only)", () => {
     const kv = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
     let s = connect(graph(), "img", "clip", "w1");
     s = { ...s, nodes: s.nodes.map((x) => (x.id === "img" ? { ...x, jobId: J, draft: "a fox at dawn" } : x)), view: { x: 10, y: 20, k: 0.5 } };
-    expect(saveLayout(kv, "k", s)).toBe(true);
+    expect(saveLayout(kv, "k", s, null).status).toBe("saved");
     const back = loadLayout(kv, "k");
-    expect(back.nodes).toEqual(s.nodes);
-    expect(back.wires).toEqual(s.wires);
-    expect(back.view).toEqual(s.view);
+    expect(back?.state.nodes).toEqual(s.nodes);
+    expect(back?.state.wires).toEqual(s.wires);
+    expect(back?.state.view).toEqual(s.view);
   });
 
-  it("an empty, blocked or full storage is an empty canvas, never an error", () => {
-    expect(loadLayout(null, "k")).toEqual(EMPTY_STATE);
+  it("distinguishes an empty sketch from storage that cannot be read or written", () => {
+    expect(loadLayout(null, "k")).toBeNull();
     const blocked = {
       getItem: () => {
         throw new Error("SecurityError");
@@ -202,9 +202,16 @@ describe("persistence (this browser only)", () => {
         throw new Error("QuotaExceededError");
       },
     };
-    expect(loadLayout(blocked, "k")).toEqual(EMPTY_STATE);
-    expect(saveLayout(blocked, "k", graph())).toBe(false);
-    expect(loadLayout({ getItem: () => null, setItem: () => {} }, "k")).toEqual(EMPTY_STATE);
+    expect(loadLayout(blocked, "k")).toBeNull();
+    expect(saveLayout(blocked, "k", graph(), null).status).toBe("unavailable");
+    expect(loadLayout({ getItem: () => null, setItem: () => {} }, "k")).toEqual({ state: EMPTY_STATE, value: null });
+  });
+
+  it("leaves a newer stored copy and an unsupported version intact", () => {
+    const value = JSON.stringify({ v: 2, nodes: [] });
+    const kv = { getItem: () => value, setItem: () => { throw new Error("unexpected write"); } };
+    expect(loadLayout(kv, "k")).toBeNull();
+    expect(saveLayout(kv, "k", graph(), null).status).toBe("changed");
   });
 
   it("drops what it cannot trust: junk, unknown kinds, bad ids, a file node without a file, and wires that could not be drawn", () => {

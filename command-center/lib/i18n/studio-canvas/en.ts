@@ -31,6 +31,7 @@ export const studioCanvasEn = {
   statusUnknown: "{n} status unknown",
   statusClosed: "{n} not available yet",
   notSaved: "Layout not saved in this browser. Leaving may lose unsaved changes.",
+  saveChanged: "Another tab saved this canvas. Your changes are still open here but haven’t been saved.",
   nothingSpends: "Nothing spends without a quote",
   quote: "Quote",
   quoteHint: "Select a node to see its price",

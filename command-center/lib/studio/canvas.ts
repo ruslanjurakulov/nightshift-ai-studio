@@ -325,22 +325,24 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 const MAX_NODES = 200;
 export const CANVAS_DRAFT_MAX = 4000;
 
-/**
- * A stored layout, checked field by field: anything malformed (another version, a hand-edited value, a
- * different person's shape) is dropped rather than trusted, and a layout that cannot be read at all is
- * an empty canvas — never an error and never a half-drawn graph.
- */
-export function parseLayout(raw: unknown): CanvasState {
+function layoutRecord(raw: unknown): Record<string, unknown> | null {
   let v: unknown = raw;
   if (typeof raw === "string") {
     try {
       v = JSON.parse(raw);
     } catch {
-      return EMPTY_STATE;
+      return null;
     }
   }
-  if (!v || typeof v !== "object") return EMPTY_STATE;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
+  return o.v === undefined || o.v === 1 ? o : null;
+}
+
+/** Check stored nodes and wires individually, and open an empty canvas when the layout cannot be read. */
+export function parseLayout(raw: unknown): CanvasState {
+  const o = layoutRecord(raw);
+  if (!o) return EMPTY_STATE;
   const nodes: CanvasNode[] = [];
   for (const r of Array.isArray(o.nodes) ? o.nodes.slice(0, MAX_NODES) : []) {
     if (!r || typeof r !== "object") continue;
@@ -375,22 +377,29 @@ export function parseLayout(raw: unknown): CanvasState {
 
 type KV = Pick<Storage, "getItem" | "setItem">;
 
-/** Read a layout; storage that is blocked, missing or full reads as an empty canvas. */
-export function loadLayout(storage: KV | null, key: string): CanvasState {
+/** Keep the original bytes so a stale canvas cannot overwrite an observed save from another tab. */
+export function loadLayout(storage: KV | null, key: string): { state: CanvasState; value: string | null } | null {
   try {
-    return storage ? parseLayout(storage.getItem(key)) : EMPTY_STATE;
+    if (!storage) return null;
+    const value = storage.getItem(key);
+    if (value === null) return { state: EMPTY_STATE, value };
+    const record = layoutRecord(value);
+    return record ? { state: parseLayout(record), value } : null;
   } catch {
-    return EMPTY_STATE;
+    return null;
   }
 }
 
-/** Save a layout; a refusal (private window, quota) is swallowed: the canvas keeps working, it is just not remembered. */
-export function saveLayout(storage: KV | null, key: string, state: CanvasState): boolean {
+export type LayoutSave = { status: "saved"; value: string } | { status: "unavailable" | "changed" };
+
+/** Storage refusal leaves the in-memory canvas usable and the stored copy intact. */
+export function saveLayout(storage: KV, key: string, state: CanvasState, expected: string | null): LayoutSave {
   try {
-    if (!storage) return false;
-    storage.setItem(key, JSON.stringify({ v: 1, nodes: state.nodes, wires: state.wires, view: state.view }));
-    return true;
+    if (storage.getItem(key) !== expected) return { status: "changed" };
+    const value = JSON.stringify({ v: 1, nodes: state.nodes, wires: state.wires, view: state.view });
+    storage.setItem(key, value);
+    return { status: "saved", value };
   } catch {
-    return false;
+    return { status: "unavailable" };
   }
 }
