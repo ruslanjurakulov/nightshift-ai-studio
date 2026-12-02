@@ -32,6 +32,7 @@ export const brainDashUz: BrainDashDictionary = {
     noHistory: "Kredit tarixini koʻrsatib boʻlmadi.",
     monitoring: "Kanal monitoringi",
     ready: "Maʼlumot mavjud",
+    updating: "Yangilanmoqda",
     waiting: "Maʼlumot kutilmoqda",
     attention: "Eʼtibor kerak",
     choose: "Kanalni tanlang",

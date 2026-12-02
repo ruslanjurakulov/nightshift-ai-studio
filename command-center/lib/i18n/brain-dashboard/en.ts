@@ -36,6 +36,7 @@ export const brainDashEn = {
     noHistory: "Credit history is unavailable.",
     monitoring: "Channel monitoring",
     ready: "Data available",
+    updating: "Updating",
     waiting: "Waiting for data",
     attention: "Needs attention",
     choose: "Choose a channel",

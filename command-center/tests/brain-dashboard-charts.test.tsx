@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrainActivity, BrainOverview } from "@/components/brain/BrainActivity";
-import { coerceFacts } from "@/lib/brain/dashboard";
+import { BrainDashboard } from "@/components/brain/BrainDashboard";
+import { coerceChannel, coerceFacts, type ChannelRead } from "@/lib/brain/dashboard";
 import { I18nProvider } from "@/lib/i18n/context";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-afterEach(cleanup);
+const { router } = vi.hoisted(() => ({ router: { refresh: vi.fn() } }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/science-daily/brain" }));
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  router.refresh.mockClear();
+});
 
 const facts = coerceFacts({
   org_id: "dashboard-fixture",
@@ -45,5 +53,59 @@ describe("Brain charts use measured amounts", () => {
     expect(screen.getByText("Credit exempt")).toBeTruthy();
     expect(screen.getByText("Views will appear after a video gets its first statistics reading.")).toBeTruthy();
     expect(container.querySelector(".brain-credit-plot")).toBeNull();
+  });
+});
+
+describe("Brain channel monitoring", () => {
+  const snapshot = {
+    status: "ok",
+    fetched_at: "2026-12-01T12:00:00Z",
+    data: { channel: { title: "Science Daily", subscriber_count: 450 }, analytics: { views: 1200 } },
+  };
+  const dashboard = (channel: ChannelRead) => (
+    <I18nProvider locale="en">
+      <BrainDashboard read={{ state: "ok", facts }} channel={channel} renderedAt={snapshot.fetched_at}
+        canRefresh activeProject={null} researchHref={null} />
+    </I18nProvider>
+  );
+  const refreshButton = () => screen.getByRole("button", { name: "Ask for fresh numbers" });
+
+  it("keeps cached figures visible and reads for progress without submitting again", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const send = vi.fn(async () => Response.json({ status: "queued" }));
+    vi.stubGlobal("fetch", send);
+    const view = render(dashboard(coerceChannel("science", snapshot, null)));
+    await act(async () => { fireEvent.click(refreshButton()); });
+    expect(refreshButton().getAttribute("aria-disabled")).toBe("true");
+
+    view.rerender(dashboard(coerceChannel("science", { ...snapshot, status: "refreshing" }, null)));
+    expect(screen.getByText("450")).toBeTruthy();
+    expect(screen.getByText("1,200")).toBeTruthy();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    router.refresh.mockClear();
+    act(() => vi.advanceTimersByTime(15_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // The worker may finish without a new snapshot. Its finished time is still a new reading of the request.
+    view.rerender(dashboard(coerceChannel("science", {
+      ...snapshot, last_request: { status: "failed", finished_at: "2026-12-01T12:02:00Z" }, remedy_code: "retry",
+    }, null)));
+    expect(refreshButton().getAttribute("aria-disabled")).toBe("false");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("unlocks within the same visit at the retry time returned by the server", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      status: "recent", next_at: new Date(Date.now() + 1000).toISOString(),
+    })));
+    render(dashboard(coerceChannel("science", snapshot, null)));
+    await act(async () => { fireEvent.click(refreshButton()); });
+    expect(refreshButton().getAttribute("aria-disabled")).toBe("true");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(refreshButton().getAttribute("aria-disabled")).toBe("false");
   });
 });
