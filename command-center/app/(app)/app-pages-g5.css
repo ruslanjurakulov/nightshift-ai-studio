@@ -178,7 +178,7 @@ select.ns-field { padding-right: 12px; }
 /* The top-up plan: columns of money on a ruled grid; on a phone each provider is a block */
 .g5-plan { list-style: none; margin: 0; padding: 0; }
 .g5-plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
-.g5-plan-row[data-off="true"] { opacity: 0.55; }
+.g5-plan-row[data-off="true"] { color: var(--color-muted); }
 .g5-plan-row > .g5-plan-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-weight: 500; font-size: 1rem; }
 .g5-plan-cell { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; font-size: 1rem; }
 .g5-plan-cell > .g5-k { font-size: 0.875rem; }
