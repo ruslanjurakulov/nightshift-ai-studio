@@ -146,6 +146,17 @@ export default async function OwnerConsoleSettings() {
           </section>
         </div>
 
+        {daily && trail && (
+          <div className="oc-dashboard-grid oc-security-charts">
+            <OwnerAuditTrend points={daily} d={d} locale={locale} />
+            <OwnerReadout layout="ring" title={d.severityMix} f={f} format={count}
+              items={SECURITY_SEVERITIES.map((severity) => ({ label: s.severity[severity], count: trail.counts[severity], tone: tones[severity] }))}
+            >
+              <p className="oc-note">{fill(d.sample, { limit: count(SECURITY_EVENT_LIMIT) })}</p>
+            </OwnerReadout>
+          </div>
+        )}
+
         <div className="oc-dashboard-grid oc-security-review">
           <OwnerReadout title={d.roleOverview} layout="ring" f={f} format={count}
             items={[
@@ -182,16 +193,6 @@ export default async function OwnerConsoleSettings() {
           </dl>
         </section>
 
-        {daily && trail && (
-          <OwnerDetails label={d.eventAnalytics}>
-            <div className="oc-dashboard-grid oc-security-charts">
-              <OwnerAuditTrend points={daily} d={d} locale={locale} />
-              <OwnerReadout layout="ring" title={d.severityMix} f={f} format={count}
-                items={SECURITY_SEVERITIES.map((severity) => ({ label: s.severity[severity], count: trail.counts[severity], tone: tones[severity] }))}
-              />
-            </div>
-          </OwnerDetails>
-        )}
         {security && (
           <OwnerDetails label={s.title}>
             <OwnerSecurityPanel state={security.state} security={data && present ? { ...data, admins: [] } : data} hideAdminList={present} />

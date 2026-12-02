@@ -112,7 +112,6 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     compliance: "Статус соответствия",
     lastBackup: "Последняя резервная копия",
     restoreTest: "Последняя проверка восстановления",
-    eventAnalytics: "Аналитика событий аудита",
     noAlerts: "В выборке нет предупреждений и критических событий.",
     trend: "Динамика событий в выборке",
     trendScope: "Последние 14 дней по показанным записям",
