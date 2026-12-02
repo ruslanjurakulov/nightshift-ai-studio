@@ -610,6 +610,8 @@ export const uz: Dictionary = {
   },
   videoDetail: {
     back: "← Video kutubxona",
+    detailsTitle: "Video tafsilotlari",
+    readFailed: "Server video maʼlumotlarini yuklay olmadi. Birozdan soʻng qayta urinib koʻring.",
     notFound: "Video topilmadi",
     notFoundBodyA: "id si",
     notFoundBodyB: "boʻlgan video kutubxonada yoʻq.",
