@@ -61,6 +61,21 @@ describe("Studio section navigation", () => {
     expect(screen.getByRole("link", { current: "page" }).getAttribute("href")).toBe(expected);
   });
 
+  it.each([
+    ["/nova/library", true],
+    ["/nova/trends", true],
+    ["/nova/create?tool=t2i", true],
+    ["/nova/studio", false],
+    ["/nova/studio?shelf=projects", false],
+    ["/nova/studio?view=timeline", false],
+    ["/nova/editor/image/123", false],
+    ["/nova/create/projects/123", false],
+  ] as const)("scopes narrow standalone navigation at %s", (page, compact) => {
+    open(page);
+    const bar = screen.getByRole("navigation").querySelector(".studio-workspace-bar");
+    expect(bar?.hasAttribute("data-compact-destinations")).toBe(compact);
+  });
+
   const film = "17000000-0000-4000-8000-000000000009";
   it.each([
     [`/nova/studio?view=timeline&film=${film}`, "Timeline"],

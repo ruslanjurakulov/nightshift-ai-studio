@@ -88,3 +88,16 @@ main:has([data-studio-canvas]) > .studio-workspace-nav { margin-block-end: 0; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; border: 0; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-link { width: 100%; flex-direction: column; padding: 2px; font-size: 0.75rem; overflow-wrap: anywhere; }
 }
+@container studio-navigation (max-width: 360px) {
+  /* Five full labels cannot fit side by side on the narrowest standalone pages. */
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] { display: flex; gap: 8px; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-places { display: none; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-more { display: block; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-link {
+    width: auto;
+    flex-direction: row;
+    padding-inline: 8px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
