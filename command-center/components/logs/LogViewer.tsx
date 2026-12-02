@@ -69,7 +69,7 @@ export function LogViewer({ rows }: { rows: SystemEventRow[] }) {
       </div>
       <ol className="g4-logs scroll-focus min-h-0 flex-1" tabIndex={0} aria-label={t.logs.eventLog}>
         {filtered.length === 0 && (
-          <li className="g4-muted p-6 text-center tnum">{t.logs.noMatch}</li>
+          <li className="g4-log-empty g4-muted text-center">{t.logs.noMatch}</li>
         )}
         {filtered.map((r, i) => {
           const lv = LEVEL[statusTone(r.status)];
