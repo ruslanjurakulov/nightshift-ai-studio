@@ -30,6 +30,7 @@
 
 @media (max-width: 760px) {
   .cv-appbar { gap: 6px; height: 56px; padding: 0 8px; }
+  .cv-appbar-tools { flex-shrink: 1; min-width: 0; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

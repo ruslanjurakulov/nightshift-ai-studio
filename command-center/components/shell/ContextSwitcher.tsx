@@ -56,9 +56,10 @@ export function ContextSwitcher({
 
   function pickChannel(id: string) {
     setOpen(false);
+    if (id === selection) return;
     rememberChannel(selectionSlug(id, channels));
     // Out of (or into) the editor's project page by a full load (lib/editor-nav.ts).
-    navigate(channelSwitchHref(id, channels, pathname), router);
+    navigate(channelSwitchHref(id, channels, pathname, window.location.search), router);
   }
 
   async function pickOrg(id: string) {
@@ -166,6 +167,7 @@ export function ContextSwitcher({
                   tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
                 }))}
                 onPick={pickChannel}
+                disabled={busy}
               />
             )}
           </div>

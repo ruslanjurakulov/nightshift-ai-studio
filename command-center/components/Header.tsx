@@ -25,7 +25,7 @@ import type { CreditAccount } from "@/lib/credits";
 import { useLiveCreditsState } from "@/lib/credits-live";
 import type { AccountPlan } from "@/lib/account";
 import type { OrgSummary } from "@/lib/orgs";
-import { ALL_CHANNELS, unscopedScope, type ChannelScope, type ChannelSelection } from "@/lib/channels";
+import { ALL_CHANNELS, resolveSelection, unscopedScope, type ChannelScope, type ChannelSelection } from "@/lib/channels";
 import type { ChannelRow } from "@/lib/types";
 
 /**
@@ -77,6 +77,10 @@ export function Header({
   const { account, stale } = useLiveCreditsState(currentOrgId, credits, creditsReadAt);
 
   const pathname = usePathname();
+  // The shared layout's server props can be reused when a link changes the URL's channel.
+  const slug = pathname.split("/")[1];
+  const activeSelection = slug ? resolveSelection(slug, channels) : selection;
+  const activeScope = activeSelection === scope.selection ? scope : { ...scope, selection: activeSelection };
   const here = useCustomerCurrent();
 
   // Nightshift Studio is one workspace: its own bar replaces this one (the canvas portals its project bar into the
@@ -88,13 +92,13 @@ export function Header({
         <div className="cv-appbar-tools">
           {/* Nobody is stranded here: the workspace and channel pickers at every width (one combined picker on a phone), and
               the language, view and account controls the full sidebar would have given. */}
-          <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
+          <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={activeSelection} />
           <span className="hidden sm:contents">
             <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
-            <ChannelSwitcher channels={channels} selection={selection} />
+            <ChannelSwitcher channels={channels} selection={activeSelection} />
           </span>
           {operator ? <CreditBalanceChip account={account} /> : <CreditMenu account={account} plan={plan} stale={stale} />}
-          {operator ? <NotificationsCenter scope={scope} /> : <NotificationBell orgId={currentOrgId} channels={channels} />}
+          {operator ? <NotificationsCenter scope={activeScope} /> : <NotificationBell orgId={currentOrgId} channels={channels} />}
           <span className="hidden sm:contents">
             <LanguageSelector />
             <ThemeToggle />
@@ -134,10 +138,15 @@ export function Header({
             )}
           </nav>
           {/* The organization and channel, when there is more than one to choose between (each renders nothing otherwise). */}
-          <div className="order-last flex w-full min-w-0 items-center gap-2 empty:hidden sm:order-none sm:w-auto">
-            <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
-            <ChannelSwitcher channels={channels} selection={selection} />
-          </div>
+          {(orgs.length >= 2 || channels.length >= 2) && (
+            <div className="order-last flex w-full min-w-0 items-center gap-2 sm:order-none sm:w-auto">
+              <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={activeSelection} />
+              <span className="hidden sm:contents">
+                <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
+                <ChannelSwitcher channels={channels} selection={activeSelection} />
+              </span>
+            </div>
+          )}
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <span className="hidden sm:contents">
               <button
@@ -202,11 +211,11 @@ export function Header({
             is unchanged. They are spans rather than a `hidden` class on the control because `.btn-sky` sets
             its own display, which beats the utility. */}
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none sm:flex-nowrap sm:gap-3">
-          <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
+          <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={activeSelection} />
           <span className="hidden sm:contents">
             <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
             <CreditBalanceChip account={account} />
-            <ChannelSwitcher channels={channels} selection={selection} />
+            <ChannelSwitcher channels={channels} selection={activeSelection} />
             <button
               type="button"
               onClick={openPalette}
@@ -220,7 +229,7 @@ export function Header({
               <span className="tnum pill border border-[var(--color-border)] px-1.5 text-xs">⌘K</span>
             </button>
           </span>
-          <NotificationsCenter scope={scope} />
+          <NotificationsCenter scope={activeScope} />
           <span className="hidden sm:contents">
             <LanguageSelector />
             <ThemeToggle />

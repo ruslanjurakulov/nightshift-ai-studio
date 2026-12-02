@@ -249,6 +249,24 @@ describe("the owner's phone header", () => {
   });
 });
 
+describe("channel navigation", () => {
+  it("updates the desktop and mobile channel labels when the URL changes with the same layout props", () => {
+    pathname = "/chronos/brain";
+    const view = withI18n(<Header operator={false} channels={CHANNELS} selection="chronos" />);
+    const { rerender } = render(view);
+    expect(screen.getByRole("button", { name: /Select channel: Chronos Documentary Channel/ })).toBeTruthy();
+    pathname = "/extinct-world/brain";
+    rerender(withI18n(<Header operator={false} channels={CHANNELS} selection="chronos" />));
+    expect(screen.getByRole("button", { name: /Select channel: Extinct World/ })).toBeTruthy();
+    fireEvent.click(document.querySelector("[data-context-switcher]") as HTMLElement);
+    const sheet = screen.getByRole("dialog", { name: en.ownerShell.ctxLabel });
+    const selected = within(sheet).getByRole("button", { name: /Extinct World/ });
+    expect(selected.getAttribute("aria-current")).toBe("true");
+    fireEvent.click(selected);
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
 describe("owner shell copy", () => {
   it("is complete and the same shape in en, ru and uz", () => {
     const keys = (o: object) => Object.keys(o).sort();
