@@ -19,13 +19,6 @@
 .g3-danger { border-color: color-mix(in srgb, var(--color-fail) 55%, var(--ns-rule-strong)); color: var(--color-fail); }
 .g3-danger:hover { border-color: var(--color-fail); background: color-mix(in srgb, var(--color-fail) 10%, transparent); color: var(--color-fail); }
 
-/* ── Figures: a ledger strip of counts, ruled, no boxes ────────────────────── */
-.g3-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--ns-rule); }
-@media (min-width: 720px) { .g3-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.g3-figures > * { border-top: 0 !important; padding: 20px 20px 4px 0; min-width: 0; }
-@media (min-width: 720px) { .g3-figures > * + * { padding-left: 24px; border-left: 1px solid var(--ns-rule); } }
-.g3-figures .t-figure { font-size: clamp(2rem, 1.5rem + 1.8vw, 2.75rem); line-height: 1; letter-spacing: -0.02em; }
-
 /* ── Pipeline: lanes with a rundown of stages ──────────────────────────────── */
 .g3-lanes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .g3-lane { display: flex; flex-direction: column; gap: 16px; padding: 24px 0; border-top: 1px solid var(--ns-rule); }
@@ -71,24 +64,6 @@
 @media (max-width: 560px) {
   .g3-pass-agent { width: auto; }
   .g3-pass-count { margin-left: 0; flex-basis: 100%; padding-left: 26px; }
-}
-
-/* ── Tables that turn into readable lists on a phone ───────────────────────── */
-.g3-table { width: 100%; border-collapse: collapse; font-size: var(--ns-t-ui); }
-.g3-table thead th { padding: 0 12px 10px 0; text-align: left; font-size: var(--ns-t-label); font-weight: 500; color: var(--color-muted); border-bottom: 1px solid var(--ns-rule-strong); white-space: nowrap; }
-.g3-table tbody tr { border-bottom: 1px solid var(--ns-rule); transition: background-color var(--ns-dur-1) var(--ns-ease); }
-.g3-table tbody tr:hover { background: var(--ns-act-soft); }
-.g3-table td { padding: 14px 12px 14px 0; vertical-align: top; }
-.g3-table td:last-child, .g3-table th:last-child { padding-right: 0; }
-@media (max-width: 899px) {
-  .g3-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .g3-table, .g3-table tbody { display: block; }
-  .g3-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 18px 0; }
-  .g3-table td { display: block; padding: 0; min-width: 0; }
-  .g3-table td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: var(--ns-t-label); color: var(--color-muted); }
-  .g3-table td.g3-cell-main { grid-column: 1 / -1; }
-  .g3-table td.g3-cell-main::before, .g3-table td.g3-cell-status::before { display: none; }
-  .g3-table td.g3-cell-status { grid-column: 1 / -1; }
 }
 
 /* ── Approvals: the requests are the desk; the switch and the form are ruled ─ */

@@ -14,6 +14,7 @@ import type { SystemEventRow } from "@/lib/types";
 import { JobStatusLamp, type JobStatus } from "@/components/jobs/JobStatusLamp";
 import { CopyButton } from "@/components/feedback/CopyButton";
 import { relativeTime, statusTone, storedMs } from "@/lib/format";
+import "./job-queue.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -162,41 +163,41 @@ export default async function JobsPage() {
           <EmptyState>{t.jobs.empty}</EmptyState>
         ) : (
           <>
-            <table className="g3-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t.jobs.thJob}</th>
-                  <th scope="col">{t.jobs.thAgents}</th>
-                  <th scope="col">{t.jobs.thLatest}</th>
-                  <th scope="col">{t.jobs.thStarted}</th>
-                  <th scope="col">{t.jobs.thCompleted}</th>
-                  <th scope="col">{t.jobs.thDuration}</th>
-                  <th scope="col">{t.jobs.thStatus}</th>
+            <table className="g3-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">{t.jobs.thJob}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thAgents}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thLatest}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thStarted}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thCompleted}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thDuration}</th>
+                  <th scope="col" role="columnheader">{t.jobs.thStatus}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {jobs.map((j) => (
-                  <tr key={`${j.keyedBy}-${j.id}`}>
-                    <td className="g3-cell-main" data-label={t.jobs.thJob}>
+                  <tr key={`${j.keyedBy}-${j.id}`} role="row">
+                    <td className="g3-cell-main" role="cell" data-label={t.jobs.thJob}>
                       <div className="flex min-w-0 items-center gap-1">
                         <span className="mono min-w-0 truncate text-sm text-[var(--color-fg)]">{j.id}</span>
                         <CopyButton value={j.id} label={j.id} />
                       </div>
                       <div className="g3-sub">{j.keyedBy === "job_id" ? t.jobs.byJobId : t.jobs.byVideo}</div>
                     </td>
-                    <td data-label={t.jobs.thAgents}>
+                    <td role="cell" data-label={t.jobs.thAgents}>
                       <div className="tnum text-sm text-[var(--color-primary)]">
                         {j.agents.length ? j.agents.join(", ") : t.common.system}
                       </div>
                       <div className="tnum g3-sub">{fmt(t.jobs.eventsN, { n: j.events })}</div>
                     </td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thLatest}>{j.latestEvent}</td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thStarted}>{j.firstRecordedAt ? relativeTime(j.firstRecordedAt, locale) : t.common.dash}</td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thCompleted}>
+                    <td className="tnum g3-sub" role="cell" data-label={t.jobs.thLatest}>{j.latestEvent}</td>
+                    <td className="tnum g3-sub" role="cell" data-label={t.jobs.thStarted}>{j.firstRecordedAt ? relativeTime(j.firstRecordedAt, locale) : t.common.dash}</td>
+                    <td className="tnum g3-sub" role="cell" data-label={t.jobs.thCompleted}>
                       {j.lastRecordedAt ? relativeTime(j.lastRecordedAt, locale) : t.common.dash}
                     </td>
-                    <td className="tnum g3-sub" data-label={t.jobs.thDuration}>{j.durationMs === null ? t.common.dash : durationLabel(j.durationMs)}</td>
-                    <td className="g3-cell-status" data-label={t.jobs.thStatus}>
+                    <td className="tnum g3-sub" role="cell" data-label={t.jobs.thDuration}>{j.durationMs === null ? t.common.dash : durationLabel(j.durationMs)}</td>
+                    <td className="g3-cell-status" role="cell" data-label={t.jobs.thStatus}>
                       <JobStatusLamp status={j.status} />
                     </td>
                   </tr>
