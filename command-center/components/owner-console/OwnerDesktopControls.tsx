@@ -16,6 +16,7 @@ export function OwnerDesktopControls() {
   const dialog = useRef<HTMLDialogElement>(null);
   const normalized = normalizeQuery(query);
   const toolLabels: Record<OwnerToolPath, string> = {
+    "/command-center": c.tools.commandCenter,
     "/owner-analytics": d.title,
     "/owner-analytics/users": c.tools.analyticsUsers,
     "/owner-analytics/usage": c.tools.analyticsUsage,
@@ -26,6 +27,8 @@ export function OwnerDesktopControls() {
     "/owner-analytics/tax": d.tabTax,
     "/customers": c.tools.customers,
     "/providers": c.tools.providers,
+    "/models": c.tools.modelRegistry,
+    "/developers": t.nav.developers,
     "/model-keys": c.tools.modelKeys,
     "/margin": c.tools.margin,
     "/billing": c.tools.billing,
@@ -35,6 +38,7 @@ export function OwnerDesktopControls() {
     "/jobs": c.tools.jobs,
     "/security": c.tools.security,
     "/audit": c.tools.audit,
+    "/design": t.nav.design,
   };
   const sections = OWNER_SECTIONS.map(({ key, href }) => ({ href, label: c.nav[key], group: "" }));
   const tools = (Object.entries(toolLabels) as [OwnerToolPath, string][]).map(([path, label]) => ({

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
-import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
+import { BRAIN_BRIEF_EVENT, BRAIN_RESET_EVENT, onBrainActivity, onBrainHandoff, type BrainPhase } from "@/lib/brain/canvas-events";
 import { STUDIO_SPLIT } from "@/lib/brain/dock-nav";
 import { StudioAiDock } from "@/components/brain/StudioAiDock";
 import { StudioScenarioContext, type ScenarioOffer } from "./scenario-offer";
@@ -121,6 +121,17 @@ export function StudioSplit({
     lastDockEntry.current = dockEntry;
     if (dockEntry === "new" && previous !== dockEntry) setTab("chat");
   }, [dockEntry, setTab]);
+  useEffect(() => {
+    const reset = () => {
+      current.current = null;
+      focusReviewFor.current = null;
+      setPhase(null);
+      setHasPlan(false);
+      setTab("chat");
+    };
+    window.addEventListener(BRAIN_RESET_EVENT, reset);
+    return () => window.removeEventListener(BRAIN_RESET_EVENT, reset);
+  }, [setTab]);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
     const m = window.matchMedia(NARROW);

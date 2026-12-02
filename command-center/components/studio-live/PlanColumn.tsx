@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { coerceBrief } from "@/lib/studio/liveGraph";
-import { BRAIN_BRIEF_EVENT, onBrainActivity, onBrainHandoff, type BrainActivity, type BrainHandoff } from "@/lib/brain/canvas-events";
+import { BRAIN_BRIEF_EVENT, BRAIN_RESET_EVENT, onBrainActivity, onBrainHandoff, type BrainActivity, type BrainHandoff } from "@/lib/brain/canvas-events";
 import { adoptSession, enteringIds, initialView, parseViewMemory, VIEW_MEMORY_KEY, viewOnSend, type ColumnView, type ViewMemory } from "@/lib/studio/planBoard";
 import { planItems } from "@/lib/studio/planGrid";
 import { hasLitStep, type BoardInput } from "@/lib/studio/boardModel";
@@ -303,6 +303,21 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   // (the brief's handoff: the truth after a refresh), then from the URL's `&film=` (a refresh before the brief is read, or a handoff
   // the server did not record). Each only for this conversation: another one's film is never drawn under it.
   const [heard, setHeard] = useState<BrainHandoff | null>(null);
+  useEffect(() => {
+    const reset = () => {
+      sessionRef.current = null;
+      awaiting.current = false;
+      freshStart.current = false;
+      setOwn({ sid: null });
+      setActivity(null);
+      setHeard(null);
+      setNoAnswer(false);
+      setAnnounce("");
+      setEnter(NONE);
+    };
+    window.addEventListener(BRAIN_RESET_EVENT, reset);
+    return () => window.removeEventListener(BRAIN_RESET_EVENT, reset);
+  }, []);
   const urlFilmRaw = params?.get("film") ?? null;
   const urlFilm = url !== null && url === session && urlFilmRaw && SESSION.test(urlFilmRaw) ? urlFilmRaw.toLowerCase() : null;
   const briefFilm = brief?.handoff?.kind === "film" ? brief.handoff.filmId.toLowerCase() : null;

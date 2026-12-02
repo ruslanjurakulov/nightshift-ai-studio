@@ -1000,11 +1000,16 @@
 /* Report and administration pages opened from Owner Command use its cards, typography and spacing. */
 .oc-detail {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: 12px;
+  padding: .75rem clamp(.625rem, 1.45vw, 1.03rem) 1.25rem;
 }
 .oc-detail .oc-detail-back { justify-self: start; min-height: 36px; }
+@media (pointer: coarse) {
+  .oc-detail .oc-detail-back { min-height: 44px; }
+}
 .oc-detail > .rhythm, .oc-detail :is(.g4-stack, .g5-stack) { --ns-gap: 12px; gap: 12px; }
 .oc-detail :is(.ns-pagehead, .oa-head) {
   padding: clamp(12px, 2vw, 20px);

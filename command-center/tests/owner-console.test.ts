@@ -20,6 +20,8 @@ describe("the Owner Console's map", () => {
     expect(ownerToolAt("/owner/users/tools/customers/extra")).toBeNull();
     expect(ownerToolFromChannelUrl("/chronos/billing", "?period=7d")).toBeNull();
     expect(ownerToolFromChannelUrl("/chronos/providers", "?yt=connected")).toBeNull();
+    expect(ownerToolFromChannelUrl("/chronos/models", "?view=manage")).toBeNull();
+    expect(ownerToolFromChannelUrl("/chronos/command-center", "")).toBeNull();
     expect(ownerToolFromChannelUrl("/chronos/studio", "?ai=new")).toBeNull();
   });
   it("has the eight sections, in order, under /owner", () => {
