@@ -223,6 +223,7 @@
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
+.g4 .g4-logs > .g4-log-empty { display: block; padding: 24px; }
 .g4 .g4-logs .g4-log-meta { white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .g4 .g4-logs .g4-log-data { color: var(--color-muted); overflow-wrap: anywhere; font-size: 0.8125rem; }
 @media (min-width: 1024px) {
