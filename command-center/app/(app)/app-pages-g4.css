@@ -62,7 +62,7 @@
 .g4 .section-open.ns-desk > .section-head { margin-bottom: 1.25rem; }
 
 /* ── Ruled list for dense data ─────────────────────────────────────────────── */
-.g4 .g4-table-wrap { width: 100%; }
+.g4 .g4-table-wrap { width: 100%; container: g4-data-list / inline-size; }
 .g4 .g4-table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
 .g4 .g4-table th {
   padding: 10px 16px 10px 0;
@@ -89,7 +89,8 @@
 .g4 .g4-cell-value { min-width: 0; overflow-wrap: anywhere; }
 .g4 .g4-muted { color: var(--color-muted); }
 .g4 .g4-small { font-size: 0.8125rem; line-height: 1.45; }
-@media (max-width: 767px) {
+/* Ten-column reports need the stacked rows when the work area is narrow, even beside a desktop rail. */
+@container g4-data-list (max-width: 900px) {
   .g4 .g4-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .g4 .g4-table, .g4 .g4-table tbody { display: block; }
   .g4 .g4-table tr {
