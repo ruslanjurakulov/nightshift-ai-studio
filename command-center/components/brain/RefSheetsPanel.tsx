@@ -48,8 +48,18 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
   const [attachedAt, setAttachedAt] = useState<number | null>(null);
   /** The approved view whose "Make another" asked first (an approved picture is never thrown away in one click). */
   const [replacing, setReplacing] = useState<string | null>(null);
-  /** Views whose picture could not be shown: no Approve for a picture nobody saw (Pixel 4). */
-  const [unseen, setUnseen] = useState<Set<string>>(new Set());
+  /** The exact asset whose image loaded in each view. An updated sheet must load its replacement first. */
+  const [shownImages, setShownImages] = useState<Map<string, string>>(new Map());
+  const recordImage = useCallback((viewId: string, assetId: string, shown: boolean) => {
+    setShownImages((images) => {
+      const current = images.get(viewId) === assetId;
+      if (current === shown) return images;
+      const next = new Map(images);
+      if (shown) next.set(viewId, assetId);
+      else next.delete(viewId);
+      return next;
+    });
+  }, []);
   const [enlarged, setEnlarged] = useState<string | null>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
@@ -211,14 +221,10 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
                       <li key={v.view} className={`flex min-w-0 flex-col gap-1 ${big ? "col-span-full" : ""}`} data-view={v.view} data-status={v.status}>
                         <p className="text-xs font-semibold">{view}</p>
                         {v.asset_id && (
-                          <SheetImage assetId={v.asset_id} alt={fmt(c.imageAlt, { view: c.viewsLower[v.view], name: name(s.character_id, s.stage) })}
+                          <SheetImage key={v.asset_id} viewId={id} assetId={v.asset_id} alt={fmt(c.imageAlt, { view: c.viewsLower[v.view], name: name(s.character_id, s.stage) })}
                             unavailable={c.imageUnavailable} reloadLabel={c.reloadImage} big={big}
                             toggleLabel={fmt(big ? c.shrink : c.enlarge, { view })} onToggle={() => setEnlarged(big ? null : id)}
-                            onShown={(ok) => setUnseen((u) => {
-                              const n = new Set(u);
-                              if (ok) n.delete(id); else n.add(id);
-                              return n.size === u.size && [...n].every((x) => u.has(x)) ? u : n;
-                            })} />
+                            onShown={recordImage} />
                         )}
                         <p className="text-xs">
                           {v.status === "making" && <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full bg-current motion-safe:animate-pulse" />}
@@ -234,7 +240,7 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-2">
-                            {v.status === "ready" && !unseen.has(id) && (
+                            {v.status === "ready" && v.asset_id && shownImages.get(id) === v.asset_id && (
                               <button type="button" className="btn-primary min-h-11 whitespace-normal px-3 text-sm" disabled={busy} onClick={() => void mark(s, v, "approve")}>{c.approve}</button>
                             )}
                             {(v.status === "ready" || v.status === "approved" || v.status === "failed") && (
@@ -305,21 +311,22 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
  * 16:9 white-background figure is small in a 300 px dock). One that cannot be shown says so, offers a reload, and tells the panel,
  * which then offers no Approve for it.
  */
-function SheetImage({ assetId, alt, unavailable, reloadLabel, big, toggleLabel, onToggle, onShown }: {
-  assetId: string; alt: string; unavailable: string; reloadLabel: string; big: boolean; toggleLabel: string; onToggle: () => void; onShown: (ok: boolean) => void;
+function SheetImage({ viewId, assetId, alt, unavailable, reloadLabel, big, toggleLabel, onToggle, onShown }: {
+  viewId: string; assetId: string; alt: string; unavailable: string; reloadLabel: string; big: boolean; toggleLabel: string;
+  onToggle: () => void; onShown: (viewId: string, assetId: string, shown: boolean) => void;
 }) {
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    onShown(viewId, assetId, false);
     setSrc(undefined);
     fetch(`/api/media/${encodeURIComponent(assetId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { urls?: Record<string, string> } | null) => { if (live) setSrc(d?.urls?.display ?? d?.urls?.thumb ?? d?.urls?.original ?? null); })
       .catch(() => { if (live) setSrc(null); });
     return () => { live = false; };
-  }, [assetId, attempt]);
-  useEffect(() => { if (src !== undefined) onShown(src !== null); }, [src, onShown]);
+  }, [viewId, assetId, attempt, onShown]);
   if (src === undefined) return <div className="aspect-video w-full rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)]" aria-hidden />;
   if (!src) {
     return (
@@ -332,7 +339,10 @@ function SheetImage({ assetId, alt, unavailable, reloadLabel, big, toggleLabel, 
   return (
     <button type="button" className="block w-full rounded-[var(--ns-r-frame)] p-0" aria-expanded={big} aria-label={toggleLabel} onClick={onToggle}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived library link, not a static asset next/image can cache */}
-      <img src={src} alt={alt} onError={() => setSrc(null)} className="aspect-video w-full rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)] object-contain" />
+      <img src={src} alt={alt} onLoad={() => onShown(viewId, assetId, true)} onError={() => {
+        onShown(viewId, assetId, false);
+        setSrc(null);
+      }} className="aspect-video w-full rounded-[var(--ns-r-frame)] bg-[var(--color-panel-2)] object-contain" />
     </button>
   );
 }
