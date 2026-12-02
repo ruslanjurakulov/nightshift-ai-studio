@@ -108,16 +108,16 @@ export function SeriesBoard({
     }
   }
 
-  const input = "ns-field w-full";
-  const label = "flex flex-col gap-1.5";
+  const input = "ns-field w-full min-w-0";
+  const label = "flex min-w-0 flex-col gap-1.5";
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <section className="ns-desk g2-desk g2-wizard" aria-labelledby="series-create-title">
         <h2 id="series-create-title" className="g2-h2 mb-5">
           {s.create}
         </h2>
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <label className={label}>
             <span className="g2-label">{s.name}</span>
             <input
@@ -137,7 +137,7 @@ export function SeriesBoard({
               ))}
             </select>
           </label>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.niche}</span>
               <input className={input} value={form.niche} onChange={(e) => set("niche", e.target.value)} />
@@ -147,7 +147,7 @@ export function SeriesBoard({
               <input className={input} value={form.format} placeholder={s.formatPh} onChange={(e) => set("format", e.target.value)} />
             </label>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.longPerWeek}</span>
               <input className={input} type="number" min={0} value={form.long_per_week} onChange={(e) => set("long_per_week", e.target.value)} />
@@ -177,7 +177,7 @@ export function SeriesBoard({
               ))}
             </select>
           </label>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.visualStyle}</span>
               <input className={input} value={form.visual_style} onChange={(e) => set("visual_style", e.target.value)} />

@@ -187,8 +187,8 @@ describe("notifications panel", () => {
   });
 });
 
-describe("section panel shell", () => {
-  it("has one way out for the keyboard: the scrim is not a tab stop or announced", () => {
+describe("operator workspace pages", () => {
+  it("has one in-app back button with no modal close control or scrim", () => {
     pathname = "/chronos/agents";
     render(
       withI18n(
@@ -197,14 +197,13 @@ describe("section panel shell", () => {
         </SectionShell>,
       ),
     );
-    const closers = screen.getAllByRole("button", { name: dictionaries.en.ops.shortcutsClose });
-    // The scrim is aria-hidden, so only the ✕ is exposed — and only it is tabbable.
-    expect(closers).toHaveLength(1);
-    const scrim = document.querySelector<HTMLButtonElement>('button[aria-hidden="true"]');
-    expect(scrim?.tabIndex).toBe(-1);
+    expect(screen.getByRole("button", { name: dictionaries.en.navigation.back })).toBeTruthy();
+    expect(document.querySelector(".operator-workspace")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: dictionaries.en.ops.shortcutsClose })).toBeNull();
+    expect(document.querySelector(".section-scrim")).toBeNull();
   });
 
-  it("Escape still returns to the Command Center when no dialog is open", () => {
+  it("keeps the same page when Escape is pressed with no overlay open", () => {
     pathname = "/chronos/agents";
     render(
       withI18n(
@@ -214,6 +213,6 @@ describe("section panel shell", () => {
       ),
     );
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(push).toHaveBeenCalledWith("/chronos/command-center");
+    expect(push).not.toHaveBeenCalled();
   });
 });

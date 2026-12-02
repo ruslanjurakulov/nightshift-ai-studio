@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { ALL_SECTIONS, HOME } from "@/lib/navigation";
+import { ALL_SECTIONS, HOME, STUDIO_SCREENS } from "@/lib/navigation";
 import { PageNav } from "@/components/navigation/PageNav";
 import { SectionTabs } from "@/components/navigation/SectionTabs";
 import { CustomerStudioNav } from "@/components/navigation/CustomerStudioNav";
@@ -12,21 +12,13 @@ import { StudioMovedNotice } from "@/components/studio-hub/StudioMovedNotice";
 import { useShell } from "@/components/shell/ShellContext";
 import { PageTransition } from "@/components/motion/PageTransition";
 import { navigate } from "@/lib/editor-nav";
+import "@/components/shell/workspace-palette.css";
 
 export { HOME };
 
 /**
- * How a screen presents itself, following the direction's own two screens.
- *
- * The Command Center is the ground floor: a full-width card, nothing behind it
- * to go back to, so no close control.
- *
- * Every other section opened FROM it is presented the way the direction
- * presents its panel — a narrower surface centred over a dimmed ground,
- * arriving through <PageTransition> (after a click only; the first paint is
- * never held back), with the ✕ in its corner and a back arrow with breadcrumbs
- * opposite it. Escape closes it too, because a panel that only closes by mouse
- * is half a panel.
+ * The shared workspace frame. Studio keeps its own presentation and the
+ * operator tools use an in-flow breadcrumb above their content.
  */
 export function SectionShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -39,17 +31,18 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
   const { operator } = useShell();
   // Below a section (/videos/<id>): the way back is worth a row of its own.
   const nested = pathname.split("/").filter(Boolean).length > 2;
-  // "All sections" is a bottom-bar tab, not a panel opened from the Command Center: on a phone its back arrow,
-  // trail and ✕ only repeat the tab bar, so that row is left out there. Only this page; every other keeps it.
+  // The phone already has a tab that identifies the section directory.
   const tabPage = pathname === path(ALL_SECTIONS);
   // The Studio's workspace (/studio with no ?shelf=): Escape there closes what the Studio opened (a step's details, a menu), never the
   // page. Its list views (?shelf=) and its other pages (/studio/look) are pages like any other and keep the old behaviour.
   const studio = pathname === path("/studio");
+  const studioPanel = operator && STUDIO_SCREENS.some((href) => {
+    const route = path(href);
+    return pathname === route || pathname.startsWith(route + "/");
+  });
 
   useEffect(() => {
-    // A customer's screens are pages, not panels over a dashboard: Escape
-    // has nothing to close, and must not eject them to the Command Center.
-    if (isHome || !operator) return;
+    if (!studioPanel) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       // Read at the key press, not as a hook: the query is not a reason to re-render every section page.
@@ -69,7 +62,7 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isHome, home, router, operator, studio]);
+  }, [home, router, studio, studioPanel]);
 
   // Nightshift Studio is a workspace, not a panel: it fills the window beside the rail, for everyone, with no card, scrim or ✕
   // around it (the canvas has its own bar). Its list views (?shelf=) draw their own inset.
@@ -110,6 +103,19 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (!studioPanel) {
+    return (
+      <PageTransition className="operator-workspace mx-auto w-full max-w-[1440px]">
+        <div className={tabPage ? "mb-4 hidden sm:block" : "mb-4"}>
+          <PageNav />
+        </div>
+        <SectionTabs />
+        <StudioMovedNotice />
+        {children}
+      </PageTransition>
+    );
+  }
+
   return (
     <>
       {/* The ground the panel opened over. Clicking it closes, as a scrim does.
@@ -127,7 +133,7 @@ export function SectionShell({ children }: { children: React.ReactNode }) {
           {/* The panel's own bar: where you are and the way back on the left,
               the ✕ on the right. In flow rather than pinned to the corners, so
               neither can sit on top of the page's title or its actions. */}
-          <div className={`-mt-1 mb-5 items-center justify-between gap-3 sm:-mt-2 ${tabPage ? "hidden sm:flex" : "flex"}`}>
+          <div className="-mt-1 mb-5 flex items-center justify-between gap-3 sm:-mt-2">
             <PageNav />
             <button
               type="button"

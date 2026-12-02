@@ -439,7 +439,7 @@ describe("customer page frame", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("keeps the operator's panel and its ✕", () => {
+  it("keeps the existing Studio tool panel and its close control", () => {
     pathname = "/chronos/videos";
     render(
       withI18n(
@@ -451,9 +451,10 @@ describe("customer page frame", () => {
       ),
     );
     expect(screen.getByRole("button", { name: en.ops.shortcutsClose })).toBeTruthy();
+    expect(document.querySelector(".operator-workspace")).toBeNull();
   });
 
-  it("an operator's Escape in the Studio closes the Studio's own things, never the page (Pixel H5); elsewhere it still ejects", () => {
+  it("keeps Escape scoped to existing Studio behavior", () => {
     for (const where of ["/chronos/studio"]) {
       pathname = where;
       push.mockClear();
