@@ -6,6 +6,8 @@ export default async function OwnerLoading() {
   const { t } = await getDictionary();
   return (
     <div className="oc-page">
+      {/* Next's prefetched route can clear the tab title until the report's metadata is ready. */}
+      <title>{`${t.ownerConsole.title} · Nightshift`}</title>
       <p className="oc-loading-status" role="status">{t.ux.loading}</p>
       <LoadingGrace className="oc-loading-layout">
         <div className="oc-kpis" aria-hidden>
