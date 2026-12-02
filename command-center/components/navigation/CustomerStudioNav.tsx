@@ -26,6 +26,7 @@ function StudioLinks() {
   if (!inStudio) return null;
 
   const [, , section, detail, id] = pathname.split("/");
+  const compactDestinations = !detail && ["create", "library", "trends"].includes(section);
   const shelf = search.has("shelf");
   const workbench = section === "studio" && !detail && !shelf;
   const requested = search.get("view");
@@ -54,7 +55,11 @@ function StudioLinks() {
 
   return (
     <nav aria-label={t.studioCanvas.rail.label} className="studio-workspace-nav">
-      <div className="studio-workspace-bar" data-single-mode={modes.length === 1 ? "" : undefined}>
+      <div
+        className="studio-workspace-bar"
+        data-single-mode={modes.length === 1 ? "" : undefined}
+        data-compact-destinations={compactDestinations ? "" : undefined}
+      >
         <div className="studio-workspace-modes">
           {modes.map(({ href, label, icon: Icon, current }) => (
             <Link key={href} href={href} className="studio-workspace-link" aria-current={current ? "page" : undefined}>
