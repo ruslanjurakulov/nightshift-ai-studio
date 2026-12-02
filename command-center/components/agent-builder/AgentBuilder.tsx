@@ -83,6 +83,7 @@ export function AgentBuilder(props: { providerPreviews: ProviderPreviews; copy: 
 }
 
 function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: ProviderPreviews; copy: AgentBuilderCopy }) {
+  const screen = copy.screen;
   const [graph, setGraph] = useState<AgentWorkflow>(createCampaignWorkflow);
   const [source, setSource] = useState("brand");
   const [target, setTarget] = useState("prompt");
@@ -139,7 +140,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
   const reasonText = (reason: string) => { const key = connectionReason(reason); return key ? copy.reasons[key] : reason; };
   const generatePlan = () => {
     const planned = planCreativeRequest(requestText, planType);
-    if (!planned.ok) { setNotice("Planner refused request: " + planned.error); return; }
+    if (!planned.ok) { setNotice(fmt(screen.plannerError, { reason: planned.error })); return; }
     setGraph(planned.workflow);
     setPositions({});
     relayout();
@@ -147,7 +148,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     setSavedVersion(null);
     setSource("");
     setTarget("");
-    setNotice("Offline draft prepared: " + planned.intent + ". No AI APIs, execution or spending.");
+    setNotice(screen.planned);
   };
   const addConnection = () => {
     const outcome = checkConnection(graph, source, target);
@@ -159,7 +160,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     const next = addNode(graph, newType);
     if (next === graph) return;
     setGraph(next);
-    setNotice("Node added to workspace.");
+    setNotice(screen.nodeAdded);
     // The new card lands on its grid slot, often outside the current view: bring it in.
     setFitRequest(r => ({ n: r.n + 1, id: next.nodes[next.nodes.length - 1].id }));
   };
@@ -259,7 +260,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
   }), [copy]);
   const exportPlan = () => {
     if (empty) { setNotice(copy.emptyReason); return; }
-    if (!report.ok) { setNotice("Fix graph validation errors before exporting."); return; }
+    if (!report.ok) { setNotice(screen.fixExport); return; }
     const content = exportWorkflowDraft(graph, positions);
     const file = new Blob([content], { type: "application/json" });
     const url = URL.createObjectURL(file);
@@ -268,21 +269,21 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     anchor.download = "nightshift-workflow-draft.json";
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice("Draft plan downloaded. Nothing was executed or published.");
+    setNotice(screen.downloaded);
   };
   const saveCloudDraft = async () => {
     if (empty) { setNotice(copy.emptyReason); return; }
-    if (!report.ok) { setNotice("Fix workflow validation before saving."); return; }
+    if (!report.ok) { setNotice(screen.fixSave); return; }
     setCloudBusy(true);
     try {
       const body = JSON.stringify({ id: savedId, expectedVersion: savedVersion, document: JSON.parse(exportWorkflowDraft(graph, positions)) });
       const res = await fetch("/api/agent-builder/drafts", { method:"POST", headers:{ "Content-Type":"application/json" }, credentials:"same-origin", body });
       const out: { id?:string;version?:number;error?:string } = await res.json();
-      if (!res.ok || !out.id || !out.version) { setNotice("Cloud save unavailable: " + (out.error || String(res.status))); return; }
+      if (!res.ok || !out.id || !out.version) { setNotice(fmt(screen.saveUnavailable, { reason: out.error || String(res.status) })); return; }
       setSavedId(out.id);
       setSavedVersion(out.version);
-      setNotice("Private draft saved as version " + out.version + ". No workflow was executed.");
-    } catch { setNotice("Cloud save failed. Your local draft is unchanged."); }
+      setNotice(fmt(screen.saved, { version: out.version }));
+    } catch { setNotice(screen.saveFailed); }
     finally { setCloudBusy(false); }
   };
   const listCloudDrafts = async () => {
@@ -290,11 +291,11 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     try {
       const res = await fetch("/api/agent-builder/drafts", { credentials:"same-origin", cache:"no-store" });
       const out: { drafts?: Array<{id:string;name:string;current_version:number}>; error?:string } = await res.json();
-      if (!res.ok || !Array.isArray(out.drafts)) { setNotice("Saved drafts unavailable: " + (out.error || String(res.status))); return; }
+      if (!res.ok || !Array.isArray(out.drafts)) { setNotice(fmt(screen.listUnavailable, { reason: out.error || String(res.status) })); return; }
       setRemoteDrafts(out.drafts);
       setChosenDraft(out.drafts[0]?.id || "");
-      setNotice(out.drafts.length ? "Select a saved workflow to load." : "No saved drafts were found.");
-    } catch { setNotice("Could not load draft list."); }
+      setNotice(out.drafts.length ? screen.selectSaved : screen.noDrafts);
+    } catch { setNotice(screen.listFailed); }
     finally { setCloudBusy(false); }
   };
   const loadCloudDraft = async () => {
@@ -303,7 +304,7 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
     try {
       const res = await fetch("/api/agent-builder/drafts/" + encodeURIComponent(chosenDraft), { credentials:"same-origin", cache:"no-store" });
       const out: { draft?:{id:string;current_version:number}; revision?:{document:unknown}; error?:string } = await res.json();
-      if (!res.ok || !out.draft || !out.revision) { setNotice("Load failed: " + (out.error || String(res.status))); return; }
+      if (!res.ok || !out.draft || !out.revision) { setNotice(fmt(screen.loadFailed, { reason: out.error || String(res.status) })); return; }
       const imported = importWorkflowDraft(JSON.stringify(out.revision.document));
       setGraph(imported.workflow);
       setPositions(imported.positions);
@@ -311,33 +312,33 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
       setSource(""); setTarget("");
       setSavedId(out.draft.id);
       setSavedVersion(out.draft.current_version);
-      setNotice("Private cloud draft restored. This did not execute anything.");
-    } catch { setNotice("Invalid or unavailable cloud draft."); }
+      setNotice(screen.loaded);
+    } catch { setNotice(screen.invalidCloud); }
     finally { setCloudBusy(false); }
   };
   const deleteCloudDraft = async () => {
     if (!chosenDraft) return;
     const chosen = remoteDrafts.find(d => d.id === chosenDraft);
-    if (!window.confirm("Delete the private draft \u201c" + (chosen?.name ?? "") + "\u201d and all of its saved versions? This cannot be undone.")) return;
+    if (!window.confirm(fmt(screen.confirmDelete, { name: chosen?.name ?? "" }))) return;
     setCloudBusy(true);
     try {
       const res = await fetch("/api/agent-builder/drafts/" + encodeURIComponent(chosenDraft), { method:"DELETE", credentials:"same-origin" });
       const out: { deleted?:string; error?:string } = await res.json();
-      if (!res.ok || out.deleted !== chosenDraft) { setNotice("Delete failed: " + (out.error || String(res.status))); return; }
+      if (!res.ok || out.deleted !== chosenDraft) { setNotice(fmt(screen.deleteFailed, { reason: out.error || String(res.status) })); return; }
       const rest = remoteDrafts.filter(d => d.id !== chosenDraft);
       setRemoteDrafts(rest);
       setChosenDraft(rest[0]?.id || "");
       // The canvas keeps the plan; it is no longer tied to the deleted cloud draft, so the next save starts a new one.
       if (savedId === chosenDraft) { setSavedId(null); setSavedVersion(null); }
-      setNotice("Private draft deleted with all of its versions. Your canvas is unchanged.");
-    } catch { setNotice("Could not delete the draft."); }
+      setNotice(screen.deleted);
+    } catch { setNotice(screen.deleteUnavailable); }
     finally { setCloudBusy(false); }
   };
   const importPlan = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > 150_000) { setNotice("File too large (150 KB maximum)."); return; }
+    if (file.size > 150_000) { setNotice(screen.fileTooLarge); return; }
     try {
       const draft = importWorkflowDraft(await file.text());
       setGraph(draft.workflow);
@@ -347,72 +348,69 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
       setSavedVersion(null);
       setSource("");
       setTarget("");
-      setNotice("Validated workflow draft imported. No execution or server upload.");
+      setNotice(screen.imported);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Invalid workflow draft");
+      setNotice(error instanceof Error ? error.message : screen.invalidDraft);
     }
   };
   return <main className={styles.page}>
     <header className={styles.top}>
       <Link href="/" className={styles.brand}>N<span>IGHTSHIFT</span></Link>
-      <div className={styles.topRight}><span>AGENT BUILDER / PREVIEW ONLY</span><Link href="/studio">Studio</Link></div>
+      <div className={styles.topRight}><span>{screen.preview}</span><Link href="/studio">{screen.studio}</Link></div>
     </header>
     <section className={styles.hero}>
-      <div className={styles.eyebrow}>SYSTEMS / AUTOMATION / GRAPH 001</div>
-      <h1>Build the workflow.<br/><em>Own the process.</em></h1>
-      <p>Connect typed creative nodes. Validate your workflow before any model runs, credits are spent, or assets are exported.</p>
+      <h1>{screen.title}</h1>
+      <p>{screen.summary}</p>
     </section>
     <div className={styles.workspace}>
       <aside className={styles.controls}>
-        <div className={styles.sectionTitle}>00 / Agent Planner (offline preview)</div>
-        <label>Creative request<textarea className={styles.planInput} maxLength={500} rows={3} placeholder="Create a brand ad image using my approved product details" value={requestText} onChange={e => setRequestText(e.target.value)}/></label>
-        <label>Output type<select value={planType} onChange={e => setPlanType(e.target.value as CreativeIntent)}><option value="image">Image</option><option value="video">Video</option><option value="vector">Vector / SVG</option></select></label>
-        <button type="button" onClick={generatePlan} disabled={!requestText.trim()}>Build safe workflow draft</button>
-        <p className={styles.disclaimer}>Rule-based planner, not an LLM. It generates an editable template and does not execute the request or choose an API provider.</p>
-        <div className={styles.sectionTitle}>00B / Direct model provider review</div>
-        <label>Original API source<select value={provider} onChange={e => setProvider(e.target.value as DirectProvider)}>
+        <h2 className={styles.sectionTitle}>{screen.planner}</h2>
+        <label>{screen.request}<textarea className={styles.planInput} maxLength={500} rows={3} placeholder={screen.requestExample} value={requestText} onChange={e => setRequestText(e.target.value)}/></label>
+        <label>{screen.outputType}<select value={planType} onChange={e => setPlanType(e.target.value as CreativeIntent)}><option value="image">{screen.image}</option><option value="video">{screen.video}</option><option value="vector">{screen.vector}</option></select></label>
+        <button type="button" onClick={generatePlan} disabled={!requestText.trim()}>{screen.buildDraft}</button>
+        <p className={styles.disclaimer}>{screen.plannerHint}</p>
+        <h2 className={styles.sectionTitle}>{screen.providers}</h2>
+        <label>{screen.provider}<select value={provider} onChange={e => setProvider(e.target.value as DirectProvider)}>
           <option value="ideogram">Ideogram — Vector / SVG</option>
           <option value="byteplus">BytePlus ModelArk — Seedance video</option>
         </select></label>
-        {"error" in providerPreview ? <p className={styles.disclaimer}>Provider selection invalid.</p> : <div className={styles.providerPreview}>
-          <strong>{providerPreview.capability.toUpperCase()} · INTEGRATION PLANNED</strong>
-          <p>Price: not quoted. Real provider access: disabled.</p>
+        {"error" in providerPreview ? <p className={styles.disclaimer}>{screen.invalidProvider}</p> : <div className={styles.providerPreview}>
+          <strong>{fmt(screen.integrationPlanned, { capability: screen[providerPreview.capability] })}</strong>
+          <p>{screen.integrationState}</p>
           <ul>{providerPreview.blockers.slice(0,3).map(b => <li key={b}>{b}</li>)}</ul>
         </div>}
-        <p className={styles.disclaimer}>No paid model requests are possible from this screen.</p>
-        <div className={styles.sectionTitle}>01 / Workflow</div>
-        <label>Workflow name<input maxLength={120} value={graph.name} onChange={e => setGraph(prev => ({...prev, name:e.target.value}))}/></label>
-        <div className={styles.sectionTitle}>{copy.addSection}</div>
-        <label>Node type<select value={newType} onChange={e => setNewType(e.target.value as NodeType)}>{NODE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
-        <button type="button" onClick={add}>+ Add node</button>
-        <div className={styles.sectionTitle}>03 / Connect nodes</div>
-        <label>{copy.from}<select value={source} onChange={e => setSource(e.target.value)}><option value="">Choose source</option>{graph.nodes.map(n => <option key={n.id} value={n.id}>{n.label} [{n.id}]</option>)}</select></label>
-        <label>{copy.to}<select value={target} onChange={e => setTarget(e.target.value)}><option value="">Choose target</option>{graph.nodes.map(n => <option key={n.id} value={n.id}>{n.label} [{n.id}]</option>)}</select></label>
-        <button type="button" onClick={addConnection}>Connect selected nodes</button>
-        <div className={styles.sectionTitle}>04 / Plan</div>
-        <button type="button" className={styles.secondary} onClick={() => {setGraph(createCampaignWorkflow());setPositions({});relayout();setSavedId(null);setSavedVersion(null);setNotice("Example restored.");}}>{copy.restoreExample}</button>
-        <button type="button" className={styles.download} disabled={!exportable} onClick={exportPlan}>Download validated draft ↓</button>
-        <button type="button" className={styles.secondary} onClick={() => importInput.current?.click()}>Import workflow draft ↑</button>
-        <input ref={importInput} type="file" accept=".json,application/json" onChange={importPlan} className={styles.hiddenInput} tabIndex={-1} aria-label="Import Nightshift workflow JSON draft"/>
-        <div className={styles.sectionTitle}>05 / Private drafts (optional)</div>
-        <p className={styles.disclaimer}>Cloud storage requires a signed-in account and the server feature flag. It is disabled by default.</p>
-        <button type="button" disabled={cloudBusy || !exportable} onClick={saveCloudDraft}>Save private draft to cloud</button>
-        <button type="button" className={styles.secondary} disabled={cloudBusy} onClick={listCloudDrafts}>List my cloud drafts</button>
+        <h2 className={styles.sectionTitle}>{screen.workflow}</h2>
+        <label>{screen.workflowName}<input maxLength={120} value={graph.name} onChange={e => setGraph(prev => ({...prev, name:e.target.value}))}/></label>
+        <h2 className={styles.sectionTitle}>{copy.addSection}</h2>
+        <label>{screen.nodeType}<select value={newType} onChange={e => setNewType(e.target.value as NodeType)}>{NODE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
+        <button type="button" onClick={add}>+ {screen.addNode}</button>
+        <h2 className={styles.sectionTitle}>{screen.connectNodes}</h2>
+        <label>{copy.from}<select value={source} onChange={e => setSource(e.target.value)}><option value="">{screen.chooseSource}</option>{graph.nodes.map(n => <option key={n.id} value={n.id}>{n.label} [{n.id}]</option>)}</select></label>
+        <label>{copy.to}<select value={target} onChange={e => setTarget(e.target.value)}><option value="">{screen.chooseTarget}</option>{graph.nodes.map(n => <option key={n.id} value={n.id}>{n.label} [{n.id}]</option>)}</select></label>
+        <button type="button" onClick={addConnection}>{screen.connect}</button>
+        <h2 className={styles.sectionTitle}>{screen.plan}</h2>
+        <button type="button" className={styles.secondary} onClick={() => {setGraph(createCampaignWorkflow());setPositions({});relayout();setSavedId(null);setSavedVersion(null);setNotice(screen.restored);}}>{copy.restoreExample}</button>
+        <button type="button" className={styles.download} disabled={!exportable} onClick={exportPlan}>{screen.download} ↓</button>
+        <button type="button" className={styles.secondary} onClick={() => importInput.current?.click()}>{screen.upload} ↑</button>
+        <input ref={importInput} type="file" accept=".json,application/json" onChange={importPlan} className={styles.hiddenInput} tabIndex={-1} aria-label={screen.uploadLabel}/>
+        <h2 className={styles.sectionTitle}>{screen.cloud}</h2>
+        <p className={styles.disclaimer}>{screen.cloudHint}</p>
+        <button type="button" disabled={cloudBusy || !exportable} onClick={saveCloudDraft}>{screen.save}</button>
+        <button type="button" className={styles.secondary} disabled={cloudBusy} onClick={listCloudDrafts}>{screen.list}</button>
         {remoteDrafts.length > 0 && <>
-          <label>Saved workflow<select value={chosenDraft} onChange={e => setChosenDraft(e.target.value)}>{remoteDrafts.map(d => <option key={d.id} value={d.id}>{d.name} (v{d.current_version})</option>)}</select></label>
-          <button type="button" className={styles.secondary} disabled={cloudBusy || !chosenDraft} onClick={loadCloudDraft}>Load selected private draft</button>
-          <button type="button" className={styles.secondary} disabled={cloudBusy || !chosenDraft} onClick={deleteCloudDraft}>Delete selected private draft</button>
+          <label>{screen.savedWorkflow}<select value={chosenDraft} onChange={e => setChosenDraft(e.target.value)}>{remoteDrafts.map(d => <option key={d.id} value={d.id}>{fmt(screen.savedVersion, { name: d.name, version: d.current_version })}</option>)}</select></label>
+          <button type="button" className={styles.secondary} disabled={cloudBusy || !chosenDraft} onClick={loadCloudDraft}>{screen.load}</button>
+          <button type="button" className={styles.secondary} disabled={cloudBusy || !chosenDraft} onClick={deleteCloudDraft}>{screen.delete}</button>
         </>}
-        <p className={styles.disclaimer}>No model APIs, credentials, billing, background jobs, or automated publishing are connected.</p>
         {/* The same words as the canvas's status line, which is the one live region: announced once, not twice. */}
         <p className={styles.notice}>{notice}</p>
       </aside>
-      <section className={styles.canvas} aria-label="Workflow node graph">
+      <section className={styles.canvas} aria-label={screen.graphLabel}>
         <div className={styles.canvasHeader}>
-          <div><div className={styles.eyebrow}>COMPOSITION</div><h2>{graph.name || "Untitled workflow"}</h2></div>
-          <span className={exportable ? styles.passed : styles.failed} title={empty ? copy.emptyReason : undefined}>{exportable ? "VALID GRAPH" : "NEEDS REVIEW"}</span>
+          <h2>{graph.name || screen.untitled}</h2>
+          <span className={exportable ? styles.passed : styles.failed} title={empty ? copy.emptyReason : undefined}>{exportable ? screen.valid : screen.review}</span>
         </div>
-        <div className={styles.legend}>NODES {graph.nodes.length} <span>CONNECTIONS {graph.edges.length}</span> <span>EXECUTION DISABLED</span></div>
+        <div className={styles.legend}><span>{fmt(screen.nodes, { n: graph.nodes.length })}</span><span>{fmt(screen.connections, { n: graph.edges.length })}</span><span>{screen.execution}</span></div>
         <p className={styles.disclaimer}>{copy.canvasHint}</p>
         <AgentCanvasContext.Provider value={actions}>
           {/* tabIndex -1: where focus goes when the last card is removed (M7), never a Tab stop of its own. */}
@@ -456,13 +454,13 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
             </ReactFlow>
           </div>
         </AgentCanvasContext.Provider>
-        <div className={styles.sectionTitle}>CONNECTION MAP</div>
+        <h2 className={styles.sectionTitle}>{screen.connectionMap}</h2>
         <div className={styles.edges}>{graph.edges.map(e => <div className={styles.edge} key={e.source+"->"+e.target}>
           <span>{nodeMap.get(e.source)?.label || e.source}</span><strong>→</strong><span>{nodeMap.get(e.target)?.label || e.target}</span>
           <button type="button" onClick={() => disconnect(new Set([edgeId(e.source, e.target)]))} aria-label={fmt(copy.disconnectList, { from: labelOf(e.source), to: labelOf(e.target) })}>×</button>
         </div>)}</div>
-        <div className={styles.validation}><strong>GRAPH VALIDATION</strong>
-          {empty ? <p>{copy.emptyReason}</p> : report.ok ? <p>✓ Schema, edges, cycles and structural review prerequisites passed. This is not human approval.</p> :
+        <div className={styles.validation}><strong>{screen.validation}</strong>
+          {empty ? <p>{copy.emptyReason}</p> : report.ok ? <p>{screen.validationPassed}</p> :
             <ul>{report.errors.slice(0,8).map((err,i) => <li key={i}>{err}</li>)}</ul>}
         </div>
       </section>

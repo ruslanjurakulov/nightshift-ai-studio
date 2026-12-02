@@ -332,13 +332,15 @@ describe("Agent Builder canvas on React Flow", () => {
   it("refusals, From / To and \"Connection added.\" are in the reader's language", () => {
     const ru = dictionaries.ru.agentBuilder;
     render(<AgentBuilder providerPreviews={previews} copy={ru} />);
+    expect(screen.getByRole("heading", { level: 1, name: ru.screen.title })).toBeTruthy();
+    expect(screen.getByRole("button", { name: ru.screen.list })).toBeTruthy();
     expect(screen.getByLabelText(ru.from)).toBeTruthy();
     expect(screen.getByLabelText(ru.to)).toBeTruthy();
     connect("brand", "export");
     expect(status()).toBe(ru.reasons.types);
     connect("brand", "prompt");
     expect(status()).toBe(ru.reasons.exists);
-    fireEvent.click(screen.getByRole("button", { name: "Connect selected nodes" }));
+    fireEvent.click(screen.getByRole("button", { name: ru.screen.connect }));
     expect(status()).toBe(ru.reasons.exists);
     edgesChange([{ type: "remove", id: "brand->prompt" }]);
     connect("brand", "prompt");
