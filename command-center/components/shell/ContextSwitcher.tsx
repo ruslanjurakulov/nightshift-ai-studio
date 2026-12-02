@@ -129,9 +129,9 @@ export function ContextSwitcher({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className="sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none"
+            className="sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-hidden rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none"
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <h2 id={titleId} className="min-w-0 text-base font-semibold text-[var(--color-fg)]">
                 {t.ownerShell.ctxLabel}
               </h2>
@@ -145,40 +145,42 @@ export function ContextSwitcher({
               </button>
             </div>
             {busy && (
-              <p role="status" className="text-sm text-[var(--color-muted)]">{t.ux.loading}</p>
+              <p role="status" className="shrink-0 text-sm text-[var(--color-muted)]">{t.ux.loading}</p>
             )}
             {failed && (
-              <p role="alert" className="text-sm text-[var(--color-fail)]">
+              <p role="alert" className="shrink-0 text-sm text-[var(--color-fail)]">
                 {t.ownerShell.ctxFailed}
               </p>
             )}
-            {manyOrgs && (
-              <PickList
-                title={t.ownerShell.ctxOrg}
-                items={orgs.map((o) => ({
-                  id: o.id,
-                  name: o.name,
-                  sub: `${o.slug}${o.is_default ? ` · ${t.org.defaultBadge}` : ""}`,
-                  active: o.id === currentOrgId,
-                }))}
-                onPick={pickOrg}
-                disabled={busy}
-              />
-            )}
-            {manyChannels && (
-              <PickList
-                title={t.ownerShell.ctxChannel}
-                items={channels.map((c) => ({
-                  id: c.channel_id,
-                  name: c.name || c.channel_id,
-                  sub: c.niche || c.channel_id,
-                  active: c.channel_id === selection,
-                  tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
-                }))}
-                onPick={pickChannel}
-                disabled={busy}
-              />
-            )}
+            <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-1">
+              {manyOrgs && (
+                <PickList
+                  title={t.ownerShell.ctxOrg}
+                  items={orgs.map((o) => ({
+                    id: o.id,
+                    name: o.name,
+                    sub: `${o.slug}${o.is_default ? ` · ${t.org.defaultBadge}` : ""}`,
+                    active: o.id === currentOrgId,
+                  }))}
+                  onPick={pickOrg}
+                  disabled={busy}
+                />
+              )}
+              {manyChannels && (
+                <PickList
+                  title={t.ownerShell.ctxChannel}
+                  items={channels.map((c) => ({
+                    id: c.channel_id,
+                    name: c.name || c.channel_id,
+                    sub: c.niche || c.channel_id,
+                    active: c.channel_id === selection,
+                    tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
+                  }))}
+                  onPick={pickChannel}
+                  disabled={busy}
+                />
+              )}
+            </div>
           </div>
         </div>,
         document.body,

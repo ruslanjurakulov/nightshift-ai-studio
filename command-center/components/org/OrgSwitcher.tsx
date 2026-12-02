@@ -68,11 +68,11 @@ export function OrgSwitcher({ orgs, currentId }: { orgs: OrgSummary[]; currentId
         sideOffset={8}
         collisionPadding={12}
         aria-label={t.org.switcherLabel}
-        className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-2"
+        className="flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-hidden p-2"
       >
-        {busy && <p role="status" className="px-2 py-1 text-sm text-[var(--color-muted)]">{t.ux.loading}</p>}
-        {error && <p role="alert" className="px-2 py-1 text-sm text-[var(--color-fail)]">{t.ownerShell.ctxFailed}</p>}
-        <ul className="flex flex-col gap-1">
+        {busy && <p role="status" className="shrink-0 px-2 py-1 text-sm text-[var(--color-muted)]">{t.ux.loading}</p>}
+        {error && <p role="alert" className="shrink-0 px-2 py-1 text-sm text-[var(--color-fail)]">{t.ownerShell.ctxFailed}</p>}
+        <ul className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain p-1">
           {orgs.map((org) => {
             const active = org.id === currentId;
             return (
