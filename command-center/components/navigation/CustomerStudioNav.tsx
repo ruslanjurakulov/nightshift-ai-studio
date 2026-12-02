@@ -26,7 +26,8 @@ function StudioLinks() {
   if (!inStudio) return null;
 
   const [, , section, detail, id] = pathname.split("/");
-  const compactDestinations = !detail && ["create", "library", "trends"].includes(section);
+  const compactDestinations = (!detail && ["create", "library", "trends"].includes(section)) ||
+    (section === "videos" && Boolean(detail) && !id);
   const shelf = search.has("shelf");
   const workbench = section === "studio" && !detail && !shelf;
   const requested = search.get("view");
