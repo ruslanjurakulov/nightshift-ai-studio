@@ -29,6 +29,8 @@ import "../../(app)/app-pages-g5.css";
 
 export const dynamic = "force-dynamic";
 
+const AUDIT_HEADING_ID = "owner-audit-trail-heading";
+
 export default async function OwnerConsoleSettings() {
   await requireOwnerConsole();
   const { t, locale } = await getDictionary();
@@ -129,7 +131,7 @@ export default async function OwnerConsoleSettings() {
 
           <section className="oc-card oc-audit-card oc-security-trail" data-present={present || undefined}>
             <div className="oc-chart-head">
-              <h2 className="oc-h2"><ScrollText size={17} aria-hidden />{d.auditTrail}</h2>
+              <h2 className="oc-h2" id={AUDIT_HEADING_ID} tabIndex={-1}><ScrollText size={17} aria-hidden />{d.auditTrail}</h2>
               {auditLink}
             </div>
             {trail ? (
@@ -141,7 +143,7 @@ export default async function OwnerConsoleSettings() {
             ) : !enabled || events?.state === "unsupported" ? (
               <p className="oc-note" role="status">{unavailableFeed}</p>
             ) : (
-              <ErrorState compact message={unavailableFeed} />
+              <ErrorState compact message={unavailableFeed} retryFocusId={AUDIT_HEADING_ID} />
             )}
           </section>
         </div>
