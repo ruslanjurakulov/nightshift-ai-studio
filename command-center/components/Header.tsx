@@ -118,7 +118,7 @@ export function Header({
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">
         <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
           {/* Left: the N and where you are. From `lg` the sidebar carries the full lockup, so the bar keeps only the trail. */}
-          <nav aria-label={t.customerApp.shell.breadcrumb} className="flex min-w-0 shrink items-center gap-2">
+          <nav aria-label={t.customerApp.shell.breadcrumb} className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
             <Link
               href={path("/home")}
               aria-label={t.brand.name}
