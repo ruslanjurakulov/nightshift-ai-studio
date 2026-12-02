@@ -59,14 +59,16 @@ function obj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** Credits charged per tool, every tool present (0 where nothing was charged, which the ledger does measure). */
+/** Net credits per tool. More than one ledger tag can contribute charges and refunds to the same tool. */
 export function spendByTool(raw: unknown): Record<SpendTool, number> {
   const out = Object.fromEntries(SPEND_TOOLS.map((t) => [t, 0])) as Record<SpendTool, number>;
   const o = obj(raw);
   if (!o) return out;
   for (const [tag, v] of Object.entries(o)) {
     const n = num(v);
-    if (n !== null && n > 0) out[toolOfTag(tag)] = Math.round((out[toolOfTag(tag)] + n) * 100) / 100;
+    if (n === null) continue;
+    const tool = toolOfTag(tag);
+    out[tool] = Math.round((out[tool] + n) * 100) / 100;
   }
   return out;
 }
@@ -74,6 +76,11 @@ export function spendByTool(raw: unknown): Record<SpendTool, number> {
 export interface DayPoint {
   day: string;
   credits: number;
+}
+
+/** The ledger supplies two decimal places. Round the total before interpreting its sign. */
+export function netCredits(days: readonly DayPoint[]): number {
+  return Math.round(days.reduce((total, { credits }) => total + credits, 0) * 100) / 100;
 }
 
 export interface BrainFacts {
@@ -198,9 +205,9 @@ export type Forecast =
   | { state: "estimate"; avgPerDay: number; daysLeft: number; runsOutOn: string };
 
 /**
- * "At this rate your credits last until <date>": what was charged in the 14-day window divided by the days of it this
+ * "At this rate your credits last until <date>": net charges in the 14-day window divided by the days of it this
  * org actually existed (quiet days count as 0, days before the org existed do not), divided into what can be spent now.
- * An estimate only. No date when nothing was spent, the balance is unknown, the org is younger than a week, or the
+ * An estimate only. No date when net charges aren't positive, the balance is unknown, the org is younger than a week, or the
  * date falls after the plan renews (plan credits expire at renewal, so a date past it would be counted from money that
  * will be gone).
  */
@@ -216,10 +223,10 @@ export function forecast(
     : Math.min(FORECAST_WINDOW_DAYS, Math.max(1, Math.ceil((now - start) / 86_400_000)));
   if (days < FORECAST_MIN_DAYS) return { state: "short_history", days };
   const window = f.daily.slice(-days);
-  const total = window.reduce((s, d) => s + Math.max(0, d.credits), 0);
+  const total = netCredits(window);
   if (total <= 0) return { state: "no_spend", avgPerDay: 0 };
-  const avgPerDay = Math.round((total / days) * 100) / 100;
-  const daysLeft = Math.floor(Math.max(0, f.spendable) / (total / days));
+  const avgPerDay = total / days;
+  const daysLeft = Math.floor(Math.max(0, f.spendable) / avgPerDay);
   const runsOut = now + daysLeft * 86_400_000;
   const renew = f.renewsAt ? Date.parse(f.renewsAt) : NaN;
   if (!Number.isNaN(renew) && runsOut >= renew && f.renewsAt) return { state: "past_renewal", avgPerDay, renewsAt: f.renewsAt };

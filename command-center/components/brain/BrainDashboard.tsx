@@ -405,9 +405,9 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
   const [period, setPeriod] = useState<14 | 30>(14);
   const toolSpend = period === 14 ? facts.spend14 : facts.spend30;
   const spent = SPEND_TOOLS.map((tool) => ({ tool, credits: toolSpend[tool] }))
-    .filter(({ credits }) => credits > 0)
-    .sort((a, b) => b.credits - a.credits);
-  const max = spent[0]?.credits ?? 0;
+    .filter(({ credits }) => credits !== 0)
+    .sort((a, b) => Math.abs(b.credits) - Math.abs(a.credits));
+  const max = Math.abs(spent[0]?.credits ?? 0);
   return (
     <Card title={c.creditsTitle} icon={Coins} right={<Fetched iso={facts.generatedAt} now={now} />}>
       {facts.spendable === "exempt" ? (
@@ -442,7 +442,7 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
             {f.state === "estimate" ? (
               <>
                 <p className="m-0 text-sm font-semibold">{fmt(tc.lastsUntil, { date: date(f.runsOutOn) })}</p>
-                <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tc.perDay, { n: n(f.avgPerDay, 0) })}</p>
+                <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tc.perDay, { n: n(f.avgPerDay, 3) })}</p>
                 {facts.renewsAt ? (
                   <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tc.beforeRenewal, { date: date(facts.renewsAt) })}</p>
                 ) : null}
@@ -450,7 +450,7 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
             ) : f.state === "past_renewal" ? (
               <>
                 <p className="m-0 text-sm font-semibold">{fmt(tc.pastRenewal, { date: date(f.renewsAt) })}</p>
-                <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tc.perDay, { n: n(f.avgPerDay, 0) })}</p>
+                <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(tc.perDay, { n: n(f.avgPerDay, 3) })}</p>
               </>
             ) : (
               <p className="m-0 text-sm text-[var(--color-muted)]">{f.state === "no_spend" ? tc.noSpend : tc.noForecast}</p>
@@ -471,9 +471,9 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
           {spent.length ? (
             <ul className="brain-ranking">
               {spent.map(({ tool, credits }) => (
-                <li key={tool} data-tool={tool}>
+                <li key={tool} data-tool={tool} data-color={credits < 0 ? "green" : undefined}>
                   <div className="brain-ranking-label"><span>{tc.tools[tool]}</span><strong>{n(credits)}</strong></div>
-                  <BrainBar value={credits} max={max} />
+                  <BrainBar value={Math.abs(credits)} max={max} />
                 </li>
               ))}
             </ul>
