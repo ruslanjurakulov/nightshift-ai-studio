@@ -51,6 +51,10 @@ type Load = "loading" | "ready" | "error" | "absent";
  * rather than showing an empty inbox as if it were fine.
  */
 export function NotificationBell({ orgId, channels = [] }: { orgId: string | null; channels?: ChannelRow[] }) {
+  return orgId ? <WorkspaceNotificationBell key={orgId} orgId={orgId} channels={channels} /> : null;
+}
+
+function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channels: ChannelRow[] }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
   const [open, setOpen] = useState(false);
@@ -58,7 +62,13 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
   const [unread, setUnread] = useState(0);
   const [load, setLoad] = useState<Load>("loading");
   const [busy, setBusy] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const [markError, setMarkError] = useState(false);
+  const mounted = useRef(false);
+  const activeRead = useRef<symbol | null>(null);
+  const markingAll = useRef(false);
+  const marking = useRef(new Set<string>());
+  const refreshQueued = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -68,31 +78,42 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
   const supabase = useMemo(() => createClient(), []);
 
   const refresh = useCallback(async () => {
-    if (!supabase || !orgId) return;
-    const [list, count] = await Promise.all([
-      supabase
-        .from("notifications")
-        .select("id, org_id, kind, ref, data, created_at, read_at")
-        .eq("org_id", orgId)
-        .order("created_at", { ascending: false })
-        .limit(INBOX_LIMIT),
-      supabase.from("notifications").select("id", { count: "exact", head: true }).eq("org_id", orgId).is("read_at", null),
-    ]);
-    if (list.error || count.error) {
-      // Migration 0064 not applied yet: there is no inbox to show, and an
-      // "error" every customer would see forever helps nobody. Anything else
-      // is a real failure, said plainly with a retry.
-      setLoad(isMissingTable(list.error) || isMissingTable(count.error) ? "absent" : "error");
+    if (!supabase || !mounted.current) return;
+    if (marking.current.size || markingAll.current) {
+      refreshQueued.current = true;
       return;
     }
-    setRows(parseInbox(list.data));
-    setUnread(count.count ?? 0);
-    setLoad("ready");
+    refreshQueued.current = false;
+    const read = Symbol();
+    activeRead.current = read;
+    try {
+      const [list, count] = await Promise.all([
+        supabase
+          .from("notifications")
+          .select("id, org_id, kind, ref, data, created_at, read_at")
+          .eq("org_id", orgId)
+          .order("created_at", { ascending: false })
+          .limit(INBOX_LIMIT),
+        supabase.from("notifications").select("id", { count: "exact", head: true }).eq("org_id", orgId).is("read_at", null),
+      ]);
+      if (activeRead.current !== read) return;
+      if (list.error || count.error) {
+        setLoad(isMissingTable(list.error) || isMissingTable(count.error) ? "absent" : "error");
+        return;
+      }
+      setRows(parseInbox(list.data));
+      setUnread(count.count ?? 0);
+      setLoad("ready");
+    } catch {
+      if (activeRead.current === read) setLoad("error");
+    } finally {
+      if (activeRead.current === read) activeRead.current = null;
+    }
   }, [supabase, orgId]);
 
   useEffect(() => {
-    if (!supabase || !orgId) return;
-    setLoad("loading");
+    if (!supabase) return;
+    mounted.current = true;
     void refresh();
     // A new row for this person arrives live (Realtime delivers only what the
     // person's own select policy allows); the poll and the focus read cover a
@@ -107,6 +128,8 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return () => {
+      mounted.current = false;
+      activeRead.current = null;
       supabase.removeChannel(channel);
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
@@ -148,45 +171,74 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
   // Escape closes, focus moves into the panel and comes back to the bell.
   useOverlay(open, { onClose: close, container: panelRef, opener: buttonRef });
 
+  // A read started before a write could return the original unread count.
+  // Queue one fresh read when the writes have settled.
+  function deferActiveRead() {
+    if (!activeRead.current) return;
+    activeRead.current = null;
+    refreshQueued.current = true;
+  }
+
   async function markRead(id: string) {
-    if (!supabase) return;
-    // Optimistic: the row reads as read at once and is put back if the call fails.
-    const before = { rows, unread };
-    const wasUnread = rows.some((r) => r.id === id && r.read_at === null);
-    setRows((prev) => prev.map((r) => (r.id === id && r.read_at === null ? { ...r, read_at: new Date().toISOString() } : r)));
-    if (wasUnread) setUnread((n) => Math.max(0, n - 1));
-    const { error } = await supabase.rpc("mark_notification_read", { p_id: id });
-    if (error) {
-      setRows(before.rows);
-      setUnread(before.unread);
-      setMarkError(true);
+    if (!supabase || markingAll.current || marking.current.has(id) || !rows.some((row) => row.id === id && row.read_at === null)) return;
+    deferActiveRead();
+    marking.current.add(id);
+    setPendingCount(marking.current.size);
+    setMarkError(false);
+    const reducedCount = unread > 0;
+    const readAt = new Date().toISOString();
+    setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: readAt } : row));
+    if (reducedCount) setUnread((n) => Math.max(0, n - 1));
+    try {
+      const { data, error } = await supabase.rpc("mark_notification_read", { p_id: id });
+      if (error) throw error;
+      if (data === false) refreshQueued.current = true;
+    } catch {
+      if (mounted.current) {
+        setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: null } : row));
+        if (reducedCount) setUnread((n) => n + 1);
+        setMarkError(true);
+      }
+    } finally {
+      marking.current.delete(id);
+      if (mounted.current) {
+        setPendingCount(marking.current.size);
+        if (refreshQueued.current && !marking.current.size) void refresh();
+      }
     }
   }
 
   async function markAll() {
-    if (!supabase || !orgId || busy) return;
+    if (!supabase || markingAll.current || marking.current.size) return;
+    deferActiveRead();
+    markingAll.current = true;
     setBusy(true);
     setMarkError(false);
-    const { error } = await supabase.rpc("mark_all_notifications_read", { p_org: orgId });
-    setBusy(false);
-    if (error) {
-      setMarkError(true);
-      return;
+    try {
+      const { error } = await supabase.rpc("mark_all_notifications_read", { p_org: orgId });
+      if (error) throw error;
+      refreshQueued.current = true;
+    } catch {
+      if (mounted.current) setMarkError(true);
+    } finally {
+      markingAll.current = false;
+      if (mounted.current) {
+        setBusy(false);
+        if (refreshQueued.current) void refresh();
+      }
     }
-    await refresh();
   }
 
   function toggle() {
     const next = !open;
     setOpen(next);
     if (next) {
-      setMarkError(false);
       void refresh();
     }
   }
 
   // Nowhere to read from, or nobody to read for: no bell, not an empty one.
-  if (!orgId || !supabase || load === "absent") return null;
+  if (!supabase || load === "absent") return null;
 
   const badge = badgeText(unread);
   const label = unread > 0 ? fmt(t.notifications.bellUnread, { n: unread }) : t.notifications.bell;
@@ -238,7 +290,7 @@ export function NotificationBell({ orgId, channels = [] }: { orgId: string | nul
               <button
                 type="button"
                 onClick={markAll}
-                disabled={busy || unread === 0}
+                disabled={busy || pendingCount > 0 || unread === 0}
                 className="btn-sky is-quiet pill px-3 py-1 text-xs font-light disabled:opacity-50"
               >
                 {t.notifications.markAll}
