@@ -1330,7 +1330,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       window.history.replaceState(null, "", u.toString());
       return;
     }
-    if (initialSession) dropped.current = true;
+    if (initialSession && load.state === "ready") dropped.current = true;
     routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
   };
 
@@ -1736,6 +1736,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       disabled={blocked}
       switchingSession={opening}
       sendBlocked={restoreFailed}
+      hasConversation={Boolean(session || initialSession)}
       status={activeResearchDraft && !viewer && researchPreview ? <>{status}{researchPreview}</> : status}
       meter={meter}
       prefill={prefill}
