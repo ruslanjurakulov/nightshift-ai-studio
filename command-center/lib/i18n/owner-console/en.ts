@@ -111,7 +111,6 @@ export const ownerConsoleEn = {
     compliance: "Compliance status",
     lastBackup: "Last backup",
     restoreTest: "Last restore test",
-    eventAnalytics: "Audit event analytics",
     noAlerts: "No warnings or critical events in the records shown.",
     trend: "Recorded event trend",
     trendScope: "Last 14 days in the records shown",

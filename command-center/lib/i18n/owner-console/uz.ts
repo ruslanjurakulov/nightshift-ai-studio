@@ -112,7 +112,6 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     compliance: "Muvofiqlik holati",
     lastBackup: "Soʻnggi zaxira nusxasi",
     restoreTest: "Soʻnggi tiklash sinovi",
-    eventAnalytics: "Audit hodisalari tahlili",
     noAlerts: "Koʻrsatilgan yozuvlarda ogohlantirish yoki jiddiy hodisa qayd etilmagan.",
     trend: "Qayd etilgan hodisalar dinamikasi",
     trendScope: "Koʻrsatilgan yozuvlar boʻyicha oxirgi 14 kun",
