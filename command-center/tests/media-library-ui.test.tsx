@@ -335,16 +335,15 @@ describe("bulk delete", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Open a.png" })).toBeNull());
   });
 
-  it("says how many could not be deleted", async () => {
+  it("keeps only failed files selected for retry when the refreshed list fails", async () => {
     const a = asset("image", "a.png", 1);
     const b = asset("image", "b.png", 2);
-    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
-      init?.method === "DELETE"
-        ? url.endsWith(a.id)
-          ? json({ error: "forbidden" }, 403)
-          : json({ ok: true })
-        : json(lib([a])),
-    );
+    let failA = true;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return json({ error: "failed" }, 503);
+      if (failA && url.endsWith(a.id)) return json({ error: "failed" }, 503);
+      return json({ ok: true });
+    });
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b])} />));
     fireEvent.click(screen.getByRole("button", { name: tm.select }));
     fireEvent.click(screen.getByRole("button", { name: "Select a.png" }));
@@ -354,6 +353,17 @@ describe("bulk delete", () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete (2)" }));
     });
     await waitFor(() => expect(screen.getByText("1 of 2 files could not be deleted.")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Select b.png" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Select a.png" }).getAttribute("aria-pressed")).toBe("true");
+    const retry = screen.getByRole("button", { name: "Delete (1)" });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+    failA = false;
+    fireEvent.click(retry);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+    });
+    const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE").map(([url]) => url);
+    expect(deletes).toEqual([`/api/media/${a.id}`, `/api/media/${b.id}`, `/api/media/${a.id}`]);
   });
 });
 

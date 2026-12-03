@@ -187,9 +187,9 @@ describe("selection", () => {
     const { container } = start();
     pick("Alpha.png");
     fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
-    expect(screen.getByText(/Delete 1 files\?/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Delete 1 file?" })).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByText(/Delete 1 files\?/)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(container.querySelector("[data-library-selection]")?.textContent).toContain("1 selected");
   });
 

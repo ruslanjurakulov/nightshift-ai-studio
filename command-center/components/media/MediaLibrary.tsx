@@ -27,6 +27,7 @@ import { SEARCH_MAX, cleanSearch, type FolderError } from "@/lib/media-folders";
 import { KIND_ICON } from "./kindIcon";
 import { LibrarySkeleton } from "./LibrarySkeleton";
 import { MediaViewer } from "./MediaViewer";
+import { LibraryDialog } from "./LibraryDialog";
 import { SavedAssetComparison } from "./SavedAssetComparison";
 import { savedAssetComparisonInput } from "./savedAssetComparisonInput";
 import { ImproveWithAi } from "@/components/ai/ImproveWithAi";
@@ -89,8 +90,8 @@ const SEARCH_DEBOUNCE_MS = 350;
 
 type ErrorWord = keyof ReturnType<typeof useI18n>["t"]["media"]["errors"];
 
-/** Which folder dialog is open, if any. */
-type Dialog = { kind: "create" } | { kind: "rename" } | { kind: "delete" } | { kind: "move" } | null;
+/** Which library dialog is open, if any. */
+type Dialog = { kind: "create" | "rename" | "delete" | "move" | "bulk-delete" } | null;
 
 /**
  * The library's interactive half: upload (ticket -> streamed PUT with
@@ -187,8 +188,12 @@ export function MediaLibrary({
     setComparison(null);
     focusNext.current = () => compareButton.current?.isConnected && !compareButton.current.disabled ? compareButton.current : selectButton.current;
   }, []);
-  const [bulkConfirm, setBulkConfirm] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const bulkInFlight = useRef(false);
+  const bulkDeleteButton = useRef<HTMLButtonElement>(null);
+  const bulkCancelButton = useRef<HTMLButtonElement>(null);
+  const bulkAfterClose = useRef<(() => void) | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const input = useRef<HTMLInputElement>(null);
   const uploadTrigger = useRef<HTMLButtonElement>(null);
@@ -418,7 +423,7 @@ export function MediaLibrary({
   // the ones asked into it (0051; before it, none name a folder).
   const folderUploads = useMemo(() => (data?.uploads ?? []).filter((u) => folder === null || u.folderId === folder), [data, folder]);
   const pending = useMemo(() => visibleUploads(folderUploads, view), [folderUploads, view]);
-  const comparisonAllowed = selecting && !viewerId && !dialog && !bulkConfirm && !bulkBusy;
+  const comparisonAllowed = selecting && !viewerId && !dialog;
   const comparisonOrigin = typeof window === "undefined" ? "" : window.location.origin;
   const compareReady = comparisonAllowed ? savedAssetComparisonInput(shown, [...selected], comparisonOrigin) : null;
   const comparisonInput = comparison && comparisonAllowed && comparison.ids.every((id) => selected.has(id))
@@ -427,9 +432,9 @@ export function MediaLibrary({
   useEffect(() => {
     if (!comparison || comparisonOpen) return;
     // A newly opened viewer/dialog or bulk action owns focus; do not pull it back to Compare.
-    if (viewerId || dialog || bulkConfirm || bulkBusy) setComparison(null);
+    if (viewerId || dialog) setComparison(null);
     else closeComparison();
-  }, [comparison, comparisonOpen, closeComparison, viewerId, dialog, bulkConfirm, bulkBusy]);
+  }, [comparison, comparisonOpen, closeComparison, viewerId, dialog]);
   useEffect(() => {
     if (comparisonOpen) comparisonRegion.current?.focus();
   }, [comparisonOpen]);
@@ -454,7 +459,7 @@ export function MediaLibrary({
     if (!selecting) anchor.current = null;
   }, [selecting]);
 
-  // Escape in select mode: first the delete question, then the selection, then select mode itself.
+  // The open dialog handles its own Escape. Otherwise clear the selection first.
   const dialogOpen = dialog !== null;
   useEffect(() => {
     if (!selecting || viewerId || dialogOpen) return;
@@ -467,9 +472,7 @@ export function MediaLibrary({
       }
       const el = e.target instanceof HTMLElement ? e.target : null;
       if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
-      if (bulkBusy) return;
-      if (bulkConfirm) setBulkConfirm(false);
-      else if (selected.size > 0) setSelected(new Set());
+      if (selected.size > 0) setSelected(new Set());
       else {
         setSelecting(false);
         focusNext.current = () => selectButton.current;
@@ -477,7 +480,7 @@ export function MediaLibrary({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selecting, viewerId, dialogOpen, bulkConfirm, bulkBusy, selected.size, comparisonOpen, closeComparison]);
+  }, [selecting, viewerId, dialogOpen, selected.size, comparisonOpen, closeComparison]);
 
   // Only a response for the current folder can say it went away. The last
   // folder list may still be on screen just after creating a folder.
@@ -731,23 +734,40 @@ export function MediaLibrary({
 
   async function removeSelected() {
     const ids = [...selected];
-    if (ids.length === 0) return;
+    if (bulkInFlight.current || ids.length === 0) return;
+    bulkInFlight.current = true;
     setBulkBusy(true);
+    setBulkError(null);
     setError(null);
     setNotice(null);
-    let failed = 0;
+    const deleted = new Set<string>();
     // One at a time: each is the same checked DELETE a single delete makes.
     for (const id of ids) {
       const r = await deleteOne(id);
-      if (!r.ok) failed += 1;
+      if (r.ok) deleted.add(id);
     }
-    setBulkBusy(false);
-    setBulkConfirm(false);
-    if (failed > 0) setError(fmt(tm.bulkPartial, { failed, n: ids.length }));
-    else {
+    if (deleted.size > 0) {
+      // A read begun before these replies may still include files the server deleted.
+      readSeq.current += 1;
+      setData((prev) => prev && { ...prev, assets: prev.assets.filter((asset) => !deleted.has(asset.id)) });
+    }
+    const failed = ids.length - deleted.size;
+    if (failed > 0) {
+      setSelected((current) => new Set([...current].filter((id) => !deleted.has(id))));
+      setBulkError(fmt(tm.bulkPartial, { failed, n: ids.length }));
+    } else {
       setSelected(new Set());
       setSelecting(false);
+      setNotice(fmt(tm.bulkDeleted, { files: fileCount(tf, ids.length) }));
     }
+    bulkAfterClose.current = () => {
+      const retry = bulkDeleteButton.current;
+      const target = failed > 0 && retry && !retry.disabled ? retry : selectButton.current;
+      (target ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
+    };
+    bulkInFlight.current = false;
+    setBulkBusy(false);
+    setDialog(null);
     await refresh();
   }
 
@@ -758,8 +778,8 @@ export function MediaLibrary({
     setFolder(id);
     setNotice(null);
     setError(null);
+    setBulkError(null);
     setSelected(new Set());
-    setBulkConfirm(false);
   }
 
   async function submitNewFolder(name: string): Promise<FolderError | null> {
@@ -804,7 +824,6 @@ export function MediaLibrary({
     setDialog(null);
     setSelected(new Set());
     setSelecting(false);
-    setBulkConfirm(false);
     setNotice(
       r.value.moved === 0
         ? tf.movedNone
@@ -847,7 +866,6 @@ export function MediaLibrary({
       else next.add(id);
       return next;
     });
-    setBulkConfirm(false);
   }
 
   /** A click in select mode: toggles one file, or with Shift takes everything from the last one clicked. */
@@ -859,7 +877,6 @@ export function MediaLibrary({
         id,
       );
       setSelected((prev) => new Set([...prev, ...range]));
-      setBulkConfirm(false);
     } else toggleSelected(id);
     anchor.current = id;
   }
@@ -867,7 +884,6 @@ export function MediaLibrary({
   function stopSelecting() {
     setSelecting(false);
     setSelected(new Set());
-    setBulkConfirm(false);
     focusNext.current = () => selectButton.current;
   }
 
@@ -903,6 +919,11 @@ export function MediaLibrary({
   );
 
   const headingId = `${inputId}-assets`;
+  const noticeLine = (
+    <p role="status" aria-live="polite" className={notice ? "m-0 text-sm text-[var(--color-ok)]" : "sr-only"} data-library-notice>
+      {notice ?? ""}
+    </p>
+  );
 
   // Dropping files on the page: the same upload the button makes (handlers are
   // on the window, see the effect above the early return).
@@ -1015,6 +1036,7 @@ export function MediaLibrary({
             <Images className="size-6" strokeWidth={1.5} />
           </span>
           <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{tm.empty}</p>
+          {notice && noticeLine}
           <div className="flex flex-wrap items-center justify-center gap-3">
             {/* The other way in: what is made in Create lands here. Never a dead end, even where nothing can be uploaded. */}
             <Link href={channelPath("/create")} className={`${canUpload ? "btn-quiet" : "btn-primary"} inline-flex min-h-11 items-center px-4 text-sm`} data-testid="library-empty-create">
@@ -1069,9 +1091,7 @@ export function MediaLibrary({
               </h2>
             )}
 
-            <p role="status" aria-live="polite" className={notice ? "m-0 text-sm text-[var(--color-ok)]" : "sr-only"} data-library-notice>
-              {notice ?? ""}
-            </p>
+            {noticeLine}
 
             <ChipRow label={tm.filterLabel} className="flex-wrap">
               {LIBRARY_FILTERS.map((f) => (
@@ -1117,6 +1137,7 @@ export function MediaLibrary({
                   type="button"
                   onClick={() => {
                     setNotice(null);
+                    setBulkError(null);
                     setSelecting(true);
                   }}
                   className="btn-quiet shrink-0"
@@ -1302,7 +1323,7 @@ export function MediaLibrary({
                   <span className="text-sm font-semibold" role="status" aria-live="polite" aria-atomic="true">
                     {fmt(tm.selectedCount, { n: selected.size })}
                   </span>
-                  {!bulkConfirm && shown.length > 0 && (
+                  {shown.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setSelected(allShownSelected ? new Set() : new Set(shown.map((a) => a.id)))}
@@ -1313,63 +1334,42 @@ export function MediaLibrary({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {bulkConfirm ? (
-                    <>
-                      <span className="w-full text-xs text-[var(--color-muted)] sm:w-auto sm:max-w-[42ch]">
-                        {fmt(tm.deleteSelectedConfirm, { n: selected.size })}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={bulkBusy}
-                        onClick={() => void removeSelected()}
-                        className="btn-primary disabled:opacity-40"
-                      >
-                        {bulkBusy ? tm.deleting : fmt(tm.deleteSelected, { n: selected.size })}
-                      </button>
-                      <button type="button" disabled={bulkBusy} onClick={() => setBulkConfirm(false)} className="btn-quiet">
-                        {tm.cancel}
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button ref={compareButton} type="button" className="btn-quiet" disabled={!compareReady?.ok}
-                        onClick={() => {
-                          if (!compareReady?.ok) return;
-                          setComparison({ ids: [compareReady.left.id, compareReady.right.id], origin: comparisonOrigin });
-                        }}>
-                        {tm.comparison.action}
-                      </button>
-                      {foldersOn && canEditFolders && (
-                        <button
-                          ref={moveButton}
-                          type="button"
-                          disabled={selected.size === 0}
-                          onClick={() => {
-                            setNotice(null);
-                            setDialog({ kind: "move" });
-                          }}
-                          className="btn-primary disabled:opacity-40"
-                        >
-                          <FolderInput className="size-4" aria-hidden />
-                          {tf.moveTo}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={selected.size === 0}
-                        onClick={() => setBulkConfirm(true)}
-                        className="btn-quiet hover:text-[var(--color-fail)]! disabled:opacity-40"
-                      >
-                        {fmt(tm.deleteSelected, { n: selected.size })}
-                      </button>
-                    </>
-                  )}
-                  {!bulkConfirm && (
-                    <button type="button" onClick={stopSelecting} className="btn-quiet">
-                      {tm.selectDone}
+                  <button ref={compareButton} type="button" className="btn-quiet" disabled={!compareReady?.ok}
+                    onClick={() => {
+                      if (!compareReady?.ok) return;
+                      setComparison({ ids: [compareReady.left.id, compareReady.right.id], origin: comparisonOrigin });
+                    }}>
+                    {tm.comparison.action}
+                  </button>
+                  {foldersOn && canEditFolders && (
+                    <button
+                      ref={moveButton}
+                      type="button"
+                      disabled={selected.size === 0}
+                      onClick={() => {
+                        setNotice(null);
+                        setDialog({ kind: "move" });
+                      }}
+                      className="btn-primary disabled:opacity-40"
+                    >
+                      <FolderInput className="size-4" aria-hidden />
+                      {tf.moveTo}
                     </button>
                   )}
+                  <button
+                    ref={bulkDeleteButton}
+                    type="button"
+                    disabled={selected.size === 0}
+                    onClick={() => setDialog({ kind: "bulk-delete" })}
+                    className="btn-quiet hover:text-[var(--color-fail)]! disabled:opacity-40"
+                  >
+                    {fmt(tm.deleteSelected, { n: selected.size })}
+                  </button>
+                  <button type="button" onClick={stopSelecting} className="btn-quiet">
+                    {tm.selectDone}
+                  </button>
                 </div>
+                {bulkError && <p role="alert" className="m-0 w-full text-sm text-[var(--color-fail)]">{bulkError}</p>}
                 <p className="m-0 w-full text-xs text-[var(--color-muted)] max-sm:hidden pointer-coarse:hidden">{tu.selectionHint}</p>
               </div>
             ) : null}
@@ -1400,6 +1400,36 @@ export function MediaLibrary({
           aiTools={aiTools}
           aiModels={aiModels}
           imageEditor={imageEditor}
+        />
+      )}
+
+      {dialog?.kind === "bulk-delete" && (
+        <LibraryDialog
+          title={fmt(tm.deleteSelectedTitle, { files: fileCount(tf, selected.size) })}
+          description={tm.deleteSelectedConfirm}
+          onClose={() => setDialog(null)}
+          opener={bulkDeleteButton}
+          initialFocus={bulkCancelButton}
+          afterClose={bulkAfterClose}
+          closeLabel={tm.viewer.close}
+          busy={bulkBusy}
+          footer={
+            <>
+              <button ref={bulkCancelButton} type="button" disabled={bulkBusy} onClick={() => setDialog(null)} className="btn-quiet">
+                {tm.cancel}
+              </button>
+              <button
+                type="button"
+                disabled={selected.size === 0 && !bulkBusy}
+                aria-disabled={bulkBusy || undefined}
+                aria-busy={bulkBusy || undefined}
+                onClick={() => void removeSelected()}
+                className="btn-quiet border-[var(--color-fail)] bg-[var(--color-fail)] font-semibold text-[var(--color-on-accent)] hover:bg-[var(--color-fail)] disabled:opacity-40 aria-disabled:opacity-40"
+              >
+                {bulkBusy ? tm.deleting : fmt(tm.deleteSelected, { n: selected.size })}
+              </button>
+            </>
+          }
         />
       )}
 
