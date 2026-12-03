@@ -80,7 +80,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
   const { t, locale } = useI18n();
   const r = t.research;
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [checking, startTransition] = useTransition();
   // A pending competitor is only being checked while a request is open; one that nobody asked about yet (after the 30-day reset,
   // say) is not polled for.
   const refreshing = [props.own, props.competitors, props.topic].some((p) => p.status === "refreshing")
@@ -93,25 +93,36 @@ export function ResearchBoard(props: ResearchBoardProps) {
   // 0202 not applied here: one note for the page, not four identical panels.
   if (panels.every((p) => p.status === "not_enabled")) {
     return (
-      <div className="flex flex-col gap-6" data-testid="research-board">
+      <div id="research-board" role="region" aria-label={r.title} tabIndex={-1} className="flex flex-col gap-6" data-testid="research-board">
         <p className="g3-note" role="status">{r.notEnabled}</p>
         <Attribution r={r} />
       </div>
     );
   }
   const anyError = panels.some((p) => p.status === "error");
+  const waiting = refreshing && gaveUp;
   return (
-    <div className="flex flex-col gap-6" data-testid="research-board">
-      {/* One alert for the page; each panel then says quietly what it could not read. */}
-      {anyError && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--color-fail)]">
-          <span>{r.pageError}</span>
-          <button type="button" className="btn-sky pill min-h-[44px] px-4 py-2 text-sm" onClick={() => startTransition(() => router.refresh())}>
-            {r.tryAgain}
+    <div id="research-board" role="region" aria-label={r.title} tabIndex={-1} className="flex flex-col gap-6" data-testid="research-board">
+      {(anyError || waiting) && (
+        <div className="g3-note m-0 flex flex-wrap items-center gap-3 text-sm">
+          <div className="min-w-0 flex-1 basis-48">
+            {anyError && <p role="alert" className="m-0 text-[var(--color-fail)]">{r.pageError}</p>}
+            {(waiting || checking) && <p role="status" className="m-0">{checking ? r.checkingStatus : r.stillWaiting}</p>}
+          </div>
+          <button
+            ref={restoreResearchFocus}
+            type="button"
+            className="btn-sky pill min-h-[44px] px-4 py-2 text-sm aria-disabled:cursor-wait aria-disabled:opacity-60"
+            aria-busy={checking}
+            aria-disabled={checking}
+            onClick={() => {
+              if (!checking) startTransition(() => router.refresh());
+            }}
+          >
+            {waiting ? r.checkStatus : r.tryAgain}
           </button>
         </div>
       )}
-      {refreshing && gaveUp && <p role="status" className="g3-note">{r.stillWaiting}</p>}
       {!props.canEdit && <p className="g3-note">{r.viewerOnly}</p>}
       <OwnPanel ctx={ctx} panel={props.own} />
       <CompetitorsPanel ctx={ctx} panel={props.competitors} />
@@ -120,6 +131,18 @@ export function ResearchBoard(props: ResearchBoardProps) {
       <Attribution r={r} />
     </div>
   );
+}
+
+/** The status button disappears once the reads recover. Keep keyboard focus in Research. */
+function restoreResearchFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    const board = button.closest<HTMLElement>("#research-board");
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) board?.focus();
+    });
+  };
 }
 
 /** Is a request open for this panel (asked, not yet answered)? */

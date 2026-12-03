@@ -205,7 +205,7 @@ describe("a panel without numbers says why", () => {
     // One alert for the page, with a way to try again, not one per panel.
     const alerts = screen.getAllByRole("alert");
     expect(alerts.length).toBe(1);
-    fireEvent.click(within(alerts[0]).getByRole("button", { name: en.tryAgain }));
+    fireEvent.click(screen.getByRole("button", { name: en.tryAgain }));
     expect(refresh).toHaveBeenCalled();
   });
 
@@ -417,5 +417,40 @@ describe("every locale", () => {
       expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     }
     expect(document.body.textContent).not.toMatch(/\{[a-z]+\}/);
+  });
+});
+
+describe("reading research status after polling stops", () => {
+  it("offers a viewer one read-only check, including when another panel failed to load", () => {
+    vi.useFakeTimers();
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      const pending = props({
+        canEdit: false,
+        own: parsePanel(answer("refreshing", null, { last_request: { status: "running" } }), parseOwn),
+      });
+      const view = show(pending);
+      act(() => vi.advanceTimersByTime(330_000));
+      refresh.mockClear();
+
+      expect(screen.getByText(en.stillWaiting)).toBeTruthy();
+      const check = screen.getByRole("button", { name: en.checkStatus });
+      fireEvent.click(check);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(fetcher).not.toHaveBeenCalled();
+
+      view.rerender(<I18nProvider locale="en"><ResearchBoard {...pending} topic={unreadPanel(false)} /></I18nProvider>);
+      expect(screen.getAllByRole("button", { name: en.checkStatus })).toHaveLength(1);
+      expect(screen.queryByRole("button", { name: en.tryAgain })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(en.pageError);
+
+      view.rerender(<I18nProvider locale="en"><ResearchBoard {...props({ canEdit: false })} /></I18nProvider>);
+      expect(screen.queryByRole("button", { name: en.checkStatus })).toBeNull();
+    } finally {
+      visible.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
