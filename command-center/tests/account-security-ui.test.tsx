@@ -323,7 +323,10 @@ describe("The @username in Settings", () => {
     expect(field.value).toBe("ana.k");
     expect(field.readOnly).toBe(false);
     expect(document.activeElement).toBe(button);
-    expect(screen.getByRole("alert").textContent).toBe("@ana.k is already taken");
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toBe("@ana.k is already taken");
+    expect(field.getAttribute("aria-describedby")).toBe(error.id);
+    expect(document.querySelector('[data-status="available"]')).toBeNull();
   });
 
   it("focuses the username heading when the submit finishes with focus in the form", async () => {

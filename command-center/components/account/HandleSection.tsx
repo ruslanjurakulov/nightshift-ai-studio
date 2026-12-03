@@ -149,14 +149,10 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
               status={status}
               handle={handle}
               strings={t.signup}
+              saveError={error}
               readOnly={busy}
             />
           </div>
-          {error && (
-            <p role="alert" className="g5-note g5-fail-text">
-              {error}
-            </p>
-          )}
           <div className="g5-actions">
             <button
               type="submit"
