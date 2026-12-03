@@ -1,7 +1,11 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NotFound from "@/app/not-found";
+import { AppSkin } from "@/components/shell/AppSkin";
 import { en } from "@/lib/i18n/en";
+import { THEME_KEY } from "@/lib/theme";
 
 const { cookies, getUser } = vi.hoisted(() => ({
   cookies: vi.fn(),
@@ -18,6 +22,12 @@ vi.mock("@/components/legal/PublicShell", () => ({
 beforeEach(() => {
   vi.resetAllMocks();
   cookies.mockResolvedValue({ toString: () => "" });
+});
+
+afterEach(() => {
+  cleanup();
+  delete document.documentElement.dataset.theme;
+  localStorage.removeItem(THEME_KEY);
 });
 
 describe("the shared missing-page screen", () => {
@@ -39,5 +49,16 @@ describe("the shared missing-page screen", () => {
     expect(page).toContain(en.ux.errorHome);
     expect(page).toContain('href="/all-channels"');
     expect(page).not.toContain('href="/pricing"');
+  });
+
+  it("restores a saved theme when the error document has no root theme", () => {
+    localStorage.setItem(THEME_KEY, "light");
+    const view = render(<AppSkin restoreTheme />);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    view.unmount();
+
+    document.documentElement.dataset.theme = "dark";
+    render(<AppSkin restoreTheme />);
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

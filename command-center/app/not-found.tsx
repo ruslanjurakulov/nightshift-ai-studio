@@ -26,9 +26,8 @@ const NOT_FOUND_TC = formatTimecode(4 + 4 / 25, "frames", { fps: 25 });
 /**
  * Any URL that matches no route: the monitor has lost its signal. The test
  * card and the frame counter (00:00:04:04 — the status code, set as timecode)
- * are the picture; the words say what to do next. "/" is the way back for
- * everyone: it sends a signed-in visitor to the dashboard they last used, and
- * shows a signed-out one the landing page.
+ * are the picture for guests. A verified account gets the app's recovery
+ * action, with the same outcome for any unavailable address.
  */
 export default async function NotFound() {
   const [{ t }, authenticated] = await Promise.all([getDictionary(), signedIn()]);
@@ -36,7 +35,7 @@ export default async function NotFound() {
   if (authenticated) {
     return (
       <main id="main" tabIndex={-1} className="grid min-h-dvh place-items-center p-4 sm:p-8">
-        <AppSkin />
+        <AppSkin restoreTheme />
         <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
           <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
           <a href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
