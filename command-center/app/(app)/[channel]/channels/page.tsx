@@ -21,6 +21,7 @@ import type {
 import { uploadedOnly } from "@/lib/heldVideos";
 import { getOrgContext } from "@/lib/orgs-server";
 import { isPlatformAdmin, resolveCurrentOrgRole } from "@/lib/auth/org-roles";
+import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import { YOUTUBE_OAUTH_SCOPES, isGoogleOAuthConfigured } from "@/lib/server/google-oauth";
 import { latestLiveVerdicts, operatorYoutubeState, parseVaultResult } from "@/lib/channel-tokens";
@@ -60,13 +61,15 @@ export default async function ChannelsPage({
   const path = await getChannelPath();
 
   const { channels, credentials, notMigrated, channelListFailed, scope: viewScope } = await getChannelContext();
+  const setup = notMigrated || channelListFailed ? null : await getChannelSetupAccess();
+  const canAddChannel = setup?.canCreate || setup?.canYoutube;
   const header = (
     <PageHeader
       icon="channels"
       title={t.channels.title}
       subtitle={t.channels.subtitle}
       actions={
-        !notMigrated && !channelListFailed ? (
+        canAddChannel ? (
           <Link href={path("/channels/new")} className="btn-primary">
             + {t.channels.add}
           </Link>
