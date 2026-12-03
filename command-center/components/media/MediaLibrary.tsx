@@ -1383,7 +1383,7 @@ export function MediaLibrary({
                     type="button"
                     disabled={selected.size === 0}
                     onClick={() => setDialog({ kind: "bulk-delete" })}
-                    className="btn-quiet hover:text-[var(--color-fail)]! disabled:opacity-40"
+                    className="btn-quiet btn-danger-quiet disabled:opacity-40"
                   >
                     {fmt(tm.deleteSelected, { n: selected.size })}
                   </button>
@@ -1446,7 +1446,7 @@ export function MediaLibrary({
                 aria-disabled={bulkBusy || undefined}
                 aria-busy={bulkBusy || undefined}
                 onClick={() => void removeSelected()}
-                className="btn-quiet border-[var(--color-fail)] bg-[var(--color-fail)] font-semibold text-[var(--color-on-accent)] hover:bg-[var(--color-fail)] disabled:opacity-40 aria-disabled:opacity-40"
+                className="btn-danger min-h-11 aria-disabled:opacity-40"
               >
                 {bulkBusy ? tm.deleting : fmt(tm.deleteSelected, { n: selected.size })}
               </button>
