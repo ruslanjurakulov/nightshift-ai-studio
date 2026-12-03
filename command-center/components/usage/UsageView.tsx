@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Coins } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -398,7 +398,9 @@ function ExtraCredits({
   const labelId = useId();
   const hintId = useId();
   const [on, setOn] = useState(summary.extraEnabled);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const busy = saving || refreshing;
   const [failed, setFailed] = useState(false);
   const { confirm, dialog } = useConfirm();
   // Locked synchronously while the sheet is open: a second tap must not open a second sheet.
@@ -410,18 +412,23 @@ function ExtraCredits({
     const supabase = createClient();
     if (!supabase || busy || !canChange) return;
     const next = !on;
-    setBusy(true);
+    setSaving(true);
     setFailed(false);
     setOn(next);
-    const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
-    const saved = !error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next;
-    setBusy(false);
+    let saved = false;
+    try {
+      const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
+      saved = Boolean(!error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next);
+    } catch {
+      // A rejected transport leaves the saved value as unknown; restore the last snapshot.
+    }
+    setSaving(false);
     if (!saved) {
       setOn(!next);
       setFailed(true);
       return;
     }
-    router.refresh();
+    startRefresh(() => router.refresh());
   }
 
   /**
@@ -461,7 +468,9 @@ function ExtraCredits({
 
   const day = useDay();
   const extra = summary.extra.available;
-  const spendable = summary.spendableNow;
+  // Extra credits affect the spendable total only through the pack balance from the same snapshot.
+  const packDifference = (on ? extra : 0) - (summary.extraEnabled ? extra : 0);
+  const spendable = summary.spendableNow + packDifference;
   const expiry = summary.extra.soonestExpiry ? fmt(u.extra.expires, { date: day(summary.extra.soonestExpiry) }) : null;
   return (
     <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
@@ -480,8 +489,7 @@ function ExtraCredits({
           aria-labelledby={labelId}
           aria-describedby={hintId}
           onClick={press}
-          // Not `disabled` while saving: a disabled button drops keyboard focus, and the person is left
-          // at the top of the page. flip() ignores a second press until the first has been saved.
+          // Keep keyboard focus here while the click handler blocks presses during the save and refresh.
           disabled={!canChange}
           aria-busy={busy || undefined}
           className="usage-switch"
@@ -517,8 +525,8 @@ function ExtraCredits({
         {extra > 0 && !on && <dd className="text-sm">{u.extra.waitingOff}</dd>}
       </dl>
 
-      <p className="text-sm text-[var(--color-muted)]" data-spendable>
-        {fmt(u.extra.spendable, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
+      <p className="text-sm text-[var(--color-muted)]" data-spendable aria-live="polite">
+        {fmt(saving ? u.extra.spendablePreview : u.extra.spendable, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
       </p>
 
       {(canBuy || canUpgrade) && (

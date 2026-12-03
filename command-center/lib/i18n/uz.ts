@@ -3705,6 +3705,7 @@ export const uz: Dictionary = {
       none: "Qoʻshimcha kreditlaringiz yoʻq. Tarif kreditlari tugaganda davom etish uchun paket sotib oling.",
       waitingOff: "Bu kreditlar saqlanadi va qoʻshimcha kreditlar oʻchiq ekan sarflanmaydi.",
       spendable: "Yangi ish uchun hozir mavjud: {n} {unit}.",
+      spendablePreview: "Saqlangach, yangi ish uchun {n} {unit} ishlatish mumkin.",
       buy: "Kredit sotib olish",
       upgrade: "Tarifni oshirish",
     },
