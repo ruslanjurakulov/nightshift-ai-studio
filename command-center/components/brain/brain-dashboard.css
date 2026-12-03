@@ -320,3 +320,8 @@
 .brain-table th span { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .brain-video-link { min-height: 44px; } }
 .brain-retention { padding: 4px 12px 8px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-panel); }
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .brain-segment button, .brain-chart-details > summary, .brain-retention > summary { min-block-size: 44px; }
+  .brain-chart-details > summary, .brain-retention > summary { padding-block: 11px; }
+}

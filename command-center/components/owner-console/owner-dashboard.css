@@ -1117,3 +1117,14 @@
   background: var(--oc-surface-raised);
 }
 .oc-detail #owner-safety dl dd { margin: 0; text-align: start; }
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .oc-overview-actions > button.oc-tool,
+  .oc-root[data-dashboard] .oc-revenue-chart .oa-legend-item,
+  .oc-model-usage .oa-export > button,
+  .oc-provider-summary th[scope="row"] > a {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .oc-provider-summary th[scope="row"] > a { display: inline-flex; align-items: center; }
+}
