@@ -4,6 +4,7 @@ export const notifyChannelsUz: NotifyChannelsDictionary = {
   title: "Bildirishnomalar",
   sub: "Biror narsa sizdan javob kutsa, Telegramda qisqa xabar oling. Xabarda bitta gap va bu yerga qaytish havolasi boʻladi: sarlavhalar, promptlar yoki fayllar hech qachon yuborilmaydi.",
   telegram: "Telegram",
+  readFailed: "Telegram sozlamalarini yuklab boʻlmadi.",
   connect: "Telegramni ulash",
   connectAnother: "Yana bitta chatni ulash",
   opening: "Ochilmoqda…",

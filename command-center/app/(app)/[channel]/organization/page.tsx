@@ -15,6 +15,7 @@ import { pendingHandleFrom } from "@/lib/handles";
 import { avatarVersionFromMetadata } from "@/lib/avatar";
 import { NotificationChannels } from "@/components/notifications/NotificationChannels";
 import { customerBotUsername, readChannels } from "@/lib/server/notify-channels";
+import { ErrorState } from "@/components/ReadError";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -43,10 +44,12 @@ export default async function SettingsPage() {
   const showInvite = supabase && org.current ? inviteCardShown(org.current, (await readMyInvite(supabase)).state) : false;
   const avatarV = avatarVersionFromMetadata(user?.user_metadata);
   // The e-mail switches appear only while the e-mail worker is reporting (migration 0103): see readEmailSettings.
-  const email = supabase ? await readEmailSettings(supabase) : ({ available: false } as const);
   // Telegram notifications stay hidden until the customer bot is configured (its public username is set)
   // and migration 0102 is applied.
-  const notify = user && org.supported && org.current && customerBotUsername() ? await readChannels() : null;
+  const [email, notify] = await Promise.all([
+    supabase ? readEmailSettings(supabase) : null,
+    supabase && customerBotUsername() ? readChannels() : null,
+  ]);
 
   return (
     <div className="rhythm ns-open">
@@ -70,9 +73,15 @@ export default async function SettingsPage() {
               handlesSupported={handles.supported}
             />
           )}
-          {email.available && <EmailNotifications initial={email.prefs} />}
-          {notify?.supported && (
+          {email?.available && <EmailNotifications initial={email.prefs} />}
+          {email?.available === false && email.readFailed && (
+            <SettingsReadError name="email-settings" title={t.emailNotifications.title} message={t.emailNotifications.readFailed} />
+          )}
+          {notify?.status === "ready" && (
             <NotificationChannels initialChannels={notify.channels} initialPreferences={notify.preferences} />
+          )}
+          {notify?.status === "failed" && (
+            <SettingsReadError name="notify-channels" title={t.notifyChannels.title} message={t.notifyChannels.readFailed} />
           )}
           <div className="panel flex flex-col gap-3 p-5 sm:p-6">
             <h2 className="t-section">{t.org.developersTitle}</h2>
@@ -89,5 +98,15 @@ export default async function SettingsPage() {
         </>
       )}
     </div>
+  );
+}
+
+function SettingsReadError({ name, title, message }: { name: string; title: string; message: string }) {
+  const titleId = `${name}-title`;
+  return (
+    <section className="panel flex flex-col gap-4 p-5 sm:p-6" aria-labelledby={titleId} data-testid={name}>
+      <h2 id={titleId} className="t-section">{title}</h2>
+      <ErrorState message={message} compact retryFocusId="main" />
+    </section>
   );
 }

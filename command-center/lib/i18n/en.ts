@@ -3231,6 +3231,7 @@ export const en = {
   },
   emailNotifications: {
     title: "E-mail",
+    readFailed: "Could not load your e-mail preferences.",
     sub: "Get a message when something is ready, so you don't have to keep checking.",
     readyLabel: "E-mail me when a video is ready",
     readyHint: "One e-mail per finished video, naming the channel it is for. It only tells you; nothing is published, made or charged because of it.",

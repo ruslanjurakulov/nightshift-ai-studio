@@ -8,6 +8,7 @@ export const notifyChannelsEn = {
   title: "Notifications",
   sub: "Get a short message in Telegram when something needs you. A message holds one sentence and a link back here: never your titles, prompts or files.",
   telegram: "Telegram",
+  readFailed: "Could not load your Telegram settings.",
   connect: "Connect Telegram",
   connectAnother: "Connect another chat",
   opening: "Opening…",

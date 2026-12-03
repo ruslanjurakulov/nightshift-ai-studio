@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
 import { dictionaries } from "@/lib/i18n";
 import {
   LOCALE_SYNC_KEY,
@@ -9,6 +10,7 @@ import {
   weeklyFromValue,
   weeklyValue,
 } from "@/lib/email-prefs";
+import { readEmailSettings } from "@/lib/server/email-prefs";
 
 describe("parseEmailPrefs", () => {
   it("reads what email_prefs_get answers and refuses anything else", () => {
@@ -48,6 +50,30 @@ describe("language sync", () => {
     expect(localeSyncNeeded("uz", "ru")).toBe(true);
     expect(localeSyncNeeded(null, "")).toBe(false);
     expect(localeSyncNeeded(null, "English")).toBe(false);
+  });
+});
+
+describe("readEmailSettings", () => {
+  it("keeps the controls off when the worker is offline or the reader is missing", async () => {
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ error: null, data: false })
+      .mockResolvedValueOnce({ error: { code: "PGRST202" }, data: null });
+    const client = { rpc } as unknown as SupabaseClient;
+    expect(await readEmailSettings(client)).toEqual({ available: false });
+    expect(await readEmailSettings(client)).toEqual({ available: false });
+    expect(rpc.mock.calls).toEqual([["email_worker_online"], ["email_worker_online"]]);
+  });
+
+  it("separates temporary worker and preference failures from the offline state", async () => {
+    const failure = { error: { code: "XX000" }, data: null };
+    const rpc = vi.fn()
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce({ error: null, data: true })
+      .mockResolvedValueOnce(failure);
+    const client = { rpc } as unknown as SupabaseClient;
+    expect(await readEmailSettings(client)).toEqual({ available: false, readFailed: true });
+    expect(await readEmailSettings(client)).toEqual({ available: false, readFailed: true });
+    expect(rpc.mock.calls).toEqual([["email_worker_online"], ["email_worker_online"], ["email_prefs_get"]]);
   });
 });
 

@@ -3211,6 +3211,7 @@ export const uz: Dictionary = {
   },
   emailNotifications: {
     title: "Xatlar",
+    readFailed: "Xat bildirishnomalari sozlamalarini yuklab boʻlmadi.",
     sub: "Biror narsa tayyor boʻlganda xat oling, oʻzingiz tekshirib turishingiz shart emas.",
     readyLabel: "Video tayyor boʻlganda menga xat yuborilsin",
     readyHint: "Har bir tayyor video uchun bitta xat, u qaysi kanalga tegishli ekani bilan. Xat faqat xabar beradi: uning sababli hech narsa eʼlon qilinmaydi, yaratilmaydi va pul yechilmaydi.",
