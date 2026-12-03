@@ -4776,6 +4776,7 @@ export const en = {
       moving: "Moving…",
       newAndMove: "New folder for these files",
       createAndMove: "Create and move",
+      retryMove: "Retry move",
       created: "Folder “{name}” created.",
       renamed: "Renamed to “{name}”.",
       deleted: "Folder deleted. Its files are in All files.",
