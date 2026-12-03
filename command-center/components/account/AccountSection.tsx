@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Gift, LogOut } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
-import { LanguageSelector } from "@/components/LanguageSelector";
+import { WorkspaceLanguagePicker } from "@/components/shell/WorkspacePicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
 import { useChannelPath } from "@/lib/channels-client";
@@ -91,7 +91,7 @@ export function AccountSection({
       <div className="flex flex-col gap-3 border-t border-[var(--ns-rule)] pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-[var(--color-fg)]">{t.common.language}</span>
-          <LanguageSelector />
+          <WorkspaceLanguagePicker />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-[var(--color-fg)]">{t.common.theme}</span>
