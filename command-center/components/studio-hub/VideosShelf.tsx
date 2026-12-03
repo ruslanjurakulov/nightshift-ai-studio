@@ -103,7 +103,7 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
     <div className="rhythm" data-studio-shelf="videos">
       {header && <PageHeader icon="videos" title={t.videos.title} subtitle={t.videos.subtitle} />}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere] sm:grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
         <StatCard
           label={t.videos.videosShown}
           value={videosFailed ? t.common.unknown : num(rows.length)}
