@@ -192,8 +192,11 @@ export function MediaLibrary({
     comparisonAfterClose.current = () => {
       if (!focusWasLost()) return;
       const compare = compareButton.current;
-      const target = compare?.isConnected && !compare.disabled ? compare : selectButton.current;
-      (target ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
+      if (compare?.isConnected && !compare.disabled) {
+        compare.focus({ preventScroll: true });
+        return;
+      }
+      (selectButton.current ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
     };
     setComparison(null);
   }, []);
