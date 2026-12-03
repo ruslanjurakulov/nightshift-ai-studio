@@ -380,7 +380,10 @@ export function MediaLibrary({
   // filtered response still needs the server, including when clearing search.
   const searchOnServer = Boolean(data?.truncated || data?.query || serverQuery);
   const requestedQuery = searchOnServer ? cleanSearch(view.query).slice(0, SEARCH_MAX) : "";
-  const readFailed = readFailure !== null && readFailure.folder === folder && readFailure.query === requestedQuery;
+  const readFailed = serverQuery === requestedQuery
+    && readFailure !== null
+    && readFailure.folder === folder
+    && readFailure.query === serverQuery;
   useEffect(() => {
     if (requestedQuery === serverQuery) return;
     const timer = setTimeout(() => setServerQuery(requestedQuery), SEARCH_DEBOUNCE_MS);
