@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OwnerTableScroll } from "./OwnerTableScroll";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { Fact } from "@/lib/owner-console/facts-types";
 import type { When } from "@/lib/owner-console/facts-view";
@@ -158,7 +159,7 @@ export function Table({
   scrollRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
-    <div ref={scrollRef} className="oc-table-wrap" role="region" aria-label={caption} tabIndex={0}>
+    <OwnerTableScroll caption={caption} scrollRef={scrollRef}>
       <table className="oc-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -172,7 +173,7 @@ export function Table({
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </OwnerTableScroll>
   );
 }
 

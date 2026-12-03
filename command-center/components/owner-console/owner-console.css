@@ -233,6 +233,8 @@
 .oc-tag-estimated { border-color: var(--color-info); }
 .oc-tag-unknown { border-style: dashed; }
 .oc-asof { margin: 0; font-size: 0.78rem; color: var(--color-muted); }
+.oc-table-scroll { min-inline-size: 0; max-inline-size: 100%; }
+.oc-table-scroll-hint { margin: 0 0 .4rem; color: var(--color-muted); font-size: .8125rem; overflow-wrap: anywhere; }
 .oc-table-wrap { overflow-x: auto; max-width: 100%; }
 .oc-table-wrap:focus-visible { outline: 2px solid var(--ns-focus, var(--color-primary)); outline-offset: 2px; }
 .oc-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
