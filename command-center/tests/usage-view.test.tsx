@@ -85,6 +85,7 @@ describe("the extra-credits switch", () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("set_use_extra_credits", { p_org: ORG, p_on: false }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("A new run can use 680 credits right now.")).toBeTruthy();
   });
 
   it("goes back when the save fails, and says so", async () => {
@@ -93,6 +94,7 @@ describe("the extra-credits switch", () => {
     fireEvent.click(screen.getByRole("switch"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(dictionaries.en.usage.extra.saveFailed));
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("A new run can use 1,180 credits right now.")).toBeTruthy();
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -114,6 +116,7 @@ describe("the extra-credits switch", () => {
     await waitFor(() => expect(sw.getAttribute("aria-busy")).toBe("true"));
     expect(sw.disabled).toBe(false);
     expect(document.activeElement).toBe(sw);
+    expect(screen.getByText("After saving, a new run can use 680 credits.")).toBeTruthy();
     fireEvent.click(sw); // a second press while saving is ignored
     expect(rpc).toHaveBeenCalledTimes(1);
     done({ data: { use_extra_credits: false, changed: true }, error: null });

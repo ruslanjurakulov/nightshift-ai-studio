@@ -3710,6 +3710,7 @@ export const en = {
       none: "You have no extra credits. Buy a pack to keep going when your plan credits run out.",
       waitingOff: "These credits are kept, and won't be used while extra credits are off.",
       spendable: "A new run can use {n} {unit} right now.",
+      spendablePreview: "After saving, a new run can use {n} {unit}.",
       buy: "Buy credits",
       upgrade: "Upgrade plan",
     },
