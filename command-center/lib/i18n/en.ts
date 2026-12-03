@@ -4881,7 +4881,7 @@ export const en = {
     subtitle: "Use Nightshift from your own code: API keys, a prepaid API balance, usage and limits.",
     adminOnly: "You don't have access to the Developer console in this workspace.",
     notMigrated: "The API is not set up on this database yet (migration 0031).",
-    loadFailed: "Couldn't load the Developer console. Try again.",
+    loadFailed: "Couldn't load the Developer console.",
     docsLink: "API reference",
     tabKeys: "API keys",
     tabUsage: "Usage and billing",
