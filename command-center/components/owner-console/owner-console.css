@@ -569,7 +569,7 @@ html:has(.oc-root) { scroll-padding-top: calc(var(--oc-sticky-height, 0px) + 8px
   }
 }
 .oc-status-filter option { color: var(--color-fg); background: var(--color-panel-2); }
-.oc-table-controls label:focus-within,
+:is(.oc-table-controls, .oc-page-search) label:focus-within,
 .oc-chart-controls .oa-export > button:focus-visible {
   outline: 2px solid var(--ds-focus);
   outline-offset: 2px;
