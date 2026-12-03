@@ -465,7 +465,7 @@ function ExtraCredits({
   return (
     <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
       <div className="flex flex-col gap-1.5">
-        <h2 id={titleId} className="t-section">
+        <h2 id={titleId} className="t-section [overflow-wrap:anywhere]">
           {u.extra.title}
         </h2>
         <p className="text-sm font-light text-[var(--color-muted)]">{u.extra.lead}</p>
