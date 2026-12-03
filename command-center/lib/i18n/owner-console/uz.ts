@@ -179,7 +179,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     modelMix: "Modellardan foydalanish",
     other: "Boshqa modellar",
     search: "Modellarni qidirish",
-    allKinds: "Barcha vazifa turlari",
+    allKinds: "Barchasi",
     incomplete: "Bu davrda toʻliq natijani koʻrsatish uchun yozuvlar juda koʻp. 7 kunni tanlang.",
     unrouted: "{n} ta vazifada model qayd etilmagan. Grafikda modeli qayd etilgan vazifalar koʻrsatiladi.",
   },

@@ -1529,6 +1529,7 @@ export const ru: Dictionary = {
     routingImage: "Генератор изображений",
     routingAutopilot: "Автопилот — авто-выбор темы дня",
     routingStock: "Только сток (Pexels)",
+    routingStockShort: "Сток Pexels",
     routingSaving: "Сохраняю…",
     routingSaved: "Сохранено — следующий прогон использует это.",
     routingFailed: "Не удалось сохранить — попробуйте снова",

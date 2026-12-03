@@ -179,7 +179,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     modelMix: "Использование моделей",
     other: "Другие модели",
     search: "Поиск моделей",
-    allKinds: "Все типы задач",
+    allKinds: "Все типы",
     incomplete: "Слишком много записей для полного отчёта. Выберите 7 дней.",
     unrouted: "Задач без указанной модели — {n}. График охватывает задачи с указанной моделью.",
   },
