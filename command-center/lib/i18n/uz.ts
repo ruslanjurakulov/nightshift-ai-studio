@@ -3303,6 +3303,7 @@ export const uz: Dictionary = {
     handleCooldown: "Yaqinda almashtirgansiz. Keyingi almashtirish {date} kuni mumkin.",
     handleLostAtSignup: "Roʻyxatdan oʻtishda tanlagan nomingiz shu orada band boʻlib qoldi. Boshqasini tanlang.",
     handleRateLimited: "Urinishlar juda koʻp. Biroz kutib, qayta urinib koʻring.",
+    handleReadFailed: "Foydalanuvchi nomini yuklab boʻlmadi. Hisobingizdagi nomni koʻrish uchun qayta urinib koʻring.",
     handleFailed: "Nomni saqlab boʻlmadi. Qayta urinib koʻring.",
   },
   credits: {

@@ -108,6 +108,11 @@ export interface HandleRow {
   changed_at: string;
 }
 
+export type HandleRead =
+  | { state: "ready"; row: HandleRow | null }
+  | { state: "unavailable" }
+  | { state: "failed" };
+
 /**
  * When this person may change their handle next, or null when they may now.
  * The first set is free and does not start the clock (changed_at equals
