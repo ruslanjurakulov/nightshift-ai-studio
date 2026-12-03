@@ -116,6 +116,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
     noAlerts: "В выборке нет предупреждений и критических событий.",
     trend: "Динамика событий в выборке",
     trendScope: "Последние 14 дней по показанным записям",
+    dailyEventCounts: "Число событий по дням",
     gate: "2FA для действий владельца",
     verified: "Аккаунты с подтверждённым фактором",
     adminScope: "Владельцы и администраторы платформы",

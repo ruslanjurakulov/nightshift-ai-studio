@@ -116,6 +116,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
     noAlerts: "Koʻrsatilgan yozuvlarda ogohlantirish yoki jiddiy hodisa qayd etilmagan.",
     trend: "Qayd etilgan hodisalar dinamikasi",
     trendScope: "Koʻrsatilgan yozuvlar boʻyicha oxirgi 14 kun",
+    dailyEventCounts: "Kunlik hodisalar soni",
     gate: "Ega amallari uchun 2FA",
     verified: "Autentifikatori tasdiqlangan hisoblar",
     adminScope: "Platforma egalari va administratorlari",
