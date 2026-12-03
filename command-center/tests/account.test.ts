@@ -321,7 +321,10 @@ describe("coerceAccountSummary", () => {
   it("keeps an explicit connection read failure and accepts older response shapes", () => {
     expect(coerceAccountSummary({ socialAccountsUnavailable: true })?.socialAccountsUnavailable).toBe(true);
     expect(coerceAccountSummary({ socialAccountsUnavailable: "true" })?.socialAccountsUnavailable).toBeUndefined();
+    expect(coerceAccountSummary({ unavailableYoutubeChannelIds: ["c1", 1, ""] })?.unavailableYoutubeChannelIds).toEqual(["c1"]);
+    expect(coerceAccountSummary({ unavailableYoutubeChannelIds: "c1" })?.unavailableYoutubeChannelIds).toBeUndefined();
     expect(coerceAccountSummary({ accounts: [] })?.socialAccountsUnavailable).toBeUndefined();
+    expect(coerceAccountSummary({ accounts: [] })?.unavailableYoutubeChannelIds).toBeUndefined();
   });
 
   it("keeps real values and turns anything malformed into unknown / —", () => {

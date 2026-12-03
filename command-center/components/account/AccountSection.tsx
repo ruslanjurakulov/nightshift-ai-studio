@@ -51,7 +51,7 @@ export function AccountSection({
         <p className="g5-sub">{t.account.sectionSub}</p>
       </div>
 
-      <AccountSummaryRefresh state={state} refresh={refresh} socialAccountsUnavailable={data?.socialAccountsUnavailable} />
+      <AccountSummaryRefresh state={state} refresh={refresh} data={data} />
 
       {/* The profile photo: add, change or remove. It reads the version the page already has (the layout's user). */}
       <AvatarUploader email={shownEmail} version={avatarV} />

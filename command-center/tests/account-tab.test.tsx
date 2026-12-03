@@ -215,6 +215,37 @@ describe("Settings → Account", () => {
     expect(document.activeElement).toBe(retry);
   });
 
+  it("keeps a YouTube channel visible with an unknown connection until retry succeeds", async () => {
+    const tiktok = { platform: "tiktok", id: "t1", name: "TikTok Account", avatarUrl: null, connected: true };
+    const known = { ...SUMMARY.accounts[0], id: "UC2", name: "Second YouTube Channel" };
+    const read = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({
+        ...SUMMARY,
+        accounts: [{ ...SUMMARY.accounts[0], connected: false }, known, tiktok],
+        unavailableYoutubeChannelIds: ["UC1"],
+      }))
+      .mockResolvedValueOnce(Response.json({ ...SUMMARY, accounts: [...SUMMARY.accounts, known, tiktok] }));
+    vi.stubGlobal("fetch", read);
+    render(wrap(<AccountMenu email={EMAIL} />));
+    fireEvent.click(screen.getByRole("button", { name: en.account.open }));
+    const panel = within(screen.getByRole("dialog"));
+    await panel.findByText(en.account.youtubeConnectionsLoadFailed);
+    expect(panel.getByText("1,240", { exact: true })).toBeTruthy();
+    const youtube = within(panel.getByText("Night Owl").closest("li")!);
+    expect(youtube.getByText(en.status.unknown)).toBeTruthy();
+    expect(youtube.queryByText(en.account.notConnected)).toBeNull();
+    expect(within(panel.getByText(known.name).closest("li")!).getByText(en.account.connected)).toBeTruthy();
+    expect(panel.getByText("TikTok Account")).toBeTruthy();
+    const retry = panel.getByRole("button", { name: en.common.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    await panel.findByRole("button", { name: en.account.refreshDetails });
+    const recovered = within(panel.getByText("Night Owl").closest("li")!);
+    expect(recovered.getByText(en.account.connected)).toBeTruthy();
+    expect(panel.queryByText(en.account.youtubeConnectionsLoadFailed)).toBeNull();
+    expect(document.activeElement).toBe(retry);
+  });
+
   it("signs out and goes to /login", async () => {
     render(wrap(<AccountSection email={EMAIL} />));
     await act(async () => {

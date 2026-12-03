@@ -353,6 +353,8 @@ export const en = {
     loading: "Loading…",
     loadFailed: "Couldn't load your account details.",
     socialAccountsLoadFailed: "Couldn't load Instagram and TikTok accounts.",
+    youtubeConnectionsLoadFailed: "Couldn't check YouTube connections.",
+    publishingConnectionsLoadFailed: "Couldn't check publishing connections.",
     refreshDetails: "Refresh account details",
     close: "Close",
     sectionSub: "Who is signed in, your plan, the accounts you publish to, and how the app looks and reads.",
