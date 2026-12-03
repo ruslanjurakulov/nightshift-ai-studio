@@ -1,3 +1,14 @@
+/* Paint the Studio's ground as soon as its header renders, including streamed views and shelves. */
+:root[data-theme="dark"] .app-shell.atmos:has([data-studio-bar]) {
+  background: #000;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .app-shell.atmos:has([data-studio-bar]) {
+    background: #000;
+  }
+}
+
 /* The app shell renders this bar before the Studio route and its theme have loaded. */
 .cv-appbar {
   position: sticky;
