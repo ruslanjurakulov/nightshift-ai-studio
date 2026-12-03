@@ -22,7 +22,7 @@ export const aiLabelEn = {
   modeHint: "Automatic labels a video that contains realistic AI-made video, pictures or a presenter, or whose origin is unknown.",
   voiceLabel: "Narrator's voice",
   voiceOptionLabels: {
-    generic: "Text to speech",
+    generic: "TTS voice",
     own_clone: "My clone",
     real_person: "Another voice",
   },
