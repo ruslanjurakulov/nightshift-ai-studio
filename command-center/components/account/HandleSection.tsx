@@ -137,7 +137,7 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
             </p>
           )}
           <div className="g5-actions">
-            <button type="submit" className="btn-quiet px-5 text-sm" disabled={busy || !handleAllowsSubmit(status)}>
+            <button type="submit" className="btn-quiet min-w-0 max-w-full px-5 text-sm [overflow-wrap:anywhere]" disabled={busy || !handleAllowsSubmit(status)}>
               {busy ? a.handleSaving : a.handleSave}
             </button>
           </div>

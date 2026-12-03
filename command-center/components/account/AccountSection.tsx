@@ -42,7 +42,7 @@ export function AccountSection({
   const detail = state === "ready" && data ? planDetail(data.plan, t, locale) : null;
 
   return (
-    <section className="panel flex flex-col gap-6 p-5 sm:p-6" aria-labelledby="account-title" aria-busy={state === "loading"}>
+    <section className="account-settings panel flex flex-col gap-6 p-5 sm:p-6" aria-labelledby="account-title" aria-busy={state === "loading"}>
       <div>
         <h2 id="account-title" className="t-section">
           {t.account.title}
@@ -86,21 +86,21 @@ export function AccountSection({
         </div>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-[var(--ns-rule)] pt-5">
+      <div data-account-connections="" className="flex flex-col gap-2 border-t border-[var(--ns-rule)] pt-5">
         <h3 className="text-xs text-[var(--color-muted)]">{t.account.accounts}</h3>
         <ConnectedAccountsList data={data} state={state} />
       </div>
 
       <div className="flex flex-col gap-3 border-t border-[var(--ns-rule)] pt-5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-[var(--color-fg)]">{t.common.language}</span>
           <LanguageSelector />
         </div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-[var(--color-fg)]">{t.common.theme}</span>
           <ThemeToggle showLabel />
         </div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm text-[var(--color-fg)]">{t.common.view}</span>
           <ViewModeToggle showLabel />
         </div>
