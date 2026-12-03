@@ -161,6 +161,12 @@
 .oa-slider select {
   background: var(--oa-surface); color: var(--oa-ink); border: 1px solid var(--oa-rule); border-radius: 8px; padding: 6px 8px; min-height: 36px;
 }
+@media (pointer: coarse) {
+  .oa-slider :is(input:not([type="range"]), select), .oa-reauth input[type="password"] {
+    font-size: max(16px, 1rem);
+    min-height: 44px;
+  }
+}
 .oa-sliders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(220px, 10rem)), 1fr)); }
 .oa-slider-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; overflow-wrap: anywhere; }
 .oa-slider input[type="range"] { min-height: 32px; }
