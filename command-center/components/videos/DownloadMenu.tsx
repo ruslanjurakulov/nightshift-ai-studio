@@ -182,7 +182,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
               setConfirming(false);
               setError(null);
             }}
-            className="max-w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
+            className="max-w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs pointer-coarse:text-base"
           >
             {options.map((q) => (
               <option key={q} value={q}>

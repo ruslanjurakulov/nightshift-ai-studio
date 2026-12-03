@@ -92,7 +92,7 @@ export function FolderNameDialog({
           placeholder={tf.namePlaceholder}
           aria-invalid={error !== null || length > FOLDER_NAME_MAX}
           aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
-          className="w-full rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel-2)] px-3 py-2.5 text-base text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:text-[14px]"
+          className="w-full rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel-2)] px-3 py-2.5 text-base text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:pointer-fine:text-[14px]"
         />
         <span
           id={hintId}
