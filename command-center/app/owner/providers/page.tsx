@@ -1,7 +1,7 @@
 import { ArrowUpRight, Coins, Cpu, Gauge, Plug, Wallet } from "lucide-react";
-import Link from "next/link";
 import { ExportButtons } from "@/components/owner-analytics/Controls";
 import { OwnerProviderPicker } from "@/components/owner-console/OwnerProviderPicker";
+import { OwnerToolLink } from "@/components/owner-console/OwnerToolLink";
 import { OwnerModelTable } from "@/components/owner-console/OwnerModelTable";
 import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerPeriodLinks } from "@/components/owner-console/OwnerPeriodLinks";
@@ -155,7 +155,19 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
                   const days = providerRunwayDays(line);
                   return (
                     <tr key={line.provider}>
-                      <th scope="row"><Link href={providerHref(line)} scroll={false}><bdi>{line.name}</bdi></Link></th>
+                      <th scope="row">
+                        <OwnerToolLink
+                          href={providerHref(line)}
+                          scroll={false}
+                          aria-current={line === selected ? "true" : undefined}
+                          className="oc-provider-row-link"
+                          label={line.name}
+                          opening={f.openingTool}
+                          indicator={null}
+                        >
+                          <bdi>{line.name}</bdi>
+                        </OwnerToolLink>
+                      </th>
                       <td className="oc-nowrap">{when(line.asOf, f)}</td>
                       <td>{cell(spend === null ? null : currency(spend))}</td>
                       <td>{cell(amountIn(line.left, line.unit))}</td>

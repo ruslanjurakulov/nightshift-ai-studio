@@ -601,6 +601,8 @@
 .oc-provider-forecast dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 .oc-provider-summary th[scope="row"] { color: var(--color-fg); background: transparent; }
 .oc-provider-summary .oc-table { min-inline-size: 34rem; }
+.oc-provider-row-link { display: inline-flex; align-items: center; gap: .3rem; }
+.oc-provider-row-link[aria-current="true"] { color: var(--color-primary); text-decoration: underline; }
 .oc-provider-summary th[scope="row"] a:hover { color: var(--color-primary); text-decoration: underline; }
 .oc-provider-summary-status {
   --oc-status-ink: var(--color-muted);

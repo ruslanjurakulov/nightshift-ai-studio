@@ -229,6 +229,18 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toContain("Nothing runs out in the next 10 days.");
   });
 
+  it("providers: marks the selected table link and keeps the report period", async () => {
+    const { default: Providers } = await pages.providers();
+    const out = renderToStaticMarkup(await Providers({ searchParams: Promise.resolve({ provider: "kling", period: "7d" }) }));
+    const links = out.match(/<a\b[^>]*class="oc-provider-row-link"[^>]*>.*?<\/a>/g) ?? [];
+    const current = links.filter((link) => link.includes('aria-current="true"'));
+    expect(links).toHaveLength(3);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain('/owner/providers?period=7d&amp;provider=kling');
+    expect(current[0]).toContain('<bdi>Clip Lab</bdi>');
+    expect(current[0]).toContain('role="status"');
+  });
+
   it("health: a malformed time from free-text events is unknown, and the page still renders", async () => {
     const f = facts();
     if (f.health.state === "unknown") throw new Error("fixture");
