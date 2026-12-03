@@ -22,6 +22,7 @@ export function HandleInput({
   handle,
   strings,
   disabled,
+  readOnly,
   required,
   name = "handle",
 }: {
@@ -33,6 +34,7 @@ export function HandleInput({
   handle: string;
   strings: Strings & Pick<Dictionary["signup"], never>;
   disabled?: boolean;
+  readOnly?: boolean;
   required?: boolean;
   name?: string;
 }) {
@@ -56,6 +58,7 @@ export function HandleInput({
         autoCorrect="off"
         spellCheck={false}
         disabled={disabled}
+        readOnly={readOnly}
         required={required}
         aria-describedby={statusId}
         aria-invalid={status.kind === "taken" || status.kind === "rule" ? true : undefined}
