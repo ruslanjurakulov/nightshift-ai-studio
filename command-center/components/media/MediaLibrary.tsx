@@ -1048,7 +1048,7 @@ export function MediaLibrary({
                   type="search"
                   value={view.query}
                   onChange={(e) => setView((v) => ({ ...v, query: e.target.value }))}
-                  placeholder={tm.search}
+                  placeholder={tu.searchPlaceholder}
                   enterKeyHint="search"
                   maxLength={SEARCH_MAX * 2}
                   className="min-h-9 w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] py-2 pl-9 pr-3 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:text-[13px]"

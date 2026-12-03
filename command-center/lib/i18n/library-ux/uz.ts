@@ -2,7 +2,8 @@ import type { LibraryUxDictionary } from "./en";
 
 /** Kutubxona mayda qulayliklari: nom boʻyicha saralash, fayllarni tashlash, ketma-ket bir nechta fayl. Manba — ./en.ts. */
 export const libraryUxUz: LibraryUxDictionary = {
-  sortName: "Nomi boʻyicha, A–Z",
+  sortName: "Nomi A–Z",
+  searchPlaceholder: "Qidiruv",
   dropHere: "Yuklash uchun fayllarni tashlang",
   dropHereFolder: "“{folder}” jildiga yuklash uchun fayllarni tashlang",
   dropHint: "Fayllarni shu sahifaga tashlashingiz ham mumkin.",
