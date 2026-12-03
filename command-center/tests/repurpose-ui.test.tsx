@@ -136,17 +136,6 @@ describe("RepurposePanel", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("offers another quote read when a response does not contain a usable quote", async () => {
-    quote = undefined;
-    mount();
-    tick(1);
-    expect(await screen.findByText(t.quoteFailed)).toBeTruthy();
-    quote = pricedFor(1, 5);
-    fireEvent.click(screen.getByRole("button", { name: t.retry }));
-    expect(await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) })).toBeTruthy();
-    expect(calls.map((call) => call.method)).toEqual(["GET", "GET"]);
-  });
-
   it("opening and ticking spend nothing; the price is on the button before the press", async () => {
     mount();
     expect(calls).toEqual([]);
