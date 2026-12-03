@@ -3,7 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronUp, Globe } from "lucide-react";
 import { Select } from "radix-ui";
-import { LOCALES, type Locale } from "@/lib/i18n/core";
+import { isLocale, LOCALES } from "@/lib/i18n/core";
 import { usePublicI18n } from "@/lib/i18n/public-context";
 import "./workspace-picker.css";
 
@@ -33,7 +33,7 @@ export function WorkspacePicker({
   children: ReactNode;
   onChoose: (value: string) => void;
   busy?: boolean;
-  error?: string;
+  error?: string | null;
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -53,7 +53,7 @@ export function WorkspacePicker({
           aria-describedby={current ? selectionId : undefined}
           aria-disabled={busy || undefined}
           aria-busy={busy || undefined}
-          title={error}
+          title={error ?? undefined}
           className={className}
           onKeyDown={(event) => {
             // Typing in the closed trigger must not switch workspaces or write a new language cookie.
@@ -99,7 +99,7 @@ export function WorkspacePicker({
         </Select.Portal>
       </Select.Root>
       {current && <span id={selectionId} className="sr-only">{current.label}</span>}
-      {error && <p role="status" className="sr-only">{error}</p>}
+      {error !== undefined && <p role="status" className="workspace-picker-status">{error}</p>}
     </div>
   );
 }
@@ -114,7 +114,7 @@ export function WorkspaceLanguagePicker() {
       value={locale}
       choices={LOCALES.map(({ code, label, short }) => ({ value: code, label, suffix: short }))}
       className="btn-sky is-quiet pill h-10 gap-2 px-3.5"
-      onChoose={(next) => setLocale(next as Locale)}
+      onChoose={(next) => { if (isLocale(next)) setLocale(next); }}
       compact
     >
       <Globe aria-hidden className="size-4 shrink-0" />
