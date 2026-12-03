@@ -26,9 +26,9 @@ function StudioLinks() {
   if (!inStudio) return null;
 
   const [, , section, detail, id] = pathname.split("/");
-  const compactDestinations = (!detail && ["create", "library", "trends"].includes(section)) ||
+  const shelf = section === "studio" && !detail && search.has("shelf");
+  const compactDestinations = shelf || (!detail && ["create", "library", "trends"].includes(section)) ||
     (section === "videos" && Boolean(detail) && !id);
-  const shelf = search.has("shelf");
   const workbench = section === "studio" && !detail && !shelf;
   const requested = search.get("view");
   const view = workbench ? (requested === "timeline" || requested === "live" ? requested : "canvas") : null;
@@ -44,7 +44,7 @@ function StudioLinks() {
     modes.push({ href: path(workspaceHref("timeline", context)), label: t.studioCanvas.timeline, icon: SlidersHorizontal, current: view === "timeline" });
 
   const projects = section === "videos" || (section === "editor" && detail !== "image") ||
-    (section === "create" && detail === "projects") || (section === "studio" && !detail && shelf);
+    (section === "create" && detail === "projects") || shelf;
   const places: Destination[] = [
     { href: path("/create"), label: t.nav.create, icon: Clapperboard, current: section === "create" && detail !== "projects" },
     { href: path(PROJECTS), label: t.nav.projects, icon: FolderOpen, current: projects },
@@ -85,7 +85,8 @@ function StudioLinks() {
               </button>
             </PopoverTrigger>
             <PopoverContent align="end" aria-label={t.studioCanvas.rail.label} className="studio-workspace-menu"
-              data-workbench={workbench ? "" : undefined}>
+              data-workbench={workbench ? "" : undefined}
+              data-shelf={shelf ? "" : undefined}>
               {places.map(({ href, label, icon: Icon, current }) => (
                 <PopoverClose asChild key={href}>
                   <Link href={href} className="studio-workspace-link" aria-current={current ? "page" : undefined}>
