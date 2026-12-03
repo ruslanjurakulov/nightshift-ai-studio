@@ -217,6 +217,40 @@ describe("a draft that is ready", () => {
     expect(screen.queryByTestId("exact-text")).toBeNull();
     expect(calls).toEqual([]);
   });
+  it("focuses Cancel first and returns to the opener after Escape", () => {
+    show(ready());
+    const opener = screen.getByRole("button", { name: t.inbox.reply.approve });
+    opener.focus();
+    fireEvent.click(opener);
+    const cancel = screen.getByRole("button", { name: t.inbox.reply.cancel });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(screen.queryByTestId("exact-text")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.inbox.reply.approve }));
+    expect(calls).toEqual([]);
+  });
+  it("retains the exact reply and keyboard focus when approval fails", async () => {
+    let finish!: (response: Response) => void;
+    answer = () => new Promise((resolve) => { finish = resolve; });
+    show(ready());
+    fireEvent.click(screen.getByRole("button", { name: t.inbox.reply.approve }));
+    const confirm = screen.getByRole("button", { name: t.inbox.reply.approve });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm);
+    expect(calls).toHaveLength(1);
+    finish(new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }));
+    expect((await screen.findByRole("alert")).textContent).toBe(t.inbox.errors.failed);
+    expect(confirm.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(confirm);
+    expect(screen.getByTestId("exact-text").textContent).toBe("It was a compact mirrorless camera.");
+    answer = () => json({ ok: true });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(calls[1].body).toEqual(calls[0].body);
+  });
   it("cannot approve an empty reply", () => {
     show(ready());
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
