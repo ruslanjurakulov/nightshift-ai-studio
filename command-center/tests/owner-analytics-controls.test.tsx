@@ -133,20 +133,23 @@ describe("Owner Analytics exports", () => {
     return { dialog, field, confirm };
   }
 
+  function modelExport(query: string) {
+    return (
+      <I18nProvider locale="en">
+        <ExportButtons what="usage.models" query={query} reauthMinutes={5} title="Jobs by model" formats={["csv"]} />
+      </I18nProvider>
+    );
+  }
+
   function expiredExport() {
     const fetchMock = vi.fn(async () => Response.json({ error: "reauth_required" }, { status: 401 }));
     vi.stubGlobal("fetch", fetchMock);
     route.getUser.mockResolvedValue({ data: { user: { email: "qa@example.com", identities: [{ provider: "email" }] } }, error: null });
-    render(
-      <I18nProvider locale="en">
-        <ExportButtons what="usage.models" query="period=30d" reauthMinutes={5} title="Jobs by model" formats={["csv"]} />
-      </I18nProvider>,
-    );
-    return fetchMock;
+    return { fetchMock, ...render(modelExport("period=30d")) };
   }
 
   it("checks the password once and ignores a successful response after Escape", async () => {
-    const fetchMock = expiredExport();
+    const { fetchMock } = expiredExport();
     let finish: (result: { error: null }) => void = () => {};
     route.signInWithPassword.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     const { dialog, field, confirm } = await openConfirmation();
@@ -177,5 +180,40 @@ describe("Owner Analytics exports", () => {
     const reopened = await openConfirmation();
     expect(within(reopened.dialog).queryByRole("alert")).toBeNull();
     expect(reopened.field.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("does not retry an old export when the report selection changes during confirmation", async () => {
+    const { fetchMock, rerender } = expiredExport();
+    let finish: (result: { error: null }) => void = () => {};
+    route.signInWithPassword.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { confirm } = await openConfirmation();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(route.signInWithPassword).toHaveBeenCalledTimes(1));
+
+    rerender(modelExport("period=7d"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => finish({ error: null }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts an old file request and uses the updated selection for a new export", async () => {
+    let finish: (response: Response) => void = () => {};
+    const previous = new Promise<Response>(resolve => { finish = resolve; });
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(previous)
+      .mockResolvedValueOnce(Response.json({ error: "reauth_required" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(modelExport("period=30d"));
+    fireEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    const previousRequest = fetchMock.mock.calls[0][1];
+    expect(previousRequest?.signal?.aborted).toBe(false);
+
+    rerender(modelExport("period=7d"));
+    expect(previousRequest?.signal?.aborted).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    await screen.findByRole("dialog", { name: copy.confirm });
+    await act(async () => finish(new Response("fixture")));
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ query: "period=7d" });
+    expect(screen.getByRole("dialog", { name: copy.confirm })).toBeTruthy();
   });
 });

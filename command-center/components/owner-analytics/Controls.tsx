@@ -5,7 +5,7 @@
  * publishes or writes anything but the export log (an export is recorded before its file is built, server-side).
  */
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Presentation, X } from "lucide-react";
@@ -174,28 +174,34 @@ export function PresentToggle({ on }: { on: boolean }) {
 
 type Format = "csv" | "xlsx" | "pdf";
 type ExportState = { kind: "idle" } | { kind: "busy" } | { kind: "reauth"; format: Format } | { kind: "failed" } | { kind: "tooLarge" } | { kind: "mfa" } | { kind: "expired" };
+type ExportButtonsProps = {
+  what: string;
+  query: string;
+  reauthMinutes: number;
+  title: string;
+  formats?: Array<Format>;
+  /** Visible text before the buttons, for a set that is not under its own card title (the header's full report). */
+  label?: string;
+};
+
+export function ExportButtons(props: ExportButtonsProps) {
+  // Prompt and file state belong to the report selection that initiated the export.
+  return <ExportSelection key={JSON.stringify([props.what, props.query])} {...props} />;
+}
 
 /**
  * CSV and XLSX for one table. The file is built on the server from the database, never from what the browser holds, and the
  * server refuses (401 reauth_required) unless the session signed in within the last few minutes; then the owner confirms their
  * password here and the export is tried once more.
  */
-export function ExportButtons({
+function ExportSelection({
   what,
   query,
   reauthMinutes,
   title,
   formats = ["csv", "xlsx"],
   label,
-}: {
-  what: string;
-  query: string;
-  reauthMinutes: number;
-  title: string;
-  formats?: Array<"csv" | "xlsx" | "pdf">;
-  /** Visible text before the buttons, for a set that is not under its own card title (the header's full report). */
-  label?: string;
-}) {
+}: ExportButtonsProps) {
   const { t } = useI18n();
   const d = t.ownerAnalytics;
   const [state, setState] = useState<ExportState>({ kind: "idle" });
@@ -203,14 +209,16 @@ export function ExportButtons({
   const [reauthError, setReauthError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const verification = useRef<{ cancelled: boolean } | null>(null);
+  const downloadRequest = useRef<AbortController | null>(null);
   const reauthErrorId = useId();
   const buttons = useRef<Partial<Record<Format, HTMLButtonElement | null>>>({});
   const last = useRef<Format>(formats[0]);
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const next = safeNextPath(search ? `${pathname}?${search}` : pathname, pathname);
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (verification.current) verification.current.cancelled = true;
+    downloadRequest.current?.abort();
   }, []);
   // Focus goes back to the button the owner pressed — after the prompt closes, and after the file is made.
   const refocus = () => requestAnimationFrame(() => buttons.current[last.current]?.focus());
@@ -225,18 +233,23 @@ export function ExportButtons({
   const exportDisabled = busy || (checking && state.kind === "reauth");
 
   async function download(format: Format) {
-    if (busy) return;
+    if (downloadRequest.current) return;
+    const request = new AbortController();
+    downloadRequest.current = request;
     last.current = format;
     setState({ kind: "busy" });
     try {
       const res = await fetch("/api/owner-analytics/export", {
         method: "POST",
         cache: "no-store",
+        signal: request.signal,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ what, format, query }),
       });
+      if (request.signal.aborted) return;
       if (res.status === 401) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
+        if (request.signal.aborted) return;
         if (body.error === "reauth_required") {
           setPassword("");
           setReauthError(null);
@@ -257,6 +270,7 @@ export function ExportButtons({
       }
       if (!res.ok) throw new Error(String(res.status));
       const blob = await res.blob();
+      if (request.signal.aborted) return;
       const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `${what}.${format}`;
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -269,7 +283,9 @@ export function ExportButtons({
       setState({ kind: "idle" });
       refocus();
     } catch {
-      setState({ kind: "failed" });
+      if (!request.signal.aborted) setState({ kind: "failed" });
+    } finally {
+      downloadRequest.current = null;
     }
   }
 
