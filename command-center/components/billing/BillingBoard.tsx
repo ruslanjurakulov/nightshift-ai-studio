@@ -175,9 +175,9 @@ export function BillingBoard({
               type="button"
               onClick={doRefresh}
               disabled={!githubConfigured || refresh === "busy"}
-              className="btn-quiet w-fit disabled:opacity-40"
+              className="btn-quiet w-fit max-w-full whitespace-normal [overflow-wrap:anywhere] disabled:opacity-40"
             >
-              <RefreshCw className="size-4" aria-hidden />
+              <RefreshCw className="size-4 shrink-0" aria-hidden />
               {refresh === "busy" ? t.billing.refreshing : t.billing.refresh}
             </button>
             <span className="g5-note" aria-live="polite">
