@@ -26,8 +26,12 @@ export function restoreReportReload(): ForecastOverrides | undefined {
   delete historyState[REPORT_RELOAD];
   window.history.replaceState(historyState, "");
   if (saved.href !== window.location.href || saved.expiresAt < Date.now()) return;
-  if (saved.focusId && document.activeElement === document.body) {
-    document.getElementById(saved.focusId)?.focus({ preventScroll: true });
+  const heading = saved.focusId ? document.getElementById(saved.focusId) : null;
+  if (heading && document.activeElement === document.body) {
+    heading.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (document.activeElement === heading) heading.scrollIntoView({ block: "center", behavior: "instant" });
+    });
   }
   return saved.forecast;
 }
