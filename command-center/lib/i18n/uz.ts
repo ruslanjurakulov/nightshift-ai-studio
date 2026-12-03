@@ -2545,6 +2545,7 @@ export const uz: Dictionary = {
     youtubeReconnect: "Ulanmagan — kanalni «Kanallar» sahifasida ulang.",
     channelPaused: "Kanal toʻxtatilgan — unga yuklash uchun faollashtiring.",
     notAvailable: "Boshqa platforma va kanallarga joylash bu serverda hali sozlanmagan (0028 va 0029 migratsiyalari).",
+    statusReadFailed: "Nashr holatini yangilab boʻlmadi. Yuborishdan oldin holatni qayta tekshiring.",
     noAccounts: "Instagram yoki TikTok akkaunti ulanmagan.",
     connectAccounts: "Channels sahifasida ulang",
     reconnect: "Channels sahifasida qayta ulash kerak.",

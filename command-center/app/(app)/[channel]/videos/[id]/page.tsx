@@ -359,6 +359,7 @@ export default async function VideoDetail({
         readFailed={eventsFailed}
       />
       <PublishPanel
+        key={video.video_id}
         video={video}
         channelName={channelName || video.channel_id}
         accounts={publishData.accounts}

@@ -5,7 +5,7 @@
  * "unaudited app" error and the pre-upload file checks. The panel only reads rows; nothing here publishes.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 vi.mock("next/link", () => ({
@@ -16,7 +16,21 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => null }));
+const readStatus = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({
+    from: () => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        order: () => query,
+        limit: () => query,
+        abortSignal: readStatus,
+      };
+      return query;
+    },
+  }),
+}));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
 vi.mock("@/components/videos/DownloadMenu", () => ({ DownloadMenu: () => null }));
 
@@ -91,7 +105,60 @@ function panel(locale: Locale, over: Partial<PublishPanelProps> = {}) {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  readStatus.mockReset();
+});
+
+describe("publishing status refresh", () => {
+  const t = dictionaries.en;
+  const active = request({ status: "uploading" });
+  const desk = { channel_id: "desk", name: "Documentary Desk", avatarUrl: null, connected: true, active: true };
+
+  it("pauses sending and preserves a selection until the latest status is confirmed", async () => {
+    vi.useFakeTimers();
+    readStatus.mockResolvedValueOnce({ error: { code: "temporary_failure" }, status: 503 });
+    panel("en", { requests: [active], youtube: [desk] });
+    const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: desk.name });
+    fireEvent.click(checkbox);
+    const send = screen.getByRole("button", { name: t.publish.sendN.replace("{n}", "1") });
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toContain(t.publish.statusReadFailed);
+    expect(screen.getByText(t.publish.status.uploading)).toBeTruthy();
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(checkbox.checked).toBe(true);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(readStatus).toHaveBeenCalledOnce();
+    const published = request({ id: 2, status: "published", result_url: "https://example.invalid/post" });
+    readStatus.mockResolvedValueOnce({ data: [published, active], error: null });
+    await act(async () => { fireEvent.click(within(error).getByRole("button", { name: t.common.retry })); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+    expect(checkbox.checked).toBe(true);
+    expect(screen.getByRole("link", { name: t.publish.openPost }).getAttribute("href")).toBe(published.result_url);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(readStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides cached publication links when access to status is denied", async () => {
+    vi.useFakeTimers();
+    readStatus.mockResolvedValueOnce({ error: { code: "42501" }, status: 403 });
+    const published = request({ id: 2, account_id: null, target_channel_id: desk.channel_id, platform: "youtube", status: "published", result_url: "https://example.invalid/desk" });
+    panel("en", { requests: [published, active], youtube: [desk], role: "viewer" });
+    expect(screen.getByRole("link", { name: t.publish.openPost })).toBeTruthy();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByRole("alert").textContent).toContain(t.publish.statusReadFailed);
+    expect(screen.queryByRole("link", { name: t.publish.openPost })).toBeNull();
+    expect(screen.queryByText(t.publish.status.uploading)).toBeNull();
+  });
+});
 
 describe("every reason word has a sentence in en, ru and uz", () => {
   it.each(LOCALES)("%s: one non-empty sentence per word, and none without a word", (locale) => {

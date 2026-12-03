@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink } from "lucide-react";
+import { ErrorState } from "@/components/ReadError";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -82,33 +83,75 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [statusReadFailed, setStatusReadFailed] = useState(false);
+  const refreshRequest = useRef<AbortController | null>(null);
 
   const latest = useMemo(() => latestByTarget(rows), [rows]);
   const blocker = publishBlocker(video);
   const editor = atLeast(role, "editor");
-  const anyLive = rows.some((r) => isLive(r.status));
+  const anyLive = [...latest.values()].some((r) => isLive(r.status));
 
-  const refresh = useCallback(async () => {
-    const supabase = createClient();
-    if (!supabase) return;
-    const { data, error } = await supabase
-      .from("publish_requests")
-      .select(PUBLISH_REQUEST_COLUMNS)
-      .eq("video_id", video.video_id)
-      .order("created_at", { ascending: false })
-      .limit(50);
-    if (!error) setRows(coercePublishRequests(data));
-  }, [video.video_id]);
+  const applyRows = useCallback((next: PublishRequestRow[]) => {
+    setRows(next);
+    setStatusReadFailed(false);
+    const current = latestByTarget(next);
+    setPicked((selection) => {
+      const remaining = new Set([...selection].filter((id) => {
+        const row = current.get(id);
+        return !row || !isLive(row.status);
+      }));
+      return remaining.size === selection.size ? selection : remaining;
+    });
+  }, []);
 
-  // Follow the worker while anything is in flight.
+  const refresh = useCallback(async (afterSend = false) => {
+    if (refreshRequest.current && !afterSend) return;
+    refreshRequest.current?.abort();
+    const controller = new AbortController();
+    refreshRequest.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    try {
+      const supabase = createClient();
+      if (!supabase) throw new Error("Publishing status client is unavailable");
+      const { data, error, status } = await supabase
+        .from("publish_requests")
+        .select(PUBLISH_REQUEST_COLUMNS)
+        .eq("video_id", video.video_id)
+        .order("created_at", { ascending: false })
+        .limit(50)
+        .abortSignal(controller.signal);
+      if (refreshRequest.current !== controller) return;
+      if (error || controller.signal.aborted) {
+        if (status === 401 || status === 403 || error?.code === "42501") setRows([]);
+        setStatusReadFailed(true);
+        return;
+      }
+      applyRows(coercePublishRequests(data));
+    } catch {
+      if (refreshRequest.current === controller) setStatusReadFailed(true);
+    } finally {
+      window.clearTimeout(timeout);
+      if (refreshRequest.current === controller) refreshRequest.current = null;
+    }
+  }, [applyRows, video.video_id]);
+
   useEffect(() => {
-    if (!anyLive) return;
-    const timer = setInterval(refresh, 5000);
-    return () => clearInterval(timer);
-  }, [anyLive, refresh]);
+    applyRows(requests);
+    return () => {
+      const controller = refreshRequest.current;
+      refreshRequest.current = null;
+      controller?.abort();
+    };
+  }, [applyRows, requests]);
+
+  useEffect(() => {
+    if (!anyLive || statusReadFailed || !available) return;
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => window.clearInterval(timer);
+  }, [anyLive, available, statusReadFailed, refresh]);
 
   async function send() {
-    if (picked.size === 0) return;
+    if (picked.size === 0 || !editor || blocker || !available || sending || statusReadFailed) return;
     setSending(true);
     setSendError(null);
     try {
@@ -125,7 +168,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
       if (!res.ok && !body.errors?.length) setSendError(body.error ?? `HTTP ${res.status}`);
       else if (body.errors?.length) setSendError(body.errors.map((e) => e.error).join(", "));
       setPicked(new Set());
-      await refresh();
+      await refresh(true);
     } catch {
       setSendError("network");
     } finally {
@@ -134,6 +177,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
   }
 
   function toggle(id: string) {
+    if (statusReadFailed) return;
     setPicked((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -147,7 +191,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
     return (
       <div className="mt-1 flex flex-col gap-0.5 text-xs text-[var(--color-muted)]">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusPill tone={TONE[r.status]} label={tp.status[r.status]} live={isLive(r.status)} />
+          <StatusPill tone={TONE[r.status]} label={tp.status[r.status]} live={isLive(r.status) && !statusReadFailed} />
           {r.status === "published" && r.privacy === "SELF_ONLY" && <span>{tp.privateOnTiktok}</span>}
           {r.status === "published" && r.platform === "youtube" && <span>{tp.privateOnYoutube}</span>}
           {r.result_url && (
@@ -185,7 +229,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
   return (
     <section className="section-card flex flex-col gap-4" aria-labelledby="publish-title">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="publish-title" className="t-panel">
+        <h2 id="publish-title" tabIndex={-1} className="t-panel">
           {tp.title}
         </h2>
         <DownloadMenu key={video.video_id} video={video} role={role} {...downloads} />
@@ -199,6 +243,10 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
           </p>
         )}
       </div>
+
+      {statusReadFailed && (
+        <ErrorState compact message={tp.statusReadFailed} onRetry={() => refresh()} retryFocusId="publish-title" />
+      )}
 
       <ul className="flex flex-col gap-3">
         {/* YouTube: the video's own channel. Nothing is sent there from here —
@@ -248,6 +296,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
                   className="mt-1"
                   checked={picked.has(key)}
                   disabled={disabled}
+                  aria-disabled={!disabled && statusReadFailed ? true : undefined}
                   onChange={() => toggle(key)}
                   aria-label={c.name}
                 />
@@ -294,6 +343,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
                   className="mt-1"
                   checked={picked.has(a.id)}
                   disabled={disabled}
+                  aria-disabled={!disabled && statusReadFailed ? true : undefined}
                   onChange={() => toggle(a.id)}
                   aria-label={accountLabel(a)}
                 />
@@ -326,7 +376,8 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
             type="button"
             onClick={send}
             disabled={!editor || Boolean(blocker) || picked.size === 0 || sending}
-            className="btn-sky pill px-5 py-2 text-sm disabled:opacity-50"
+            aria-disabled={statusReadFailed ? true : undefined}
+            className="btn-sky pill px-5 py-2 text-sm disabled:opacity-50 aria-disabled:opacity-50"
           >
             {sending ? tp.sending : picked.size ? fmt(tp.sendN, { n: picked.size }) : tp.send}
           </button>

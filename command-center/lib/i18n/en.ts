@@ -2565,6 +2565,7 @@ export const en = {
     youtubeReconnect: "Not connected — connect this channel on the Channels page.",
     channelPaused: "This channel is paused — activate it to upload to it.",
     notAvailable: "Publishing to other platforms and channels is not set up on this deployment yet (migrations 0028 and 0029).",
+    statusReadFailed: "Could not refresh publishing status. Retry to check the latest status before sending.",
     noAccounts: "No Instagram or TikTok account is connected.",
     connectAccounts: "Connect one on the Channels page",
     reconnect: "Needs reconnecting on the Channels page.",
