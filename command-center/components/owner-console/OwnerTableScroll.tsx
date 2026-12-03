@@ -2,11 +2,13 @@
 
 import { useContext, useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { I18nContext } from "@/lib/i18n/public-context";
+import "./owner-table-scroll.css";
 
-export function OwnerTableScroll({ caption, children, scrollRef }: {
+export function OwnerTableScroll({ caption, children, scrollRef, scrollClassName = "oc-table-wrap" }: {
   caption: string;
   children: ReactNode;
   scrollRef?: Ref<HTMLDivElement>;
+  scrollClassName?: string;
 }) {
   const id = useId();
   const i18n = useContext(I18nContext);
@@ -35,7 +37,7 @@ export function OwnerTableScroll({ caption, children, scrollRef }: {
   return (
     <div className="oc-table-scroll">
       <p className="oc-table-scroll-hint" id={id} hidden={!described}>{hint}</p>
-      <div ref={port} className="oc-table-wrap" role="region" aria-label={caption} aria-describedby={described ? id : undefined} tabIndex={0}>
+      <div ref={port} className={scrollClassName} role="region" aria-label={caption} aria-describedby={described ? id : undefined} tabIndex={0}>
         {children}
       </div>
     </div>
