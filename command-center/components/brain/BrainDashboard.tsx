@@ -12,6 +12,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { formatNumber } from "@/lib/number-format";
 import { formatDay, formatDayTime } from "@/lib/date-format";
 import { pluralText, type PluralForms } from "@/lib/plural";
+import { ReadRetryButton } from "@/components/ReadError";
 import { StateBlock } from "@/components/states/StateBlock";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
@@ -231,20 +232,8 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
         {bad ? <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
         {message}
       </span>
-      {pending && gaveUp && <RetryKey />}
+      {pending && gaveUp && <ReadRetryButton retryFocusId="main" />}
     </div>
-  );
-}
-
-/** "Try again" re-reads the page on the server; it asks nothing else. */
-function RetryKey() {
-  const { t } = useI18n();
-  const router = useRouter();
-  return (
-    <button type="button" className="btn-quiet min-h-11 text-sm" onClick={() => router.refresh()}>
-      <RefreshCw aria-hidden className="size-4" />
-      {t.brainDash.retry}
-    </button>
   );
 }
 
@@ -359,7 +348,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
         // Numbers read from another YouTube account are withheld (S10); the remedy line below says so instead of "none yet".
         read.remedy === "channel_mismatch" ? null : <Note>{tc.noData}</Note>
       ) : read.state === "failed" ? (
-        <StateBlock compact tone="fail" role="alert" actions={<RetryKey />}>{td.readFailed}</StateBlock>
+        <StateBlock compact tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{td.readFailed}</StateBlock>
       ) : read.state === "pick_channel" ? (
         <Note>{tc.pickChannel}</Note>
       ) : read.state === "no_channel" ? (
@@ -512,7 +501,7 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
       </div>
     );
   } else if (read.state === "failed") {
-    body = <StateBlock tone="fail" role="alert" actions={<RetryKey />}>{c.failed}</StateBlock>;
+    body = <StateBlock tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{c.failed}</StateBlock>;
   } else {
     body = <p className="m-0 text-sm text-[var(--color-muted)]">{read.state === "empty" ? c.empty : c.unavailable}</p>;
   }
@@ -641,7 +630,7 @@ export function BrainDashboard({
     read.state === "ok" ? null : (
       <section className="brain-card" aria-label={t.brainDash.credits.title} data-brain-state={read.state}>
         {read.state === "failed" ? (
-          <StateBlock tone="fail" role="alert" actions={<RetryKey />}>{td.readFailed}</StateBlock>
+          <StateBlock tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{td.readFailed}</StateBlock>
         ) : read.state === "not_found" ? (
           <StateBlock
             tone="warn"
