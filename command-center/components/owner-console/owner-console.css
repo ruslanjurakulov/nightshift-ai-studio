@@ -103,14 +103,14 @@
 /* ── top bar (phone and tablet) ── */
 html:has(.oc-root) { scroll-padding-top: calc(var(--oc-sticky-height, 0px) + 8px); }
 .oc-top {
-  position: sticky;
+  position: relative;
   top: 0;
   z-index: 30;
   background: var(--color-panel);
   border-bottom: 1px solid var(--color-border);
   padding-top: env(safe-area-inset-top);
 }
-.oc-top[data-oc-top-in-flow] { position: relative; }
+.oc-top[data-oc-top-sticky] { position: sticky; }
 @media (min-width: 64rem) {
   .oc-top { display: none; }
 }
