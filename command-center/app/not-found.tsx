@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { cache } from "react";
 import { PublicShell } from "@/components/legal/PublicShell";
 import { SessionSwap } from "@/components/legal/SessionSwap";
-import { APP_HOME } from "@/lib/session-hint";
+import { PageHeader } from "@/components/PageHeader";
+import { AppSkin } from "@/components/shell/AppSkin";
+import { APP_HOME, hasSessionCookie } from "@/lib/session-hint";
 import { getDictionary } from "@/lib/i18n/server";
+import { getUser } from "@/lib/supabase/server";
 import { formatTimecode } from "@/components/ui/Timecode";
 
+const signedIn = cache(async () => hasSessionCookie((await cookies()).toString()) && Boolean(await getUser()));
+
 export async function generateMetadata(): Promise<Metadata> {
-  const { t } = await getDictionary();
-  return { title: `${t.site.notFound.meta} · ${t.brand.name}`, description: t.site.notFound.body, robots: { index: false } };
+  const [{ t }, authenticated] = await Promise.all([getDictionary(), signedIn()]);
+  const title = authenticated ? t.site.notFound.privateTitle : t.site.notFound.meta;
+  return { title: `${title} · ${t.brand.name}`, description: t.site.notFound.body, robots: { index: false } };
 }
 
 /** 404, read as the monitor's frame counter: 00:00:04:04 at 25 fps. */
@@ -23,8 +31,22 @@ const NOT_FOUND_TC = formatTimecode(4 + 4 / 25, "frames", { fps: 25 });
  * shows a signed-out one the landing page.
  */
 export default async function NotFound() {
-  const { t } = await getDictionary();
+  const [{ t }, authenticated] = await Promise.all([getDictionary(), signedIn()]);
   const n = t.site.notFound;
+  if (authenticated) {
+    return (
+      <main id="main" tabIndex={-1} className="grid min-h-dvh place-items-center p-4 sm:p-8">
+        <AppSkin />
+        <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
+          <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
+          <Link href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full no-underline">
+            {t.ux.errorHome}
+            <ArrowRight aria-hidden className="size-4 shrink-0" />
+          </Link>
+        </section>
+      </main>
+    );
+  }
   return (
     <PublicShell t={t}>
       <section aria-labelledby="nf-title" className="st-wrap st-slate">
