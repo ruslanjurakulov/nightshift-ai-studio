@@ -143,6 +143,14 @@ describe("the view lives in the address", () => {
   });
 });
 
+it("names a file and describes its missing preview in the library", () => {
+  const missingPreview = { ...photos[1], thumbUrl: null };
+  render(wrap(<MediaLibrary orgId={ORG} initial={lib([photos[0], missingPreview])} />));
+
+  expect(screen.getByRole("button", { name: "Open intro.mp4", description: tm.noPreview })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open beach.png" }).hasAttribute("aria-describedby")).toBe(false);
+});
+
 describe("selection", () => {
   const start = () => {
     const r = render(wrap(<MediaLibrary orgId={ORG} initial={lib(photos)} />));
