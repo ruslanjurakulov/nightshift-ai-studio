@@ -15,12 +15,12 @@ export function ShellOffsets() {
     const root = document.documentElement;
     const header = document.querySelector<HTMLElement>("header.sticky");
     if (!header) return;
+    const customerTopbar = header.hasAttribute("data-customer-topbar");
     const measure = () => {
       const height = Math.ceil(header.getBoundingClientRect().height);
-      // A tall customer header should scroll with the page so content and focused controls stay visible.
-      const inFlow = header.hasAttribute("data-customer-topbar") && height > window.innerHeight / 3;
-      header.toggleAttribute("data-customer-topbar-in-flow", inFlow);
-      root.style.setProperty("--ns-shell-h", `${inFlow ? 0 : height}px`);
+      const sticky = !customerTopbar || height <= window.innerHeight / 3;
+      if (customerTopbar) header.toggleAttribute("data-customer-topbar-sticky", sticky);
+      root.style.setProperty("--ns-shell-h", `${sticky ? height : 0}px`);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -29,7 +29,7 @@ export function ShellOffsets() {
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
-      header.removeAttribute("data-customer-topbar-in-flow");
+      header.removeAttribute("data-customer-topbar-sticky");
       root.style.removeProperty("--ns-shell-h");
     };
   }, []);
