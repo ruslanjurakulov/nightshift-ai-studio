@@ -63,6 +63,8 @@
   overflow-wrap: anywhere;
 }
 .studio-workspace-nav:not([data-workbench]) .studio-workspace-link > span { min-inline-size: 0; }
+.studio-workspace-menu:not([data-workbench]) { min-inline-size: min(13rem, calc(100vw - 16px)); }
+.studio-workspace-menu:not([data-workbench]) .studio-workspace-link > span { min-inline-size: 0; overflow-wrap: anywhere; }
 
 /* The customer has the same mode links in the workspace row. Operator and standalone project bars keep their own. */
 .app-shell:has(.studio-workspace-nav) .cv-pbar .cv-seg,

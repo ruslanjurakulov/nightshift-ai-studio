@@ -78,7 +78,8 @@ function StudioLinks() {
                 <span>{place?.label ?? t.nav.more}</span><ChevronDown aria-hidden="true" className="studio-workspace-chevron" />
               </button>
             </PopoverTrigger>
-            <PopoverContent align="end" aria-label={t.studioCanvas.rail.label} className="studio-workspace-menu">
+            <PopoverContent align="end" aria-label={t.studioCanvas.rail.label} className="studio-workspace-menu"
+              data-workbench={workbench ? "" : undefined}>
               {places.map(({ href, label, icon: Icon, current }) => (
                 <PopoverClose asChild key={href}>
                   <Link href={href} className="studio-workspace-link" aria-current={current ? "page" : undefined}>
