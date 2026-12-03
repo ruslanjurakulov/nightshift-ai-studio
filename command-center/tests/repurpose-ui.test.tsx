@@ -17,6 +17,7 @@ const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
 
 import { dictionaries, fmt } from "@/lib/i18n";
+import { I18nProvider } from "@/lib/i18n/context";
 import { RepurposePanel } from "@/components/videos/RepurposePanel";
 import { proposeClips, type Proposals, type RequestRow } from "@/lib/repurpose";
 
@@ -71,6 +72,7 @@ afterEach(() => {
 function mount(props: Partial<React.ComponentProps<typeof RepurposePanel>> = {}) {
   return render(
     <RepurposePanel videoId={VID} proposals={NOT_MEASURED} queue requests={[]} hrefs={{}} labels={t} {...props} />,
+    { wrapper: ({ children }) => <I18nProvider locale="en">{children}</I18nProvider> },
   );
 }
 const tick = (rank: number) => fireEvent.click(screen.getByLabelText(fmt(t.rank, { rank: String(rank) })));
