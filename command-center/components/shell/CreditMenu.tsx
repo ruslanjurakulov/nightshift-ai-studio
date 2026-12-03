@@ -113,6 +113,7 @@ export function CreditMenu({
           role="dialog"
           aria-modal="false"
           aria-labelledby={titleId}
+          data-topbar-popup="credits"
           tabIndex={-1}
           className="shell-popover fixed inset-x-3 top-16 z-50 flex flex-col gap-3 p-3 outline-none sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[288px]"
         >

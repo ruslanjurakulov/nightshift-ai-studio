@@ -63,3 +63,81 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* These popovers use the viewport on narrow customer pages, where the trigger can be anywhere in a wrapped row. */
+@media (max-width: 1023.98px) {
+  .customer-topbar-actions [data-topbar-popup="notifications"] {
+    position: fixed;
+    inset-inline: 12px;
+    top: max(12px, calc(var(--ns-shell-h, 0px) + 8px));
+    width: auto;
+    max-width: 440px;
+    max-height: calc(100dvh - max(12px, var(--ns-shell-h, 0px) + 8px) - 16px - env(safe-area-inset-bottom));
+    margin: 0 0 0 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .customer-topbar-actions .notification-popup-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .customer-topbar-actions .notification-popup-actions {
+    max-width: 100%;
+    min-width: 0;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+
+  .customer-topbar-actions .notification-popup-actions > .btn-sky {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .customer-topbar-actions .notification-popup-actions > .sheet-close {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="notifications"] > ul {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .customer-topbar-actions :is([data-topbar-popup="account"], [data-topbar-popup="credits"]) {
+    position: fixed;
+    inset-inline: 12px;
+    top: max(12px, calc(var(--ns-shell-h, 0px) + 8px));
+    width: auto;
+    max-height: calc(100dvh - max(12px, var(--ns-shell-h, 0px) + 8px) - 16px - env(safe-area-inset-bottom));
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] > header > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] [role="group"]:has(> button[lang]) {
+    flex-wrap: wrap;
+  }
+
+  .customer-topbar-actions [data-topbar-popup="account"] button[lang] {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
