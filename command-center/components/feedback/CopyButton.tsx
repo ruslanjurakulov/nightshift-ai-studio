@@ -13,10 +13,10 @@ import { useToast } from "@/components/feedback/ToastProvider";
  * toast and a brief check mark; says so when the browser refused the copy
  * rather than claiming it worked.
  */
-export function CopyButton({ value, label, onCopyBlocked }: {
+export function CopyButton({ value, label, onCopyResult }: {
   value: string;
   label?: string;
-  onCopyBlocked?: (trigger: HTMLButtonElement) => void;
+  onCopyResult?: (copied: boolean, trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -34,10 +34,10 @@ export function CopyButton({ value, label, onCopyBlocked }: {
     if (ok) {
       setCopied(true);
       toast.success(t.ux.copied);
-    } else {
+    } else if (!onCopyResult) {
       toast.error(t.ux.copyFailed);
-      onCopyBlocked?.(trigger);
     }
+    onCopyResult?.(ok, trigger);
   }
 
   const aria = label ? fmt(t.ux.copyLabel, { label }) : t.ux.copy;
