@@ -238,6 +238,7 @@ export const uz: Dictionary = {
     markRead: "Oʻqilgan deb belgilash",
     markError: "Bildirishnomalarni yangilab boʻlmadi. Qayta urinib koʻring.",
     loadError: "Bildirishnomalarni yuklab boʻlmadi.",
+    refreshError: "Yangilab boʻlmadi. Oxirgi yuklangan bildirishnomalar koʻrsatilmoqda.",
     retry: "Qayta urinish",
     ageNow: "hozirgina",
     ageM: "{n} daqiqa oldin",

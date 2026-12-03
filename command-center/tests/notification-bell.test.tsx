@@ -25,7 +25,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
 
-type Result = { data?: unknown; count?: number | null; error: { code?: string; message: string } | null };
+type Result = { data?: unknown; count?: number | null; status?: number; error: { code?: string; message: string } | null };
 let list: Result | Promise<Result>;
 let count: Result;
 const rpc = vi.fn();
@@ -326,6 +326,47 @@ describe("NotificationBell", () => {
     expect(await screen.findByText(t.creditsLow.title)).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
 
+  });
+
+  it("keeps a focused notification available when a refresh fails temporarily", async () => {
+    const rows = [note("a", "credits_low", {})];
+    list = { data: rows, error: null };
+    count = { count: 1, error: null };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    const link = await screen.findByRole("link");
+    link.focus();
+
+    list = { status: 503, error: { message: "Unavailable" } };
+    fireEvent.focus(window);
+    expect((await screen.findByRole("alert")).textContent).toBe(t.refreshError);
+    expect(screen.getByRole("link")).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(screen.getByRole("button", { name: t.markAll }).getAttribute("aria-disabled")).toBe("true");
+
+    list = { data: rows, error: null };
+    const retry = screen.getByRole("button", { name: t.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByRole("link")).toBe(link);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+  });
+
+  it("discards the previous notifications and unread count if access is denied", async () => {
+    list = { data: [note("a", "credits_low", {})], error: null };
+    count = { count: 1, error: null };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    (await screen.findByRole("link")).focus();
+
+    list = { status: 403, error: { code: "42501", message: "Forbidden" } };
+    count = { status: 503, error: { message: "Unavailable" } };
+    fireEvent.focus(window);
+    expect((await screen.findByRole("alert")).textContent).toBe(t.loadError);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: t.bell })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
   });
 
   it("renders nothing while the migration is not applied (no table)", async () => {
