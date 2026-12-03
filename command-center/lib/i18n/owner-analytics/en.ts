@@ -162,6 +162,8 @@ export const ownerAnalyticsEn = {
   // Charts
   legendShow: "Show {label}",
   legendHide: "Hide {label}",
+  chartNavigation: "Use the left and right arrow keys to read values by date. Press Home or End to move to the first or last date.",
+  chartNoVisibleSeries: "Show a series to read its values.",
   reportTitle: "Nightshift — {title}",
   usd: "USD",
   fromZero: "up from 0",
@@ -323,7 +325,7 @@ export const ownerAnalyticsEn = {
   pdfPage: "Page {n} of {total}",
   pdfGenerated: "Generated {when} (Asia/Tashkent) from the platform's own records.",
   reportMissing: "Left out (could not be read or needs a migration): {parts}.",
-  drillHint: "Click a point to jump to its row.",
+  drillHint: "Select a point or press Enter to open its table row.",
   tabRunway: "Provider runway",
   runwayProviders: "Provider runway",
   runwayModels: "Spend by model, last 7 days",
