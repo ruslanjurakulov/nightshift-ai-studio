@@ -52,7 +52,11 @@ export default async function NewChannelPage({
         <Link href={path("/channels")} className="tap-link g2-link w-fit text-sm">
           ← {t.channels.title}
         </Link>
-        <PageHeader icon="channels" title={t.channels.newTitle} subtitle={canSetUp ? t.channels.newSubtitle : undefined} />
+        <PageHeader
+          icon="channels"
+          title={t.channels.newTitle}
+          subtitle={canSetUp ? <span className="[overflow-wrap:anywhere]">{t.channels.newSubtitle}</span> : undefined}
+        />
       </div>
       {readFailed ? (
         <ErrorState retryFocusId="main" />
