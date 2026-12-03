@@ -560,6 +560,12 @@
   background: transparent;
 }
 .oc-table-search input::placeholder { color: var(--color-muted); }
+@media (pointer: coarse) {
+  .oc-table-search :is(input, select), .oc-status-filter select {
+    font-size: max(16px, 1rem);
+    min-height: 44px;
+  }
+}
 .oc-status-filter option { color: var(--color-fg); background: var(--color-panel-2); }
 .oc-table-controls label:focus-within,
 .oc-chart-controls .oa-export > button:focus-visible {
