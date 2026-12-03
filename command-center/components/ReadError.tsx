@@ -19,7 +19,7 @@ export function ErrorState({
 }: {
   /** A more specific, already-translated line; defaults to the generic one. */
   message?: string;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   compact?: boolean;
   /** Focusable element that remains on the page when a successful server retry replaces the error. */
   retryFocusId?: string;
@@ -45,14 +45,14 @@ export function ErrorState({
 
   function retry(event: MouseEvent<HTMLButtonElement>) {
     if (pending) return;
-    if (onRetry) {
-      onRetry();
+    if (onRetry && !retryFocusId) {
+      void onRetry();
       return;
     }
     if (retryFocusId && event.currentTarget === document.activeElement) {
       pendingRetry.current = { page: window.location.href, focusId: retryFocusId };
     }
-    start(() => router.refresh());
+    start(onRetry ?? (() => router.refresh()));
   }
 
   return (

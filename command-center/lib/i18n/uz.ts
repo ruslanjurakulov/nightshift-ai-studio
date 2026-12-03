@@ -4846,7 +4846,7 @@ export const uz: Dictionary = {
     subtitle: "Nightshift’dan oʻz kodingiz orqali foydalaning: API kalitlari, oldindan toʻlanadigan API balansi, sarf va limitlar.",
     adminOnly: "Bu ish maydonida dasturchi konsoliga ruxsatingiz yoʻq.",
     notMigrated: "Bu maʼlumotlar bazasida API hali sozlanmagan (0031 migratsiyasi).",
-    loadFailed: "Dasturchi konsolini yuklab boʻlmadi. Qayta urinib koʻring.",
+    loadFailed: "Dasturchi konsolini yuklab boʻlmadi.",
     docsLink: "API qoʻllanmasi",
     tabKeys: "API kalitlari",
     tabUsage: "Sarf va toʻlov",
