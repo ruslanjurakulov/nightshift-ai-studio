@@ -747,6 +747,9 @@ export const en = {
     perClip: "{credits} credits a clip",
     hint: "You are charged only for the clips that are actually made, and the rest of the held credits come back. Clips are cut from the master, kept private and held for review; nothing is published.",
     requestsTitle: "Recent requests",
+    requestsReadFailed: "Couldn’t load this video’s clip requests.",
+    clipDetailsReadFailed: "Some clip details couldn’t be loaded.",
+    noRequests: "No clip requests yet.",
     openClip: "Open clip",
     clipQueued: "Waiting",
     clipMade: "Made",
@@ -755,9 +758,13 @@ export const en = {
     status: {
       queued: "Queued — the credits are held.",
       running: "Making the clips… {done} of {n} done.",
+      runningUncounted: "Making the clips…",
       succeeded: "{n} clips made · {credits} credits charged. They are private and held for review.",
       succeededIncluded: "{n} clips made. They are private and held for review.",
       partial: "{made} of {n} clips made · {credits} credits charged. The others were not charged.",
+      partialIncluded: "{made} of {n} clips made.",
+      partialUncounted: "Some clips were made.",
+      partialUncountedCharged: "Some clips were made. {credits} credits charged.",
       failed: "No clips were made and nothing was charged.",
     },
     failures: {
