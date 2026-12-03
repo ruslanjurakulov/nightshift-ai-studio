@@ -7,6 +7,8 @@ import { JobIdentifier } from "@/components/jobs/JobIdentifier";
 import { I18nProvider } from "@/lib/i18n/context";
 import { en } from "@/lib/i18n/en";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const id = "render-night-owl-4dfb285d-5667-42be-c156-e5fda4ccdfe1-encode-2";
 
 function renderIdentifier() {
