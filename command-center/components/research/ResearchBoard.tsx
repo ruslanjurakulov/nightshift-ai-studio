@@ -698,7 +698,7 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
       ) : (
         <StatusNote ctx={ctx} panel={panel} empty={fmt(r.themes.empty, { n: days })} />
       )}
-      <Link href={channelPath(ctx.slug, "/inbox")} className="self-start text-sm underline">{r.themes.inbox}</Link>
+      <Link href={channelPath(ctx.slug, "/inbox")} className="btn-quiet min-h-11 self-start text-start text-sm no-underline">{r.themes.inbox}</Link>
     </Card>
   );
 }
