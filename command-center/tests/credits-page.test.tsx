@@ -224,6 +224,14 @@ describe("balanceSplit: what exists, never a made-up 0", () => {
     expect(s.sources).toEqual([{ source: "pack", credits: 20, expiresAt: null }]);
   });
 
+  it("matches fractional lot balances at the database's credit precision", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 0.3, other: 0, held: 0 }), [
+      lot({ id: 1, remaining: 0.1 }),
+      lot({ id: 2, remaining: 0.2 }),
+    ]);
+    expect(s.sources).toEqual([{ source: "pack", credits: 0.3, expiresAt: null }]);
+  });
+
   it("nothing read: everything unknown and no source list at all", () => {
     expect(balanceSplit(null, null, null)).toEqual({ available: null, held: null, total: null, sources: null });
   });
