@@ -1007,7 +1007,7 @@
   gap: 12px;
   padding: .75rem clamp(.625rem, 1.45vw, 1.03rem) 1.25rem;
 }
-.oc-detail .oc-detail-back { justify-self: start; min-height: 36px; }
+.oc-detail .oc-detail-back { justify-self: start; min-height: 36px; max-inline-size: 100%; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .oc-detail .oc-detail-back { min-height: 44px; }
 }
