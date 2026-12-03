@@ -17,9 +17,6 @@ export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
 
   return (
     <div className="oc-provider-controls">
-      <Link href={href(previous)} className="oc-tool" scroll={false} aria-label={fill(m.previousProvider, { name: previous.name })}>
-        <ChevronLeft size={15} aria-hidden />
-      </Link>
       <details key={selected.provider} className="oc-provider-picker">
         <summary className="oc-tool">{m.chooseProvider}<ChevronDown size={14} aria-hidden /></summary>
         <ul>
@@ -32,6 +29,9 @@ export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
           ))}
         </ul>
       </details>
+      <Link href={href(previous)} className="oc-tool" scroll={false} aria-label={fill(m.previousProvider, { name: previous.name })}>
+        <ChevronLeft size={15} aria-hidden />
+      </Link>
       <Link href={href(next)} className="oc-tool" scroll={false} aria-label={fill(m.nextProvider, { name: next.name })}>
         <ChevronRight size={15} aria-hidden />
       </Link>
