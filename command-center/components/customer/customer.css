@@ -186,6 +186,13 @@
   }
 }
 
+/* Keep the focused Create control above the price action on a short screen. */
+@media (max-width: 1023.98px) {
+  .cs-composer .desk-composer:has(:focus-visible) > .studio-dock:not(:focus-within) {
+    position: static;
+  }
+}
+
 /* The Director. */
 .cs-director {
   border: 1px solid var(--color-border);
