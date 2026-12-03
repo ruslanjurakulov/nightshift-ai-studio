@@ -137,7 +137,7 @@ describe("RepurposePanel", () => {
   });
 
   it("offers another quote read when a response does not contain a usable quote", async () => {
-    quote = { status: "unknown" };
+    quote = undefined;
     mount();
     tick(1);
     expect(await screen.findByText(t.quoteFailed)).toBeTruthy();
