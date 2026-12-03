@@ -50,12 +50,19 @@ export function InstallHint() {
   const prompt = useRef<InstallPromptEvent | null>(null);
   const card = useRef<HTMLElement>(null);
 
+  const markSeen = useCallback(() => {
+    if (shown.current) return;
+    shown.current = true;
+    remember();
+  }, []);
+
   const close = useCallback(() => {
     const section = card.current;
     if (section?.contains(document.activeElement)) section.closest("main")?.focus({ preventScroll: true });
+    markSeen();
     prompt.current = null;
     setVisiblePath(null);
-  }, []);
+  }, [markSeen]);
 
   useEffect(() => {
     const standalone = isStandalone(
@@ -73,8 +80,6 @@ export function InstallHint() {
       setRoute("android");
     };
     const onInstalled = () => {
-      shown.current = true;
-      remember();
       close();
       setRoute(null);
     };
@@ -92,12 +97,27 @@ export function InstallHint() {
     if (!onStartPage || !route || shown.current) return;
     const timer = window.setTimeout(() => {
       if (seen()) return;
-      shown.current = true;
-      remember();
       setVisiblePath(pathname);
     }, INSTALL_HINT_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [onStartPage, pathname, route]);
+
+  useEffect(() => {
+    const section = card.current;
+    if (!section) return;
+    if (typeof IntersectionObserver === "undefined") {
+      markSeen();
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && entry.intersectionRatio >= 0.5 && card.current === section) {
+        markSeen();
+        observer.disconnect();
+      }
+    }, { threshold: 0.5 });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, [visiblePath, markSeen]);
 
   if (!route || visiblePath !== pathname) return null;
   const h = t.installHint;

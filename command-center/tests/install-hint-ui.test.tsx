@@ -99,6 +99,29 @@ describe("iOS Safari", () => {
     expect(screen.queryByRole("region")).toBeNull();
   });
 
+  it("does not count an inline card below the viewport as seen", async () => {
+    device({ ua: IPHONE_SAFARI });
+    let reveal = () => {};
+    class Observer {
+      constructor(observe: IntersectionObserverCallback) {
+        reveal = () => observe([{ intersectionRatio: 0.75 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", Observer);
+    try {
+      mount();
+      await wait();
+      expect(screen.getByRole("region")).toBeTruthy();
+      expect(localStorage.getItem(INSTALL_HINT_KEY)).toBeNull();
+      act(reveal);
+      expect(localStorage.getItem(INSTALL_HINT_KEY)).toBe("1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("still works, once per load, when storage is blocked", async () => {
     device({ ua: IPHONE_SAFARI });
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
