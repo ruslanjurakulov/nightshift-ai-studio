@@ -42,6 +42,8 @@ const STATE_LAMP: Partial<Record<ReturnType<typeof cardState>, LampTone>> = {
   draft_failed: "fail",
 };
 
+const BUSY_CONTROL = "aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100";
+
 type Answer = { ok: boolean; status: number; body: Record<string, unknown> };
 
 async function call(url: string, method: string, body?: Record<string, unknown>): Promise<Answer> {
@@ -167,7 +169,13 @@ function Card({
   const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
   const [text, setText] = useState(draft?.body ?? "");
   const [confirming, setConfirming] = useState(false);
+  const article = useRef<HTMLElement>(null);
+  const reply = useRef<HTMLTextAreaElement>(null);
+  const approveButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const moveApprovalFocus = useRef(false);
   const key = useRef<string | null>(null);
+  const actionPending = busy !== null || undefined;
 
   // A new draft (or an edit made elsewhere) replaces what the box holds.
   const draftId = draft?.id ?? null;
@@ -176,6 +184,20 @@ function Card({
     setText(draftBody);
     setConfirming(false);
   }, [draftId, draftBody]);
+
+  useEffect(() => {
+    if (!moveApprovalFocus.current) return;
+    moveApprovalFocus.current = false;
+    if (document.activeElement === document.body) {
+      (confirming ? cancelButton.current : approveButton.current)?.focus();
+    }
+  }, [confirming]);
+
+  function changeConfirmation(show: boolean) {
+    if (busy) return;
+    moveApprovalFocus.current = true;
+    setConfirming(show);
+  }
 
   const fail = (a: Answer) =>
     setMessage({ tone: "fail", text: a.status === 0 ? t.inbox.errors.network : appendExtraOff(inboxErrorText(a.body, t.inbox), a.body, t) });
@@ -198,26 +220,28 @@ function Card({
     refresh();
   }
 
-  async function save() {
+  async function save(source: HTMLButtonElement) {
     if (busy || !draft) return;
     setBusy("save");
     setMessage(null);
     const a = await call(`/api/inbox/drafts/${draft.id}`, "PATCH", { body: cleanReply(text) });
     setBusy(null);
     if (!a.ok) return fail(a);
+    if (document.activeElement === source) reply.current?.focus();
     setMessage({ tone: "ok", text: t.inbox.reply.saved });
     refresh();
   }
 
-  async function approve() {
+  async function approve(source: HTMLButtonElement) {
     if (busy || !draft) return;
     setBusy("approve");
     setMessage(null);
     // The exact text on screen is what is approved.
     const a = await call(`/api/inbox/drafts/${draft.id}/approve`, "POST", { body: cleanReply(text) });
     setBusy(null);
-    setConfirming(false);
     if (!a.ok) return fail(a);
+    if (document.activeElement === source) article.current?.focus();
+    setConfirming(false);
     refresh();
   }
 
@@ -268,7 +292,7 @@ function Card({
   const date = comment.publishedAt ? comment.publishedAt.slice(0, 10) : null;
 
   return (
-    <article aria-labelledby={`${uid}-who`} className={`g3-comment${desk ? " ns-desk" : ""}`} data-state={state}>
+    <article ref={article} tabIndex={-1} aria-labelledby={`${uid}-who`} className={`g3-comment${desk ? " ns-desk" : ""}`} data-state={state}>
       <header className="g3-comment-head">
         <span className="g3-edge-no" aria-hidden>
           {String(index + 1).padStart(2, "0")}
@@ -314,12 +338,14 @@ function Card({
             {draft.edited ? ` · ${t.inbox.reply.edited}` : ""}
           </label>
           <textarea
+            ref={reply}
             id={`${uid}-reply`}
             dir="auto"
             value={text}
             maxLength={INBOX_LIMITS.replyMax}
             rows={4}
-            disabled={!canAct || busy !== null}
+            disabled={!canAct}
+            readOnly={busy !== null}
             onChange={(e) => {
               setText(e.target.value);
               setConfirming(false);
@@ -329,34 +355,64 @@ function Card({
           <p className="m-0 text-sm text-[var(--color-muted)]">{fmt(t.inbox.reply.counter, { n: clean.length, max: INBOX_LIMITS.replyMax })}</p>
           {canAct &&
             (confirming ? (
-              <div className="g3-confirm">
-                <p className="m-0 text-sm text-[var(--color-fg)]">{fmt(t.inbox.reply.approveNote, { channel: channelName })}</p>
+              <div
+                className="g3-confirm"
+                role="group"
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || busy) return;
+                  event.stopPropagation();
+                  changeConfirmation(false);
+                }}
+              >
+                <p id={`${uid}-approval-note`} className="m-0 text-sm text-[var(--color-fg)]">{fmt(t.inbox.reply.approveNote, { channel: channelName })}</p>
                 <p dir="auto" data-testid="exact-text" className="m-0 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
                   {clean}
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy !== null || !clean} onClick={() => void approve()} className="btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm">
+                  <button
+                    type="button"
+                    disabled={!clean}
+                    aria-disabled={actionPending}
+                    aria-describedby={`${uid}-approval-note`}
+                    onClick={(event) => void approve(event.currentTarget)}
+                    className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${BUSY_CONTROL}`}
+                  >
                     {busy === "approve" ? t.inbox.reply.approving : t.inbox.reply.approve}
                   </button>
-                  <button type="button" disabled={busy !== null} onClick={() => setConfirming(false)} className="btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm">
+                  <button
+                    ref={cancelButton}
+                    type="button"
+                    aria-disabled={actionPending}
+                    aria-describedby={`${uid}-approval-note`}
+                    onClick={() => changeConfirmation(false)}
+                    className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}
+                  >
                     {t.inbox.reply.cancel}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy !== null || !clean} onClick={() => setConfirming(true)} className="btn-sky pill min-h-[44px] px-4 py-2 text-sm">
+                <button
+                  ref={approveButton}
+                  type="button"
+                  disabled={!clean}
+                  aria-disabled={actionPending}
+                  onClick={() => changeConfirmation(true)}
+                  className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}
+                >
                   {t.inbox.reply.approve}
                 </button>
                 <button
                   type="button"
-                  disabled={busy !== null || !clean || clean === draftBody}
-                  onClick={() => void save()}
-                  className="btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm"
+                  disabled={!clean || clean === draftBody}
+                  aria-disabled={actionPending}
+                  onClick={(event) => void save(event.currentTarget)}
+                  className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}
                 >
                   {busy === "save" ? t.inbox.reply.saving : t.inbox.reply.save}
                 </button>
-                <button type="button" disabled={busy !== null} onClick={() => void discard()} className="btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm">
+                <button type="button" aria-disabled={actionPending} onClick={() => void discard()} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
                   {t.inbox.reply.discard}
                 </button>
               </div>
@@ -378,7 +434,7 @@ function Card({
       )}
 
       {message && (
-        <p role="status" className={`mt-2 text-sm ${message.tone === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-fail)]"}`}>
+        <p role={message.tone === "ok" ? "status" : "alert"} className={`mt-2 text-sm ${message.tone === "ok" ? "text-[var(--color-ok)]" : "text-[var(--color-fail)]"}`}>
           {message.text}
         </p>
       )}
@@ -393,26 +449,27 @@ function Card({
                 credits={price.credits}
                 unit={creditUnit(price.credits, locale, t.shell.creditUnit)}
                 locale={locale}
-                disabled={busy !== null}
+                aria-disabled={actionPending}
+                className={BUSY_CONTROL}
                 onClick={() => void ask()}
               />
             ) : (
-              <button type="button" disabled={busy !== null} onClick={() => void ask()} className="btn-sky pill min-h-[44px] px-4 py-2 text-sm">
+              <button type="button" aria-disabled={actionPending} onClick={() => void ask()} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
                 {busy === "ask" ? t.inbox.draft.asking : state === "draft_failed" ? t.inbox.draft.askAgain : t.inbox.draft.askIncluded}
               </button>
             ))}
           {state === "post_failed" && post?.errorCode && (RETRYABLE as readonly string[]).includes(post.errorCode) && (
-            <button type="button" disabled={busy !== null} onClick={() => void retry()} className="btn-sky pill min-h-[44px] px-4 py-2 text-sm">
+            <button type="button" aria-disabled={actionPending} onClick={() => void retry()} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.posted.retry}
             </button>
           )}
           {(state === "open" || state === "held" || state === "draft_failed" || state === "post_failed") && (
-            <button type="button" disabled={busy !== null} onClick={() => void dismiss(true)} className="btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm">
+            <button type="button" aria-disabled={actionPending} onClick={() => void dismiss(true)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.dismiss}
             </button>
           )}
           {state === "dismissed" && (
-            <button type="button" disabled={busy !== null} onClick={() => void dismiss(false)} className="btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm">
+            <button type="button" aria-disabled={actionPending} onClick={() => void dismiss(false)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.restore}
             </button>
           )}
