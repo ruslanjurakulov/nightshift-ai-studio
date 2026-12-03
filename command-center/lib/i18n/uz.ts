@@ -736,6 +736,9 @@ export const uz: Dictionary = {
     perClip: "Har bir klip {credits} kredit",
     hint: "Faqat haqiqatan yaratilgan kliplar uchun kredit yechiladi, ushlab turilgan kreditlarning qolgani qaytariladi. Kliplar asosiy videodan kesiladi, maxfiy saqlanadi va koʻrib chiqishni kutadi; hech narsa eʼlon qilinmaydi.",
     requestsTitle: "Soʻnggi soʻrovlar",
+    requestsReadFailed: "Bu videoning klip soʻrovlarini yuklab boʻlmadi.",
+    clipDetailsReadFailed: "Ayrim klip tafsilotlarini yuklab boʻlmadi.",
+    noRequests: "Klip yaratish soʻrovlari hali yoʻq.",
     openClip: "Klipni ochish",
     clipQueued: "Kutmoqda",
     clipMade: "Tayyor",
@@ -744,9 +747,13 @@ export const uz: Dictionary = {
     status: {
       queued: "Navbatda — kreditlar ushlab turilgan.",
       running: "Kliplar yaratilmoqda… {n} tadan {done} tasi tayyor.",
+      runningUncounted: "Kliplar yaratilmoqda…",
       succeeded: "{n} ta klip yaratildi · {credits} kredit yechildi. Ular maxfiy va koʻrib chiqishni kutmoqda.",
       succeededIncluded: "{n} ta klip yaratildi. Ular maxfiy va koʻrib chiqishni kutmoqda.",
       partial: "{n} tadan {made} ta klip yaratildi · {credits} kredit yechildi. Qolganlari uchun hech narsa yechilmadi.",
+      partialIncluded: "{n} tadan {made} ta klip yaratildi.",
+      partialUncounted: "Kliplarning bir qismi yaratildi.",
+      partialUncountedCharged: "Kliplarning bir qismi yaratildi. {credits} kredit yechildi.",
       failed: "Birorta klip yaratilmadi va hech narsa yechilmadi.",
     },
     failures: {

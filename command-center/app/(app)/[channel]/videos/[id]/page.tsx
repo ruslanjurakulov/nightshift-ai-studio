@@ -65,6 +65,7 @@ const PIPELINE_HEADING = "video-pipeline-heading";
 const ANALYTICS_HEADING = "video-analytics-heading";
 const TRACE_HEADING = "video-trace-heading";
 const STORYBOARD_HEADING = "video-storyboard-heading";
+const REPURPOSE_HEADING = "video-repurpose-heading";
 
 const TONE_COLOR: Record<string, string> = {
   ok: "var(--color-ok)",
@@ -122,9 +123,8 @@ export default async function VideoDetail({
   let retentionReadFailed = false;
   let sceneRegens: RegenRow[] = [];
   let channelName = "";
-  // Repurposing (migration 0080). `null` = the migration is not applied, so
-  // the panel is not offered at all (nothing is shown as available that is not).
-  let repurposeRequests: RequestRow[] | null = null;
+  // Older workspaces without migration 0080 cannot offer repurposing.
+  let repurposeRequests: RequestRow[] | "failed" | null = null;
 
   if (supabase) {
     const [vid, snap, ev, fs, ret] = await Promise.all([
@@ -219,7 +219,7 @@ export default async function VideoDetail({
       sceneRegens = regens.error ? [] : parseRegenRows(regens.data);
       if (!isRepurposedClip(video)) {
         // This video's repurpose requests and their clips, through RLS with the
-        // person's own session. An error (0080 not applied) hides the panel.
+        // person's own session.
         const [reqs, clips] = await Promise.all([
           supabase
             .from("repurpose_requests")
@@ -234,7 +234,11 @@ export default async function VideoDetail({
             .order("created_at", { ascending: false })
             .limit(25),
         ]);
-        repurposeRequests = reqs.error ? null : parseRequestRows(reqs.data, clips.error ? [] : parseClipRows(clips.data));
+        if (!reqs.error) {
+          repurposeRequests = parseRequestRows(reqs.data, clips.error ? [] : parseClipRows(clips.data));
+        } else if (reqs.error.code !== "42P01" && reqs.error.code !== "PGRST205") {
+          repurposeRequests = "failed";
+        }
       }
     }
   }
@@ -265,12 +269,8 @@ export default async function VideoDetail({
   // may press and every window are the database's decision.
   const isClip = isRepurposedClip(video);
   const clipMaster = isClip ? clipMasterId(video) : null;
-  const repurposeProposals =
-    repurposeRequests !== null
-      ? proposeClips((video as { manifest?: unknown }).manifest ?? null, retentionPoints)
-      : null;
   const clipHrefs: Record<string, string> = {};
-  for (const r of repurposeRequests ?? []) {
+  for (const r of Array.isArray(repurposeRequests) ? repurposeRequests : []) {
     for (const c of r.clips) {
       if (c.clipVideoId) clipHrefs[c.clipVideoId] = path(`/videos/${encodeURIComponent(c.clipVideoId)}`);
     }
@@ -519,18 +519,22 @@ export default async function VideoDetail({
         />
       </Panel>
 
-      {repurposeProposals && repurposeRequests && (
-        <Panel title={t.repurpose.title}>
-          <RepurposePanel
-            videoId={video.video_id}
-            proposals={repurposeProposals}
-            retentionReadFailed={retentionReadFailed}
-            queue={queueBackend}
-            requests={repurposeRequests}
-            hrefs={clipHrefs}
-            labels={t.repurpose}
-            extraOffNote={t.usage.refusal.extraOffShort}
-          />
+      {repurposeRequests !== null && (
+        <Panel title={t.repurpose.title} titleFocusId={REPURPOSE_HEADING}>
+          {repurposeRequests === "failed" ? (
+            <ErrorState compact message={t.repurpose.requestsReadFailed} retryFocusId={REPURPOSE_HEADING} />
+          ) : (
+            <RepurposePanel
+              videoId={video.video_id}
+              proposals={proposeClips((video as { manifest?: unknown }).manifest ?? null, retentionPoints)}
+              retentionReadFailed={retentionReadFailed}
+              queue={queueBackend}
+              requests={repurposeRequests}
+              hrefs={clipHrefs}
+              labels={t.repurpose}
+              extraOffNote={t.usage.refusal.extraOffShort}
+            />
+          )}
         </Panel>
       )}
 

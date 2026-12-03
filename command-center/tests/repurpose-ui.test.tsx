@@ -295,7 +295,8 @@ describe("RepurposePanel", () => {
   it("while a request is running nothing can be picked or pressed", () => {
     const running: RequestRow = { id: "r1", status: "running", clipCount: 2, quotedCredits: 8, chargedCredits: null, errorCode: null, createdAt: "2026-10-02T10:00:00Z", finishedAt: null, clips: [] };
     mount({ requests: [running] });
-    expect(screen.getByRole("status").textContent).toBe(fmt(t.status.running, { done: "0", n: "2" }));
+    expect(screen.getByRole("status").textContent).toBe(t.status.runningUncounted);
+    expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
     expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((b) => b.disabled)).toBe(true);
     expect(screen.queryByRole("button", { name: /credits|included/i })).toBeNull();
     expect(calls).toEqual([]);
@@ -317,6 +318,22 @@ describe("RepurposePanel", () => {
     expect(link.getAttribute("href")).toBe("/news/videos/run-aaaaaaaaaaaaaaaaaaaa");
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByText(t.captionsReady)).toBeTruthy();
+  });
+
+  it("shows a retry while keeping a known clip link and charge accessible", () => {
+    const done: RequestRow = {
+      id: "r1", status: "partial", clipCount: 2, quotedCredits: 8, chargedCredits: 5, errorCode: "cut_failed",
+      createdAt: "2026-10-02T10:00:00Z", finishedAt: "2026-10-02T10:05:00Z",
+      clips: [{
+        requestId: "r1", ordinal: 1, first: "s000", last: "s000", startS: 0, endS: 20, durationS: 20,
+        status: "rendered", clipVideoId: "run-aaaaaaaaaaaaaaaaaaaa", errorCode: null, captions: null,
+      }],
+    };
+    mount({ requests: [done], hrefs: { "run-aaaaaaaaaaaaaaaaaaaa": "/news/videos/run-aaaaaaaaaaaaaaaaaaaa" } });
+    expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
+    expect(screen.getByRole("heading", { name: t.requestsTitle }).getAttribute("tabindex")).toBe("-1");
+    expect(screen.getByRole("status").textContent).toBe(fmt(t.status.partialUncountedCharged, { credits: "5" }));
+    expect(screen.getByRole("link", { name: t.openClip }).getAttribute("href")).toBe("/news/videos/run-aaaaaaaaaaaaaaaaaaaa");
   });
 
   it("a video with no whole-scene window says there is nothing to cut", () => {

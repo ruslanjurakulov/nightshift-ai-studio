@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ErrorState } from "@/components/ReadError";
 import type { Dictionary } from "@/lib/i18n";
 import { fmt } from "@/lib/i18n";
 import { isExtraOffRefusal } from "@/lib/credits";
@@ -24,6 +25,8 @@ import {
   type RepurposeQuote,
   type RequestRow,
 } from "@/lib/repurpose";
+
+const HISTORY_HEADING = "repurpose-request-history";
 
 function clipKey(clip: ClipProposal): string {
   return `${clip.first}:${clip.last}:${clip.startS}:${clip.endS}`;
@@ -86,6 +89,8 @@ export function RepurposePanel({
   const abortRef = useRef<AbortController | null>(null);
 
   const latest = requests[0] ?? null;
+  const recent = requests.slice(0, 3);
+  const detailsMissing = recent.some((request) => request.clips.length !== request.clipCount);
   const inProgress = latest?.status === "queued" || latest?.status === "running";
   const base = `/api/videos/${encodeURIComponent(videoId)}/repurpose`;
 
@@ -314,11 +319,16 @@ export function RepurposePanel({
         </>
       )}
 
-      {requests.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="text-xs text-[var(--color-muted)]">{labels.requestsTitle}</div>
+      <section className="flex flex-col gap-2" aria-labelledby={HISTORY_HEADING}>
+        <h3 id={HISTORY_HEADING} tabIndex={-1} className="text-sm font-semibold text-[var(--color-fg)]">
+          {labels.requestsTitle}
+        </h3>
+        {detailsMissing && (
+          <ErrorState compact message={labels.clipDetailsReadFailed} retryFocusId={HISTORY_HEADING} />
+        )}
+        {recent.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {requests.slice(0, 3).map((r) => (
+            {recent.map((r) => (
               <li key={r.id} className="flex flex-col gap-1 rounded-[var(--ns-r-chip)] border border-[var(--color-border)] p-2 text-xs">
                 <span className="text-[var(--color-muted)]">{requestText(r, labels)}</span>
                 {r.clips.map((c) => (
@@ -343,8 +353,10 @@ export function RepurposePanel({
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        ) : (
+          <p className="m-0 text-xs text-[var(--color-muted)]">{labels.noRequests}</p>
+        )}
+      </section>
     </div>
   );
 }

@@ -157,4 +157,28 @@ describe("video detail recovery", () => {
     reads.tables.retention_points = { data: [], error: null };
     expect(await load()).toContain(en.videoDetail.storyboardRetentionNoCurve);
   });
+
+  it("offers a retry when clip requests cannot load and distinguishes a successful empty history", async () => {
+    reads.video.data = video;
+    reads.tables.repurpose_requests = { data: null, error: { code: "temporary_failure" } };
+    const failed = await load();
+    expect(failed).toContain(en.repurpose.requestsReadFailed);
+    expect(failed).toContain('id="video-repurpose-heading" tabindex="-1"');
+    expect(failed).not.toContain(en.repurpose.noRequests);
+    expect(failed).not.toContain(en.repurpose.pickHint);
+
+    reads.tables.repurpose_requests = { data: [], error: null };
+    reads.tables.repurpose_clips = { data: null, error: { code: "temporary_failure" } };
+    const empty = await load();
+    expect(empty).toContain(en.repurpose.noRequests);
+    expect(empty).not.toContain(en.repurpose.clipDetailsReadFailed);
+  });
+
+  it("leaves repurposing unavailable when the request table has not been installed", async () => {
+    reads.video.data = video;
+    reads.tables.repurpose_requests = { data: null, error: { code: "PGRST205" } };
+    const html = await load();
+    expect(html).not.toContain(en.repurpose.title);
+    expect(html).not.toContain(en.repurpose.requestsReadFailed);
+  });
 });
