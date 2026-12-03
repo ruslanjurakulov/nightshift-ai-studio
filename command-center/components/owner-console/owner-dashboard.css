@@ -274,6 +274,7 @@
 }
 
 .oc-login-security { container: login-security / inline-size; }
+.oc-login-security .oc-tool { max-inline-size: 100%; overflow-wrap: anywhere; }
 .oc-login-security-visual {
   display: grid;
   grid-template-columns: minmax(4rem, .55fr) minmax(0, 1.55fr);
