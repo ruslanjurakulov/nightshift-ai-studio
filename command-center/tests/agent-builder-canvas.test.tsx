@@ -174,10 +174,10 @@ describe("Agent Builder canvas on React Flow", () => {
       expect(ids("target"), n.id).toEqual([...PORTS[n.data.node.type].input]);
       expect(ids("source"), n.id).toEqual([...PORTS[n.data.node.type].output]);
       for (const port of PORTS[n.data.node.type].input) {
-        expect(card.querySelector(`[aria-label="Input: ${copy.ports[port]}"]`), `${n.id} ${port}`).not.toBeNull();
+        expect(card.querySelector(`[role="img"][aria-label="Input: ${copy.ports[port]}"]`), `${n.id} ${port}`).not.toBeNull();
         expect(card.textContent).toContain(copy.ports[port]);
       }
-      for (const port of PORTS[n.data.node.type].output) expect(card.querySelector(`[aria-label="Output: ${copy.ports[port]}"]`)).not.toBeNull();
+      for (const port of PORTS[n.data.node.type].output) expect(card.querySelector(`[role="img"][aria-label="Output: ${copy.ports[port]}"]`)).not.toBeNull();
     }
   });
 

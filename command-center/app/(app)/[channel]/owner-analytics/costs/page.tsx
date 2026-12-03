@@ -1,3 +1,4 @@
+import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegion";
 import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
@@ -100,11 +101,11 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
               note: `${d.costRows}: ${n$(x.total.rows + x.internal.rows)} · ${d.unpriced}: ${n$(x.total.unpriced + x.internal.unpriced)}`,
             }))}
           />
-          <DataTable table={spendProvidersTable(d, sp, p, present)} id="oa-costs-providers" unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$, money$]} />
+          <DataTable table={spendProvidersTable(d, sp, p, present)} id="oa-costs-providers" label={d.spendByProvider} unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$, money$]} />
         </section>
         <section className="oa-card">
           <CardHead title={d.spendByModel} what="costs.models" ctx={ctx} />
-          <DataTable table={spendModelsTable(d, sp, p, present)} id="oa-costs-models" unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$]} />
+          <DataTable table={spendModelsTable(d, sp, p, present)} id="oa-costs-models" label={d.spendByModel} unknownText={d.unknown} emptyText={d.noData} format={[undefined, undefined, money$, n$, n$]} />
         </section>
       </div>
 
@@ -112,7 +113,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
         <CardHead title={d.monthly} what="costs.monthly" ctx={ctx} note={d.monthlyNote} />
         <DataTable
           table={monthlyTable(d, months, p, present)}
-          id="oa-costs-monthly"
+          id="oa-costs-monthly" label={d.monthly}
           unknownText={d.unknown}
           emptyText={d.noData}
           format={[undefined, undefined, money$, money$, money$, money$, money$]}
@@ -126,7 +127,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
           <p className="oa-note" data-tone="warn">{entries.reason === "missing" ? d.costsNotEnabled : d.readFailed}</p>
         ) : (
           <>
-            <div className="oa-table-wrap">
+            <ReportTableRegion label={d.costEntries}>
               <table>
                 <thead>
                   <tr>
@@ -141,7 +142,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
                   {costEntryRows(costEntriesTable(d, costEntries, p, present).rows, costEntries, money$, present)}
                 </tbody>
               </table>
-            </div>
+            </ReportTableRegion>
             {costEntries.length === 0 && <p className="oa-empty">{d.noData}</p>}
             {!present && <CostEntryForm maxMonth={tashkentDay(ctx.now)} />}
           </>
@@ -155,7 +156,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
         ) : balances.data.length === 0 ? (
           <p className="oa-empty">{d.noBalances}</p>
         ) : (
-          <div className="oa-table-wrap">
+          <ReportTableRegion label={d.balances}>
             <table>
               <thead>
                 <tr>
@@ -184,7 +185,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
                 ))}
               </tbody>
             </table>
-          </div>
+          </ReportTableRegion>
         )}
         {!present && (
           <>

@@ -1,3 +1,4 @@
+import { ReportTableRegion } from "./ReportTableRegion";
 import type { Cell, Table } from "@/lib/owner-analytics/export";
 
 /**
@@ -7,6 +8,7 @@ import type { Cell, Table } from "@/lib/owner-analytics/export";
 export function DataTable({
   table,
   id,
+  label,
   unknownText,
   format,
   limit,
@@ -16,6 +18,7 @@ export function DataTable({
 }: {
   table: Table;
   id: string;
+  label: string;
   unknownText: string;
   /** Per column: how to print a number in it. Columns without one print the number as is. */
   format?: Array<((n: number) => string) | undefined>;
@@ -39,8 +42,9 @@ export function DataTable({
     return known.length > 0 && known.every((v) => typeof v === "number");
   });
   return (
-    <div className="oa-table-wrap">
+    <ReportTableRegion label={label}>
       <table id={id}>
+        <caption className="sr-only">{label}</caption>
         <thead>
           <tr>
             {table.columns.map((c, i) => (
@@ -69,6 +73,6 @@ export function DataTable({
         </tbody>
       </table>
       {limit && table.rows.length > limit && showingText && <p className="oa-note">{showingText(limit, table.rows.length)}</p>}
-    </div>
+    </ReportTableRegion>
   );
 }
