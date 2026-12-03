@@ -25,6 +25,22 @@ const MONTHS: Record<Lang, readonly string[]> = {
   uz: ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avg", "sen", "okt", "noy", "dek"],
 };
 
+function monthDay(d: Date, locale: Lang, utc: boolean): string {
+  const month = MONTHS[locale][utc ? d.getUTCMonth() : d.getMonth()];
+  const day = utc ? d.getUTCDate() : d.getDate();
+  if (locale === "ru") return `${day} ${month}`;
+  if (locale === "uz") return `${day}-${month}`;
+  return `${month} ${day}`;
+}
+
+/** A localized day and abbreviated month without the year. */
+export function formatMonthDay(d: Date, locale: string | undefined, timeZone?: "UTC"): string {
+  const l = lang(locale);
+  return l
+    ? monthDay(d, l, timeZone === "UTC")
+    : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone }).format(d);
+}
+
 /**
  * A calendar day as "Oct 24, 2026" / "24 окт. 2026 г." / "24-okt, 2026". `timeZone: "UTC"` reads the day in
  * UTC (what a server without the viewer's zone must print); omitted, it is the viewer's own day.
@@ -37,11 +53,8 @@ export function formatDay(d: Date, locale: string | undefined, timeZone?: "UTC")
   }
   const utc = timeZone === "UTC";
   const y = utc ? d.getUTCFullYear() : d.getFullYear();
-  const m = MONTHS[l][utc ? d.getUTCMonth() : d.getMonth()];
-  const day = utc ? d.getUTCDate() : d.getDate();
-  if (l === "ru") return `${day} ${m} ${y} г.`;
-  if (l === "uz") return `${day}-${m}, ${y}`;
-  return `${m} ${day}, ${y}`;
+  const date = monthDay(d, l, utc);
+  return l === "ru" ? `${date} ${y} г.` : `${date}, ${y}`;
 }
 
 type Unit = "minute" | "hour" | "day";
