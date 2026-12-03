@@ -142,7 +142,8 @@
 }
 
 @media (max-width: 639.98px) {
-  .customer-topbar-actions [data-topbar-popup="account"] {
+  .customer-topbar-actions [data-topbar-popup="account"],
+  .account-settings {
     overflow-wrap: anywhere;
   }
 
@@ -168,19 +169,19 @@
     grid-column: 1 / -1;
   }
 
-  .customer-topbar-actions [data-account-connections] li {
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 4px 8px;
     padding-inline: 8px;
   }
 
-  .customer-topbar-actions [data-account-connections] li > :first-child {
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li > :first-child {
     width: 32px;
     height: 32px;
   }
 
-  .customer-topbar-actions [data-account-connections] li > :nth-child(3) {
+  :is(.customer-topbar-actions, .account-settings) [data-account-connections] li > :nth-child(3) {
     grid-column: 2;
     justify-self: start;
     max-width: 100%;
@@ -188,12 +189,12 @@
     white-space: normal;
   }
 
-  .customer-topbar-actions [data-topbar-popup="account"] [data-view-toggle] {
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) [data-view-toggle] {
     gap: 8px;
     padding-inline: 12px;
   }
 
-  .customer-topbar-actions [data-topbar-popup="account"] [data-view-toggle] > span:last-child {
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) [data-view-toggle] > span:last-child {
     min-width: 0;
     white-space: normal;
   }
@@ -211,7 +212,7 @@
   }
 }
 
-.customer-topbar-actions [data-topbar-popup="account"] > div > .btn-quiet {
+:is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet {
   max-width: 100%;
   min-width: 0;
   padding-inline: 12px;

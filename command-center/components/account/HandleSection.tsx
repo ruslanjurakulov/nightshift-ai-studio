@@ -156,7 +156,7 @@ export function HandleSection({ row, signupHandle }: { row: HandleRow | null; si
           <div className="g5-actions">
             <button
               type="submit"
-              className="btn-quiet px-5 text-sm"
+              className="btn-quiet min-w-0 max-w-full px-5 text-sm [overflow-wrap:anywhere]"
               disabled={!busy && !handleAllowsSubmit(status)}
               aria-disabled={busy || undefined}
             >
