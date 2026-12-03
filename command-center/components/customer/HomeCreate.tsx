@@ -29,6 +29,7 @@ export function HomeCreate({
   agentOpen = false,
   available = UNKNOWN_START,
   channel = null,
+  canSetUpChannel,
 }: {
   orgId: string | null;
   projects: HomeProjectsReading;
@@ -39,6 +40,7 @@ export function HomeCreate({
   available?: StartAvailable;
   /** The verified channel the start box's "Channel video" is for; null = none. */
   channel?: StartChannel | null;
+  canSetUpChannel?: boolean;
 }) {
   const { t } = useI18n();
   const h = t.customerApp.home;
@@ -51,7 +53,7 @@ export function HomeCreate({
       <section aria-labelledby="hc-title" className="hc-hero">
         <h1 id="hc-title" className="hc-title">{h.title}</h1>
         <p className="hc-lead">{h.lead}</p>
-        <StartBox agentOpen={agentOpen} available={available} channel={channel} />
+        <StartBox agentOpen={agentOpen} available={available} channel={channel} canSetUpChannel={canSetUpChannel} />
       </section>
 
       <WaitingForYou waiting={waiting} />
