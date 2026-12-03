@@ -123,7 +123,7 @@ it("lets owners choose a target by its visible name and keeps post links separat
   expect(checkbox.checked).toBe(true);
   expect(checkbox.labels?.[0]?.contains(screen.getByRole("link", { name: t.openPost }))).toBe(false);
   expect(screen.getByText(/Already on this YouTube channel/)).toBeTruthy();
-  expect(screen.queryByRole("checkbox", { name: "YouTube", exact: true })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "YouTube" })).toBeNull();
 });
 
 describe("publishing status refresh", () => {
