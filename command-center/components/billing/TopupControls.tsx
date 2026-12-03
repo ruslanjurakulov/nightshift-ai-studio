@@ -305,7 +305,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
         </label>
       </div>
 
-      <div>
+      <div className="g5-plan-container">
         <div aria-hidden className="g5-plan-head">
           <span />
           <span>{t.billing.colProvider}</span>

@@ -164,15 +164,16 @@ select.ns-field { padding-right: 12px; }
 .g5-pay { padding: 16px; margin-top: 4px; border-radius: var(--ns-r-key); background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule); display: flex; flex-direction: column; gap: 14px; }
 
 /* The top-up plan: columns of money on a ruled grid; on a phone each provider is a block */
+.g5-plan-container { container: provider-plan / inline-size; overflow-wrap: anywhere; }
 .g5-plan { list-style: none; margin: 0; padding: 0; }
-.g5-plan-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
+.g5-plan-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
 .g5-plan-row[data-off="true"] { opacity: 0.55; }
 .g5-plan-row > .g5-plan-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-weight: 500; font-size: 1rem; }
 .g5-plan-cell { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; font-size: 1rem; }
 .g5-plan-cell > .g5-k { font-size: 0.875rem; }
 .g5-plan-head { display: none; }
 .g5-plan-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; padding: 16px 0 0; border-top: 2px solid var(--ns-rule-strong); }
-@media (min-width: 720px) {
+@container provider-plan (min-width: 41rem) {
   .g5-plan-head,
   .g5-plan-row { grid-template-columns: 2rem minmax(10rem, 1.4fr) repeat(4, minmax(5.5rem, 1fr)); gap: 8px 16px; }
   .g5-plan-head { display: grid; padding: 0 0 8px; font-size: 0.875rem; font-weight: 500; color: var(--color-muted); }

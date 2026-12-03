@@ -211,8 +211,17 @@
 }
 
 /* ── Log lines ─────────────────────────────────────────────────────────────── */
-.g4 .g4-logtools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 16px; }
-@media (min-width: 768px) { .g4 .g4-logtools { grid-template-columns: minmax(12rem, 1fr) 11rem 11rem auto; align-items: center; } }
+.g4-log-viewer { container: log-viewer / inline-size; }
+.g4 .g4-logtools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.g4 .g4-logtools .ns-field { min-inline-size: 0; max-inline-size: 100%; }
+@container log-viewer (min-width: 44rem) {
+  .g4 .g4-logtools { grid-template-columns: minmax(12rem, 1fr) 11rem 11rem auto; align-items: center; }
+}
 .g4 .g4-logs { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .g4 .g4-logs > li {
   display: grid;
@@ -225,7 +234,7 @@
 }
 .g4 .g4-logs .g4-log-meta { white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .g4 .g4-logs .g4-log-data { color: var(--color-muted); overflow-wrap: anywhere; font-size: 0.8125rem; }
-@media (min-width: 1024px) {
+@container log-viewer (min-width: 56rem) {
   .g4 .g4-logs > li { grid-template-columns: 7.5rem 6.5rem 9rem minmax(0, 14rem) minmax(0, 1fr); align-items: baseline; gap: 16px; padding: 8px 0; }
   .g4 .g4-logs .g4-log-meta { display: contents; }
   .g4 .g4-logs .g4-log-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
