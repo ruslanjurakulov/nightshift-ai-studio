@@ -39,9 +39,9 @@ export default async function NotFound() {
         <AppSkin />
         <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
           <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
-          <Link href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
+          <a href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
             {t.ux.errorHome}
-          </Link>
+          </a>
         </section>
       </main>
     );
