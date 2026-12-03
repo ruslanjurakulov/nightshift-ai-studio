@@ -198,6 +198,7 @@ export const ownerAnalyticsEn = {
   eventUncredited: "Paid, not credited",
   notRead: "not read",
   presentFailed: "Presentation mode did not change. Try again.",
+  presentSaving: "Updating presentation mode…",
   exportFor: "{format}: {title}",
   tableActions: "Action",
   tabCosts: "Costs & profit",

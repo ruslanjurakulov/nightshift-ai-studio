@@ -123,33 +123,46 @@ export function PresentToggle({ on }: { on: boolean }) {
   const d = t.ownerAnalytics;
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const requestInFlight = useRef(false);
+  const busy = saving || pending;
+
+  async function toggle() {
+    if (busy || requestInFlight.current) return;
+    requestInFlight.current = true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/owner-analytics/present", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ on: !on }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      start(() => router.refresh());
+    } catch {
+      setFailed(true);
+    } finally {
+      requestInFlight.current = false;
+      setSaving(false);
+    }
+  }
+
   return (
-    <span className="oa-picker">
-    <button
-      type="button"
-      className="oa-chip"
-      aria-pressed={on}
-      aria-label={on ? d.presentToggleOff : d.presentToggleOn}
-      disabled={pending}
-      data-failed={failed || undefined}
-      onClick={async () => {
-        setFailed(false);
-        try {
-          const res = await fetch("/api/owner-analytics/present", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ on: !on }),
-          });
-          if (!res.ok) throw new Error(String(res.status));
-          start(() => router.refresh());
-        } catch {
-          setFailed(true);
-        }
-      }}
-    >
-      <Presentation size={14} aria-hidden /> {d.present}
-    </button>
+    <span className="oa-picker oa-present-control">
+      <button
+        type="button"
+        className="oa-chip"
+        aria-pressed={on}
+        aria-label={on ? d.presentToggleOff : d.presentToggleOn}
+        aria-disabled={busy || undefined}
+        data-failed={failed || undefined}
+        onClick={() => void toggle()}
+      >
+        <Presentation size={14} aria-hidden /> {d.present}
+      </button>
+      <span className={busy ? "oa-note" : "sr-only"} role="status">{busy ? d.presentSaving : null}</span>
       {failed && (
         <span className="oa-note" data-tone="warn" role="alert">
           {d.presentFailed}
@@ -265,7 +278,7 @@ export function ExportButtons({
   }
 
   return (
-    <div className="oa-export" aria-busy={busy || undefined}>
+    <div className="oa-export">
       {label && <span className="oa-note">{label}</span>}
       {formats.map((f) => (
         <button
@@ -277,16 +290,13 @@ export function ExportButtons({
           onClick={() => download(f)}
           // Not `disabled`: a disabled button drops keyboard focus to the page body while the file is being made.
           aria-disabled={busy || undefined}
+          aria-busy={busy && last.current === f ? true : undefined}
           aria-label={fill(d.exportFor, { format: f === "csv" ? d.exportCsv : f === "xlsx" ? d.exportXlsx : d.exportPdf, title })}
         >
           <Download size={12} aria-hidden /> {f === "csv" ? d.exportCsv : f === "xlsx" ? d.exportXlsx : d.exportPdf}
         </button>
       ))}
-      {busy && (
-        <span className="oa-note" role="status">
-          {d.exportPreparing}
-        </span>
-      )}
+      <span className={busy ? "oa-note" : "sr-only"} role="status">{busy ? d.exportPreparing : null}</span>
       {state.kind === "expired" && (
         <span className="oa-note" data-tone="warn" role="alert">
           {d.sessionEnded} <Link href={`/login?next=${encodeURIComponent(next)}`}>{d.signInAgain}</Link>

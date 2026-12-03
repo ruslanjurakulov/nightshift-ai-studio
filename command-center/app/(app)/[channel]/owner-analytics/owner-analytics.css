@@ -100,6 +100,13 @@
   display: inline-flex; gap: 4px; align-items: center; min-height: 36px;
 }
 .oa-export a:hover { color: var(--oa-ink); }
+.oa-present-control > button[aria-disabled="true"], .oa-export > button[aria-disabled="true"] { cursor: wait; }
+@media (pointer: coarse) {
+  .oa-present-control > button, .oa-export > :is(button, a) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
 
 /* Charts */
 .oa-chart { margin: 0; display: grid; gap: 8px; min-width: 0; }

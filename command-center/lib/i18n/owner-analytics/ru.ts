@@ -185,6 +185,7 @@ export const ownerAnalyticsRu: OwnerAnalyticsDictionary = {
   eventUncredited: "Оплачено, не зачислено",
   notRead: "не читалось",
   presentFailed: "Режим показа не переключился. Повторите.",
+  presentSaving: "Обновляем режим показа…",
   exportFor: "{format}: {title}",
   tableActions: "Действие",
   tabCosts: "Расходы и прибыль",

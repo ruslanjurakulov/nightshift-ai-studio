@@ -1,25 +1,27 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n/context";
 import { en } from "@/lib/i18n/en";
-import { ExportButtons, PeriodPicker } from "@/components/owner-analytics/Controls";
+import { ExportButtons, PeriodPicker, PresentToggle } from "@/components/owner-analytics/Controls";
 
 const route = vi.hoisted(() => ({
   path: "/owner/providers/tools/owner-analytics/costs",
   query: "",
   push: vi.fn(),
+  refresh: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => route.path,
   useSearchParams: () => new URLSearchParams(route.query),
-  useRouter: () => ({ push: route.push }),
+  useRouter: () => ({ push: route.push, refresh: route.refresh }),
 }));
 
 const copy = en.ownerAnalytics;
 
 beforeEach(() => {
   route.push.mockReset();
+  route.refresh.mockReset();
   route.query = "";
 });
 afterEach(() => {
@@ -65,6 +67,35 @@ describe("Owner Analytics periods", () => {
     expect(screen.queryByLabelText(copy.from)).toBeNull();
     expect(sevenDays.getAttribute("aria-pressed")).toBe("true");
   });
+});
+
+it("ignores repeat presentation requests, keeps focus, and allows retry after a failed save", async () => {
+  let finish: (response: Response) => void = () => {};
+  const firstRequest = new Promise<Response>(resolve => { finish = resolve; });
+  const fetchMock = vi.fn().mockReturnValueOnce(firstRequest).mockResolvedValue(new Response(null, { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<I18nProvider locale="en"><PresentToggle on={false} /></I18nProvider>);
+  const toggle = screen.getByRole("button", { name: copy.presentToggleOn });
+  toggle.focus();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(toggle.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("status").textContent).toBe(copy.presentSaving);
+  expect(document.activeElement).toBe(toggle);
+
+  await act(async () => finish(new Response(null, { status: 503 })));
+  expect(screen.getByRole("alert").textContent).toBe(copy.presentFailed);
+  expect(toggle.getAttribute("aria-disabled")).toBeNull();
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+
+  fireEvent.click(toggle);
+  await waitFor(() => expect(route.refresh).toHaveBeenCalledTimes(1));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(toggle);
 });
 
 describe("Owner Analytics exports", () => {
