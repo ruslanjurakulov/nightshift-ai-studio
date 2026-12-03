@@ -134,7 +134,7 @@ export function Header({
             )}
           </div>
           {(hereLabel || hasContextPicker) && (
-            <div className={`order-last flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:flex-nowrap ${hasContextPicker ? "" : "sm:hidden"}`}>
+            <div className={`order-last flex w-full min-w-0 flex-wrap items-center gap-2 max-sm:[&>div]:flex-[1_0_min(100%,7rem)] sm:order-none sm:w-auto ${hasContextPicker ? "" : "sm:hidden"}`}>
               {hereLabel && (
                 <nav aria-label={t.customerApp.shell.breadcrumb} className="min-w-0 text-sm font-medium leading-tight text-[var(--color-fg)] sm:hidden">
                   <span aria-current="page" className="block [overflow-wrap:anywhere]">{hereLabel}</span>
@@ -144,7 +144,7 @@ export function Header({
               <ChannelSwitcher channels={channels} selection={selection} />
             </div>
           )}
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <button
               type="button"
               onClick={openPalette}
