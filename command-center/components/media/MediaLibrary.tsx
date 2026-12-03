@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useChannelPath } from "@/lib/channels-client";
@@ -165,11 +165,12 @@ export function MediaLibrary({
   );
   const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
-  const [fileErrors, setFileErrors] = useState<{ failed: number; n: number; list: string[] } | null>(null);
+  const [batchOutcome, setBatchOutcome] = useState<{ attempted: number; failures: string[]; notSent: number } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [stopping, setStopping] = useState(false);
   const uploadingRef = useRef(false);
   const cancelQueue = useRef(false);
+  const stopQueueButton = useRef<HTMLButtonElement>(null);
   const [barH, setBarH] = useState(208);
   const barRef = useRef<HTMLDivElement>(null);
   const dropGate = useRef<{ allowed: boolean; start: (files: File[]) => void }>({ allowed: false, start: () => {} });
@@ -355,6 +356,11 @@ export function MediaLibrary({
       return false;
     }
   }, [orgId, folder, serverQuery]);
+
+  const refreshUploadView = useRef(refresh);
+  useLayoutEffect(() => {
+    refreshUploadView.current = refresh;
+  }, [refresh]);
 
   // No list from the server render: read it now (the skeleton shows meanwhile).
   useEffect(() => {
@@ -596,7 +602,7 @@ export function MediaLibrary({
       }
       // The deployment cannot file uploads yet (0051 missing): it goes to All files, said plainly.
       if (target && ticket.folder_applied === false) setNotice(tf.uploadedToAll);
-      await refresh();
+      await refreshUploadView.current();
       const put = await send(ticket.upload_url, file);
       if (put.status < 200 || put.status >= 300) {
         out = {
@@ -608,9 +614,15 @@ export function MediaLibrary({
       out = { problem: tm.errors.network, stop: false };
     } finally {
       setProgress(null);
-      await refresh();
+      await refreshUploadView.current();
     }
     return out;
+  }
+
+  function restoreStopFocus() {
+    if (stopQueueButton.current === document.activeElement) {
+      (uploadTrigger.current ?? searchInput.current ?? libraryRegion.current)?.focus();
+    }
   }
 
   /**
@@ -629,14 +641,15 @@ export function MediaLibrary({
     setUploading(true);
     setError(null);
     setNotice(picked.length > files.length ? fmt(tu.dropTooMany, { max: MAX_FILES }) : null);
-    setFileErrors(null);
+    setBatchOutcome(null);
     // The folder open when the files were chosen, fixed now: switching folders
-    // during the upload does not move where they go.
+    // during the upload does not move where they go. Refreshes follow the open view.
     const target = uploadFolder;
     const failures: string[] = [];
     let notSent = 0;
     try {
       for (let i = 0; i < files.length; i += 1) {
+        if (i === files.length - 1) restoreStopFocus();
         setQueue(files.length > 1 ? { i: i + 1, n: files.length } : null);
         const r = await uploadOne(files[i], target);
         if (r) failures.push(files.length === 1 ? r.problem : fmt(tu.fileFailed, { name: files[i].name, reason: r.problem }));
@@ -646,6 +659,7 @@ export function MediaLibrary({
         }
       }
     } finally {
+      restoreStopFocus();
       setQueue(null);
       if (input.current) input.current.value = "";
       uploadingRef.current = false;
@@ -653,10 +667,10 @@ export function MediaLibrary({
     }
     if (files.length === 1) setError(failures[0] ?? null);
     else if (failures.length > 0 || notSent > 0) {
-      setFileErrors({
-        failed: failures.length + notSent,
-        n: files.length,
-        list: notSent > 0 ? [...failures, fmt(tu.notSent, { n: notSent })] : failures,
+      setBatchOutcome({
+        attempted: files.length - notSent,
+        failures,
+        notSent,
       });
     }
   }
@@ -998,17 +1012,20 @@ export function MediaLibrary({
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-start gap-2" data-library-actions>
           {canUpload && uploadButton}
-          {queue && (
+          {queue && queue.i < queue.n && (
             <button
+              ref={stopQueueButton}
               type="button"
-              disabled={stopping}
+              aria-disabled={stopping || undefined}
+              aria-busy={stopping || undefined}
               onClick={() => {
+                if (cancelQueue.current) return;
                 cancelQueue.current = true;
                 setStopping(true);
               }}
-              className="btn-quiet min-h-11 disabled:opacity-40"
+              className="btn-quiet min-h-11 aria-disabled:opacity-50"
             >
-              {tu.cancelQueue}
+              {stopping ? tu.stoppingQueue : tu.cancelQueue}
             </button>
           )}
           {canUpload || usedPct !== null ? <details className="group min-w-0 max-w-xl">
@@ -1055,15 +1072,20 @@ export function MediaLibrary({
             {error}
           </p>
         )}
-        {fileErrors && (
+        {batchOutcome && batchOutcome.failures.length > 0 && (
           <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-fail)]">
-            <p className="m-0">{fmt(tu.someFailed, { failed: fileErrors.failed, n: fileErrors.n })}</p>
+            <p className="m-0">{fmt(tu.someFailed, { failed: batchOutcome.failures.length, n: batchOutcome.attempted })}</p>
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-xs">
-              {fileErrors.list.map((f, i) => (
+              {batchOutcome.failures.map((f, i) => (
                 <li key={i} className="break-words">{f}</li>
               ))}
             </ul>
           </div>
+        )}
+        {batchOutcome && batchOutcome.notSent > 0 && (
+          <p role="status" className="m-0 text-sm text-[var(--color-muted)]">
+            {fmt(tu.notSent, { files: fileCount(tf, batchOutcome.notSent) })}
+          </p>
         )}
       </div>
 
