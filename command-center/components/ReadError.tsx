@@ -25,6 +25,30 @@ export function ErrorState({
   retryFocusId?: string;
 }) {
   const { t } = usePublicI18n();
+
+  return (
+    <StateBlock
+      role="alert"
+      data-read-error
+      tone="warn"
+      compact={compact}
+      title={t.common.readFailedTitle}
+      actions={<ReadRetryButton onRetry={onRetry} retryFocusId={retryFocusId} />}
+    >
+      {message ?? t.common.readFailedBody}
+    </StateBlock>
+  );
+}
+
+/** Re-read the current page with the same keyboard behavior as the standard read error. */
+export function ReadRetryButton({
+  onRetry,
+  retryFocusId,
+}: {
+  onRetry?: () => void;
+  retryFocusId?: string;
+}) {
+  const { t } = usePublicI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
   const pendingRetry = useRef<{ page: string; focusId: string } | null>(null);
@@ -56,25 +80,14 @@ export function ErrorState({
   }
 
   return (
-    <StateBlock
-      role="alert"
-      data-read-error
-      tone="warn"
-      compact={compact}
-      title={t.common.readFailedTitle}
-      actions={
-        <button
-          type="button"
-          onClick={retry}
-          disabled={pending && !retryFocusId}
-          aria-disabled={pending && retryFocusId ? true : undefined}
-          className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
-        >
-          {pending ? t.common.retrying : t.common.retry}
-        </button>
-      }
+    <button
+      type="button"
+      onClick={retry}
+      disabled={pending && !retryFocusId}
+      aria-disabled={pending && retryFocusId ? true : undefined}
+      className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
     >
-      {message ?? t.common.readFailedBody}
-    </StateBlock>
+      {pending ? t.common.retrying : t.common.retry}
+    </button>
   );
 }
