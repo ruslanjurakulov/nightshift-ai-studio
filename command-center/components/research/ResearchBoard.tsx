@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
@@ -254,7 +254,7 @@ function RefreshButton({ ctx, kind, panelTitle, refreshing, unavailable }: {
     <div className="flex flex-col items-end gap-1">
       <button
         type="button"
-        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
         disabled={disabled}
         aria-disabled={blocked || undefined}
         aria-busy={busy || undefined}
@@ -275,6 +275,7 @@ function RefreshButton({ ctx, kind, panelTitle, refreshing, unavailable }: {
 
 /** A disabled control must look disabled, not merely refuse the press. */
 const DISABLED = "disabled:cursor-not-allowed disabled:opacity-50";
+const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 function StatGrid({ items }: { items: { label: string; value: ReactNode }[] }) {
   return (
@@ -388,21 +389,37 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
 
 function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: number }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [reading, startTransition] = useTransition();
   const [ref, setRef] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
-  const submit = async (e: FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
+  const [message, setMessage] = useState<{ tone: "ok"; text: string } | { tone: "fail"; text: string; submitted: string } | null>(null);
+  const feedback = message?.tone === "fail" && message.submitted !== ref ? null : message;
+  const disabled = !ctx.canEdit || full;
+  const busy = submitting || reading;
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!ref.trim() || busy) return;
-    setBusy(true);
+    const submitted = ref;
+    if (disabled || !submitted.trim() || busy || inFlight.current) return;
+    const submitter = (e.nativeEvent as SubmitEvent).submitter;
+    inFlight.current = true;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/competitors", "POST", { channel: ctx.channel, ref: ref.trim() });
-    setBusy(false);
-    if (!a.ok) return setMessage({ tone: "fail", text: errorText(ctx.r, a, max) });
-    setMessage({ tone: "ok", text: a.body.already ? ctx.r.competitors.already : ctx.r.competitors.added });
-    setRef("");
-    startTransition(() => router.refresh());
+    try {
+      const a = await call("/api/research/competitors", "POST", { channel: ctx.channel, ref: submitted.trim() });
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a, max), submitted });
+        return;
+      }
+      setMessage({ tone: "ok", text: a.body.already ? ctx.r.competitors.already : ctx.r.competitors.added });
+      if (document.activeElement === submitter) field.current?.focus();
+      setRef((current) => current === submitted ? "" : current);
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
   };
   const id = "research-competitor-ref";
   return (
@@ -411,24 +428,26 @@ function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: n
       <div className="flex flex-wrap gap-2">
         <input
           id={id}
+          ref={field}
           className="ns-field min-h-[44px] min-w-0 flex-1 basis-56"
           value={ref}
           maxLength={300}
           autoComplete="off"
           spellCheck={false}
           placeholder={ctx.r.competitors.placeholder}
-          disabled={!ctx.canEdit || full}
-          aria-invalid={message?.tone === "fail" || undefined}
-          aria-describedby={message ? `${id}-msg` : undefined}
+          disabled={disabled}
+          aria-invalid={feedback?.tone === "fail" || undefined}
+          aria-describedby={feedback ? `${id}-msg` : undefined}
           onChange={(e) => setRef(e.target.value)}
         />
-        <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED}`} aria-busy={busy || undefined} disabled={!ctx.canEdit || full || busy || !ref.trim()}>
-          {busy ? ctx.r.competitors.adding : ctx.r.competitors.add}
+        <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+          aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={disabled || !ref.trim()}>
+          {submitting ? ctx.r.competitors.adding : ctx.r.competitors.add}
         </button>
       </div>
       {full && <p className="m-0 text-xs text-[var(--color-muted)]">{fmt(ctx.r.errors.limit_reached, { max })}</p>}
-      {message && (
-        <p id={`${id}-msg`} role={message.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{message.text}</p>
+      {feedback && (
+        <p id={`${id}-msg`} role={feedback.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${feedback.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{feedback.text}</p>
       )}
     </form>
   );
@@ -436,23 +455,36 @@ function AddCompetitorForm({ ctx, full, max }: { ctx: Ctx; full: boolean; max: n
 
 function RemoveButton({ ctx, id, name }: { ctx: Ctx; id: string; name: string }) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [busy, setBusy] = useState(false);
+  const [reading, startTransition] = useTransition();
+  const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const busy = submitting || reading;
   const press = async () => {
-    setBusy(true);
+    if (!ctx.canEdit || busy || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
     setFailed(null);
-    const a = await call(`/api/research/competitors/${encodeURIComponent(id)}?channel=${encodeURIComponent(ctx.channel)}`, "DELETE");
-    setBusy(false);
-    if (!a.ok) return setFailed(errorText(ctx.r, a));
-    startTransition(() => router.refresh());
+    try {
+      const a = await call(`/api/research/competitors/${encodeURIComponent(id)}?channel=${encodeURIComponent(ctx.channel)}`, "DELETE");
+      if (!a.ok) {
+        setFailed(errorText(ctx.r, a));
+        return;
+      }
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
   };
   return (
     <span className="flex flex-col items-end gap-1">
       <button
         type="button"
-        className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${DISABLED}`}
-        disabled={!ctx.canEdit || busy}
+        ref={restoreCompetitorFocus}
+        className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+        disabled={!ctx.canEdit}
+        aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
         aria-label={fmt(ctx.r.competitors.removeAria, { name })}
         onClick={() => void press()}
@@ -462,6 +494,19 @@ function RemoveButton({ ctx, id, name }: { ctx: Ctx; id: string; name: string })
       {failed && <span role="alert" className="text-xs text-[var(--color-fail)]">{failed}</span>}
     </span>
   );
+}
+
+/** The focused remove button leaves with its row. Return to the add field or card. */
+function restoreCompetitorFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    const card = button.closest<HTMLElement>(`#${RESEARCH_CARD_IDS.competitors}`);
+    window.requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      (card?.querySelector<HTMLInputElement>("#research-competitor-ref:not(:disabled)") ?? card)?.focus();
+    });
+  };
 }
 
 function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsData> }) {
@@ -533,38 +578,62 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   );
 }
 
+function researchTopicPath(slug: string, topic: string, conversation?: string | null) {
+  const params = new URLSearchParams({ topic });
+  if (conversation) params.set(RESEARCH_CONVERSATION_PARAM, conversation);
+  return `${channelPath(slug, "/research")}?${params.toString()}`;
+}
+
 function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null; conversation?: string | null }) {
   const { r } = ctx;
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [reading, startTransition] = useTransition();
   const [value, setValue] = useState(topicQuery ?? "");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
+  const [previousTopic, setPreviousTopic] = useState(topicQuery);
+  const [submitting, setSubmitting] = useState(false);
+  const inFlight = useRef<{ superseded: boolean } | null>(null);
+  const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string; topic: string } | null>(null);
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
+  const busy = submitting || reading;
   const d = panel.data;
+
+  if (topicQuery !== previousTopic) {
+    setPreviousTopic(topicQuery);
+    setValue(topicQuery ?? "");
+  }
+  useEffect(() => () => {
+    if (inFlight.current) inFlight.current.superseded = true;
+  }, [ctx.channel, topicQuery, conversation]);
+
+  const feedback = message?.topic === value.trim() ? message : null;
   const go = (topic: string) => {
-    const q = new URLSearchParams({ topic });
-    if (conversation) q.set(RESEARCH_CONVERSATION_PARAM, conversation);
-    startTransition(() => router.push(`${channelPath(ctx.slug, "/research")}?${q.toString()}`, { scroll: false }));
+    startTransition(() => router.push(researchTopicPath(ctx.slug, topic, conversation), { scroll: false }));
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const topic = value.trim();
-    if (topic.length < 2 || busy) return;
-    setBusy(true);
+    if (!ctx.canEdit || !enabled || panel.status === "not_connected" || topic.length < 2 || busy || inFlight.current) return;
+    const request = { superseded: false };
+    inFlight.current = request;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind: "topic", topic });
-    setBusy(false);
-    if (!a.ok) {
-      setMessage({ tone: "fail", text: errorText(ctx.r, a) });
-      // Results that already exist for this topic are still worth showing.
-      if (a.status !== 400) go(topic);
-      return;
+    try {
+      const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind: "topic", topic });
+      if (request.superseded) return;
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a), topic });
+        // The stored results for this topic are still available after a refresh failure.
+        if (a.status !== 400) go(topic);
+        return;
+      }
+      setMessage({ tone: "ok", topic, text: a.body.status === "recent"
+        ? fmt(r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) })
+        : r.queued });
+      go(topic);
+    } finally {
+      inFlight.current = null;
+      setSubmitting(false);
     }
-    setMessage({ tone: "ok", text: a.body.status === "recent"
-      ? fmt(r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) })
-      : r.queued });
-    go(topic);
   };
   const id = "research-topic";
   return (
@@ -581,14 +650,19 @@ function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel:
               maxLength={80}
               placeholder={r.topic.placeholder}
               disabled={!ctx.canEdit}
-              onChange={(e) => setValue(e.target.value)}
+              aria-describedby={feedback ? `${id}-feedback` : undefined}
+              onChange={(e) => {
+                if (inFlight.current) inFlight.current.superseded = true;
+                setValue(e.target.value);
+              }}
             />
-            <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED}`} aria-busy={busy || undefined} disabled={!ctx.canEdit || busy || value.trim().length < 2}>
-              {busy ? r.topic.searching : r.topic.search}
+            <button type="submit" className={`btn-sky is-solid pill min-h-[44px] px-5 py-2 text-sm ${DISABLED} ${ARIA_DISABLED}`}
+              aria-busy={busy || undefined} aria-disabled={busy || undefined} disabled={!ctx.canEdit || value.trim().length < 2}>
+              {submitting ? r.topic.searching : r.topic.search}
             </button>
           </div>
-          {message && (
-            <p role={message.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{message.text}</p>
+          {feedback && (
+            <p id={`${id}-feedback`} role={feedback.tone === "ok" ? "status" : "alert"} className={`m-0 text-sm ${feedback.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>{feedback.text}</p>
           )}
         </form>
       )}
@@ -596,7 +670,13 @@ function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel:
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-[var(--color-muted)]">{r.topic.recentLabel}</span>
           {d.recentTopics.map((x) => (
-            <Link key={x.topic} href={`${channelPath(ctx.slug, "/research")}?${new URLSearchParams({ topic: x.topic }).toString()}`} className="btn-sky ghost pill inline-flex min-h-[44px] items-center px-3 py-1 text-sm" dir="auto" scroll={false}>
+            <Link key={x.topic} href={researchTopicPath(ctx.slug, x.topic, conversation)}
+              className="btn-sky ghost pill inline-flex min-h-[44px] items-center px-3 py-1 text-sm" dir="auto" scroll={false}
+              onNavigate={() => {
+                if (inFlight.current) inFlight.current.superseded = true;
+                if (x.topic === topicQuery) setValue(x.topic);
+                setMessage(null);
+              }}>
               {x.topic}
             </Link>
           ))}

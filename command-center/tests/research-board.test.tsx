@@ -303,6 +303,30 @@ describe("competitors", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("keeps the add control focusable and preserves a newer draft after a delayed response", async () => {
+    let accept!: (value: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { accept = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    show(props());
+
+    const field = screen.getByLabelText(en.competitors.label) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "@rival" } });
+    const add = screen.getByRole("button", { name: en.competitors.add });
+    add.focus();
+    fireEvent.click(add);
+    fireEvent.submit(add.closest("form")!);
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(add);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    field.focus();
+    fireEvent.change(field, { target: { value: "@another" } });
+    accept(new Response(JSON.stringify({ ok: true })));
+    expect(await screen.findByText(en.competitors.added)).toBeTruthy();
+    expect(field.value).toBe("@another");
+    expect(document.activeElement).toBe(field);
+  });
+
   it("a viewer sees the list but every control is disabled", () => {
     show(props({ canEdit: false, competitors: parsePanel(list, parseCompetitors) }));
     expect(screen.getByText(en.viewerOnly)).toBeTruthy();
@@ -344,6 +368,20 @@ describe("refresh and topic search", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(
       `/chronos/research?topic=deep+sea&conversation=${conversation}`, { scroll: false },
     ));
+  });
+
+  it("opens recent topics in the same conversation and reflects the current URL in the form", () => {
+    const conversation = "aaaaaaaa-0000-4000-8000-000000000001";
+    const topic = parsePanel(answer("ok", { topic: "deep sea", recent_topics: [{ topic: "planet gardens" }], channels: [] }), parseTopic);
+    const view = show(props({ conversation, topic, topicQuery: "deep sea" }));
+    const field = screen.getByLabelText(en.topic.label) as HTMLInputElement;
+    expect(field.value).toBe("deep sea");
+    expect(screen.getByRole("link", { name: "planet gardens" }).getAttribute("href")).toBe(
+      `/chronos/research?topic=planet+gardens&conversation=${conversation}`,
+    );
+
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...props({ conversation, topic, topicQuery: "planet gardens" })} /></I18nProvider>);
+    expect(field.value).toBe("planet gardens");
   });
 
   it("topic results keep YouTube's order and link the channel on YouTube", () => {
