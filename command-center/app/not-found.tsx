@@ -1,23 +1,17 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { cache } from "react";
 import { PublicShell } from "@/components/legal/PublicShell";
 import { SessionSwap } from "@/components/legal/SessionSwap";
 import { PageHeader } from "@/components/PageHeader";
 import { AppSkin } from "@/components/shell/AppSkin";
-import { APP_HOME, hasSessionCookie } from "@/lib/session-hint";
+import { APP_HOME } from "@/lib/session-hint";
 import { getDictionary } from "@/lib/i18n/server";
-import { getUser } from "@/lib/supabase/server";
 import { formatTimecode } from "@/components/ui/Timecode";
 
-const signedIn = cache(async () => hasSessionCookie((await cookies()).toString()) && Boolean(await getUser()));
-
 export async function generateMetadata(): Promise<Metadata> {
-  const [{ t }, authenticated] = await Promise.all([getDictionary(), signedIn()]);
-  const title = authenticated ? t.site.notFound.privateTitle : t.site.notFound.meta;
-  return { title: `${title} · ${t.brand.name}`, description: t.site.notFound.body, robots: { index: false } };
+  const { t } = await getDictionary();
+  return { title: `${t.site.notFound.meta} · ${t.brand.name}`, description: t.site.notFound.body, robots: { index: false } };
 }
 
 /** 404, read as the monitor's frame counter: 00:00:04:04 at 25 fps. */
@@ -26,26 +20,13 @@ const NOT_FOUND_TC = formatTimecode(4 + 4 / 25, "frames", { fps: 25 });
 /**
  * Any URL that matches no route: the monitor has lost its signal. The test
  * card and the frame counter (00:00:04:04 — the status code, set as timecode)
- * are the picture for guests. A verified account gets the app's recovery
+ * are the picture for guests. The session hint offers the app's recovery
  * action, with the same outcome for any unavailable address.
  */
 export default async function NotFound() {
-  const [{ t }, authenticated] = await Promise.all([getDictionary(), signedIn()]);
+  const { t } = await getDictionary();
   const n = t.site.notFound;
-  if (authenticated) {
-    return (
-      <main id="main" tabIndex={-1} className="grid min-h-dvh place-items-center p-4 sm:p-8">
-        <AppSkin restoreTheme />
-        <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
-          <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
-          <a href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
-            {t.ux.errorHome}
-          </a>
-        </section>
-      </main>
-    );
-  }
-  return (
+  const publicView = (
     <PublicShell t={t}>
       <section aria-labelledby="nf-title" className="st-wrap st-slate">
         <div>
@@ -103,5 +84,21 @@ export default async function NotFound() {
         </div>
       </section>
     </PublicShell>
+  );
+  return (
+    <SessionSwap
+      signedOut={publicView}
+      signedIn={
+        <main id="main" tabIndex={-1} className="grid min-h-dvh place-items-center p-4 sm:p-8">
+          <AppSkin restoreTheme />
+          <section className="panel w-full max-w-xl min-w-0 p-4 [overflow-wrap:anywhere] sm:p-8">
+            <PageHeader icon="errors" title={n.privateTitle} subtitle={n.body} />
+            <a href={APP_HOME} className="btn-primary mt-6 min-h-11 w-fit max-w-full px-[clamp(12px,4vw,20px)]! text-balance no-underline">
+              {t.ux.errorHome}
+            </a>
+          </section>
+        </main>
+      }
+    />
   );
 }
