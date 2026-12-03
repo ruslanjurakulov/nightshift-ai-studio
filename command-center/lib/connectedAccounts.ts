@@ -2,7 +2,7 @@ import "server-only";
 import { getChannelContext } from "@/lib/channels-server";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import type { ChannelTokenStatus } from "@/lib/channel-tokens";
-import { listConnectedSocialAccounts } from "@/lib/server/social-accounts";
+import { readConnectedSocialAccounts } from "@/lib/server/social-accounts";
 import type { ChannelCredentialRow, ChannelRow } from "@/lib/types";
 
 /**
@@ -79,8 +79,15 @@ export function youtubeAccounts(
 
 /** Every connected (or connectable) account of the workspace being viewed. */
 export async function readConnectedAccounts(): Promise<ConnectedAccount[]> {
-  const [youtube, social] = await Promise.all([readYoutubeAccounts(), listConnectedSocialAccounts().catch(() => [])]);
-  return [...youtube, ...social];
+  return (await readConnectedAccountDetails()).accounts;
+}
+
+export async function readConnectedAccountDetails() {
+  const [youtube, social] = await Promise.all([
+    readYoutubeAccounts(),
+    readConnectedSocialAccounts().catch(() => ({ available: false, accounts: [] })),
+  ]);
+  return { accounts: [...youtube, ...social.accounts], socialAccountsUnavailable: !social.available };
 }
 
 async function readYoutubeAccounts(): Promise<ConnectedAccount[]> {

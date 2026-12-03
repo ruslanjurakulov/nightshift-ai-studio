@@ -184,6 +184,37 @@ describe("Settings → Account", () => {
     expect(panel.getByRole("button", { name: en.common.retry })).toBe(refreshDetails);
   });
 
+  it("keeps successful account details visible when Instagram and TikTok need a retry", async () => {
+    const read = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({
+        ...SUMMARY,
+        connectable: { instagram: true, tiktok: true },
+        socialAccountsUnavailable: true,
+      }))
+      .mockResolvedValueOnce(Response.json({
+        ...SUMMARY,
+        accounts: [...SUMMARY.accounts, { platform: "tiktok", id: "t1", name: "TikTok Account", avatarUrl: null, connected: true }],
+      }));
+    vi.stubGlobal("fetch", read);
+    render(wrap(<AccountSection email={EMAIL} />));
+
+    const section = within(screen.getByRole("region", { name: en.account.title }));
+    await section.findByText(en.account.socialAccountsLoadFailed);
+    expect(section.getByTestId("account-plan").textContent).toContain("Creator");
+    expect(section.getByText("Night Owl")).toBeTruthy();
+    expect(section.queryByText(en.account.comingSoon)).toBeNull();
+    expect(section.queryByRole("link", { name: en.account.connect })).toBeNull();
+    expect(section.queryByRole("button", { name: en.account.connect })).toBeNull();
+
+    const retry = section.getByRole("button", { name: en.common.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    await section.findByText("TikTok Account");
+    expect(section.queryByText(en.account.socialAccountsLoadFailed)).toBeNull();
+    expect(section.getByRole("button", { name: en.account.refreshDetails })).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+  });
+
   it("signs out and goes to /login", async () => {
     render(wrap(<AccountSection email={EMAIL} />));
     await act(async () => {

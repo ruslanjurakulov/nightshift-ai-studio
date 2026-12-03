@@ -84,13 +84,24 @@ export function useAccountSummary(active: boolean) {
   return { data, state, refresh };
 }
 
-export function AccountSummaryRefresh({ state, refresh }: { state: SummaryState; refresh: () => void }) {
+export function AccountSummaryRefresh({
+  state,
+  refresh,
+  socialAccountsUnavailable,
+}: {
+  state: SummaryState;
+  refresh: () => void;
+  socialAccountsUnavailable?: true;
+}) {
   const { t } = useI18n();
   const pending = state === "idle" || state === "loading";
+  const message = state === "failed"
+    ? t.account.loadFailed
+    : state === "ready" && socialAccountsUnavailable ? t.account.socialAccountsLoadFailed : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      {state === "failed" && (
-        <p role="status" className="text-xs text-[var(--color-warn)]">{t.account.loadFailed}</p>
+      {message && (
+        <p role="status" className="text-xs text-[var(--color-warn)]">{message}</p>
       )}
       <button
         type="button"
@@ -99,7 +110,7 @@ export function AccountSummaryRefresh({ state, refresh }: { state: SummaryState;
         className="btn-quiet ml-auto inline-flex min-h-9 items-center gap-2 px-3 text-xs"
       >
         <RefreshCw aria-hidden className={`size-3.5 shrink-0 ${pending ? "motion-safe:animate-spin" : ""}`} />
-        {pending ? t.account.loading : state === "failed" ? t.common.retry : t.account.refreshDetails}
+        {pending ? t.account.loading : message ? t.common.retry : t.account.refreshDetails}
       </button>
     </div>
   );
@@ -171,6 +182,7 @@ export function ConnectedAccountsList({
   state: SummaryState;
   onNavigate?: () => void;
 }) {
+  const status = state === "idle" ? "loading" : state;
   return (
     <ul className="flex flex-col gap-1">
       {rows(state === "ready" ? (data?.accounts ?? []) : null).map((row) =>
@@ -183,7 +195,7 @@ export function ConnectedAccountsList({
             connectable={
               row.platform === "youtube" || (state === "ready" && Boolean(data?.connectable[row.platform]))
             }
-            status={state === "ready" ? "ready" : state === "failed" ? "failed" : "loading"}
+            status={status === "ready" && row.platform !== "youtube" && data?.socialAccountsUnavailable ? "failed" : status}
             onNavigate={onNavigate}
           />
         ),

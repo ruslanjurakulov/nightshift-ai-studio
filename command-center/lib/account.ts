@@ -163,6 +163,8 @@ export interface AccountSummary {
   /** Null for the operator's exempt organization, before 0020, or on error. */
   credits: AccountCredits | null;
   accounts: ConnectedAccount[];
+  /** The publishing connections for Instagram and TikTok could not be read. */
+  socialAccountsUnavailable?: true;
   /** Instagram / TikTok: true when the deployment has that platform's app
    *  keys, so the panel links to Connect instead of "coming soon". */
   connectable: { instagram: boolean; tiktok: boolean };
@@ -189,7 +191,14 @@ export function coerceAccountSummary(data: unknown): AccountSummary | null {
     : [];
   const k = (d.connectable ?? {}) as Record<string, unknown>;
   const connectable = { instagram: k.instagram === true, tiktok: k.tiktok === true };
-  return { email: typeof d.email === "string" ? d.email : null, plan, credits, accounts, connectable };
+  return {
+    email: typeof d.email === "string" ? d.email : null,
+    plan,
+    credits,
+    accounts,
+    connectable,
+    ...(d.socialAccountsUnavailable === true ? { socialAccountsUnavailable: true } : {}),
+  };
 }
 
 function coercePlan(v: unknown): AccountPlan {

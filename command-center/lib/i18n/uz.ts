@@ -334,6 +334,7 @@ export const uz: Dictionary = {
     settings: "Sozlamalar",
     loading: "Yuklanmoqda…",
     loadFailed: "Hisob maʼlumotlarini yuklab boʻlmadi.",
+    socialAccountsLoadFailed: "Instagram va TikTok hisoblarini yuklab boʻlmadi.",
     refreshDetails: "Hisob maʼlumotlarini yangilash",
     close: "Yopish",
     sectionSub: "Kim kirgan, tarifingiz, nashr qilinadigan hisoblar hamda ilovaning tili va koʻrinishi.",

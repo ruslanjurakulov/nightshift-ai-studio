@@ -334,6 +334,7 @@ export const ru: Dictionary = {
     settings: "Настройки",
     loading: "Загрузка…",
     loadFailed: "Не удалось загрузить данные аккаунта.",
+    socialAccountsLoadFailed: "Не удалось загрузить аккаунты Instagram и TikTok.",
     refreshDetails: "Обновить данные аккаунта",
     close: "Закрыть",
     sectionSub: "Кто вошёл, ваш тариф, аккаунты для публикации, а также язык и оформление приложения.",
