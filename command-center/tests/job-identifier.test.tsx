@@ -41,13 +41,17 @@ it("makes an entire identifier selectable when the clipboard is blocked", async 
   expect(document.activeElement).toBe(field);
   expect(field.selectionStart).toBe(0);
   expect(field.selectionEnd).toBe(id.length);
-  expect(screen.getByText(en.ux.copyFailed)).toBeTruthy();
+  const notice = screen.getByText(en.ux.copyFailed);
+  expect(notice.getAttribute("role")).toBe("status");
+  expect(field.getAttribute("aria-describedby")).toBe(notice.id);
+  expect(notice.closest(".toast-viewport")).toBeNull();
   expect(writeText).toHaveBeenCalledExactlyOnceWith(id);
 
   copy.focus();
   fireEvent.click(copy);
   await screen.findByText(en.ux.copied);
   expect(document.activeElement).toBe(copy);
+  expect(screen.queryByText(en.ux.copyFailed)).toBeNull();
   expect(writeText).toHaveBeenCalledTimes(2);
 });
 
