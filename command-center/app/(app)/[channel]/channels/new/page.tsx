@@ -58,7 +58,11 @@ export default async function NewChannelPage({
         <Link href={path("/channels")} className="tap-link g2-link w-fit text-sm">
           ← {t.channels.title}
         </Link>
-        <PageHeader icon="channels" title={t.channels.newTitle} subtitle={t.channels.newSubtitle} />
+        <PageHeader
+          icon="channels"
+          title={t.channels.newTitle}
+          subtitle={<span className="[overflow-wrap:anywhere]">{t.channels.newSubtitle}</span>}
+        />
       </div>
       <ConnectStart
         canYoutube={Boolean(org.supported && org.current) && canYoutube}

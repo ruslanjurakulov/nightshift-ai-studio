@@ -172,22 +172,28 @@ export function DownloadMenu(props: DownloadMenuProps) {
         <label className="text-xs text-[var(--color-muted)]" htmlFor="dl-quality">
           {td.quality}
         </label>
-        <select
-          id="dl-quality"
-          value={quality}
-          onChange={(e) => {
-            setQuality(e.target.value as DownloadQuality);
-            setConfirming(false);
-            setError(null);
-          }}
-          className="max-w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
-        >
-          {options.map((q) => (
-            <option key={q} value={q}>
-              {q} — {priceLabel(q)}
-            </option>
-          ))}
-        </select>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+          <select
+            id="dl-quality"
+            aria-describedby="dl-price"
+            value={quality}
+            onChange={(e) => {
+              setQuality(e.target.value as DownloadQuality);
+              setConfirming(false);
+              setError(null);
+            }}
+            className="max-w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
+          >
+            {options.map((q) => (
+              <option key={q} value={q}>
+                {q}
+              </option>
+            ))}
+          </select>
+          <output id="dl-price" htmlFor="dl-quality" className="text-xs text-[var(--color-muted)]">
+            {priceLabel(quality)}
+          </output>
+        </div>
 
         {selectedHd === null ? (
           <button
