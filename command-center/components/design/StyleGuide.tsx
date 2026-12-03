@@ -461,7 +461,7 @@ function Ruler() {
         <div className="ns-ruler" aria-hidden style={{ "--ruler-major": "20%" } as CSSProperties} />
         <div className="flex justify-between text-xs text-[var(--ns-text-dim)]">
           {[0, 1, 2, 3, 4, 5].map((s) => (
-            <Timecode key={s} value={s} format="duration" className={s > 0 && s < 5 ? "hidden @[16rem]:inline-flex" : undefined} />
+            <Timecode key={s} value={s} format="duration" className={s > 0 && s < 5 ? "hidden @[13rem]:inline-flex" : undefined} />
           ))}
         </div>
         <span className="sr-only">{t.design.seconds}</span>
