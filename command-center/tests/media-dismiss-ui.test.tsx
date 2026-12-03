@@ -270,10 +270,11 @@ describe("dismissing", () => {
 });
 
 describe("a read that was already running", () => {
-  it("cannot bring a dismissed card back when it lands afterwards", async () => {
+  it("keeps the rest of an in-flight read without returning a dismissed card", async () => {
     const a = up("rejected", "empty.png", "empty");
     const b = up("rejected", "other.png", "empty");
-      // The page's own read (the 5-minute re-sign timer) is slow and still has both cards in it.
+    const c = up("expired", "arrived.png", "upload_window_passed");
+    // The re-sign read still has the first card as well as a newly visible one.
     let landStale!: (r: Response) => void;
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
@@ -292,10 +293,11 @@ describe("a read that was already running", () => {
       await waitFor(() => expect(screen.queryByText("empty.png")).toBeNull());
 
       await act(async () => {
-        landStale(new Response(JSON.stringify(lib([a, b])), { status: 200 }));
+        landStale(new Response(JSON.stringify(lib([a, b, c])), { status: 200 }));
       });
       expect(screen.queryByText("empty.png")).toBeNull();
       expect(screen.getByText("other.png")).toBeTruthy();
+      expect(screen.getByText("arrived.png")).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
