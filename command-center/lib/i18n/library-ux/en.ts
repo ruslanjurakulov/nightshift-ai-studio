@@ -4,7 +4,8 @@
  * truth; ru.ts and uz.ts are typed against it.
  */
 export const libraryUxEn = {
-  sortName: "Name, A to Z",
+  sortName: "Name A–Z",
+  searchPlaceholder: "Search",
   dropHere: "Drop files to upload",
   dropHereFolder: "Drop files to upload into “{folder}”",
   dropHint: "You can also drop files onto this page.",

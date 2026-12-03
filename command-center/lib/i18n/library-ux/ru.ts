@@ -2,7 +2,8 @@ import type { LibraryUxDictionary } from "./en";
 
 /** Мелочи библиотеки: сортировка по имени, перетаскивание файлов, несколько файлов подряд. Источник — ./en.ts. */
 export const libraryUxRu: LibraryUxDictionary = {
-  sortName: "По имени, А–Я",
+  sortName: "Имя А–Я",
+  searchPlaceholder: "Поиск",
   dropHere: "Отпустите файлы, чтобы загрузить",
   dropHereFolder: "Отпустите файлы, чтобы загрузить в «{folder}»",
   dropHint: "Файлы можно также перетащить на эту страницу.",
