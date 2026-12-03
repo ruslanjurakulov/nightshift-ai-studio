@@ -241,6 +241,7 @@
 .oc-kpi-label { font-size: 0.78rem; color: var(--color-muted); }
 .oc-kpi-value { margin: 0; font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
 .oc-kpi-hint { margin: 0; font-size: 0.78rem; color: var(--color-muted); }
+.oc-kpi-label, .oc-kpi-hint { overflow-wrap: anywhere; }
 .oc-fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; }
 .oc-val { font-variant-numeric: tabular-nums; }
 .oc-why { font-size: 0.8rem; font-weight: 400; color: var(--color-muted); }
@@ -381,7 +382,7 @@
 .oc-kpi { padding: .75rem; border-top-color: color-mix(in srgb, var(--color-primary) 33%, var(--color-border)); }
 .oc-kpi-value, .oc-root .ai-kpi-val { font-size: clamp(1.2rem, .95rem + 1vw, 1.65rem); font-weight: 600; line-height: 1.15; letter-spacing: -.025em; }
 .oc-root .ai-kpi-ic { color: var(--color-primary); background: var(--color-accent-soft); }
-.oc-kpi-ic { color: var(--color-primary); background: var(--color-accent-soft); border-radius: .4rem; display: inline-grid; place-items: center; padding: .35rem; }
+.oc-kpi-ic { color: var(--color-primary); background: var(--color-accent-soft); border-radius: .4rem; display: inline-grid; place-items: center; padding: .35rem; flex: none; }
 .oc-kpi-label:has(.oc-kpi-ic) { display: flex; align-items: center; gap: .45rem; }
 .oc-table th { background: var(--color-panel-2); }
 .oc-table td, .oc-table th { padding: .6rem .65rem; }
