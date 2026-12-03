@@ -47,8 +47,6 @@
 .oa-period-form { flex-basis: 100%; align-items: flex-end; gap: 8px; }
 .oa-period-form label { display: grid; gap: 4px; max-inline-size: 100%; min-inline-size: 0; font-size: 0.75rem; }
 .oa-period-form input { min-inline-size: 0; max-inline-size: 100%; }
-.oa-period-status { margin: 0; }
-.oa-period-status:not(:empty) { margin-block-start: 6px; }
 .oa-chip {
   border: 1px solid var(--oa-rule); background: var(--oa-surface); color: var(--oa-dim);
   padding: 6px 12px; border-radius: 999px; font-size: 0.8125rem; min-height: 36px;

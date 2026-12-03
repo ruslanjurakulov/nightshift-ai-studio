@@ -105,6 +105,7 @@ export function PeriodPicker({
             </button>
           </form>
         )}
+        {pending && <span className="oa-note" aria-hidden>{d.loading}</span>}
         <button type="button" className="oa-chip" aria-pressed={compare} onClick={() => go({ compare: compare ? null : "1" })}>
           {d.compare}
         </button>
@@ -112,7 +113,7 @@ export function PeriodPicker({
           {d.includeInternal}
         </button>
       </div>
-      <p className="oa-note oa-period-status" role="status">{pending ? d.loading : null}</p>
+      <p className="sr-only" role="status">{pending ? d.loading : null}</p>
     </div>
   );
 }
