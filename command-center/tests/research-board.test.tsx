@@ -215,11 +215,42 @@ describe("a panel without numbers says why", () => {
     expect(screen.queryByTestId("research-own")).toBeNull();
   });
 
-  it("Refresh is disabled, and looks it, while a refresh is running", () => {
+  it("blocks a queue request but keeps Refresh focusable while a refresh is running", () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
     show(props({ own: parsePanel({ ...ownOk, status: "refreshing" }, parseOwn) }));
-    const b = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
-    expect(b.disabled).toBe(true);
-    expect(b.className).toContain("disabled:opacity-50");
+    const refreshButton = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ }) as HTMLButtonElement;
+    expect(refreshButton.disabled).toBe(false);
+    expect(refreshButton.getAttribute("aria-disabled")).toBe("true");
+    expect(refreshButton.className).toContain("aria-disabled:opacity-50");
+    fireEvent.click(refreshButton);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus while a refresh request is pending and can retry after failure", async () => {
+    let respond!: (response: Response) => void;
+    const fetcher = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { respond = resolve; }))
+      .mockImplementationOnce(() => json({ status: "queued" }));
+    vi.stubGlobal("fetch", fetcher);
+    show(props());
+
+    const refreshButton = within(screen.getByTestId("research-own")).getByRole("button", { name: /Refresh/ });
+    refreshButton.focus();
+    fireEvent.click(refreshButton);
+    fireEvent.click(refreshButton);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(refreshButton.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(refreshButton);
+
+    respond(new Response(JSON.stringify({ error: "failed" }), { status: 503 }));
+    expect(await screen.findByText(en.errors.failed)).toBeTruthy();
+    expect(document.activeElement).toBe(refreshButton);
+    expect(refreshButton.getAttribute("aria-disabled")).toBeNull();
+
+    fireEvent.click(refreshButton);
+    expect(await screen.findByText(en.queued)).toBeTruthy();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it("refreshing says it is refreshing, with the numbers it already has", () => {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
@@ -235,37 +235,57 @@ function Fetched({ ctx, at }: { ctx: Ctx; at: string | null }) {
   return <span className="text-xs text-[var(--color-muted)]">{fmt(ctx.r.fetched, { ago: ago(ctx, at) })}</span>;
 }
 
-function RefreshButton({ ctx, kind, panelTitle, disabled }: { ctx: Ctx; kind: ResearchKind; panelTitle: string; disabled?: boolean }) {
+function RefreshButton({ ctx, kind, panelTitle, refreshing, unavailable }: {
+  ctx: Ctx;
+  kind: ResearchKind;
+  panelTitle: string;
+  refreshing: boolean;
+  unavailable: boolean;
+}) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [busy, setBusy] = useState(false);
+  const [reading, startTransition] = useTransition();
+  const inFlight = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
+  const busy = submitting || reading;
+  const disabled = unavailable || !ctx.canEdit;
+  const blocked = disabled || refreshing || busy;
+
   const press = async () => {
-    setBusy(true);
+    if (blocked || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
     setMessage(null);
-    const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind });
-    setBusy(false);
-    if (!a.ok) return setMessage({ tone: "fail", text: errorText(ctx.r, a) });
-    if (a.body.status === "recent") {
-      setMessage({ tone: "ok", text: fmt(ctx.r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) }) });
-    } else {
-      setMessage({ tone: "ok", text: ctx.r.queued });
+    try {
+      const a = await call("/api/research/refresh", "POST", { channel: ctx.channel, kind });
+      if (!a.ok) {
+        setMessage({ tone: "fail", text: errorText(ctx.r, a) });
+        return;
+      }
+      if (a.body.status === "recent") {
+        setMessage({ tone: "ok", text: fmt(ctx.r.recent, { ago: ago(ctx, typeof a.body.fetched_at === "string" ? a.body.fetched_at : null) }) });
+      } else {
+        setMessage({ tone: "ok", text: ctx.r.queued });
+      }
+      startTransition(() => router.refresh());
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
-    startTransition(() => router.refresh());
   };
-  const off = disabled || !ctx.canEdit || busy;
   return (
     <div className="flex flex-col items-end gap-1">
       <button
         type="button"
-        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED}`}
-        disabled={off}
+        className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${DISABLED} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+        disabled={disabled}
+        aria-disabled={blocked || undefined}
         aria-busy={busy || undefined}
         aria-label={fmt(ctx.r.refreshAria, { panel: panelTitle })}
         title={!ctx.canEdit ? ctx.r.viewerOnly : undefined}
         onClick={() => void press()}
       >
-        {busy ? ctx.r.refreshPending : ctx.r.refresh}
+        {submitting ? ctx.r.refreshPending : ctx.r.refresh}
       </button>
       {message && (
         <p role="status" className={`m-0 max-w-[18rem] text-right text-xs ${message.tone === "ok" ? "text-[var(--color-muted)]" : "text-[var(--color-fail)]"}`}>
@@ -356,7 +376,7 @@ function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
-          {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} disabled={panel.status === "not_connected" || panel.status === "refreshing"} />}
+          {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} refreshing={panel.status === "refreshing"} unavailable={panel.status === "not_connected"} />}
           {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing") && d && (d.analytics || d.channel || d.recentVideos.length > 0) &&
             <ResearchPlanLink ctx={ctx} starter="channel-analytics" title={r.own.title} />}
         </>
@@ -480,7 +500,7 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
-          {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} disabled={panel.status === "refreshing" || panel.status === "not_connected"} />}
+          {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} refreshing={panel.status === "refreshing"} unavailable={panel.status === "not_connected"} />}
           {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing")
             && list.some((item) => item.status === "resolved" && (item.channel || item.videos.length > 0)) &&
             <ResearchPlanLink ctx={ctx} starter="competitor-research" title={r.competitors.title} />}
