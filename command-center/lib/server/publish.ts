@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { fetchSocialAccounts } from "@/lib/server/social-accounts";
+import { isMissingRelation } from "@/lib/style-kits";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import { getChannelContext } from "@/lib/channels-server";
 import { youtubeAccounts } from "@/lib/connectedAccounts";
@@ -47,8 +48,7 @@ async function loadYoutubeTargets(videoChannelId: string): Promise<YoutubeTarget
  * What the video page's "Publish to platforms" panel starts from, read as the
  * signed-in user (RLS): the organization's connected Instagram / TikTok
  * accounts, its YouTube channels, and this video's publish requests, newest
- * first. `available` is false when 0028/0029 are not applied — the panel then
- * says so.
+ * first. The publish request history must load before choosing any targets.
  */
 export async function loadPublishPanel(
   videoId: string,
@@ -59,11 +59,17 @@ export async function loadPublishPanel(
   accounts: SocialAccount[];
   youtube: YoutubeTarget[];
   requests: PublishRequestRow[];
+  socialReadFailed?: boolean;
+  requestsReadFailed?: boolean;
 }> {
   const [social, youtube] = await Promise.all([fetchSocialAccounts(orgId), loadYoutubeTargets(videoChannelId)]);
-  if (!social.available) return { available: false, accounts: [], youtube, requests: [] };
+  if (!social.available && !social.readFailed) return { available: false, accounts: [], youtube, requests: [] };
+  // A social account lookup can fail while the YouTube targets and the queue are still readable.
+  const targets = { accounts: social.rows, youtube, socialReadFailed: social.readFailed };
+  const unavailable = { ...targets, available: false, requests: [] };
+
   const supabase = await createClient();
-  if (!supabase) return { available: false, accounts: [], youtube, requests: [] };
+  if (!supabase) return unavailable;
   try {
     const { data, error } = await supabase
       .from("publish_requests")
@@ -71,9 +77,9 @@ export async function loadPublishPanel(
       .eq("video_id", videoId)
       .order("created_at", { ascending: false })
       .limit(50);
-    if (error) return { available: false, accounts: social.rows, youtube, requests: [] };
-    return { available: true, accounts: social.rows, youtube, requests: coercePublishRequests(data) };
+    if (error) return { ...unavailable, requestsReadFailed: !isMissingRelation(error) };
+    return { ...targets, available: true, requests: coercePublishRequests(data) };
   } catch {
-    return { available: false, accounts: social.rows, youtube, requests: [] };
+    return { ...unavailable, requestsReadFailed: true };
   }
 }

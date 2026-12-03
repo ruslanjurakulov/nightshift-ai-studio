@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorState } from "@/components/ReadError";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink } from "lucide-react";
@@ -52,8 +53,10 @@ export interface PublishPanelProps {
   /** The organization's YouTube channels (the video's own included). */
   youtube: YoutubeTarget[];
   requests: PublishRequestRow[];
-  /** False when 0028 / 0029 are not applied. */
+  /** Whether the publish targets can be selected with a readable request history. */
   available: boolean;
+  socialReadFailed?: boolean;
+  requestsReadFailed?: boolean;
   role: Role;
   /** Paid 720p / 1080p downloads (migration 0030). */
   downloads: Omit<DownloadMenuProps, "video" | "role">;
@@ -74,7 +77,9 @@ export interface PublishPanelProps {
  * there) and is never tickable. Another of the organization's channels gets a
  * NEW private upload of the master — never public from here.
  */
-export function PublishPanel({ video, channelName, accounts, youtube, requests, available, role, downloads }: PublishPanelProps) {
+export function PublishPanel({
+  video, channelName, accounts, youtube, requests, available, socialReadFailed, requestsReadFailed, role, downloads,
+}: PublishPanelProps) {
   const { t } = useI18n();
   const tp = t.publish;
   const path = useChannelPath();
@@ -271,8 +276,12 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
             );
           })}
 
-        {!available ? (
+        {requestsReadFailed ? (
+          <li><ErrorState compact message={tp.requestsReadFailed} retryFocusId="main" /></li>
+        ) : !available ? (
           <li className="text-xs text-[var(--color-muted)]">{tp.notAvailable}</li>
+        ) : socialReadFailed ? (
+          <li><ErrorState compact message={tp.socialReadFailed} retryFocusId="main" /></li>
         ) : accounts.length === 0 ? (
           <li className="text-xs text-[var(--color-muted)]">
             {tp.noAccounts}{" "}

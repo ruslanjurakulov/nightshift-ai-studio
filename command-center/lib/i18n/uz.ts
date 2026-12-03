@@ -2524,6 +2524,8 @@ export const uz: Dictionary = {
     privateOnYoutube: "YouTube’da maxfiy",
     youtubeReconnect: "Ulanmagan — kanalni «Kanallar» sahifasida ulang.",
     channelPaused: "Kanal toʻxtatilgan — unga yuklash uchun faollashtiring.",
+    socialReadFailed: "Ulangan Instagram va TikTok akkauntlarini yuklab boʻlmadi.",
+    requestsReadFailed: "Nashr tarixini yuklab boʻlmadi.",
     notAvailable: "Boshqa platforma va kanallarga joylash bu serverda hali sozlanmagan (0028 va 0029 migratsiyalari).",
     noAccounts: "Instagram yoki TikTok akkaunti ulanmagan.",
     connectAccounts: "Channels sahifasida ulang",

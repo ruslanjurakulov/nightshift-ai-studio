@@ -2524,6 +2524,8 @@ export const ru: Dictionary = {
     privateOnYoutube: "приватно на YouTube",
     youtubeReconnect: "Не подключён — подключите канал на странице «Каналы».",
     channelPaused: "Канал приостановлен — активируйте его, чтобы загружать.",
+    socialReadFailed: "Не удалось загрузить подключённые аккаунты Instagram и TikTok.",
+    requestsReadFailed: "Не удалось загрузить историю публикаций.",
     notAvailable: "Публикация на другие платформы и каналы ещё не настроена (миграции 0028 и 0029).",
     noAccounts: "Нет подключённых аккаунтов Instagram или TikTok.",
     connectAccounts: "Подключите на странице «Каналы»",
