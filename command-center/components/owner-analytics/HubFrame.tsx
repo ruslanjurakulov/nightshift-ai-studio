@@ -109,7 +109,7 @@ export async function HubFrame({ ctx, section, children }: { ctx: HubContext; se
           <p className="oa-note">{d.subtitle}</p>
         </div>
         <div className="oa-picker">
-          <ExportButtons what="report.full" query={ctx.query} reauthMinutes={EXPORT_REAUTH_MINUTES} title={d.reportFull} formats={["pdf", "xlsx"]} label={d.reportFull} />
+          <ExportButtons what="report.full" query={ctx.query} present={ctx.present} reauthMinutes={EXPORT_REAUTH_MINUTES} title={d.reportFull} formats={["pdf", "xlsx"]} label={d.reportFull} />
           <PresentToggle on={ctx.present} />
         </div>
       </div>
@@ -227,7 +227,7 @@ export function CardHead({
         <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{title}</h2>
         {note && <p className="oa-note">{note}</p>}
       </div>
-      {what && <ExportButtons what={what} query={ctx.query} reauthMinutes={EXPORT_REAUTH_MINUTES} title={title} formats={formats} />}
+      {what && <ExportButtons what={what} query={ctx.query} present={ctx.present} reauthMinutes={EXPORT_REAUTH_MINUTES} title={title} formats={formats} />}
     </div>
   );
 }
