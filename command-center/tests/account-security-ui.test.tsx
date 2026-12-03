@@ -201,6 +201,41 @@ describe("Change email", () => {
     expect(h.update).not.toHaveBeenCalled();
   });
 
+  it("focuses the new email field and discards the form when canceled", async () => {
+    show();
+    await open();
+    const field = screen.getByLabelText(en.accountSecurity.newEmail) as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    fillEmail("new@a.test");
+    await click(en.accountSecurity.cancel);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.accountSecurity.emailChange }));
+    await open();
+    const email = screen.getByLabelText(en.accountSecurity.newEmail) as HTMLInputElement;
+    const password = screen.getAllByLabelText(en.accountSecurity.currentPassword)[0] as HTMLInputElement;
+    expect([email.value, password.value]).toEqual(["", ""]);
+  });
+
+  it("keeps the email form open during verification and accepts only one submit", async () => {
+    let finish!: (result: { error: null }) => void;
+    h.signIn.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    show();
+    await open();
+    fillEmail("new@a.test");
+    const confirmation = screen.getByRole("button", { name: en.accountSecurity.emailSubmit });
+    confirmation.focus();
+    await submit();
+    expect(document.activeElement).toBe(confirmation);
+    expect(confirmation.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: en.accountSecurity.cancel }).getAttribute("aria-disabled")).toBe("true");
+    await click(en.accountSecurity.cancel);
+    await click(en.accountSecurity.emailSending);
+    expect(screen.getByLabelText(en.accountSecurity.newEmail)).toBeTruthy();
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ error: null }));
+    expect(h.update).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.accountSecurity.emailChange }));
+  });
+
   it("a wrong current password changes nothing and says only that it isn't right", async () => {
     h.signIn.mockResolvedValue({ error: { code: "invalid_credentials" } });
     show();
