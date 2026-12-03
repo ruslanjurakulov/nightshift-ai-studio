@@ -53,7 +53,9 @@ export function ChannelComparison({ stats, thumbnails = {} }: { stats: ChannelSt
               <td data-label={t.channels.status}>
                 <StatusLamp tone={s.status === "ACTIVE" ? "ok" : "idle"} label={s.status === "ACTIVE" ? t.channels.active : t.channels.paused} />
               </td>
-              <td data-label={t.channels.videos} className="num">{num(s.videos)}</td>
+              <td data-label={t.channels.videos} className="num">
+                {s.videos === null ? <Unknown label={t.channels.unknown} /> : num(s.videos)}
+              </td>
               <td data-label={t.channels.views} className="num">
                 {s.views === null ? <Unknown label={t.channels.unknown} /> : num(s.views)}
               </td>
@@ -64,7 +66,7 @@ export function ChannelComparison({ stats, thumbnails = {} }: { stats: ChannelSt
                 {s.daysPerVideo === null ? <Unknown label={t.channels.unknown} /> : s.daysPerVideo}
               </td>
               <td data-label={t.channels.lastPublished} className="dim">
-                {s.lastPublishedAt ? relativeTime(s.lastPublishedAt, locale) : "—"}
+                {s.lastPublishedAt ? relativeTime(s.lastPublishedAt, locale) : s.videos === null ? t.channels.unknown : "—"}
               </td>
             </tr>
           ))}

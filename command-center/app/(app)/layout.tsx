@@ -83,9 +83,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Channels for the switcher. Empty before the Phase 5 migration is applied,
   // in which case the switcher renders nothing and the app looks as it did.
-  const { channels, selection, slug: honest, scope } = isSupabaseConfigured
+  const { channels, selection, slug: honest, scope, channelListFailed } = isSupabaseConfigured
     ? await getChannelContext()
-    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope() };
+    : { channels: [], selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, scope: unscopedScope(), channelListFailed: false };
 
   // Keep the address bar honest, in both directions. A URL naming a channel
   // that does not exist (deleted, mistyped, or not visible to this user) — or
@@ -146,6 +146,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       selection,
       channels,
       operator,
+      channelListFailed,
     });
     if (to) redirect(to);
   }

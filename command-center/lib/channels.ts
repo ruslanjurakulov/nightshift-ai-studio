@@ -251,6 +251,7 @@ export function appRedirect(opts: {
   selection: ChannelSelection;
   channels: ChannelRow[];
   operator: boolean;
+  channelListFailed?: boolean;
 }): string | null {
   const [, slug = "", ...rest] = opts.path.split("/");
   if (!slug) return null;
@@ -259,6 +260,8 @@ export function appRedirect(opts: {
     target = channelSlug(opts.channels[0], opts.channels);
   }
   const allowed = `/${rest.join("/")}` === RESULTS_DASHBOARD_PATH || sectionAllowed(rest[0] ?? "", opts.operator);
+  // The workspace-wide Channels page has its own retry state for an unavailable list.
+  if (allowed && opts.channelListFailed && rest.length === 1 && rest[0] === "channels") return null;
   if (target === slug && allowed) return null;
   const tail = allowed ? rest : [landingSection(opts.operator)];
   return ["", target, ...tail].join("/") + (allowed ? (opts.search ?? "") : "");
@@ -545,7 +548,7 @@ export interface ChannelStats {
   channelId: string;
   name: string;
   status: string;
-  videos: number;
+  videos: number | null;
   views: number | null;
   /** Mean views per video, or null when no video has a metrics snapshot yet. */
   avgViews: number | null;
@@ -565,21 +568,21 @@ export interface ChannelStats {
  */
 export function channelStats(
   channels: ChannelRow[],
-  videos: VideoRow[],
-  snapshots: MetricsSnapshotRow[],
+  videos: VideoRow[] | null,
+  snapshots: MetricsSnapshotRow[] | null,
 ): ChannelStats[] {
   const latestByVideo = new Map<string, MetricsSnapshotRow>();
-  for (const s of snapshots) {
+  for (const s of snapshots ?? []) {
     const seen = latestByVideo.get(s.video_id);
     if (!seen || s.snapshot_date > seen.snapshot_date) latestByVideo.set(s.video_id, s);
   }
 
   return channels.map((c) => {
-    const mine = videos.filter((v) => v.channel_id === c.channel_id);
+    const mine = videos?.filter((v) => v.channel_id === c.channel_id) ?? [];
     const measured = mine
-      .map((v) => latestByVideo.get(v.video_id))
-      .filter((s): s is MetricsSnapshotRow => Boolean(s));
-    const views = measured.length ? measured.reduce((sum, s) => sum + (s.views ?? 0), 0) : null;
+      .map((v) => latestByVideo.get(v.video_id)?.views)
+      .filter((views): views is number => typeof views === "number" && Number.isFinite(views));
+    const views = measured.length ? measured.reduce((sum, value) => sum + value, 0) : null;
 
     const dates = mine
       .map((v) => v.published_at)
@@ -594,7 +597,7 @@ export function channelStats(
       channelId: c.channel_id,
       name: c.name,
       status: c.status,
-      videos: mine.length,
+      videos: videos === null ? null : mine.length,
       views,
       avgViews: views !== null && measured.length ? Math.round(views / measured.length) : null,
       daysPerVideo: span !== null && span > 0 ? Number((span / (mine.length - 1)).toFixed(1)) : null,
