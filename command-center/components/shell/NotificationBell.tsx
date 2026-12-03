@@ -62,11 +62,13 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   const [unread, setUnread] = useState(0);
   const [load, setLoad] = useState<Load>("loading");
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [markError, setMarkError] = useState(false);
   const mounted = useRef(false);
   const activeRead = useRef<symbol | null>(null);
   const markingAll = useRef(false);
+  const retryInFlight = useRef(false);
   const marking = useRef(new Set<string>());
   const refreshQueued = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -77,9 +79,9 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   // One client for the life of the bell; null when Supabase is not configured.
   const supabase = useMemo(() => createClient(), []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (afterBulk = false) => {
     if (!supabase || !mounted.current) return;
-    if (marking.current.size || markingAll.current) {
+    if (marking.current.size || (markingAll.current && !afterBulk)) {
       refreshQueued.current = true;
       return;
     }
@@ -208,8 +210,10 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
     }
   }
 
+  const markAllBlocked = busy || pendingCount > 0 || unread === 0 || load !== "ready";
+
   async function markAll() {
-    if (!supabase || markingAll.current || marking.current.size) return;
+    if (!supabase || markAllBlocked || markingAll.current || marking.current.size) return;
     deferActiveRead();
     markingAll.current = true;
     setBusy(true);
@@ -221,11 +225,24 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
     } catch {
       if (mounted.current) setMarkError(true);
     } finally {
+      if (mounted.current && refreshQueued.current) await refresh(true);
       markingAll.current = false;
       if (mounted.current) {
         setBusy(false);
         if (refreshQueued.current) void refresh();
       }
+    }
+  }
+
+  async function retryLoad() {
+    if (retryInFlight.current) return;
+    retryInFlight.current = true;
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      retryInFlight.current = false;
+      if (mounted.current) setRetrying(false);
     }
   }
 
@@ -290,8 +307,9 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
               <button
                 type="button"
                 onClick={markAll}
-                disabled={busy || pendingCount > 0 || unread === 0}
-                className="btn-sky is-quiet pill px-3 py-1 text-xs font-light disabled:opacity-50"
+                aria-disabled={markAllBlocked}
+                aria-busy={busy}
+                className="btn-sky is-quiet pill min-h-11 px-3 py-1 text-xs font-light aria-disabled:opacity-50"
               >
                 {t.notifications.markAll}
               </button>
@@ -312,11 +330,19 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
               {t.notifications.loading}
             </p>
           ) : load === "error" ? (
-            <div role="alert" className="flex flex-col items-center gap-2 p-4 text-center">
-              <p className="text-xs text-[var(--color-fail)]">{t.notifications.loadError}</p>
-              <button type="button" onClick={() => void refresh()} className="btn-sky is-quiet pill px-3 py-1 text-xs">
+            <div className="flex flex-col items-center gap-2 p-4 text-center">
+              <p role="alert" className="text-xs text-[var(--color-fail)]">{t.notifications.loadError}</p>
+              <button
+                ref={restoreRetryFocus}
+                type="button"
+                onClick={() => void retryLoad()}
+                className="btn-sky is-quiet pill min-h-11 px-3 py-1 text-xs aria-disabled:opacity-50"
+                aria-busy={retrying}
+                aria-disabled={retrying}
+              >
                 {t.notifications.retry}
               </button>
+              {retrying && <p role="status" className="text-xs text-[var(--color-muted)]">{t.notifications.loading}</p>}
             </div>
           ) : views.length === 0 ? (
             <div className="p-5 text-center">
@@ -343,6 +369,18 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
       </Presence>
     </div>
   );
+}
+
+/** Once a retry recovers the drawer, the retry control is replaced by the list. */
+function restoreRetryFocus(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    if (document.activeElement !== button) return;
+    const panel = button.closest<HTMLElement>('[role="dialog"]');
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) panel?.focus();
+    });
+  };
 }
 
 /**
