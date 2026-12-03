@@ -21,6 +21,7 @@ export function HandleInput({
   status,
   handle,
   strings,
+  saveError,
   disabled,
   readOnly,
   required,
@@ -33,6 +34,7 @@ export function HandleInput({
   status: HandleStatus;
   handle: string;
   strings: Strings & Pick<Dictionary["signup"], never>;
+  saveError?: string | null;
   disabled?: boolean;
   readOnly?: boolean;
   required?: boolean;
@@ -82,7 +84,13 @@ export function HandleInput({
           {input}
         </div>
       )}
-      <HandleStatusLine id={statusId} status={status} handle={handle} strings={strings} />
+      {saveError ? (
+        <p id={statusId} role="alert" className="g5-note g5-fail-text">
+          {saveError}
+        </p>
+      ) : (
+        <HandleStatusLine id={statusId} status={status} handle={handle} strings={strings} />
+      )}
     </div>
   );
 }
