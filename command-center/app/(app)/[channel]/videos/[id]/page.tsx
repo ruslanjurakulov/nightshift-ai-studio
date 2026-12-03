@@ -359,7 +359,7 @@ export default async function VideoDetail({
         readFailed={eventsFailed}
       />
       <PublishPanel
-        key={publishData.available ? (publishData.socialReadFailed ? "partial" : "ready") : "unavailable"}
+        key={`${video.video_id}:${publishData.available ? (publishData.socialReadFailed ? "partial" : "ready") : "unavailable"}`}
         video={video}
         channelName={channelName || video.channel_id}
         accounts={publishData.accounts}

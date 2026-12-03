@@ -2557,6 +2557,7 @@ export const uz: Dictionary = {
     socialReadFailed: "Ulangan Instagram va TikTok akkauntlarini yuklab boʻlmadi.",
     requestsReadFailed: "Nashr tarixini yuklab boʻlmadi.",
     notAvailable: "Boshqa platforma va kanallarga joylash bu serverda hali sozlanmagan (0028 va 0029 migratsiyalari).",
+    statusReadFailed: "Nashr holatini yangilab boʻlmadi. Yuborishdan oldin holatni qayta tekshiring.",
     noAccounts: "Instagram yoki TikTok akkaunti ulanmagan.",
     connectAccounts: "Channels sahifasida ulang",
     reconnect: "Channels sahifasida qayta ulash kerak.",
