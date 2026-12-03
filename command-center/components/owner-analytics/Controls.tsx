@@ -180,13 +180,15 @@ type ExportButtonsProps = {
   reauthMinutes: number;
   title: string;
   formats?: Array<Format>;
+  /** The presentation mode rendered alongside these controls. */
+  present?: boolean;
   /** Visible text before the buttons, for a set that is not under its own card title (the header's full report). */
   label?: string;
 };
 
 export function ExportButtons(props: ExportButtonsProps) {
   // Prompt and file state belong to the report selection that initiated the export.
-  return <ExportSelection key={JSON.stringify([props.what, props.query])} {...props} />;
+  return <ExportSelection key={JSON.stringify([props.what, props.query, props.present ?? false])} {...props} />;
 }
 
 /**

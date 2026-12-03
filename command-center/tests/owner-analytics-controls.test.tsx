@@ -133,10 +133,10 @@ describe("Owner Analytics exports", () => {
     return { dialog, field, confirm };
   }
 
-  function modelExport(query: string) {
+  function modelExport(query: string, present = false) {
     return (
       <I18nProvider locale="en">
-        <ExportButtons what="usage.models" query={query} reauthMinutes={5} title="Jobs by model" formats={["csv"]} />
+        <ExportButtons what="usage.models" query={query} present={present} reauthMinutes={5} title="Jobs by model" formats={["csv"]} />
       </I18nProvider>
     );
   }
@@ -182,7 +182,12 @@ describe("Owner Analytics exports", () => {
     expect(reopened.field.getAttribute("aria-invalid")).toBeNull();
   });
 
-  it("does not retry an old export when the report selection changes during confirmation", async () => {
+  const selectionChanges = [
+    ["report period", "period=7d", false],
+    ["presentation mode", "period=30d", true],
+  ] as const;
+
+  it.each(selectionChanges)("does not retry an old export when %s changes during confirmation", async (_setting, query, present) => {
     const { fetchMock, rerender } = expiredExport();
     let finish: (result: { error: null }) => void = () => {};
     route.signInWithPassword.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
@@ -190,13 +195,13 @@ describe("Owner Analytics exports", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(route.signInWithPassword).toHaveBeenCalledTimes(1));
 
-    rerender(modelExport("period=7d"));
+    rerender(modelExport(query, present));
     expect(screen.queryByRole("dialog")).toBeNull();
     await act(async () => finish({ error: null }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("aborts an old file request and uses the updated selection for a new export", async () => {
+  it.each(selectionChanges)("aborts an old file request when %s changes and permits a new export", async (_setting, query, present) => {
     let finish: (response: Response) => void = () => {};
     const previous = new Promise<Response>(resolve => { finish = resolve; });
     const fetchMock = vi.fn<typeof fetch>()
@@ -208,12 +213,12 @@ describe("Owner Analytics exports", () => {
     const previousRequest = fetchMock.mock.calls[0][1];
     expect(previousRequest?.signal?.aborted).toBe(false);
 
-    rerender(modelExport("period=7d"));
+    rerender(modelExport(query, present));
     expect(previousRequest?.signal?.aborted).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /CSV/ }));
     await screen.findByRole("dialog", { name: copy.confirm });
     await act(async () => finish(new Response("fixture")));
-    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ query: "period=7d" });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ query });
     expect(screen.getByRole("dialog", { name: copy.confirm })).toBeTruthy();
   });
 });
