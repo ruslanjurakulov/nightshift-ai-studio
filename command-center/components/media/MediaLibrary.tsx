@@ -1061,7 +1061,7 @@ export function MediaLibrary({
               {notice ?? ""}
             </p>
 
-            <ChipRow label={tm.filterLabel}>
+            <ChipRow label={tm.filterLabel} className="flex-wrap">
               {LIBRARY_FILTERS.map((f) => (
                 <Chip key={f} pressed={view.filter === f} count={counts[f]} onClick={() => setFilter(f)}>
                   {tm.filters[f]}
