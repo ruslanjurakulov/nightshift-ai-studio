@@ -38,11 +38,23 @@ describe("Brain charts use measured amounts", () => {
     const refund = container.querySelector<HTMLElement>('.brain-credit-column span[data-refund="true"]');
     expect(refund?.style.bottom).toBe("0%");
     expect(refund?.style.height).toBe("20%");
+    expect(Array.from(container.querySelectorAll(".brain-chart-tick"), (tick) => tick.textContent)).toEqual(["40", "0", "-10"]);
     expect(screen.getByText("Net spending: 30 credits")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Video performance" }));
     const list = within(screen.getByRole("list"));
     expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["First video50", "Second video30"]);
     expect(screen.queryByText("Waiting for statistics")).toBeNull();
+  });
+
+  it.each([
+    { spend: 95, refund: -12, ticks: ["95", "0"] },
+    { spend: 12, refund: -95, ticks: ["0", "-95"] },
+  ])("gives zero room with $spend spending and $refund refund while retaining daily values", ({ spend, refund, ticks }) => {
+    const { container } = render(<I18nProvider locale="en"><BrainActivity facts={{ ...facts, daily: [
+      { day: "2026-11-30", credits: spend }, { day: "2026-12-01", credits: refund },
+    ] }} /></I18nProvider>);
+    expect(Array.from(container.querySelectorAll(".brain-chart-tick"), (tick) => tick.textContent)).toEqual(ticks);
+    expect(Array.from(container.querySelectorAll(".brain-chart-details dd"), (value) => value.textContent)).toEqual([String(spend), String(refund)]);
   });
 
   it("names the largest refund on a refund-only chart and omits the spending peak", () => {

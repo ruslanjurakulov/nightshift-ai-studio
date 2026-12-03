@@ -55,7 +55,8 @@ function CreditActivity({ daily }: { daily: readonly DayPoint[] }) {
   const total = netCredits(daily);
   const peak = daily.reduce((a, b) => a.credits >= b.credits ? a : b);
   const refund = daily.reduce((a, b) => a.credits <= b.credits ? a : b);
-  const ticks = [...new Set([max, 0, min])];
+  // Give the zero label room when most credits fall on one side of the axis.
+  const ticks = [...new Set([max, 0, min])].filter((tick) => tick === 0 || Math.abs(tick) / scale >= 0.2);
 
   return (
     <figure className="brain-chart">
