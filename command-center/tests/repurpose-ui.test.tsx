@@ -94,6 +94,59 @@ describe("RepurposePanel", () => {
     expect(screen.queryAllByText(t.scoreNotMeasured).length).toBeLessThan(5);
   });
 
+  it("explains when scene-based suggestions are shown because retention could not be read", () => {
+    mount({ retentionReadFailed: true });
+    expect(screen.getByText(t.retentionReadFailed)).toBeTruthy();
+    expect(screen.queryByText(t.retentionNotMeasured)).toBeNull();
+    expect(screen.queryByText(t.scoreNotMeasured)).toBeNull();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(NOT_MEASURED.clips.length);
+  });
+
+  it("keeps the selected scene range and its quote when retention changes the ranks", async () => {
+    const { rerender } = mount();
+    tick(1);
+    await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) });
+    const reordered = {
+      retention: "measured" as const,
+      clips: [{ ...P2, rank: 1 }, { ...P1, rank: 2 }, ...NOT_MEASURED.clips.slice(2)],
+    };
+    rerender(<RepurposePanel videoId={VID} proposals={reordered} queue requests={[]} hrefs={{}} labels={t} />);
+
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "1" })) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "2" })) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByText(t.selectionChanged)).toBeNull();
+    expect(calls).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: fmt(t.priceButton, { credits: "5" }) }));
+    await waitFor(() => expect(calls.find((call) => call.method === "POST")?.body?.clips).toEqual([{ first: P1.first, last: P1.last }]));
+  });
+
+  it("requires a new choice when a refreshed suggestion replaces the selected scene range", async () => {
+    const { rerender } = mount();
+    tick(1);
+    await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) });
+    const replacement = { retention: "measured" as const, clips: [{ ...P2, rank: 1 }] };
+    rerender(<RepurposePanel videoId={VID} proposals={replacement} queue requests={[]} hrefs={{}} labels={t} />);
+
+    expect(await screen.findByText(t.selectionChanged)).toBeTruthy();
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("button", { name: t.includedButton }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls).toHaveLength(1);
+    rerender(<RepurposePanel videoId={VID} proposals={NOT_MEASURED} queue requests={[]} hrefs={{}} labels={t} />);
+    expect((screen.getByLabelText(fmt(t.rank, { rank: "1" })) as HTMLInputElement).checked).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("offers another quote read when a response does not contain a usable quote", async () => {
+    quote = { status: "unknown" };
+    mount();
+    tick(1);
+    expect(await screen.findByText(t.quoteFailed)).toBeTruthy();
+    quote = pricedFor(1, 5);
+    fireEvent.click(screen.getByRole("button", { name: t.retry }));
+    expect(await screen.findByRole("button", { name: fmt(t.priceButton, { credits: "5" }) })).toBeTruthy();
+    expect(calls.map((call) => call.method)).toEqual(["GET", "GET"]);
+  });
+
   it("opening and ticking spend nothing; the price is on the button before the press", async () => {
     mount();
     expect(calls).toEqual([]);
