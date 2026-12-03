@@ -324,7 +324,13 @@ export function RepurposePanel({
           {labels.requestsTitle}
         </h3>
         {detailsMissing && (
-          <ErrorState compact message={labels.clipDetailsReadFailed} retryFocusId={HISTORY_HEADING} />
+          <ErrorState
+            compact
+            message={labels.clipDetailsReadFailed}
+            retryFocusId={HISTORY_HEADING}
+            reloadIfStalled
+            reloadWarning={picked.length > 0 ? labels.reloadClearsSelection : undefined}
+          />
         )}
         {recent.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">

@@ -297,7 +297,7 @@ describe("RepurposePanel", () => {
   it("while a request is running nothing can be picked or pressed", () => {
     const running: RequestRow = { id: "r1", status: "running", clipCount: 2, quotedCredits: 8, chargedCredits: null, errorCode: null, createdAt: "2026-10-02T10:00:00Z", finishedAt: null, clips: [] };
     mount({ requests: [running] });
-    expect(screen.getByRole("status").textContent).toBe(t.status.runningUncounted);
+    expect(screen.getAllByText(t.status.runningUncounted)).toHaveLength(2);
     expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
     expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((b) => b.disabled)).toBe(true);
     expect(screen.queryByRole("button", { name: /credits|included/i })).toBeNull();
@@ -334,7 +334,7 @@ describe("RepurposePanel", () => {
     mount({ requests: [done], hrefs: { "run-aaaaaaaaaaaaaaaaaaaa": "/news/videos/run-aaaaaaaaaaaaaaaaaaaa" } });
     expect(screen.getByRole("alert").textContent).toContain(t.clipDetailsReadFailed);
     expect(screen.getByRole("heading", { name: t.requestsTitle }).getAttribute("tabindex")).toBe("-1");
-    expect(screen.getByRole("status").textContent).toBe(fmt(t.status.partialUncountedCharged, { credits: "5" }));
+    expect(screen.getAllByText(fmt(t.status.partialUncountedCharged, { credits: "5" }))).toHaveLength(2);
     expect(screen.getByRole("link", { name: t.openClip }).getAttribute("href")).toBe("/news/videos/run-aaaaaaaaaaaaaaaaaaaa");
   });
 
