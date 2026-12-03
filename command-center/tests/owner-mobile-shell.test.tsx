@@ -300,7 +300,7 @@ describe("channel context in the shared header", () => {
     const header = () => withI18n(<Header operator={operator} channels={CHANNELS} selection="chronos" />);
     const { container, rerender } = render(header());
     const mobile = container.querySelector("[data-context-switcher]");
-    const desktop = screen.getByRole("button", { name: en.channels.switcherLabel });
+    const desktop = screen.getByRole("combobox", { name: en.channels.switcherLabel });
 
     expect(mobile?.getAttribute("aria-label")).toContain("Chronos Documentary Channel");
     expect(desktop.textContent).toContain("Chronos Documentary Channel");
@@ -320,7 +320,7 @@ describe("channel context in the shared header", () => {
     pathname = "/all-channels/command-center";
     const { container } = render(withI18n(<Header operator channels={CHANNELS} selection="chronos" />));
     expect(container.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain(en.channels.allChannels);
-    expect(screen.getByRole("button", { name: en.channels.switcherLabel }).textContent).toContain(en.channels.allChannels);
+    expect(screen.getByRole("combobox", { name: en.channels.switcherLabel }).textContent).toContain(en.channels.allChannels);
   });
 
   it("keeps the server selection in the Studio editor bar", () => {
