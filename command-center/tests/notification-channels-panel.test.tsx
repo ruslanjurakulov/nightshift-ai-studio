@@ -84,6 +84,27 @@ describe("NotificationChannels", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(dictionaries.en.notifyChannels.errors.rate_limited);
   });
 
+  it("returns focus to the link action on failure and after cancelling the instructions", async () => {
+    const t = dictionaries.en.notifyChannels;
+    answer = () => ({ status: 503, json: { error: "failed" } });
+    mount([]);
+    const connect = screen.getByRole("button", { name: t.connect });
+    connect.focus();
+    fireEvent.click(connect);
+    expect(connect.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(connect);
+    await screen.findByRole("alert");
+    expect(document.activeElement).toBe(connect);
+    answer = () => ({ json: { ok: true, url: LINK } });
+    fireEvent.click(connect);
+    const open = await screen.findByRole("link", { name: new RegExp(t.openTelegram) });
+    expect(document.activeElement).toBe(open);
+    const cancel = screen.getByRole("button", { name: t.cancel });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.connect }));
+  });
+
   it("notices the new chat while waiting and says it is connected", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     answer = () => ({ json: { ok: true, url: LINK, expires_at: new Date(Date.now() + 600_000).toISOString() } });
@@ -116,6 +137,50 @@ describe("NotificationChannels", () => {
     expect(calls.length).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: t.disconnectYes }));
     await waitFor(() => expect(calls[0]).toEqual({ url: "/api/notifications/telegram/channel", body: { id: ID, action: "disconnect" } }));
+  });
+
+  it("preserves focus across pausing and resuming a chat", async () => {
+    const t = dictionaries.en.notifyChannels;
+    answer = (_url, body) => {
+      listing = { channels: [chat({ status: body.action === "pause" ? "paused" : "active" })], preferences: [] };
+      return { json: { ok: true } };
+    };
+    mount([chat()]);
+    const pause = screen.getByRole("button", { name: t.pause });
+    pause.focus();
+    fireEvent.click(pause);
+    const resume = await screen.findByRole("button", { name: t.resume });
+    expect(resume).toBe(pause);
+    expect(document.activeElement).toBe(resume);
+    fireEvent.click(resume);
+    expect(await screen.findByRole("button", { name: t.pause })).toBe(resume);
+    expect(document.activeElement).toBe(pause);
+  });
+
+  it("keeps disconnect confirmation after an error and restores focus when it closes", async () => {
+    const t = dictionaries.en.notifyChannels;
+    answer = () => ({ status: 503, json: { error: "failed" } });
+    mount([chat()]);
+    const disconnect = screen.getByRole("button", { name: t.disconnect });
+    disconnect.focus();
+    fireEvent.click(disconnect);
+    const keep = screen.getByRole("button", { name: t.keep });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(disconnect);
+    expect(calls).toHaveLength(0);
+    fireEvent.click(disconnect);
+    disconnect.focus();
+    fireEvent.click(disconnect);
+    expect(disconnect.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(disconnect);
+    await screen.findByRole("alert");
+    expect(disconnect.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(disconnect);
+    answer = () => ({ json: { ok: true } });
+    fireEvent.click(disconnect);
+    await waitFor(() => expect(screen.queryByTestId("notify-channel")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.connect }));
   });
 
   it("a switch flips at once and goes back with a sentence when the server refuses", async () => {
