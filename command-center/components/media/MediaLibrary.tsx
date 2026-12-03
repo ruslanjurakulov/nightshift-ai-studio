@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useChannelPath } from "@/lib/channels-client";
 import { Check, ChevronDown, FolderInput, Images, Search, Upload } from "lucide-react";
 import { StatusPill } from "@/components/ui";
+import { focusWasLost } from "@/components/ui/returnFocus";
 import { useI18n } from "@/lib/i18n/context";
 import { useDay } from "@/components/usage/useDay";
 import { fmt } from "@/lib/i18n";
@@ -156,6 +157,9 @@ export function MediaLibrary({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<string | null>(null);
+  const [dismissError, setDismissError] = useState<{ id: string; message: string } | null>(null);
+  const dismissInFlight = useRef(false);
+  const dismissedUploads = useRef(new Set<string>());
   const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
   const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
@@ -339,7 +343,9 @@ export function MediaLibrary({
         setReadFailed(true);
         return false;
       }
-      setData(next);
+      setData(dismissedUploads.current.size > 0
+        ? { ...next, uploads: next.uploads.filter((upload) => !isDismissable(upload) || !dismissedUploads.current.has(upload.id)) }
+        : next);
       setReadFailed(false);
       return true;
     } catch {
@@ -668,14 +674,17 @@ export function MediaLibrary({
    * nothing left but its empty state), so the keyboard never falls back to the
    * top of the page. The line in the live region says what happened. Never throws.
    */
-  async function dismissUpload(u: MediaUpload) {
-    if (dismissing || !isDismissable(u)) return;
+  async function dismissUpload(u: MediaUpload, trigger: HTMLButtonElement) {
+    if (dismissInFlight.current || !isDismissable(u)) return;
+    dismissInFlight.current = true;
+    const readAtStart = readSeq.current;
     const at = pending.findIndex((x) => x.id === u.id);
     const others = [...pending.slice(at + 1), ...pending.slice(0, Math.max(at, 0)).reverse()].filter(
       (x) => x.id !== u.id && isDismissable(x),
     );
     const nextId = others[0]?.id ?? null;
     setDismissing(u.id);
+    setDismissError((current) => current?.id === u.id ? null : current);
     setError(null);
     setNotice(null);
     let failure: string | null = null;
@@ -693,19 +702,26 @@ export function MediaLibrary({
       failure = "network";
     }
     if (gone) {
-      focusNext.current = () =>
-        (nextId ? document.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ??
-        searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
-      // A read started before this dismissal may still be in flight with the card in it: make it stale so it cannot bring the card back.
-      readSeq.current += 1;
+      if (document.activeElement === trigger || focusWasLost()) {
+        focusNext.current = () => {
+          if (!focusWasLost()) return null;
+          return (nextId ? libraryRegion.current?.querySelector<HTMLElement>(`[data-dismiss-id="${nextId}"]`) : null) ??
+            searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
+        };
+      }
+      // An in-flight read may have started before the server hid this card.
+      dismissedUploads.current.add(u.id);
       setData((prev) => (prev ? { ...prev, uploads: prev.uploads.filter((x) => x.id !== u.id) } : prev));
       if (!failure) setNotice(fmt(tm.dismissed, { name: u.name }));
     }
     if (failure) {
-      setError(failure === "network" ? tm.errors.network : errorText(failure));
-      // The card may be out of date (it finished meanwhile): show what is true.
-      void refresh();
+      const message = failure === "network" ? tm.errors.network : errorText(failure);
+      if (gone) setError(message);
+      else setDismissError({ id: u.id, message });
+      // Let a newer read reconcile the status, especially after a folder switch.
+      if (readSeq.current === readAtStart) void refresh();
     }
+    dismissInFlight.current = false;
     setDismissing(null);
   }
 
@@ -1233,7 +1249,8 @@ export function MediaLibrary({
                       checkingDown={checkingDown}
                       dismissing={dismissing === u.id}
                       locked={dismissing !== null}
-                      onDismiss={() => void dismissUpload(u)}
+                      dismissError={dismissError?.id === u.id ? dismissError.message : null}
+                      onDismiss={(trigger) => void dismissUpload(u, trigger)}
                     />
                   ))}
                   {shown.map((a) => {
@@ -1487,6 +1504,7 @@ function UploadCard({
   checkingDown,
   dismissing,
   locked,
+  dismissError,
   onDismiss,
 }: {
   upload: MediaUpload;
@@ -1494,10 +1512,12 @@ function UploadCard({
   dismissing: boolean;
   /** Another card is being dismissed: one at a time keeps focus and the notice unambiguous. */
   locked: boolean;
-  onDismiss: () => void;
+  dismissError: string | null;
+  onDismiss: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useI18n();
   const tm = t.media;
+  const dismissErrorId = useId();
   const kind = guessUploadKind(u.name);
   const Icon = kind ? KIND_ICON[kind] : Upload;
   const reason = knownUploadReason(u.reason);
@@ -1518,14 +1538,21 @@ function UploadCard({
             <button
               type="button"
               data-dismiss-id={u.id}
-              onClick={onDismiss}
+              onClick={(event) => onDismiss(event.currentTarget)}
               // aria-disabled, not disabled: a disabled button drops keyboard focus, and a failed try must leave it where it was.
               aria-disabled={locked}
+              aria-busy={dismissing || undefined}
+              aria-describedby={dismissError ? dismissErrorId : undefined}
               aria-label={fmt(tm.dismissItem, { name: u.name })}
               className={`btn-quiet mt-1.5 w-full ${locked ? "opacity-50" : ""}`}
             >
               {dismissing ? tm.dismissing : tm.dismiss}
             </button>
+          )}
+          {dismissError && isDismissable(u) && (
+            <p id={dismissErrorId} role="alert" className="m-0 mt-1.5 break-words text-xs leading-relaxed text-[var(--color-fail)]">
+              {dismissError}
+            </p>
           )}
         </>
       }
