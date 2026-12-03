@@ -551,7 +551,25 @@
 }
 .oc-table-search { flex: 1 1 14rem; }
 .oc-table-search svg { flex-shrink: 0; color: var(--color-muted); }
-.oc-status-filter { flex: 1 1 8rem; }
+.oc-status-filter { position: relative; flex: 1 1 8rem; }
+.oc-status-filter select { appearance: none; padding-inline-end: 1.4rem; }
+.oc-status-filter::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: .9rem;
+  inline-size: .48rem;
+  block-size: .48rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-70%) rotate(45deg);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .oc-status-filter select { appearance: auto; padding-inline-end: 0; }
+  .oc-status-filter::after { display: none; }
+}
 .oc-table-search :is(input, select), .oc-status-filter select {
   min-width: 0;
   width: 100%;
