@@ -377,6 +377,49 @@ describe("select → Move to…", () => {
     expect(screen.getByText("1 file moved to “Picks”.")).toBeTruthy();
   });
 
+  it("retries a failed move using the folder already created and keeps action focus", async () => {
+    routes.push((url, init) => {
+      if (url !== "/api/media/folders" || init?.method !== "POST") return;
+      return calls("POST", "/api/media/folders").length === 1
+        ? json({ id: NEW, name: "Picks" }, 201)
+        : json({ error: "name_taken" }, 409);
+    });
+    let rejectFirstMove!: (response: Response) => void;
+    const firstMove = new Promise<Response>((resolve) => { rejectFirstMove = resolve; });
+    routes.push((url) => {
+      if (url !== "/api/media/move") return;
+      return calls("POST", "/api/media/move").length === 1 ? firstMove : json({ moved: 1 });
+    });
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b, c])} />));
+    pick("b.png");
+    fireEvent.click(screen.getByRole("button", { name: tf.moveTo }));
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: tf.newAndMove }));
+    fireEvent.change(within(sheet).getByRole("textbox", { name: tf.nameLabel }), { target: { value: "Picks" } });
+    const submit = within(sheet).getByRole("button", { name: tf.createAndMove });
+    submit.focus();
+    fireEvent.click(submit);
+    await waitFor(() => expect(calls("POST", "/api/media/move")).toHaveLength(1));
+    expect(document.activeElement).toBe(submit);
+    expect(submit.getAttribute("aria-busy")).toBe("true");
+    fireEvent.submit(submit.closest("form")!);
+
+    await act(async () => { rejectFirstMove(await json({ error: "failed" }, 503)); });
+    const alert = within(sheet).getByRole("alert");
+    expect(alert.textContent).toContain(tf.errors.failed);
+    expect(alert.textContent).toContain("Folder “Picks” created.");
+    expect(within(sheet).getByRole("button", { name: tf.retryMove })).toBe(submit);
+    expect(document.activeElement).toBe(submit);
+    await act(async () => { fireEvent.click(submit); });
+
+    expect(calls("POST", "/api/media/folders")).toHaveLength(1);
+    expect(calls("POST", "/api/media/move").map(bodyOf)).toEqual([
+      { org_id: ORG, folder_id: NEW, asset_ids: [b.id] },
+      { org_id: ORG, folder_id: NEW, asset_ids: [b.id] },
+    ]);
+    expect(screen.getByText("1 file moved to “Picks”.")).toBeTruthy();
+  });
+
   it("Select all picks every file the grid shows, and clears again", () => {
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b, c])} />));
     fireEvent.click(screen.getByRole("button", { name: tm.select }));

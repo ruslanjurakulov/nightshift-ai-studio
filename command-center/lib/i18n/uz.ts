@@ -4727,6 +4727,7 @@ export const uz: Dictionary = {
       moving: "Koʻchirilmoqda…",
       newAndMove: "Bu fayllar uchun yangi jild",
       createAndMove: "Yaratish va koʻchirish",
+      retryMove: "Koʻchirishni takrorlash",
       created: "“{name}” jildi yaratildi.",
       renamed: "Yangi nomi: “{name}”.",
       deleted: "Jild oʻchirildi. Uning fayllari “Barcha fayllar”da.",

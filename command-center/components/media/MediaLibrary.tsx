@@ -791,7 +791,10 @@ export function MediaLibrary({
   async function moveSelected(target: string | null, targetName: string | null): Promise<FolderError | null> {
     const ids = [...selected];
     const r = await moveAssets(orgId, target, ids);
-    if (!r.ok) return r.error;
+    if (!r.ok) {
+      if (r.error === "not_found") void refresh();
+      return r.error;
+    }
     setDialog(null);
     setSelected(new Set());
     setSelecting(false);
@@ -808,11 +811,11 @@ export function MediaLibrary({
     return null;
   }
 
-  async function createAndMove(name: string): Promise<FolderError | null> {
+  async function createMoveDestination(name: string) {
     const made = await createFolder(orgId, name);
-    if (!made.ok) return made.error;
-    // The folder exists now whatever happens next; the list shows it.
-    return moveSelected(made.value.id, made.value.name);
+    // A successful create remains visible even if a subsequent move fails.
+    if (made.ok) void refresh();
+    return made;
   }
 
   // ── selection, viewer ────────────────────────────────────────────────────
@@ -1412,7 +1415,7 @@ export function MediaLibrary({
           folders={folderList}
           here={commonFolder(assets, selected)}
           onMove={moveSelected}
-          onCreateAndMove={createAndMove}
+          onCreateFolder={createMoveDestination}
           onClose={() => setDialog(null)}
           opener={moveButton}
         />

@@ -4727,6 +4727,7 @@ export const ru: Dictionary = {
       moving: "Перемещаем…",
       newAndMove: "Новая папка для этих файлов",
       createAndMove: "Создать и переместить",
+      retryMove: "Повторить перемещение",
       created: "Папка «{name}» создана.",
       renamed: "Новое название: «{name}».",
       deleted: "Папка удалена. Её файлы — во «Всех файлах».",
