@@ -151,7 +151,7 @@ export default async function JobsPage() {
     <div className="rhythm ns-open stagger-enter">
       {header}
 
-      <div className="g3-figures">
+      <div className="g3-figures [overflow-wrap:anywhere]">
         <StatCard label={t.jobs.jobs} value={<AnimatedNumber value={jobs.length} />} sub={fmt(t.jobs.jobsSub, { n: EVENT_LIMIT })} />
         <StatCard label={t.jobs.running} value={<AnimatedNumber value={running} />} tone={running ? "run" : "idle"} sub={running ? t.jobs.inProgress : t.jobs.noneActive} />
         <StatCard label={t.jobs.failed} value={<AnimatedNumber value={failed} />} tone={failed ? "fail" : "ok"} sub={failed ? t.jobs.needsAttention : t.jobs.none} />

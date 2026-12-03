@@ -58,7 +58,7 @@ export default async function ErrorCenter() {
     <div className="rhythm ns-open g5-page stagger-enter">
       <PageHeader icon="errors" title={t.errors.title} subtitle={t.errors.subtitle} />
 
-      <div className="grid grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-6 [overflow-wrap:anywhere] sm:grid-cols-4">
         {queryFailed ? (
           // A failed read is unknown, never 0, "none" or a clean window.
           [t.errors.errors24h, t.errors.errorsShown, t.errors.scanned, t.errors.lastError].map((label) => (

@@ -63,6 +63,7 @@
 .g5-form > .g5-field { flex: 1 1 14rem; }
 .g5-form > .g5-field[data-grow="2"] { flex-grow: 2; flex-basis: 18rem; }
 .g5-form > .g5-field[data-fixed] { flex: 0 1 12rem; }
+.g5-form > .btn-primary { min-width: 0; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .g5-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 select.ns-field { padding-right: 12px; }
 .g5-link {
@@ -255,7 +256,7 @@ select.ns-field { padding-right: 12px; }
 .g5-state[data-centered="true"] { align-items: center; text-align: center; }
 .g5-state-head { display: flex; align-items: center; gap: 12px; }
 .g5-state-title { margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.3; color: var(--color-fg); }
-.g5-state-body { margin: 0; max-width: 58ch; font-size: 0.9375rem; line-height: 1.55; color: var(--color-muted); }
+.g5-state-body { margin: 0; max-width: 58ch; font-size: 0.9375rem; line-height: 1.55; color: var(--color-muted); overflow-wrap: anywhere; }
 .g5-state-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 4px; }
 .g5-state-code { display: inline-block; padding: 2px 8px; border-radius: 8px; background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule); font-size: 0.875rem; overflow-wrap: anywhere; color: var(--color-fg); }
 /* A state that takes over a whole screen (the error boundary, not configured) */
