@@ -72,9 +72,9 @@ export function OwnerShell({
     const measure = () => {
       const height = Math.ceil(header.getBoundingClientRect().height);
       // An enlarged header should scroll away when it would otherwise occupy much of the screen.
-      const inFlow = height > window.innerHeight / 3;
-      header.toggleAttribute("data-oc-top-in-flow", inFlow);
-      root.style.setProperty("--oc-sticky-height", `${inFlow ? 0 : height}px`);
+      const sticky = height > 0 && height <= window.innerHeight / 3;
+      header.toggleAttribute("data-oc-top-sticky", sticky);
+      root.style.setProperty("--oc-sticky-height", `${sticky ? height : 0}px`);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -83,6 +83,7 @@ export function OwnerShell({
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
+      header.removeAttribute("data-oc-top-sticky");
       root.style.removeProperty("--oc-sticky-height");
     };
   }, []);
