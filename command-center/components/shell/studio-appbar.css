@@ -33,13 +33,13 @@
 }
 
 @media (max-width: 1279.98px) {
-  .app-shell:has([data-studio-shelf="videos"]) [data-studio-bar] {
+  .app-shell:has(.studio-shelf-view) [data-studio-bar] {
     height: auto;
     min-height: 56px;
     padding-block: 6px;
   }
 
-  .app-shell:has([data-studio-shelf="videos"]) .cv-appbar-tools {
+  .app-shell:has(.studio-shelf-view) .cv-appbar-tools {
     flex: 0 1 auto;
     min-width: 0;
     flex-wrap: wrap;

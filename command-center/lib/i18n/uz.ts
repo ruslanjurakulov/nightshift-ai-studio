@@ -5533,6 +5533,8 @@ export const uz: Dictionary = {
     soldNote: "Tahrirlash bepul. Eksport kredit talab qiladi, narxi eksportdan oldin koʻrsatiladi.",
     publishNote: "Eksport mediatekangizga saqlanadi. Hech narsa nashr qilinmaydi.",
     projects: "Loyihalaringiz",
+    projectsReadFailed: "Saqlangan loyihalaringizni yuklab boʻlmadi.",
+    sourceVideosReadFailed: "Yangi loyiha uchun videolarni yuklab boʻlmadi.",
     noProjects: "Hali loyiha yoʻq. Mediatekadagi videodan boshlang.",
     newProject: "Yangi loyiha",
     projectTitle: "Loyiha nomi",
