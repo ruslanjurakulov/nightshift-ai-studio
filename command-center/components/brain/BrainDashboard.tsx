@@ -300,17 +300,17 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
           {read.topUploads.length ? (
             <div className="flex flex-col gap-1">
               <div className="t-label">{tc.topVideos}</div>
-              <ol className="brain-ranking">
+              <ol className="brain-ranking brain-channel-ranking">
                 {read.topUploads.map((v) => (
                   <li key={v.videoId}>
                     <div className="brain-ranking-label">
-                      <span className="min-w-0 truncate" title={v.title ?? v.videoId}>{v.title ?? v.videoId}</span>
+                      <span dir="auto">{v.title ?? v.videoId}</span>
                       {v.privacy && v.privacy !== "public" ? (
                         <span className="shrink-0 rounded-full border border-[var(--color-border)] px-1.5 text-[11px] text-[var(--color-muted)]" data-privacy={v.privacy}>
                           {tc.privacy[v.privacy]}
                         </span>
                       ) : null}
-                      <span className="ml-auto shrink-0 tabular-nums text-[var(--color-muted)]">
+                      <span className="ml-auto max-w-full tabular-nums text-[var(--color-muted)]">
                         {v.views === null ? td.unknown : viewsText(t.brainDash.projects.views, v.views, locale)}
                       </span>
                     </div>

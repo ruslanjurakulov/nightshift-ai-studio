@@ -11,8 +11,10 @@
   --brain-warn: light-dark(#845300, #ffd083);
   --brain-accent: var(--brain-violet);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
+  overflow-wrap: anywhere;
   isolation: isolate;
   color: var(--brain-ink);
   --color-muted: var(--brain-muted);
@@ -42,6 +44,9 @@
   gap: 10px;
 }
 .brain-actions { flex-wrap: wrap; }
+.brain-heading > div { min-width: 0; }
+.brain-hub .btn-quiet { max-width: 100%; white-space: normal; }
+.brain-hub .btn-quiet > svg { flex: none; }
 .brain-header h1 {
   margin: 0;
   font-size: clamp(1.5rem, 2.8vw, 2.4rem);
@@ -52,6 +57,7 @@
 
 .brain-dashboard, .brain-stack, .brain-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: 12px;
@@ -62,15 +68,14 @@
 }
 .brain-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Up to four cards, each with room for the metric at the current text size. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, calc((100% - 30px) / 4))), 1fr));
   gap: 10px;
   margin: 0;
 }
-@media (min-width: 42rem) {
-  .brain-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
 .brain-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: 12px;
@@ -132,6 +137,7 @@
 .brain-card-header, .brain-reading { flex-wrap: wrap; }
 .brain-card-header h2 {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   margin: 0;
@@ -142,6 +148,7 @@
 .brain-card-header h2 svg { flex: none; color: var(--brain-violet); }
 .brain-reading strong { overflow-wrap: anywhere; }
 .brain-figure, .brain-tools, .brain-growth, .brain-inset { display: grid; gap: 6px; min-width: 0; }
+.brain-figure { grid-template-columns: minmax(0, 1fr); }
 .brain-inset { padding: 10px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-surface); }
 .brain-reading, .brain-inline-stat { font-size: .86rem; }
 .brain-inline-stat span { color: var(--brain-muted); overflow-wrap: anywhere; }
@@ -177,6 +184,7 @@
 }
 .brain-segment button {
   min-height: 32px;
+  max-width: 100%;
   padding: 3px 9px;
   color: var(--brain-muted);
   background: transparent;
@@ -276,6 +284,8 @@
 .brain-ranking-label { margin-bottom: 4px; font-size: .83rem; }
 .brain-ranking-label > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brain-ranking-label strong { flex: none; font-variant-numeric: tabular-nums; }
+.brain-channel-ranking .brain-ranking-label { flex-wrap: wrap; }
+.brain-channel-ranking .brain-ranking-label > :first-child { flex: 1 1 10ch; white-space: normal; }
 .brain-ranking-date { display: block; margin-top: 3px; color: var(--brain-muted); font-size: .72rem; }
 .brain-ranking-label .brain-video-link { overflow: visible; }
 .brain-ranking-label .brain-video-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
