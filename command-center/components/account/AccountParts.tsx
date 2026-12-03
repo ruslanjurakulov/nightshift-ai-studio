@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, RefreshCw } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { I18nContext } from "@/lib/i18n/public-context";
@@ -46,31 +46,64 @@ export type SummaryState = "idle" | "loading" | "ready" | "failed";
  * Settings once on arrival — so a purchase or a finished run shows fresh
  * numbers. It never invents a value: `data` is null until a read succeeded.
  */
-export function useAccountSummary(active: boolean): { data: AccountSummary | null; state: SummaryState } {
+export function useAccountSummary(active: boolean) {
   const [data, setData] = useState<AccountSummary | null>(null);
   const [state, setState] = useState<SummaryState>("idle");
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
+  const request = useRef<AbortController | null>(null);
+  const refresh = useCallback(async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setState("loading");
-    fetch("/api/account", { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(String(res.status));
-        const summary = coerceAccountSummary(await res.json());
-        if (!summary) throw new Error("malformed");
-        if (live) {
-          setData(summary);
-          setState("ready");
-        }
-      })
-      .catch(() => {
-        if (live) setState("failed");
-      });
+    try {
+      const res = await fetch("/api/account", { cache: "no-store", signal: controller.signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const summary = coerceAccountSummary(await res.json());
+      if (!summary) throw new Error("malformed");
+      if (!controller.signal.aborted) {
+        setData(summary);
+        setState("ready");
+      }
+    } catch {
+      if (!controller.signal.aborted) setState("failed");
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active) {
+      setState("idle");
+      return;
+    }
+    void refresh();
     return () => {
-      live = false;
+      request.current?.abort();
+      request.current = null;
     };
-  }, [active]);
-  return { data, state };
+  }, [active, refresh]);
+  return { data, state, refresh };
+}
+
+export function AccountSummaryRefresh({ state, refresh }: { state: SummaryState; refresh: () => void }) {
+  const { t } = useI18n();
+  const pending = state === "idle" || state === "loading";
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {state === "failed" && (
+        <p role="status" className="text-xs text-[var(--color-warn)]">{t.account.loadFailed}</p>
+      )}
+      <button
+        type="button"
+        aria-disabled={pending || undefined}
+        onClick={() => { if (!pending) refresh(); }}
+        className="btn-quiet ml-auto inline-flex min-h-9 items-center gap-2 px-3 text-xs"
+      >
+        <RefreshCw aria-hidden className={`size-3.5 shrink-0 ${pending ? "motion-safe:animate-spin" : ""}`} />
+        {pending ? t.account.loading : state === "failed" ? t.common.retry : t.account.refreshDetails}
+      </button>
+    </div>
+  );
 }
 
 /** Sign out of this browser, then to the sign-in page. One implementation for the panel and Settings. */
@@ -209,46 +242,39 @@ function PlaceholderRow({
   platform: Platform;
   /** Instagram / TikTok: the deployment has the platform's app keys (0028). */
   connectable: boolean;
-  /** Before the data arrives, or when it failed, nothing is claimed about YouTube. */
+  /** Before the data arrives, or when it failed, nothing is claimed about a platform. */
   status: "loading" | "failed" | "ready";
   onNavigate?: () => void;
 }) {
   const { t } = useI18n();
   const path = useChannelPath();
   const youtube = platform === "youtube";
+  const description = youtube ? t.account.noYoutube : connectable ? t.account.notConnected : t.account.comingSoon;
   return (
     <li className="flex items-center gap-3 rounded-xl px-2 py-1.5">
       <PlatformTile platform={platform} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-[var(--color-fg)]">{PLATFORM_NAME[platform]}</p>
         <p className="text-xs text-[var(--color-muted)]">
-          {!youtube
-            ? connectable
-              ? t.account.notConnected
-              : t.account.comingSoon
-            : status === "ready"
-              ? t.account.noYoutube
-              : status === "loading"
-                ? t.account.loading
-                : t.common.dash}
+          {status === "ready" ? description : status === "loading" ? t.account.loading : t.common.dash}
         </p>
       </div>
-      {youtube || connectable ? (
-        status === "ready" && (
+      {status === "ready" && (
+        youtube || connectable ? (
           <Link href={path("/channels")} onClick={onNavigate} className="btn-sky is-quiet pill shrink-0 px-3 py-1 text-xs">
             {t.account.connect}
           </Link>
+        ) : (
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title={t.account.comingSoon}
+            className="btn-sky is-quiet pill shrink-0 px-3 py-1 text-xs opacity-50"
+          >
+            {t.account.connect}
+          </button>
         )
-      ) : (
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          title={t.account.comingSoon}
-          className="btn-sky is-quiet pill shrink-0 px-3 py-1 text-xs opacity-50"
-        >
-          {t.account.connect}
-        </button>
       )}
     </li>
   );
