@@ -195,7 +195,7 @@ export function BillingBoard({
               {t.billing.providersTitle}
             </h2>
           </div>
-          <ul className="g5-rows">
+          <ul className="g5-rows g5-provider-list">
             {providers.map((p) => (
               <ProviderRow key={p.id} p={p} onSaved={() => router.refresh()} />
             ))}
