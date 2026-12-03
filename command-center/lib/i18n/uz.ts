@@ -2509,7 +2509,7 @@ export const uz: Dictionary = {
       noMaster: "Faqat 480p: toʻliq sifatli master faqat Nightshift serverida render qilingan videolar uchun saqlanadi.",
       noHost: "720p / 1080p yuklamalarni Nightshift serveri beradi; bu joylashuvda faqat 480p mavjud.",
       notAvailable: "HD yuklamalar hali sozlanmagan (0030 migratsiyasi).",
-      optionsReadFailed: "HD yuklab olish imkoniyatlarini yuklab boʻlmadi.",
+      optionsReadFailed: "HD yuklama variantlari ochilmadi.",
       statusReadFailed: "Yuklab olish holatini yangilab boʻlmadi.",
       priceUnavailable: "Narx hozircha nomaʼlum",
       editorOnly: "Bu ish maydonida yuklamalarni sotib olishga ruxsatingiz yoʻq.",
