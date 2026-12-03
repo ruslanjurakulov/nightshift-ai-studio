@@ -65,51 +65,55 @@ export function PeriodPicker({
   }
 
   return (
-    <div className="oa-picker" role="group" aria-label={d.period} aria-busy={pending || undefined}>
-      {PRESETS.filter((p) => p !== "custom").map((p) => (
-        <button
-          key={p}
-          type="button"
-          className="oa-chip"
-          aria-pressed={preset === p && !custom}
-          onClick={() => {
-            setDraft({ ...initialDraft, custom: false });
-            go({ period: p, start: null, end: null });
-          }}
-        >
-          {d[PRESET_KEY[p]]}
-        </button>
-      ))}
-      <button type="button" className="oa-chip" aria-pressed={custom} onClick={() => setDraft({ ...draft, custom: true })}>
-        {d.presetCustom}
-      </button>
-      {custom && (
-        <form
-          className="oa-picker"
-          onSubmit={(ev) => {
-            ev.preventDefault();
-            go({ period: "custom", start: startDate, end: endDate });
-          }}
-        >
-          <label className="oa-dim text-xs">
-            {d.from}{" "}
-            <input type="date" value={startDate} max={maxDay} onChange={(ev) => setDraft({ ...draft, start: ev.target.value })} required />
-          </label>
-          <label className="oa-dim text-xs">
-            {d.to}{" "}
-            <input type="date" value={endDate} max={maxDay} min={startDate} onChange={(ev) => setDraft({ ...draft, end: ev.target.value })} required />
-          </label>
-          <button type="submit" className="oa-chip">
-            {d.apply}
+    <div>
+      <div className="oa-picker oa-period-controls" role="group" aria-label={d.period} aria-busy={pending || undefined}>
+        {PRESETS.filter((p) => p !== "custom").map((p) => (
+          <button
+            key={p}
+            type="button"
+            className="oa-chip"
+            aria-pressed={preset === p && !custom}
+            onClick={() => {
+              setDraft({ ...initialDraft, custom: false });
+              go({ period: p, start: null, end: null });
+            }}
+          >
+            {d[PRESET_KEY[p]]}
           </button>
-        </form>
-      )}
-      <button type="button" className="oa-chip" aria-pressed={compare} onClick={() => go({ compare: compare ? null : "1" })}>
-        {d.compare}
-      </button>
-      <button type="button" className="oa-chip" aria-pressed={includeInternal} onClick={() => go({ internal: includeInternal ? null : "1" })}>
-        {d.includeInternal}
-      </button>
+        ))}
+        <button type="button" className="oa-chip" aria-pressed={custom} onClick={() => setDraft({ ...draft, custom: true })}>
+          {d.presetCustom}
+        </button>
+        {custom && (
+          <form
+            className="oa-picker oa-period-form"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              go({ period: "custom", start: startDate, end: endDate });
+            }}
+          >
+            <label className="oa-dim">
+              {d.from}
+              <input type="date" value={startDate} max={maxDay} onChange={(ev) => setDraft({ ...draft, start: ev.target.value })} required />
+            </label>
+            <label className="oa-dim">
+              {d.to}
+              <input type="date" value={endDate} max={maxDay} min={startDate} onChange={(ev) => setDraft({ ...draft, end: ev.target.value })} required />
+            </label>
+            <button type="submit" className="oa-chip">
+              {d.apply}
+            </button>
+          </form>
+        )}
+        {pending && <span className="oa-note" aria-hidden>{d.loading}</span>}
+        <button type="button" className="oa-chip" aria-pressed={compare} onClick={() => go({ compare: compare ? null : "1" })}>
+          {d.compare}
+        </button>
+        <button type="button" className="oa-chip" aria-pressed={includeInternal} onClick={() => go({ internal: includeInternal ? null : "1" })}>
+          {d.includeInternal}
+        </button>
+      </div>
+      <p className="sr-only" role="status">{pending ? d.loading : null}</p>
     </div>
   );
 }
