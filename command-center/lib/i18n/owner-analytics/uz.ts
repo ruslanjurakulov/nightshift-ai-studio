@@ -179,6 +179,7 @@ export const ownerAnalyticsUz: OwnerAnalyticsDictionary = {
   eventUncredited: "Toʻlangan, hisobga oʻtmagan",
   notRead: "oʻqilmagan",
   presentFailed: "Taqdimot rejimi oʻzgarmadi. Qayta urinib koʻring.",
+  presentSaving: "Taqdimot rejimi oʻzgartirilmoqda…",
   exportFor: "{format}: {title}",
   tableActions: "Amal",
   tabCosts: "Xarajatlar va foyda",
