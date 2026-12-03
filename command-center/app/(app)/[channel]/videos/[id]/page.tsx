@@ -352,7 +352,7 @@ export default async function VideoDetail({
         request={visibilityRequest}
         evidence={evidence}
       />
-      {video.preview_path && atLeast(orgRole, "admin") && <ShareReviewLink videoId={video.video_id} />}
+      {video.preview_path && atLeast(orgRole, "admin") && <ShareReviewLink key={video.video_id} videoId={video.video_id} />}
       <AiDisclosureNote
         view={aiDisclosureFromEvents(events)}
         uploaded={Boolean(video.published_at)}
