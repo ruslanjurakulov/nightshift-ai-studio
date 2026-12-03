@@ -8,6 +8,7 @@ import "../../app-pages-g4.css";
 import { num, decimal } from "@/lib/format";
 import { getDictionary } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/ReadError";
 import { getChannelScope } from "@/lib/channels-server";
 import { scopeQuery } from "@/lib/channels";
 import { fmt } from "@/lib/i18n";
@@ -118,7 +119,7 @@ export default async function AnalyticsPage() {
   const supabase = await createClient();
   let videos: VideoRow[] = [];
   let snapshots: MetricsSnapshotRow[] = [];
-  let dbHealthy = true;
+  let dbHealthy = Boolean(supabase);
 
   if (supabase) {
     const [vid, snap] = await Promise.all([
@@ -199,7 +200,7 @@ export default async function AnalyticsPage() {
 
       {!dbHealthy ? (
         <Panel title={t.analytics.performance}>
-          <EmptyState>{t.analytics.readErr}</EmptyState>
+          <ErrorState compact message={t.analytics.readErr} retryFocusId="main" />
         </Panel>
       ) : withMetrics < 1 ? (
         <Panel title={t.analytics.performance}>

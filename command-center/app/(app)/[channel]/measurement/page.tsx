@@ -8,6 +8,7 @@ import "../../app-pages-g4.css";
 import { num, relativeTime } from "@/lib/format";
 import { getDictionary } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/ReadError";
 import { getChannelScope } from "@/lib/channels-server";
 import { scopeQuery, inSelection } from "@/lib/channels";
 import { fmt } from "@/lib/i18n";
@@ -38,6 +39,13 @@ export const revalidate = 0;
 
 const GATE_EVENTS = ["publish.blocked", "publish.allowed"];
 
+type TableReadState = "ready" | "missing" | "failed";
+
+function tableReadState(error: { code?: string } | null): TableReadState {
+  if (!error) return "ready";
+  return error.code === "42P01" || error.code === "PGRST205" ? "missing" : "failed";
+}
+
 /** USD with enough places to be useful at fractions of a cent per video. */
 function usd(value: number | null): string {
   return value === null ? "N/A" : `$${value.toFixed(value < 1 ? 4 : 2)}`;
@@ -58,7 +66,10 @@ export default async function MeasurePage() {
   let snapshots: MetricsSnapshotRow[] = [];
   let retention: RetentionPointRow[] = [];
   let gateEvents: SystemEventRow[] = [];
-  let dbHealthy = true;
+  let costState: TableReadState = "failed";
+  let retentionState: TableReadState = "failed";
+  let experimentsFailed = true;
+  let gateFailed = true;
 
   if (supabase) {
     const [cost, vid, snap, ret, ev] = await Promise.all([
@@ -81,9 +92,10 @@ export default async function MeasurePage() {
         .order("ts", { ascending: false })
         .limit(25),
     ]);
-    // Migration 0002 may not be applied yet; that reads as an error here rather
-    // than as an empty page with no explanation.
-    if (cost.error || ret.error) dbHealthy = false;
+    costState = tableReadState(cost.error);
+    retentionState = ret.error ? tableReadState(ret.error) : vid.error ? "failed" : "ready";
+    experimentsFailed = Boolean(vid.error || snap.error);
+    gateFailed = Boolean(ev.error);
     costs = (cost.data as VideoCostRow[]) ?? [];
     videos = (vid.data as VideoRow[]) ?? [];
     snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
@@ -154,9 +166,13 @@ export default async function MeasurePage() {
     <div className="rhythm ns-open g4 stagger-enter">
       <PageHeader icon="measurement" title={t.measure.title} subtitle={t.measure.subtitle} />
 
-      {!dbHealthy ? (
+      {costState !== "ready" ? (
         <Panel title={t.measure.costTitle}>
-          <EmptyState>{t.measure.readErr}</EmptyState>
+          {costState === "missing" ? (
+            <EmptyState>{t.measure.readErr}</EmptyState>
+          ) : (
+            <ErrorState compact message={t.measure.costReadFailed} retryFocusId="main" />
+          )}
         </Panel>
       ) : (
         <>
@@ -235,169 +251,179 @@ export default async function MeasurePage() {
               )}
             </Panel>
           </div>
-
-          {/* ------------------------------------------------------------ A/B */}
-          <Panel title={t.measure.abTitle}>
-            <div className="flex flex-col gap-4">
-              <p className="g4-note">{t.measure.abSubtitle}</p>
-
-              {ab.arms.every((arm) => arm.videos === 0) ? (
-                <EmptyState>{t.measure.abEmpty}</EmptyState>
-              ) : (
-                <>
-                  <div className="g4-arms">
-                    {ab.arms.map((arm) => {
-                      const isWinner = ab.winner === arm.variant;
-                      return (
-                        <div key={arm.variant} className="g4-arm" data-leader={isWinner}>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="t-label">{armLabel(arm.variant)}</span>
-                            {isWinner && <StatusPill tone="ok" label={t.measure.armAhead} />}
-                          </div>
-                          <div className="t-figure tnum">{pct(arm.meanCtr, 2)}</div>
-                          <div className="tnum g4-muted g4-small">
-                            {num(arm.videos)} {t.measure.abVideos} · {num(arm.impressions)} {t.measure.impressionsLabel}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <ExperimentStatus exp={abExp} reason={abReason} t={t} />
-                </>
-              )}
-            </div>
-          </Panel>
-
-          {/* --------------------------------------------- first-30s hook A/B */}
-          <Panel title={t.measure.hookTitle}>
-            <div className="flex flex-col gap-4">
-              <p className="g4-note">{t.measure.hookSubtitle}</p>
-
-              {hook.a.videos === 0 && hook.b.videos === 0 ? (
-                <EmptyState>{t.measure.hookEmpty}</EmptyState>
-              ) : (
-                <>
-                  <div className="g4-arms">
-                    {[hook.a, hook.b].map((arm) => {
-                      const isWinner = hook.winner === arm.variant;
-                      return (
-                        <div key={arm.variant} className="g4-arm" data-leader={isWinner}>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="t-label">{arm.variant === "A" ? t.measure.hookA : t.measure.hookB}</span>
-                            {isWinner && <StatusPill tone="ok" label={t.measure.armAhead} />}
-                          </div>
-                          <div className="t-figure tnum">
-                            {arm.meanRetention === null ? t.common.na : `${arm.meanRetention.toFixed(1)}s`}
-                          </div>
-                          <div className="tnum g4-muted g4-small">
-                            {num(arm.videos)} {t.measure.abVideos}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <ExperimentStatus exp={hookExp} reason={hookReason} t={t} />
-                </>
-              )}
-            </div>
-          </Panel>
-
-          {/* ------------------------------------------------------ retention */}
-          <Panel title={t.measure.retentionTitle}>
-            <div className="flex flex-col gap-6">
-              <p className="g4-note">{t.measure.retentionSubtitle}</p>
-
-              {curve.points.length === 0 ? (
-                <EmptyState>{t.measure.retentionEmpty}</EmptyState>
-              ) : (
-                <>
-                  <Figures>
-                    <StatCard
-                      label={t.measure.hookRetention}
-                      value={pct(curve.hookRetention, 0)}
-                      tone={curve.hookRetention !== null && curve.hookRetention < 0.7 ? "warn" : "ok"}
-                      sub={fmt(t.measure.hookWindow, { pct: pct(HOOK_RATIO, 0) })}
-                    />
-                    <StatCard label={t.measure.cliffAt} value={pct(curve.cliffAt, 0)} />
-                    <StatCard label={t.measure.cliffDrop} value={pct(curve.cliffDrop, 0)} />
-                    <StatCard label={t.measure.curveVideos} value={num(curve.videos)} />
-                  </Figures>
-
-                  <RetentionCurveChart
-                    points={curve.points}
-                    cliffAt={curve.cliffAt}
-                    hookRatio={HOOK_RATIO}
-                    label={t.measure.retentionTitle}
-                  />
-
-                  {!curve.enough && (
-                    <p className="g4-note" data-tone="warn">
-                      {fmt(t.measure.retentionThin, {
-                        min: String(MIN_CURVES),
-                        n: String(curve.videos),
-                      })}
-                    </p>
-                  )}
-                  {curve.cliffAt === null && <p className="g4-note">{t.measure.noCliff}</p>}
-                </>
-              )}
-            </div>
-          </Panel>
-
-          {/* ----------------------------------------------------------- gate */}
-          <Panel title={t.measure.gateTitle}>
-            <p className="g4-note">{t.measure.gateSubtitle}</p>
-            {gateEvents.length === 0 ? (
-              <EmptyState>{t.measure.gateEmpty}</EmptyState>
-            ) : (
-              <ul className="g4-kv g4-gate mt-4">
-                {gateEvents.map((e) => {
-                  const blocked = e.event === "publish.blocked";
-                  // Only the reasons are read here: the gate's own strings (see publish_gate.to_metadata). The
-                  // early-hold event (stage "before_render") also carries a capped list of the flagged
-                  // title / description / thumbnail texts, which this list never shows.
-                  const reasons = [
-                    ...((e.metadata?.blocks as string[] | undefined) ?? []),
-                    ...((e.metadata?.warnings as string[] | undefined) ?? []),
-                  ];
-                  return (
-                    <li key={e.event_key}>
-                      <span className="g4-gate-lamp">
-                        <StatusPill
-                          tone={blocked ? "fail" : "ok"}
-                          label={blocked ? t.measure.gateBlocked : t.measure.gateAllowed}
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="tnum g4-muted g4-small">
-                          {relativeTime(e.ts, locale)}
-                          {e.channel_id ? ` · ${e.channel_id}` : ""}
-                        </div>
-                        <ul className="mt-1 flex flex-col gap-0.5">
-                          {reasons.length === 0 ? (
-                            <li className="g4-muted g4-small">{t.common.dash}</li>
-                          ) : (
-                            reasons.map((reason, i) => (
-                              <li key={i} className="text-sm text-[var(--color-fg)]">
-                                {reason}
-                              </li>
-                            ))
-                          )}
-                        </ul>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            <p className="g4-note tnum mt-4">{t.measure.gateNote}</p>
-          </Panel>
-
-          <p className="g4-note tnum">{t.measure.note}</p>
         </>
       )}
+
+      {/* ------------------------------------------------------------ A/B */}
+      <Panel title={t.measure.abTitle}>
+        <div className="flex flex-col gap-4">
+          <p className="g4-note">{t.measure.abSubtitle}</p>
+
+          {experimentsFailed ? (
+            <ErrorState compact message={t.measure.experimentReadFailed} retryFocusId="main" />
+          ) : ab.arms.every((arm) => arm.videos === 0) ? (
+            <EmptyState>{t.measure.abEmpty}</EmptyState>
+          ) : (
+            <>
+              <div className="g4-arms">
+                {ab.arms.map((arm) => {
+                  const isWinner = ab.winner === arm.variant;
+                  return (
+                    <div key={arm.variant} className="g4-arm" data-leader={isWinner}>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="t-label">{armLabel(arm.variant)}</span>
+                        {isWinner && <StatusPill tone="ok" label={t.measure.armAhead} />}
+                      </div>
+                      <div className="t-figure tnum">{pct(arm.meanCtr, 2)}</div>
+                      <div className="tnum g4-muted g4-small">
+                        {num(arm.videos)} {t.measure.abVideos} · {num(arm.impressions)} {t.measure.impressionsLabel}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <ExperimentStatus exp={abExp} reason={abReason} t={t} />
+            </>
+          )}
+        </div>
+      </Panel>
+
+      {/* --------------------------------------------- first-30s hook A/B */}
+      <Panel title={t.measure.hookTitle}>
+        <div className="flex flex-col gap-4">
+          <p className="g4-note">{t.measure.hookSubtitle}</p>
+
+          {experimentsFailed ? (
+            <ErrorState compact message={t.measure.experimentReadFailed} retryFocusId="main" />
+          ) : hook.a.videos === 0 && hook.b.videos === 0 ? (
+            <EmptyState>{t.measure.hookEmpty}</EmptyState>
+          ) : (
+            <>
+              <div className="g4-arms">
+                {[hook.a, hook.b].map((arm) => {
+                  const isWinner = hook.winner === arm.variant;
+                  return (
+                    <div key={arm.variant} className="g4-arm" data-leader={isWinner}>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="t-label">{arm.variant === "A" ? t.measure.hookA : t.measure.hookB}</span>
+                        {isWinner && <StatusPill tone="ok" label={t.measure.armAhead} />}
+                      </div>
+                      <div className="t-figure tnum">
+                        {arm.meanRetention === null ? t.common.na : `${arm.meanRetention.toFixed(1)}s`}
+                      </div>
+                      <div className="tnum g4-muted g4-small">
+                        {num(arm.videos)} {t.measure.abVideos}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <ExperimentStatus exp={hookExp} reason={hookReason} t={t} />
+            </>
+          )}
+        </div>
+      </Panel>
+
+      {/* ------------------------------------------------------ retention */}
+      <Panel title={t.measure.retentionTitle}>
+        <div className="flex flex-col gap-6">
+          <p className="g4-note">{t.measure.retentionSubtitle}</p>
+
+          {retentionState === "missing" ? (
+            <EmptyState>{t.measure.readErr}</EmptyState>
+          ) : retentionState === "failed" ? (
+            <ErrorState compact message={t.measure.retentionReadFailed} retryFocusId="main" />
+          ) : curve.points.length === 0 ? (
+            <EmptyState>{t.measure.retentionEmpty}</EmptyState>
+          ) : (
+            <>
+              <Figures>
+                <StatCard
+                  label={t.measure.hookRetention}
+                  value={pct(curve.hookRetention, 0)}
+                  tone={curve.hookRetention !== null && curve.hookRetention < 0.7 ? "warn" : "ok"}
+                  sub={fmt(t.measure.hookWindow, { pct: pct(HOOK_RATIO, 0) })}
+                />
+                <StatCard label={t.measure.cliffAt} value={pct(curve.cliffAt, 0)} />
+                <StatCard label={t.measure.cliffDrop} value={pct(curve.cliffDrop, 0)} />
+                <StatCard label={t.measure.curveVideos} value={num(curve.videos)} />
+              </Figures>
+
+              <RetentionCurveChart
+                points={curve.points}
+                cliffAt={curve.cliffAt}
+                hookRatio={HOOK_RATIO}
+                label={t.measure.retentionTitle}
+              />
+
+              {!curve.enough && (
+                <p className="g4-note" data-tone="warn">
+                  {fmt(t.measure.retentionThin, {
+                    min: String(MIN_CURVES),
+                    n: String(curve.videos),
+                  })}
+                </p>
+              )}
+              {curve.cliffAt === null && <p className="g4-note">{t.measure.noCliff}</p>}
+            </>
+          )}
+        </div>
+      </Panel>
+
+      {/* ----------------------------------------------------------- gate */}
+      <Panel title={t.measure.gateTitle}>
+        <p className="g4-note">{t.measure.gateSubtitle}</p>
+        {gateFailed ? (
+          <ErrorState compact message={t.measure.gateReadFailed} retryFocusId="main" />
+        ) : gateEvents.length === 0 ? (
+          <EmptyState>{t.measure.gateEmpty}</EmptyState>
+        ) : (
+          <ul className="g4-kv g4-gate mt-4">
+            {gateEvents.map((e) => {
+              const blocked = e.event === "publish.blocked";
+              // Only the reasons are read here: the gate's own strings (see publish_gate.to_metadata). The
+              // early-hold event (stage "before_render") also carries a capped list of the flagged
+              // title / description / thumbnail texts, which this list never shows.
+              const reasons = [
+                ...((e.metadata?.blocks as string[] | undefined) ?? []),
+                ...((e.metadata?.warnings as string[] | undefined) ?? []),
+              ];
+              return (
+                <li key={e.event_key}>
+                  <span className="g4-gate-lamp">
+                    <StatusPill
+                      tone={blocked ? "fail" : "ok"}
+                      label={blocked ? t.measure.gateBlocked : t.measure.gateAllowed}
+                    />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="tnum g4-muted g4-small">
+                      {relativeTime(e.ts, locale)}
+                      {e.channel_id ? ` · ${e.channel_id}` : ""}
+                    </div>
+                    <ul className="mt-1 flex flex-col gap-0.5">
+                      {reasons.length === 0 ? (
+                        <li className="g4-muted g4-small">{t.common.dash}</li>
+                      ) : (
+                        reasons.map((reason, i) => (
+                          <li key={i} className="text-sm text-[var(--color-fg)]">
+                            {reason}
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="g4-note tnum mt-4">{t.measure.gateNote}</p>
+      </Panel>
+
+      <p className="g4-note tnum">{t.measure.note}</p>
     </div>
   );
 }
