@@ -150,6 +150,8 @@ export const ownerAnalyticsRu: OwnerAnalyticsDictionary = {
   confirm: "Подтвердить",
   cancel: "Отмена",
   reauthFailed: "Пароль не подошёл.",
+  reauthChecking: "Проверяем пароль…",
+  reauthUnavailable: "Не удалось проверить пароль. Повторите попытку.",
   reauthNoPassword: "Эта учётная запись входит другим способом. Выйдите и войдите снова, затем экспортируйте.",
   exportAudited: "Каждый экспорт записывается: кто, что и когда.",
   legendShow: "Показать: {label}",

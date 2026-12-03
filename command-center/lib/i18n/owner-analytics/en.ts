@@ -162,6 +162,8 @@ export const ownerAnalyticsEn = {
   confirm: "Confirm",
   cancel: "Cancel",
   reauthFailed: "That password did not work.",
+  reauthChecking: "Checking the password…",
+  reauthUnavailable: "Could not check the password. Try again.",
   reauthNoPassword: "This account signs in another way. Sign out and sign in again, then export.",
   exportAudited: "Every export is recorded: who, what and when.",
   // Charts

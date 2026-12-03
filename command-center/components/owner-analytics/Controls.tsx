@@ -5,7 +5,7 @@
  * publishes or writes anything but the export log (an export is recorded before its file is built, server-side).
  */
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, Presentation, X } from "lucide-react";
@@ -201,19 +201,28 @@ export function ExportButtons({
   const [state, setState] = useState<ExportState>({ kind: "idle" });
   const [password, setPassword] = useState("");
   const [reauthError, setReauthError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const verification = useRef<{ cancelled: boolean } | null>(null);
+  const reauthErrorId = useId();
   const buttons = useRef<Partial<Record<Format, HTMLButtonElement | null>>>({});
   const last = useRef<Format>(formats[0]);
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const next = safeNextPath(search ? `${pathname}?${search}` : pathname, pathname);
+  useEffect(() => () => {
+    if (verification.current) verification.current.cancelled = true;
+  }, []);
   // Focus goes back to the button the owner pressed — after the prompt closes, and after the file is made.
   const refocus = () => requestAnimationFrame(() => buttons.current[last.current]?.focus());
   const close = () => {
+    if (verification.current) verification.current.cancelled = true;
     setState({ kind: "idle" });
     setPassword("");
+    setReauthError(null);
     refocus();
   };
   const busy = state.kind === "busy";
+  const exportDisabled = busy || (checking && state.kind === "reauth");
 
   async function download(format: Format) {
     if (busy) return;
@@ -229,6 +238,8 @@ export function ExportButtons({
       if (res.status === 401) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (body.error === "reauth_required") {
+          setPassword("");
+          setReauthError(null);
           setState({ kind: "reauth", format });
           return;
         }
@@ -263,18 +274,40 @@ export function ExportButtons({
   }
 
   async function reauth(format: Format) {
+    if (verification.current) return;
+    const request = { cancelled: false };
+    verification.current = request;
+    setChecking(true);
     setReauthError(null);
-    const supabase = createClient();
-    if (!supabase) return setReauthError(d.reauthFailed);
-    const { data } = await supabase.auth.getUser();
-    const email = data.user?.email;
-    // An account that signs in with Google has no password to confirm: it signs in again instead.
-    const hasPassword = data.user?.identities?.some((i) => i.provider === "email") ?? false;
-    if (!email || !hasPassword) return setReauthError(d.reauthNoPassword);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
     setPassword("");
-    if (error) return setReauthError(d.reauthFailed);
-    await download(format);
+    try {
+      const supabase = createClient();
+      if (!supabase) {
+        setReauthError(d.reauthUnavailable);
+        return;
+      }
+      const { data, error: userError } = await supabase.auth.getUser();
+      if (request.cancelled) return;
+      if (userError) throw userError;
+      const email = data.user?.email;
+      const hasPassword = data.user?.identities?.some((identity) => identity.provider === "email");
+      if (!email || !hasPassword) {
+        setReauthError(d.reauthNoPassword);
+        return;
+      }
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (request.cancelled) return;
+      if (error) {
+        setReauthError(error.code === "invalid_credentials" ? d.reauthFailed : d.reauthUnavailable);
+        return;
+      }
+      await download(format);
+    } catch {
+      if (!request.cancelled) setReauthError(d.reauthUnavailable);
+    } finally {
+      verification.current = null;
+      setChecking(false);
+    }
   }
 
   return (
@@ -287,9 +320,9 @@ export function ExportButtons({
           ref={(el) => {
             buttons.current[f] = el;
           }}
-          onClick={() => download(f)}
+          onClick={() => { if (!exportDisabled) void download(f); }}
           // Not `disabled`: a disabled button drops keyboard focus to the page body while the file is being made.
-          aria-disabled={busy || undefined}
+          aria-disabled={exportDisabled || undefined}
           aria-busy={busy && last.current === f ? true : undefined}
           aria-label={fill(d.exportFor, { format: f === "csv" ? d.exportCsv : f === "xlsx" ? d.exportXlsx : d.exportPdf, title })}
         >
@@ -342,21 +375,25 @@ export function ExportButtons({
                 autoComplete="current-password"
                 value={password}
                 onChange={(ev) => setPassword(ev.target.value)}
+                aria-invalid={Boolean(reauthError) || undefined}
+                aria-describedby={reauthError ? reauthErrorId : undefined}
+                readOnly={checking}
                 required
                 autoFocus
               />
             </label>
             {reauthError && (
-              <p className="oa-note" data-tone="warn" role="alert">
+              <p className="oa-note" data-tone="warn" role="alert" id={reauthErrorId}>
                 {reauthError}
               </p>
             )}
             <div className="oa-export">
-              <button type="submit">{d.confirm}</button>
+              <button type="submit" aria-disabled={checking || undefined}>{d.confirm}</button>
               <button type="button" onClick={close}>
                 <X size={12} aria-hidden /> {d.cancel}
               </button>
             </div>
+            <span className={checking ? "oa-note" : "sr-only"} role="status">{checking ? d.reauthChecking : null}</span>
           </form>
           <p className="oa-note">{d.exportAudited}</p>
         </div>

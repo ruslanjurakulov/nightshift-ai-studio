@@ -150,6 +150,8 @@ export const ownerAnalyticsUz: OwnerAnalyticsDictionary = {
   confirm: "Tasdiqlash",
   cancel: "Bekor qilish",
   reauthFailed: "Parol mos kelmadi.",
+  reauthChecking: "Parol tekshirilmoqda…",
+  reauthUnavailable: "Parolni tekshirib boʻlmadi. Qayta urinib koʻring.",
   reauthNoPassword: "Bu hisob boshqa usulda kiradi. Chiqib, qayta kiring, keyin eksport qiling.",
   exportAudited: "Har bir eksport yoziladi: kim, nima va qachon.",
   legendShow: "Koʻrsatish: {label}",

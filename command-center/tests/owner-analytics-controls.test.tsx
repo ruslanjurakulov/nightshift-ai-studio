@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n/context";
 import { en } from "@/lib/i18n/en";
 import { ExportButtons, PeriodPicker, PresentToggle } from "@/components/owner-analytics/Controls";
@@ -10,11 +10,16 @@ const route = vi.hoisted(() => ({
   query: "",
   push: vi.fn(),
   refresh: vi.fn(),
+  getUser: vi.fn(),
+  signInWithPassword: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => route.path,
   useSearchParams: () => new URLSearchParams(route.query),
   useRouter: () => ({ push: route.push, refresh: route.refresh }),
+}));
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ auth: { getUser: route.getUser, signInWithPassword: route.signInWithPassword } }),
 }));
 
 const copy = en.ownerAnalytics;
@@ -22,6 +27,8 @@ const copy = en.ownerAnalytics;
 beforeEach(() => {
   route.push.mockReset();
   route.refresh.mockReset();
+  route.getUser.mockReset();
+  route.signInWithPassword.mockReset();
   route.query = "";
 });
 afterEach(() => {
@@ -115,5 +122,60 @@ describe("Owner Analytics exports", () => {
     const url = new URL((link as HTMLAnchorElement).href);
     expect(url.pathname).toBe(pathname);
     expect(url.searchParams.get("next")).toBe(`${route.path}?${route.query}`);
+  });
+
+  async function openConfirmation() {
+    fireEvent.click(screen.getByRole("button", { name: /CSV/ }));
+    const dialog = await screen.findByRole("dialog", { name: copy.confirm });
+    const field = within(dialog).getByLabelText(copy.password);
+    const confirm = within(dialog).getByRole("button", { name: copy.confirm });
+    fireEvent.change(field, { target: { value: "fixture-input" } });
+    return { dialog, field, confirm };
+  }
+
+  function expiredExport() {
+    const fetchMock = vi.fn(async () => Response.json({ error: "reauth_required" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    route.getUser.mockResolvedValue({ data: { user: { email: "qa@example.com", identities: [{ provider: "email" }] } }, error: null });
+    render(
+      <I18nProvider locale="en">
+        <ExportButtons what="usage.models" query="period=30d" reauthMinutes={5} title="Jobs by model" formats={["csv"]} />
+      </I18nProvider>,
+    );
+    return fetchMock;
+  }
+
+  it("checks the password once and ignores a successful response after Escape", async () => {
+    const fetchMock = expiredExport();
+    let finish: (result: { error: null }) => void = () => {};
+    route.signInWithPassword.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { dialog, field, confirm } = await openConfirmation();
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(route.signInWithPassword).toHaveBeenCalledTimes(1));
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(within(dialog).getByRole("status").textContent).toBe(copy.reauthChecking);
+
+    fireEvent.keyDown(field, { key: "Escape" });
+    await act(async () => finish({ error: null }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /CSV/ })));
+  });
+
+  it("clears password errors when the confirmation closes and reopens", async () => {
+    expiredExport();
+    route.signInWithPassword.mockResolvedValue({ error: { code: "invalid_credentials" } });
+    const { dialog, field, confirm } = await openConfirmation();
+    fireEvent.click(confirm);
+    const error = await within(dialog).findByRole("alert");
+    expect(error.textContent).toBe(copy.reauthFailed);
+    expect(field.getAttribute("aria-describedby")).toBe(error.id);
+    expect((field as HTMLInputElement).value).toBe("");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: copy.cancel }));
+    const reopened = await openConfirmation();
+    expect(within(reopened.dialog).queryByRole("alert")).toBeNull();
+    expect(reopened.field.getAttribute("aria-invalid")).toBeNull();
   });
 });
