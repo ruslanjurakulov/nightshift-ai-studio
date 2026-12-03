@@ -3,6 +3,7 @@
 import { AssetDownloads } from "./AssetDownloads";
 import { previewVariantFor } from "@/lib/libraryDownload";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ExternalLink, Pencil, Trash2, X } from "lucide-react";
 import { useOverlay } from "@/components/a11y/useOverlay";
@@ -84,6 +85,7 @@ export function MediaViewer({
   const tm = t.media;
   const tv = tm.viewer;
   const box = useRef<HTMLDivElement>(null);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const titleId = useId();
   const deleteDescriptionId = useId();
   const [confirm, setConfirm] = useState(false);
@@ -112,7 +114,12 @@ export function MediaViewer({
     if (!deleteInFlight.current) onClose();
   }
 
-  useOverlay(!sending && !improving, {
+  useEffect(() => {
+    // The library sits in a stacking context below the mobile app chrome.
+    setPortalTarget(document.body);
+  }, []);
+
+  useOverlay(portalTarget !== null && !sending && !improving, {
     onClose: confirm ? cancelDelete : closeIfIdle,
     container: box,
     opener,
@@ -147,7 +154,7 @@ export function MediaViewer({
     };
   }, []);
 
-  if (!asset) return null;
+  if (!asset || !portalTarget) return null;
 
   const name = asset.name ?? tm.kinds[asset.kind];
   const Icon = KIND_ICON[asset.kind];
@@ -211,7 +218,7 @@ export function MediaViewer({
   const canEdit = imageEditor && asset.kind === "image" && isEditableMime(asset.mime);
   const picture = asset.kind === "image" ? (asset.viewUrl ?? asset.thumbUrl) : null;
 
-  return (
+  return createPortal(
     <div
       ref={box}
       role="dialog"
@@ -446,6 +453,7 @@ export function MediaViewer({
           </aside>
         </div>
       </div>
-    </div>
+    </div>,
+    portalTarget,
   );
 }
