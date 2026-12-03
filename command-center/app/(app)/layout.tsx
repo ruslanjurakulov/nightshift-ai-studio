@@ -227,11 +227,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     />
   );
   const workspaceContent = (
-    <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">
+    <>
       {children}
       {geo}
       <InstallHint />
-    </main>
+    </>
   );
 
   return (
@@ -263,7 +263,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
-                  {workspaceContent}
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             ) : (
@@ -277,7 +277,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   {/* The operator in the customer's frame (Owner mode off) still gets the second-factor banner. */}
                   {operator && <AdminMfaBanner action={mfa} t={tt.mfa} path={path} />}
                   {header}
-                  {workspaceContent}
+                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{workspaceContent}</main>
                 </div>
               </div>
             )}
