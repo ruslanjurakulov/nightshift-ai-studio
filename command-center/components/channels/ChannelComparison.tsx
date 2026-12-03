@@ -26,22 +26,22 @@ export function ChannelComparison({ stats, thumbnails = {} }: { stats: ChannelSt
 
   return (
     <div className="flex flex-col gap-4">
-      <table className="g2-ledger">
-        <thead>
-          <tr>
-            <th scope="col">{t.channels.channel}</th>
-            <th scope="col">{t.channels.status}</th>
-            <th scope="col" className="num">{t.channels.videos}</th>
-            <th scope="col" className="num">{t.channels.views}</th>
-            <th scope="col" className="num">{t.channels.avgViews}</th>
-            <th scope="col" className="num">{t.channels.cadence}</th>
-            <th scope="col">{t.channels.lastPublished}</th>
+      <table className="g2-ledger g2-channel-comparison" role="table" aria-label={t.channels.compare}>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{t.channels.channel}</th>
+            <th scope="col" role="columnheader">{t.channels.status}</th>
+            <th scope="col" role="columnheader" className="num">{t.channels.videos}</th>
+            <th scope="col" role="columnheader" className="num">{t.channels.views}</th>
+            <th scope="col" role="columnheader" className="num">{t.channels.avgViews}</th>
+            <th scope="col" role="columnheader" className="num">{t.channels.cadence}</th>
+            <th scope="col" role="columnheader">{t.channels.lastPublished}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {stats.map((s) => (
-            <tr key={s.channelId}>
-              <td>
+            <tr key={s.channelId} role="row">
+              <td role="cell">
                 <span className="g2-ledger-name">
                   <ChannelMark name={s.name} thumbnail={thumbnails[s.channelId] ?? null} size="sm" />
                   <span>
@@ -50,22 +50,22 @@ export function ChannelComparison({ stats, thumbnails = {} }: { stats: ChannelSt
                   </span>
                 </span>
               </td>
-              <td data-label={t.channels.status}>
+              <td role="cell" data-label={t.channels.status}>
                 <StatusLamp tone={s.status === "ACTIVE" ? "ok" : "idle"} label={s.status === "ACTIVE" ? t.channels.active : t.channels.paused} />
               </td>
-              <td data-label={t.channels.videos} className="num">
+              <td role="cell" data-label={t.channels.videos} className="num">
                 {s.videos === null ? <Unknown label={t.channels.unknown} /> : num(s.videos)}
               </td>
-              <td data-label={t.channels.views} className="num">
+              <td role="cell" data-label={t.channels.views} className="num">
                 {s.views === null ? <Unknown label={t.channels.unknown} /> : num(s.views)}
               </td>
-              <td data-label={t.channels.avgViews} className="num">
+              <td role="cell" data-label={t.channels.avgViews} className="num">
                 {s.avgViews === null ? <Unknown label={t.channels.unknown} /> : num(s.avgViews)}
               </td>
-              <td data-label={t.channels.cadence} className="num">
+              <td role="cell" data-label={t.channels.cadence} className="num">
                 {s.daysPerVideo === null ? <Unknown label={t.channels.unknown} /> : s.daysPerVideo}
               </td>
-              <td data-label={t.channels.lastPublished} className="dim">
+              <td role="cell" data-label={t.channels.lastPublished} className="dim">
                 {s.lastPublishedAt ? relativeTime(s.lastPublishedAt, locale) : s.videos === null ? t.channels.unknown : "—"}
               </td>
             </tr>

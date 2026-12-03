@@ -406,14 +406,14 @@ export function ChannelCard({
           {canEdit && <span className="g2-note">{t.channels.nicheHint}</span>}
         </div>
         {canEdit ? (
-          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
+          <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void saveNiche(); }}>
             <input
               aria-label={t.channels.niche}
               value={niche}
               onChange={(event) => { setNiche(event.target.value); setNicheFeedback(null); }}
               maxLength={500}
               disabled={nicheBusy}
-              className="ns-field min-w-0 flex-1"
+              className="ns-field min-w-0 flex-[1_1_10rem]"
               placeholder={t.channels.nichePlaceholder}
             />
             <button type="submit" className="btn-quiet" disabled={nicheBusy || pending}>

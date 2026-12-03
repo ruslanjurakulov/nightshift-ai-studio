@@ -102,6 +102,11 @@
   }
   .g2-ledger:not(.g2-ledger-wide) td[data-wide] { grid-column: 1 / -1; }
 }
+@container (width < 11rem) {
+  .g2-ledger.g2-channel-comparison tr { grid-template-columns: minmax(0, 1fr); }
+}
+.g2-channel-comparison td { overflow-wrap: anywhere; }
+
 @container (max-width: 57rem) {
   .g2-ledger-wide,
   .g2-ledger-wide tbody { display: block; }
