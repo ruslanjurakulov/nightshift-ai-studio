@@ -676,6 +676,10 @@
   filter: drop-shadow(0 0 5px currentColor);
 }
 .oc-root[data-dashboard] .oc-finance-metrics .oc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 37.999rem) {
+  .oc-root[data-dashboard] .oc-finance-metrics .oc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oc-root[data-dashboard] .oc-finance-metrics .oc-kpi:first-child { grid-column: 1 / -1; }
+}
 @media (min-width: 64rem) {
   .oc-finance-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr); }
   .oc-finance-strip .oc-finance-metrics .oc-kpis { height: 100%; }
