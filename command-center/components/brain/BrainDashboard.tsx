@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUpRight, Clock3, Coins, Database, Film, Radio, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import { BrainActivity, BrainBar, BrainOverview } from "./BrainActivity";
 import { useI18n } from "@/lib/i18n/context";
+import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { formatNumber } from "@/lib/number-format";
@@ -131,45 +132,10 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   const router = useRouter();
   const busy = useRef(false);
   const [result, setResult] = useState<RefreshResult>({ state: "idle" });
-  const [gaveUp, setGaveUp] = useState(false);
   const state = result.state === "asked" && result.revision !== revision ? "idle" : result.state;
   const pending = refreshing || state === "asked";
+  const gaveUp = useRouteRefreshPolling(pending, REFRESH_POLL_MS, REFRESH_POLL_LIMIT);
   const nextAt = result.state === "recent" ? result.nextAt : null;
-
-  useEffect(() => {
-    if (!pending) return;
-    setGaveUp(false);
-    let checks = 0;
-    let timer: number | undefined;
-    let nextReadAt = 0;
-
-    function read() {
-      if (document.visibilityState !== "visible") return;
-      if (checks === REFRESH_POLL_LIMIT) {
-        setGaveUp(true);
-        return;
-      }
-      checks++;
-      nextReadAt = performance.now() + REFRESH_POLL_MS;
-      router.refresh();
-      timer = window.setTimeout(read, REFRESH_POLL_MS);
-    }
-
-    function visibilityChanged() {
-      window.clearTimeout(timer);
-      if (document.visibilityState !== "visible") return;
-      const delay = nextReadAt - performance.now();
-      if (delay <= 0) read();
-      else timer = window.setTimeout(read, delay);
-    }
-
-    if (document.visibilityState === "visible") timer = window.setTimeout(read, REFRESH_POLL_MS);
-    document.addEventListener("visibilitychange", visibilityChanged);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", visibilityChanged);
-    };
-  }, [pending, router]);
 
   useEffect(() => {
     if (nextAt === null) return;

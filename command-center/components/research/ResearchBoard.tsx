@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
 import { relativeTime, parseStoredTime } from "@/lib/format";
 import { formatNumber } from "@/lib/number-format";
@@ -85,24 +86,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
   const refreshing = [props.own, props.competitors, props.topic].some((p) => p.status === "refreshing")
     || (asked(props.competitors) && (props.competitors.data?.competitors ?? []).some((c) => c.status === "pending"));
 
-  const [gaveUp, setGaveUp] = useState(false);
-
-  // While the worker is fetching, look again every few seconds, and stop after a few minutes (a request the worker never picks up
-  // is still shown as "refreshing" by the database; the page does not poll forever for it, and says so when it stops).
-  useEffect(() => {
-    if (!refreshing) return;
-    let n = 0;
-    const id = setInterval(() => {
-      n += 1;
-      if (n > 40) {
-        clearInterval(id);
-        setGaveUp(true);
-        return;
-      }
-      if (document.visibilityState === "visible") startTransition(() => router.refresh());
-    }, 8000);
-    return () => clearInterval(id);
-  }, [refreshing, router]);
+  const gaveUp = useRouteRefreshPolling(refreshing, 8_000, 40);
 
   const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit, canPlanWithAI: !!props.canPlanWithAI };
   const panels = [props.own, props.competitors, props.topic, props.themes];
