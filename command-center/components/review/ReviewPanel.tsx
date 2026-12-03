@@ -253,7 +253,7 @@ export function ReviewPanel({
           </h2>
         </div>
         <span
-          className="pill shrink-0 border px-4 py-2 text-xs"
+          className="pill max-w-full border px-4 py-2 text-xs [overflow-wrap:anywhere]"
           style={{
             borderColor: autoPublish ? "var(--color-warn)" : "var(--color-border)",
             color: autoPublish ? "var(--color-warn)" : "var(--color-muted)",
