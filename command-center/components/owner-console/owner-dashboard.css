@@ -355,6 +355,13 @@
 .oc-audit-bars li { position: relative; display: flex; align-items: flex-end; }
 .oc-audit-bar { width: 100%; max-width: 1.3rem; margin-inline: auto; border-radius: .2rem .2rem 0 0; background: linear-gradient(to top, var(--color-primary-dim), var(--color-primary)); }
 .oc-audit-dates { display: flex; justify-content: space-between; gap: .4rem; color: var(--color-muted); font-size: .7rem; }
+.oc-audit-counts { display: grid; margin: 0; padding: .25rem .72rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.oc-audit-counts > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .75rem; padding-block: .4rem; }
+.oc-audit-counts > div + div { border-block-start: 1px solid var(--oc-rule); }
+.oc-audit-counts dd { margin: 0; }
+@media (pointer: coarse) {
+  .oc-root[data-dashboard] .oc-advanced.oc-audit-count-disclosure > summary { min-height: 44px; }
+}
 .oc-root[data-section="settings"] #owner-safety { margin: 0; border-radius: .5rem; }
 @media (min-width: 64rem) {
   .oc-security-charts .oc-readout-ring { width: min(100%, 4.7rem); }

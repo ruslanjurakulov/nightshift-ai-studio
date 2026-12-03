@@ -114,6 +114,7 @@ export const ownerConsoleEn = {
     noAlerts: "No warnings or critical events in the records shown.",
     trend: "Recorded event trend",
     trendScope: "Last 14 days in the records shown",
+    dailyEventCounts: "Daily event counts",
     gate: "Owner action 2FA",
     verified: "Accounts with a verified factor",
     adminScope: "Platform owners and admins",
