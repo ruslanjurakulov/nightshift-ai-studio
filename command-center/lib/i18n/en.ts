@@ -3755,6 +3755,7 @@ export const en = {
     packExpires: "Soonest expire {date}",
     otherExpires: "Soonest expire {date}",
     noExpiry: "Don't expire",
+    expiryUnavailable: "Expiry unavailable",
     spendOrder: "Plan credits are used first, then the ones that expire soonest.",
     getMore: "Get more credits",
     seePlans: "See plans",

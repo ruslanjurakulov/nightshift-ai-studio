@@ -3735,6 +3735,7 @@ export const uz: Dictionary = {
     packExpires: "Eng yaqinlari {date} kuni yonadi",
     otherExpires: "Eng yaqinlari {date} kuni yonadi",
     noExpiry: "Yonmaydi",
+    expiryUnavailable: "Amal qilish muddati nomaʼlum",
     spendOrder: "Avval tarif kreditlari, keyin eng tez yonadiganlari sarflanadi.",
     getMore: "Kredit qoʻshish",
     seePlans: "Tariflar",
