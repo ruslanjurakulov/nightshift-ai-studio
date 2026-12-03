@@ -55,7 +55,7 @@ export default async function NewChannelPage({
         <PageHeader icon="channels" title={t.channels.newTitle} subtitle={canSetUp ? t.channels.newSubtitle : undefined} />
       </div>
       {readFailed ? (
-        <ErrorState />
+        <ErrorState retryFocusId="main" />
       ) : canSetUp ? (
         <ConnectStart
           canYoutube={canYoutube}
