@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import "./shell/studio-appbar.css";
+import "./shell/customer-topbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { PROJECTS } from "@/lib/navigation";
@@ -117,8 +118,8 @@ export function Header({
     const hasContextPicker = orgs.length >= 2 || channels.length >= 2;
     return (
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">
-        <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="customer-topbar-row flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
+          <div className="customer-topbar-brand flex min-w-0 items-center gap-2">
             <Link
               href={path("/home")}
               aria-label={t.brand.name}
@@ -134,7 +135,7 @@ export function Header({
             )}
           </div>
           {(hereLabel || hasContextPicker) && (
-            <div className={`order-last flex w-full min-w-0 flex-wrap items-center gap-2 max-sm:[&>div]:flex-[1_0_min(100%,7rem)] sm:order-none sm:w-auto ${hasContextPicker ? "" : "sm:hidden"}`}>
+            <div className={`customer-topbar-context flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-none sm:w-auto ${hasContextPicker ? "" : "sm:hidden"}`}>
               {hereLabel && (
                 <nav aria-label={t.customerApp.shell.breadcrumb} className="min-w-0 text-sm font-medium leading-tight text-[var(--color-fg)] sm:hidden">
                   <span aria-current="page" className="block [overflow-wrap:anywhere]">{hereLabel}</span>
@@ -144,13 +145,13 @@ export function Header({
               <ChannelSwitcher channels={channels} selection={selection} />
             </div>
           )}
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
+          <div className="customer-topbar-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
             <button
               type="button"
               onClick={openPalette}
               aria-label={t.ops.palettePlaceholder}
               aria-haspopup="dialog"
-              className="btn-sky is-quiet pill size-11 shrink-0 justify-center gap-2 p-0 sm:h-10 sm:w-auto sm:px-3.5"
+              className="customer-topbar-search btn-sky is-quiet pill size-11 shrink-0 justify-center gap-2 p-0 sm:h-10 sm:w-auto sm:px-3.5"
             >
               <Search aria-hidden className="size-4" strokeWidth={2} />
               <span className="hidden text-sm md:inline">{t.customerApp.shell.search}</span>
@@ -158,7 +159,9 @@ export function Header({
             </button>
             <CreditMenu account={account} plan={plan} stale={stale} />
             {/* The customer's own, database-backed inbox (migration 0064). */}
-            <NotificationBell orgId={currentOrgId} channels={channels} />
+            <div className="customer-topbar-icon contents">
+              <NotificationBell orgId={currentOrgId} channels={channels} />
+            </div>
             <span className="hidden sm:contents">
               <LanguageSelector />
             </span>
@@ -171,9 +174,9 @@ export function Header({
               </Link>
             </span>
             {/* Below `lg` there is no sidebar card: the account (and Owner mode, for the owner) is this round button. */}
-            <span className="lg:hidden">
+            <div className="customer-topbar-icon lg:hidden">
               <AccountMenu email={email} avatarV={avatarV} />
-            </span>
+            </div>
           </div>
         </div>
       </header>
