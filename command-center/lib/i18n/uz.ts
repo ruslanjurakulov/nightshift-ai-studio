@@ -1190,6 +1190,7 @@ export const uz: Dictionary = {
     dbErr: "Maʼlumotlar bazasiga ulanib boʻlmadi. Vazifalar navbati hozir mavjud emas.",
     empty: "Hali vazifa yoʻq. Har bir konveyer ishga tushishi hodisa chiqara boshlaganda bu yerda paydo boʻladi.",
     thJob: "Vazifa",
+    manualCopyLabel: "Qoʻlda nusxalash uchun identifikator",
     thAgents: "Agentlar / hodisalar",
     thLatest: "Oxirgi",
     thStarted: "Birinchi qayd",
