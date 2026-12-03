@@ -169,7 +169,7 @@ export function Forecast({
         series={series}
         title={d.mrrHistory}
         format={(n) => usd(n, locale, true)}
-        labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide }}
+        labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide, navigation: d.chartNavigation, noVisibleSeries: d.chartNoVisibleSeries }}
       />
 
       {ready && (
