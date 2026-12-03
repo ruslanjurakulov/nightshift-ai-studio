@@ -343,12 +343,13 @@ describe("a refusal that every file would get stops the queue", () => {
     h.release();
     await waitFor(() => expect(h.posts).toEqual(["a.png", "b.png"]));
     h.release();
-    const alert = await screen.findByText(/2 of 4 files could not be sent|3 of 4 files could not be sent/);
+    const alert = await screen.findByText(/1 of 2 files could not be sent/);
     expect(h.posts).toEqual(["a.png", "b.png"]);
     const box = alert.closest("[role=alert]") as HTMLElement;
     expect(box.textContent).toContain(en.media.errors.too_many_uploads);
-    expect(box.textContent).toContain(tu.notSent.replace("{n}", "2"));
-    expect(box.textContent).toContain("3 of 4 files could not be sent");
+    const unsent = await screen.findByText("2 files left unsent.");
+    expect(unsent.getAttribute("role")).toBe("status");
+    expect(box.contains(unsent)).toBe(false);
     expect(container.querySelector('input[type="file"]')).toHaveProperty("disabled", false);
   });
 
@@ -371,12 +372,32 @@ describe("a refusal that every file would get stops the queue", () => {
     expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
     dropFiles(document.body, [pngFile("a.png"), pngFile("b.png"), pngFile("c.png")]);
     await waitFor(() => expect(h.posts).toEqual(["a.png"]));
-    fireEvent.click(screen.getByRole("button", { name: tu.cancelQueue }));
+    const stop = screen.getByRole("button", { name: tu.cancelQueue });
+    stop.focus();
+    fireEvent.click(stop);
+    expect(document.activeElement).toBe(stop);
+    expect(stop.getAttribute("aria-busy")).toBe("true");
     h.release();
-    const msg = await screen.findByText(tu.notSent.replace("{n}", "2"));
-    expect(msg).toBeTruthy();
+    const msg = await screen.findByText("2 files left unsent.");
+    expect(msg.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: tm.upload }));
     expect(h.posts).toEqual(["a.png"]);
     expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
+  });
+
+  it("removes the stop control before the last file and transfers its focus", async () => {
+    const h = holdTickets();
+    render(wrap(<MediaLibrary orgId={ORG} initial={lib(photos)} />));
+    dropFiles(document.body, [pngFile("a.png"), pngFile("b.png")]);
+    await waitFor(() => expect(h.posts).toEqual(["a.png"]));
+    screen.getByRole("button", { name: tu.cancelQueue }).focus();
+    h.release();
+    await waitFor(() => expect(h.posts).toEqual(["a.png", "b.png"]));
+    expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Uploading b\.png/ }));
+    h.release();
+    await waitFor(() => expect(screen.getByRole("button", { name: tm.upload })).toBeTruthy());
   });
 });
 

@@ -9,10 +9,11 @@ export const libraryUxEn = {
   dropHereFolder: "Drop files to upload into “{folder}”",
   dropHint: "You can also drop files onto this page.",
   cancelQueue: "Stop after this file",
-  notSent: "{n} more files were not sent.",
+  stoppingQueue: "Finishing this file…",
+  notSent: "{files} left unsent.",
   dropTooMany: "Only the first {max} files were taken.",
   queue: "File {i} of {n}",
-  someFailed: "{failed} of {n} files could not be sent:",
+  someFailed: "{failed} of {n} files could not be sent.",
   fileFailed: "{name}: {reason}",
   selectionHint: "Shift-click selects a range. Esc clears the selection.",
 };
