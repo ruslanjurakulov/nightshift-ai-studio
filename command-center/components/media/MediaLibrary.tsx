@@ -1150,6 +1150,7 @@ export function MediaLibrary({
                     const Icon = KIND_ICON[a.kind];
                     const name = a.name ?? tm.kinds[a.kind];
                     const isSelected = selected.has(a.id);
+                    const previewNoteId = a.thumbUrl ? undefined : `library-preview-note-${encodeURIComponent(a.id)}`;
                     const duration = a.kind === "video" || a.kind === "audio" ? formatDuration(a.durationS) : "";
                     // In All files a tile says which folder it is in.
                     const where = folder === null ? folderName(a.folderId) : null;
@@ -1181,15 +1182,16 @@ export function MediaLibrary({
                           onClick={(e) => (selecting ? clickSelect(a.id, e.shiftKey) : openViewer(a, e.currentTarget))}
                           aria-pressed={selecting ? isSelected : undefined}
                           aria-label={fmt(selecting ? tm.selectItem : tm.openItem, { name })}
+                          aria-describedby={previewNoteId}
                           className="press absolute inset-0 block h-full w-full text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ns-cue)]"
                         >
                           {a.thumbUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived same-origin link; next/image would re-host it
                             <img src={a.thumbUrl} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
                           ) : (
-                            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-[var(--ns-on-film)] opacity-70">
+                            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-center text-[var(--ns-on-film)] opacity-70">
                               <Icon className="size-7" strokeWidth={1.25} aria-hidden />
-                              <span className="text-xs">{tm.noPreview}</span>
+                              <span id={previewNoteId} className="max-w-full text-xs [overflow-wrap:anywhere]">{tm.noPreview}</span>
                             </span>
                           )}
                           {selecting && (
