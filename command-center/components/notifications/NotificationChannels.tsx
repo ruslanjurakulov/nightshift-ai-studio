@@ -17,6 +17,10 @@ import {
 
 const POLL_MS = 3000;
 
+const languageSelect =
+  "ns-field w-full max-w-[14rem] aria-disabled:focus-visible:opacity-100 " +
+  "aria-disabled:focus-visible:[outline:3px_solid_var(--ns-focus)] aria-disabled:focus-visible:outline-offset-2";
+
 /**
  * Settings → Notifications: link a Telegram chat, choose which events go there,
  * pause, test, disconnect. Every change is a request to /api/notifications/telegram
@@ -193,9 +197,9 @@ export function NotificationChannels({
               <label className="flex flex-col gap-1 text-sm">
                 <span className="g5-note">{n.language}</span>
                 <select
-                  className="input max-w-[14rem]"
+                  className={languageSelect}
                   value={LOCALES.some((l) => l.code === c.locale) ? c.locale : "en"}
-                  disabled={busy !== null}
+                  aria-disabled={busy !== null || undefined}
                   onChange={(e) => void act(c.id, "locale", { locale: e.target.value })}
                 >
                   {LOCALES.map((l) => (
@@ -207,7 +211,13 @@ export function NotificationChannels({
               </label>
               <p className="g5-note">{n.languageHint}</p>
               <div className="g5-actions">
-                <button type="button" className="btn-quiet px-5 text-sm" disabled={busy !== null || c.status !== "active"} onClick={() => void act(c.id, "test")}>
+                <button
+                  type="button"
+                  className="btn-quiet px-5 text-sm aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100"
+                  disabled={c.status !== "active"}
+                  aria-disabled={busy !== null || undefined}
+                  onClick={() => void act(c.id, "test")}
+                >
                   {n.sendTest}
                 </button>
                 {c.status === "paused" && (
@@ -303,9 +313,10 @@ export function NotificationChannels({
                   role="switch"
                   aria-checked={on}
                   aria-labelledby={labelId}
-                  disabled={busy !== null || channels.length === 0}
+                  disabled={channels.length === 0}
+                  aria-disabled={busy !== null || undefined}
                   onClick={() => void toggle(event, !on)}
-                  className="btn-quiet shrink-0 px-4 py-2 text-sm disabled:opacity-50"
+                  className="btn-quiet shrink-0 px-4 py-2 text-sm disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:focus-visible:opacity-100"
                   style={{ borderColor: on ? "var(--color-ok)" : "var(--color-border)", color: on ? "var(--color-ok)" : "var(--color-muted)" }}
                 >
                   {on ? "✓" : "–"}
