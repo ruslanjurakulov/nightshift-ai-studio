@@ -137,7 +137,7 @@ describe("NotificationBell", () => {
     fireEvent.click(bell);
     expect(await screen.findByText(t.empty)).toBeTruthy();
     expect(screen.getByText(t.emptyHint)).toBeTruthy();
-    expect((screen.getByRole("button", { name: t.markAll }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: t.markAll }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("lists each notification with its words, its amount only when known, and a link to where the person decides", async () => {
@@ -277,16 +277,55 @@ describe("NotificationBell", () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("mark_all_notifications_read", { p_org: "org-1" }));
   });
 
+  it("keeps mark-all focused and unavailable until the updated inbox is read", async () => {
+    count = { count: 1, error: null };
+    list = { data: [note("a", "credits_low", {})], error: null };
+    const write = deferred<Result>();
+    const read = deferred<Result>();
+    rpc.mockImplementation((name: string) => name === "mark_all_notifications_read" ? write.promise : Promise.resolve({ error: null }));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: fmt(t.bellUnread, { n: 1 }) }));
+    const mark = await screen.findByRole("button", { name: t.markAll });
+    mark.focus();
+    fireEvent.click(mark);
+    fireEvent.click(mark);
+    expect(mark.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(mark);
+
+    list = read.promise;
+    count = { count: 0, error: null };
+    await act(async () => write.resolve({ data: 1, error: null }));
+    expect(mark.getAttribute("aria-disabled")).toBe("true");
+    expect(mark.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(mark);
+    expect(rpc.mock.calls.filter(([name]) => name === "mark_all_notifications_read")).toHaveLength(1);
+
+    await act(async () => read.resolve({ data: [note("a", "credits_low", {}, now())], error: null }));
+    expect(mark.getAttribute("aria-busy")).toBe("false");
+    expect(mark.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(mark);
+    expect(screen.getByRole("button", { name: t.bell })).toBeTruthy();
+  });
+
   it("a failed read says so and offers a retry, never an empty inbox", async () => {
     list = { data: null, error: { code: "XX000", message: "boom" } };
     mount();
     fireEvent.click(await screen.findByRole("button", { name: t.bell }));
     expect((await screen.findByRole("alert")).textContent).toContain(t.loadError);
     expect(screen.queryByText(t.empty)).toBeNull();
-    list = { data: [note("a", "credits_low", {})], error: null };
+    const read = deferred<Result>();
+    list = read.promise;
     count = { count: 1, error: null };
-    fireEvent.click(screen.getByRole("button", { name: t.retry }));
+    const retry = screen.getByRole("button", { name: t.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(retry.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+
+    await act(async () => read.resolve({ data: [note("a", "credits_low", {})], error: null }));
     expect(await screen.findByText(t.creditsLow.title)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+
   });
 
   it("renders nothing while the migration is not applied (no table)", async () => {
