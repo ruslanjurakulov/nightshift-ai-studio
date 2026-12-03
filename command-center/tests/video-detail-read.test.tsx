@@ -43,6 +43,7 @@ vi.mock("@/lib/server/downloads", () => ({
 vi.mock("next/navigation", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/navigation")>(),
   useRouter: () => ({ refresh: reads.refresh }),
+  usePathname: () => "/chronos/videos/qa-video",
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
