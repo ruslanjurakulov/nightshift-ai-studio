@@ -1202,14 +1202,29 @@ export function MediaLibrary({
                         selected={isSelected}
                         edge={[tm.kinds[a.kind], duration, formatMediaBytes(a.bytes)]}
                         body={
-                          <>
-                            <span className="block truncate text-sm text-[var(--color-fg)]" title={name}>
-                              {name}
-                            </span>
-                            <span className="block truncate text-xs text-[var(--color-muted)]">
-                              {[where, date].filter(Boolean).join(" · ")}
-                            </span>
-                          </>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-[1_1_6rem]">
+                              <span className="block truncate text-sm text-[var(--color-fg)]" title={name}>
+                                {name}
+                              </span>
+                              <span className="block truncate text-xs text-[var(--color-muted)]">
+                                {[where, date].filter(Boolean).join(" · ")}
+                              </span>
+                            </div>
+                            {!selecting && isImproveKind(a.kind) && (
+                              <ImproveWithAi
+                                assetId={a.id}
+                                kind={a.kind}
+                                durationS={a.durationS}
+                                name={a.name}
+                                available={aiTools}
+                                models={aiModels}
+                                orgId={orgId}
+                                variant="icon"
+                                className="tap-icon press grid size-9 shrink-0 place-items-center rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] text-[var(--color-fg)] max-sm:size-11 pointer-coarse:size-11"
+                              />
+                            )}
+                          </div>
                         }
                       >
                         <button
@@ -1246,22 +1261,7 @@ export function MediaLibrary({
                             </span>
                           )}
                         </button>
-                        {/* "Improve with AI": a sibling of the open button (never nested in it); hidden while selecting. */}
-                        {!selecting && isImproveKind(a.kind) && (
-                          <div className="absolute bottom-1.5 right-1.5 z-10">
-                            <ImproveWithAi
-                              assetId={a.id}
-                              kind={a.kind}
-                              durationS={a.durationS}
-                              name={a.name}
-                              available={aiTools}
-                              models={aiModels}
-                              orgId={orgId}
-                              variant="icon"
-                              className="studio-on-media tap-icon press grid size-9 place-items-center rounded-[var(--ns-r-key)] max-sm:size-11 pointer-coarse:size-11"
-                            />
-                          </div>
-                        )}
+
                       </Frame>
                     );
                   })}
