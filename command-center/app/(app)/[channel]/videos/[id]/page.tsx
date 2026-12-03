@@ -61,6 +61,10 @@ import type { ChannelRow, FeedbackSignalRow, MetricsSnapshotRow, RetentionPointR
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+const PIPELINE_HEADING = "video-pipeline-heading";
+const ANALYTICS_HEADING = "video-analytics-heading";
+const TRACE_HEADING = "video-trace-heading";
+
 const TONE_COLOR: Record<string, string> = {
   ok: "var(--color-ok)",
   run: "var(--color-primary)",
@@ -101,6 +105,9 @@ export default async function VideoDetail({
   let snapshots: MetricsSnapshotRow[] = [];
   let events: SystemEventRow[] = [];
   let learningSignals: FeedbackSignalRow[] = [];
+  let metricsFailed = false;
+  let eventsFailed = false;
+  let learningFailed = false;
   let topicPerf: TopicPerformanceRow[] = [];
   let autoPublish = false;
   let publishOnApprove = false;
@@ -149,9 +156,12 @@ export default async function VideoDetail({
     // to its organization.
     if (video && !channelInScope(video.channel_id, await getChannelScope())) video = null;
     if (video) {
-      snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
-      events = (ev.data as SystemEventRow[]) ?? [];
-      learningSignals = (fs.data as FeedbackSignalRow[]) ?? [];
+      metricsFailed = Boolean(snap.error);
+      eventsFailed = Boolean(ev.error);
+      learningFailed = Boolean(fs.error);
+      if (!metricsFailed) snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
+      if (!eventsFailed) events = (ev.data as SystemEventRow[]) ?? [];
+      if (!learningFailed) learningSignals = (fs.data as FeedbackSignalRow[]) ?? [];
       retentionPoints = ret.error ? [] : ((ret.data as RetentionPointRow[]) ?? []);
     }
     // Scored against its OWN channel, not the switcher: a link to a video is
@@ -339,8 +349,11 @@ export default async function VideoDetail({
         evidence={evidence}
       />
       {video.preview_path && atLeast(orgRole, "admin") && <ShareReviewLink videoId={video.video_id} />}
-      {/* The AI-content label, from the event the upload recorded; no record reads "unknown", never "not labelled". */}
-      <AiDisclosureNote view={aiDisclosureFromEvents(events)} uploaded={Boolean(video.published_at)} />
+      <AiDisclosureNote
+        view={aiDisclosureFromEvents(events)}
+        uploaded={Boolean(video.published_at)}
+        readFailed={eventsFailed}
+      />
       <PublishPanel
         key={publishData.available ? (publishData.socialReadFailed ? "partial" : "ready") : "unavailable"}
         video={video}
@@ -516,14 +529,32 @@ export default async function VideoDetail({
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Panel title={t.auto.gateTitle}>
-        <QualityGate events={events} />
-      </Panel>
-
-      <Panel title={t.ops.lifecycleTitle}>
-          <VideoLifecycle events={events} hasMetrics={snapshots.length > 0} hasLearning={learningSignals.length > 0} />
+          {eventsFailed ? (
+            <p className="p-4 text-sm text-[var(--color-muted)]">{t.videoDetail.pipelineReadFailed}</p>
+          ) : (
+            <QualityGate events={events} />
+          )}
         </Panel>
-        <Panel title={t.intel.traceTitle}>
+
+        <Panel title={t.ops.lifecycleTitle}>
+          <VideoLifecycle
+            events={eventsFailed ? null : events}
+            hasMetrics={metricsFailed ? null : snapshots.length > 0}
+            hasLearning={learningFailed ? null : learningSignals.length > 0}
+          />
+        </Panel>
+        <Panel title={t.intel.traceTitle} titleFocusId={TRACE_HEADING}>
+          {learningFailed && (
+            <ErrorState compact message={t.videoDetail.learningReadFailed} retryFocusId={TRACE_HEADING} />
+          )}
           <IntelligenceTrace
+            unavailable={{
+              decision: eventsFailed,
+              generation: eventsFailed,
+              published: eventsFailed,
+              metrics: metricsFailed,
+              signals: learningFailed,
+            }}
             steps={buildTrace(
               video.video_id,
               video.topic,
@@ -537,8 +568,10 @@ export default async function VideoDetail({
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Panel title={t.videoDetail.pipeline}>
-          {events.length === 0 ? (
+        <Panel title={t.videoDetail.pipeline} titleFocusId={PIPELINE_HEADING}>
+          {eventsFailed ? (
+            <ErrorState compact message={t.videoDetail.pipelineReadFailed} retryFocusId={PIPELINE_HEADING} />
+          ) : events.length === 0 ? (
             <EmptyState>{t.videoDetail.noPipeline}</EmptyState>
           ) : (
             <ol className="divide-y divide-[var(--color-border)]">
@@ -574,8 +607,10 @@ export default async function VideoDetail({
           )}
         </Panel>
 
-        <Panel title={t.videoDetail.analytics}>
-          {latest === null ? (
+        <Panel title={t.videoDetail.analytics} titleFocusId={ANALYTICS_HEADING}>
+          {metricsFailed ? (
+            <ErrorState compact message={t.videoDetail.analyticsReadFailed} retryFocusId={ANALYTICS_HEADING} />
+          ) : latest === null ? (
             <EmptyState>{t.videoDetail.noAnalytics}</EmptyState>
           ) : (
             <div className="flex flex-col gap-4 p-4">
