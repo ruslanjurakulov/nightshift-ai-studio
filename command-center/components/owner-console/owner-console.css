@@ -90,6 +90,7 @@
 .oc-link[aria-current="page"] { background: var(--color-active, var(--color-panel-2)); color: var(--color-fg); font-weight: 600; }
 .oc-link:focus-visible,
 .oc-tool:focus-visible,
+.oc-detail .ns-tabs-link:focus-visible,
 .oc-acct:focus-visible,
 .acct-switch-row:focus-visible {
   outline: 2px solid var(--ns-focus, var(--color-primary));
@@ -169,7 +170,8 @@
 .oc-note[data-tone="warn"] { color: var(--color-warn); }
 .oc-h2 { margin: 0.25rem 0 0; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-muted); }
 .oc-tools { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 0.5rem; }
-.oc-tool {
+.oc-tool,
+.oc-detail .ns-tabs-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -182,7 +184,8 @@
   text-decoration: none;
   font-size: 0.9rem;
 }
-.oc-tool:hover { background: var(--color-hover); }
+.oc-tool:hover,
+.oc-detail .ns-tabs-link:hover { background: var(--color-hover); }
 
 /* ── the account switcher (avatar menu and console) ── */
 .acct-switch { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -523,6 +526,7 @@
 
 .oc-chart-controls,
 .oc-chart-periods,
+.oc-detail .ns-tabs,
 .oc-table-controls {
   display: flex;
   flex-wrap: wrap;
@@ -530,12 +534,15 @@
   gap: .4rem;
   min-width: 0;
 }
-.oc-chart-periods .oc-tool { padding-inline: .65rem; }
-.oc-chart-periods .oc-tool[aria-current="page"] {
+.oc-chart-periods .oc-tool,
+.oc-detail .ns-tabs-link { padding-inline: .65rem; }
+.oc-chart-periods .oc-tool[aria-current="page"],
+.oc-detail .ns-tabs-link[aria-current="page"] {
   color: var(--color-primary);
   border-color: var(--color-primary);
   background: var(--color-accent-soft);
 }
+.oc-detail .ns-tabs-link[aria-current="page"] { font-weight: 600; }
 .oc-chart-controls .oa-export > button {
   min-height: 44px;
   border-color: var(--color-border);
