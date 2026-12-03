@@ -167,7 +167,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
   const note = !available ? td.notAvailable : !host ? td.noHost : !master ? td.noMaster : null;
 
   return (
-    <div className="flex max-w-[360px] flex-col items-end gap-1.5 text-right">
+    <div className="flex min-w-0 max-w-[min(100%,360px)] flex-col items-end gap-1.5 text-right [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center justify-end gap-2">
         <label className="text-xs text-[var(--color-muted)]" htmlFor="dl-quality">
           {td.quality}
@@ -180,7 +180,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
             setConfirming(false);
             setError(null);
           }}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
+          className="max-w-full rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
         >
           {options.map((q) => (
             <option key={q} value={q}>

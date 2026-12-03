@@ -85,7 +85,7 @@ export default async function SettingsPage() {
           <div className="panel flex flex-col gap-3 p-5 sm:p-6">
             <h2 className="t-section">{t.org.developersTitle}</h2>
             <p className="text-sm text-[var(--color-muted)]">{t.org.developersHint}</p>
-            <Link href={path("/developers")} className="btn-quiet self-start px-5 text-sm">
+            <Link href={path("/developers")} className="btn-quiet max-w-full self-start px-5 text-center text-sm [overflow-wrap:anywhere]">
               {t.org.developersOpen}
             </Link>
           </div>
