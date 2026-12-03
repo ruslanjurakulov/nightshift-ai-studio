@@ -119,33 +119,41 @@ export function Header({
 
   if (!operator) {
     const hereLabel = here && here in t.nav ? t.nav[here as keyof typeof t.nav] : null;
+    const hasContextPicker = orgs.length >= 2 || channels.length >= 2;
     return (
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">
         <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
-          {/* Left: the N and where you are. From `lg` the sidebar carries the full lockup, so the bar keeps only the trail. */}
-          <nav aria-label={t.customerApp.shell.breadcrumb} className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
+          <div className="flex min-w-0 items-center gap-2">
             <Link
               href={path("/home")}
               aria-label={t.brand.name}
-              className="tap-link inline-flex shrink-0 items-center text-[var(--color-fg)] [--wm-h:28px] lg:hidden"
+              className="tap-link inline-flex size-11 shrink-0 items-center justify-center text-[var(--color-fg)] [--wm-h:28px] sm:size-auto lg:hidden"
             >
               <Wordmark mark />
             </Link>
             {hereLabel && (
-              <span className="flex min-w-0 items-center gap-2 text-sm">
+              <nav aria-label={t.customerApp.shell.breadcrumb} className="hidden min-w-0 items-center gap-2 text-sm sm:flex">
                 <span aria-hidden className="text-[var(--color-muted)] lg:hidden">/</span>
                 <span aria-current="page" className="truncate font-medium text-[var(--color-fg)]">{hereLabel}</span>
-              </span>
+              </nav>
             )}
-          </nav>
-          {/* The organization and channel, when there is more than one to choose between (each renders nothing otherwise). */}
-          {(orgs.length >= 2 || channels.length >= 2) && (
-            <div className="order-last flex w-full min-w-0 items-center gap-2 sm:order-none sm:w-auto">
-              <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={activeSelection} />
-              <span className="hidden sm:contents">
-                <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
-                <ChannelSwitcher channels={channels} selection={activeSelection} />
-              </span>
+          </div>
+          {(hereLabel || hasContextPicker) && (
+            <div className={`order-last flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-none sm:w-auto sm:flex-nowrap ${hasContextPicker ? "" : "sm:hidden"}`}>
+              {hereLabel && (
+                <nav aria-label={t.customerApp.shell.breadcrumb} className="min-w-0 text-sm font-medium leading-tight text-[var(--color-fg)] sm:hidden">
+                  <span aria-current="page" className="block [overflow-wrap:anywhere]">{hereLabel}</span>
+                </nav>
+              )}
+              {hasContextPicker && (
+                <>
+                  <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={activeSelection} />
+                  <span className="hidden sm:contents">
+                    <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
+                    <ChannelSwitcher channels={channels} selection={activeSelection} />
+                  </span>
+                </>
+              )}
             </div>
           )}
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
