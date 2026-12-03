@@ -182,7 +182,7 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
 
           <div className="flex flex-col gap-2">
             <h3 className="text-xs text-[var(--color-muted)]">{c.statsLabel}</h3>
-            <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4" data-referral-stats>
+            <dl className={referralStatsGrid} data-referral-stats>
               <Stat label={c.joined} hint={c.joinedHint} value={String(state.joined)} />
               <Stat label={c.qualified} hint={c.qualifiedHint} value={String(qualified)} />
               <Stat label={c.pending} hint={c.pendingHint} value={state.held > 0 ? String(state.held) : c.pendingNone} />
@@ -215,9 +215,11 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
   );
 }
 
+const referralStatsGrid = "grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2";
+
 function Stat({ label, hint, value }: { label: string; hint: string; value: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-[var(--color-border)] p-3">
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-[var(--color-border)] p-3 [overflow-wrap:anywhere]">
       <dt className="text-xs text-[var(--color-muted)]">{label}</dt>
       <dd className="tnum text-lg text-[var(--color-fg)]">{value}</dd>
       {hint && <dd className="text-[0.7rem] leading-snug text-[var(--color-muted)]">{hint}</dd>}
@@ -236,7 +238,7 @@ export function ReferralCardSkeleton() {
       <p role="status" className="text-sm text-[var(--color-muted)]">
         {t.referral.loading}
       </p>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-hidden>
+      <div className={referralStatsGrid} aria-hidden>
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="h-[4.5rem] animate-pulse rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)]" />
         ))}
