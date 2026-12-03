@@ -398,30 +398,30 @@ function PublishTarget({
   return (
     <li>
       <label
-        className={`tap-row flex min-h-8 items-center gap-3 rounded-md px-2 py-1
+        className={`tap-row flex min-h-8 items-center gap-[12px]! rounded-md px-[8px] py-1
           has-[:checked]:bg-[var(--color-hover)] has-[:focus-visible]:outline-2
           has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-focus)]
           ${disabled || paused ? "" : "cursor-pointer hover:bg-[var(--color-hover)]"}`}
       >
         <input
           type="checkbox"
-          className="size-4 shrink-0 aria-disabled:opacity-55"
+          className="size-[18px] shrink-0 aria-disabled:opacity-55"
           checked={checked}
           disabled={disabled}
           aria-disabled={!disabled && paused ? true : undefined}
           aria-describedby={descriptionId}
           onChange={onChange}
         />
-        <span className="grid size-5 shrink-0 place-items-center">
+        <span className="grid size-[20px] shrink-0 place-items-center">
           <PlatformLogo platform={platform} size={20} />
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-sm">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
           <ChannelAvatar url={avatarUrl} />
           <span className="[overflow-wrap:anywhere]">{name}</span>
           {connected && <CheckCircle2 size={14} className="shrink-0 text-[var(--color-ok)]" aria-hidden />}
         </span>
       </label>
-      <div id={descriptionId} className="pe-2 ps-[4.25rem] [overflow-wrap:anywhere]">
+      <div id={descriptionId} className="pe-[8px] ps-[70px] [overflow-wrap:anywhere]">
         <span className="sr-only">{PLATFORM_NAMES[platform]}</span>
         {children}
       </div>

@@ -339,7 +339,7 @@ export default async function VideoDetail({
   ]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 [overflow-wrap:anywhere]">
       <RestoreReadReloadFocus />
       <ReviewPanel
         video={video}
