@@ -186,8 +186,9 @@ describe("chips, search, sort", () => {
   });
 
   it("reports a pending server search before debounce and hides a failure for a different query", async () => {
+    let respond!: (response: Response) => void;
     fetchMock.mockImplementationOnce(() => json({ error: "read_failed" }, 502))
-      .mockImplementationOnce(() => json(lib([b], [], { query: "intro" })));
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { respond = resolve; }));
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a], [], { truncated: true })} />));
     const search = screen.getByRole("searchbox", { name: tm.search });
 
@@ -201,6 +202,13 @@ describe("chips, search, sort", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText(tm.folders.searching)).toBeTruthy();
     expect(screen.queryByText(tm.noMatches)).toBeNull();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.change(search, { target: { value: "not in this page" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(tm.folders.searching)).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "intro" } });
+    await act(async () => respond(new Response(JSON.stringify(lib([b], [], { query: "intro" })))));
     expect(await screen.findByRole("button", { name: "Open intro.mp4" })).toBeTruthy();
     expect(screen.queryByText(tm.folders.searching)).toBeNull();
   });
