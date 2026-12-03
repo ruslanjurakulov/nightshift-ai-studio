@@ -1084,7 +1084,7 @@ export function MediaLibrary({
                   placeholder={tu.searchPlaceholder}
                   enterKeyHint="search"
                   maxLength={SEARCH_MAX * 2}
-                  className="min-h-9 w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] py-2 pl-9 pr-3 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:text-[13px]"
+                  className="min-h-9 w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] py-2 pl-9 pr-3 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:pointer-fine:text-[13px]"
                 />
               </label>
               <label className="min-w-0 max-w-full">
@@ -1092,7 +1092,7 @@ export function MediaLibrary({
                 <select
                   value={view.sort}
                   onChange={(e) => setView((v) => ({ ...v, sort: e.target.value as LibrarySort }))}
-                  className="min-h-9 max-w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] px-3 py-2 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none focus:border-[var(--color-primary)] sm:text-[13px]"
+                  className="min-h-9 max-w-full rounded-[var(--ns-r-key)] border border-[var(--ns-rule-strong)] bg-[var(--ns-key)] px-3 py-2 text-base max-sm:min-h-11 pointer-coarse:min-h-11 text-[var(--color-fg)] outline-none focus:border-[var(--color-primary)] sm:pointer-fine:text-[13px]"
                 >
                   <option value="newest">{tm.sortNewest}</option>
                   <option value="oldest">{tm.sortOldest}</option>
