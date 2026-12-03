@@ -119,6 +119,8 @@ export function LineChart({
   const innerW = W - left - PAD.r;
   const innerH = H - PAD.t - PAD.b;
   const xAt = (i: number) => left + (xs.length <= 1 ? innerW / 2 : (i / (xs.length - 1)) * innerW);
+  // Give two full date labels the y-axis gutter when the line itself is too narrow.
+  const startLabelX = innerW < 190 ? PAD.r : left;
   const yAt = (v: number) => PAD.t + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
   const index = new Map(xs.map((x, i) => [x, i]));
 
@@ -270,9 +272,14 @@ export function LineChart({
               </text>
             </g>
           ))}
-          {xs.length > 0 && (
+          {xs.length === 1 && (
+            <text x={xAt(0)} y={H - 8} className="oa-axis" textAnchor="middle">
+              {xs[0]}
+            </text>
+          )}
+          {xs.length > 1 && (
             <>
-              <text x={xAt(0)} y={H - 8} className="oa-axis" textAnchor="start">
+              <text x={startLabelX} y={H - 8} className="oa-axis" textAnchor="start">
                 {xs[0]}
               </text>
               <text x={xAt(xs.length - 1)} y={H - 8} className="oa-axis" textAnchor="end">

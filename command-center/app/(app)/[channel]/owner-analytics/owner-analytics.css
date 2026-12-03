@@ -119,6 +119,14 @@
     transform: none;
   }
 }
+@container oa-plot (max-width: 13rem) {
+  .oa-tooltip-row {
+    grid-template-columns: 8px minmax(0, 1fr);
+    row-gap: 0;
+  }
+  .oa-tooltip-row + .oa-tooltip-row { margin-top: 6px; }
+  .oa-tooltip-row .oa-num { grid-column: 2; }
+}
 
 .oa-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .oa-bar-row {
