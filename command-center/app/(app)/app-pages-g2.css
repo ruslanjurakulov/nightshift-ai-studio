@@ -318,9 +318,11 @@ select.ns-field { padding-right: 36px; }
 .g2-none { margin: 0; padding: 4px 0 8px; max-width: 62ch; font-size: 0.9375rem; line-height: 1.55; color: var(--color-muted); }
 
 /* ── The style library: every style a frame of film with its edge print, a slip under it ─ */
+.g2-style-library { container: style-library / inline-size; }
 .g2-styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 @media (min-width: 40rem) { .g2-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
 @media (min-width: 80rem) { .g2-styles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container style-library (max-width: 17rem) { .g2-styles { grid-template-columns: minmax(0, 1fr); } }
 .g2-style { position: relative; }
 .g2-style-btn {
   display: flex;
@@ -341,6 +343,8 @@ select.ns-field { padding-right: 36px; }
   gap: 4px;
   margin-top: 3px;
   padding: 12px 14px 14px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   background: var(--color-panel);
   color: var(--color-fg);
   border-radius: 0 0 var(--ns-r-frame) var(--ns-r-frame);
