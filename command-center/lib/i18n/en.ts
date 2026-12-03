@@ -4766,7 +4766,7 @@ export const en = {
       uploadsLand: "New uploads go to All files.",
       uploadsLandHere: "New uploads go to this folder.",
       uploadedToAll: "Uploaded to All files: this deployment cannot put uploads in folders yet (migration 0051).",
-      truncated: "Showing the newest {shown} files. Search looks through all of them.",
+      truncated: "Showing the newest {files}. Search looks through all of them.",
       truncatedOf: "Showing the newest {shown} of {total} files. Search looks through all of them.",
       searching: "Searching the whole library…",
       errors: {

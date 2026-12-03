@@ -4742,7 +4742,7 @@ export const uz: Dictionary = {
       uploadsLand: "Yangi yuklanganlar “Barcha fayllar”ga tushadi.",
       uploadsLandHere: "Yangi yuklanganlar shu jildga tushadi.",
       uploadedToAll: "“Barcha fayllar”ga yuklandi: bu joylashuvda hozircha jildga yuklab boʻlmaydi (0051-migratsiya).",
-      truncated: "Eng yangi {shown} ta fayl koʻrsatilmoqda. Qidiruv butun mediatekadan izlaydi.",
+      truncated: "Eng yangi {files} koʻrsatilmoqda. Qidiruv butun mediatekadan izlaydi.",
       truncatedOf: "{total} tadan eng yangi {shown} tasi koʻrsatilmoqda. Qidiruv butun mediatekadan izlaydi.",
       searching: "Butun mediatekadan qidirilmoqda…",
       errors: {

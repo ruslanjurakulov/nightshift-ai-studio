@@ -743,7 +743,29 @@ export function MediaLibrary({
     if (deleted.size > 0) {
       // A read begun before these replies may still include files the server deleted.
       readSeq.current += 1;
-      setData((prev) => prev && { ...prev, assets: prev.assets.filter((asset) => !deleted.has(asset.id)) });
+      setData((prev) => {
+        if (!prev) return prev;
+        const affected = new Set(prev.assets.filter((asset) => deleted.has(asset.id)).map((asset) => asset.folderId));
+        if (affected.size === 0) return prev;
+        const assets = prev.assets.filter((asset) => !deleted.has(asset.id));
+        const folders = prev.folders;
+        if (!folders) return { ...prev, assets };
+        const unknownFolder = affected.has(undefined);
+        // The list and folder counts are separate reads. Keep counts for other
+        // folders, and let the next response supply the changed counts.
+        return {
+          ...prev,
+          assets,
+          folders: {
+            ...folders,
+            total: null,
+            unfiled: unknownFolder || affected.has(null) ? null : folders.unfiled,
+            folders: folders.folders.map((folder) =>
+              unknownFolder || affected.has(folder.id) ? { ...folder, count: null } : folder,
+            ),
+          },
+        };
+      });
     }
     const failed = ids.length - deleted.size;
     if (failed > 0) {
@@ -894,7 +916,7 @@ export function MediaLibrary({
     data.truncated && serverQuery === ""
       ? viewCount !== null && viewCount > data.assets.length
         ? fmt(tf.truncatedOf, { shown: data.assets.length, total: viewCount })
-        : fmt(tf.truncated, { shown: data.assets.length })
+        : fmt(tf.truncated, { files: fileCount(tf, data.assets.length) })
       : null;
 
   const uploadButton = (

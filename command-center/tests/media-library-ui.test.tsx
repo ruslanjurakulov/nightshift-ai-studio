@@ -316,7 +316,11 @@ describe("bulk delete", () => {
       if (failA && url.endsWith(a.id)) return json({ error: "failed" }, 503);
       return json({ ok: true });
     });
-    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b])} />));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b], [], {
+      folders: { available: true, folders: [], total: 3, unfiled: 3 },
+      truncated: true,
+    })} />));
+    expect(screen.getByText("Showing the newest 2 of 3 files. Search looks through all of them.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tm.select }));
     fireEvent.click(screen.getByRole("button", { name: "Select a.png" }));
     fireEvent.click(screen.getByRole("button", { name: "Select b.png" }));
@@ -326,6 +330,7 @@ describe("bulk delete", () => {
     });
     await waitFor(() => expect(screen.getByText("1 of 2 files could not be deleted.")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Select b.png" })).toBeNull();
+    expect(screen.getByText("Showing the newest 1 file. Search looks through all of them.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select a.png" }).getAttribute("aria-pressed")).toBe("true");
     const retry = screen.getByRole("button", { name: "Delete (1)" });
     await waitFor(() => expect(document.activeElement).toBe(retry));
