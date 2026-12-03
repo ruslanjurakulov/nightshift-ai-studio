@@ -187,10 +187,15 @@ export function MediaLibrary({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [comparison, setComparison] = useState<{ ids: readonly [string, string]; origin: string } | null>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
-  const comparisonRegion = useRef<HTMLDivElement>(null);
+  const comparisonAfterClose = useRef<(() => void) | null>(null);
   const closeComparison = useCallback(() => {
+    comparisonAfterClose.current = () => {
+      if (!focusWasLost()) return;
+      const compare = compareButton.current;
+      const target = compare?.isConnected && !compare.disabled ? compare : selectButton.current;
+      (target ?? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current)?.focus();
+    };
     setComparison(null);
-    focusNext.current = () => compareButton.current?.isConnected && !compareButton.current.disabled ? compareButton.current : selectButton.current;
   }, []);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
@@ -446,9 +451,6 @@ export function MediaLibrary({
     if (viewerId || dialog) setComparison(null);
     else closeComparison();
   }, [comparison, comparisonOpen, closeComparison, viewerId, dialog]);
-  useEffect(() => {
-    if (comparisonOpen) comparisonRegion.current?.focus();
-  }, [comparisonOpen]);
   const viewerIndex = viewerId ? shown.findIndex((a) => a.id === viewerId) : -1;
 
   // The open file left the grid (deleted elsewhere, filtered away): the viewer closes.
@@ -473,14 +475,9 @@ export function MediaLibrary({
   // The open dialog handles its own Escape. Otherwise clear the selection first.
   const dialogOpen = dialog !== null;
   useEffect(() => {
-    if (!selecting || viewerId || dialogOpen) return;
+    if (!selecting || viewerId || dialogOpen || comparisonOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (comparisonOpen) {
-        e.preventDefault();
-        closeComparison();
-        return;
-      }
       const el = e.target instanceof HTMLElement ? e.target : null;
       if (el && ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) return;
       if (selected.size > 0) setSelected(new Set());
@@ -491,7 +488,7 @@ export function MediaLibrary({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selecting, viewerId, dialogOpen, selected.size, comparisonOpen, closeComparison]);
+  }, [selecting, viewerId, dialogOpen, selected.size, comparisonOpen]);
 
   // Only a response for the current folder can say it went away. The last
   // folder list may still be on screen just after creating a folder.
@@ -1443,10 +1440,14 @@ export function MediaLibrary({
       )}
 
       {comparisonInput?.ok && (
-        <div ref={comparisonRegion} tabIndex={-1} data-library-comparison className="min-w-0 outline-none">
-          <SavedAssetComparison left={comparisonInput.left} right={comparisonInput.right}
-            labels={{ ...tm.comparison, version: (n) => fmt(tm.comparison.version, { n }) }} onDismiss={closeComparison} />
-        </div>
+        <SavedAssetComparison
+          left={comparisonInput.left}
+          right={comparisonInput.right}
+          labels={{ ...tm.comparison, version: (n) => fmt(tm.comparison.version, { n }) }}
+          onDismiss={closeComparison}
+          opener={compareButton}
+          afterClose={comparisonAfterClose}
+        />
       )}
 
       {viewerId && viewerIndex >= 0 && (
