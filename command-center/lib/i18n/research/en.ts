@@ -34,6 +34,8 @@ export const researchEn = {
   recent: "Already fresh: fetched {ago}. Try again later.",
   refreshPending: "Asking…",
   tryAgain: "Try again",
+  checkStatus: "Check status",
+  checkingStatus: "Checking status…",
   stillWaiting: "Still waiting. Check again later.",
   pageError: "Some of this page could not be read. Try again in a moment.",
   loading: "Loading research…",

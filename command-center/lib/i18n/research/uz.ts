@@ -36,6 +36,8 @@ export const researchUz: ResearchDictionary = {
   recent: "Maʼlumot yangi: {ago} olingan. Keyinroq urinib koʻring.",
   refreshPending: "Soʻralmoqda…",
   tryAgain: "Qayta urinish",
+  checkStatus: "Holatni tekshirish",
+  checkingStatus: "Holat tekshirilmoqda…",
   stillWaiting: "Hali kutilmoqda. Keyinroq qarab koʻring.",
   pageError: "Sahifaning bir qismini oʻqib boʻlmadi. Birozdan keyin qayta urinib koʻring.",
   loading: "Tadqiqot yuklanmoqda…",

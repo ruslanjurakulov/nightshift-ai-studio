@@ -36,6 +36,8 @@ export const researchRu: ResearchDictionary = {
   recent: "Данные свежие: получены {ago}. Попробуйте позже.",
   refreshPending: "Запрашиваем…",
   tryAgain: "Попробовать снова",
+  checkStatus: "Проверить статус",
+  checkingStatus: "Проверяем статус…",
   stillWaiting: "Всё ещё ждём. Загляните позже.",
   pageError: "Часть страницы не удалось прочитать. Попробуйте чуть позже.",
   loading: "Загружаем исследование…",
