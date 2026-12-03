@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink } from "lucide-react";
 import { ErrorState } from "@/components/ReadError";
@@ -9,7 +9,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { StatusPill } from "@/components/ui";
-import { PlatformLogo } from "@/components/social/PlatformLogo";
+import { PlatformLogo, type LogoPlatform } from "@/components/social/PlatformLogo";
 import { DownloadMenu, type DownloadMenuProps } from "@/components/videos/DownloadMenu";
 import { atLeast, type Role } from "@/lib/auth/roles-shared";
 import { accountLabel, isPublishable, type SocialAccount } from "@/lib/social-accounts";
@@ -34,6 +34,12 @@ const TONE: Record<PublishStatus, "ok" | "run" | "fail" | "warn" | "idle"> = {
   published: "ok",
   failed: "fail",
   refused: "warn",
+};
+
+const PLATFORM_NAMES: Record<LogoPlatform, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  tiktok: "TikTok",
 };
 
 export interface PublishPanelProps {
@@ -251,14 +257,15 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
       <ul className="flex flex-col gap-3">
         {/* YouTube: the video's own channel. Nothing is sent there from here —
             the video is already on it, with the privacy its rules gave it. */}
-        <li className="flex items-start gap-3">
-          <input type="checkbox" checked={!held} disabled readOnly aria-label="YouTube" className="mt-1" />
-          <PlatformLogo platform="youtube" size={20} />
+        <li className="flex items-start gap-3 px-2">
+          <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+            <PlatformLogo platform="youtube" size={20} />
+          </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-sm">
               <ChannelAvatar url={ownChannel?.avatarUrl ?? null} />
-              <span className="truncate">{ownChannel?.name ?? channelName}</span>
-              {!held && <CheckCircle2 size={14} style={{ color: "var(--color-ok)" }} aria-hidden />}
+              <span className="[overflow-wrap:anywhere]">{ownChannel?.name ?? channelName}</span>
+              {!held && <CheckCircle2 size={14} className="shrink-0 text-[var(--color-ok)]" aria-hidden />}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted)]">
               {held ? (
@@ -290,33 +297,26 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
             const live = last ? isLive(last.status) : false;
             const disabled = !editor || Boolean(blocker) || !c.connected || !c.active || live || sending;
             return (
-              <li key={key} className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={picked.has(key)}
-                  disabled={disabled}
-                  aria-disabled={!disabled && statusReadFailed ? true : undefined}
-                  onChange={() => toggle(key)}
-                  aria-label={c.name}
-                />
-                <PlatformLogo platform="youtube" size={20} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-sm">
-                    <ChannelAvatar url={c.avatarUrl} />
-                    <span className="truncate">{c.name}</span>
-                    {c.connected && <CheckCircle2 size={14} style={{ color: "var(--color-ok)" }} aria-hidden />}
-                  </div>
-                  {!c.connected ? (
-                    <div className="text-xs text-[var(--color-warn)]">{tp.youtubeReconnect}</div>
-                  ) : !c.active ? (
-                    <div className="text-xs text-[var(--color-warn)]">{tp.channelPaused}</div>
-                  ) : (
-                    !last && <div className="text-xs text-[var(--color-muted)]">{tp.youtubePrivate}</div>
-                  )}
-                  {last && statusLine(last)}
-                </div>
-              </li>
+              <PublishTarget
+                key={key}
+                platform="youtube"
+                name={c.name}
+                avatarUrl={c.avatarUrl}
+                connected={c.connected}
+                checked={picked.has(key)}
+                disabled={disabled}
+                paused={statusReadFailed}
+                onChange={() => toggle(key)}
+              >
+                {!c.connected ? (
+                  <div className="text-xs text-[var(--color-warn)]">{tp.youtubeReconnect}</div>
+                ) : !c.active ? (
+                  <div className="text-xs text-[var(--color-warn)]">{tp.channelPaused}</div>
+                ) : (
+                  !last && <div className="text-xs text-[var(--color-muted)]">{tp.youtubePrivate}</div>
+                )}
+                {last && statusLine(last)}
+              </PublishTarget>
             );
           })}
 
@@ -337,34 +337,25 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
             const usable = isPublishable(a);
             const disabled = !editor || Boolean(blocker) || !usable || live || sending;
             return (
-              <li key={a.id} className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={picked.has(a.id)}
-                  disabled={disabled}
-                  aria-disabled={!disabled && statusReadFailed ? true : undefined}
-                  onChange={() => toggle(a.id)}
-                  aria-label={accountLabel(a)}
-                />
-                <PlatformLogo platform={a.platform} size={20} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-sm">
-                    <ChannelAvatar url={a.avatar_url} />
-                    <span className="truncate">{accountLabel(a)}</span>
-                    {usable && (
-                      <CheckCircle2 size={14} style={{ color: "var(--color-ok)" }} aria-hidden />
-                    )}
-                  </div>
-                  {!usable && (
-                    <div className="text-xs text-[var(--color-warn)]">{tp.reconnect}</div>
-                  )}
-                  {a.platform === "tiktok" && !last && (
-                    <div className="text-xs text-[var(--color-muted)]">{tp.tiktokPrivate}</div>
-                  )}
-                  {last && statusLine(last)}
-                </div>
-              </li>
+              <PublishTarget
+                key={a.id}
+                platform={a.platform}
+                name={accountLabel(a)}
+                avatarUrl={a.avatar_url}
+                connected={usable}
+                checked={picked.has(a.id)}
+                disabled={disabled}
+                paused={statusReadFailed}
+                onChange={() => toggle(a.id)}
+              >
+                {!usable && (
+                  <div className="text-xs text-[var(--color-warn)]">{tp.reconnect}</div>
+                )}
+                {a.platform === "tiktok" && !last && (
+                  <div className="text-xs text-[var(--color-muted)]">{tp.tiktokPrivate}</div>
+                )}
+                {last && statusLine(last)}
+              </PublishTarget>
             );
           })
         )}
@@ -387,6 +378,54 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
       )}
       {sendError && <p className="tnum text-xs text-[var(--color-fail)]">{fmt(tp.sendFailed, { error: sendError })}</p>}
     </section>
+  );
+}
+
+function PublishTarget({
+  platform, name, avatarUrl, connected, checked, disabled, paused, onChange, children,
+}: {
+  platform: LogoPlatform;
+  name: string;
+  avatarUrl: string | null;
+  connected: boolean;
+  checked: boolean;
+  disabled: boolean;
+  paused: boolean;
+  onChange: () => void;
+  children: ReactNode;
+}) {
+  const descriptionId = useId();
+  return (
+    <li>
+      <label
+        className={`tap-row flex min-h-8 items-center gap-3 rounded-md px-2 py-1
+          has-[:checked]:bg-[var(--color-hover)] has-[:focus-visible]:outline-2
+          has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--ns-focus)]
+          ${disabled || paused ? "" : "cursor-pointer hover:bg-[var(--color-hover)]"}`}
+      >
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 aria-disabled:opacity-55"
+          checked={checked}
+          disabled={disabled}
+          aria-disabled={!disabled && paused ? true : undefined}
+          aria-describedby={descriptionId}
+          onChange={onChange}
+        />
+        <span className="grid size-5 shrink-0 place-items-center">
+          <PlatformLogo platform={platform} size={20} />
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm">
+          <ChannelAvatar url={avatarUrl} />
+          <span className="[overflow-wrap:anywhere]">{name}</span>
+          {connected && <CheckCircle2 size={14} className="shrink-0 text-[var(--color-ok)]" aria-hidden />}
+        </span>
+      </label>
+      <div id={descriptionId} className="pe-2 ps-[4.25rem] [overflow-wrap:anywhere]">
+        <span className="sr-only">{PLATFORM_NAMES[platform]}</span>
+        {children}
+      </div>
+    </li>
   );
 }
 

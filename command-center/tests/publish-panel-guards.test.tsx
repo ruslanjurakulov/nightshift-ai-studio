@@ -111,6 +111,21 @@ afterEach(() => {
   readStatus.mockReset();
 });
 
+it("lets owners choose a target by its visible name and keeps post links separate", () => {
+  const t = dictionaries.en.publish;
+  const published = request({ status: "published", result_url: "https://example.invalid/post" });
+  panel("en", { requests: [published] });
+  const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: "@night.owl", description: /TikTok/ });
+  expect(checkbox.labels?.[0]?.textContent).toBe("@night.owl");
+  expect(checkbox.checked).toBe(false);
+
+  fireEvent.click(screen.getByText("@night.owl", { exact: true }));
+  expect(checkbox.checked).toBe(true);
+  expect(checkbox.labels?.[0]?.contains(screen.getByRole("link", { name: t.openPost }))).toBe(false);
+  expect(screen.getByText(/Already on this YouTube channel/)).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "YouTube", exact: true })).toBeNull();
+});
+
 describe("publishing status refresh", () => {
   const t = dictionaries.en;
   const active = request({ status: "uploading" });
