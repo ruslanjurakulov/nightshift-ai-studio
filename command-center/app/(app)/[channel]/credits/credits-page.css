@@ -1,0 +1,9 @@
+.credits-page [data-equivalents] > span {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.credits-page [data-equivalents] > span > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

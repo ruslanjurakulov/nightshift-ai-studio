@@ -45,6 +45,7 @@ import { ownerRpcOn } from "@/lib/server/owner-rpc";
 import { readGrantWindow, readOwnerSecurity, readPriceHistory } from "@/lib/server/owner-reads";
 import { LEDGER_UNITS } from "@/lib/server/ledger-units";
 import { ledgerUnitMeanings } from "@/lib/server/ledger-unit-labels";
+import "./credits-page.css";
 
 const FAILED_READ = { state: "failed" as const };
 
@@ -183,7 +184,7 @@ export default async function CreditsPage() {
   const history = showHistory ? await readDodoPurchaseHistory(supabase, orgId) : null;
 
   return (
-    <div className="rhythm ns-open">
+    <div className="credits-page rhythm ns-open">
       <ScrollToHash />
       {header}
 
