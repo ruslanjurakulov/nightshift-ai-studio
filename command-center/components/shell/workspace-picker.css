@@ -1,5 +1,5 @@
 .workspace-picker-list {
-  --workspace-picker-width: 21rem;
+  --workspace-picker-width: 360px;
   z-index: 60;
   width: min(var(--workspace-picker-width), var(--radix-select-content-available-width));
   max-height: var(--radix-select-content-available-height);
@@ -12,7 +12,7 @@
   outline: none;
 }
 
-.workspace-picker-list[data-compact] { --workspace-picker-width: 13rem; }
+.workspace-picker-list[data-compact] { --workspace-picker-width: 240px; }
 
 .workspace-picker-list [data-radix-select-viewport] { padding: 4px; }
 
@@ -59,3 +59,13 @@
   place-items: center;
   color: var(--color-muted);
 }
+
+.workspace-picker-status {
+  max-width: 240px;
+  margin: 4px 0 0;
+  color: var(--color-warn);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace-picker-status:empty { margin: 0; }

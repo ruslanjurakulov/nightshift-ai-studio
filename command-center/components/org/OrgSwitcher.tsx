@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { LoaderCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { WorkspacePicker } from "@/components/shell/WorkspacePicker";
 import { ALL_CHANNELS_SLUG } from "@/lib/channels";
@@ -87,9 +88,13 @@ export function OrgSwitcher({
       <span className="truncate text-sm font-light" style={{ color: error ? "var(--color-fail)" : undefined }}>
         {current?.name ?? t.org.switcherLabel}
       </span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0 text-[var(--color-muted)]">
-        <path d="m6 9 6 6 6-6" />
-      </svg>
+      {workspacePicker && busy ? (
+        <LoaderCircle size={16} aria-hidden className="shrink-0 motion-safe:animate-spin" />
+      ) : (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0 text-[var(--color-muted)]">
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      )}
     </>
   );
 
@@ -106,7 +111,7 @@ export function OrgSwitcher({
         className={triggerClass}
         onChoose={choose}
         busy={busy}
-        error={error ? t.org.switchFailed : undefined}
+        error={error ? t.org.switchFailed : null}
       >
         {trigger}
       </WorkspacePicker>
