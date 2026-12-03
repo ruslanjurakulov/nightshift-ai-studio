@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { I18nContext } from "@/lib/i18n/public-context";
 import { fmt } from "@/lib/i18n";
+import { formatMonthDay } from "@/lib/date-format";
 import { clearAllCreateAttempts } from "@/lib/create-attempt-store";
 import { clearAllEditorDrafts } from "@/lib/editor-draft-store";
 import { useChannelPath } from "@/lib/channels-client";
@@ -120,7 +121,9 @@ export function planDetail(plan: AccountPlan, t: Dict, locale: string): string |
   if (plan.kind !== "plan" || !plan.status) return null;
   if (plan.status === "past_due") return t.plans.status.past_due;
   if (!plan.periodEnd) return t.plans.status[plan.status];
-  const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(new Date(plan.periodEnd));
+  const end = new Date(plan.periodEnd);
+  if (!Number.isFinite(end.getTime())) return t.plans.status[plan.status];
+  const date = formatMonthDay(end, locale);
   return plan.status === "canceled" || plan.cancelAtPeriodEnd ? fmt(t.plans.endsOn, { date }) : fmt(t.plans.renews, { date });
 }
 
