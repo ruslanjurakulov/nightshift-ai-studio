@@ -1,3 +1,12 @@
+.credits-page {
+  overflow-wrap: anywhere;
+}
+
+.credits-page .btn-quiet {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .credits-page [data-equivalents] > span {
   min-width: 0;
   max-width: 100%;
@@ -5,5 +14,10 @@
 
 .credits-page [data-equivalents] > span > span:last-child {
   white-space: normal;
-  overflow-wrap: anywhere;
+}
+
+@media (max-width: 450px) {
+  .app-shell .credits-page .bal-figure {
+    font-size: clamp(1.5rem, 18vw, 3rem);
+  }
 }
