@@ -30,8 +30,8 @@
   .customer-topbar-brand > a { justify-content: center; }
   .customer-topbar-actions { gap: 6px 8px; }
 
-  .customer-topbar-context button[aria-haspopup="listbox"],
-  .customer-topbar-actions button[aria-haspopup="listbox"],
+  .customer-topbar-context button:is([aria-haspopup="listbox"], [role="combobox"]),
+  .customer-topbar-actions button:is([aria-haspopup="listbox"], [role="combobox"]),
   .customer-topbar-project,
   .customer-topbar-search {
     min-width: 44px;

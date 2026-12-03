@@ -14,6 +14,7 @@ import { Wordmark } from "@/components/site/Wordmark";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
 import { LanguageSelector } from "@/components/LanguageSelector";
+import { WorkspaceLanguagePicker } from "@/components/shell/WorkspacePicker";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { NotificationsCenter } from "@/components/NotificationsCenter";
 import { NotificationBell } from "@/components/shell/NotificationBell";
@@ -141,8 +142,8 @@ export function Header({
                   <span aria-current="page" className="block [overflow-wrap:anywhere]">{hereLabel}</span>
                 </nav>
               )}
-              <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
-              <ChannelSwitcher channels={channels} selection={selection} />
+              <OrgSwitcher orgs={orgs} currentId={currentOrgId} workspacePicker />
+              <ChannelSwitcher channels={channels} selection={selection} workspacePicker />
             </div>
           )}
           <div className="customer-topbar-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
@@ -163,7 +164,7 @@ export function Header({
               <NotificationBell orgId={currentOrgId} channels={channels} />
             </div>
             <span className="hidden sm:contents">
-              <LanguageSelector />
+              <WorkspaceLanguagePicker />
             </span>
             {/* "+ New project": the projects shelf, where a project is started. A link: nothing is made or spent by it. */}
             {/* A span, not `hidden` on the key: .btn-sky sets its own display, which beats the utility. */}
@@ -212,9 +213,9 @@ export function Header({
         <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none sm:flex-nowrap sm:gap-3">
           <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
           <span className="hidden sm:contents">
-            <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
+            <OrgSwitcher orgs={orgs} currentId={currentOrgId} workspacePicker />
             <CreditBalanceChip account={account} />
-            <ChannelSwitcher channels={channels} selection={selection} />
+            <ChannelSwitcher channels={channels} selection={selection} workspacePicker />
             <button
               type="button"
               onClick={openPalette}
@@ -230,7 +231,7 @@ export function Header({
           </span>
           <NotificationsCenter scope={scope} />
           <span className="hidden sm:contents">
-            <LanguageSelector />
+            <WorkspaceLanguagePicker />
             <ThemeToggle />
             <span className="hidden md:contents">
               <ViewModeToggle showLabel compact />

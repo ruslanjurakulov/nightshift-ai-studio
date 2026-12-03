@@ -131,7 +131,7 @@ describe("Settings → Account", () => {
     expect(within(section).getByTestId("account-email").textContent).toBe(EMAIL);
     await waitFor(() => expect(within(section).getByTestId("account-plan").textContent).toContain("Creator"));
     expect(within(section).getByText("Night Owl")).toBeTruthy();
-    expect(within(section).getByRole("button", { name: en.common.language })).toBeTruthy();
+    expect(within(section).getByRole("combobox", { name: en.common.language })).toBeTruthy();
     expect(within(section).getByRole("button", { name: new RegExp(`^${en.common.theme}`) })).toBeTruthy();
     expect(within(section).getByRole("button", { name: en.common.signOut })).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith("/api/account", { cache: "no-store" });
