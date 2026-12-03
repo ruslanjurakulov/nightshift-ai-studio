@@ -205,9 +205,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // The breadcrumb names a channel the way the switcher does, by its name — the
   // URL carries a slug, which is not always the name the operator gave it.
-  const channelNames = Object.fromEntries(
-    channels.map((c) => [channelSlug(c, channels), c.name || c.channel_id]),
-  );
+  const channelSlugs = Object.fromEntries(channels.map((c) => [c.channel_id, channelSlug(c, channels)]));
+  const channelNames = Object.fromEntries(channels.map((c) => [channelSlugs[c.channel_id], c.name || c.channel_id]));
 
   const header = (
     <Header
@@ -274,7 +273,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 </div>
               </div>
             )}
-            <CommandPalette scope={scope} operator={frame} ownerCommand={ownerCommand} />
+            <CommandPalette scope={scope} channelSlugs={channelSlugs} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
             <InstallHint />
             <PendingSweep />

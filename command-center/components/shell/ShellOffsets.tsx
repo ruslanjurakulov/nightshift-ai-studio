@@ -15,19 +15,21 @@ export function ShellOffsets() {
     const root = document.documentElement;
     const header = document.querySelector<HTMLElement>("header.sticky");
     if (!header) return;
-    const measure = () => root.style.setProperty("--ns-shell-h", `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    const customerTopbar = header.hasAttribute("data-customer-topbar");
+    const measure = () => {
+      const height = Math.ceil(header.getBoundingClientRect().height);
+      const sticky = !customerTopbar || height <= window.innerHeight / 3;
+      if (customerTopbar) header.toggleAttribute("data-customer-topbar-sticky", sticky);
+      root.style.setProperty("--ns-shell-h", `${sticky ? height : 0}px`);
+    };
     measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => {
-        window.removeEventListener("resize", measure);
-        root.style.removeProperty("--ns-shell-h");
-      };
-    }
-    const ro = new ResizeObserver(measure);
-    ro.observe(header);
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(header);
     return () => {
-      ro.disconnect();
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      header.removeAttribute("data-customer-topbar-sticky");
       root.style.removeProperty("--ns-shell-h");
     };
   }, []);

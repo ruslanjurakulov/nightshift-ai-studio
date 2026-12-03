@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import "./shell/studio-appbar.css";
+import "./shell/customer-topbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { PROJECTS } from "@/lib/navigation";
@@ -114,61 +115,68 @@ export function Header({
 
   if (!operator) {
     const hereLabel = here && here in t.nav ? t.nav[here as keyof typeof t.nav] : null;
+    const hasContextPicker = orgs.length >= 2 || channels.length >= 2;
     return (
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">
-        <div className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
-          {/* Left: the N and where you are. From `lg` the sidebar carries the full lockup, so the bar keeps only the trail. */}
-          <nav aria-label={t.customerApp.shell.breadcrumb} className="flex min-w-0 shrink items-center gap-2">
+        <div className="customer-topbar-row flex min-h-10 flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
+          <div className="customer-topbar-brand flex min-w-0 items-center gap-2">
             <Link
               href={path("/home")}
               aria-label={t.brand.name}
-              className="tap-link inline-flex shrink-0 items-center text-[var(--color-fg)] [--wm-h:28px] lg:hidden"
+              className="tap-link inline-flex size-11 shrink-0 items-center justify-center text-[var(--color-fg)] [--wm-h:28px] sm:size-auto lg:hidden"
             >
               <Wordmark mark />
             </Link>
             {hereLabel && (
-              <span className="flex min-w-0 items-center gap-2 text-sm">
+              <nav aria-label={t.customerApp.shell.breadcrumb} className="hidden min-w-0 items-center gap-2 text-sm sm:flex">
                 <span aria-hidden className="text-[var(--color-muted)] lg:hidden">/</span>
                 <span aria-current="page" className="truncate font-medium text-[var(--color-fg)]">{hereLabel}</span>
-              </span>
+              </nav>
             )}
-          </nav>
-          {/* The organization and channel, when there is more than one to choose between (each renders nothing otherwise). */}
-          <div className="order-last flex w-full min-w-0 items-center gap-2 empty:hidden sm:order-none sm:w-auto">
-            <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
-            <ChannelSwitcher channels={channels} selection={selection} />
           </div>
-          <div className="ml-auto flex items-center gap-1 sm:gap-2">
-            <span className="hidden sm:contents">
-              <button
-                type="button"
-                onClick={openPalette}
-                aria-label={t.ops.palettePlaceholder}
-                className="btn-sky is-quiet pill h-10 gap-2 px-3.5"
-              >
-                <Search aria-hidden className="size-4" strokeWidth={2} />
-                <span className="hidden text-sm md:inline">{t.customerApp.shell.search}</span>
-                <span className="tnum pill border border-[var(--color-border)] px-1.5 text-xs">⌘K</span>
-              </button>
-            </span>
+          {(hereLabel || hasContextPicker) && (
+            <div className={`customer-topbar-context flex w-full min-w-0 flex-wrap items-center gap-2 sm:order-none sm:w-auto ${hasContextPicker ? "" : "sm:hidden"}`}>
+              {hereLabel && (
+                <nav aria-label={t.customerApp.shell.breadcrumb} className="min-w-0 text-sm font-medium leading-tight text-[var(--color-fg)] sm:hidden">
+                  <span aria-current="page" className="block [overflow-wrap:anywhere]">{hereLabel}</span>
+                </nav>
+              )}
+              <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
+              <ChannelSwitcher channels={channels} selection={selection} />
+            </div>
+          )}
+          <div className="customer-topbar-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={openPalette}
+              aria-label={t.ops.palettePlaceholder}
+              aria-haspopup="dialog"
+              className="customer-topbar-search btn-sky is-quiet pill size-11 shrink-0 justify-center gap-2 p-0 sm:h-10 sm:w-auto sm:px-3.5"
+            >
+              <Search aria-hidden className="size-4" strokeWidth={2} />
+              <span className="hidden text-sm md:inline">{t.customerApp.shell.search}</span>
+              <span className="tnum pill hidden border border-[var(--color-border)] px-1.5 text-xs sm:inline">⌘K</span>
+            </button>
             <CreditMenu account={account} plan={plan} stale={stale} />
             {/* The customer's own, database-backed inbox (migration 0064). */}
-            <NotificationBell orgId={currentOrgId} channels={channels} />
+            <div className="customer-topbar-icon contents">
+              <NotificationBell orgId={currentOrgId} channels={channels} />
+            </div>
             <span className="hidden sm:contents">
               <LanguageSelector />
             </span>
             {/* "+ New project": the projects shelf, where a project is started. A link: nothing is made or spent by it. */}
             {/* A span, not `hidden` on the key: .btn-sky sets its own display, which beats the utility. */}
             <span className="hidden md:contents">
-              <Link href={path(PROJECTS)} className="btn-sky pill h-10 items-center gap-1.5 px-3.5 text-sm font-medium" data-testid="topbar-new-project">
+              <Link href={path(PROJECTS)} className="customer-topbar-project btn-sky pill h-10 items-center gap-1.5 px-3.5 text-sm font-medium" data-testid="topbar-new-project">
                 <Plus aria-hidden className="size-4" strokeWidth={2.25} />
                 {t.customerApp.shell.newProject}
               </Link>
             </span>
             {/* Below `lg` there is no sidebar card: the account (and Owner mode, for the owner) is this round button. */}
-            <span className="lg:hidden">
+            <div className="customer-topbar-icon lg:hidden">
               <AccountMenu email={email} avatarV={avatarV} />
-            </span>
+            </div>
           </div>
         </div>
       </header>
