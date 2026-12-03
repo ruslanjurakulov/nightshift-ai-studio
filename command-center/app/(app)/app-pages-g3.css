@@ -342,10 +342,11 @@
     padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
   }
 
-  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal {
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal.sheet-enter {
     max-height: 100%;
     display: flex;
     flex-direction: column;
+    animation-name: scrim-in;
   }
 
   :where(.app-shell:not(:has([data-studio-bar]))) :is(.g3-pal-head, .g3-pal-foot) {
@@ -357,7 +358,7 @@
     overscroll-behavior: contain;
   }
 
-  :where(.app-shell:not(:has([data-studio-bar]))) .g3-help {
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-help.sheet-enter {
     display: block;
     overflow-y: auto;
     overscroll-behavior: contain;
