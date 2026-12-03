@@ -184,6 +184,7 @@ export function MediaLibrary({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [comparison, setComparison] = useState<{ ids: readonly [string, string]; origin: string } | null>(null);
+  const comparisonHintId = useId();
   const compareButton = useRef<HTMLButtonElement>(null);
   const comparisonAfterClose = useRef<(() => void) | null>(null);
   const closeComparison = useCallback(() => {
@@ -439,6 +440,12 @@ export function MediaLibrary({
   const comparisonAllowed = selecting && !viewerId && !dialog;
   const comparisonOrigin = typeof window === "undefined" ? "" : window.location.origin;
   const compareReady = comparisonAllowed ? savedAssetComparisonInput(shown, [...selected], comparisonOrigin) : null;
+  let comparisonHint: string | undefined;
+  if (compareReady && !compareReady.ok) {
+    if (selected.size !== 2) comparisonHint = tm.comparisonSelection.selectTwo;
+    else if (compareReady.error === "not_image") comparisonHint = tm.comparisonSelection.imagesOnly;
+    else comparisonHint = tm.comparisonSelection.differentPair;
+  }
   const comparisonInput = comparison && comparisonAllowed && comparison.ids.every((id) => selected.has(id))
     ? savedAssetComparisonInput(shown, comparison.ids, comparison.origin) : null;
   const comparisonOpen = Boolean(comparisonInput?.ok);
@@ -1367,10 +1374,15 @@ export function MediaLibrary({
                 style={{ background: "var(--color-panel)", borderColor: "var(--ns-rule-strong)", boxShadow: "0 -8px 20px color-mix(in srgb, var(--color-fg) 14%, transparent)" }}
                 data-library-selection
               >
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-semibold" role="status" aria-live="polite" aria-atomic="true">
-                    {fmt(tm.selectedCount, { n: selected.size })}
-                  </span>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+                  <div className="min-w-0" role="status" aria-live="polite" aria-atomic="true">
+                    <div className="text-sm font-semibold">{fmt(tm.selectedCount, { n: selected.size })}</div>
+                    {comparisonHint && (
+                      <div id={comparisonHintId} className="mt-0.5 text-xs leading-snug text-[var(--color-muted)]">
+                        {comparisonHint}
+                      </div>
+                    )}
+                  </div>
                   {shown.length > 0 && (
                     <button
                       type="button"
@@ -1383,6 +1395,7 @@ export function MediaLibrary({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button ref={compareButton} type="button" className="btn-quiet" disabled={!compareReady?.ok}
+                    aria-describedby={comparisonHint ? comparisonHintId : undefined}
                     onClick={() => {
                       if (!compareReady?.ok) return;
                       setComparison({ ids: [compareReady.left.id, compareReady.right.id], origin: comparisonOrigin });

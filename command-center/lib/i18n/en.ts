@@ -4591,6 +4591,11 @@ export const en = {
   },
   media: {
     comparison: {"action": "Compare images", "title": "Compare saved images", "left": "First image", "right": "Second image", "unnamed": "Unnamed image", "unavailable": "Preview unavailable", "dismiss": "Close comparison", "version": "Version {n}"},
+    comparisonSelection: {
+      selectTwo: "Select exactly two images to compare.",
+      imagesOnly: "Only images can be compared. Select two images.",
+      differentPair: "These files can’t be compared. Select a different pair.",
+    },
     title: "Library",
     subtitle: "Images, video, audio and captions of {org}: uploaded here or made by Nightshift.",
     notEnabled: "The media library is not enabled on this deployment yet (migration 0038 has not been applied).",
