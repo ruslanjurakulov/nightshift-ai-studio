@@ -171,7 +171,12 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         ) : (
           <>
             <p className="px-4 pt-3 text-xs leading-relaxed text-[var(--color-muted)]">{t.held.note}</p>
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+              role="region"
+              aria-labelledby={HELD_HEADING}
+              tabIndex={0}
+            >
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted)]">
