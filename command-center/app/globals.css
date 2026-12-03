@@ -852,6 +852,7 @@ option {
 }
 .app-shell:has(.ns-tabbar) .install-hint { bottom: calc(env(safe-area-inset-bottom) + 4.75rem); }
 .app-shell:has(.studio-dock:not([data-at-top="true"])) .install-hint,
+.app-shell:has([data-customer-topbar] [role="dialog"]) .install-hint,
 .app-shell:has([data-bottom-bar]) .install-hint { display: none; }
 /* /create's pinned composer owns the bottom strip on a phone: the tip waits for another page. */
 @media (max-width: 1023.98px) {
