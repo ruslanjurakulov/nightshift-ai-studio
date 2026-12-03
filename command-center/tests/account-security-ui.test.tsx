@@ -106,6 +106,10 @@ describe("Change password", () => {
     fillAll("", "longenough1");
     await submit();
     expect(alertText()).toContain(en.accountSecurity.errPasswordRequired);
+    const field = screen.getByLabelText(en.accountSecurity.currentPassword);
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     expect(h.signIn).not.toHaveBeenCalled();
   });
 
@@ -117,6 +121,9 @@ describe("Change password", () => {
     fillAll("old-password", "longenough1", "longenough2");
     await submit();
     expect(alertText()).toContain(en.signup.errMismatch);
+    const field = screen.getByLabelText(en.accountSecurity.confirmPassword);
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     fillAll("longenough1", "longenough1");
     await submit();
     expect(alertText()).toContain(en.accountSecurity.errUnchanged);
@@ -138,6 +145,27 @@ describe("Change password", () => {
     expect(h.signIn).toHaveBeenCalledTimes(5);
     expect(h.update).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Invalid login credentials");
+  });
+
+  it("keeps the pending action focused and keeps a manually moved focus on rejection", async () => {
+    let finish!: (result: { error: { code: string } }) => void;
+    h.signIn.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    show();
+    fillAll("wrong-password", "longenough1");
+    const button = screen.getByRole("button", { name: en.accountSecurity.passwordSubmit });
+    button.focus();
+    await submit();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect((screen.getByLabelText(en.accountSecurity.currentPassword) as HTMLInputElement).readOnly).toBe(true);
+    await click(en.accountSecurity.passwordSaving);
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+    const outside = screen.getByLabelText(en.signup.handleLabel);
+    outside.focus();
+    await act(async () => finish({ error: { code: "invalid_credentials" } }));
+    expect(document.activeElement).toBe(outside);
+    expect(alertText()).toBe(en.accountSecurity.errPasswordWrong);
+    expect(h.update).not.toHaveBeenCalled();
   });
 
   it("re-authenticates first, then updates, then signs the OTHER sessions out", async () => {
