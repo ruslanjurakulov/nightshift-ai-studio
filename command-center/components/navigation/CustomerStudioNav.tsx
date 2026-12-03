@@ -55,7 +55,7 @@ function StudioLinks() {
   const PlaceIcon = place?.icon ?? Grid2X2;
 
   return (
-    <nav aria-label={t.studioCanvas.rail.label} className="studio-workspace-nav">
+    <nav aria-label={t.studioCanvas.rail.label} className="studio-workspace-nav" data-workbench={workbench ? "" : undefined}>
       <div
         className="studio-workspace-bar"
         data-single-mode={modes.length === 1 ? "" : undefined}

@@ -53,6 +53,17 @@
 .studio-workspace-menu .studio-workspace-link { display: flex; justify-content: flex-start; }
 .studio-workspace-menu .studio-workspace-link > svg:last-child:not(:first-child) { margin-inline-start: auto; }
 
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-bar { flex-wrap: wrap; }
+.studio-workspace-nav:not([data-workbench]) :is(.studio-workspace-modes, .studio-workspace-places) {
+  min-inline-size: 0;
+  flex-wrap: wrap;
+}
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-link {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-link > span { min-inline-size: 0; }
+
 /* The customer has the same mode links in the workspace row. Operator and standalone project bars keep their own. */
 .app-shell:has(.studio-workspace-nav) .cv-pbar .cv-seg,
 main:has(.studio-workspace-nav) .studio-shelf-view > .studio-back-link { display: none; }

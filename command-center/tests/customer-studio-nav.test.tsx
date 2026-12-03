@@ -29,7 +29,9 @@ function open(page: string, operator = false, aiChat = false, filmStudio = false
 describe("Studio section navigation", () => {
   it("keeps creation and the customer's work reachable in the selected channel", () => {
     open("/chronos/library?folder=saved");
-    const nav = within(screen.getByRole("navigation", { name: "Studio navigation" }));
+    const workspaceNav = screen.getByRole("navigation", { name: "Studio navigation" });
+    expect(workspaceNav.hasAttribute("data-workbench")).toBe(false);
+    const nav = within(workspaceNav);
     expect(nav.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/chronos/studio", "/chronos/create", "/chronos/studio?shelf=projects", "/chronos/library", "/chronos/trends",
     ]);
@@ -84,7 +86,9 @@ describe("Studio section navigation", () => {
     [`/nova/studio?film=${film}`, "Canvas"],
   ])("keeps the same project across workspaces at %s", (url, current) => {
     open(url, false, false, true);
-    const nav = within(screen.getByRole("navigation"));
+    const workspaceNav = screen.getByRole("navigation");
+    expect(workspaceNav.hasAttribute("data-workbench")).toBe(true);
+    const nav = within(workspaceNav);
     expect(nav.getByRole("link", { current: "page" }).textContent).toBe(current);
     expect(nav.getByRole("link", { name: "Canvas" }).getAttribute("href")).toBe(`/nova/studio?film=${film}`);
     expect(nav.getByRole("link", { name: "Live view" }).getAttribute("href")).toBe(`/nova/studio?view=live&film=${film}`);

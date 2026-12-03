@@ -56,7 +56,7 @@ export function PageNav() {
         <ArrowLeft aria-hidden className="size-4" />
       </button>
       <nav aria-label={t.navigation.breadcrumb} className="min-w-0">
-        <ol className="flex min-w-0 items-center gap-1 text-xs text-[var(--color-muted)]">
+        <ol className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-[var(--color-muted)]">
           {crumbs.map((crumb, i) => {
             const last = i === crumbs.length - 1;
             const label = crumbLabel(crumb, t, channelName, locale);
@@ -66,19 +66,19 @@ export function PageNav() {
             return (
               <li
                 key={`${crumb.kind}:${i}`}
-                className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 items-center gap-1 ${last ? "" : "shrink-0"}`}
+                className={`${hideOnPhone ? "hidden sm:flex" : "flex"} min-w-0 max-w-full items-center gap-1`}
               >
                 {i > 0 && <ChevronRight aria-hidden className="size-3 shrink-0 opacity-60" />}
                 {last ? (
-                  <span aria-current="page" className="truncate text-[var(--color-fg)]">
+                  <span aria-current="page" className="min-w-0 text-[var(--color-fg)] [overflow-wrap:anywhere]">
                     {label}
                   </span>
                 ) : crumb.kind === "channel" ? (
-                  <span className="max-w-[10rem] truncate">{label}</span>
+                  <span className="min-w-0 max-w-[10rem] [overflow-wrap:anywhere]">{label}</span>
                 ) : (
                   <Link
                     href={crumb.href}
-                    className="max-w-[12rem] truncate rounded py-[0.8125rem] transition-colors max-sm:min-w-11 sm:py-0 pointer-coarse:min-w-11 pointer-coarse:py-[0.8125rem] hover:text-[var(--color-fg)]"
+                    className="min-w-0 max-w-[12rem] rounded py-[0.8125rem] transition-colors [overflow-wrap:anywhere] max-sm:min-w-11 sm:py-0 pointer-coarse:min-w-11 pointer-coarse:py-[0.8125rem] hover:text-[var(--color-fg)]"
                   >
                     {label}
                   </Link>
