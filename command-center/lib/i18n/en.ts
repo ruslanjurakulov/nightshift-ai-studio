@@ -1272,7 +1272,7 @@ export const en = {
     thViewsDay: "Views/day",
     thEngagement: "Engagement",
     thAvgDur: "Avg view dur.",
-    note: "Note: CTR, impressions and subscribers are N/A — not captured by the current pipeline. Retention is shown as average view duration (retention proxy), the honest metric the schema stores.",
+    note: "Engagement uses videos with recorded views, likes and comments. Average view duration is used as a measure of retention.",
   },
   feedback: {
     title: "Feedback Loop",
