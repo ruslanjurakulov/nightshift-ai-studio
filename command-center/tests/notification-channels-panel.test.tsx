@@ -134,4 +134,31 @@ describe("NotificationChannels", () => {
     fireEvent.change(screen.getByLabelText(dictionaries.en.notifyChannels.language), { target: { value: "uz" } });
     await waitFor(() => expect(calls[0].body).toEqual({ id: ID, action: "locale", locale: "uz" }));
   });
+
+  it.each(["locale", "test", "preference"] as const)("keeps focus on %s during an unsuccessful request", async (kind) => {
+    let release!: (value: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    mount([chat()]);
+    const t = dictionaries.en.notifyChannels;
+    const control = kind === "locale"
+      ? screen.getByRole("combobox", { name: t.language })
+      : kind === "test"
+        ? screen.getByRole("button", { name: t.sendTest })
+        : screen.getByRole("switch", { name: t.events.credits_low });
+    const activate = () => {
+      if (kind === "locale") fireEvent.change(control, { target: { value: "uz" } });
+      else fireEvent.click(control);
+    };
+    control.focus();
+    activate();
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(control);
+    activate();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release(new Response(JSON.stringify({ error: "failed" }), { status: 503 }));
+    expect((await screen.findByRole("alert")).textContent).toBe(t.errors.failed);
+    expect(control.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(control);
+  });
 });
