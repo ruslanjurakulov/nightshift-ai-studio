@@ -156,7 +156,9 @@ export function MediaLibrary({
   const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<string | null>(null);
-  const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
+  const [readFailure, setReadFailure] = useState<{ folder: string | null; query: string } | null>(() =>
+    initial?.error ? { folder: initial.folder ?? null, query: initial.query ?? "" } : null,
+  );
   const [retrying, setRetrying] = useState(false);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
   const [fileErrors, setFileErrors] = useState<{ failed: number; n: number; list: string[] } | null>(null);
@@ -326,20 +328,20 @@ export function MediaLibrary({
       const res = await fetch(`/api/media?${q.toString()}`, { cache: "no-store" });
       if (seq !== readSeq.current) return false;
       if (!res.ok) {
-        setReadFailed(true);
+        setReadFailure({ folder, query: serverQuery });
         return false;
       }
       const next = (await res.json()) as MediaLibraryData;
       if (seq !== readSeq.current) return false;
       if (!next.available || next.error) {
-        setReadFailed(true);
+        setReadFailure({ folder, query: serverQuery });
         return false;
       }
       setData(next);
-      setReadFailed(false);
+      setReadFailure(null);
       return true;
     } catch {
-      if (seq === readSeq.current) setReadFailed(true);
+      if (seq === readSeq.current) setReadFailure({ folder, query: serverQuery });
       return false;
     }
   }, [orgId, folder, serverQuery]);
@@ -374,16 +376,16 @@ export function MediaLibrary({
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // The server is asked to search only when one page does not hold the whole
-  // library (or a server search is already showing): otherwise everything is
-  // here and the box narrows it at once.
-  const searchOnServer = Boolean(data?.truncated) || serverQuery !== "";
+  // A complete, unfiltered response can be searched locally. A partial or
+  // filtered response still needs the server, including when clearing search.
+  const searchOnServer = Boolean(data?.truncated || data?.query || serverQuery);
+  const requestedQuery = searchOnServer ? cleanSearch(view.query).slice(0, SEARCH_MAX) : "";
+  const readFailed = readFailure !== null && readFailure.folder === folder && readFailure.query === requestedQuery;
   useEffect(() => {
-    const q = cleanSearch(view.query).slice(0, SEARCH_MAX);
-    if (!searchOnServer || q === serverQuery) return;
-    const timer = setTimeout(() => setServerQuery(q), SEARCH_DEBOUNCE_MS);
+    if (requestedQuery === serverQuery) return;
+    const timer = setTimeout(() => setServerQuery(requestedQuery), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [view.query, searchOnServer, serverQuery]);
+  }, [requestedQuery, serverQuery]);
 
   // After a dialog whose opener has gone (a moved selection, a deleted folder):
   // focus lands somewhere that still exists rather than on <body>.
@@ -404,7 +406,8 @@ export function MediaLibrary({
   // The answer on screen may still be the last folder's for a moment: narrow
   // it here too, so a folder never shows a file that is not in it.
   const assets = useMemo(() => inFolder(data?.assets ?? [], foldersOn ? folder : null), [data, foldersOn, folder]);
-  const waitingForView = Boolean(data) && ((foldersOn && (data?.folder ?? null) !== folder) || (data?.query ?? "") !== serverQuery);
+  const waitingForSearch = Boolean(data) && (serverQuery !== requestedQuery || (data?.query ?? "") !== requestedQuery);
+  const waitingForView = Boolean(data) && (waitingForSearch || (foldersOn && (data?.folder ?? null) !== folder));
   const switching = waitingForView && !readFailed;
   const counts = useMemo(() => countByFilter(assets), [assets]);
   const shown = useMemo(() => visibleAssets(assets, view, (k) => tm.kinds[k], locale), [assets, view, tm, locale]);
@@ -1024,7 +1027,7 @@ export function MediaLibrary({
             />
           )}
 
-          <section className="flex min-w-0 flex-1 flex-col gap-3" aria-labelledby={headingId} aria-busy={switching || undefined}>
+          <section className="flex min-w-0 flex-1 flex-col gap-3" aria-labelledby={headingId}>
             {foldersOn ? (
               <div className="flex min-w-0 items-start justify-between gap-3" data-folder-header>
                 <div className="flex min-w-0 flex-col gap-0.5">
@@ -1120,16 +1123,23 @@ export function MediaLibrary({
               </p>
             )}
             {truncatedLine && <p className="m-0 text-xs text-[var(--color-muted)]" data-library-truncated>{truncatedLine}</p>}
-            {switching && serverQuery !== "" && (
-              <p className="m-0 text-xs text-[var(--color-muted)]">{tf.searching}</p>
-            )}
+            <p role="status" className={switching && waitingForSearch ? "m-0 text-xs text-[var(--color-muted)]" : "sr-only"}>
+              {switching && waitingForSearch ? tf.searching : ""}
+            </p>
 
-            {waitingForView && readFailed ? null : folderEmpty ? (
+            {waitingForSearch || (waitingForView && readFailed) ? null : folderEmpty ? (
               <div className="panel flex flex-col items-center gap-3 px-6 py-10 text-center" data-folder-empty>
                 <p className="m-0 max-w-[46ch] text-sm leading-relaxed text-[var(--color-muted)]">
                   {canEditFolders ? tf.emptyFolder : tf.emptyFolderReadOnly}
                 </p>
-                <button type="button" onClick={() => chooseFolder(null)} className="btn-quiet">
+                <button
+                  type="button"
+                  onClick={() => {
+                    focusNext.current = () => allButton.current ?? searchInput.current ?? libraryRegion.current;
+                    chooseFolder(null);
+                  }}
+                  className="btn-quiet"
+                >
                   {tf.allFiles}
                 </button>
               </div>
@@ -1154,7 +1164,7 @@ export function MediaLibrary({
                 )}
               </div>
             ) : (
-              <div className={`transition-opacity ${switching ? "opacity-60" : ""}`}>
+              <div aria-busy={switching || undefined} className={`transition-opacity ${switching ? "opacity-60" : ""}`}>
                 <ContactSheet label={tm.title} min={150}>
                   {progress && (
                     <Frame aspect="1 / 1" data-upload-local body={<span className="block truncate text-sm" title={progress.name}>{progress.name}</span>}>
