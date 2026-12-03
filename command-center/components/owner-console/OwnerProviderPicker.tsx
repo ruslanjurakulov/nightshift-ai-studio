@@ -1,5 +1,4 @@
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
 import { fill } from "@/lib/owner-analytics/format";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
@@ -14,6 +13,7 @@ export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
   const previous = lines.at(selectedIndex - 1);
   const next = lines[selectedIndex + 1] ?? lines[0];
   if (lines.length < 2 || !selected || !previous || !next) return null;
+  const providerLink = (line: PlanLine) => `${href(line)}#provider-monitor`;
 
   return (
     <div className="oc-provider-controls">
@@ -22,19 +22,19 @@ export function OwnerProviderPicker({ lines, selectedIndex, href, m }: {
         <ul>
           {lines.map((line) => (
             <li key={line.provider}>
-              <Link href={href(line)} className="oc-tool" scroll={false} aria-current={line === selected ? "true" : undefined}>
+              <a href={providerLink(line)} className="oc-tool" aria-current={line === selected ? "true" : undefined}>
                 <bdi>{line.name}</bdi>
-              </Link>
+              </a>
             </li>
           ))}
         </ul>
       </details>
-      <Link href={href(previous)} className="oc-tool" scroll={false} aria-label={fill(m.previousProvider, { name: previous.name })}>
+      <a href={providerLink(previous)} className="oc-tool" aria-label={fill(m.previousProvider, { name: previous.name })}>
         <ChevronLeft size={15} aria-hidden />
-      </Link>
-      <Link href={href(next)} className="oc-tool" scroll={false} aria-label={fill(m.nextProvider, { name: next.name })}>
+      </a>
+      <a href={providerLink(next)} className="oc-tool" aria-label={fill(m.nextProvider, { name: next.name })}>
         <ChevronRight size={15} aria-hidden />
-      </Link>
+      </a>
     </div>
   );
 }

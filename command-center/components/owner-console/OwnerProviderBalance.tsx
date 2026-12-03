@@ -39,7 +39,7 @@ export function OwnerProviderBalance({ providers, c, locale, selected, controls,
     : null;
 
   return (
-    <section className="oc-card oc-provider-watch">
+    <section id="provider-monitor" className="oc-card oc-provider-watch" tabIndex={-1}>
       <div className="oc-chart-head"><h2 className="oc-h2"><Wallet size={16} aria-hidden />{title ?? m.balanceWatch}</h2>{controls}</div>
       {providers.state === "unknown" ? <Gap why={providers.why} f={f} /> : current ? (
         <>
