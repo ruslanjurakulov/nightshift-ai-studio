@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/ui";
 import { Chip, ChipRow } from "@/components/ui/Chip";
@@ -37,6 +37,7 @@ export function SeriesBoard({
   canEdit?: boolean;
 }) {
   const router = useRouter();
+  const formId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -118,15 +119,19 @@ export function SeriesBoard({
           {s.create}
         </h2>
         <div className="grid grid-cols-1 gap-4">
-          <label className={label}>
-            <span className="g2-label">{s.name}</span>
+          <div className={label}>
+            <label htmlFor={`${formId}-name`} className="g2-label">{s.name}</label>
             <input
+              id={`${formId}-name`}
               className={input}
               value={form.name}
-              placeholder={s.namePh}
+              aria-describedby={`${formId}-name-example`}
               onChange={(e) => set("name", e.target.value)}
             />
-          </label>
+            <p id={`${formId}-name-example`} className="m-0 text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">
+              {s.namePh}
+            </p>
+          </div>
           <SeriesChannelField
             label={s.channel}
             channels={channels}
@@ -138,10 +143,19 @@ export function SeriesBoard({
               <span className="g2-label">{s.niche}</span>
               <input className={input} value={form.niche} onChange={(e) => set("niche", e.target.value)} />
             </label>
-            <label className={label}>
-              <span className="g2-label">{s.format}</span>
-              <input className={input} value={form.format} placeholder={s.formatPh} onChange={(e) => set("format", e.target.value)} />
-            </label>
+            <div className={label}>
+              <label htmlFor={`${formId}-format`} className="g2-label">{s.format}</label>
+              <input
+                id={`${formId}-format`}
+                className={input}
+                value={form.format}
+                aria-describedby={`${formId}-format-example`}
+                onChange={(e) => set("format", e.target.value)}
+              />
+              <p id={`${formId}-format-example`} className="m-0 text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">
+                {s.formatPh}
+              </p>
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
