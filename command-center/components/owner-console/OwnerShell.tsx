@@ -38,6 +38,7 @@ export function OwnerShell({
   const menu = useRef<HTMLDivElement>(null);
   const accountPanel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const mobileHeader = useRef<HTMLElement>(null);
   const row = useRef<HTMLElement>(null);
 
   // On a phone the current section can sit past the edge of the scrolling row: bring it into view (instantly, so reduced
@@ -63,6 +64,28 @@ export function OwnerShell({
       document.removeEventListener("pointerdown", onDown);
     };
   }, [open]);
+
+  useEffect(() => {
+    const header = mobileHeader.current;
+    if (!header) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const height = Math.ceil(header.getBoundingClientRect().height);
+      // An enlarged header should scroll away when it would otherwise occupy much of the screen.
+      const inFlow = height > window.innerHeight / 3;
+      header.toggleAttribute("data-oc-top-in-flow", inFlow);
+      root.style.setProperty("--oc-sticky-height", `${inFlow ? 0 : height}px`);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(header);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      root.style.removeProperty("--oc-sticky-height");
+    };
+  }, []);
 
   const links = <OwnerSectionLinks nav={c.nav} current={current} className="oc-link" />;
 
@@ -93,7 +116,7 @@ export function OwnerShell({
         </div>
       </aside>
 
-      <header className="oc-top">
+      <header className="oc-top" ref={mobileHeader}>
         <div className="oc-top-row">
           <span className="oc-brand">
             <Wordmark mark height={23} />
@@ -146,7 +169,21 @@ export function OwnerShell({
             {dashboard && <OwnerDesktopControls />}
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="oc-main">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="oc-main"
+          onFocus={(event) => {
+            const header = mobileHeader.current;
+            const target = event.target;
+            if (!header || !(target instanceof HTMLElement) || getComputedStyle(header).position !== "sticky") return;
+            // A focus target already within the viewport can still be covered by the sticky bar.
+            const bottom = header.getBoundingClientRect().bottom;
+            if (bottom > 0 && target.getBoundingClientRect().top < bottom) {
+              target.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+            }
+          }}
+        >
           {children}
         </main>
       </div>
