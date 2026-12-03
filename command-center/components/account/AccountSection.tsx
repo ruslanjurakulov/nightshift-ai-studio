@@ -8,6 +8,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
 import { useChannelPath } from "@/lib/channels-client";
 import { AvatarUploader } from "@/components/account/AvatarUploader";
+import { AccountSwitcher } from "@/components/account/AccountSwitcher";
+import { useShell } from "@/components/shell/ShellContext";
 import { AccountSummaryRefresh, ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
 
 /**
@@ -34,6 +36,7 @@ export function AccountSection({
   showInvite?: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { operator, ownerSwitch } = useShell();
   const path = useChannelPath();
   const signOut = useSignOut();
   const { data, state, refresh } = useAccountSummary(true);
@@ -50,6 +53,12 @@ export function AccountSection({
         </h2>
         <p className="g5-sub">{t.account.sectionSub}</p>
       </div>
+
+      {ownerSwitch && (
+        <div className="lg:hidden">
+          <AccountSwitcher current={operator ? "owner" : "user"} />
+        </div>
+      )}
 
       <AccountSummaryRefresh state={state} refresh={refresh} data={data} />
 
