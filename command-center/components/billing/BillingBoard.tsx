@@ -235,7 +235,7 @@ function ElevenLabsPanel({ runway, unknown }: { runway: RunwayView | null; unkno
           {fmt(t.billing.checked, { when: relativeTime(runway.checkedAt, locale) })}
         </span>
       </div>
-      <p className="g5-figure">{fmt(t.billing.elevenMinutes, { minutes: n0(runway.minMinutes, locale) })}</p>
+      <p className="g5-figure [overflow-wrap:anywhere]">{fmt(t.billing.elevenMinutes, { minutes: n0(runway.minMinutes, locale) })}</p>
       <p className="g5-sub" style={{ marginTop: 0 }}>
         {runway.minVideos !== null && runway.perVideoChars !== null
           ? fmt(t.billing.elevenVideos, { videos: n0(runway.minVideos, locale), chars: n0(runway.perVideoChars, locale) })

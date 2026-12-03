@@ -43,7 +43,7 @@ export function LogViewer({ rows }: { rows: SystemEventRow[] }) {
   });
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="g4-log-viewer flex h-full flex-col">
       <div className="g4-logtools">
         <input
           type="search"
