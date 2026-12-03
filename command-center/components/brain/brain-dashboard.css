@@ -272,7 +272,7 @@
 .brain-chart-details summary, .brain-retention summary { padding-block: 6px; cursor: pointer; }
 .brain-chart-details dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
   gap: 6px 12px;
   margin: 0;
 }
