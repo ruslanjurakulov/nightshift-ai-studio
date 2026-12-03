@@ -112,7 +112,9 @@ export function ReadRetryButton({
       >
         {busy ? t.common.retrying : reload?.label ?? t.common.retry}
       </button>
-      {reload && <p role="status" className="text-sm text-[var(--color-muted)]">{reload.message}</p>}
+      {canReload && (
+        <p role="status" className={reload ? "text-sm text-[var(--color-muted)]" : "sr-only"}>{reload?.message}</p>
+      )}
     </>
   );
 }

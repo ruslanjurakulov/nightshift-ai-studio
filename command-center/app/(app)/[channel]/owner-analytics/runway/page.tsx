@@ -2,7 +2,7 @@ import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owne
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { RunwayVolume } from "@/components/owner-analytics/RunwayVolume";
-import { RetryButton } from "@/components/owner-analytics/Controls";
+import { ReportReadWarning } from "@/components/owner-analytics/ReportReadWarning";
 import { readRunway } from "@/lib/server/owner-runway";
 import { providerRunways } from "@/lib/owner-analytics/runway";
 import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/runway-tables";
@@ -68,9 +68,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
         </p>
       )}
       {(data.topupsUnread || data.balancesUnread || data.studioUnread || data.probesUnread || data.pipelineUnread || data.settings === null) && (
-        <div className="oa-note" data-tone="warn" role="status">
-          {d.runwayPartialRead} <RetryButton label={d.retry} />
-        </div>
+        <ReportReadWarning message={d.runwayPartialRead} retryFocusId="oa-runway-providers-title" />
       )}
       {data.activity.missing && (
         <p className="oa-note" data-tone="warn" role="status">
@@ -86,7 +84,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
       {data.horizonCapped && <p className="oa-note" data-tone="warn">{d.runwayHorizon}</p>}
 
       <section className="oa-card">
-        <CardHead title={d.runwayProviders} what="runway.providers" ctx={ctx} />
+        <CardHead title={d.runwayProviders} what="runway.providers" ctx={ctx} headingId="oa-runway-providers-title" />
         <DataTable
           table={runwayProvidersTable(d, rows, nowMs, ctx.present)}
           id="oa-runway-providers" label={d.runwayProviders}

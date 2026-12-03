@@ -2,8 +2,7 @@
 
 /**
  * The forecast panel. Sliders start from what was measured (each says "measured, from N" or "assumption"), the projection is
- * recomputed in the browser as they move — arithmetic only, nothing is fetched, saved or spent — and the chart draws measured
- * MRR solid and every projected line dashed and labelled.
+ * recomputed in the browser as they move. The chart draws measured MRR solid and every projected line dashed and labelled.
  */
 
 import { ReportTableRegion } from "./ReportTableRegion";

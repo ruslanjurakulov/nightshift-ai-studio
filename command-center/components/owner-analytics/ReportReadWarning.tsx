@@ -32,27 +32,30 @@ export function restoreReportReload(): ForecastOverrides | undefined {
   return saved.forecast;
 }
 
-export function RestoreCostReportFocus() {
+export function RestoreReportFocus() {
   useEffect(() => { restoreReportReload(); }, []);
   return null;
 }
 
-export function ReportReadWarning({ message, retryFocusId, forecast }: {
+export function ReportReadWarning({ message, retryFocusId, forecast, unsavedForms, role = "status" }: {
   message: string;
   retryFocusId?: string;
   forecast?: ForecastOverrides;
+  unsavedForms?: boolean;
+  role?: "status" | "alert";
 }) {
   const { t: { ownerAnalytics: d } } = useI18n();
+  const retryMessage = forecast ? d.reportRetryDelayedWithAssumptions : unsavedForms ? d.reportRetryDelayedWithForms : d.reportRetryDelayed;
   return (
     <div>
-      <p className="oa-note" data-tone="warn" role="status">{message}</p>
+      <p className="oa-note" data-tone="warn" role={role}>{message}</p>
       {retryFocusId && (
         <div className="oa-export">
           <ReadRetryButton
             retryFocusId={retryFocusId}
             reloadAfterStall={{
               label: d.reopenReport,
-              message: forecast ? d.reportRetryDelayed : d.reportRetryDelayedWithForms,
+              message: retryMessage,
               onReload: (focused) => {
                 const saved: ReportReload = {
                   href: window.location.href,
