@@ -145,13 +145,12 @@ export async function fetchSocialAccounts(orgId: string | null): Promise<{ avail
 }
 
 /**
- * Instagram / TikTok accounts of the organization being viewed, in the header
- * list's shape. lib/connectedAccounts.ts (YouTube channels) merges these:
- *   return [...youtube, ...(await listConnectedSocialAccounts())];
+ * Instagram / TikTok accounts of the organization being viewed, in the
+ * account menu's shape. Keep failed reads distinct from an empty workspace.
  */
-export async function listConnectedSocialAccounts(): Promise<ConnectedSocialAccount[]> {
+export async function readConnectedSocialAccounts(): Promise<{ available: boolean; accounts: ConnectedSocialAccount[] }> {
   const org = await getOrgContext();
-  if (!org.supported || !org.current) return [];
-  const { rows } = await fetchSocialAccounts(org.current.id);
-  return toConnectedAccounts(rows);
+  if (!org.supported || !org.current) return { available: true, accounts: [] };
+  const { available, rows } = await fetchSocialAccounts(org.current.id);
+  return { available, accounts: toConnectedAccounts(rows) };
 }

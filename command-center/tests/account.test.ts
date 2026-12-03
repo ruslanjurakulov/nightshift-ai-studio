@@ -318,6 +318,12 @@ describe("credits spent", () => {
 });
 
 describe("coerceAccountSummary", () => {
+  it("keeps an explicit connection read failure and accepts older response shapes", () => {
+    expect(coerceAccountSummary({ socialAccountsUnavailable: true })?.socialAccountsUnavailable).toBe(true);
+    expect(coerceAccountSummary({ socialAccountsUnavailable: "true" })?.socialAccountsUnavailable).toBeUndefined();
+    expect(coerceAccountSummary({ accounts: [] })?.socialAccountsUnavailable).toBeUndefined();
+  });
+
   it("keeps real values and turns anything malformed into unknown / —", () => {
     const s = coerceAccountSummary({
       email: "a@b.co",
