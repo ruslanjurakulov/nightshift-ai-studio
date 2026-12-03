@@ -3,7 +3,7 @@ import type { Cell, Table } from "@/lib/owner-analytics/export";
 
 /**
  * A table from the same Table object the export writes, so screen and file agree. A null cell reads `unknownText`, never 0.
- * Row ids (`{id}-{first cell}`) are the drill-down targets of the chart above the table.
+ * The first row for each `{id}-{first cell}` remains the drill-down target for a chart above the table.
  */
 export function DataTable({
   table,
@@ -41,6 +41,7 @@ export function DataTable({
     const known = rows.map((r) => r[i]).filter((v) => v !== null && v !== "");
     return known.length > 0 && known.every((v) => typeof v === "number");
   });
+  const rowAnchors = new Set<string>();
   return (
     <ReportTableRegion label={label}>
       <table id={id}>
@@ -55,21 +56,26 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, ri) => (
-            <tr key={ri} id={`${id}-${String(r[0])}`}>
-              {r.map((v, i) =>
-                i === 0 ? (
-                  <th key={i} scope="row">
-                    {cell(v, i)}
-                  </th>
-                ) : (
-                  <td key={i} className={typeof v === "number" || v === null ? "oa-num" : undefined}>
-                    {cell(v, i)}
-                  </td>
-                ),
-              )}
-            </tr>
-          ))}
+          {rows.map((r, ri) => {
+            const anchor = `${id}-${String(r[0])}`;
+            const firstMatch = !rowAnchors.has(anchor);
+            rowAnchors.add(anchor);
+            return (
+              <tr key={ri} id={firstMatch ? anchor : undefined}>
+                {r.map((v, i) =>
+                  i === 0 ? (
+                    <th key={i} scope="row">
+                      {cell(v, i)}
+                    </th>
+                  ) : (
+                    <td key={i} className={typeof v === "number" || v === null ? "oa-num" : undefined}>
+                      {cell(v, i)}
+                    </td>
+                  ),
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {limit && table.rows.length > limit && showingText && <p className="oa-note">{showingText(limit, table.rows.length)}</p>}

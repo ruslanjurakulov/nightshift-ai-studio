@@ -22,3 +22,15 @@ it("keeps the empty message free of a table focus stop", () => {
   expect(screen.getByText("Maʼlumot yoʻq")).toBeTruthy();
   expect(screen.queryByRole("region")).toBeNull();
 });
+
+it("keeps all rows when labels repeat and gives the chart anchor to the first matching row", () => {
+  const rows = [["Creator", 10], ["Creator", 20], ["Studio", 30]];
+  render(<DataTable table={{ ...table, rows }} id="plans" label="Tariflar" unknownText="Nomaʼlum" />);
+  const tableElement = screen.getByRole("table", { name: "Tariflar" });
+  const anchors = tableElement.querySelectorAll<HTMLTableRowElement>("tr[id='plans-Creator']");
+
+  expect(within(tableElement).getAllByRole("rowheader", { name: "Creator" })).toHaveLength(2);
+  expect(anchors).toHaveLength(1);
+  expect(within(anchors[0]).getByText("10")).toBeTruthy();
+  expect(tableElement.querySelector("tr[id='plans-Studio']")).toBeTruthy();
+});
