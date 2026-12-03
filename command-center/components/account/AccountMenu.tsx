@@ -14,7 +14,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { formatCredits } from "@/lib/credits";
 import { planName, type AccountPlan } from "@/lib/account";
 import { Avatar } from "@/components/account/Avatar";
-import { ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
+import { AccountSummaryRefresh, ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
 
 /**
  * The account panel and the button that opens it: the sidebar's user card
@@ -65,7 +65,8 @@ export function AccountMenu({
   }, []);
 
   // Fresh numbers on every open: a purchase or a finished run changes them.
-  const { data, state } = useAccountSummary(open);
+  const { data, state, refresh } = useAccountSummary(open);
+  const pending = state === "idle" || state === "loading";
 
   // Focus into the panel on open; Escape, outside clicks and Tab wrapping.
   useEffect(() => {
@@ -119,7 +120,7 @@ export function AccountMenu({
 
   const shownEmail = data?.email ?? email;
   const dash = t.common.dash;
-  const credits = data?.credits ?? null;
+  const credits = state === "ready" ? data?.credits ?? null : null;
   // The operator's own organization is never charged, so it has no credit
   // numbers to show; neither does an account whose plan could not be read and
   // that has no credit account. Anything else shows its numbers, or "—".
@@ -201,15 +202,11 @@ export function AccountMenu({
           {/* The platform owner's two accounts, first in the menu as a messenger lists them (decided on the server: ownerSwitch). */}
           {ownerSwitch && <AccountSwitcher current={operatorFrame ? "owner" : "user"} onDone={() => close(false)} inMenu />}
 
-          {state === "failed" && (
-            <p role="status" className="text-xs text-[var(--color-warn)]">
-              {t.account.loadFailed}
-            </p>
-          )}
+          <AccountSummaryRefresh state={state} refresh={refresh} />
 
-          <dl className="grid grid-cols-2 gap-2" aria-busy={state === "loading"}>
+          <dl className="grid grid-cols-2 gap-2" aria-busy={pending}>
             <Stat label={t.account.plan} wide>
-              {state === "ready" && data ? planLabel(data.plan, t) : state === "loading" ? t.account.loading : dash}
+              {state === "ready" && data ? planLabel(data.plan, t) : pending ? t.account.loading : dash}
               {state === "ready" && data && planDetail(data.plan, t, locale) && (
                 <span className="mt-0.5 block text-xs font-normal text-[var(--color-muted)]">
                   {planDetail(data.plan, t, locale)}
@@ -243,7 +240,7 @@ export function AccountMenu({
             )}
           </dl>
 
-          <section aria-label={t.account.accounts} className="flex flex-col gap-1.5">
+          <section aria-label={t.account.accounts} className="flex flex-col gap-1.5" aria-busy={pending}>
             <h3 className="text-xs text-[var(--color-muted)]">{t.account.accounts}</h3>
             <ConnectedAccountsList data={data} state={state} onNavigate={() => close(false)} />
           </section>

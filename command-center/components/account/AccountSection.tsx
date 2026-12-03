@@ -8,7 +8,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ViewModeToggle } from "@/components/view-mode/ViewModeToggle";
 import { useChannelPath } from "@/lib/channels-client";
 import { AvatarUploader } from "@/components/account/AvatarUploader";
-import { ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
+import { AccountSummaryRefresh, ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSignOut } from "@/components/account/AccountParts";
 
 /**
  * Settings → Account: who is signed in, the plan, the publishing accounts
@@ -21,7 +21,7 @@ import { ConnectedAccountsList, planDetail, planLabel, useAccountSummary, useSig
  * user card remains and this is simply the same facts on the page.
  *
  * The numbers are GET /api/account (the member's own session, read-only), read
- * once on arrival; a value that did not come back reads "—", never a guess.
+ * on arrival; the refresh control can read them again without leaving Settings.
  */
 export function AccountSection({
   email,
@@ -36,13 +36,14 @@ export function AccountSection({
   const { t, locale } = useI18n();
   const path = useChannelPath();
   const signOut = useSignOut();
-  const { data, state } = useAccountSummary(true);
+  const { data, state, refresh } = useAccountSummary(true);
+  const pending = state === "idle" || state === "loading";
   const dash = t.common.dash;
   const shownEmail = data?.email ?? email;
   const detail = state === "ready" && data ? planDetail(data.plan, t, locale) : null;
 
   return (
-    <section className="panel flex flex-col gap-6 p-5 sm:p-6" aria-labelledby="account-title" aria-busy={state === "loading"}>
+    <section className="panel flex flex-col gap-6 p-5 sm:p-6" aria-labelledby="account-title">
       <div>
         <h2 id="account-title" className="t-section">
           {t.account.title}
@@ -50,16 +51,12 @@ export function AccountSection({
         <p className="g5-sub">{t.account.sectionSub}</p>
       </div>
 
-      {state === "failed" && (
-        <p role="status" className="text-xs text-[var(--color-warn)]">
-          {t.account.loadFailed}
-        </p>
-      )}
+      <AccountSummaryRefresh state={state} refresh={refresh} />
 
       {/* The profile photo: add, change or remove. It reads the version the page already has (the layout's user). */}
       <AvatarUploader email={shownEmail} version={avatarV} />
 
-      <dl className="grid gap-5 border-t border-[var(--ns-rule)] pt-5 sm:grid-cols-2">
+      <dl className="grid gap-5 border-t border-[var(--ns-rule)] pt-5 sm:grid-cols-2" aria-busy={pending}>
         <div className="min-w-0">
           <dt className="text-xs text-[var(--color-muted)]">{t.account.signedInAs}</dt>
           <dd className="mt-1 break-words text-[15px] text-[var(--color-fg)]" data-testid="account-email">
@@ -69,7 +66,7 @@ export function AccountSection({
         <div className="min-w-0">
           <dt className="text-xs text-[var(--color-muted)]">{t.account.plan}</dt>
           <dd className="mt-1 text-[15px] text-[var(--color-fg)]" data-testid="account-plan">
-            {state === "ready" && data ? planLabel(data.plan, t) : state === "loading" ? t.account.loading : dash}
+            {state === "ready" && data ? planLabel(data.plan, t) : pending ? t.account.loading : dash}
             {detail && <span className="mt-0.5 block text-xs text-[var(--color-muted)]">{detail}</span>}
           </dd>
         </div>
@@ -86,7 +83,7 @@ export function AccountSection({
         </div>
       )}
 
-      <div className="flex flex-col gap-2 border-t border-[var(--ns-rule)] pt-5">
+      <div className="flex flex-col gap-2 border-t border-[var(--ns-rule)] pt-5" aria-busy={pending}>
         <h3 className="text-xs text-[var(--color-muted)]">{t.account.accounts}</h3>
         <ConnectedAccountsList data={data} state={state} />
       </div>

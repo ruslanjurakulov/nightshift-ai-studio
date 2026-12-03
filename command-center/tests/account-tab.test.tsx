@@ -34,6 +34,7 @@ import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
 import { SideNav } from "@/components/SideNav";
 import { Header } from "@/components/Header";
+import { AccountMenu } from "@/components/account/AccountMenu";
 import { AccountSection } from "@/components/account/AccountSection";
 import { ShellProvider } from "@/components/shell/ShellContext";
 
@@ -134,15 +135,53 @@ describe("Settings → Account", () => {
     expect(within(section).getByRole("button", { name: en.common.language })).toBeTruthy();
     expect(within(section).getByRole("button", { name: new RegExp(`^${en.common.theme}`) })).toBeTruthy();
     expect(within(section).getByRole("button", { name: en.common.signOut })).toBeTruthy();
-    expect(fetch).toHaveBeenCalledWith("/api/account", { cache: "no-store" });
+    expect(fetch).toHaveBeenCalledWith("/api/account", { cache: "no-store", signal: expect.any(AbortSignal) });
   });
 
-  it("reads '—' for what did not come back, never a guess", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })));
+  it("leaves account details unknown on failure and keeps focus through a retry", async () => {
+    let finish: (response: Response) => void = () => {};
+    const reply = new Promise<Response>((resolve) => { finish = resolve; });
+    const read = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockReturnValueOnce(reply);
+    vi.stubGlobal("fetch", read);
     render(wrap(<AccountSection email={null} />));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe(en.account.loadFailed));
     expect(screen.getByTestId("account-email").textContent).toBe(en.common.dash);
     expect(screen.getByTestId("account-plan").textContent).toBe(en.common.dash);
+    expect(screen.queryByText(en.account.comingSoon)).toBeNull();
+
+    const retry = screen.getByRole("button", { name: en.common.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(retry.textContent).toBe(en.account.loading);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await act(async () => { finish(Response.json(SUMMARY)); });
+    expect(screen.getByText("Night Owl")).toBeTruthy();
+    expect(screen.getByRole("button", { name: en.account.refreshDetails })).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+  });
+
+  it("hides an earlier balance during a failed account menu refresh", async () => {
+    const read = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(SUMMARY))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", read);
+    render(wrap(<AccountMenu email={EMAIL} />));
+    fireEvent.click(screen.getByRole("button", { name: en.account.open }));
+    const panel = within(screen.getByRole("dialog"));
+    await panel.findByText("1,240", { exact: true });
+    const refreshDetails = panel.getByRole("button", { name: en.account.refreshDetails });
+    fireEvent.click(refreshDetails);
+    expect(panel.queryByText("1,240", { exact: true })).toBeNull();
+    await panel.findByRole("status");
+    expect(panel.queryByText("1,240", { exact: true })).toBeNull();
+    expect(panel.queryByText(en.account.comingSoon)).toBeNull();
+    expect(panel.getByRole("button", { name: en.common.retry })).toBe(refreshDetails);
   });
 
   it("signs out and goes to /login", async () => {
