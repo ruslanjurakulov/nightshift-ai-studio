@@ -373,6 +373,40 @@ describe("The @username in Settings", () => {
     expect(h.refresh).toHaveBeenCalled();
   });
 
+  it("keeps the submitted name and focus through a delayed save", async () => {
+    let finish!: (result: { data: { code: "taken" }; error: null }) => void;
+    const request = new Promise((resolve) => { finish = resolve; });
+    h.rpc.mockImplementation((fn: string) => fn === "set_handle" ? request : Promise.resolve({ data: true, error: null }));
+    show();
+    type(en.signup.handleLabel, "ana.k");
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    const field = screen.getByLabelText(en.signup.handleLabel) as HTMLInputElement;
+    const button = screen.getByRole("button", { name: en.accountSecurity.handleSave });
+    button.focus();
+    await click(en.accountSecurity.handleSave);
+    expect(field.readOnly).toBe(true);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await click(en.accountSecurity.handleSaving);
+    expect(h.rpc.mock.calls.filter(([fn]) => fn === "set_handle")).toHaveLength(1);
+    await act(async () => finish({ data: { code: "taken" }, error: null }));
+    expect(field.value).toBe("ana.k");
+    expect(field.readOnly).toBe(false);
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole("alert").textContent).toBe("@ana.k is already taken");
+  });
+
+  it("focuses the username heading when the submit finishes with focus in the form", async () => {
+    h.rpc.mockImplementation(async (fn: string) => fn === "set_handle" ? { data: { code: "ok", handle: "ana.k" }, error: null } : { data: true, error: null });
+    show();
+    type(en.signup.handleLabel, "ana.k");
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    screen.getByRole("button", { name: en.accountSecurity.handleSave }).focus();
+    await click(en.accountSecurity.handleSave);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.accountSecurity.handlePickTitle }));
+    expect(h.refresh).toHaveBeenCalledOnce();
+  });
+
   it("a name that was taken a moment ago is reported as taken, not as an error", async () => {
     h.rpc.mockImplementation(async (fn: string) => (fn === "set_handle" ? { data: { code: "taken" }, error: null } : { data: true, error: null }));
     show();
