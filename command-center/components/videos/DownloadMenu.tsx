@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { StatusPill } from "@/components/ui";
+import { ErrorState } from "@/components/ReadError";
 import { atLeast, type Role } from "@/lib/auth/roles-shared";
 import { downloadName } from "@/lib/publish";
 import type { DownloadRates } from "@/lib/downloads";
@@ -40,6 +41,7 @@ const TONE: Record<DownloadStatus, "ok" | "run" | "fail" | "warn" | "idle"> = {
 export interface DownloadMenuProps {
   video: { video_id: string; title: string | null; preview_path: string | null };
   available: boolean;
+  readFailed?: boolean;
   host: boolean;
   master: DownloadMaster | null;
   prices: DownloadRates;
@@ -61,47 +63,83 @@ export interface DownloadMenuProps {
  * operator organization). The file is then streamed by /api/downloads/<id>.
  */
 export function DownloadMenu(props: DownloadMenuProps) {
-  const { video, available, host, master, prices, balance, exempt, role } = props;
+  const { video, available, readFailed, host, master, prices, requests, balance, exempt, role } = props;
   const { t, locale } = useI18n();
   const tp = t.publish;
   const td = tp.dl;
   const path = useChannelPath();
-  const [rows, setRows] = useState<DownloadRequestRow[]>(props.requests);
+  const [rows, setRows] = useState<DownloadRequestRow[]>(requests);
   const [quality, setQuality] = useState<DownloadQuality>("480p");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [credits, setCredits] = useState<number | null>(balance);
+  const [pollFailed, setPollFailed] = useState(false);
+  const refreshRequest = useRef<AbortController | null>(null);
 
   const hd = useMemo(() => (available && host ? availableQualities(master) : []), [available, host, master]);
+  const shownQuality = quality === "480p" || hd.includes(quality) ? quality : "480p";
   const latest = latestByQuality(rows);
   const editor = atLeast(role, "editor");
   const anyPreparing = rows.some((r) => isPreparing(r));
 
-  const refresh = useCallback(async () => {
-    const supabase = createClient();
-    if (!supabase) return;
-    const { data, error: e } = await supabase
-      .from("download_requests")
-      .select(DOWNLOAD_REQUEST_COLUMNS)
-      .eq("video_id", video.video_id)
-      .order("created_at", { ascending: false })
-      .limit(20);
-    if (!e) setRows(coerceDownloadRequests(data));
+  const refresh = useCallback(async (afterPurchase = false) => {
+    if (refreshRequest.current && !afterPurchase) return;
+    refreshRequest.current?.abort();
+    const controller = new AbortController();
+    refreshRequest.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    try {
+      const supabase = createClient();
+      if (!supabase) throw new Error("Download status client is unavailable");
+      const { data, error: readError } = await supabase
+        .from("download_requests")
+        .select(DOWNLOAD_REQUEST_COLUMNS)
+        .eq("video_id", video.video_id)
+        .order("created_at", { ascending: false })
+        .limit(20)
+        .abortSignal(controller.signal);
+      if (readError || controller.signal.aborted) throw new Error("Download status could not be read");
+      if (refreshRequest.current === controller) {
+        setRows(coerceDownloadRequests(data));
+        setPollFailed(false);
+      }
+    } catch {
+      if (refreshRequest.current === controller) {
+        setConfirming(false);
+        setPollFailed(true);
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      if (refreshRequest.current === controller) refreshRequest.current = null;
+    }
   }, [video.video_id]);
 
   useEffect(() => {
-    if (!anyPreparing) return;
-    const timer = setInterval(refresh, 5000);
+    setRows(requests);
+    setCredits(balance);
+    setConfirming(false);
+    setPollFailed(false);
+    return () => {
+      const controller = refreshRequest.current;
+      refreshRequest.current = null;
+      controller?.abort();
+    };
+  }, [requests, balance]);
+
+  useEffect(() => {
+    if (!anyPreparing || pollFailed || !available) return;
+    const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
-  }, [anyPreparing, refresh]);
+  }, [anyPreparing, available, pollFailed, refresh]);
 
   function priceOf(q: HdQuality): number | null {
-    return nextCharge({ quality: q, master, prices, rows, exempt });
+    return pollFailed ? null : nextCharge({ quality: q, master, prices, rows, exempt });
   }
 
   function priceLabel(q: DownloadQuality): string {
     if (q === "480p") return td.free;
+    if (pollFailed) return td.priceUnavailable;
     const p = priceOf(q);
     if (p === null) return td.unpriced;
     if (p === 0) return freeRedownload(rows, q) ? td.freeRedownload : td.free;
@@ -147,7 +185,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
         setCredits(Math.max(0, credits - price));
       }
       setConfirming(false);
-      await refresh();
+      await refresh(true);
     } catch {
       setError(td.errors.network);
     } finally {
@@ -155,7 +193,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
     }
   }
 
-  const selectedHd = quality === "480p" ? null : quality;
+  const selectedHd = shownQuality === "480p" ? null : shownQuality;
   const last = selectedHd ? latest[selectedHd] : undefined;
   const lastReady = selectedHd ? readyRow(last) : false;
   const lastPreparing = isPreparing(last);
@@ -164,7 +202,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
   const whyFree = selectedHd && price === 0 ? (exempt ? td.whyExempt : td.whyRedownload) : "";
 
   const options: DownloadQuality[] = ["480p", ...hd];
-  const note = !available ? td.notAvailable : !host ? td.noHost : !master ? td.noMaster : null;
+  const note = readFailed ? (host ? null : td.noHost) : !available ? td.notAvailable : !host ? td.noHost : !master ? td.noMaster : null;
 
   return (
     <div className="flex max-w-[360px] flex-col items-end gap-1.5 text-right">
@@ -174,7 +212,7 @@ export function DownloadMenu(props: DownloadMenuProps) {
         </label>
         <select
           id="dl-quality"
-          value={quality}
+          value={shownQuality}
           onChange={(e) => {
             setQuality(e.target.value as DownloadQuality);
             setConfirming(false);
@@ -227,6 +265,12 @@ export function DownloadMenu(props: DownloadMenuProps) {
         </span>
       )}
       {note && <span className="text-xs text-[var(--color-muted)]">{note}</span>}
+      {host && readFailed && (
+        <ErrorState compact message={td.optionsReadFailed} retryFocusId="dl-quality" reloadIfStalled />
+      )}
+      {pollFailed && (
+        <ErrorState compact message={td.statusReadFailed} onRetry={() => refresh()} retryFocusId="dl-quality" />
+      )}
 
       {selectedHd && !exempt && credits !== null && (
         <span className="text-xs text-[var(--color-muted)]">

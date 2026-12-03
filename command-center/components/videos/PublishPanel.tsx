@@ -188,7 +188,7 @@ export function PublishPanel({ video, channelName, accounts, youtube, requests, 
         <h2 id="publish-title" className="t-panel">
           {tp.title}
         </h2>
-        <DownloadMenu video={video} role={role} {...downloads} />
+        <DownloadMenu key={video.video_id} video={video} role={role} {...downloads} />
       </header>
 
       <div>

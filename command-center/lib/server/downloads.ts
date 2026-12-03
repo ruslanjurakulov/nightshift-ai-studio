@@ -32,6 +32,8 @@ export function downloadsDir(): string | null {
 export interface DownloadPanelData {
   /** 0030 applied and readable. */
   available: boolean;
+  /** A transient read failure, as opposed to an older schema without HD downloads. */
+  readFailed?: boolean;
   /** This host can serve HD files (the shared volume is mounted). */
   host: boolean;
   master: DownloadMaster | null;
@@ -58,7 +60,7 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
     exempt: false,
   };
   const supabase = await createClient();
-  if (!supabase) return empty;
+  if (!supabase) return { ...empty, readFailed: true };
   try {
     const [masterRes, reqRes, chRes, prices] = await Promise.all([
       supabase.from("download_masters").select("width,height,duration_seconds,bytes").eq("video_id", videoId).maybeSingle(),
@@ -71,7 +73,11 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       supabase.from("channels").select("org_id").eq("channel_id", channelId).maybeSingle(),
       readCreditPrices(supabase),
     ]);
-    if (masterRes.error || reqRes.error) return empty;
+    const errors = [masterRes.error, reqRes.error].filter((error) => error !== null);
+    if (errors.length) {
+      const missingTable = errors.some((error) => error.code === "42P01" || error.code === "PGRST205");
+      return missingTable ? empty : { ...empty, readFailed: true };
+    }
     const orgId = (chRes.data as { org_id?: string | null } | null)?.org_id ?? null;
     const exempt = isCreditExempt(orgId);
     let balance: number | null = null;
@@ -90,6 +96,6 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
       exempt,
     };
   } catch {
-    return empty;
+    return { ...empty, readFailed: true };
   }
 }

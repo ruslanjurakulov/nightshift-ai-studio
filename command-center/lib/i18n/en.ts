@@ -2519,6 +2519,9 @@ export const en = {
       noMaster: "Only 480p: the full-quality master is kept only for videos rendered on the Nightshift server.",
       noHost: "720p / 1080p downloads are served by the Nightshift server; this deployment offers 480p only.",
       notAvailable: "HD downloads are not set up yet (migration 0030).",
+      optionsReadFailed: "Couldn’t load HD download options.",
+      statusReadFailed: "Couldn’t refresh this download’s status.",
+      priceUnavailable: "Price unavailable",
       editorOnly: "You don't have access to buy downloads in this workspace.",
       errors: {
         insufficient_credits: "Not enough credits.",
