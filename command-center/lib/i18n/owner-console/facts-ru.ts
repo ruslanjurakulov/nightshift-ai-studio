@@ -2,6 +2,7 @@ import type { ownerFactsEn } from "./facts-en";
 
 /** Страницы консоли владельца по фактам владельца. Источник текста — ./facts-en.ts. */
 export const ownerFactsRu: typeof ownerFactsEn = {
+  tableScrollHint: "Прокрутите вбок, чтобы увидеть другие столбцы.",
   tag: { measured: "измерено", estimated: "оценка", unknown: "неизвестно" },
   why: {
     migration: "Нужна миграция базы данных, которая ещё не применена.",
