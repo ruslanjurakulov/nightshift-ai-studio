@@ -1215,6 +1215,7 @@ export const en = {
     dbErr: "Could not reach the database. The job queue is unavailable right now.",
     empty: "No jobs yet. Each pipeline run appears here as it emits events.",
     thJob: "Job",
+    manualCopyLabel: "Identifier for manual copy",
     thAgents: "Agents / events",
     thLatest: "Latest",
     thStarted: "First recorded",

@@ -12,7 +12,7 @@ import { scopeQuery } from "@/lib/channels";
 import { fmt } from "@/lib/i18n";
 import type { SystemEventRow } from "@/lib/types";
 import { JobStatusLamp, type JobStatus } from "@/components/jobs/JobStatusLamp";
-import { CopyButton } from "@/components/feedback/CopyButton";
+import { JobIdentifier } from "@/components/jobs/JobIdentifier";
 import { relativeTime, statusTone, storedMs } from "@/lib/format";
 import "./job-queue.css";
 
@@ -179,10 +179,7 @@ export default async function JobsPage() {
                 {jobs.map((j) => (
                   <tr key={`${j.keyedBy}-${j.id}`} role="row">
                     <td className="g3-cell-main" role="cell" data-label={t.jobs.thJob}>
-                      <div className="flex min-w-0 items-center gap-1">
-                        <span className="mono min-w-0 truncate text-sm text-[var(--color-fg)]">{j.id}</span>
-                        <CopyButton value={j.id} label={j.id} />
-                      </div>
+                      <JobIdentifier value={j.id} />
                       <div className="g3-sub">{j.keyedBy === "job_id" ? t.jobs.byJobId : t.jobs.byVideo}</div>
                     </td>
                     <td role="cell" data-label={t.jobs.thAgents}>
