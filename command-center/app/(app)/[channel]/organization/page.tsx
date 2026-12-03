@@ -65,9 +65,8 @@ export default async function SettingsPage() {
             <AccountSecurity
               email={user.email}
               pendingEmail={user.new_email ?? null}
-              handle={handles.row}
+              handleRead={handles}
               signupHandle={pendingHandleFrom(user.user_metadata)}
-              handlesSupported={handles.supported}
             />
           )}
           {email.available && <EmailNotifications initial={email.prefs} />}

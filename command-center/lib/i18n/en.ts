@@ -3308,6 +3308,7 @@ export const en = {
     handleCooldown: "You changed it recently. The next change is possible on {date}.",
     handleLostAtSignup: "The username you chose at sign-up was taken in the meantime. Pick another.",
     handleRateLimited: "Too many tries. Wait a little, then try again.",
+    handleReadFailed: "Couldn’t load your username. Try again to check which name is on your account.",
     handleFailed: "Couldn't save the username. Please try again.",
   },
   credits: {

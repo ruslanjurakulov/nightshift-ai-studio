@@ -4,7 +4,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { EmailChangeForm } from "@/components/account/EmailChangeForm";
 import { PasswordChangeForm } from "@/components/account/PasswordChangeForm";
 import { HandleSection } from "@/components/account/HandleSection";
-import type { HandleRow } from "@/lib/handles";
+import { ErrorState } from "@/components/ReadError";
+import type { HandleRead } from "@/lib/handles";
 
 /**
  * Settings → Account and security: the sign-in e-mail, the password and the
@@ -14,16 +15,13 @@ import type { HandleRow } from "@/lib/handles";
 export function AccountSecurity({
   email,
   pendingEmail,
-  handle,
+  handleRead,
   signupHandle,
-  handlesSupported,
 }: {
   email: string;
   pendingEmail: string | null;
-  handle: HandleRow | null;
+  handleRead: HandleRead;
   signupHandle: string | null;
-  /** False before migration 0096 is applied: the username part is simply not shown. */
-  handlesSupported: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -34,8 +32,14 @@ export function AccountSecurity({
         </h2>
         <p className="g5-sub">{t.accountSecurity.sub}</p>
       </div>
-      {handlesSupported && <HandleSection row={handle} signupHandle={signupHandle} />}
-      <div className={handlesSupported ? "border-t border-[var(--ns-rule)] pt-7" : undefined}>
+      {handleRead.state === "ready" && <HandleSection row={handleRead.row} signupHandle={signupHandle} />}
+      {handleRead.state === "failed" && (
+        <div className="flex flex-col gap-3" data-testid="handle-section">
+          <h3 className="g5-h">{t.accountSecurity.handleTitle}</h3>
+          <ErrorState compact message={t.accountSecurity.handleReadFailed} retryFocusId="main" />
+        </div>
+      )}
+      <div className={handleRead.state !== "unavailable" ? "border-t border-[var(--ns-rule)] pt-7" : undefined}>
         <EmailChangeForm email={email} pendingEmail={pendingEmail} />
       </div>
       <div className="border-t border-[var(--ns-rule)] pt-7">
