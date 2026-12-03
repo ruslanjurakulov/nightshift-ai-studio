@@ -1,3 +1,46 @@
+@media (max-width: 1279.98px) {
+  .customer-topbar-brand > a,
+  .customer-topbar-icon > div > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .customer-topbar-search,
+  .customer-topbar-actions .shell-pill {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .customer-topbar-actions .shell-pill {
+    max-width: 100%;
+    height: auto;
+    padding: 6px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1279.98px) {
+  [data-customer-topbar] { padding: 8px 16px; }
+  .customer-topbar-row { min-height: 44px; gap: 8px 12px; }
+  .customer-topbar-brand, .customer-topbar-context { gap: 8px; }
+  .customer-topbar-brand > a { justify-content: center; }
+  .customer-topbar-actions { gap: 6px 8px; }
+
+  .customer-topbar-context button[aria-haspopup="listbox"],
+  .customer-topbar-actions button[aria-haspopup="listbox"],
+  .customer-topbar-project,
+  .customer-topbar-search {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    padding: 6px 10px;
+  }
+}
+
 /* Keep the workspace and its name together before the action keys in the phone tab order. */
 @media (max-width: 639.98px) {
   [data-customer-topbar] { padding: 8px 12px; }
@@ -8,13 +51,9 @@
     gap: 8px;
   }
 
-  .customer-topbar-brand > a,
-  .customer-topbar-search,
-  .customer-topbar-icon > div > button {
+  .customer-topbar-search {
     width: 44px;
     height: 44px;
-    min-width: 44px;
-    min-height: 44px;
     padding: 0;
   }
 
@@ -53,15 +92,6 @@
 
   .customer-topbar-actions > * { max-width: 100%; }
 
-  .customer-topbar-actions .shell-pill {
-    max-width: 100%;
-    min-width: 44px;
-    min-height: 44px;
-    height: auto;
-    padding: 6px 8px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
 }
 
 /* These popovers use the viewport on narrow customer pages, where the trigger can be anywhere in a wrapped row. */
@@ -140,4 +170,12 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+.customer-topbar-actions [data-topbar-popup="account"] > div > .btn-quiet {
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

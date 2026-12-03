@@ -168,7 +168,7 @@ export function Header({
             {/* "+ New project": the projects shelf, where a project is started. A link: nothing is made or spent by it. */}
             {/* A span, not `hidden` on the key: .btn-sky sets its own display, which beats the utility. */}
             <span className="hidden md:contents">
-              <Link href={path(PROJECTS)} className="btn-sky pill h-10 items-center gap-1.5 px-3.5 text-sm font-medium" data-testid="topbar-new-project">
+              <Link href={path(PROJECTS)} className="customer-topbar-project btn-sky pill h-10 items-center gap-1.5 px-3.5 text-sm font-medium" data-testid="topbar-new-project">
                 <Plus aria-hidden className="size-4" strokeWidth={2.25} />
                 {t.customerApp.shell.newProject}
               </Link>
