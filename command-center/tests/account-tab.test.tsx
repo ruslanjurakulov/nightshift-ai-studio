@@ -134,7 +134,21 @@ describe("Settings → Account", () => {
     expect(within(section).getByRole("button", { name: en.common.language })).toBeTruthy();
     expect(within(section).getByRole("button", { name: new RegExp(`^${en.common.theme}`) })).toBeTruthy();
     expect(within(section).getByRole("button", { name: en.common.signOut })).toBeTruthy();
+    expect(within(section).queryByTestId("account-switcher")).toBeNull();
     expect(fetch).toHaveBeenCalledWith("/api/account", { cache: "no-store" });
+  });
+
+  it("lets the platform owner return to Owner Command from Settings below lg", async () => {
+    render(wrap(
+      <ShellProvider operator={false} ownerSwitch>
+        <AccountSection email={EMAIL} />
+      </ShellProvider>,
+    ));
+    const accounts = screen.getByRole("list", { name: en.ownerConsole.switcher.title });
+    expect(accounts.closest(".lg\\:hidden")).toBeTruthy();
+    expect(within(accounts).getByRole("button", { current: true }).getAttribute("data-account")).toBe("user");
+    expect(within(accounts).getAllByRole("button").some(button => button.getAttribute("data-account") === "owner")).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("account-plan").textContent).toContain("Creator"));
   });
 
   it("reads '—' for what did not come back, never a guess", async () => {
