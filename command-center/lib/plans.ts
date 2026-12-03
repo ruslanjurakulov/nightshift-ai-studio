@@ -586,15 +586,16 @@ export function balanceSplit(
   const held = account ? account.reserved : summary ? summary.credits.held : null;
   const sourceExpiry = (pick: (l: CreditLot) => boolean, credits: number): BalanceSource["expiresAt"] => {
     if (lots === null) return undefined;
-    let observedCredits = 0;
+    let observedHundredths = 0;
     let best: string | null = null;
     for (const l of lots) {
       if (!pick(l) || l.expired || l.remaining - l.held <= 0) continue;
-      observedCredits += l.remaining - l.held;
+      // Lot amounts are stored with two decimal places. Compare exact hundredths.
+      observedHundredths += Math.round(l.remaining * 100) - Math.round(l.held * 100);
       if (l.expiresAt && (best === null || Date.parse(l.expiresAt) < Date.parse(best))) best = l.expiresAt;
     }
     // The lot list is capped. An older lot outside the list can expire first.
-    return observedCredits === credits ? best : undefined;
+    return observedHundredths === Math.round(credits * 100) ? best : undefined;
   };
   let sources: BalanceSource[] | null = null;
   if (summary) {
