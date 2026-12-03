@@ -75,4 +75,25 @@ describe("channel reporting read states", () => {
     expect(failed).toContain(en.analytics.readErr);
     expect(failed).not.toContain(esc(en.analytics.empty));
   });
+
+  it.each([
+    [null, null, "N/A"],
+    [25, null, "N/A"],
+    [0, 0, "0.00%"],
+    [25, 17, "3.28%"],
+  ])("calculates engagement with %s likes and %s comments as %s", async (likes, comment_count, value) => {
+    read.mockImplementation(table => {
+      if (table === "videos") {
+        return { data: [{ video_id: "measured", published_at: "2026-11-15T10:00:00Z" }], error: null };
+      }
+      if (table === "metrics_snapshots") {
+        return { data: [{ video_id: "measured", snapshot_date: "2026-12-01", views: 1280, likes, comment_count }], error: null };
+      }
+      return EMPTY;
+    });
+    const html = renderToStaticMarkup(await AnalyticsPage());
+    expect(html).toMatch(new RegExp(`Avg engagement</div><div[^>]*>${value.replace(".", "\\.")}</div>`));
+    expect(html).not.toContain("width:NaN%");
+    if (value === "N/A") expect(html).not.toContain('class="g4-rank-val">0.00%');
+  });
 });

@@ -1251,7 +1251,7 @@ export const uz: Dictionary = {
     thViewsDay: "Koʻrish/kun",
     thEngagement: "Jalb qilish",
     thAvgDur: "Oʻrt. koʻrish davomiyligi",
-    note: "Eslatma: CTR, koʻrsatishlar va obunachilar Yoʻq — joriy konveyer ularni yigʻmaydi. Ushlab qolish oʻrtacha koʻrish davomiyligi sifatida koʻrsatiladi (ushlab qolish proksisi), bu sxema saqlaydigan halol metrika.",
+    note: "Faollik koʻrishlar, layklar va izohlar soni qayd etilgan videolar boʻyicha hisoblanadi. Tomoshabinlarni ushlab qolish oʻrtacha koʻrish davomiyligi orqali baholanadi.",
   },
   feedback: {
     title: "Qayta aloqa halqasi",

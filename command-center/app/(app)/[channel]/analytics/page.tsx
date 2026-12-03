@@ -91,7 +91,7 @@ function RankedList({
     <ol className="g4-rank" style={{ ["--g4-tone" as string]: color, ["--g4-tone-ink" as string]: inkColor }}>
       {rows.slice(0, max).map((p, i) => {
         const r = render(p);
-        const width = r.bar === null ? 0 : Math.max(2, Math.min(100, r.bar));
+        const width = r.bar !== null && Number.isFinite(r.bar) && r.bar > 0 ? Math.max(2, Math.min(100, r.bar)) : 0;
         return (
           <li key={p.video_id}>
             <span className="g4-rank-n">{String(i + 1).padStart(2, "0")}</span>
@@ -147,9 +147,10 @@ export default async function AnalyticsPage() {
     const m = latest.get(v.video_id);
     if (!m) continue; // no snapshot yet — expected, not an error
     const views = m.views ?? null;
-    const likes = m.likes ?? 0;
-    const comments = m.comment_count ?? 0;
-    const engagement = views !== null && views > 0 ? (likes + comments) / views : null;
+    const { likes, comment_count: comments } = m;
+    const engagement = views !== null && views > 0 && typeof likes === "number" && typeof comments === "number"
+      ? (likes + comments) / views
+      : null;
     const retention =
       m.average_view_duration_seconds !== null && m.average_view_duration_seconds !== undefined
         ? m.average_view_duration_seconds
@@ -261,7 +262,7 @@ export default async function AnalyticsPage() {
                 render={(p) => ({
                   primary: p.title,
                   value: pct(p.engagement),
-                  bar: p.engagement === null ? null : (p.engagement / maxEng) * 100,
+                  bar: p.engagement === null || maxEng === 0 ? null : (p.engagement / maxEng) * 100,
                 })}
               />
             </Panel>
