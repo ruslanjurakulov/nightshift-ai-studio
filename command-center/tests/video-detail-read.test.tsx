@@ -140,4 +140,21 @@ describe("video detail recovery", () => {
     expect(html).not.toContain(en.videoDetail.analyticsReadFailed);
     expect(html).not.toContain(en.videoDetail.pipelineReadFailed);
   });
+
+  it("offers a retention retry while keeping the saved storyboard visible", async () => {
+    reads.video.data = {
+      ...video,
+      scenes: [{ id: "s000", narration: "A diver follows the octopus.", start_s: 0, end_s: 40 }],
+    };
+    reads.tables.retention_points = { data: null, error: { code: "unavailable" } };
+    const html = await load();
+
+    expect(html).toContain(en.videoDetail.storyboardRetentionReadFailed);
+    expect(html).not.toContain(en.videoDetail.storyboardRetentionNoCurve);
+    expect(html).toContain("A diver follows the octopus.");
+    expect(html).toContain('id="video-storyboard-heading" tabindex="-1"');
+
+    reads.tables.retention_points = { data: [], error: null };
+    expect(await load()).toContain(en.videoDetail.storyboardRetentionNoCurve);
+  });
 });

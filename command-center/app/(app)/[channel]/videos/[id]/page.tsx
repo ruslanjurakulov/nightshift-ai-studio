@@ -64,6 +64,7 @@ export const revalidate = 0;
 const PIPELINE_HEADING = "video-pipeline-heading";
 const ANALYTICS_HEADING = "video-analytics-heading";
 const TRACE_HEADING = "video-trace-heading";
+const STORYBOARD_HEADING = "video-storyboard-heading";
 
 const TONE_COLOR: Record<string, string> = {
   ok: "var(--color-ok)",
@@ -118,6 +119,7 @@ export default async function VideoDetail({
   // reads as "no".
   let access: ApproveAccess = "not_admin";
   let retentionPoints: RetentionPointRow[] = [];
+  let retentionReadFailed = false;
   let sceneRegens: RegenRow[] = [];
   let channelName = "";
   // Repurposing (migration 0080). `null` = the migration is not applied, so
@@ -139,7 +141,7 @@ export default async function VideoDetail({
         .order("ts", { ascending: true }),
       supabase.from("feedback_signals").select("*").eq("video_id", id).limit(50),
       // Every snapshot of this video's curve; lib/sceneRetention keeps the
-      // newest measured_date. An error (0002 not applied) reads as "no curve".
+      // newest measured_date.
       supabase
         .from("retention_points")
         .select("elapsed_ratio,watch_ratio,measured_date")
@@ -162,7 +164,8 @@ export default async function VideoDetail({
       if (!metricsFailed) snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
       if (!eventsFailed) events = (ev.data as SystemEventRow[]) ?? [];
       if (!learningFailed) learningSignals = (fs.data as FeedbackSignalRow[]) ?? [];
-      retentionPoints = ret.error ? [] : ((ret.data as RetentionPointRow[]) ?? []);
+      retentionReadFailed = Boolean(ret.error) && !isHeldVideo(video);
+      if (!ret.error) retentionPoints = (ret.data as RetentionPointRow[]) ?? [];
     }
     // Scored against its OWN channel, not the switcher: a link to a video is
     // valid whatever channel is selected, and the score that explains this
@@ -281,7 +284,7 @@ export default async function VideoDetail({
 
   // `manifest` (migration 0013) is read untyped: the mapping only needs its
   // measured audio duration and parses it defensively.
-  const sceneRetention = summarizeSceneRetention(
+  const sceneRetention = retentionReadFailed ? null : summarizeSceneRetention(
     video.scenes ?? null,
     (video as { manifest?: unknown }).manifest ?? null,
     retentionPoints,
@@ -468,7 +471,10 @@ export default async function VideoDetail({
         </div>
       </Panel>
 
-      <Panel title={t.videoDetail.storyboard}>
+      <Panel title={t.videoDetail.storyboard} titleFocusId={STORYBOARD_HEADING}>
+        {retentionReadFailed && (
+          <ErrorState compact message={t.videoDetail.storyboardRetentionReadFailed} retryFocusId={STORYBOARD_HEADING} />
+        )}
         <Storyboard
           scenes={video.scenes ?? null}
           scriptText={video.script_text}
@@ -515,6 +521,7 @@ export default async function VideoDetail({
           <RepurposePanel
             videoId={video.video_id}
             proposals={repurposeProposals}
+            retentionReadFailed={retentionReadFailed}
             queue={queueBackend}
             requests={repurposeRequests}
             hrefs={clipHrefs}
