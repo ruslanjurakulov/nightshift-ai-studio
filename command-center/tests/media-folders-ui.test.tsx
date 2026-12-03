@@ -158,8 +158,12 @@ describe("the rail", () => {
 });
 
 describe("creating, renaming and deleting a folder", () => {
-  it("New folder: a named dialog, one POST, then that folder is open", async () => {
+  it("New folder stays selected while its first folder read is pending", async () => {
+    let deliverFolder!: (response: Response) => void;
     routes.push((url, init) => (url === "/api/media/folders" && init?.method === "POST" ? json({ id: NEW, name: "Shorts" }, 201) : undefined));
+    routes.push((url) => url === `/api/media?org=${ORG}&folder=${NEW}`
+      ? new Promise<Response>((resolve) => { deliverFolder = resolve; })
+      : undefined);
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([asset("x.png", null)])} />));
     fireEvent.click(within(rail()).getByRole("button", { name: tf.newFolder }));
     const dialog = screen.getByRole("dialog", { name: tf.createTitle });
@@ -174,21 +178,36 @@ describe("creating, renaming and deleting a folder", () => {
     expect(bodyOf(calls("POST", "/api/media/folders")[0])).toEqual({ org_id: ORG, name: "Shorts" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText(fmt(tf.created, { name: "Shorts" }))).toBeTruthy();
-    await waitFor(() => expect(calls("GET", "/api/media?").map(([u]) => u)).toContain(`/api/media?org=${ORG}&folder=${NEW}`));
+    expect(calls("GET", "/api/media?").map(([u]) => u)).toEqual([`/api/media?org=${ORG}&folder=${NEW}`]);
+    await act(async () => deliverFolder(new Response(JSON.stringify(lib([], { folder: NEW }, [...FOLDERS, { id: NEW, name: "Shorts", count: 0 }])))));
+    expect(within(rail()).getByRole("button", { name: "Shorts, 0 files" }).getAttribute("aria-current")).toBe("true");
   });
 
-  it("a refusal is a sentence in the dialog, which stays open with what was typed; Escape returns focus", async () => {
-    routes.push((url, init) => (url === "/api/media/folders" && init?.method === "POST" ? json({ error: "name_taken" }, 409) : undefined));
+  it("keeps the create action focused during the request and returns to the field on refusal", async () => {
+    let rejectName!: (response: Response) => void;
+    routes.push((url, init) => url === "/api/media/folders" && init?.method === "POST"
+      ? new Promise<Response>((resolve) => { rejectName = resolve; })
+      : undefined);
     render(withI18n(<MediaLibrary orgId={ORG} initial={lib([asset("x.png", null)])} />));
     const opener = within(rail()).getByRole("button", { name: tf.newFolder });
     opener.focus();
     fireEvent.click(opener);
     const dialog = screen.getByRole("dialog", { name: tf.createTitle });
-    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Brand" } });
-    await act(async () => {
-      fireEvent.submit(within(dialog).getByRole("textbox").closest("form")!);
-    });
+    const field = within(dialog).getByRole("textbox") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "Brand" } });
+    const create = within(dialog).getByRole("button", { name: tf.create });
+    create.focus();
+    fireEvent.click(create);
+    fireEvent.submit(field.closest("form")!);
+    expect(calls("POST", "/api/media/folders")).toHaveLength(1);
+    expect(document.activeElement).toBe(create);
+    expect(create.getAttribute("aria-busy")).toBe("true");
+    expect(field.readOnly).toBe(true);
+
+    await act(async () => rejectName(new Response(JSON.stringify({ error: "name_taken" }), { status: 409 })));
     expect(within(dialog).getByRole("alert").textContent).toBe(tf.errors.name_taken);
+    expect(document.activeElement).toBe(field);
+    expect(field.readOnly).toBe(false);
     expect((within(dialog).getByRole("textbox") as HTMLInputElement).value).toBe("Brand");
 
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });

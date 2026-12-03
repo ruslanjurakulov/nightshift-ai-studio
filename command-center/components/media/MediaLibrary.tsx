@@ -473,10 +473,13 @@ export function MediaLibrary({
     return () => document.removeEventListener("keydown", onKey);
   }, [selecting, viewerId, dialogOpen, bulkConfirm, bulkBusy, selected.size, comparisonOpen, closeComparison]);
 
-  // A folder that is gone (deleted in another tab): back to All files.
+  // Only a response for the current folder can say it went away. The last
+  // folder list may still be on screen just after creating a folder.
   useEffect(() => {
-    if (foldersOn && folder && !foldersState?.error && !folderList.some((f) => f.id === folder)) setFolder(null);
-  }, [foldersOn, folder, folderList, foldersState]);
+    if (foldersOn && folder && data?.folder === folder && !foldersState?.error && !folderList.some((f) => f.id === folder)) {
+      setFolder(null);
+    }
+  }, [data?.folder, foldersOn, folder, folderList, foldersState]);
 
   async function retryRead(button: HTMLButtonElement) {
     if (retrying) return;

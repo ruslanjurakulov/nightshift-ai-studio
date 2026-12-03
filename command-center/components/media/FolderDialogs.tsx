@@ -31,6 +31,7 @@ export function FolderNameDialog({
   const tf = t.media.folders;
   const [name, setName] = useState(initialName);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<FolderError | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -42,14 +43,16 @@ export function FolderNameDialog({
   const unchanged = mode === "rename" && clean === initialName;
 
   async function submit() {
-    if (!valid || busy) return;
+    if (!valid || inFlight.current) return;
     if (unchanged) {
       onClose();
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    const why = await onSubmit(clean);
+    const why = await onSubmit(clean).catch(() => "failed" as const);
+    inFlight.current = false;
     setBusy(false);
     if (why) {
       setError(why);
@@ -89,6 +92,7 @@ export function FolderNameDialog({
           maxLength={FOLDER_NAME_MAX + 20}
           autoComplete="off"
           enterKeyHint="done"
+          readOnly={busy}
           placeholder={tf.namePlaceholder}
           aria-invalid={error !== null || length > FOLDER_NAME_MAX}
           aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
@@ -113,8 +117,10 @@ export function FolderNameDialog({
         <button
           type="submit"
           form={`${inputId}-form`}
-          disabled={!valid || busy}
-          className="btn-primary text-sm disabled:opacity-40"
+          disabled={!valid}
+          aria-disabled={busy || undefined}
+          aria-busy={busy || undefined}
+          className="btn-primary text-sm disabled:opacity-40 aria-disabled:opacity-40"
         >
           {mode === "create" ? (busy ? tf.creating : tf.create) : busy ? tf.saving : tf.save}
         </button>
@@ -140,13 +146,17 @@ export function DeleteFolderDialog({
   const { t } = useI18n();
   const tf = t.media.folders;
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [error, setError] = useState<FolderError | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
   async function confirm() {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
-    const why = await onConfirm();
+    const why = await onConfirm().catch(() => "failed" as const);
+    inFlight.current = false;
     setBusy(false);
     if (why) setError(why);
   }
@@ -175,8 +185,9 @@ export function DeleteFolderDialog({
           <button
             type="button"
             onClick={() => void confirm()}
-            disabled={busy}
-            className="btn-quiet border-[var(--color-fail)] bg-[var(--color-fail)] font-semibold text-[var(--color-on-accent)] hover:bg-[var(--color-fail)] disabled:opacity-40"
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
+            className="btn-quiet border-[var(--color-fail)] bg-[var(--color-fail)] font-semibold text-[var(--color-on-accent)] hover:bg-[var(--color-fail)] aria-disabled:opacity-40"
           >
             {busy ? tf.deleting : tf.delete}
           </button>
