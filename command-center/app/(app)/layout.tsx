@@ -226,6 +226,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       plan={plan}
     />
   );
+  const workspaceContent = (
+    <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">
+      {children}
+      {geo}
+      <InstallHint />
+    </main>
+  );
 
   return (
     <AppProviders locale={await getLocale()}>
@@ -256,7 +263,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  {workspaceContent}
                 </div>
               </div>
             ) : (
@@ -270,13 +277,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                   {/* The operator in the customer's frame (Owner mode off) still gets the second-factor banner. */}
                   {operator && <AdminMfaBanner action={mfa} t={tt.mfa} path={path} />}
                   {header}
-                  <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
+                  {workspaceContent}
                 </div>
               </div>
             )}
             <CommandPalette scope={scope} channelSlugs={channelSlugs} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
-            <InstallHint />
             <PendingSweep />
           </div>
         </SidebarProvider>
