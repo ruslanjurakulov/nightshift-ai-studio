@@ -6,6 +6,28 @@ import { usePublicI18n } from "@/lib/i18n/public-context";
 import { StateBlock } from "@/components/states/StateBlock";
 
 const SLOW_RETRY_MS = 8_000;
+const RELOAD_FOCUS_KEY = "nightshiftReadRetryReload";
+const RELOAD_FOCUS_EXPIRY_MS = 5 * 60_000;
+
+/** Restore the keyboard position after a user chooses the full-page fallback. */
+export function RestoreReadReloadFocus() {
+  useEffect(() => {
+    const saved = window.history.state?.[RELOAD_FOCUS_KEY];
+    if (!saved) return;
+    const state = { ...window.history.state };
+    delete state[RELOAD_FOCUS_KEY];
+    window.history.replaceState(state, "");
+    if (saved.href !== window.location.href || saved.expiresAt < Date.now()) return;
+    const heading = document.getElementById(saved.focusId);
+    if (heading && document.activeElement === document.body) {
+      heading.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        if (heading === document.activeElement) heading.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+    }
+  }, []);
+  return null;
+}
 
 /**
  * The one "could not read this" state. It replaces a list, a table or a figure
@@ -18,6 +40,8 @@ export function ErrorState({
   onRetry,
   compact = false,
   retryFocusId,
+  reloadIfStalled,
+  reloadWarning,
 }: {
   /** A more specific, already-translated line; defaults to the generic one. */
   message?: string;
@@ -25,8 +49,29 @@ export function ErrorState({
   compact?: boolean;
   /** Focusable element that remains on the page when a successful server retry replaces the error. */
   retryFocusId?: string;
+  /** Offer a full-page refresh if the in-place read never finishes. */
+  reloadIfStalled?: boolean;
+  /** Text for callers with unsaved choices affected by reloading. */
+  reloadWarning?: string;
 }) {
   const { t } = usePublicI18n();
+  const reloadAfterStall = reloadIfStalled ? {
+    label: t.common.retryReloadPage,
+    message: reloadWarning ?? t.common.retryReloadDelayed,
+    onReload: (focused: boolean) => {
+      if (focused && retryFocusId) {
+        window.history.replaceState({
+          ...window.history.state,
+          [RELOAD_FOCUS_KEY]: {
+            href: window.location.href,
+            expiresAt: Date.now() + RELOAD_FOCUS_EXPIRY_MS,
+            focusId: retryFocusId,
+          },
+        }, "");
+      }
+      window.location.reload();
+    },
+  } : undefined;
 
   return (
     <StateBlock
@@ -35,7 +80,7 @@ export function ErrorState({
       tone="warn"
       compact={compact}
       title={t.common.readFailedTitle}
-      actions={<ReadRetryButton onRetry={onRetry} retryFocusId={retryFocusId} />}
+      actions={<ReadRetryButton onRetry={onRetry} retryFocusId={retryFocusId} reloadAfterStall={reloadAfterStall} />}
     >
       {message ?? t.common.readFailedBody}
     </StateBlock>

@@ -16,7 +16,7 @@ import { CopyButton } from "@/components/feedback/CopyButton";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
-import { ErrorState } from "@/components/ReadError";
+import { ErrorState, RestoreReadReloadFocus } from "@/components/ReadError";
 import { Panel, StatCard, EmptyState, StatusPill } from "@/components/ui";
 import { ViewsSparkline } from "@/components/videos/ViewsSparkline";
 import { VideoLifecycle } from "@/components/videos/VideoLifecycle";
@@ -340,6 +340,7 @@ export default async function VideoDetail({
 
   return (
     <div className="flex flex-col gap-4">
+      <RestoreReadReloadFocus />
       <ReviewPanel
         video={video}
         autoPublish={autoPublish}
@@ -519,7 +520,7 @@ export default async function VideoDetail({
       {repurposeRequests !== null && (
         <Panel title={t.repurpose.title} titleFocusId={REPURPOSE_HEADING}>
           {repurposeRequests === "failed" ? (
-            <ErrorState compact message={t.repurpose.requestsReadFailed} retryFocusId={REPURPOSE_HEADING} />
+            <ErrorState compact message={t.repurpose.requestsReadFailed} retryFocusId={REPURPOSE_HEADING} reloadIfStalled />
           ) : (
             <RepurposePanel
               videoId={video.video_id}
