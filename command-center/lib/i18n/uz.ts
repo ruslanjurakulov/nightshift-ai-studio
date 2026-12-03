@@ -1523,6 +1523,7 @@ export const uz: Dictionary = {
     routingImage: "Rasm generatori",
     routingAutopilot: "Avtopilot — kunlik mavzuni avto-tanlash",
     routingStock: "Faqat stok (Pexels)",
+    routingStockShort: "Pexels stok",
     routingSaving: "Saqlanmoqda…",
     routingSaved: "Saqlandi — keyingi ishga tushish shuni ishlatadi.",
     routingFailed: "Saqlab boʻlmadi — qayta urining",

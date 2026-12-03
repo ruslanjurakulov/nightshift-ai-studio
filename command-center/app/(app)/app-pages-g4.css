@@ -15,7 +15,7 @@
 @media (min-width: 640px) {
   .g4 .g4-figures { grid-template-columns: repeat(var(--g4-cols, 4), minmax(0, 1fr)); }
 }
-.g4 .g4-figures > * { padding-inline: 0 16px; min-width: 0; }
+.g4 .g4-figures > * { padding-inline: 0 16px; min-width: 0; overflow-wrap: anywhere; }
 .g4 .g4-figures > * + * { padding-left: 16px; }
 @media (min-width: 640px) {
   .g4 .g4-figures > * { padding-inline: 24px; }
@@ -35,6 +35,11 @@
 .g4 .ns-desk .g4-figures > * { border-top: 0; padding-top: 0; }
 .g4 .ns-desk .g4-figures [class*="border-t"] { border-top: 0; padding-top: 0; }
 .g4 .g4-figures .t-figure { overflow-wrap: break-word; hyphens: none; }
+@container customer-summary (width < 12rem) {
+  .g4 .g4-figures { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .g4 .ns-desk .g4-figures > * { padding: 12px 0; border-left: 0; }
+  .g4 .ns-desk .g4-figures > * + * { border-top: 1px solid var(--ns-rule); }
+}
 /* Two figures side by side on a phone: a word like "unpriced" must fit its half whole, so the figure steps down. */
 @media (max-width: 639px) {
   .g4 .g4-figures .t-figure { font-size: clamp(1.25rem, 5.4vw, 1.625rem); }
@@ -55,10 +60,11 @@
   .g4 .g4-cols[data-wide="left"] { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 }
 .g4 .g4-stack { display: flex; flex-direction: column; gap: var(--ns-gap); min-width: 0; }
-.g4 .g4-note { font-size: 0.875rem; line-height: 1.55; color: var(--color-muted); max-width: 70ch; margin: 0; }
+.g4 .g4-note { font-size: 0.875rem; line-height: 1.55; color: var(--color-muted); max-width: 70ch; margin: 0; overflow-wrap: anywhere; }
 .g4 .g4-note[data-tone="warn"] { color: var(--color-warn); }
 
 /* A section that is a desk gets room for its content. */
+.g4 .section-open > .section-head { flex-wrap: wrap; gap: 0.5rem 1rem; overflow-wrap: anywhere; }
 .g4 .section-open.ns-desk > .section-head { margin-bottom: 1.25rem; }
 
 /* ── Ruled list for dense data ─────────────────────────────────────────────── */
@@ -109,10 +115,15 @@
   }
   .g4 .g4-table td[data-title] { display: block; font-size: 1rem; font-weight: 500; padding-bottom: 4px; }
   .g4 .g4-table td [class].g4-cell-label,
-  .g4 .g4-table .g4-cell-label { display: block; font-size: var(--ns-t-label); color: var(--color-muted); padding-top: 1px; }
+  .g4 .g4-table .g4-cell-label { display: block; overflow-wrap: anywhere; font-size: var(--ns-t-label); color: var(--color-muted); padding-top: 1px; }
   .g4 .g4-table [data-align="end"] { text-align: left; }
   .g4 .g4-table [data-nowrap] { white-space: normal; }
   .g4 .g4-table td:last-child { padding-right: 0; }
+}
+
+@container g4-data-list (width < 14rem) {
+  .g4 .g4-table td { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .g4 .g4-table td + td { margin-top: 4px; }
 }
 
 /* ── Ranked list: a number, a title with a thin bar, the figure ────────────── */

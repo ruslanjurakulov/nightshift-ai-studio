@@ -179,7 +179,7 @@ export const ownerConsoleEn = {
     modelMix: "Model usage mix",
     other: "Other models",
     search: "Search models",
-    allKinds: "All job types",
+    allKinds: "All types",
     incomplete: "This period contains too many records to show complete figures. Choose 7 days.",
     unrouted: "{n} jobs had no model recorded. The usage mix covers jobs with a model.",
   },

@@ -339,7 +339,7 @@ function DsControls() {
   );
   return (
     <Block title={d.title}>
-      <div className="flex flex-col gap-4 rounded-[var(--ds-r-panel)] bg-[var(--ds-bg)] p-4 text-[var(--ds-text)]" data-testid="ds-controls">
+      <div className="flex flex-col gap-4 rounded-[var(--ds-r-panel)] bg-[var(--ds-bg)] p-4 text-[var(--ds-text)] [&_button]:max-w-full [&_button]:whitespace-normal" data-testid="ds-controls">
         <p className="ds-display text-[28px]">{d.display}</p>
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="primary">{d.primary}</Button>
@@ -457,11 +457,11 @@ function Ruler() {
   const { t } = useI18n();
   return (
     <Block title={t.design.sections.ruler}>
-      <div className="flex flex-col gap-1">
+      <div className="@container flex flex-col gap-1">
         <div className="ns-ruler" aria-hidden style={{ "--ruler-major": "20%" } as CSSProperties} />
         <div className="flex justify-between text-xs text-[var(--ns-text-dim)]">
           {[0, 1, 2, 3, 4, 5].map((s) => (
-            <Timecode key={s} value={s} format="duration" />
+            <Timecode key={s} value={s} format="duration" className={s > 0 && s < 5 ? "hidden @[13rem]:inline-flex" : undefined} />
           ))}
         </div>
         <span className="sr-only">{t.design.seconds}</span>

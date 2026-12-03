@@ -1542,6 +1542,7 @@ export const en = {
     routingImage: "Image generator",
     routingAutopilot: "Autopilot — auto-pick the daily topic",
     routingStock: "Stock only (Pexels)",
+    routingStockShort: "Pexels stock",
     routingSaving: "Saving…",
     routingSaved: "Saved — the next run uses this.",
     routingFailed: "Couldn't save — try again",
