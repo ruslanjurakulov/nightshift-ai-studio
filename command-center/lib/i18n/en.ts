@@ -609,6 +609,7 @@ export const en = {
     videosLive: "videos live",
     library: "Library",
     readErr: "Could not read the library from Supabase.",
+    metricsReadErr: "Video metrics couldn’t be loaded.",
     empty: "No videos yet. Once the bot publishes, they appear here with live metrics.",
     search: "Search title, topic, id…",
     filterAll: "all",
