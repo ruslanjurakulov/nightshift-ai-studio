@@ -693,6 +693,8 @@ export const en = {
   held: {
     badge: "Not uploaded",
     title: "Held — not uploaded",
+    readFailed: "Couldn’t load the held videos.",
+    empty: "No held videos right now.",
     note: "Runs that finished without uploading: blocked by the publish gate, waiting for approval, or held for review. They have no YouTube id, publish time or metrics, and nothing counts them as published. Open one to see why it stopped, review it, or request a scene repair.",
     thState: "State",
     thHeld: "Held",

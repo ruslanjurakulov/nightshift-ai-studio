@@ -71,3 +71,34 @@ it("shows measured zero views when the metrics read succeeds", async () => {
   const row = screen.getByRole("row", { name: new RegExp(title) });
   expect(within(row).getAllByRole("cell")[4].textContent).toBe("0");
 });
+
+it("keeps the uploaded library available and offers retry when both held reads fail", async () => {
+  read.mockReturnValueOnce({ data: [video], error: null }).mockReturnValueOnce(FAILED).mockReturnValueOnce(FAILED);
+  await openShelf();
+
+  const heading = screen.getByRole("heading", { name: en.held.title });
+  expect(heading.getAttribute("tabindex")).toBe("-1");
+  const error = screen.getByRole("alert");
+  expect(within(error).getByText(en.held.readFailed)).toBeTruthy();
+  expect(within(error).getByRole("button", { name: en.common.retry })).toBeTruthy();
+  expect(screen.queryByText(en.held.empty)).toBeNull();
+  expect(screen.getByRole("link", { name: title })).toBeTruthy();
+});
+
+it("shows the held list's empty state after a successful read", async () => {
+  await openShelf();
+
+  expect(screen.getByRole("heading", { name: en.held.title })).toBeTruthy();
+  expect(screen.getByText(en.held.empty)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the legacy unordered read available for held videos", async () => {
+  const held = { ...video, video_id: "fixture-held", title: "Awaiting review", published_at: null, privacy: null };
+  read.mockReturnValueOnce(EMPTY).mockReturnValueOnce(FAILED).mockReturnValueOnce({ data: [held], error: null });
+  await openShelf();
+
+  expect(screen.getByRole("link", { name: held.title }).getAttribute("href")).toBe("/chronos/videos/fixture-held");
+  expect(screen.queryByText(en.held.empty)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

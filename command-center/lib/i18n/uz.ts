@@ -674,6 +674,8 @@ export const uz: Dictionary = {
   held: {
     badge: "Yuklanmagan",
     title: "Ushlab turilgan — yuklanmagan",
+    readFailed: "Yuklanmagan videolar roʻyxatini oʻqib boʻlmadi.",
+    empty: "Hozir ushlab turilgan video yoʻq.",
     note: "Yuklanmasdan tugagan ishga tushirishlar: nashr darvozasi bloklagan, tasdiqni kutayotgan yoki koʻrib chiqish uchun ushlab turilgan. Ularda YouTube id, chiqarilgan vaqt va metrikalar yoʻq va hech qayerda chiqarilgan deb hisoblanmaydi. Nima uchun toʻxtaganini koʻrish, koʻrib chiqish yoki sahnani qayta yaratishni soʻrash uchun oching.",
     thState: "Holat",
     thHeld: "Ushlab turilgan",

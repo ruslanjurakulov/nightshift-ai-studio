@@ -21,6 +21,7 @@ export interface VideoWithMetrics extends VideoRow {
   metrics: MetricsSnapshotRow | null;
 }
 
+const HELD_HEADING = "held-videos-heading";
 const LIBRARY_HEADING = "video-library-heading";
 
 /**
@@ -39,7 +40,7 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
 
   const supabase = await createClient();
   let videos: VideoRow[] = [];
-  let held: VideoRow[] = [];
+  let held: VideoRow[] | null = null;
   let snapshots: MetricsSnapshotRow[] = [];
   // Runs stopped at "Storyboard ready" (0057). Null = the read failed.
   let storyboards: StoryboardView[] | null = [];
@@ -68,7 +69,7 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
     const heldRes = heldFirst.error
       ? await heldOnly(scopeQuery(supabase.from("videos").select("*"), scope)).limit(50)
       : heldFirst;
-    held = heldRes.error ? [] : ((heldRes.data as VideoRow[]) ?? []);
+    held = heldRes.error ? null : ((heldRes.data as VideoRow[]) ?? []);
 
     const ids = videos.map((v) => v.video_id);
     if (ids.length > 0) {
@@ -158,45 +159,55 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         )
       )}
 
-      {held.length > 0 && (
-        <Panel title={t.held.title} right={<span className="t-label">{num(held.length)}</span>}>
-          <p className="px-4 pt-3 text-xs leading-relaxed text-[var(--color-muted)]">{t.held.note}</p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted)]">
-                  <th className="px-4 py-2 font-semibold">{t.videos.thTitle}</th>
-                  <th className="px-4 py-2 font-semibold">{t.videos.thTopic}</th>
-                  <th className="px-4 py-2 font-semibold">{t.held.thState}</th>
-                  <th className="px-4 py-2 font-semibold">{t.held.thHeld}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {held.map((v) => (
-                  <tr key={v.video_id} className="border-b border-[var(--color-border)]/50">
-                    <td className="px-4 py-2 text-[var(--color-fg)]">
-                      <Link href={path(`/videos/${v.video_id}`)} className="hover:text-[var(--color-primary)]">
-                        {v.title ?? v.topic ?? v.video_id}
-                      </Link>
-                      <span
-                        className="ml-2 rounded border px-1.5 py-0.5 align-middle text-xs font-semibold"
-                        style={{ borderColor: "var(--color-warn)", color: "var(--color-warn)" }}
-                      >
-                        {t.held.badge}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-[var(--color-muted)]">{v.topic ?? t.common.na}</td>
-                    <td className="px-4 py-2 text-[var(--color-fg)]">{heldStateLabel(heldState(v), t.held, heldCause(v))}</td>
-                    <td className="px-4 py-2 tnum text-xs text-[var(--color-muted)]">
-                      {v.held_at ? relativeTime(v.held_at, locale) : t.common.na}
-                    </td>
+      <Panel
+        title={t.held.title}
+        titleFocusId={HELD_HEADING}
+        right={held !== null && <span className="t-label">{num(held.length)}</span>}
+      >
+        {held === null ? (
+          <ErrorState compact message={t.held.readFailed} retryFocusId={HELD_HEADING} />
+        ) : held.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-[var(--color-muted)]">{t.held.empty}</p>
+        ) : (
+          <>
+            <p className="px-4 pt-3 text-xs leading-relaxed text-[var(--color-muted)]">{t.held.note}</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted)]">
+                    <th className="px-4 py-2 font-semibold">{t.videos.thTitle}</th>
+                    <th className="px-4 py-2 font-semibold">{t.videos.thTopic}</th>
+                    <th className="px-4 py-2 font-semibold">{t.held.thState}</th>
+                    <th className="px-4 py-2 font-semibold">{t.held.thHeld}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      )}
+                </thead>
+                <tbody>
+                  {held.map((v) => (
+                    <tr key={v.video_id} className="border-b border-[var(--color-border)]/50">
+                      <td className="px-4 py-2 text-[var(--color-fg)]">
+                        <Link href={path(`/videos/${v.video_id}`)} className="hover:text-[var(--color-primary)]">
+                          {v.title ?? v.topic ?? v.video_id}
+                        </Link>
+                        <span
+                          className="ml-2 rounded border px-1.5 py-0.5 align-middle text-xs font-semibold"
+                          style={{ borderColor: "var(--color-warn)", color: "var(--color-warn)" }}
+                        >
+                          {t.held.badge}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-[var(--color-muted)]">{v.topic ?? t.common.na}</td>
+                      <td className="px-4 py-2 text-[var(--color-fg)]">{heldStateLabel(heldState(v), t.held, heldCause(v))}</td>
+                      <td className="px-4 py-2 tnum text-xs text-[var(--color-muted)]">
+                        {v.held_at ? relativeTime(v.held_at, locale) : t.common.na}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Panel>
 
       <Panel title={t.videos.library} titleFocusId={LIBRARY_HEADING}>
         {metricsFailed && (
