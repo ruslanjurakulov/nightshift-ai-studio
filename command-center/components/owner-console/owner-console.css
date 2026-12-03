@@ -71,7 +71,7 @@
   font-size: 0.85rem;
   flex-shrink: 0;
 }
-.oc-brand-tx { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-brand-tx { font-weight: 600; font-size: 0.92rem; line-height: 1.2; overflow-wrap: anywhere; }
 
 .oc-nav { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .oc-link {
@@ -111,8 +111,16 @@
 @media (min-width: 64rem) {
   .oc-top { display: none; }
 }
-.oc-top-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 1rem; }
-.oc-top-actions { display: flex; align-items: center; flex: none; gap: .4rem; }
+.oc-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem clamp(0.75rem, 3.75vw, 1rem);
+}
+.oc-top-row .oc-brand { flex: 1 1 7.25rem; padding: 0; }
+.oc-top-row .oc-brand svg { flex: none; }
+.oc-top-actions { display: flex; align-items: center; flex: none; gap: .4rem; margin-inline-start: auto; }
 .oc-top-actions .oc-icon-control { inline-size: 44px; block-size: 44px; }
 .oc-top-actions .oc-acct { white-space: nowrap; }
 .oc-acct {
@@ -141,13 +149,18 @@
 }
 .oc-top-nav {
   overflow-x: auto;
-  scrollbar-width: none;
-  /* An edge fade says the row goes on. */
-  mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent);
+  scroll-padding-inline: 0.75rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-muted) transparent;
 }
-.oc-top-nav::-webkit-scrollbar { display: none; }
 .oc-nav-row { list-style: none; margin: 0; padding: 0 0.75rem 0.5rem; display: flex; gap: 0.25rem; width: max-content; }
-.oc-nav-row .oc-link { min-height: 44px; }
+.oc-nav-row .oc-link {
+  height: 100%;
+  min-height: 44px;
+  max-inline-size: calc(100vw - 1.5rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 /* ── page ── */
 .oc-main { min-width: 0; outline: none; }
