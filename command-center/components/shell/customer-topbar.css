@@ -95,6 +95,10 @@
 
 /* These popovers use the viewport on narrow customer pages, where the trigger can be anywhere in a wrapped row. */
 @media (max-width: 1279.98px) {
+  [data-customer-topbar]:has([data-topbar-popup]) {
+    z-index: 45;
+  }
+
   .customer-topbar-actions [data-topbar-popup] {
     --topbar-popup-start: max(12px, calc(var(--ns-shell-h, 0px) + 8px));
     position: fixed;
@@ -209,6 +213,17 @@
     height: auto;
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet {
+    gap: 8px;
+    font-size: .75rem;
+  }
+
+  :is(.customer-topbar-actions [data-topbar-popup="account"], .account-settings) > div > .btn-quiet > svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
   }
 }
 
