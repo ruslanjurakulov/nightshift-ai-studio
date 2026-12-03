@@ -1,4 +1,4 @@
-import { HubFrame, HubState, ReportReadWarning, hubContext } from "@/components/owner-analytics/HubFrame";
+import { HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { Forecast } from "@/components/owner-analytics/Forecast";
 import { readCostEntries, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
@@ -73,10 +73,12 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
           {n}
         </p>
       ))}
-      {(!spend.ok || !costs.ok) && (
-        <ReportReadWarning message={d.costsReadFailed} retryFocusId={retryCosts ? "oa-forecast-title" : undefined} />
-      )}
-      <Forecast baseline={base} history={history} headingId="oa-forecast-title" />
+      <Forecast
+        baseline={base}
+        history={history}
+        headingId="oa-forecast-title"
+        costWarning={!spend.ok || !costs.ok ? { message: d.costsReadFailed, retryable: retryCosts } : undefined}
+      />
     </HubFrame>
   );
 }
