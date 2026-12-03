@@ -11,6 +11,7 @@ import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type Read
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
 import { fill, pct } from "@/lib/owner-analytics/format";
+import { ReadRetryButton } from "@/components/ReadError";
 import { PeriodPicker, PresentToggle, ExportButtons, RetryButton } from "./Controls";
 
 export type Section = "overview" | "revenue" | "users" | "usage" | "costs" | "runway" | "forecast" | "tax";
@@ -210,20 +211,35 @@ export function CardHead({
   ctx,
   note,
   formats,
+  headingId,
 }: {
   title: string;
   what?: string;
   ctx: HubContext;
   note?: string;
   formats?: Array<"csv" | "xlsx" | "pdf">;
+  headingId?: string;
 }) {
   return (
     <div className="oa-card-head">
       <div>
-        <h2>{title}</h2>
+        <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{title}</h2>
         {note && <p className="oa-note">{note}</p>}
       </div>
       {what && <ExportButtons what={what} query={ctx.query} reauthMinutes={EXPORT_REAUTH_MINUTES} title={title} formats={formats} />}
+    </div>
+  );
+}
+
+export function ReportReadWarning({ message, retryFocusId }: { message: string; retryFocusId?: string }) {
+  return (
+    <div>
+      <p className="oa-note" data-tone="warn" role="status">{message}</p>
+      {retryFocusId && (
+        <div className="oa-export">
+          <ReadRetryButton retryFocusId={retryFocusId} />
+        </div>
+      )}
     </div>
   );
 }

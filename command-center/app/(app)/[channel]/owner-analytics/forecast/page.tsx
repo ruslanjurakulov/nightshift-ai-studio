@@ -1,4 +1,4 @@
-import { HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
+import { HubFrame, HubState, ReportReadWarning, hubContext } from "@/components/owner-analytics/HubFrame";
 import { Forecast } from "@/components/owner-analytics/Forecast";
 import { readCostEntries, readMoney, readPeople, readSpend } from "@/lib/server/owner-analytics";
 import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
@@ -46,10 +46,7 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
   const base = baseline(people, sales, now, spendRows, costs.ok ? costs.data : null);
   const notes: string[] = [d.forecastFromToday];
   if (money.truncated || peopleRead.truncated || (spend.ok && spend.truncated)) notes.push(d.truncated);
-  if (!spend.ok || !costs.ok) {
-    const missing = (!spend.ok && spend.reason === "missing") || (!costs.ok && costs.reason === "missing");
-    notes.push(missing ? d.costsNotEnabled : d.costsReadFailed);
-  }
+  const retryCosts = (!spend.ok && spend.reason === "error") || (!costs.ok && costs.reason === "error");
 
   // Measured MRR at the end of each of the last twelve Tashkent months (and today). A month whose MRR is incomplete (an
   // amount missing, another currency, a refund of unknown size) is left as a gap rather than drawn as a measurement.
@@ -76,7 +73,10 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
           {n}
         </p>
       ))}
-      <Forecast baseline={base} history={history} />
+      {(!spend.ok || !costs.ok) && (
+        <ReportReadWarning message={d.costsReadFailed} retryFocusId={retryCosts ? "oa-forecast-title" : undefined} />
+      )}
+      <Forecast baseline={base} history={history} headingId="oa-forecast-title" />
     </HubFrame>
   );
 }

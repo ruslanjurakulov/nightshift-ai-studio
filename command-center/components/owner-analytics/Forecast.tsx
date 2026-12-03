@@ -30,10 +30,12 @@ const REQUIRED: Key[] = ["newUsersPerMonth", "conversion", "churn", "arpu", "cos
 export function Forecast({
   baseline,
   history,
+  headingId,
 }: {
   baseline: Baseline;
   /** Measured MRR at each past month end (YYYY-MM): $0 before the first subscription, null where it is incomplete. */
   history: Array<{ x: string; y: number | null }>;
+  headingId?: string;
 }) {
   const { t, locale } = useI18n();
   const d = t.ownerAnalytics;
@@ -51,7 +53,10 @@ export function Forecast({
     fixedMonthly: baseline.fixedMonthly.value,
     cash: 0,
   };
-  const [v, setV] = useState(initial);
+  // A server refresh can update measurements. Keep only the assumptions the owner actually edited.
+  const [overrides, setOverrides] = useState<Partial<Record<Key, number>>>({});
+  const v = { ...initial, ...overrides };
+  const edit = (key: Key, value: number) => setOverrides((old) => ({ ...old, [key]: value }));
   const scale = (n: number | null, by: number, floor: number) => Math.max(floor, Math.ceil(((n ?? 0) * 4) / by) * by);
 
   const specs: SliderSpec[] = [
@@ -111,14 +116,15 @@ export function Forecast({
 
   return (
     <section className="oa-card" aria-label={d.forecastTitle}>
-      <h2>{d.forecastTitle}</h2>
+      <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{d.forecastTitle}</h2>
       <p className="oa-note">{fill(d.forecastNote, { spread: pct(BAND_SPREAD, locale) })}</p>
       <p className="oa-note" data-tone={thin ? "warn" : undefined}>
         {thin ? fill(d.baselineThin, { n: baseline.days }) : fill(d.baselineFrom, { n: baseline.days })}
       </p>
       <div className="oa-sliders">
         {specs.map((s) => {
-          const measured = s.measured !== null && s.measured.value !== null;
+          const measurement = overrides[s.key] === undefined ? s.measured : null;
+          const measured = measurement?.value != null;
           const value = v[s.key];
           return (
             <label key={s.key} className="oa-slider">
@@ -131,19 +137,19 @@ export function Forecast({
               <input
                 type="range"
                 min={s.min}
-                max={s.max}
+                max={Math.max(s.max, value ?? s.min)}
                 step={s.step}
                 value={value ?? s.min}
-                onChange={(e) => setV((o) => ({ ...o, [s.key]: Number(e.target.value) }))}
-                onInput={(e) => setV((o) => ({ ...o, [s.key]: Number((e.target as HTMLInputElement).value) }))}
+                onChange={(e) => edit(s.key, Number(e.target.value))}
+                onInput={(e) => edit(s.key, Number(e.currentTarget.value))}
                 aria-valuetext={value === null ? d.setAValue : fmt(s.kind, value)}
               />
               <span className="oa-badge" data-tone={measured ? undefined : "warn"}>
-                {measured ? `${d.measured} · ${basisText(s.measured!)}` : d.assumption}
+                {measured ? `${d.measured} · ${basisText(measurement)}` : d.assumption}
               </span>
               {value === null && (
                 // An unset slider sits at its minimum, where a click or Home changes nothing: this sets that value on purpose.
-                <button type="button" className="oa-chip" onClick={() => setV((o) => ({ ...o, [s.key]: s.min }))}>
+                <button type="button" className="oa-chip" onClick={() => edit(s.key, s.min)}>
                   {fill(d.useValue, { value: fmt(s.kind, s.min) })}
                 </button>
               )}
@@ -155,7 +161,7 @@ export function Forecast({
         {fill(d.startingPayers, { n: baseline.payers.value ?? 0 })} · {d.cashNote}
       </p>
       <div className="oa-export">
-        <button type="button" className="oa-chip" onClick={() => setV(initial)}>
+        <button type="button" className="oa-chip" onClick={() => setOverrides({})}>
           {d.reset}
         </button>
       </div>

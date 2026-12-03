@@ -1,5 +1,5 @@
 import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegion";
-import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
+import { CardHead, HubFrame, HubState, Kpi, ReportReadWarning, hubContext } from "@/components/owner-analytics/HubFrame";
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { BalanceForm, CostEntryForm, DeleteCost } from "@/components/owner-analytics/CostForms";
@@ -110,21 +110,24 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
       </div>
 
       <section className="oa-card">
-        <CardHead title={d.monthly} what="costs.monthly" ctx={ctx} note={d.monthlyNote} />
+        <CardHead title={d.monthly} what={entries.ok ? "costs.monthly" : undefined} ctx={ctx} note={d.monthlyNote} />
         <DataTable
           table={monthlyTable(d, months, p, present)}
           id="oa-costs-monthly" label={d.monthly}
           unknownText={d.unknown}
           emptyText={d.noData}
           format={[undefined, undefined, money$, money$, money$, money$, money$]}
-          nullText={[undefined, undefined, undefined, undefined, undefined, d.notEntered, undefined]}
+          nullText={[undefined, undefined, undefined, undefined, undefined, entries.ok ? d.notEntered : d.notRead, undefined]}
         />
       </section>
 
       <section className="oa-card">
-        <CardHead title={d.costEntries} what="costs.entries" ctx={ctx} />
+        <CardHead title={d.costEntries} what={entries.ok ? "costs.entries" : undefined} ctx={ctx} headingId="oa-cost-entries-title" />
         {!entries.ok ? (
-          <p className="oa-note" data-tone="warn">{entries.reason === "missing" ? d.costsNotEnabled : d.readFailed}</p>
+          <ReportReadWarning
+            message={d.costEntriesReadFailed}
+            retryFocusId={entries.reason === "error" ? "oa-cost-entries-title" : undefined}
+          />
         ) : (
           <>
             <ReportTableRegion label={d.costEntries}>
@@ -150,9 +153,12 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
       </section>
 
       <section className="oa-card">
-        <CardHead title={d.balances} ctx={ctx} note={d.balancesNote} />
+        <CardHead title={d.balances} ctx={ctx} note={d.balancesNote} headingId="oa-cost-balances-title" />
         {!balances.ok ? (
-          <p className="oa-note" data-tone="warn">{d.readFailed}</p>
+          <ReportReadWarning
+            message={d.balancesReadFailed}
+            retryFocusId={balances.reason === "error" ? "oa-cost-balances-title" : undefined}
+          />
         ) : balances.data.length === 0 ? (
           <p className="oa-empty">{d.noBalances}</p>
         ) : (
