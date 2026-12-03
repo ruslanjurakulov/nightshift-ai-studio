@@ -320,17 +320,16 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
             const line = lineOf.get(p.id);
             return (
               <li key={p.id} className="g5-plan-row" data-off={on ? undefined : "true"}>
-                <div className="g5-plan-name">
+                <label className="g5-plan-name">
                   <input
                     type="checkbox"
                     checked={on}
                     onChange={(e) => toggle(p.id, e.target.checked)}
-                    aria-label={p.name}
                     className="size-5 shrink-0"
                     style={{ accentColor: "var(--ns-act)" }}
                   />
                   <span>{p.name}</span>
-                </div>
+                </label>
                 <div className="g5-plan-cell">
                   <span className="g5-k">{t.billing.colBurn}</span>
                   {p.usdPerDay === null ? t.billing.needUnpriced : money(p.usdPerDay)}

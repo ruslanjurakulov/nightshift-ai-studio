@@ -257,6 +257,22 @@ describe("BulkPay (pay all providers)", () => {
   ] as ProviderView[];
   const topups = () => h.fetch.mock.calls.filter((c) => c[0] === "/api/billing/topup");
 
+  it("toggles the plan selection when the visible provider name is pressed", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    const alpha = screen.getByRole<HTMLInputElement>("checkbox", { name: "Alpha" });
+    expect(alpha.checked).toBe(true);
+
+    await tap(screen.getByText("Alpha", { exact: true }));
+
+    expect(alpha.checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Beta" }).checked).toBe(true);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = h.fetch.mock.calls[0];
+    expect(url).toBe("/api/billing/settings");
+    expect(JSON.parse(request.body)).toEqual({ provider: "a", include_in_bulk: false });
+  });
+
   it("walks with a frozen list: controls lock, the sheet names provider and amount, a double tap records once", async () => {
     const { BulkPay } = await import("../components/billing/TopupControls");
     let finish: (v: unknown) => void = () => {};
