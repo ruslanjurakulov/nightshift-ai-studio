@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { ChevronDown, Download } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -210,22 +210,25 @@ export function DownloadMenu(props: DownloadMenuProps) {
         <label className="text-xs text-[var(--color-muted)]" htmlFor="dl-quality">
           {td.quality}
         </label>
-        <select
-          id="dl-quality"
-          value={shownQuality}
-          onChange={(e) => {
-            setQuality(e.target.value as DownloadQuality);
-            setConfirming(false);
-            setError(null);
-          }}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
-        >
-          {options.map((q) => (
-            <option key={q} value={q}>
-              {q} — {priceLabel(q)}
-            </option>
-          ))}
-        </select>
+        <div className="relative min-w-0 max-w-full">
+          <select
+            id="dl-quality"
+            value={shownQuality}
+            onChange={(e) => {
+              setQuality(e.target.value as DownloadQuality);
+              setConfirming(false);
+              setError(null);
+            }}
+            className="max-w-full appearance-none rounded-md border border-[var(--color-border)] bg-[var(--color-panel-2)] py-1 pl-2 pr-7 text-xs text-[var(--color-fg)] pointer-coarse:text-base"
+          >
+            {options.map((q) => (
+              <option key={q} value={q}>
+                {q} — {priceLabel(q)}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden className="pointer-events-none absolute right-2 top-1/2 size-3 -translate-y-1/2 text-[var(--color-muted)]" />
+        </div>
 
         {selectedHd === null ? (
           <button
