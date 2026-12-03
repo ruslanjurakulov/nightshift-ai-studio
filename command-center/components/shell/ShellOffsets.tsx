@@ -15,19 +15,21 @@ export function ShellOffsets() {
     const root = document.documentElement;
     const header = document.querySelector<HTMLElement>("header.sticky");
     if (!header) return;
-    const measure = () => root.style.setProperty("--ns-shell-h", `${Math.ceil(header.getBoundingClientRect().height)}px`);
+    const measure = () => {
+      const height = Math.ceil(header.getBoundingClientRect().height);
+      // A tall customer header should scroll with the page so content and focused controls stay visible.
+      const inFlow = header.hasAttribute("data-customer-topbar") && height > window.innerHeight / 3;
+      header.toggleAttribute("data-customer-topbar-in-flow", inFlow);
+      root.style.setProperty("--ns-shell-h", `${inFlow ? 0 : height}px`);
+    };
     measure();
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => {
-        window.removeEventListener("resize", measure);
-        root.style.removeProperty("--ns-shell-h");
-      };
-    }
-    const ro = new ResizeObserver(measure);
-    ro.observe(header);
+    window.addEventListener("resize", measure);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(header);
     return () => {
-      ro.disconnect();
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+      header.removeAttribute("data-customer-topbar-in-flow");
       root.style.removeProperty("--ns-shell-h");
     };
   }, []);

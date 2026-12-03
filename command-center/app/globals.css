@@ -982,6 +982,7 @@ option {
   background: var(--color-bg);
   border-bottom: 1px solid var(--shell-border);
 }
+.shell-topbar[data-customer-topbar][data-customer-topbar-in-flow] { position: relative; }
 .shell-link {
   display: flex;
   align-items: center;
