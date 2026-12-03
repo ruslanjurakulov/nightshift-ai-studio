@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, type Locale } from "@/lib/i18n";
-import { SocialAccountsPanel } from "@/components/social/SocialAccountsPanel";
+import { SocialAccountsPanel, type SocialAccountsPanelProps } from "@/components/social/SocialAccountsPanel";
 import type { SocialAccount } from "@/lib/social-accounts";
 
 const row = (over: Partial<SocialAccount>): SocialAccount => ({
@@ -31,7 +31,7 @@ const row = (over: Partial<SocialAccount>): SocialAccount => ({
   ...over,
 });
 
-function panel(locale: Locale, accounts: SocialAccount[]) {
+function panel(locale: Locale, accounts: SocialAccount[], over: Partial<SocialAccountsPanelProps> = {}) {
   return render(
     <I18nProvider locale={locale}>
       <SocialAccountsPanel
@@ -41,6 +41,7 @@ function panel(locale: Locale, accounts: SocialAccount[]) {
         role="editor"
         configured={{ instagram: true, tiktok: true }}
         result={null}
+        {...over}
       />
     </I18nProvider>,
   );
@@ -63,4 +64,18 @@ describe("an old Instagram Login connection", () => {
     expect(screen.getAllByText(ts.connected)).toHaveLength(2);
     expect(screen.queryByText(ts.instagramReconnect)).toBeNull();
   });
+});
+
+it("offers retry for a failed account lookup and keeps configuration instructions for a missing table", () => {
+  const ts = dictionaries.en.socialAccounts;
+  const failure = panel("en", [], { available: false, readFailed: true });
+  expect(screen.getByRole("alert").textContent).toContain(ts.readFailed);
+  expect(screen.getByRole("button", { name: dictionaries.en.common.retry })).toBeTruthy();
+  expect(screen.queryByText(ts.notMigrated)).toBeNull();
+  expect(screen.queryByText(ts.none)).toBeNull();
+  failure.unmount();
+
+  panel("en", [], { available: false });
+  expect(screen.getByText(ts.notMigrated)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -12,6 +12,7 @@ import { ChannelMark } from "@/components/channels/ChannelMark";
 import { relativeTime } from "@/lib/format";
 import type { ChannelHealth } from "@/lib/channels";
 import type { ChannelCredentialRow, ChannelRow } from "@/lib/types";
+import { ErrorState } from "@/components/ReadError";
 import { ChannelTokenPanel, type ChannelTokenPanelProps } from "@/components/channels/ChannelTokenPanel";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { AiDisclosureSettings } from "@/components/channels/AiDisclosureSettings";
@@ -36,6 +37,7 @@ export function ChannelCard({
   channel,
   slug,
   credential,
+  credentialReadFailed,
   health,
   queued,
   videos,
@@ -50,6 +52,7 @@ export function ChannelCard({
   /** The channel's URL segment — its name, not its internal id. */
   slug: string;
   credential?: ChannelCredentialRow;
+  credentialReadFailed?: boolean;
   health: ChannelHealth | null;
   queued: number | null;
   videos: number | null;
@@ -342,9 +345,12 @@ export function ChannelCard({
       toggleReview,
     );
 
+  // A customer workspace's Vault status is the connection state. Keep a bot
+  // credential status visible when it is the only source we could read.
+  const showCredentialLamp = !vault || Boolean(credential && (vault.operator || !vault.available));
   const credentialLamp = credential
     ? { tone: credentialTone(credential.status), label: credentialLabel(credential.status, t) }
-    : { tone: "idle" as const, label: t.channels.notConnected };
+    : { tone: "idle" as const, label: credentialReadFailed ? t.channels.unknown : t.channels.notConnected };
   const healthLamp = health ? {
     tone: health.tone,
     label: health.actionRequired
@@ -510,7 +516,7 @@ export function ChannelCard({
           <div className="g2-sub-block">
             <div className="g2-sub-head">
               <h3 className="g2-label">{t.channels.youtube}</h3>
-              <StatusLamp tone={credentialLamp.tone} label={credentialLamp.label} />
+              {showCredentialLamp && <StatusLamp tone={credentialLamp.tone} label={credentialLamp.label} />}
             </div>
             {credential ? (
               <dl className="g2-inline-dl">
@@ -533,13 +539,16 @@ export function ChannelCard({
                   </div>
                 )}
               </dl>
-            ) : (
+            ) : !vault && !credentialReadFailed ? (
               <p className="g2-note">{t.channels.noCredential}</p>
+            ) : null}
+            {credentialReadFailed && !vault?.readFailed && (
+              <ErrorState compact message={t.channels.credentialReadFailed} retryFocusId="main" />
             )}
             {credential?.detail && <p className="g2-note">{credential.detail}</p>}
             {/* The GitHub-secret hint is the operator's path; a customer channel
                 connects in the panel below instead. */}
-            {credential?.status !== "connected" && !vault && (
+            {!credentialReadFailed && credential?.status !== "connected" && !vault && (
               <p className="g2-note">
                 {fmt(t.channels.connectHint, {
                   id: channel.channel_id,
