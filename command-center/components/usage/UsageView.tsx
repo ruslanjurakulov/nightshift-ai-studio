@@ -199,12 +199,11 @@ function Period({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <p className="flex flex-wrap items-baseline gap-x-2" data-plan-used>
-          <span className="t-figure" style={{ color: outOfPlan ? "var(--color-warn)" : "var(--color-fg)" }}>
-            {before}
-            <span className="ns-tc">{pct}</span>
-            {after}
-          </span>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm [overflow-wrap:anywhere]" data-plan-used
+          style={{ color: outOfPlan ? "var(--color-warn)" : "var(--color-fg)" }}>
+          {before && <span className="min-w-0">{before}</span>}
+          <span className="t-figure ns-tc">{pct}</span>
+          {after && <span className="min-w-0">{after}</span>}
         </p>
         {/* The period's credits as a ladder: lit = used, hatched = on hold for runs
             in progress, outlined = left. Drawn from the real figures only. */}
@@ -270,10 +269,10 @@ function PlanLimits({ summary }: { summary: UsageSummary }) {
       <h2 id={titleId} className="t-section">
         {u.limits.title}
       </h2>
-      <ul className="flex flex-col">
+      <ul className="flex flex-col [overflow-wrap:anywhere]">
         {limits.runs && (
           <li className="flex flex-col gap-2 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
-            <div className="flex items-baseline justify-between gap-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <span className="text-sm">{u.limits.runs}</span>
               <span className="text-sm font-medium" data-runs-now>
                 {fmt(u.limits.runsNow, { active: limits.runs.active, limit: limits.runs.limit })}
@@ -296,13 +295,13 @@ function PlanLimits({ summary }: { summary: UsageSummary }) {
           </li>
         )}
         {limits.priority !== null && (
-          <li className="flex items-baseline justify-between gap-4 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
+          <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
             <span className="text-sm">{u.limits.priority}</span>
             <span className="text-sm font-medium">{entitlementText("queue_priority", "int", limits.priority, t)}</span>
           </li>
         )}
         {limits.api !== null && (
-          <li className="flex items-baseline justify-between gap-4 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
+          <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-[var(--color-border)] py-3 first:border-t-0 first:pt-0">
             <span className="text-sm">{u.limits.api}</span>
             <span className="text-sm font-medium">{entitlementText("api_access", "bool", limits.api, t)}</span>
           </li>

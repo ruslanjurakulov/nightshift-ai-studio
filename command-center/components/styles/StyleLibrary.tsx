@@ -143,7 +143,7 @@ export function StyleLibrary({
     addState === "no-org" ? ts.noOrg : addState === "not-enabled" ? ts.notEnabled : addState === "read-failed" ? ts.readFailed : null;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="g2-style-library flex flex-col gap-8">
       {stateNote && (
         <p role="status" className="g2-note !max-w-none border-t border-[var(--ns-rule)] pt-4">
           {stateNote}
@@ -228,7 +228,7 @@ export function StyleLibrary({
                   <StyleTile style={style} className="aspect-[4/3] w-full" />
                 </span>
                 <span className="g2-style-body">
-                  <span className="flex items-start justify-between gap-2">
+                  <span className="flex flex-wrap items-start justify-between gap-2">
                     <span className="g2-strong">{style.name[locale]}</span>
                     {added[style.id] && (
                       <span className="g2-added">
