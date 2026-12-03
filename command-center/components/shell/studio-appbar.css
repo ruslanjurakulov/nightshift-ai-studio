@@ -43,6 +43,21 @@
   .cv-appbar { gap: 6px; height: 56px; padding: 0 8px; }
 }
 
+@media (max-width: 1279.98px) {
+  .app-shell:has([data-studio-shelf="videos"]) [data-studio-bar] {
+    height: auto;
+    min-height: 56px;
+    padding-block: 6px;
+  }
+
+  .app-shell:has([data-studio-shelf="videos"]) .cv-appbar-tools {
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .cv-appbar { backdrop-filter: none; }
 }
