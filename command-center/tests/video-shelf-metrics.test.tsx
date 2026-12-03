@@ -98,7 +98,9 @@ it("keeps the legacy unordered read available for held videos", async () => {
   read.mockReturnValueOnce(EMPTY).mockReturnValueOnce(FAILED).mockReturnValueOnce({ data: [held], error: null });
   await openShelf();
 
-  expect(screen.getByRole("link", { name: held.title }).getAttribute("href")).toBe("/chronos/videos/fixture-held");
+  const region = screen.getByRole("region", { name: en.held.title });
+  expect(region.getAttribute("tabindex")).toBe("0");
+  expect(within(region).getByRole("link", { name: held.title }).getAttribute("href")).toBe("/chronos/videos/fixture-held");
   expect(screen.queryByText(en.held.empty)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
