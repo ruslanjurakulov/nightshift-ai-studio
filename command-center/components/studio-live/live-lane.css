@@ -36,7 +36,17 @@
 .ll-skeleton i:first-of-type { height: 20px; width: 40%; }
 @keyframes ll-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .ll-skeleton i { animation: none; } }
-.ll-root.is-phone .ll-tc { font-size: 16px; }
+.ll-root.is-phone .ll-tc {
+  position: relative;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.25;
+  white-space: normal;
+}
+.ll-root.is-phone .ll-tc-total {
+  display: inline-block;
+  max-width: 100%;
+}
 .ll-root.is-phone .ll-transport { padding: 8px 10px; }
 .ll-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; }
 .ll-empty a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
