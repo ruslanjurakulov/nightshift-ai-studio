@@ -3720,6 +3720,7 @@ export const ru: Dictionary = {
     packExpires: "Ближайшие сгорают {date}",
     otherExpires: "Ближайшие сгорают {date}",
     noExpiry: "Не сгорают",
+    expiryUnavailable: "Срок действия неизвестен",
     spendOrder: "Сначала тратятся кредиты тарифа, затем те, что сгорают раньше.",
     getMore: "Пополнить кредиты",
     seePlans: "Тарифы",

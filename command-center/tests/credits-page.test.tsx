@@ -201,9 +201,27 @@ describe("balanceSplit: what exists, never a made-up 0", () => {
     const s = balanceSplit(null, summary({ subscription: 0, pack: 3, other: 1, held: 7 }), null);
     expect([s.available, s.held, s.total]).toEqual([null, 7, null]);
     expect(s.sources?.map((x) => [x.source, x.credits, x.expiresAt])).toEqual([
-      ["pack", 3, null],
-      ["other", 1, null],
+      ["pack", 3, undefined],
+      ["other", 1, undefined],
     ]);
+  });
+
+  it("keeps expiry unknown for a credit source only partly covered by the returned lots", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 20, other: 5, held: 0 }), [
+      lot({ id: 1, remaining: 12, held: 2, expiresAt: "2027-06-01T00:00:00Z" }),
+      lot({ id: 2, source: "grant", remaining: 5 }),
+    ]);
+    expect(s.sources).toEqual([
+      { source: "pack", credits: 20, expiresAt: undefined },
+      { source: "other", credits: 5, expiresAt: null },
+    ]);
+  });
+
+  it("identifies non-expiring pack credits when the lots cover the balance", () => {
+    const s = balanceSplit(account, summary({ subscription: 0, pack: 20, other: 0, held: 0 }), [
+      lot({ remaining: 22, held: 2 }),
+    ]);
+    expect(s.sources).toEqual([{ source: "pack", credits: 20, expiresAt: null }]);
   });
 
   it("nothing read: everything unknown and no source list at all", () => {

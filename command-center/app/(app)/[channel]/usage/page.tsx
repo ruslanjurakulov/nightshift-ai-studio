@@ -76,7 +76,7 @@ export default async function UsagePage() {
       <div className="rhythm ns-open g4">
         {header}
         <div className="panel p-4">
-          <ErrorState compact message={t.usage.readFailed} />
+          <ErrorState compact message={t.usage.readFailed} retryFocusId="main" />
         </div>
       </div>
     );

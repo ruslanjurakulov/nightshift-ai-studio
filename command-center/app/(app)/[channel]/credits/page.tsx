@@ -198,7 +198,7 @@ export default async function CreditsPage() {
           {usageRead.state !== "unsupported" && <UsageLinkCard />}
           {balanceUnknown && (
             <div className="panel p-5 sm:p-6">
-              <ErrorState compact message={t.credits.readFailed} />
+              <ErrorState compact message={t.credits.readFailed} retryFocusId="main" />
             </div>
           )}
         </div>
@@ -209,7 +209,7 @@ export default async function CreditsPage() {
           <h2 id="plan-title" className="t-section">
             {t.plans.panelTitle}
           </h2>
-          <ErrorState compact message={t.plans.billingReadFailed} />
+          <ErrorState compact message={t.plans.billingReadFailed} retryFocusId="main" />
         </section>
       )}
       {!exempt && summary && (
@@ -256,7 +256,7 @@ export default async function CreditsPage() {
       {ledgerFailed ? (
         <div className="panel p-5 sm:p-6">
           <h2 className="t-section">{t.credits.ledgerTitle}</h2>
-          <ErrorState compact />
+          <ErrorState compact retryFocusId="main" />
         </div>
       ) : (
         <CreditActivity rows={coerceTransactions(txns.data)} showRefs={platformAdmin} />
@@ -265,7 +265,7 @@ export default async function CreditsPage() {
       {!exempt && lotsFailed && (
         <div className="panel p-5 sm:p-6">
           <h2 className="t-section">{t.plans.lotsTitle}</h2>
-          <ErrorState compact message={t.plans.lotsReadFailed} />
+          <ErrorState compact message={t.plans.lotsReadFailed} retryFocusId="main" />
         </div>
       )}
       {!exempt && lots && <CreditLots lots={lots} />}

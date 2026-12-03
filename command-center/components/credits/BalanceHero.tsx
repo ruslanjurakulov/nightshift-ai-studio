@@ -35,8 +35,9 @@ export function BalanceHero({
   const p = t.creditsPage;
   const figure = (n: number | null) => <Timecode value={n} locale={locale} unknown={t.common.unknown} />;
   const spoken = (n: number | null) => (n === null ? t.common.unknown : formatCredits(n, locale));
-  const expiry = (source: "plan" | "pack" | "other", at: string | null) => {
-    if (!at) return source === "plan" ? null : p.noExpiry;
+  const expiry = (source: "plan" | "pack" | "other", at: string | null | undefined) => {
+    if (at === undefined) return p.expiryUnavailable;
+    if (at === null) return source === "plan" ? null : p.noExpiry;
     const date = shortDate(at, locale);
     return fmt(source === "plan" ? p.planExpires : source === "pack" ? p.packExpires : p.otherExpires, { date });
   };
