@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -100,6 +100,42 @@ describe("download buttons", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     release(new Response("x", { status: 206 }));
     await waitFor(() => expect(clicked).toHaveLength(1));
+  });
+
+  it("discards a viewer's pending check when the file controls unmount", async () => {
+    let release!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { release = resolve; }));
+    const view = mount({ viewerScoped: true });
+    fireEvent.click(screen.getByRole("button", { name: /Download original/ }));
+    const signal = (fetchMock.mock.calls[0][1] as RequestInit).signal;
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { release(new Response("x", { status: 206 })); });
+    expect(clicked).toEqual([]);
+  });
+
+  it("preserves a viewer's new focus on failure and lands on the file button when starting a retry", async () => {
+    let rejectCheck!: (response: Response) => void;
+    let finishRetry!: (response: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { rejectCheck = resolve; }))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { finishRetry = resolve; }));
+    mount({ viewerScoped: true });
+    const key = screen.getByRole("button", { name: /Download original/ });
+    const preview = screen.getByRole("link", { name: new RegExp(td.preview) });
+    key.focus();
+    fireEvent.click(key);
+    preview.focus();
+    await act(async () => { rejectCheck(new Response(JSON.stringify({ error: "read_failed" }), { status: 502 })); });
+    expect(document.activeElement).toBe(preview);
+
+    const retry = screen.getByRole("button", { name: td.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(key);
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { finishRetry(new Response("x", { status: 206 })); });
+    expect(clicked).toEqual([`/api/library/${ID}/download?variant=original`]);
   });
 
   it("a missing preview is a disabled button that says why; no preview link at all for 'none'", () => {
