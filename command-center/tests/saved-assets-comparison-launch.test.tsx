@@ -95,6 +95,7 @@ it("launches real adapter/UI and Escape returns focus without losing the selecte
   fireEvent.click(screen.getByRole("button", { name: tm.select }));
   for (const row of rows) fireEvent.click(screen.getByRole("button", { name: `Select ${row.name}` }));
   const compare = screen.getByRole("button", { name: tm.comparison.action });
+  const restoreFocus = vi.spyOn(compare, "focus");
   const calls = fetchMock.mock.calls.length;
   const address = window.location.href;
   fireEvent.click(compare);
@@ -109,6 +110,7 @@ it("launches real adapter/UI and Escape returns focus without losing the selecte
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: tm.comparison.title })).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(compare));
+  expect(restoreFocus).toHaveBeenCalledWith({ preventScroll: true });
   expect(container.querySelector("[data-library-selection]")?.textContent).toContain("2 selected");
   for (const row of rows) expect(screen.getByRole("button", { name: `Select ${row.name}` }).getAttribute("aria-pressed")).toBe("true");
   expect(fetchMock.mock.calls).toHaveLength(calls);
