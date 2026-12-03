@@ -80,6 +80,40 @@ afterEach(() => {
 
 const tile = (name: string) => screen.getByRole("button", { name: `Open ${name}` });
 
+it("explains an unavailable comparison as the selection changes", () => {
+  const first = asset("image", "First.png", 1);
+  const second = asset("image", "Second.png", 2);
+  const video = asset("video", "Clip.mp4", 3);
+  const incompatible = asset("image", "Incompatible.png", 4, { version: 0 });
+  render(withI18n(<MediaLibrary orgId={ORG} initial={lib([first, second, video, incompatible])} />));
+  fireEvent.click(screen.getByRole("button", { name: tm.select }));
+  const compare = screen.getByRole<HTMLButtonElement>("button", { name: tm.comparison.action });
+  const toggle = (row: LibraryAsset) => fireEvent.click(screen.getByRole("button", { name: `Select ${row.name}` }));
+  const expectHint = (message: string) => {
+    const hint = screen.getByText(message);
+    expect(compare.disabled).toBe(true);
+    expect(compare.getAttribute("aria-describedby")).toBe(hint.id);
+    expect(hint.closest('[role="status"]')?.getAttribute("aria-live")).toBe("polite");
+  };
+
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(first);
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(video);
+  expectHint(tm.comparisonSelection.imagesOnly);
+  toggle(second);
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(video);
+  expect(compare.disabled).toBe(false);
+  expect(compare.getAttribute("aria-describedby")).toBeNull();
+  toggle(second);
+  toggle(incompatible);
+  expectHint(tm.comparisonSelection.differentPair);
+  fireEvent.click(compare);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it("launches real adapter/UI and Escape returns focus without losing the selected pair", async () => {
   const first = asset("image", "Synthetic_" + "longname".repeat(20) + ".png", 1, { viewUrl: " ", thumbUrl: null });
   const second = asset("image", "Synthetic second.png", 2);
