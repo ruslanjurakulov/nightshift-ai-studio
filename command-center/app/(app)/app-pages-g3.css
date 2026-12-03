@@ -311,5 +311,33 @@
 }
 .g3-pal .sheet-close { width: 2.75rem; height: 2.75rem; }
 
+@media (max-height: 500px) {
+  .app-shell:not(:has([data-studio-bar])) > .g3-pal-scrim {
+    padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal {
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) :is(.g3-pal-head, .g3-pal-foot) {
+    flex-shrink: 0;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal-list {
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-help {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 /* Filter chips wrap on a phone too, so every one is whole. */
 .g3-chips { flex-wrap: wrap; overflow: visible; }
