@@ -241,7 +241,7 @@ export function AccountMenu({
             )}
           </dl>
 
-          <section aria-label={t.account.accounts} className="flex flex-col gap-1.5" aria-busy={pending}>
+          <section aria-label={t.account.accounts} data-account-connections="" className="flex flex-col gap-1.5" aria-busy={pending}>
             <h3 className="text-xs text-[var(--color-muted)]">{t.account.accounts}</h3>
             <ConnectedAccountsList data={data} state={state} onNavigate={() => close(false)} />
           </section>
