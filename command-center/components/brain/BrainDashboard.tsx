@@ -142,15 +142,35 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
     if (!pending) return;
     setGaveUp(false);
     let checks = 0;
-    const timer = setInterval(() => {
-      if (++checks > REFRESH_POLL_LIMIT) {
-        clearInterval(timer);
+    let timer: number | undefined;
+    let nextReadAt = 0;
+
+    function read() {
+      if (document.visibilityState !== "visible") return;
+      if (checks === REFRESH_POLL_LIMIT) {
         setGaveUp(true);
         return;
       }
-      if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_POLL_MS);
-    return () => clearInterval(timer);
+      checks++;
+      nextReadAt = performance.now() + REFRESH_POLL_MS;
+      router.refresh();
+      timer = window.setTimeout(read, REFRESH_POLL_MS);
+    }
+
+    function visibilityChanged() {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      const delay = nextReadAt - performance.now();
+      if (delay <= 0) read();
+      else timer = window.setTimeout(read, delay);
+    }
+
+    if (document.visibilityState === "visible") timer = window.setTimeout(read, REFRESH_POLL_MS);
+    document.addEventListener("visibilitychange", visibilityChanged);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
   }, [pending, router]);
 
   useEffect(() => {

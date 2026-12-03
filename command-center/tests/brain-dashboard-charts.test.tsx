@@ -136,6 +136,47 @@ describe("Brain channel monitoring", () => {
     expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("pauses hidden polling and reads once when a long-hidden tab returns", () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    render(dashboard(coerceChannel("science", { ...snapshot, status: "refreshing" }, null)));
+
+    act(() => vi.advanceTimersByTime(330_000));
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText("Still waiting. Check again later.")).toBeNull();
+
+    act(() => {
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      visibility.mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(1_000);
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(14_000));
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a manual read after twenty foreground checks", () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    render(dashboard(coerceChannel("science", { ...snapshot, status: "refreshing" }, null)));
+
+    act(() => vi.advanceTimersByTime(315_000));
+    expect(router.refresh).toHaveBeenCalledTimes(20);
+    expect(screen.getByText("Still waiting. Check again later.")).toBeTruthy();
+
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(router.refresh).toHaveBeenCalledTimes(20);
+  });
+
   it("unlocks within the same visit at the retry time returned by the server", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
