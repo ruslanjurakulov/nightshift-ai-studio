@@ -343,14 +343,3 @@ export function ExportButtons({
     </div>
   );
 }
-
-/** Read the page again, in place: the figures that failed are asked for once more, nothing else changes. */
-export function RetryButton({ label }: { label: string }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  return (
-    <button type="button" className="oa-chip" disabled={pending} onClick={() => start(() => router.refresh())}>
-      {label}
-    </button>
-  );
-}

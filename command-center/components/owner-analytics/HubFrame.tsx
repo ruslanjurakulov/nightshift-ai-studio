@@ -8,8 +8,10 @@ import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type Read
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
 import { fill, pct } from "@/lib/owner-analytics/format";
-import { PeriodPicker, PresentToggle, ExportButtons, RetryButton } from "./Controls";
+import { PeriodPicker, PresentToggle, ExportButtons } from "./Controls";
+import { ReportReadWarning, RestoreReportFocus } from "./ReportReadWarning";
 
+const REPORT_TITLE_ID = "oa-report-title";
 export type Section = "overview" | "revenue" | "users" | "usage" | "costs" | "runway" | "forecast" | "tax";
 const SECTIONS: Array<{ key: Section; path: string; label: keyof Dictionary["ownerAnalytics"] }> = [
   { key: "overview", path: "owner-analytics", label: "tabOverview" },
@@ -70,19 +72,18 @@ export async function HubState({ state, ctx }: { state: Access | ReadFailure; ct
           : d.forbidden;
   const showChrome = state === "missing" || state === "error" || state === "session" || state === "signed_out";
   return (
-    <div className="oa" role={state === "error" ? "alert" : undefined}>
-      {showChrome && <h1>{d.title}</h1>}
+    <div className="oa">
+      <RestoreReportFocus />
+      {showChrome && <h1 id={REPORT_TITLE_ID} tabIndex={-1}>{d.title}</h1>}
       <div className="oa-card">
-        <p className="oa-note">{text}</p>
-        {(state === "error" || state === "session" || state === "signed_out") && (
+        {state === "error"
+          ? <ReportReadWarning message={text} retryFocusId={REPORT_TITLE_ID} role="alert" />
+          : <p className="oa-note">{text}</p>}
+        {(state === "session" || state === "signed_out") && (
           <div className="oa-export">
-            {state === "error" ? (
-              <RetryButton label={d.retry} />
-            ) : (
-              <Link href={`/login?next=${encodeURIComponent(await currentPath())}`} className="oa-chip">
-                {d.signInAgain}
-              </Link>
-            )}
+            <Link href={`/login?next=${encodeURIComponent(await currentPath())}`} className="oa-chip">
+              {d.signInAgain}
+            </Link>
           </div>
         )}
       </div>
@@ -95,9 +96,10 @@ export async function HubFrame({ ctx, section, children }: { ctx: HubContext; se
   const path = await getChannelPath();
   return (
     <div className="oa">
+      {section !== "forecast" && <RestoreReportFocus />}
       <div className="oa-head">
         <div>
-          <h1>{d.title}</h1>
+          <h1 id={REPORT_TITLE_ID} tabIndex={-1}>{d.title}</h1>
           <p className="oa-note">{d.subtitle}</p>
         </div>
         <div className="oa-picker">

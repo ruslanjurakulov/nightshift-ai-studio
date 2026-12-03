@@ -11,7 +11,6 @@ export const ownerAnalyticsEn = {
   notEnabled: "The owner analytics hub needs migration 0182. Until it is applied, nothing here is measured — so nothing is shown.",
   readFailed: "The database did not answer. Nothing on this page is a measurement right now.",
   sessionEnded: "Your session ended. Sign in again to see the figures.",
-  retry: "Retry",
   signInAgain: "Sign in again",
   loading: "Loading figures…",
   // Tabs
@@ -261,7 +260,8 @@ export const ownerAnalyticsEn = {
   mrrIncompleteGap: "Some months are a gap in the measured line: a subscription payment had no amount, another currency or a refund of unknown size, so that month's MRR is not known.",
   costsReadFailed: "Some cost measurements are unavailable.",
   reopenReport: "Reopen report",
-  reportRetryDelayed: "Refreshing is taking longer than expected. You can reopen the report with your assumptions.",
+  reportRetryDelayed: "Refreshing is taking longer than expected. You can reopen the report.",
+  reportRetryDelayedWithAssumptions: "Refreshing is taking longer than expected. You can reopen the report with your assumptions.",
   reportRetryDelayedWithForms: "Refreshing is taking longer than expected. Reopening the report may clear unsaved form values.",
   sliderNewUsers: "New signups per month",
   sliderGrowth: "Monthly growth of signups",
