@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -218,6 +218,26 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
 });
 
 describe("the owner's phone header", () => {
+  it("dismisses the account switcher when keyboard focus leaves it", () => {
+    pathname = "/owner/providers";
+    render(withI18n(<OwnerShell email={null}><button type="button">Report action</button></OwnerShell>));
+    const account = screen.getByTestId("owner-account-button");
+    account.focus();
+    fireEvent.click(account);
+
+    const dialog = screen.getByRole("dialog", { name: en.ownerConsole.switcher.title });
+    const buttons = within(dialog).getAllByRole("button");
+    expect(document.activeElement).toBe(buttons[1]);
+    act(() => buttons[0].focus());
+    expect(screen.getByRole("dialog", { name: en.ownerConsole.switcher.title })).toBe(dialog);
+
+    const next = screen.getByRole("button", { name: "Report action" });
+    act(() => next.focus());
+    expect(screen.queryByRole("dialog", { name: en.ownerConsole.switcher.title })).toBeNull();
+    expect(account.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(next);
+  });
+
   it("opens the same Owner Command search from both headers", () => {
     pathname = "/owner/subscriptions";
     const { container } = render(withI18n(<OwnerShell email={null}><h1>Subscriptions</h1></OwnerShell>));

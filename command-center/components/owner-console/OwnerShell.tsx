@@ -50,10 +50,30 @@ export function OwnerShell({
     search.current?.showModal();
   }
 
-  // On a phone the current section can sit past the edge of the scrolling row: bring it into view (instantly, so reduced
-  // motion needs nothing of its own).
+  // Keep the current section visible as labels reflow. Scroll the row alone so the report keeps its vertical position.
   useEffect(() => {
-    row.current?.querySelector('[aria-current]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const nav = row.current;
+    const list = nav?.firstElementChild;
+    const selected = list?.querySelector("[aria-current]");
+    if (!nav || !list || !selected) return;
+
+    function revealSection(scroller: HTMLElement, link: Element) {
+      if (!scroller.clientWidth) return;
+      const bounds = scroller.getBoundingClientRect();
+      const item = link.getBoundingClientRect();
+      const gutter = parseFloat(getComputedStyle(scroller).scrollPaddingLeft) || 0;
+      const before = item.left - bounds.left - gutter;
+      const after = item.right - bounds.right + gutter;
+      const shift = Math.min(0, before) || Math.max(0, after);
+      if (shift) scroller.scrollBy({ left: shift, behavior: "instant" });
+    }
+
+    revealSection(nav, selected);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => revealSection(nav, selected));
+    observer.observe(nav);
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [current]);
 
   useEffect(() => {
@@ -111,7 +131,13 @@ export function OwnerShell({
           </span>
           <div className="oc-top-actions">
             {dashboard && <OwnerSearchButton onClick={openSearch} />}
-            <div className="relative" ref={menu}>
+            <div
+              className="relative"
+              ref={menu}
+              onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+              }}
+            >
               <button
                 ref={button}
                 type="button"
