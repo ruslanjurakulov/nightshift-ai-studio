@@ -5591,6 +5591,8 @@ export const en = {
     soldNote: "Editing is free. Exports cost credits, and the price is shown before you export.",
     publishNote: "An export is saved to your library. Nothing is published.",
     projects: "Your projects",
+    projectsReadFailed: "Couldn’t load your saved projects.",
+    sourceVideosReadFailed: "Couldn’t load the videos for a new project.",
     noProjects: "No projects yet. Start one from a video in your library.",
     newProject: "New project",
     projectTitle: "Project name",
