@@ -66,7 +66,8 @@ describe("Studio section navigation", () => {
     ["/nova/trends", true],
     ["/nova/create?tool=t2i", true],
     ["/nova/studio", false],
-    ["/nova/studio?shelf=projects", false],
+    ["/nova/studio?shelf=projects", true],
+    ["/nova/studio?shelf=videos", true],
     ["/nova/studio?view=timeline", false],
     ["/nova/videos/run-123", true],
     ["/nova/editor/image/123", false],
@@ -75,6 +76,19 @@ describe("Studio section navigation", () => {
     open(page);
     const bar = screen.getByRole("navigation").querySelector(".studio-workspace-bar");
     expect(bar?.hasAttribute("data-compact-destinations")).toBe(compact);
+  });
+
+  it.each(["projects", "videos"])("keeps the Canvas link and the selected group on the %s shelf", async (shelf) => {
+    open(`/nova/studio?shelf=${shelf}`);
+    const nav = within(screen.getByRole("navigation", { name: "Studio navigation" }));
+    expect(nav.getByRole("link", { name: "Canvas" }).getAttribute("href")).toBe("/nova/studio");
+    fireEvent.click(nav.getByRole("button", { name: /Projects.*Studio navigation/ }));
+
+    const popup = await screen.findByRole("dialog", { name: "Studio navigation" });
+    expect(popup.hasAttribute("data-shelf")).toBe(true);
+    expect(within(popup).getByRole("link", { current: "page" }).getAttribute("href")).toBe("/nova/studio?shelf=projects");
+    expect(within(popup).getByRole("link", { name: "Library" }).getAttribute("href")).toBe("/nova/library");
+    expect(within(popup).getByRole("link", { name: "Templates" }).getAttribute("href")).toBe("/nova/trends");
   });
 
   const film = "17000000-0000-4000-8000-000000000009";

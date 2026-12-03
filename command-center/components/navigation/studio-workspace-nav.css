@@ -52,6 +52,12 @@
 .studio-workspace-menu { width: max-content; min-width: 13rem; max-width: calc(100vw - 16px); padding: 5px; }
 .studio-workspace-menu .studio-workspace-link { display: flex; justify-content: flex-start; }
 .studio-workspace-menu .studio-workspace-link > svg:last-child:not(:first-child) { margin-inline-start: auto; }
+.studio-workspace-menu[data-shelf] {
+  min-width: min(13rem, calc(100vw - 16px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+}
+.studio-workspace-menu[data-shelf] .studio-workspace-link > span { min-inline-size: 0; overflow-wrap: anywhere; }
 
 /* The customer has the same mode links in the workspace row. Operator and standalone project bars keep their own. */
 .app-shell:has(.studio-workspace-nav) .cv-pbar .cv-seg,
@@ -88,8 +94,8 @@ main:has([data-studio-canvas]) > .studio-workspace-nav { margin-block-end: 0; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; border: 0; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-link { width: 100%; flex-direction: column; padding: 2px; font-size: 0.75rem; overflow-wrap: anywhere; }
 }
-@container studio-navigation (max-width: 360px) {
-  /* Five full labels cannot fit side by side on the narrowest standalone pages. */
+@container studio-navigation (max-width: 22.5rem) {
+  /* Use the compact menu when the labels cannot fit, including when text is enlarged. */
   .studio-workspace-bar[data-single-mode][data-compact-destinations] { display: flex; gap: 8px; }
   .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-places { display: none; }
   .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-more { display: block; }
