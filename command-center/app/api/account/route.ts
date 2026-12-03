@@ -62,8 +62,8 @@ export async function GET() {
       : null;
   }
 
-  const { accounts, socialAccountsUnavailable } = await readConnectedAccountDetails()
-    .catch(() => ({ accounts: [], socialAccountsUnavailable: true }));
+  const { accounts, socialAccountsUnavailable, unavailableYoutubeChannelIds } = await readConnectedAccountDetails()
+    .catch(() => ({ accounts: [], socialAccountsUnavailable: true, unavailableYoutubeChannelIds: [] }));
   const connectable = { instagram: socialConnectOpen("instagram", current?.id ?? null), tiktok: socialConnectOpen("tiktok", current?.id ?? null) };
   const body: AccountSummary = {
     email: user.email ?? null,
@@ -72,6 +72,7 @@ export async function GET() {
     accounts,
     connectable,
     ...(socialAccountsUnavailable ? { socialAccountsUnavailable: true } : {}),
+    ...(unavailableYoutubeChannelIds.length ? { unavailableYoutubeChannelIds } : {}),
   };
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }

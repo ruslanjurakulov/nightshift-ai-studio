@@ -165,6 +165,8 @@ export interface AccountSummary {
   accounts: ConnectedAccount[];
   /** The publishing connections for Instagram and TikTok could not be read. */
   socialAccountsUnavailable?: true;
+  /** YouTube channels with no Vault row whose legacy credential read failed. */
+  unavailableYoutubeChannelIds?: string[];
   /** Instagram / TikTok: true when the deployment has that platform's app
    *  keys, so the panel links to Connect instead of "coming soon". */
   connectable: { instagram: boolean; tiktok: boolean };
@@ -191,6 +193,9 @@ export function coerceAccountSummary(data: unknown): AccountSummary | null {
     : [];
   const k = (d.connectable ?? {}) as Record<string, unknown>;
   const connectable = { instagram: k.instagram === true, tiktok: k.tiktok === true };
+  const unavailableYoutubeChannelIds = Array.isArray(d.unavailableYoutubeChannelIds)
+    ? d.unavailableYoutubeChannelIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
   return {
     email: typeof d.email === "string" ? d.email : null,
     plan,
@@ -198,6 +203,7 @@ export function coerceAccountSummary(data: unknown): AccountSummary | null {
     accounts,
     connectable,
     ...(d.socialAccountsUnavailable === true ? { socialAccountsUnavailable: true } : {}),
+    ...(unavailableYoutubeChannelIds.length ? { unavailableYoutubeChannelIds } : {}),
   };
 }
 

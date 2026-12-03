@@ -87,17 +87,27 @@ export function useAccountSummary(active: boolean) {
 export function AccountSummaryRefresh({
   state,
   refresh,
-  socialAccountsUnavailable,
+  data,
 }: {
   state: SummaryState;
   refresh: () => void;
-  socialAccountsUnavailable?: true;
+  data: AccountSummary | null;
 }) {
   const { t } = useI18n();
   const pending = state === "idle" || state === "loading";
-  const message = state === "failed"
-    ? t.account.loadFailed
-    : state === "ready" && socialAccountsUnavailable ? t.account.socialAccountsLoadFailed : null;
+  let message: string | null = null;
+  if (state === "failed") {
+    message = t.account.loadFailed;
+  } else if (state === "ready" && data) {
+    const youtubeReadFailed = Boolean(data.unavailableYoutubeChannelIds?.length);
+    if (youtubeReadFailed && data.socialAccountsUnavailable) {
+      message = t.account.publishingConnectionsLoadFailed;
+    } else if (youtubeReadFailed) {
+      message = t.account.youtubeConnectionsLoadFailed;
+    } else if (data.socialAccountsUnavailable) {
+      message = t.account.socialAccountsLoadFailed;
+    }
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {message && (
@@ -185,21 +195,31 @@ export function ConnectedAccountsList({
   const status = state === "idle" ? "loading" : state;
   return (
     <ul className="flex flex-col gap-1">
-      {rows(state === "ready" ? (data?.accounts ?? []) : null).map((row) =>
-        row.kind === "account" ? (
-          <AccountRow key={`${row.account.platform}:${row.account.id}`} account={row.account} />
-        ) : (
+      {rows(state === "ready" ? (data?.accounts ?? []) : null).map((row) => {
+        if (row.kind === "account") {
+          return (
+            <AccountRow
+              key={`${row.account.platform}:${row.account.id}`}
+              account={row.account}
+              connectionUnknown={
+                row.account.platform === "youtube" && Boolean(data?.unavailableYoutubeChannelIds?.includes(row.account.id))
+              }
+            />
+          );
+        }
+        const unavailable = row.platform !== "youtube" && data?.socialAccountsUnavailable;
+        return (
           <PlaceholderRow
             key={`p:${row.platform}`}
             platform={row.platform}
             connectable={
               row.platform === "youtube" || (state === "ready" && Boolean(data?.connectable[row.platform]))
             }
-            status={status === "ready" && row.platform !== "youtube" && data?.socialAccountsUnavailable ? "failed" : status}
+            status={status === "ready" && unavailable ? "failed" : status}
             onNavigate={onNavigate}
           />
-        ),
-      )}
+        );
+      })}
     </ul>
   );
 }
@@ -221,7 +241,7 @@ function rows(accounts: ConnectedAccount[] | null): Row[] {
 
 const PLATFORM_NAME: Record<Platform, string> = { youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok" };
 
-function AccountRow({ account }: { account: ConnectedAccount }) {
+function AccountRow({ account, connectionUnknown }: { account: ConnectedAccount; connectionUnknown: boolean }) {
   const { t } = useI18n();
   return (
     <li className="flex items-center gap-3 rounded-xl px-2 py-1.5">
@@ -230,13 +250,15 @@ function AccountRow({ account }: { account: ConnectedAccount }) {
         <p className="truncate text-sm text-[var(--color-fg)]">{account.name}</p>
         <p className="text-xs text-[var(--color-muted)]">{PLATFORM_NAME[account.platform]}</p>
       </div>
-      {account.connected ? (
+      {account.connected && !connectionUnknown ? (
         <span className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--color-ok)]">
           <CircleCheck aria-hidden className="size-4" />
           {t.account.connected}
         </span>
       ) : (
-        <span className="shrink-0 text-xs text-[var(--color-muted)]">{t.account.notConnected}</span>
+        <span className="shrink-0 text-xs text-[var(--color-muted)]">
+          {connectionUnknown ? t.status.unknown : t.account.notConnected}
+        </span>
       )}
     </li>
   );

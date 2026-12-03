@@ -202,7 +202,7 @@ export function AccountMenu({
           {/* The platform owner's two accounts, first in the menu as a messenger lists them (decided on the server: ownerSwitch). */}
           {ownerSwitch && <AccountSwitcher current={operatorFrame ? "owner" : "user"} onDone={() => close(false)} inMenu />}
 
-          <AccountSummaryRefresh state={state} refresh={refresh} socialAccountsUnavailable={data?.socialAccountsUnavailable} />
+          <AccountSummaryRefresh state={state} refresh={refresh} data={data} />
 
           <dl className="grid grid-cols-2 gap-2" aria-busy={pending}>
             <Stat label={t.account.plan} wide>

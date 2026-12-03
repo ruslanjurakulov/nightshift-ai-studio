@@ -87,12 +87,25 @@ export async function readConnectedAccountDetails() {
     readYoutubeAccounts(),
     readConnectedSocialAccounts().catch(() => ({ available: false, accounts: [] })),
   ]);
-  return { accounts: [...youtube, ...social.accounts], socialAccountsUnavailable: !social.available };
+  return {
+    accounts: [...youtube.accounts, ...social.accounts],
+    socialAccountsUnavailable: !social.available,
+    unavailableYoutubeChannelIds: youtube.unavailableChannelIds,
+  };
 }
 
-async function readYoutubeAccounts(): Promise<ConnectedAccount[]> {
-  const { channels, credentials } = await getChannelContext();
-  if (channels.length === 0) return [];
+async function readYoutubeAccounts(): Promise<{ accounts: ConnectedAccount[]; unavailableChannelIds: string[] }> {
+  const { channels, credentials, credentialsReadFailed } = await getChannelContext();
+  if (channels.length === 0) return { accounts: [], unavailableChannelIds: [] };
   const tokens = await fetchTokenStatuses();
-  return youtubeAccounts(channels, credentials, tokens.available ? tokens.rows : null);
+  const tokenRows = tokens.available ? tokens.rows : null;
+  const verifiedChannels = new Set(tokenRows?.map((token) => token.channel_id));
+  // A Vault row is conclusive. A channel without one relies on the legacy credential read.
+  const unavailableChannelIds = credentialsReadFailed
+    ? channels.filter((channel) => !verifiedChannels.has(channel.channel_id)).map((channel) => channel.channel_id)
+    : [];
+  return {
+    accounts: youtubeAccounts(channels, credentials, tokenRows),
+    unavailableChannelIds,
+  };
 }

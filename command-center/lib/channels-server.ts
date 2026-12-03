@@ -2,6 +2,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
+import { isMissingRelation } from "@/lib/style-kits";
 import {
   ALL_CHANNELS,
   ALL_CHANNELS_SLUG,
@@ -42,6 +43,7 @@ const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 export interface ChannelContextData {
   channels: ChannelRow[];
   credentials: ChannelCredentialRow[];
+  credentialsReadFailed: boolean;
   selection: ChannelSelection;
   /** The URL segment this selection SHOULD have — the channel's name, not its
    *  internal id. The layout redirects when the URL disagrees. */
@@ -78,6 +80,7 @@ export const getChannelContext = cache(async (): Promise<ChannelContextData> => 
     return {
       channels: [],
       credentials: [],
+      credentialsReadFailed: false,
       selection: ALL_CHANNELS,
       slug: ALL_CHANNELS_SLUG,
       multi: false,
@@ -116,6 +119,7 @@ export const getChannelContext = cache(async (): Promise<ChannelContextData> => 
   return {
     channels,
     credentials,
+    credentialsReadFailed: Boolean(cr.error && !isMissingRelation(cr.error)),
     selection,
     slug: selectionSlug(selection, channels),
     multi: channels.length > 1,
