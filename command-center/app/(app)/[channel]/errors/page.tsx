@@ -95,11 +95,11 @@ export default async function ErrorCenter() {
 
       <section className="panel" aria-labelledby="er-title">
         <div className="g5-sechead">
-          <h2 id="er-title" className="g5-h">
+          <h2 id="er-title" tabIndex={-1} className="g5-h">
             {t.errors.failureEvents}
           </h2>
         </div>
-        {queryFailed ? <ErrorState message={t.errors.readErr} /> : <ErrorTable rows={errors} />}
+        {queryFailed ? <ErrorState message={t.errors.readErr} retryFocusId="er-title" /> : <ErrorTable rows={errors} />}
       </section>
     </div>
   );

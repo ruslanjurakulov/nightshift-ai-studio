@@ -132,12 +132,12 @@ async function readEvents(): Promise<JobEvent[] | null> {
 export default async function JobsPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const [{ t, locale }, events] = await Promise.all([getDictionary(), readEvents()]);
-  const header = <PageHeader icon="jobs" title={t.jobs.title} subtitle={t.jobs.subtitle} />;
+  const header = <PageHeader icon="jobs" title={t.jobs.title} titleFocusId="jobs-heading" subtitle={t.jobs.subtitle} />;
   if (events === null) {
     return (
       <div className="rhythm ns-open">
         {header}
-        <ErrorState message={t.jobs.dbErr} />
+        <ErrorState message={t.jobs.dbErr} retryFocusId="jobs-heading" />
       </div>
     );
   }
