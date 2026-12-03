@@ -93,6 +93,35 @@ function panel(locale: Locale, over: Partial<PublishPanelProps> = {}) {
 
 afterEach(cleanup);
 
+describe("publishing read failures", () => {
+  it("keeps a connected YouTube target available when the social account read fails", () => {
+    const tp = dictionaries.en.publish;
+    panel("en", {
+      accounts: [],
+      youtube: [{ channel_id: "desk", name: "Documentary Desk", avatarUrl: null, connected: true, active: true }],
+      socialReadFailed: true,
+    });
+    const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: "Documentary Desk" });
+    expect(checkbox.disabled).toBe(false);
+    expect(screen.getByRole("alert").textContent).toContain(tp.socialReadFailed);
+    expect(screen.queryByText(tp.noAccounts, { exact: false })).toBeNull();
+    expect(screen.queryByText(tp.notAvailable)).toBeNull();
+  });
+
+  it("offers retry and prevents choosing targets when publishing history could not load", () => {
+    const tp = dictionaries.en.publish;
+    panel("en", {
+      available: false,
+      requestsReadFailed: true,
+      youtube: [{ channel_id: "desk", name: "Documentary Desk", avatarUrl: null, connected: true, active: true }],
+    });
+    expect(screen.getByRole("alert").textContent).toContain(tp.requestsReadFailed);
+    expect(screen.getByRole("button", { name: dictionaries.en.common.retry })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Documentary Desk" })).toBeNull();
+    expect(screen.queryByText(tp.notAvailable)).toBeNull();
+  });
+});
+
 describe("every reason word has a sentence in en, ru and uz", () => {
   it.each(LOCALES)("%s: one non-empty sentence per word, and none without a word", (locale) => {
     const reasons = dictionaries[locale].publish.reasons as Record<string, string>;

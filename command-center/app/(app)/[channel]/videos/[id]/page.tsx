@@ -338,12 +338,15 @@ export default async function VideoDetail({
       {/* The AI-content label, from the event the upload recorded; no record reads "unknown", never "not labelled". */}
       <AiDisclosureNote view={aiDisclosureFromEvents(events)} uploaded={Boolean(video.published_at)} />
       <PublishPanel
+        key={publishData.available ? (publishData.socialReadFailed ? "partial" : "ready") : "unavailable"}
         video={video}
         channelName={channelName || video.channel_id}
         accounts={publishData.accounts}
         youtube={publishData.youtube}
         requests={publishData.requests}
         available={publishData.available}
+        socialReadFailed={publishData.socialReadFailed}
+        requestsReadFailed={publishData.requestsReadFailed}
         role={orgRole}
         downloads={downloads}
       />
