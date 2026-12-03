@@ -77,7 +77,8 @@ export function ReadRetryButton({
     if (!destination) return;
     requestAnimationFrame(() => {
       if (window.location.href === destination.page && document.activeElement === document.body) {
-        document.getElementById(destination.focusId)?.focus({ preventScroll: true });
+        const target = document.getElementById(destination.focusId);
+        if (target) target.focus({ preventScroll: target === document.querySelector("main") });
       }
     });
   }, []);

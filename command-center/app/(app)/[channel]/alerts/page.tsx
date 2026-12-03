@@ -134,10 +134,10 @@ export default async function AlertsPage() {
       </section>
 
       {/* The durable feed */}
-      <Section title={t.alerts.feedTitle}>
+      <Section title={t.alerts.feedTitle} titleFocusId="alerts-feed-heading">
         {feedFailed ? (
           // A failed read is not "no alerts": the owner would take silence for safety.
-          <ErrorState />
+          <ErrorState retryFocusId="alerts-feed-heading" />
         ) : events.length === 0 ? (
           <EmptyState>{t.alerts.empty}</EmptyState>
         ) : (
