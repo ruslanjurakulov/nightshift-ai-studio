@@ -8,14 +8,15 @@
  * says a result it did not get); the attribution and the Terms of Service link going missing; a locale missing a string.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 const refresh = vi.fn();
 const push = vi.fn();
+const router = { push, refresh, back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() };
 vi.mock("next/navigation", () => ({
   usePathname: () => "/chronos/research",
-  useRouter: () => ({ push, refresh, back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useRouter: () => router,
 }));
 
 import { I18nProvider } from "@/lib/i18n/context";
@@ -71,6 +72,37 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("Research monitoring", () => {
+  it("checks again after a hidden tab returns and clears the fallback between refreshes", () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const pending = props({
+      own: parsePanel(answer("refreshing", null, { last_request: { status: "running" } }), parseOwn),
+    });
+    const view = show(pending);
+
+    act(() => vi.advanceTimersByTime(330_000));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText(en.stillWaiting)).toBeNull();
+
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    act(() => vi.advanceTimersByTime(40 * 8_000));
+    expect(refresh).toHaveBeenCalledTimes(40);
+    expect(screen.getByText(en.stillWaiting)).toBeTruthy();
+
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...props()} /></I18nProvider>);
+    view.rerender(<I18nProvider locale="en"><ResearchBoard {...pending} /></I18nProvider>);
+    expect(screen.queryByText(en.stillWaiting)).toBeNull();
+    act(() => vi.advanceTimersByTime(8_000));
+    expect(refresh).toHaveBeenCalledTimes(41);
+  });
 });
 
 describe("AI planning from research", () => {
