@@ -1,4 +1,5 @@
-import { CardHead, HubFrame, HubState, Kpi, ReportReadWarning, hubContext } from "@/components/owner-analytics/HubFrame";
+import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
+import { ReportReadWarning, RestoreCostReportFocus } from "@/components/owner-analytics/ReportReadWarning";
 import { Bars } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { BalanceForm, CostEntryForm, DeleteCost } from "@/components/owner-analytics/CostForms";
@@ -56,6 +57,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
 
   return (
     <HubFrame ctx={ctx} section="costs">
+      <RestoreCostReportFocus />
       <p className="oa-note">{d.costsOwnerOnly}</p>
       {(money.truncated || spend.truncated) && <p className="oa-note" data-tone="warn">{d.truncated}</p>}
       <section className="oa-grid-kpi" aria-label={d.tabCosts}>

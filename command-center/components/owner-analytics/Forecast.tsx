@@ -6,13 +6,14 @@
  * MRR solid and every projected line dashed and labelled.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
 import { BAND_SPREAD, HORIZONS, project, type Baseline, type Measured, type ScenarioInputs } from "@/lib/owner-analytics/forecast";
 import { LineChart, type Series } from "./Charts";
+import { ReportReadWarning, restoreReportReload, type ForecastOverrides } from "./ReportReadWarning";
 
-type Key = "newUsersPerMonth" | "growth" | "conversion" | "churn" | "arpu" | "costPerPayer" | "fixedMonthly" | "cash";
+type Key = keyof ForecastOverrides;
 interface SliderSpec {
   key: Key;
   label: string;
@@ -30,11 +31,13 @@ export function Forecast({
   baseline,
   history,
   headingId,
+  costWarning,
 }: {
   baseline: Baseline;
   /** Measured MRR at each past month end (YYYY-MM): $0 before the first subscription, null where it is incomplete. */
   history: Array<{ x: string; y: number | null }>;
   headingId?: string;
+  costWarning?: { message: string; retryable: boolean };
 }) {
   const { t, locale } = useI18n();
   const d = t.ownerAnalytics;
@@ -53,7 +56,11 @@ export function Forecast({
     cash: 0,
   };
   // A server refresh can update measurements. Keep only the assumptions the owner actually edited.
-  const [overrides, setOverrides] = useState<Partial<Record<Key, number>>>({});
+  const [overrides, setOverrides] = useState<ForecastOverrides>({});
+  useEffect(() => {
+    const restored = restoreReportReload();
+    if (restored) setOverrides(restored);
+  }, []);
   const v = { ...initial, ...overrides };
   const edit = (key: Key, value: number) => setOverrides((old) => ({ ...old, [key]: value }));
   const scale = (n: number | null, by: number, floor: number) => Math.max(floor, Math.ceil(((n ?? 0) * 4) / by) * by);
@@ -113,7 +120,7 @@ export function Forecast({
   }
   const labelOf = (k: Key) => specs.find((s) => s.key === k)!.label;
 
-  return (
+  const scenario = (
     <section className="oa-card" aria-label={d.forecastTitle}>
       <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{d.forecastTitle}</h2>
       <p className="oa-note">{fill(d.forecastNote, { spread: pct(BAND_SPREAD, locale) })}</p>
@@ -230,5 +237,18 @@ export function Forecast({
         </p>
       )}
     </section>
+  );
+
+  return (
+    <>
+      {costWarning && (
+        <ReportReadWarning
+          message={costWarning.message}
+          retryFocusId={costWarning.retryable ? headingId : undefined}
+          forecast={overrides}
+        />
+      )}
+      {scenario}
+    </>
   );
 }

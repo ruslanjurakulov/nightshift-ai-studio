@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useTransition, type MouseEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { usePublicI18n } from "@/lib/i18n/public-context";
 import { StateBlock } from "@/components/states/StateBlock";
+
+const SLOW_RETRY_MS = 8_000;
 
 /**
  * The one "could not read this" state. It replaces a list, a table or a figure
@@ -44,18 +46,31 @@ export function ErrorState({
 export function ReadRetryButton({
   onRetry,
   retryFocusId,
+  reloadAfterStall,
 }: {
   onRetry?: () => void;
   retryFocusId?: string;
+  reloadAfterStall?: { label: string; message: string; onReload: (focused: boolean) => void };
 }) {
   const { t } = usePublicI18n();
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [stalled, setStalled] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const pendingRetry = useRef<{ page: string; focusId: string } | null>(null);
+  const canReload = Boolean(reloadAfterStall);
+  const reload = pending && stalled ? reloadAfterStall : undefined;
+  const busy = reloading || (pending && !reload);
 
   useEffect(() => {
     if (!pending) pendingRetry.current = null;
   }, [pending]);
+
+  useEffect(() => {
+    if (!pending || !canReload) return;
+    const timeout = window.setTimeout(() => setStalled(true), SLOW_RETRY_MS);
+    return () => window.clearTimeout(timeout);
+  }, [canReload, pending]);
 
   useEffect(() => () => {
     const destination = pendingRetry.current;
@@ -68,26 +83,36 @@ export function ReadRetryButton({
   }, []);
 
   function retry(event: MouseEvent<HTMLButtonElement>) {
-    if (pending) return;
+    if (busy) return;
+    const focused = event.currentTarget === document.activeElement;
+    if (reload) {
+      setReloading(true);
+      reload.onReload(focused);
+      return;
+    }
     if (onRetry) {
       onRetry();
       return;
     }
-    if (retryFocusId && event.currentTarget === document.activeElement) {
+    if (retryFocusId && focused) {
       pendingRetry.current = { page: window.location.href, focusId: retryFocusId };
     }
+    setStalled(false);
     start(() => router.refresh());
   }
 
   return (
-    <button
-      type="button"
-      onClick={retry}
-      disabled={pending && !retryFocusId}
-      aria-disabled={pending && retryFocusId ? true : undefined}
-      className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
-    >
-      {pending ? t.common.retrying : t.common.retry}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={retry}
+        disabled={busy && !retryFocusId}
+        aria-disabled={busy && retryFocusId ? true : undefined}
+        className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
+      >
+        {busy ? t.common.retrying : reload?.label ?? t.common.retry}
+      </button>
+      {reload && <p role="status" className="text-sm text-[var(--color-muted)]">{reload.message}</p>}
+    </>
   );
 }
