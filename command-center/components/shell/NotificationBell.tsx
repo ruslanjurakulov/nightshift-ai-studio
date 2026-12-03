@@ -33,7 +33,15 @@ function isMissingTable(error: { code?: string } | null): boolean {
 /** Re-read while the page is open, in case a live update is missed. */
 const POLL_MS = 60_000;
 
-type Load = "loading" | "ready" | "error" | "absent";
+type Load = "loading" | "ready" | "stale" | "error" | "absent";
+
+function temporaryReadFailure(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
+function keepLastRead(previous: Load): Load {
+  return previous === "ready" || previous === "stale" ? "stale" : "error";
+}
 
 /**
  * The customer's bell: the person's own notifications for the current
@@ -100,14 +108,22 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
       ]);
       if (activeRead.current !== read) return;
       if (list.error || count.error) {
-        setLoad(isMissingTable(list.error) || isMissingTable(count.error) ? "absent" : "error");
+        const absent = isMissingTable(list.error) || isMissingTable(count.error);
+        if (!absent && (!list.error || temporaryReadFailure(list.status)) && (!count.error || temporaryReadFailure(count.status))) {
+          setLoad(keepLastRead);
+        } else {
+          // An access or schema change should not leave the previous inbox visible.
+          setRows([]);
+          setUnread(0);
+          setLoad(absent ? "absent" : "error");
+        }
         return;
       }
       setRows(parseInbox(list.data));
       setUnread(count.count ?? 0);
       setLoad("ready");
     } catch {
-      if (activeRead.current === read) setLoad("error");
+      if (activeRead.current === read) setLoad(keepLastRead);
     } finally {
       if (activeRead.current === read) activeRead.current = null;
     }
@@ -260,6 +276,8 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   const badge = badgeText(unread);
   const label = unread > 0 ? fmt(t.notifications.bellUnread, { n: unread }) : t.notifications.bell;
   const views = rows.map(describeNotification);
+  const showRows = load !== "error" && views.length > 0;
+  const showRetry = load === "error" || load === "stale";
 
   return (
     <div ref={wrapRef} className="relative">
@@ -326,15 +344,15 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
             </p>
           )}
 
-          {load === "loading" && rows.length === 0 ? (
-            <p role="status" className="p-4 text-center text-xs text-[var(--color-muted)]">
-              {t.notifications.loading}
-            </p>
-          ) : load === "error" ? (
-            <div className="flex flex-col items-center gap-2 p-4 text-center">
-              <p role="alert" className="text-xs text-[var(--color-fail)]">{t.notifications.loadError}</p>
+          {showRetry && (
+            <div className={showRows
+              ? "flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2"
+              : "flex flex-col items-center gap-2 p-4 text-center"}>
+              <p role="alert" className="text-xs text-[var(--color-fail)]">
+                {showRows ? t.notifications.refreshError : t.notifications.loadError}
+              </p>
               <button
-                ref={restoreRetryFocus}
+                ref={restorePanelFocus}
                 type="button"
                 onClick={() => void retryLoad()}
                 className="btn-sky is-quiet pill min-h-11 px-3 py-1 text-xs aria-disabled:opacity-50"
@@ -345,13 +363,19 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
               </button>
               {retrying && <p role="status" className="text-xs text-[var(--color-muted)]">{t.notifications.loading}</p>}
             </div>
-          ) : views.length === 0 ? (
+          )}
+
+          {load === "loading" && !showRows ? (
+            <p role="status" className="p-4 text-center text-xs text-[var(--color-muted)]">
+              {t.notifications.loading}
+            </p>
+          ) : load === "ready" && !showRows ? (
             <div className="p-5 text-center">
               <p className="text-sm text-[var(--color-fg)]">{t.notifications.empty}</p>
               <p className="mt-1 text-xs text-[var(--color-muted)]">{t.notifications.emptyHint}</p>
             </div>
-          ) : (
-            <ul tabIndex={0} aria-label={t.notifications.title} className="scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
+          ) : showRows ? (
+            <ul ref={restorePanelFocus} tabIndex={0} aria-label={t.notifications.title} className="scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
               {views.map((v) => (
                 <li key={v.id} className="border-b border-[var(--color-border)]/60 last:border-0">
                   <Item
@@ -364,7 +388,7 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </PresenceItem>
       )}
       </Presence>
@@ -372,12 +396,12 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   );
 }
 
-/** Once a retry recovers the drawer, the retry control is replaced by the list. */
-function restoreRetryFocus(button: HTMLButtonElement | null) {
-  if (!button) return;
+/** A replaced retry button or list can take the current keyboard target with it. */
+function restorePanelFocus(region: HTMLElement | null) {
+  if (!region) return;
   return () => {
-    if (document.activeElement !== button) return;
-    const panel = button.closest<HTMLElement>('[role="dialog"]');
+    if (!region.contains(document.activeElement)) return;
+    const panel = region.closest<HTMLElement>('[role="dialog"]');
     window.requestAnimationFrame(() => {
       if (document.activeElement === document.body) panel?.focus();
     });
