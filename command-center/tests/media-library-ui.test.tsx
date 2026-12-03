@@ -344,6 +344,57 @@ describe("bulk delete", () => {
   });
 });
 
+describe("delete in the viewer", () => {
+  it("keeps a delete failure in the viewer and removes a confirmed file even when refresh fails", async () => {
+    const a = asset("image", "a.png", 2);
+    const b = asset("image", "b.png", 1);
+    let rejectDelete!: (response: Response) => void;
+    const firstDelete = new Promise<Response>((resolve) => { rejectDelete = resolve; });
+    fetchMock
+      .mockImplementationOnce(() => firstDelete)
+      .mockImplementationOnce(() => json({ ok: true }, 200))
+      .mockImplementation(() => json({ error: "failed" }, 503));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a, b])} />));
+    fireEvent.click(tile("a.png"));
+    const viewer = within(screen.getByRole("dialog", { name: "a.png" }));
+    fireEvent.click(viewer.getByRole("button", { name: tm.delete }));
+    expect(document.activeElement).toBe(viewer.getByRole("button", { name: tm.cancel }));
+    const confirm = viewer.getByRole("button", { name: tm.delete });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(confirm.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { rejectDelete(await json({ error: "failed" }, 503)); });
+    expect(viewer.getByRole("alert").textContent).toBe(tm.errors.failed);
+    expect(document.activeElement).toBe(confirm);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => { fireEvent.click(confirm); });
+    expect(screen.getByRole("dialog", { name: "b.png" })).toBeTruthy();
+    expect(fetchMock.mock.calls[1]).toEqual([`/api/media/${a.id}`, { method: "DELETE" }]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "Open a.png" })).toBeNull();
+    expect(document.activeElement).toBe(tile("b.png"));
+  });
+
+  it("returns focus to the empty library after deleting the last file", async () => {
+    const only = asset("image", "only.png", 1);
+    fetchMock.mockImplementationOnce(() => json({ ok: true })).mockImplementation(() => json(lib([])));
+    render(withI18n(<MediaLibrary orgId={ORG} initial={lib([only])} />));
+    fireEvent.click(tile("only.png"));
+    const viewer = within(screen.getByRole("dialog"));
+    fireEvent.click(viewer.getByRole("button", { name: tm.delete }));
+    await act(async () => { fireEvent.click(viewer.getByRole("button", { name: tm.delete })); });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Deleted 1 file.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: tm.upload }));
+  });
+});
+
 describe("upload cards", () => {
   const up = (status: MediaUpload["status"], name: string, reason: string | null = null): MediaUpload => ({
     id: `20000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,

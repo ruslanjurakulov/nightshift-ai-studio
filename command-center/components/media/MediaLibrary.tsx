@@ -155,7 +155,6 @@ export function MediaLibrary({
   const [progress, setProgress] = useState<{ name: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
   const [retrying, setRetrying] = useState(false);
@@ -710,20 +709,49 @@ export function MediaLibrary({
     setDismissing(null);
   }
 
-  async function removeFromViewer(asset: LibraryAsset) {
+  function removeDeletedFromList(deleted: ReadonlySet<string>) {
+    if (deleted.size === 0) return;
+    // A read begun before these replies may still include files the server deleted.
+    readSeq.current += 1;
+    setData((prev) => {
+      if (!prev) return prev;
+      const affected = new Set(prev.assets.filter((asset) => deleted.has(asset.id)).map((asset) => asset.folderId));
+      if (affected.size === 0) return prev;
+      const assets = prev.assets.filter((asset) => !deleted.has(asset.id));
+      const folders = prev.folders;
+      if (!folders) return { ...prev, assets };
+      const unknownFolder = affected.has(undefined);
+      // The list and folder counts are separate reads. Keep counts for other
+      // folders, and let the next response supply the changed counts.
+      return {
+        ...prev,
+        assets,
+        folders: {
+          ...folders,
+          total: null,
+          unfiled: unknownFolder || affected.has(null) ? null : folders.unfiled,
+          folders: folders.folders.map((folder) =>
+            unknownFolder || affected.has(folder.id) ? { ...folder, count: null } : folder,
+          ),
+        },
+      };
+    });
+  }
+
+  async function removeFromViewer(asset: LibraryAsset): Promise<string | null> {
     const at = shown.findIndex((a) => a.id === asset.id);
-    const neighbour = shown[at + 1] ?? shown[at - 1] ?? null;
-    setDeleting(asset.id);
-    setError(null);
-    const r = await deleteOne(asset.id);
-    setDeleting(null);
-    if (r.ok) {
-      if (neighbour) setViewerId(neighbour.id);
-      else closeViewer();
-    } else {
-      setError(r.error === "network" ? tm.errors.network : errorText(r.error));
+    const neighbour = shown[at + 1] ?? shown[at - 1];
+    const result = await deleteOne(asset.id);
+    if (!result.ok) return result.error === "network" ? tm.errors.network : errorText(result.error);
+
+    removeDeletedFromList(new Set([asset.id]));
+    setViewerId(neighbour?.id ?? null);
+    if (!neighbour) {
+      focusNext.current = () => searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
     }
-    await refresh();
+    setNotice(fmt(tm.bulkDeleted, { files: fileCount(tf, 1) }));
+    void refresh();
+    return null;
   }
 
   async function removeSelected() {
@@ -740,33 +768,7 @@ export function MediaLibrary({
       const r = await deleteOne(id);
       if (r.ok) deleted.add(id);
     }
-    if (deleted.size > 0) {
-      // A read begun before these replies may still include files the server deleted.
-      readSeq.current += 1;
-      setData((prev) => {
-        if (!prev) return prev;
-        const affected = new Set(prev.assets.filter((asset) => deleted.has(asset.id)).map((asset) => asset.folderId));
-        if (affected.size === 0) return prev;
-        const assets = prev.assets.filter((asset) => !deleted.has(asset.id));
-        const folders = prev.folders;
-        if (!folders) return { ...prev, assets };
-        const unknownFolder = affected.has(undefined);
-        // The list and folder counts are separate reads. Keep counts for other
-        // folders, and let the next response supply the changed counts.
-        return {
-          ...prev,
-          assets,
-          folders: {
-            ...folders,
-            total: null,
-            unfiled: unknownFolder || affected.has(null) ? null : folders.unfiled,
-            folders: folders.folders.map((folder) =>
-              unknownFolder || affected.has(folder.id) ? { ...folder, count: null } : folder,
-            ),
-          },
-        };
-      });
-    }
+    removeDeletedFromList(deleted);
     const failed = ids.length - deleted.size;
     if (failed > 0) {
       setSelected((current) => new Set([...current].filter((id) => !deleted.has(id))));
@@ -1399,8 +1401,7 @@ export function MediaLibrary({
           index={viewerIndex}
           onNavigate={(i) => setViewerId(shown[i]?.id ?? null)}
           onClose={closeViewer}
-          onDelete={(a) => void removeFromViewer(a)}
-          deleting={deleting !== null}
+          onDelete={removeFromViewer}
           opener={opener}
           folderName={foldersOn ? folderName : undefined}
           orgId={orgId}
