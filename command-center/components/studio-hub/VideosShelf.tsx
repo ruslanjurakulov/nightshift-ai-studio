@@ -21,6 +21,8 @@ export interface VideoWithMetrics extends VideoRow {
   metrics: MetricsSnapshotRow | null;
 }
 
+const LIBRARY_HEADING = "video-library-heading";
+
 /**
  * Nightshift Studio's Videos shelf (/{channel}/studio?shelf=videos): what /videos listed, unchanged —
  * the KPIs, the storyboards that wait for a person, the held runs and the uploaded library. /videos
@@ -41,9 +43,9 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
   let snapshots: MetricsSnapshotRow[] = [];
   // Runs stopped at "Storyboard ready" (0057). Null = the read failed.
   let storyboards: StoryboardView[] | null = [];
-  let dbError = false;
+  let metricsFailed = false;
   // The KPIs: a count is a number only when the read behind it worked.
-  let videosFailed = false;
+  let videosFailed = !supabase;
 
   if (supabase) {
     // The library is what reached YouTube; a held run (lib/heldVideos) has no
@@ -59,11 +61,8 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
       listWaitingStoryboards(supabase, scope),
     ]);
     storyboards = waiting;
-    if (vid.error) {
-      dbError = true;
-      videosFailed = true;
-    }
-    videos = (vid.data as VideoRow[]) ?? [];
+    videosFailed = Boolean(vid.error);
+    videos = videosFailed ? [] : ((vid.data as VideoRow[]) ?? []);
     // Without migration 0016 there is no held_at to order by; read the held
     // rows unordered rather than not at all.
     const heldRes = heldFirst.error
@@ -78,8 +77,8 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         .select("*")
         .in("video_id", ids)
         .order("snapshot_date", { ascending: false });
-      if (snap.error) dbError = true;
-      snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
+      metricsFailed = Boolean(snap.error);
+      snapshots = metricsFailed ? [] : ((snap.data as MetricsSnapshotRow[]) ?? []);
     }
   }
 
@@ -97,6 +96,7 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
 
   const totalViews = rows.reduce((sum, r) => sum + (r.metrics?.views ?? 0), 0);
   const hasAnyViews = rows.some((r) => r.metrics?.views != null);
+  const viewsUnknown = videosFailed || metricsFailed;
   const publishedToday = rows.filter((r) => isToday(r.published_at)).length;
 
   return (
@@ -112,9 +112,9 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         />
         <StatCard
           label={t.videos.totalViews}
-          value={dbError ? t.common.unknown : hasAnyViews ? num(totalViews) : t.common.na}
-          tone={dbError ? "idle" : "ok"}
-          sub={dbError ? t.common.couldNotRead : t.videos.acrossShown}
+          value={viewsUnknown ? t.common.unknown : hasAnyViews ? num(totalViews) : t.common.na}
+          tone={viewsUnknown ? "idle" : "ok"}
+          sub={viewsUnknown ? t.common.couldNotRead : t.videos.acrossShown}
         />
         <StatCard
           label={t.videos.publishedToday}
@@ -198,9 +198,12 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         </Panel>
       )}
 
-      <Panel title={t.videos.library}>
-        {dbError ? (
-          <ErrorState message={t.videos.readErr} />
+      <Panel title={t.videos.library} titleFocusId={LIBRARY_HEADING}>
+        {metricsFailed && (
+          <ErrorState compact message={t.videos.metricsReadErr} retryFocusId={LIBRARY_HEADING} />
+        )}
+        {videosFailed ? (
+          <ErrorState message={t.videos.readErr} retryFocusId={LIBRARY_HEADING} />
         ) : rows.length === 0 ? (
           <EmptyState>{t.videos.empty}</EmptyState>
         ) : (

@@ -595,6 +595,7 @@ export const uz: Dictionary = {
     videosLive: "video jonli",
     library: "Kutubxona",
     readErr: "Kutubxonani Supabase’dan oʻqib boʻlmadi.",
+    metricsReadErr: "Video koʻrsatkichlarini yuklab boʻlmadi.",
     empty: "Hali video yoʻq. Bot chiqargach, ular bu yerda jonli metrikalar bilan paydo boʻladi.",
     search: "Sarlavha, mavzu, id boʻyicha qidirish…",
     filterAll: "hammasi",
