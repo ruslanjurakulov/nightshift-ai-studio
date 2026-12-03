@@ -50,9 +50,9 @@ export function ChannelCard({
   /** The channel's URL segment — its name, not its internal id. */
   slug: string;
   credential?: ChannelCredentialRow;
-  health: ChannelHealth;
-  queued: number;
-  videos: number;
+  health: ChannelHealth | null;
+  queued: number | null;
+  videos: number | null;
   /** Set for a customer organization's channel: its Vault connection panel. */
   vault?: Omit<ChannelTokenPanelProps, "channelId">;
   /** The channel's DNA card (components/channels/ChannelDnaSection), when the page has it. */
@@ -345,7 +345,7 @@ export function ChannelCard({
   const credentialLamp = credential
     ? { tone: credentialTone(credential.status), label: credentialLabel(credential.status, t) }
     : { tone: "idle" as const, label: t.channels.notConnected };
-  const healthLamp = {
+  const healthLamp = health ? {
     tone: health.tone,
     label: health.actionRequired
       ? t.channels.actionRequired
@@ -356,7 +356,7 @@ export function ChannelCard({
           : health.tone === "fail"
             ? t.status.failed
             : t.status.idle,
-  };
+  } : { tone: "idle" as const, label: t.channels.unknown };
   const titleId = `channel-title-${channel.channel_id}`;
 
   return (
@@ -493,7 +493,7 @@ export function ChannelCard({
               <h3 className="g2-label">{t.channels.health}</h3>
               <StatusLamp tone={healthLamp.tone} label={healthLamp.label} />
             </div>
-            <ul className="g2-subsystems">
+            {health && <ul className="g2-subsystems">
               {health.subsystems.map((s) => (
                 <li key={s.key}>
                   <span aria-hidden className="g2-dot" data-tone={s.tone} />
@@ -503,7 +503,7 @@ export function ChannelCard({
                   </span>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
 
           {/* -- youtube ----------------------------------------------------- */}
@@ -572,8 +572,8 @@ export function ChannelCard({
                 : undefined
           }
         />
-        <Field label={t.channels.videos} value={String(videos)} />
-        <Field label={t.channels.queued} value={String(queued)} />
+        <Field label={t.channels.videos} value={String(videos ?? t.channels.unknown)} />
+        <Field label={t.channels.queued} value={String(queued ?? t.channels.unknown)} />
         <Field
           label={t.channels.competitors}
           // undefined means the channel inherits the server-side default, which

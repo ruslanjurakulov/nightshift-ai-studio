@@ -10,6 +10,7 @@ import { getChannelContext } from "@/lib/channels-server";
 import { channelHealth, channelSlug, channelStats, orgWide, scopeQuery } from "@/lib/channels";
 import { getDictionary } from "@/lib/i18n/server";
 import { PageHeader } from "@/components/PageHeader";
+import { ErrorState } from "@/components/ReadError";
 import "../../app-pages-g2.css";
 import type {
   ContentQueueRow,
@@ -58,16 +59,38 @@ export default async function ChannelsPage({
     socialWord && isSocialPlatform(sp.platform) ? { platform: sp.platform, word: socialWord } : null;
   const path = await getChannelPath();
 
-  const { channels, credentials, notMigrated, scope: viewScope } = await getChannelContext();
+  const { channels, credentials, notMigrated, channelListFailed, scope: viewScope } = await getChannelContext();
+  const header = (
+    <PageHeader
+      icon="channels"
+      title={t.channels.title}
+      subtitle={t.channels.subtitle}
+      actions={
+        !notMigrated && !channelListFailed ? (
+          <Link href={path("/channels/new")} className="btn-primary">
+            + {t.channels.add}
+          </Link>
+        ) : undefined
+      }
+    />
+  );
+  if (channelListFailed) {
+    return (
+      <div className="rhythm ns-open stagger-enter">
+        {header}
+        <ErrorState message={t.channels.listReadFailed} retryFocusId="main" />
+      </div>
+    );
+  }
   // Every channel of the current organization — not every row RLS would hand
   // a platform admin, whose other tenants would otherwise fill these limits.
   const scope = orgWide(viewScope);
   const supabase = await createClient();
 
-  let events: SystemEventRow[] = [];
-  let videos: VideoRow[] = [];
-  let snapshots: MetricsSnapshotRow[] = [];
-  let queue: ContentQueueRow[] = [];
+  let events: SystemEventRow[] | null = null;
+  let videos: VideoRow[] | null = null;
+  let snapshots: MetricsSnapshotRow[] | null = null;
+  let queue: ContentQueueRow[] | null = null;
 
   if (supabase) {
     const [ev, vid, snap, q] = await Promise.all([
@@ -76,12 +99,13 @@ export default async function ChannelsPage({
       supabase.from("metrics_snapshots").select("*").order("snapshot_date", { ascending: false }).limit(500),
       scopeQuery(supabase.from("content_queue").select("*"), scope).limit(500),
     ]);
-    events = (ev.data as SystemEventRow[]) ?? [];
-    videos = (vid.data as VideoRow[]) ?? [];
-    snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
-    queue = (q.data as ContentQueueRow[]) ?? [];
+    events = ev.error ? null : (ev.data as SystemEventRow[]) ?? [];
+    videos = vid.error ? null : (vid.data as VideoRow[]) ?? [];
+    snapshots = snap.error ? null : (snap.data as MetricsSnapshotRow[]) ?? [];
+    queue = q.error ? null : (q.data as ContentQueueRow[]) ?? [];
   }
 
+  const metricsReadFailed = channels.length > 0 && (events === null || videos === null || snapshots === null || queue === null);
   const stats = channelStats(channels, videos, snapshots);
 
   // A customer organization connects its own channels here (migration 0022); the
@@ -138,24 +162,15 @@ export default async function ChannelsPage({
 
   return (
     <div className="rhythm ns-open stagger-enter">
-      <PageHeader
-        icon="channels"
-        title={t.channels.title}
-        subtitle={t.channels.subtitle}
-        actions={
-          !notMigrated ? (
-            <Link href={path("/channels/new")} className="btn-primary">
-              + {t.channels.add}
-            </Link>
-          ) : undefined
-        }
-      />
+      {header}
 
       {ytResult && (
         <p className={ytResult === "connected" ? "g2-ok" : "g2-warn"} role="status">
           {t.channelTokens.results[ytResult]}
         </p>
       )}
+
+      {metricsReadFailed && <ErrorState compact message={t.channels.metricsReadFailed} retryFocusId="main" />}
 
       {notMigrated ? (
         <section className="ns-desk g2-desk">
@@ -199,15 +214,15 @@ export default async function ChannelsPage({
                 credential={credentials.find(
                   (c) => c.channel_id === channel.channel_id && c.provider === "youtube",
                 )}
-                health={channelHealth(
+                health={events === null ? null : channelHealth(
                   channel,
                   events,
                   credentials.find((c) => c.channel_id === channel.channel_id),
                 )}
                 queued={
-                  queue.filter((q) => q.channel_id === channel.channel_id && q.status === "queued").length
+                  queue?.filter((q) => q.channel_id === channel.channel_id && q.status === "queued").length ?? null
                 }
-                videos={videos.filter((v) => v.channel_id === channel.channel_id).length}
+                videos={videos?.filter((v) => v.channel_id === channel.channel_id).length ?? null}
                 canControl={atLeast(orgRole, "admin")}
                 canEdit={canEditDna}
                 canLowerAiLabel={canLowerAiLabel}
