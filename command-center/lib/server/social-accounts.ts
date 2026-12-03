@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
 import { isMissingFunction } from "@/lib/orgs";
+import { isMissingRelation } from "@/lib/style-kits";
 import {
   SOCIAL_ACCOUNT_COLUMNS,
   SOCIAL_ACCOUNT_COLUMNS_0028,
@@ -95,7 +96,7 @@ function missingColumn(error: { code?: string | null } | null): boolean {
   return Boolean(error && (error.code === "42703" || error.code === "PGRST204"));
 }
 
-type Read = { data: unknown; error: { code?: string | null } | null };
+type Read = { data: unknown; error: { code?: string; message?: string } | null };
 
 /**
  * Read social_accounts with 0204's column, or, on a database that has not applied 0204, without it. The
@@ -121,15 +122,11 @@ export async function fetchSocialAccount(accountId: string): Promise<SocialAccou
   }
 }
 
-/**
- * The organization's accounts (all statuses but revoked). `available` is false
- * when 0028 is not applied or the lookup failed — the page then says so
- * instead of offering a Connect button that cannot work.
- */
-export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; rows: SocialAccount[] }> {
-  if (!orgId) return { available: false, rows: [] };
+/** The organization's accounts with any revoked connections omitted. */
+export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; readFailed: boolean; rows: SocialAccount[] }> {
+  if (!orgId) return { available: false, readFailed: false, rows: [] };
   const supabase = await createClient();
-  if (!supabase) return { available: false, rows: [] };
+  if (!supabase) return { available: false, readFailed: false, rows: [] };
   try {
     const { data, error } = await selectAccounts((cols) =>
       supabase
@@ -140,10 +137,10 @@ export async function fetchSocialAccounts(orgId: string | null): Promise<{ avail
         .order("platform")
         .order("connected_at", { ascending: true }),
     );
-    if (error) return { available: false, rows: [] };
-    return { available: true, rows: coerceSocialAccounts(data) };
+    if (error) return { available: false, readFailed: !isMissingRelation(error), rows: [] };
+    return { available: true, readFailed: false, rows: coerceSocialAccounts(data) };
   } catch {
-    return { available: false, rows: [] };
+    return { available: false, readFailed: true, rows: [] };
   }
 }
 

@@ -60,7 +60,7 @@ export default async function ChannelsPage({
     socialWord && isSocialPlatform(sp.platform) ? { platform: sp.platform, word: socialWord } : null;
   const path = await getChannelPath();
 
-  const { channels, credentials, notMigrated, channelListFailed, scope: viewScope } = await getChannelContext();
+  const { channels, credentials, credentialsReadFailed, notMigrated, channelListFailed, scope: viewScope } = await getChannelContext();
   const setup = notMigrated || channelListFailed ? null : await getChannelSetupAccess();
   const canAddChannel = setup?.canCreate || setup?.canYoutube;
   const header = (
@@ -197,6 +197,7 @@ export default async function ChannelsPage({
       <SocialAccountsPanel
         accounts={social.rows}
         available={social.available}
+        readFailed={social.readFailed}
         hasOrg={Boolean(orgId)}
         role={orgRole}
         configured={{ instagram: socialConnectOpen("instagram", orgId), tiktok: socialConnectOpen("tiktok", orgId) }}
@@ -208,66 +209,65 @@ export default async function ChannelsPage({
           <p className="g2-note">{t.channels.isolationNote}</p>
 
           <div className="g2-stack-lg">
-            {channels.map((channel) => (
-              <ChannelCard
-                key={channel.channel_id}
-                channel={publishSwitchForCard(channel, released)}
-                publishReleased={released}
-                slug={channelSlug(channel, channels)}
-                credential={credentials.find(
-                  (c) => c.channel_id === channel.channel_id && c.provider === "youtube",
-                )}
-                health={events === null ? null : channelHealth(
-                  channel,
-                  events,
-                  credentials.find((c) => c.channel_id === channel.channel_id),
-                )}
-                queued={
-                  queue?.filter((q) => q.channel_id === channel.channel_id && q.status === "queued").length ?? null
-                }
-                videos={videos?.filter((v) => v.channel_id === channel.channel_id).length ?? null}
-                canControl={atLeast(orgRole, "admin")}
-                canEdit={canEditDna}
-                canLowerAiLabel={canLowerAiLabel}
-                vault={
-                  tokens && role
-                    ? {
-                        status: tokens.rows.find((r) => r.channel_id === channel.channel_id) ?? null,
-                        available: tokens.available,
-                        role,
-                        oauthConfigured: isGoogleOAuthConfigured,
-                        requiredScopes: YOUTUBE_OAUTH_SCOPES,
-                        ...(operatorOrg
-                          ? {
-                              operator: true,
-                              operatorState: operatorYoutubeState({
-                                token: tokens.rows.find((r) => r.channel_id === channel.channel_id) ?? null,
-                                credentialStatus: credentials.find(
-                                  (c) => c.channel_id === channel.channel_id && c.provider === "youtube",
-                                )?.status,
-                                live: liveVerdicts.get(channel.channel_id),
-                              }),
-                            }
-                          : {}),
-                      }
-                    : undefined
-                }
-                dna={
-                  <ChannelDnaSection
-                    channelId={channel.channel_id}
-                    dna={dnaFromChannel(channel, dnaChars.byChannel.get(channel.channel_id) ?? [])}
-                    kits={kitChoices}
-                    characters={characterChoices}
-                    styleState={styleState}
-                    available={dnaChars.available}
-                    failed={dnaChars.failed}
-                    canEdit={canEditDna}
-                    standardVoice={channel.agent_config?.tts_provider === "edge"}
-                    studioHref={path("/studio/look")}
-                  />
-                }
-              />
-            ))}
+            {channels.map((channel) => {
+              const credential = credentials.find((c) => c.channel_id === channel.channel_id && c.provider === "youtube");
+              const token = tokens?.rows.find((row) => row.channel_id === channel.channel_id) ?? null;
+              const operatorState = operatorOrg ? operatorYoutubeState({
+                token,
+                credentialStatus: credential?.status,
+                live: liveVerdicts.get(channel.channel_id),
+              }) : undefined;
+              return (
+                <ChannelCard
+                  key={channel.channel_id}
+                  channel={publishSwitchForCard(channel, released)}
+                  publishReleased={released}
+                  slug={channelSlug(channel, channels)}
+                  credential={credential}
+                  credentialReadFailed={credentialsReadFailed}
+                  health={events === null ? null : channelHealth(
+                    channel,
+                    events,
+                    credentials.find((c) => c.channel_id === channel.channel_id),
+                  )}
+                  queued={
+                    queue?.filter((q) => q.channel_id === channel.channel_id && q.status === "queued").length ?? null
+                  }
+                  videos={videos?.filter((v) => v.channel_id === channel.channel_id).length ?? null}
+                  canControl={atLeast(orgRole, "admin")}
+                  canEdit={canEditDna}
+                  canLowerAiLabel={canLowerAiLabel}
+                  vault={
+                    tokens && role
+                      ? {
+                          status: token,
+                          available: tokens.available,
+                          readFailed: tokens.readFailed || (credentialsReadFailed && operatorState === "not_connected"),
+                          role,
+                          oauthConfigured: isGoogleOAuthConfigured,
+                          requiredScopes: YOUTUBE_OAUTH_SCOPES,
+                          operator: operatorOrg,
+                          operatorState,
+                        }
+                      : undefined
+                  }
+                  dna={
+                    <ChannelDnaSection
+                      channelId={channel.channel_id}
+                      dna={dnaFromChannel(channel, dnaChars.byChannel.get(channel.channel_id) ?? [])}
+                      kits={kitChoices}
+                      characters={characterChoices}
+                      styleState={styleState}
+                      available={dnaChars.available}
+                      failed={dnaChars.failed}
+                      canEdit={canEditDna}
+                      standardVoice={channel.agent_config?.tts_provider === "edge"}
+                      studioHref={path("/studio/look")}
+                    />
+                  }
+                />
+              );
+            })}
           </div>
         </>
       )}
