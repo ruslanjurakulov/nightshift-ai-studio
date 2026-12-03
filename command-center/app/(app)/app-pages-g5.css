@@ -184,6 +184,12 @@ select.ns-field { padding-right: 12px; }
 .g5-plan-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--ns-rule); align-items: baseline; }
 .g5-plan-row[data-off="true"] { color: var(--color-muted); }
 .g5-plan-row > .g5-plan-name { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-weight: 500; font-size: 1rem; }
+.g5-plan-name:has(input:enabled) { cursor: pointer; }
+.g5-plan-name:has(input:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 4px; }
+.g5-plan-name > span { min-width: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .g5-plan-name { min-height: 44px; }
+}
 .g5-plan-cell { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; font-size: 1rem; }
 .g5-plan-cell > .g5-k { font-size: 0.875rem; }
 .g5-plan-head { display: none; }
@@ -194,7 +200,7 @@ select.ns-field { padding-right: 12px; }
   .g5-plan-head { display: grid; padding: 0 0 8px; font-size: 0.875rem; font-weight: 500; color: var(--color-muted); }
   .g5-plan-head > span:nth-child(n + 3),
   .g5-plan-cell { text-align: right; }
-  .g5-plan-row > .g5-plan-name { grid-column: auto; display: contents; }
+  .g5-plan-row > .g5-plan-name { grid-column: span 2; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 16px; }
   .g5-plan-cell > .g5-k { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
