@@ -394,6 +394,7 @@ export function MediaViewer({
                   preview={previewVariantFor(asset) !== null ? "ready" : asset.kind === "video" ? "missing" : "none"}
                   width={asset.width}
                   height={asset.height}
+                  viewerScoped
                 />
               ) : null}
               {/* A picture with no lighter copy, or a sound, is shown as itself, as it always was: open it in a tab. */}
