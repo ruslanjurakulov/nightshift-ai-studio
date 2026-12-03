@@ -16,7 +16,7 @@ import {
   type SeriesRow,
 } from "@/lib/series";
 
-type ChannelOption = { channel_id: string; name: string };
+import { SeriesChannelField, type SeriesChannelOption } from "./SeriesChannelField";
 
 export function SeriesBoard({
   series,
@@ -27,7 +27,7 @@ export function SeriesBoard({
   canEdit = true,
 }: {
   series: SeriesRow[];
-  channels: ChannelOption[];
+  channels: SeriesChannelOption[];
   tableMissing: boolean;
   /** The list query errored (not "table missing"): show that, not an empty list. */
   readFailed?: boolean;
@@ -127,16 +127,12 @@ export function SeriesBoard({
               onChange={(e) => set("name", e.target.value)}
             />
           </label>
-          <label className={label}>
-            <span className="g2-label">{s.channel}</span>
-            <select className={input} value={form.channel_id} onChange={(e) => set("channel_id", e.target.value)}>
-              {channels.map((c) => (
-                <option key={c.channel_id} value={c.channel_id}>
-                  {c.name} ({c.channel_id})
-                </option>
-              ))}
-            </select>
-          </label>
+          <SeriesChannelField
+            label={s.channel}
+            channels={channels}
+            value={form.channel_id}
+            onChange={(value) => set("channel_id", value)}
+          />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className={label}>
               <span className="g2-label">{s.niche}</span>
