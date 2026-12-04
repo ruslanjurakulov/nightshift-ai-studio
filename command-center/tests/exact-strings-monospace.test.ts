@@ -15,7 +15,7 @@ const src = (f: string) => readFileSync(join(root, f), "utf8");
 const PLACES: [string, RegExp][] = [
   ["components/developers/DeveloperConsole.tsx", /<code className="mono[^"]*">\{shown\}<\/code>/],
   ["components/developers/DeveloperConsole.tsx", /<td className="mono[^"]*">\{k\.id\}<\/td>/],
-  ["components/credits/InviteFriendsCard.tsx", /id="invite-link"[\s\S]{0,400}className="mono /],
+  ["components/credits/InviteLink.tsx", /id="invite-link"[\s\S]{0,400}className="mono /],
   ["components/feedback/ErrorScreen.tsx", /<p className="mono[^"]*">\{fmt\(t\.ux\.errorRef/],
   ["components/security/SecurityBoard.tsx", /<code className="mono[^"]*">\s*\{enrollment\.secret\}/],
   ["components/autonomy/AutonomyView.tsx", /className="[^"]*\bmono\b[^"]*">\{a\.videoId/],
