@@ -1,0 +1,83 @@
+"""0272's film_price hunks, in Film's own lab (test_sec_films_money's database: Film on, lab models sold).
+
+What would break without each pin:
+  * the clip length: film_price picked a scene's shot length from the flat durations_s. A clip model that animates a picture into
+    5 s only (Luma: limits.durations_s_by_capability.i2v), or makes long shots only at some resolutions (LTX Fast:
+    limits.durations_s_by_resolution), got a 10 s line that creative_price then refused as a bare invalid_params. Now the length is
+    picked from what the model makes for i2v at the clip's resolution, and a scene that cannot fit is scene_too_long_for_model,
+    whose detail names the fix (more shots);
+  * the narration: a voice model that speaks only in a voice of the account (inputs.voice_required) with a film voice that is not one
+    is voice_not_set (the person chooses a voice), not invalid_params.
+
+Every spec change is undone after its test (this lab commits).
+"""
+
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+
+import test_sec_films_money as fm
+
+db = fm.db  # the 0171 lab database (module fixture): Film is on, lab models are sold
+a = fm.a
+
+
+def _set_spec(d, model, spec):
+    """A changed spec takes the row off sale until a probe verifies it again (0035): verified and put back on sale the way the
+    fixture first did, so what is measured is the rule, not the off-sale row."""
+    d.su("update public.model_registry set spec = %s::jsonb where id = %s", [json.dumps(spec), model])
+    adapter, vendor, caps = d.su("select adapter, spec ->> 'vendor_model', capabilities from public.model_registry where id = %s", [model])[0]
+    d.su("select public.record_model_probe(%s, %s, %s, %s, true, null, null, 10, 100, 'security-lab')", [model, adapter, vendor, caps[-1]])
+    d.su("update public.model_registry set availability = 'beta' where id = %s", [model])
+
+
+@contextmanager
+def spec_of(d, model, patch):
+    before = d.su("select spec from public.model_registry where id = %s", [model])[0][0]
+    _set_spec(d, model, {**before, **patch})
+    try:
+        yield
+    finally:
+        _set_spec(d, model, before)
+
+
+def _clip_lines(q):
+    return [(ln["line"], ln["shot_index"], ln.get("duration_s"), ln.get("reason")) for ln in q["lines"] if ln["line"] in ("clip", "extend")]
+
+
+def test_film_price_picks_a_clip_length_the_model_sells_for_i2v_at_this_resolution(db, a):
+    # vid-clip lists 5 and 10 s. As Luma states it: an animated picture is 5 s only.
+    with spec_of(db, "vid-clip", {"limits": {"max_prompt_chars": 2000, "max_concurrent_per_org": 1,
+                                             "durations_s_by_capability": {"i2v": [5]}}}):
+        fid = db.film(a, scenes=[{**fm.SCENES[0], "planned_seconds": 10}])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"scene_too_long_for_model"}, q["refusals"]
+        assert "more shots" in q["refusals"][0]["detail"] and "at most 5 s" in q["refusals"][0]["detail"]
+        db.save(a.editor, fid, db.version(fid), {"scenes": [{**fm.SCENES[0], "planned_seconds": 10, "shot_count": 2}]})
+        q = db.quote(a.editor, fid)
+        assert [(l, i, d) for l, i, d, _r in _clip_lines(q)] == [("clip", 1, 5), ("extend", 2, 5)]
+        assert all(r is None for *_x, r in _clip_lines(q)), _clip_lines(q)
+    # As LTX Fast states it: 10 s is made at 720p, not at the model's own default here (1080p); no resolution named = the default.
+    with spec_of(db, "vid-clip", {"resolutions": ["720p", "1080p"], "default_resolution": "1080p",
+                                  "limits": {"max_prompt_chars": 2000, "max_concurrent_per_org": 1,
+                                             "durations_s_by_resolution": {"1080p": [5]}}}):
+        fid = db.film(a, scenes=[{**fm.SCENES[0], "planned_seconds": 10}])
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"scene_too_long_for_model"} and "at most 5 s" in q["refusals"][0]["detail"], q["refusals"]
+        db.save(a.editor, fid, db.version(fid), {"scenes": [{**fm.SCENES[0], "planned_seconds": 10,
+                                                             "clip_params": {"resolution": "720p"}}]})
+        q = db.quote(a.editor, fid)
+        assert [(l, i, d) for l, i, d, _r in _clip_lines(q)] == [("clip", 1, 10)], q["refusals"]
+
+
+def test_film_narration_without_an_account_voice_is_voice_not_set(db, a):
+    with spec_of(db, "tts-a", {"inputs": {"image_refs_max": 0, "voice_required": ["tts"]}}):
+        fid = db.film(a)                                  # fm.VOICE's voice_id is "voice_lab_1": not a voice of the account
+        q = db.quote(a.editor, fid)
+        narration = [ln for ln in q["lines"] if ln["line"] == "narration"]
+        assert [ln.get("reason") for ln in narration] == ["voice_not_set"], narration
+        assert "voice of the account" in narration[0]["detail"]
+        fid = db.film(a, settings={**fm.SETTINGS, "voice": {**fm.VOICE, "voice_id": "A" * 20}})
+        q = db.quote(a.editor, fid)
+        assert [ln.get("priced") for ln in q["lines"] if ln["line"] == "narration"] == [True], q["refusals"]

@@ -1,5 +1,6 @@
 "use client";
 
+import { durationsFor as lengthsFor, statesLengths } from "@/lib/creative/clip-lengths";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUp, AtSign, ChevronDown, Clock, Languages, Lock, Maximize2, MonitorPlay, Plus, RectangleHorizontal, Settings2, X, type LucideIcon } from "lucide-react";
@@ -463,7 +464,7 @@ export function GeneratePanel({
   const effectiveSeconds = snapSeconds(duration, lengths);
   // A model whose spec lists no clip length at all cannot be sold a clip (0159 refuses every length): no price is asked for a
   // stand-in length, the reason is named instead.
-  const noLength = clip && !routed && !!current && Array.isArray(current.durations) && current.durations.length === 0;
+  const noLength = clip && !routed && !!current && statesLengths(current) && lengthsFor(current, capability).length === 0;
   // What was asked for (a retried job, a link, a setting kept from another model) and is NOT what will be sent: said in one line,
   // never changed silently (CLAUDE.md #4).
   const snapped: Array<[string, string]> = [];

@@ -6198,6 +6198,8 @@ export const en = {
     setResolution: "Resolution",
     defaultRes: "{res} unless another is picked",
     setLength: "Length",
+    setLengthFor: "Length · {task}",
+    setLengthAt: "Length at {res}",
     setSound: "Sound",
     soundChoice: "With or without, priced apart",
     soundYes: "Makes sound with the picture",

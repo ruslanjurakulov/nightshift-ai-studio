@@ -975,9 +975,11 @@ def has_0228(conn_or_session) -> bool:
     return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0228, CREATIVE_PRICE_0272)
 
 
-#: md5 of 0272's creative_price on 0228's, white space folded (the lab's reading). 0272's own guard reads 0248's fold, which strips
-#: comments first: 1a684c0853ea1851223265336c09cc85 before and 8d91114006869da1186185dff517dd4f after on 0228's body.
-CREATIVE_PRICE_0272 = "36b070acb0c2e0583fe2832e7a3111f4"
+#: md5 of 0272's creative_price on 0228's, and of its film_price on 0239's, white space folded (the lab's reading). 0272's own guard
+#: reads 0248's fold, which strips comments first: creative_price 1a684c0853ea1851223265336c09cc85 -> 14dc7b4af8b57e8f7966c41bab81bcab,
+#: film_price defddb6c87978e7cf6512bf391981401 -> 8e803982c393bdbafe98dd953e0770a3.
+CREATIVE_PRICE_0272 = "f0b420f7590cae02033b032b044fc26a"
+FILM_PRICE_0272 = "3a2c040b5986866872c851e21cd6bf3c"
 
 
 def has_0272(conn_or_session) -> bool:
@@ -985,25 +987,36 @@ def has_0272(conn_or_session) -> bool:
     return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0272
 
 
+def _no_txn(text: str) -> str:
+    """A file's text without its own begin / commit, to run inside a test's transaction (its commit would end that transaction)."""
+    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
 def rollback_0272_body() -> str:
-    """0272's rollback as text. Harmless where 0272 is not on: it changes nothing and raises a notice."""
-    return ROLLBACK_0272.read_text(encoding="utf-8")
+    """0272's rollback without its own begin / commit. Harmless where 0272 is not on: it changes nothing and raises a notice."""
+    return _no_txn(ROLLBACK_0272.read_text(encoding="utf-8"))
+
+
+def migration_0272_body() -> str:
+    """0272 without its own begin / commit (put_back_0272 runs inside the caller's transaction)."""
+    return _no_txn(MIGRATION_0272.read_text(encoding="utf-8"))
 
 
 def take_off_0272(conn_or_session) -> None:
-    """0272 inserts a hunk into 0228's creative_price, and 0228's (and every earlier file's) replay and rollback refuse that body: a
-    test that rolls back or replays 0228 or anything under it takes 0272 off first (take_off_0228 does), and puts it back with
-    put_back_0272 once 0228 is on again."""
+    """0272 inserts hunks into 0228's creative_price and 0239's film_price, and those files' (and every earlier file's) replays and
+    rollbacks refuse its bodies: a test that rolls back or replays either chain takes 0272 off first (take_off_0228 and take_off_0239
+    do), and puts it back with put_back_0272 once both bases are on again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0272(conn):
         conn.execute(rollback_0272_body())
 
 
 def put_back_0272(conn_or_session) -> None:
-    """0272 again, only on 0228's exact creative_price (its drift guard refuses any other body) and when it is not on already."""
+    """0272 again, only on 0228's exact creative_price and 0239's film_price (its drift guard refuses any other body)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    if _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228:
-        conn.execute(MIGRATION_0272.read_text(encoding="utf-8"))
+    if (_md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228
+            and _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239):
+        conn.execute(migration_0272_body())
 
 
 def rollback_0259_validator() -> str:
@@ -1053,7 +1066,7 @@ FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f024164"
 def has_0236(conn_or_session) -> bool:
     """0236's film_price is live, by itself or under 0239 (whose film_price is 0236's plus its own hunks)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239)
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239, FILM_PRICE_0272)
 
 
 def take_off_0236(conn_or_session) -> None:
@@ -1843,9 +1856,9 @@ _BEFORE_0239 = {"public.film_price(public.films)": FILM_PRICE_0236,
 
 
 def has_0239(conn_or_session) -> bool:
-    """0239 replaces its three bodies in one transaction: film_price holding 0239's body is the file."""
+    """0239 replaces its three bodies in one transaction: film_price holding 0239's body (or 0272's on it) is the file."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0239, FILM_PRICE_0272)
 
 
 def take_off_0239(conn_or_session) -> None:
@@ -1854,6 +1867,7 @@ def take_off_0239(conn_or_session) -> None:
     and take_off_0139 reach) takes it off first with its own rollback, and put_back_0236 puts it back once every body it is written on
     is there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0272(conn)  # 0272's hunks sit on 0239's film_price, and 0239's rollback refuses that body
     if has_0239(conn):
         text = ROLLBACK_0239.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -1865,7 +1879,8 @@ def rollback_0239_if_on() -> str:
     text = ROLLBACK_0239.read_text(encoding="utf-8")
     body = "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
     assert "$rb0239$" not in body and "$if0239$" not in body
-    return (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+    # 0272 sits on 0239's film_price: its rollback first (a notice where it is not on).
+    return rollback_0272_body() + "\n" + (f"do $if0239$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
             f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0239}' then "
             f"execute $rb0239${body}$rb0239$; end if; end $if0239$;")
 
@@ -1874,9 +1889,11 @@ def put_back_0239(conn_or_session) -> None:
     """0239 again, once 0236's film_price and 0235's two save bodies are on, and only when it is not on already."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0239(conn):
+        put_back_0272(conn)
         return
     if {sig: _md5_of(conn, sig) for sig in _BEFORE_0239} == _BEFORE_0239:
         conn.execute(MIGRATION_0239.read_text(encoding="utf-8"))
+    put_back_0272(conn)
 
 
 def migration_files() -> list[Path]:

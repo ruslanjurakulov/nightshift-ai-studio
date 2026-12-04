@@ -32,6 +32,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
 from modules.capabilities import ADAPTERS
+#: A voice of the account (CLAUDE.md "Known ceilings"): the adapter's own pattern, so the registry check cannot drift from it.
+from modules.capabilities.audio import VOICE_ID
 from modules.capabilities.base import (
     CAPTIONS,
     DESCRIBE,
@@ -212,10 +214,6 @@ def credit_unit_for(model_id: str, unit: str, variant: Optional[str] = None) -> 
 _ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 
 
-#: A voice of the account, as ElevenLabs names it (CLAUDE.md "Known ceilings"; modules/capabilities/audio.py VOICE_ID).
-ACCOUNT_VOICE_ID = re.compile(r"[A-Za-z0-9]{20}")
-
-
 def is_blank(text: Optional[str]) -> bool:
     """No words: only white space (every character str.strip() removes) and zero-width characters. The adapters' own test."""
     return not _ZERO_WIDTH.sub("", text or "").strip()
@@ -363,7 +361,8 @@ class ModelEntry:
         cap = request.capability
         if cap not in self.capabilities:
             out.append(f"{self.id} does not support {cap}")
-        if cap not in PROMPT_OPTIONAL and not (request.prompt or "").strip():
+        # The same blank test as 0272's quote (is_blank): zero-width characters are no words, on both sides.
+        if cap not in PROMPT_OPTIONAL and is_blank(request.prompt):
             out.append("prompt is empty")
         if prompt_units(request.prompt) > self.max_prompt_chars:
             out.append(f"prompt is longer than {self.max_prompt_chars} characters")
@@ -398,10 +397,10 @@ class ModelEntry:
         # 0272: the words the adapter needs, by its own blank test (white space and zero-width characters are no words).
         if cap in self.prompt_required and is_blank(request.prompt):
             out.append(f"{self.id} needs words for {cap}; describe the motion or the shot")
-        if cap in self.voice_required and not ACCOUNT_VOICE_ID.fullmatch(request.voice_id or ""):
+        if cap in self.voice_required and not VOICE_ID.fullmatch(request.voice_id or ""):
             out.append(f"{self.id} speaks in a voice of the account: name voice_id (20 letters and digits, from the voice list)")
         if cap == I2V and self.end_frame_required and not request.end_image:
-            out.append(f"{self.id} needs a last picture as well as the first; add an end frame")
+            out.append(f"{self.id} needs a last picture as well as the first; add an end frame (end_asset_id)")
         if request.audio and not self.audio_out:
             out.append(f"{self.id} does not generate audio")
         if cap in IMAGE_INPUT and not request.input_images:
@@ -493,7 +492,34 @@ class ModelEntry:
                                  upscale_target=p.get("upscale_target"))
 
 
+class MalformedRegistryRow(ValueError):
+    """A parameter rule field present with the wrong type. Raised, never read as "no rule": the quote refuses such a row (0272), and
+    a worker that read it as absent would accept what the adapter then refuses."""
+
+
+def _rule_fields_problem(m: Mapping) -> Optional[str]:
+    def list_map(v) -> bool:
+        return isinstance(v, Mapping) and all(isinstance(x, list) for x in v.values())
+    limits, inputs = m.get("limits"), m.get("inputs")
+    if not isinstance(limits, Mapping) or not isinstance(inputs, Mapping):
+        return "limits and inputs must be objects"
+    for name, v in (("aspect_ratios_by_capability", m.get("aspect_ratios_by_capability", {})),
+                    ("limits.durations_s_by_capability", limits.get("durations_s_by_capability", {})),
+                    ("limits.durations_s_by_resolution", limits.get("durations_s_by_resolution", {}))):
+        if not list_map(v):
+            return f"{name} must map to lists"
+    for name in ("prompt_required", "voice_required"):
+        if not isinstance(inputs.get(name, []), list):
+            return f"inputs.{name} must be a list"
+    if not isinstance(inputs.get("end_frame_required", False), bool):
+        return "inputs.end_frame_required must be true or false"
+    return None
+
+
 def _entry(m: Mapping) -> ModelEntry:
+    bad = _rule_fields_problem(m)
+    if bad:
+        raise MalformedRegistryRow(f"{m.get('id', '?')}: model registry row malformed: {bad}")
     return ModelEntry(
         id=m["id"], display_name=m["display_name"], provider=m["provider"], adapter=m["adapter"],
         vendor_model=m["vendor_model"], vendor_model_by_capability=dict(m.get("vendor_model_by_capability") or {}),

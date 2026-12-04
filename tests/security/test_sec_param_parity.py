@@ -29,7 +29,9 @@ import hashlib
 import hmac
 import json
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import uuid
@@ -46,7 +48,8 @@ sys.path.insert(0, str(REPO))
 
 from modules import creative_adapters as ca  # noqa: E402
 from modules import model_registry as mr  # noqa: E402
-from modules.capabilities import build_adapter  # noqa: E402
+from modules.capabilities import ADAPTERS, build_adapter  # noqa: E402
+from modules.capabilities.base import AdapterError  # noqa: E402
 from modules.creative_worker import GenerationRequest  # noqa: E402
 
 #: The adult-attestation terms version the app asks today (test_sec_adult_attestation.TERMS).
@@ -127,6 +130,7 @@ class Lab:
     """One connection, one transaction per call: thousands of cases, so no connection per statement."""
 
     def __init__(self, dsn):
+        self.dsn = dsn
         self.c = psycopg.connect(dsn, autocommit=True)
         self.org = str(uuid.uuid4())
         self.uid = str(uuid.uuid4())
@@ -195,8 +199,17 @@ def _files(tmp: Path) -> dict:
         w.setframerate(16000)
         w.writeframes(struct.pack("<h", 0) * 16000 * SOURCE_SECONDS)
     mp4 = tmp / "clip.mp4"
-    mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024)
-    return {"image": png, "end": end, "audio": wav, "video": mp4}
+    # A real 5 s H.264 clip where ffmpeg is installed: the video tools read the file's codec and frame rate before they send it
+    # (read_frames). Where it is not (the lab's CI job installs none), a stand-in header, and a video tool's refusal of it is a rule
+    # about the file's contents, which no quote can see: recorded as file_dependent, never as a param offender.
+    real = False
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=320x240:rate=24:duration={SOURCE_SECONDS}",
+                               "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4)], capture_output=True, timeout=120)
+        real = done.returncode == 0 and mp4.is_file()
+    if not real:
+        mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024)
+    return {"image": png, "end": end, "audio": wav, "video": mp4, "video_real": real}
 
 
 # ── the grid ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -251,6 +264,8 @@ def grid(e, cap):
         yield "no_prompt", without("prompt")
         # Blank by the adapters' own test: white space and zero-width characters only (minimax.py strips both).
         yield "blank_prompt", {**base, "prompt": " ​⁠ "}
+        # White space only, no zero-width character: str.strip() removes it all, btrim() none of it (BR-0272-01).
+        yield "white_space_prompt", {**base, "prompt": "\u3000\t\u00a0"}
         yield "negative_prompt", {**base, "negative_prompt": "blur"}
         yield f"prompt_at_limit={e.max_prompt_chars}", {**base, "prompt": "a" * e.max_prompt_chars}
         yield "long_prompt_2500", {**base, "prompt": "a" * 2500}
@@ -315,16 +330,26 @@ def grid(e, cap):
 # ── the two sides ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class _Sent(Exception):
-    """The vendor call was reached: every pre-submit check passed."""
+    """The worker reached its HTTP transport: every check before the first vendor call passed, the adapter's own submit included."""
+
+
+class _Transport:
+    """Every adapter reaches a vendor through its session (HttpAdapter._call, the Luma / Pika uploads, SafeResultMixin): stubbed here,
+    so the refusals an adapter's submit makes before its first call are measured too, and nothing leaves the lab."""
+
+    def request(self, *_a, **_k):
+        raise _Sent()
+
+    get = post = put = request
+
+
+#: A stand-in key for every adapter (never a real one): a worker without a key refuses before it sends anything (not_configured),
+#: which would hide every later check.
+LAB_ENV = {k: "lab-key-0272-not-a-secret" for cls in ADAPTERS.values() for k in getattr(cls, "key_env", ())}
 
 
 def worker_verdict(e, cap, stored, quantity, files):
-    adapter = build_adapter(e.adapter, env={})
-
-    def sent(*_a, **_k):
-        raise _Sent()
-
-    adapter.submit = sent
+    adapter = build_adapter(e.adapter, env=LAB_ENV, session=_Transport())
     src = ()
     if cap in IMAGE_IN:
         src = (files["image"],)
@@ -342,9 +367,11 @@ def worker_verdict(e, cap, stored, quantity, files):
         return None
     except ca.CreativeAdapterError as x:
         return [x.code, x.message[:300]]
-    except Exception as x:  # noqa: BLE001 — any refusal before the vendor call is a refusal, whatever its type
-        return [type(x).__name__, str(x)[:300]]
-    return None
+    except AdapterError as x:  # the adapter's own submit refused before its first call: the job fails with this code
+        return [x.code, str(x)[:300]]
+    except Exception as x:  # noqa: BLE001 — recorded, and test_every_case_reaches_the_transport_or_is_refused fails on it
+        return ["error:" + type(x).__name__, str(x)[:300]]
+    return ["error:no_call", "submit returned without reaching the transport"]
 
 
 @pytest.fixture(scope="module")
@@ -430,6 +457,7 @@ def _one(lab, e, cap, case, params, assets, files, sold):
                "where org_id = %s and status not in ('succeeded', 'failed', 'cancelled')", [lab.org])
         lab.su("update public.credit_reservations set status = 'released' where org_id = %s and status = 'open'", [lab.org])
     row["worker"] = worker_verdict(e, cap, stored, quantity, files)
+    row["file_dependent"] = bool(cap in VIDEO_IN and not files["video_real"] and row["worker"])
     return row
 
 
@@ -450,7 +478,7 @@ def test_every_model_and_capability_has_a_base_request_that_reaches_the_vendor_c
     base = {(r["model"], r["cap"]): r for r in measured if r["case"] == "base"}
     dead, stale = [], []
     for (m, cap), r in sorted(base.items()):
-        reached = r["quote"] is None and r["worker"] is None
+        reached = r["quote"] is None and (r["worker"] is None or r["file_dependent"])
         if _is_g1(mr.get(m), cap) and not _g1_fixed():
             reached = r["quote"] is None   # G1: the worker refuses every such job until #999 (see the xfail below)
         if _exempt(m, cap) and reached:
@@ -461,18 +489,26 @@ def test_every_model_and_capability_has_a_base_request_that_reaches_the_vendor_c
     assert not dead, "these pairs never reach the vendor call with their base request:\n" + "\n".join(dead)
 
 
-def test_every_sold_capability_is_covered(measured):
-    sold = {"t2i", "t2v", "tts", "sfx", "music", "edit", "i2v", "upscale", "remove_bg", "voice_change", "dub", "video_upscale",
-            "describe", "captions", "expand", "relight", "erase", "video_edit", "video_reframe", "video_remove_bg"}
-    covered = {r["cap"] for r in measured}
-    # A capability no registry model lists yet has nothing to measure; one the quote sells and some model lists must be measured.
+def test_every_case_reaches_the_transport_or_is_refused(measured):
+    """The worker side is real: every case the quote accepts either reached the stubbed transport or was refused by the worker's own
+    words (CreativeAdapterError). Anything else (a missing key, a crash, a submit that sent nothing) would read as "agrees"."""
+    odd = [r for r in measured if r["quote"] is None and r["worker"] is not None and r["worker"][0].startswith("error:")]
+    assert not odd, _table(odd)
+
+
+def test_every_sold_capability_is_covered(lab, measured):
+    # What the database sells (creative_capability_supported), not a list typed here; what the registry lists, not skipped.
+    schema = json.loads((REPO / "schemas" / "model_registry.schema.json").read_text(encoding="utf-8"))
+    every = schema["$defs"]["capability"]["enum"]
+    sold = {c for c in every if lab.su("select public.creative_capability_supported(%s)", [c])[0][0]}
     listed = {cap for e in mr.registry().values() if not _skip_reason(e) for cap in e.capabilities}
-    assert (sold & listed) - set(EXEMPT) <= covered, (sold & listed) - covered
+    covered = {r["cap"] for r in measured}
+    assert sold & listed <= covered, (sold & listed) - covered
 
 
 def test_no_request_the_quote_accepts_is_refused_by_the_worker(measured):
     bad = [r for r in measured if r["quote"] is None and r["worker"] is not None and not _is_g1(mr.get(r["model"]), r["cap"])
-           and not _exempt(r["model"], r["cap"])]
+           and not _exempt(r["model"], r["cap"]) and not r["file_dependent"]]
     total = len(measured)
     agree = sum(1 for r in measured if (r["quote"] is None) == (r["worker"] is None))
     assert not bad, (f"{len(bad)} of {total} cases are accepted by the quote and refused by the worker ({agree} agree):\n"
@@ -487,30 +523,121 @@ def test_g1_a_model_sold_by_picture_size_gets_its_size(measured):
 
 # ── the file itself ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-#: 0248's fold (comments stripped, then white space folded): what 0272's guard and end state read, and what Atlas checks live.
+#: 0248's fold (comments stripped, then white space folded): what 0272's guard and end state read, and what Atlas checks live. Then raw.
 FOLD = ("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')), "
-        "md5(prosrc) from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure")
-BEFORE_0228 = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")  # folded, raw: main's live body
-AFTER_0228 = "8d91114006869da1186185dff517dd4f"
+        "md5(prosrc) from pg_proc where oid = %s::regprocedure")
+CP, FP = "public.creative_price(uuid, text, text, jsonb)", "public.film_price(public.films)"
+BEFORE_CP_A = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")  # main's live body (Atlas, 2026-12-04)
+BEFORE_CP_B = ("41f905d22c0af2b950ad856f8d8d4a7e", "eff5b2160c88e6b8691d84945ca93e85")  # 0228 + #988's 0243 (Atlas's 0265)
+BEFORE_FP = ("defddb6c87978e7cf6512bf391981401", "8026e1162dbe2a0715b27333a026bf48")    # 0239's film_price
+AFTER = {"cp_a": "14dc7b4af8b57e8f7966c41bab81bcab", "cp_b": "8ee9d2a9e5bbaf3a38f80a887fbb5a87", "fp": "8e803982c393bdbafe98dd953e0770a3"}
+#: #988's file as it stands on its branch (head 511871dc3), kept here so base B can be built where that branch was never fetched.
+PR988 = Path(__file__).resolve().parent / "fixtures" / "pr988_0243_preview_price_by_image_size.sql"
+
+
+def _md5(lab, sig):
+    return tuple(lab.su(FOLD, [sig])[0])
 
 
 def test_the_file_replays_refuses_drift_and_rolls_back_to_the_exact_base(lab):
-    migration = sec_db.MIGRATION_0272.read_text(encoding="utf-8")
-    rollback = sec_db.ROLLBACK_0272.read_text(encoding="utf-8")
-    assert lab.su(FOLD)[0][0] == AFTER_0228, "the lab builds every migration: 0272 on 0228's creative_price"
+    migration, rollback = sec_db.MIGRATION_0272.read_text(encoding="utf-8"), sec_db.ROLLBACK_0272.read_text(encoding="utf-8")
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "the lab builds every migration"
     lab.su(migration)
-    assert lab.su(FOLD)[0][0] == AFTER_0228, "a replay changes nothing"
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "a replay changes nothing"
     lab.su(rollback)
-    assert tuple(lab.su(FOLD)[0]) == BEFORE_0228, "the rollback puts 0228's body back byte for byte"
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "the rollback puts both bodies back byte for byte"
     lab.su(rollback)
-    assert tuple(lab.su(FOLD)[0]) == BEFORE_0228, "a second rollback changes nothing (a notice)"
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "a second rollback changes nothing (a notice)"
     # Drift: a creative_price that is neither base is refused by name, and nothing is changed.
     with pytest.raises(psycopg.Error, match="0272 found a creative_price"):
-        with lab.c.transaction():
-            body = lab.su("select pg_get_functiondef('public.creative_price(uuid, text, text, jsonb)'::regprocedure)")[0][0]
+        with lab.c.transaction(force_rollback=True):
+            body = lab.su("select pg_get_functiondef(%s::regprocedure)", [CP])[0][0]
             lab.su(body.replace("  if cap !~ ", "  perform 1;" + chr(10) + "  if cap !~ ", 1))
-            lab.su(migration)
-    assert tuple(lab.su(FOLD)[0]) == BEFORE_0228
+            lab.su(sec_db.migration_0272_body())
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP)
     lab.su(migration)
-    assert lab.su(FOLD)[0][0] == AFTER_0228
-    assert lab.su("select not has_function_privilege('authenticated', 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE')")[0][0]
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"])
+    assert lab.su("select not has_function_privilege('authenticated', %s, 'EXECUTE') and not has_function_privilege('authenticated', %s, "
+                  "'EXECUTE')", [CP, FP])[0][0]
+
+
+@pytest.mark.parametrize("sig", [CP, FP])
+def test_0272_refuses_a_creative_price_not_owned_by_postgres(lab, sig):
+    """BR-0243-02: a body re-created by another role is drift, whatever its text. Both of 0272's functions are checked."""
+    with pytest.raises(psycopg.Error, match="owned by lab_not_postgres_0272"):
+        with lab.c.transaction(force_rollback=True):
+            lab.su("create role lab_not_postgres_0272")
+            lab.su(f"alter function {sig} owner to lab_not_postgres_0272")
+            lab.su(sec_db.migration_0272_body())
+    assert lab.su("select pg_get_userbyid(proowner) from pg_proc where oid = %s::regprocedure", [sig])[0][0] == "postgres"
+
+
+@pytest.mark.parametrize("sig", [CP, FP])
+def test_rollback_0272_refuses_a_creative_price_not_owned_by_postgres(lab, sig):
+    with pytest.raises(psycopg.Error, match="owned by lab_not_postgres_0272"):
+        with lab.c.transaction(force_rollback=True):
+            lab.su("create role lab_not_postgres_0272")
+            lab.su(f"alter function {sig} owner to lab_not_postgres_0272")
+            lab.su(sec_db.rollback_0272_body())
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "nothing taken out"
+
+
+def test_0272_a_failed_end_state_leaves_creative_price_unpatched(lab):
+    """The file is one transaction (begin / commit): when its end state fails, the hunks it already put in are undone with it."""
+    lab.su(sec_db.ROLLBACK_0272.read_text(encoding="utf-8"))
+    try:
+        text = sec_db.MIGRATION_0272.read_text(encoding="utf-8")
+        tampered = text.replace(f"if h is distinct from '{AFTER['fp']}' or who", "if h is distinct from 'lab-not-an-md5' or who", 1)
+        assert tampered != text
+        with pytest.raises(sec_db.ApplyError, match="0272 end state: film_price"):
+            sec_db.apply_files(lab.dsn, [_Text(tampered)])
+        assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "neither hunk is left behind"
+    finally:
+        lab.su(sec_db.MIGRATION_0272.read_text(encoding="utf-8"))
+    assert _md5(lab, CP)[0] == AFTER["cp_a"]
+
+
+class _Text:
+    """A migration's text where apply_files expects a file."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def read_text(self, encoding="utf-8"):
+        return self.text
+
+    def relative_to(self, _other):
+        return "0272 (tampered)"
+
+
+def test_0272_applies_on_base_b_and_rollback_restores_it(lab):
+    """Base B is 0228 + #988's 0243 (Atlas's 0265): 0272 applies on it, and its rollback restores it byte for byte."""
+    with lab.c.transaction(force_rollback=True):
+        lab.su(sec_db.rollback_0272_body())
+        lab.su(PR988.read_text(encoding="utf-8"))
+        assert _md5(lab, CP) == BEFORE_CP_B
+        lab.su(sec_db.migration_0272_body())
+        assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"])
+        lab.su(sec_db.migration_0272_body())
+        assert _md5(lab, CP)[0] == AFTER["cp_b"], "a replay changes nothing"
+        lab.su(sec_db.rollback_0272_body())
+        assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP)
+    assert _md5(lab, CP)[0] == AFTER["cp_a"]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("{inputs,prompt_required}", '"i2v"'), ("{aspect_ratios_by_capability}", '["i2v"]'),
+    ("{aspect_ratios_by_capability,i2v}", '"none"'), ("{inputs,end_frame_required}", '"yes"'),
+    ("{inputs,voice_required}", '{"tts": true}'), ("{limits,durations_s_by_capability}", '[5]'),
+    ("{limits,durations_s_by_resolution}", '{"768p": 6}'),
+])
+def test_a_wrongly_typed_rule_field_refuses_rather_than_disables(lab, measured, field, value):
+    """A rule field present with the wrong type is a malformed row: the quote refuses it (model_not_sellable, by name) and never
+    reads it as "no rule", which would sell what the worker refuses. The worker raises on it too (tests/test_param_parity_registry)."""
+    with lab.c.transaction(force_rollback=True):
+        lab.su("update public.model_registry set spec = jsonb_set(spec, %s::text[], %s::jsonb, true) where id = 'minimax-h3'",
+               [field, value])
+        got = lab.refused(lambda: lab.act("select public.quote_creative_job(%s::uuid, 'i2v', 'minimax-h3', %s::jsonb)", [
+            lab.org, json.dumps({"source_asset_id": lab.su("select id::text from public.media_assets where org_id = %s and kind = 'image' "
+                                                            "limit 1", [lab.org])[0][0], "duration_s": 6, "resolution": "768p"})]))
+        assert got is not None and got[1] == "model_not_sellable" and "registry row is malformed" in got[2], got

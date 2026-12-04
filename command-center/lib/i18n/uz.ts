@@ -6172,6 +6172,8 @@ export const uz: Dictionary = {
     setResolution: "Oʻlcham",
     defaultRes: "Boshqasi tanlanmasa, {res}",
     setLength: "Davomiylik",
+    setLengthFor: "Davomiylik · {task}",
+    setLengthAt: "{res} da davomiylik",
     setSound: "Tovush",
     soundChoice: "Tovushli yoki tovushsiz, narxlari alohida",
     soundYes: "Tasvir bilan birga tovush yaratadi",

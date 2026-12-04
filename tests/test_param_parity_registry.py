@@ -71,7 +71,7 @@ class Readers(unittest.TestCase):
             self.assertTrue(any("name voice_id" in p for p in tts.problems(req("tts", voice_id=voice))), voice)
         self.assertFalse(any("name voice_id" in p for p in tts.problems(req("tts", voice_id="A" * 20))))
         pika = mr.get("pika-pikaframes")
-        self.assertIn("pika-pikaframes needs a last picture as well as the first; add an end frame",
+        self.assertIn("pika-pikaframes needs a last picture as well as the first; add an end frame (end_asset_id)",
                       pika.problems(req("i2v", duration_s=5, resolution="720p")))
         self.assertFalse(any("last picture" in p for p in pika.problems(req("i2v", duration_s=5, resolution="720p", end_image="e.png"))))
 
@@ -79,6 +79,25 @@ class Readers(unittest.TestCase):
         self.assertEqual(set(LtxVideoAdapter.prompt_required_capabilities), {"t2v", "i2v"})
         self.assertEqual(set(ElevenLabsTTSAdapter.voice_required_capabilities), {"tts"})
         self.assertEqual(mr.validate(DOC), [])
+
+
+class MalformedRow(unittest.TestCase):
+    def test_a_wrongly_typed_rule_field_refuses_rather_than_disables(self):
+        """A rule field present with the wrong type raises when the entry is built: read as "absent", the worker would accept what
+        the adapter refuses (0272's quote refuses the same row as model_not_sellable)."""
+        base = next(m for m in DOC["models"] if m["id"] == "minimax-h3")
+        for path, value in ((("inputs", "prompt_required"), "i2v"), (("aspect_ratios_by_capability",), ["i2v"]),
+                            (("aspect_ratios_by_capability", "i2v"), "none"), (("inputs", "end_frame_required"), "yes"),
+                            (("inputs", "voice_required"), {"tts": True}), (("limits", "durations_s_by_capability"), [5]),
+                            (("limits", "durations_s_by_resolution"), {"768p": 6})):
+            m = copy.deepcopy(base)
+            target = m
+            for k in path[:-1]:
+                target = target.setdefault(k, {})
+            target[path[-1]] = value
+            with self.assertRaises(mr.MalformedRegistryRow, msg=str(path)):
+                mr._entry(m)
+        mr._entry(copy.deepcopy(base))  # the real row builds
 
 
 class Validator(unittest.TestCase):

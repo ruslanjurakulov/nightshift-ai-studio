@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FILM, buildBrief, filmFromBrief, plain, promptOverLimit, speechAllowed, unsafeBrief, voiceQuotable, type BrainSlots, type Scenario } from "@/lib/brain/logic";
 import { claimsAuthorship, planLimits, type PlanLimits } from "@/lib/brain/plan";
-import { MODEL_ID, pickFilmModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
+import { MODEL_ID, pickFilmModel, pickedModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
 import { FILM_PLAN_KEY, SOURCE_MAX, filmChapters, filmPlanTurns, filmSlots, readFilmOutline, unsafeFilm, type FilmPlanSource, type FilmPlanTurns } from "@/lib/brain/film-plan";
 import { FILM_OUTLINE_SYSTEM_PROMPT, filmOutlineDataBlock } from "@/lib/brain/prompt";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
@@ -103,9 +103,7 @@ export interface PlanModels {
 
 function asPicked(list: OnSaleModel[], id: string): PickedModel | null {
   const m = list.find((x) => x.id === id);
-  if (!m) return null;
-  const d = (m.durations ?? []).filter((x) => Number.isInteger(x) && x > 0).sort((a, b) => a - b);
-  return { id, name: m.name || null, durations: d.length ? d : null };
+  return m ? pickedModel(m, id) : null;
 }
 
 /**

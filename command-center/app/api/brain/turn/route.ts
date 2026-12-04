@@ -51,7 +51,7 @@ import { researchContextFor } from "@/lib/brain/research-context";
 import { readChannelFacts } from "@/lib/server/brain/facts";
 import { chatPricing } from "@/lib/server/brain/quote";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf } from "@/lib/server/brain/clip";
-import { FILM_MODEL_PREFERENCE, MODEL_ID, pickFilmModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
+import { FILM_MODEL_PREFERENCE, MODEL_ID, pickFilmModel, pickedModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
 import { writeStoryboard } from "@/lib/server/brain/plan";
 import { beginFilmLease } from "@/lib/server/brain/film-lease";
 import { claimsAuthorship, looksOverLimit, outlineText, planLimits, planTurns, withPlanTurns } from "@/lib/brain/plan";
@@ -368,8 +368,7 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
   }
   const asPicked = (list: OnSaleModel[], id: string): PickedModel => {
     const m = list.find((x) => x.id === id);
-    const d = (m?.durations ?? []).filter((x) => Number.isInteger(x) && x > 0).sort((a, b) => a - b);
-    return { id, name: m?.name || null, durations: d.length ? d : null };
+    return m ? pickedModel(m, id) : { id, name: null, durations: null };
   };
   // A new draft: the server's pick, in its fixed order (lib/brain/film-models). None on sale for a role: that role stays unset.
   const pick = {

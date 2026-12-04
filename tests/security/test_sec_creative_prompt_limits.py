@@ -283,9 +283,9 @@ def test_the_labs_take_off_helpers_take_0218_off_first_and_put_it_back(lab):
         with psycopg.connect(base) as c:
             sec_db.take_off_0259_params(c)
         # The historical chain ends at 0272 (S9) on 0228 (S6) on 0224 (S10) on 0218: one hunk of 0228 in each of the two shared bodies
-        # and 0272's in creative_price; and 0239's film_price on 0236's on 0235's on 0218's.
+        # and 0272's in creative_price; and 0272's film_price hunks on 0239's on 0236's on 0235's on 0218's.
         after = {**AFTER, "creative_price": sec_db.CREATIVE_PRICE_0272, "creative_params_problem": sec_db.CREATIVE_PARAMS_PROBLEM_0228,
-                 "film_price": sec_db.FILM_PRICE_0239}
+                 "film_price": sec_db.FILM_PRICE_0272}
         assert _md5s(d) == after
         with psycopg.connect(base, autocommit=False) as c:
             sec_db.take_off_0171(c)

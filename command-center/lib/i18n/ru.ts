@@ -6172,6 +6172,8 @@ export const ru: Dictionary = {
     setResolution: "Разрешение",
     defaultRes: "{res}, если не выбрано другое",
     setLength: "Длительность",
+    setLengthFor: "Длительность · {task}",
+    setLengthAt: "Длительность при {res}",
     setSound: "Звук",
     soundChoice: "Со звуком или без, цены разные",
     soundYes: "Создаёт звук вместе с картинкой",

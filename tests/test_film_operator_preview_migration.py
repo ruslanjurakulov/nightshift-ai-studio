@@ -232,6 +232,11 @@ class FilmOperatorPreviewMigration(unittest.TestCase):
                     # 0239 replaces 0236's film_price (this file's plus 0236's hunk), never this file's own.
                     self.assertIn("('public.film_price(public.films)', 'af0fb80cce8e92fd2360aa6d5366a942',", text)
                     continue
+                if f == "0272_param_parity.sql" and name == "film_price":
+                    # 0272 puts two marked hunks into 0239's film_price by text, never this file's own, and refuses any other base
+                    # (tests/test_param_parity_migration.py rebuilds 0239's body and pins both md5s).
+                    self.assertIn("raise exception '0272 found a film_price() that is neither 0239''s body nor 0272''s", text)
+                    continue
                 self.assertNotIn(f"function public.{name}(", text, (f, name))
 
     def test_the_number_is_unique_and_the_lab_knows_the_chain(self):

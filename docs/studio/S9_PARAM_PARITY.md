@@ -127,42 +127,50 @@ Pixel audits it.
 ## 6. What 0272 closed (2026-12-04)
 
 The fix is migration 0272 (`supabase/migrations/0272_param_parity.sql`) with the registry fields below. Every rule is stated once, as
-registry data, and three readers use the same field: the worker's `ModelEntry.problems` (`modules/model_registry.py`), the quote
-(one hunk in `creative_price`), and the Studio form (`command-center/lib/creative/studio.ts`).
+registry data, and every reader uses the same field: the worker's `ModelEntry.problems` (`modules/model_registry.py`), the quote
+(one hunk in `creative_price`), Film (two hunks in `film_price`), and the Studio form, the Models page and the Brain's film planner
+(`command-center/lib/creative/clip-lengths.ts` `durationsFor` for lengths).
 
 | Gap | Registry field | Models | The quote now answers |
 | :-- | :-- | :-- | :-- |
 | G2 | `aspect_ratios_by_capability.i2v: []` (an explicit empty list: no shape) | minimax-h3 x4, happyhorse-1.1, vidu-q3-pro/turbo, grok-imagine-video-1.5 (+lite), seedance-2.5 (data only: ByteDance stays unsold) | `invalid_params`: "<model> keeps the picture's own shape for i2v; remove the shape" |
-| G3 | `inputs.prompt_required` (now also on LTX; the LTX adapter declares `prompt_required_capabilities`) | minimax-h3 x4, ltx-2.x x4 | `prompt_required`: "<model> needs words for <tool>; describe the motion or the shot". Blank means white space and zero-width characters only, the adapters' own test |
-| G4 | `limits.durations_s_by_capability: {"i2v": [5]}` | luma-ray-3.2 | `invalid_params`: "<model> makes i2v clips of 5 seconds only; choose one of those lengths" |
+| G3 | `inputs.prompt_required` (now also on LTX; the LTX adapter declares `prompt_required_capabilities`) | minimax-h3 x4, ltx-2.x x4 | `prompt_required`: "<model> needs words for <tool>; describe the motion or the shot" |
+| G4 | `limits.durations_s_by_capability: {"i2v": [5]}` | luma-ray-3.2 | `invalid_params`: "<model> makes i2v clips of 5 seconds only; choose one of those lengths". Film picks 5 s shots, or answers `scene_too_long_for_model` (more shots) |
 | G5 | `inputs.end_frame_required: true` | pika-pikaframes | `invalid_params`: "<model> needs a last picture as well as the first; add an end frame (end_asset_id)" |
 | G6 | `capabilities` without `i2v` (the note says why) | wan-2.7 | `model_not_sellable` for i2v, as for any tool a model does not list |
-| G7 | `limits.durations_s_by_resolution: {"1440p": [6, 8, 10], "4k": [6, 8, 10]}` | ltx-2.5-fast, ltx-2.3-fast | `invalid_params`: "<model> makes clips of 6, 8, 10 seconds only at 4k; choose one of those lengths, or another resolution" |
-| G8 (new) | `inputs.voice_required: ["tts"]` (the ElevenLabs speech adapter declares `voice_required_capabilities`) | elevenlabs speech x4 | `invalid_params`: "<model> speaks in a voice of the account: name voice_id (20 letters and digits, from the voice list)" |
+| G7 | `limits.durations_s_by_resolution: {"1440p": [6, 8, 10], "4k": [6, 8, 10]}` | ltx-2.5-fast, ltx-2.3-fast | `invalid_params`: "<model> makes clips of 6, 8, 10 seconds only at 4k; choose one of those lengths, or another resolution". Film picks within it |
+| G8 (new) | `inputs.voice_required: ["tts"]` (the ElevenLabs speech adapter declares `voice_required_capabilities`) | elevenlabs speech x4 | `invalid_params`: "<model> speaks in a voice of the account: name voice_id (20 letters and digits, from the voice list)". Film: `voice_not_set` |
+| BR-0272-01 (new) | none: the blank test itself | every model | blank words (white space and zero-width characters only, the worker's `is_blank`): `prompt_required` where listed, else `invalid_params` "prompt is required: …" when a prompt is sent, and "region N: words are required" for a region edit. The database had tested blank with `btrim()`, which removes U+0020 only |
 
+- **A wrongly typed rule field** (present, wrong JSON type) refuses as `model_not_sellable` ("registry row is malformed") and raises
+  in the worker. It is never read as "no rule".
 - **G7, data rather than narrowing.** Narrowing LTX Fast to 6, 8 and 10 s would have dropped 12 to 20 s at 720p and 1080p, which
   the adapter really allows. A per-resolution list keeps all of it. A job that names no resolution is held to the model's
   `default_resolution`, the one the database stores on the job and the worker sends.
-- **G8** was found by the wider grid, not by the first measurement: speech was not run then. The quote accepted a `tts` job with no
-  voice, or with any 1 to 64 character name, and the adapter refuses anything but a voice of the account.
-- **G1** stays open here: it is the worker's bug, fixed by PR #999. The parity test marks exactly those cases
-  `xfail(strict=True)`, decided by calling `capability_request` itself, so the mark fails the day #999 is in the base.
+- **G8 and BR-0272-01** were found after the first measurement: speech was not run then, and the first grid's blank prompt always
+  carried a zero-width character (Breach found the white-space-only case).
+- **G1** stays open here: it is the worker's bug, fixed by PR #999. The parity test marks exactly those cases `xfail(strict=True)`,
+  decided by calling `capability_request` itself, so the mark fails the day #999 is in the base.
 - **The form.** It does not offer a length the model does not make for the tool at the resolution shown. It asks for Pikaframes'
-  last picture before it shows a price. It treats zero-width characters as no words. The Models page says "keeps the picture's own
-  shape" for an explicit empty list. The adapters' own checks (`_spec_problems`) stay as the worker's backstop.
+  last picture before it shows a price. It treats zero-width characters as no words, and leaves blank optional words out. The
+  Models page lists the lengths per tool and per resolution and says "keeps the picture's own shape" for an explicit empty list.
+  The adapters' own checks (`_spec_problems`) stay as the worker's backstop.
 
 **The permanent test.** `tests/security/test_sec_param_parity.py` measures every registry model, hidden ones included. It skips
-only registry-only entries, shut-down ones and ByteDance's, each with its reason. It covers every capability the quote sells and a
-model lists, which is 19 capabilities, 78 models and 110 model and capability pairs. It sets up the gates that are not about params
-the way a person passes them: an adult attestation, a country our server signed, and a rights acknowledgement. On 2026-12-04 it
-ran 3796 cases:
+only registry-only entries, shut-down ones and ByteDance's, each with its reason. It covers every capability the database sells
+(read from `creative_capability_supported`) that a model lists: 19 capabilities, 78 models and 110 model and capability pairs. The
+worker side runs up to its HTTP transport (the session is stubbed), so an adapter's own submit checks are measured too. It sets up
+the gates that are not about params the way a person passes them: an adult attestation, a country our server signed, and a rights
+acknowledgement. On 2026-12-04 it ran 3892 cases:
 
 | Quote | Worker | Cases |
 | :-- | :-- | --: |
-| accepts | accepts | 2132 |
-| refuses | refuses | 1352 |
-| refuses | accepts | 218 |
-| accepts | refuses | 94: G1's 84 (xfail until #999) and 10 on the three `generic-video-*` placeholder entries (in `EXEMPT`: no probe can verify a placeholder, so no quote sells it) |
+| accepts | reaches the transport | 2058 |
+| refuses | refuses | 1498 |
+| refuses | accepts | 247 |
+| accepts | refuses | 89: G1's 80 (xfail until #999) and 9 on the three `generic-video-*` placeholder entries (in `EXEMPT`: no probe can verify a placeholder, so no quote sells it) |
 
-Before 0272, on the same grid, 233 cases were accepted by the quote and refused by the worker. The test now fails on any such
-case outside the two named exceptions.
+Before 0272, on the first grid, 233 cases were accepted by the quote and refused by the worker. The test fails on any such case
+outside the two named exceptions. Where ffmpeg is missing (the lab's CI job installs none), the video tools get a stand-in file, and
+their refusal of it (a rule about the file's codec and frame rate, which no quote can see) is recorded as file-dependent, not as a
+param offender.

@@ -8,6 +8,7 @@
  */
 import {
   CREATIVE_ERRORS,
+  isBlankWords,
   isSourceRange,
   parseEditorCut,
   type SourceRange,
@@ -48,6 +49,7 @@ import {
   isImageQuality,
   isUuid,
 } from "@/lib/creative/operations";
+import { durationsFor as lengthsFor, secondsByKey, statesLengths } from "@/lib/creative/clip-lengths";
 import { VOICES } from "@/lib/voices";
 import { registryName } from "@/lib/creative/model-names";
 import { planGate } from "@/lib/models-discovery";
@@ -490,11 +492,7 @@ export function modelDurations(
   cap?: string,
   resolution?: string | null,
 ): number[] | null {
-  if (!m?.durations) return null;
-  const forCap = (cap && m.durationsByCapability?.[cap]) || m.durations;
-  const at = resolution || m.defaultResolution || null;
-  const forRes = at ? m.durationsByResolution?.[at] : undefined;
-  return orderSeconds(forCap.filter((d) => m.durations!.includes(d) && (!forRes || forRes.includes(d))));
+  return statesLengths(m) ? lengthsFor(m, cap, resolution) : null;
 }
 
 /**
@@ -616,8 +614,9 @@ export function capabilityLine(t: Dictionary, m: StudioModel, cap: string): stri
     if (shapes && shapes.length === 0) parts.push(g.factOwnShape);
     else if (shapes) parts.push(...shapes.slice(0, 3), ...(shapes.length > 3 ? [fmt(g.factMore, { n: shapes.length - 3 })] : []));
   }
-  if ((cap === "t2v" || cap === "i2v") && m.durations && m.durations.length) {
-    const s = orderSeconds(m.durations);
+  // The lengths the quote sells for this tool (0272: Luma animates a picture into 5 s only), never the flat list.
+  if ((cap === "t2v" || cap === "i2v") && lengthsFor(m, cap).length) {
+    const s = lengthsFor(m, cap);
     const lo = s[0];
     const hi = s[s.length - 1];
     if (lo !== undefined && hi !== undefined)
@@ -750,17 +749,8 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     const inputs = spec.inputs && typeof spec.inputs === "object" && !Array.isArray(spec.inputs) ? (spec.inputs as Record<string, unknown>) : {};
     const wordsFor = Array.isArray(inputs.prompt_required) ? inputs.prompt_required.filter(isStudioCapability) : [];
     // 0272: the lengths per tool and per resolution, as the spec states them (sellable_models projects limits whole).
-    const secondsMap = (v: unknown): Partial<Record<string, number[]>> => {
-      const out: Partial<Record<string, number[]>> = {};
-      if (v && typeof v === "object" && !Array.isArray(v)) {
-        for (const [k, list] of Object.entries(v as Record<string, unknown>)) {
-          if (Array.isArray(list)) out[k] = orderSeconds(list.filter((x): x is number => typeof x === "number"));
-        }
-      }
-      return out;
-    };
-    const byCapSeconds = secondsMap(limits.durations_s_by_capability);
-    const byResSeconds = secondsMap(limits.durations_s_by_resolution);
+    const byCapSeconds = secondsByKey(limits.durations_s_by_capability);
+    const byResSeconds = secondsByKey(limits.durations_s_by_resolution);
     // Only what the spec states: a model that says nothing about the video
     // tools carries nothing for them (absent reads as "no").
     marks.set(row.id, {
@@ -965,9 +955,10 @@ function baseParams(form: StudioForm): StudioParams<string | number> {
     case "edit":
       return { prompt, source_asset_id: source };
     case "i2v":
-      // "No end frame" is the key left out, never sent empty.
+      // "No end frame" is the key left out, never sent empty. Optional words that are only white space or invisible characters are
+      // left out too: the quote refuses a blank prompt that is sent (0272).
       return {
-        ...(prompt ? { prompt } : {}),
+        ...(isBlankWords(prompt) ? {} : { prompt }),
         source_asset_id: source,
         duration_s: form.duration,
         ...(isNamedResolution(form.resolution) ? { resolution: form.resolution } : {}),
@@ -1019,13 +1010,8 @@ function baseParams(form: StudioForm): StudioParams<string | number> {
   }
 }
 
-/**
- * No words: white space and zero-width characters only, the adapters' own test (modules/model_registry.is_blank) and 0272's quote.
- * JavaScript's trim() keeps zero-width characters and U+001C-U+001F / U+0085, which Python's strip() and the quote count as no words.
- */
-export function isBlankWords(text: string): boolean {
-  return text.replace(/[\u001c-\u001f\u0085\u200b-\u200d\u2060\ufeff]/g, "").trim() === "";
-}
+/** The quote's blank test (0272), shared with the routes (lib/creative/operations isBlankWords). */
+export { isBlankWords };
 
 /**
  * Enough to ask for a price: the picture or recording when the tool needs

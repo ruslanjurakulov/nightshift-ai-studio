@@ -30,8 +30,11 @@ RB = ROLLBACK.read_text(encoding="utf-8")
 ANCHOR = "  -- 0155: nor any shape the model does not list for this capability:"
 MARKER = "-- 0272 (parameter parity"
 #: (base, folded md5 before, folded md5 after). Base B is 0228 + 0265 (#988), measured in the security lab on 2026-12-04.
-BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "8d91114006869da1186185dff517dd4f"),
-         ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "0bdb994f7c7e46780dc5fb145a306324"))
+BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "14dc7b4af8b57e8f7966c41bab81bcab"),
+         ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "8ee9d2a9e5bbaf3a38f80a887fbb5a87"))
+#: film_price: 0239's body before, 0272's after (folded).
+FILM = ("defddb6c87978e7cf6512bf391981401", "8e803982c393bdbafe98dd953e0770a3")
+FILM_RAW_0239 = "8026e1162dbe2a0715b27333a026bf48"
 #: Atlas's live reading of main's creative_price, 2026-12-04: folded and raw md5(prosrc).
 LIVE = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")
 
@@ -48,8 +51,21 @@ def body_0228() -> str:
     return inner[inner.index("as $$") + 5:inner.rindex("$$")].replace("@@0228_BACKSLASH@@", chr(92))
 
 
+def tagged(text: str, tag: str) -> str:
+    """The text between $tag$ and $tag$;, the way the file and its rollback both carry each hunk."""
+    start = text.index(f"${tag}$") + len(tag) + 2
+    return text[start:text.index(f"${tag}$;", start)]
+
+
 def hunk(text: str) -> str:
-    return text[text.index("$hunk$") + len("$hunk$"):text.rindex("$hunk$")]
+    return tagged(text, "hunk")
+
+
+def body_0239() -> str:
+    """film_price's prosrc as 0239 writes it (its one backslash put back, as its chr(92) does)."""
+    t = (MIG / "0239_film_keyframe_refs_quote.sql").read_text(encoding="utf-8")
+    inner = t[t.index("execute replace($fp0239$") + len("execute replace($fp0239$"):t.index("$fp0239$, '@@0239_BACKSLASH@@'")]
+    return inner[inner.index("as $$") + 5:inner.rindex("$$")].replace("@@0239_BACKSLASH@@", chr(92))
 
 
 def code(text: str) -> str:
@@ -66,16 +82,39 @@ class ParamParityMigration(unittest.TestCase):
         self.assertEqual(body.count(ANCHOR), 1, "the anchor is one line of 0155's, kept by 0228 (and by 0265)")
         self.assertEqual(fold(body.replace(ANCHOR, hunk(TEXT) + ANCHOR)), BASES[0][2])
 
+    def test_the_film_hunks_give_exactly_the_end_state_md5_on_0239s_body(self):
+        body = body_0239()
+        self.assertEqual((fold(body), hashlib.md5(body.encode()).hexdigest()), (FILM[0], FILM_RAW_0239))
+        for tag in ("old1", "anchor2"):
+            self.assertEqual(body.count(tagged(TEXT, tag)), 1, tag)
+        patched = body.replace(tagged(TEXT, "old1"), tagged(TEXT, "new1")).replace(
+            tagged(TEXT, "anchor2"), tagged(TEXT, "hunk2") + tagged(TEXT, "anchor2"))
+        self.assertEqual(fold(patched), FILM[1])
+
     def test_the_guard_and_the_end_state_name_both_bases_and_nothing_else(self):
-        guard = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 found", TEXT)
+        guard = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 found a creative_price", TEXT)
         self.assertIsNotNone(guard)
         self.assertEqual(sorted(re.findall(r"'([0-9a-f]{32})'", guard.group(1))), sorted(h for _, b, a in BASES for h in (b, a)))
-        end = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 end state", TEXT)
+        film = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 found a film_price", TEXT)
+        self.assertEqual(sorted(re.findall(r"'([0-9a-f]{32})'", film.group(1))), sorted(FILM))
+        end = re.search(r"if h <> all \(array\[([^\]]*)\]\) or who is distinct from 'postgres' then\s+raise exception '0272 end state", TEXT)
         self.assertIsNotNone(end)
         self.assertEqual(sorted(re.findall(r"'([0-9a-f]{32})'", end.group(1))), sorted(a for _, _, a in BASES))
-        # The guard and the end state read 0248's fold, the one Atlas checks live.
+        self.assertIn(f"if h is distinct from '{FILM[1]}' or who is distinct from 'postgres' then", TEXT)
+        # The guards and the end states read 0248's fold, the one Atlas checks live: two each, for two functions.
         self.assertEqual(TEXT.count("regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
-                                    "'[[:space:]]+', ' ', 'g')"), 2)
+                                    "'[[:space:]]+', ' ', 'g')"), 4)
+
+    def test_one_transaction_and_postgres_owns_both_functions(self):
+        """0259 and 0260's form: begin / commit around everything, so a failed end state undoes the hunks. BR-0243-02: a body owned
+        by another role is drift, checked before (both functions), at the end state, and by the rollback."""
+        for text in (TEXT, RB):
+            lines = [ln.strip() for ln in code(text).splitlines() if ln.strip()]
+            self.assertEqual(lines[0], "begin;")
+            self.assertEqual(lines[-1], "commit;")
+        self.assertEqual(TEXT.count("pg_get_userbyid(p.proowner)"), 4)
+        self.assertEqual(TEXT.count("who is distinct from 'postgres'"), 4)
+        self.assertEqual(RB.count("who is distinct from 'postgres'"), 2)
 
     def test_no_backslash_anywhere(self):
         self.assertNotIn(chr(92), TEXT)
@@ -83,16 +122,20 @@ class ParamParityMigration(unittest.TestCase):
 
     def test_it_inserts_one_marked_hunk_into_creative_price_and_touches_nothing_else(self):
         c = code(TEXT).lower()
-        self.assertEqual(TEXT.count(MARKER), 3, "the hunk, the replay check and the Verify block")
         self.assertEqual(hunk(TEXT).count(MARKER), 1)
+        self.assertEqual(tagged(TEXT, "new1").count("-- 0272 (parameter parity, film)"), 1)
+        self.assertEqual(tagged(TEXT, "hunk2").count("-- 0272 (parameter parity, film)"), 1)
         self.assertIn("execute replace(body, anchor, hunk || anchor)", TEXT)
+        self.assertIn("execute replace(replace(body, old1, new1), anchor2, hunk2 || anchor2)", TEXT)
         self.assertIn("if strpos(body, '-- 0272 (parameter parity') > 0 then", TEXT)
-        self.assertNotIn("creative_params_problem", c)
+        self.assertIn("if strpos(body, '-- 0272 (parameter parity, film)') > 0 then", TEXT)
+        self.assertNotIn("function public.creative_params_problem", c)
         for word in ("create table", "alter table", "drop ", "grant ", "insert into", "update public.", "delete from", "create policy"):
             self.assertNotIn(word, c, word)
         self.assertEqual(re.findall(r"create or replace function", c), [])
         self.assertIn("set local lock_timeout", c)
         self.assertIn("revoke all on function public.creative_price(uuid, text, text, jsonb) from public, anon, authenticated, service_role", c)
+        self.assertIn("revoke all on function public.film_price(public.films) from public, anon, authenticated, service_role", c)
 
     def test_the_hunk_refuses_with_the_fix_named_and_reads_only_registry_fields(self):
         h = hunk(TEXT)
@@ -100,16 +143,25 @@ class ParamParityMigration(unittest.TestCase):
                       "'limits' -> 'durations_s_by_resolution'", "'inputs' -> 'end_frame_required'", "'inputs' -> 'voice_required'",
                       "'inputs' -> 'prompt_required'"):
             self.assertIn(field, h)
-        for fix in ("remove the shape", "choose one of those lengths", "add an end frame", "name voice_id", "describe the motion or the shot"):
+        for fix in ("remove the shape", "choose one of those lengths", "add an end frame", "name voice_id", "describe the motion or the shot",
+                    "region %s: words are required", "prompt is required: white space and invisible characters are not words",
+                    "registry row is malformed"):
             self.assertIn(fix, h)
+        # The blank class is written once, for the request's words and each region's (BR-0272-01).
+        self.assertEqual(h.count("chr(65279)"), 1)
+        self.assertEqual(h.count("regexp_replace(coalesce(p_params ->> 'prompt', ''),"), 1)
         self.assertIn("perform public.creative_refuse('prompt_required',", h)
         # The blank test is the adapters': the zero-width characters MiniMax strips, built with chr(), not a backslash escape.
         for piece in ("chr(8192) || '-' || chr(8205)", "chr(8288)", "chr(65279)"):
             self.assertIn(piece, h)
 
     def test_the_rollback_removes_the_same_hunk_and_checks_the_base(self):
-        self.assertEqual(hunk(RB), hunk(TEXT))
-        self.assertIn("execute replace(body, hunk, '')", RB)
+        for tag in ("hunk", "old1", "new1", "anchor2", "hunk2"):
+            self.assertEqual(tagged(RB, tag), tagged(TEXT, tag), tag)
+        self.assertIn("execute replace(body, hunk || anchor, anchor)", RB)
+        self.assertIn("execute replace(replace(body, new1, old1), hunk2 || anchor2, anchor2)", RB)
+        self.assertIn(FILM[0], RB)
+        self.assertIn(FILM[1], RB)
         for _, before, after in BASES:
             self.assertIn(before, RB)
             self.assertIn(after, RB)
