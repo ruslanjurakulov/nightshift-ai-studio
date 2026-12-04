@@ -107,9 +107,10 @@ export function AssetDownloads({
   const working = (k: Kind) => state?.kind === k && state.busy;
   const refusal = state && !state.busy ? state.refusal : null;
   const which = state?.kind === "captions" ? td.captions : td.original;
-  // A film master has no export: "This export has no subtitles" would name something that is not there.
+  // A film master has no export: "This export has no subtitles" or "export it again" would name something that is not there.
+  const filmCaptions = state?.kind === "captions" && captions === "film";
   const sentence = (r: DownloadRefusal) =>
-    r === "no_captions" && state?.kind === "captions" && captions === "film" ? td.noFilmCaptions : td.errors[r];
+    filmCaptions && r === "no_captions" ? td.noFilmCaptions : filmCaptions && r === "gone" ? td.filmCaptionsGone : td.errors[r];
   const describe = (suffix: string) => (compact ? undefined : `${id}-${suffix}`);
 
   return (

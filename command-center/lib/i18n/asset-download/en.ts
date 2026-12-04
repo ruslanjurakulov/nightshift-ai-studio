@@ -13,6 +13,8 @@ export const assetDownloadEn = {
   webvtt: "Subtitles (WebVTT)",
   /** A film master's "no captions": it has no export, so the export's sentence would name the wrong thing. */
   noFilmCaptions: "This film has no subtitle file to download.",
+  /** A film's captions file purged from storage: there is no export to make again, and finished-film subtitles cannot be remade yet. */
+  filmCaptionsGone: "The film's subtitle file was removed from storage. The video itself still downloads. Subtitles for a finished film cannot be made again yet.",
   checking: "Preparing…",
   newTab: "(opens in a new tab)",
   retry: "Try again",

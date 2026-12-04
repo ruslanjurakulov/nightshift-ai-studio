@@ -9,6 +9,7 @@ export const assetDownloadRu: AssetDownloadDictionary = {
   captions: "Субтитры (SRT)",
   webvtt: "Субтитры (WebVTT)",
   noFilmCaptions: "У этого фильма нет собственного файла субтитров для скачивания.",
+  filmCaptionsGone: "Файл субтитров фильма удалён из хранилища. Само видео по-прежнему можно скачать. Заново сделать субтитры для готового фильма пока нельзя.",
   checking: "Готовим…",
   newTab: "(откроется в новой вкладке)",
   retry: "Повторить",

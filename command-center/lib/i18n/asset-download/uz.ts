@@ -9,6 +9,7 @@ export const assetDownloadUz: AssetDownloadDictionary = {
   captions: "Subtitrlar (SRT)",
   webvtt: "Subtitrlar (WebVTT)",
   noFilmCaptions: "Bu film uchun yuklab olinadigan subtitr fayli yoʻq.",
+  filmCaptionsGone: "Filmning subtitr fayli xotiradan oʻchirilgan. Videoning oʻzini yuklab olish mumkin. Tayyor film uchun subtitrlarni hozircha qayta yaratib boʻlmaydi.",
   checking: "Tayyorlanmoqda…",
   newTab: "(yangi oynada ochiladi)",
   retry: "Qayta urinish",
