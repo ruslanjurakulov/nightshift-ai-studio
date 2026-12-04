@@ -305,6 +305,41 @@ describe("the canvas", () => {
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByTestId("fs-sheet")).toBeTruthy();
+    // The kept project's Archive button gets focus back, not the sheet's first field or the page body.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.canvas.archive }));
+  });
+
+  it("Tab and Shift+Tab stay on Keep and Archive while the archive confirmation is open", () => {
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const confirm = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+    const keep = confirm.getByRole("button", { name: t.canvas.archiveNo });
+    const yes = confirm.getByRole("button", { name: t.canvas.archiveYes });
+    expect(document.activeElement).toBe(keep);
+
+    // jsdom has no native Tab: the trap is the handler taking the key (default prevented) and moving focus itself.
+    // Without it, Tab from Archive walks on into the storyboard behind a question that is still waiting for an answer.
+    yes.focus();
+    expect(fireEvent.keyDown(yes, { key: "Tab" }), "Tab past Archive is taken by the confirmation").toBe(false);
+    expect(document.activeElement).toBe(keep);
+    expect(fireEvent.keyDown(keep, { key: "Tab", shiftKey: true }), "Shift+Tab before Keep is taken by the confirmation").toBe(false);
+    expect(document.activeElement).toBe(yes);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it("an archive refused because someone else already archived it leaves focus on the archived notice, not the page body", async () => {
+    const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
+    answer = (url, method) =>
+      method === "POST" ? { status: 409, body: { error: "film_not_editable" } } : { status: 200, body: { film: filmJson(archived) } };
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: t.canvas.archiveYes }));
+    // The refusal reloads the project, which is archived now: the Archive button it would return focus to is gone.
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    expect(screen.queryByTestId("fs-archive")).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
   });
 
   it("a stale save says someone else changed it, overwrites nothing, stops autosave, and loads the latest on request", async () => {
