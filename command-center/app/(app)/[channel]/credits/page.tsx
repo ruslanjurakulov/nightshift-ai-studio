@@ -203,7 +203,8 @@ export default async function CreditsPage() {
   const spendableNow = account && usageRead.state === "ok" && extraOff ? usageRead.value.spendableNow : undefined;
   // The purchase history (0157): an owner/admin's, whenever Dodo sells here, even with nothing on sale today (past purchases
   // and their invoices stay theirs). The function refuses anyone else; it is not even asked for them.
-  const showHistory = dodoMode && dodoCfg !== null && !exempt && Boolean(org.current.role && atLeast(org.current.role, "admin"));
+  const canManageCredits = atLeast(org.current.role, "admin");
+  const showHistory = dodoMode && dodoCfg !== null && !exempt && canManageCredits;
   const history = showHistory ? await readDodoPurchaseHistory(supabase, orgId) : null;
 
   return (
@@ -224,7 +225,7 @@ export default async function CreditsPage() {
             extraOff={extraOff}
             spendableNow={spendableNow}
           />
-          {usageRead.state !== "unsupported" && <UsageLinkCard />}
+          {usageRead.state !== "unsupported" && <UsageLinkCard canChange={canManageCredits} />}
           {balanceUnknown && (
             <div className="panel p-5 sm:p-6">
               <ErrorState compact message={t.credits.readFailed} retryFocusId="balance-title" />

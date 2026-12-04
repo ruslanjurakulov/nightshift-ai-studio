@@ -3677,6 +3677,7 @@ export const uz: Dictionary = {
     fromCredits: {
       title: "Tarif ajratmasi va qoʻshimcha kreditlar",
       hint: "Tarif kreditlarining qanchasi ishlatilganini koʻring va ular tugaganda nima boʻlishini tanlang.",
+      readOnlyHint: "Tarif kreditlarining qanchasi sarflanganini va qoʻshimcha kreditlar yoqilganini yoki oʻchirilganini koʻring.",
       open: "«Sarf»ni ochish",
     },
     plan: {
