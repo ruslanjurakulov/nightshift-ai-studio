@@ -671,6 +671,9 @@ class Segment:
     anim_out: Optional[str] = None
     anim_in_s: float = 0.0
     anim_out_s: float = 0.0
+    #: A trimmed video reaches its known source end. Read the tail once and hold
+    #: its last frame only if normalization needs more frames to fill the slot.
+    at_source_end: bool = False
 
     @property
     def graded(self) -> bool:
@@ -703,6 +706,7 @@ class Segment:
             d["curve"] = self.curve.to_dict()
         _put_if(d, "interpolate", self.interpolate, False)
         _put_if(d, "stabilize", self.stabilize, False)
+        _put_if(d, "at_source_end", self.at_source_end, False)
         if self.mask is not None:
             d["mask"] = self.mask.to_dict()
         for key in ("anim_in", "anim_out"):
@@ -739,6 +743,7 @@ class Segment:
             angle=float(d.get("angle") or 0.0),
             curve=(SpeedCurve.from_dict(d["curve"]) if isinstance(d.get("curve"), dict) else None),
             interpolate=bool(d.get("interpolate", False)), stabilize=bool(d.get("stabilize", False)),
+            at_source_end=bool(d.get("at_source_end", False)),
             mask=(ClipMask.from_dict(d["mask"]) if isinstance(d.get("mask"), dict) else None),
             anim_in=(str(d["anim_in"]) if d.get("anim_in") else None),
             anim_out=(str(d["anim_out"]) if d.get("anim_out") else None),

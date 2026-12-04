@@ -185,7 +185,9 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
         # Uzbek text on a model that does not speak Uzbek: refused before the vendor call,
         # never answered with another model (rule 4). This runs after the credit hold (the
         # quote is SQL), and today no job stores a language, so it only bites once the
-        # film studio passes one; the SQL-side refusal before the hold is a follow-up.
+        # film studio passes one. The refusal before the hold is
+        # public.voice_language_problem (migration 0214), read from the registry's
+        # tts languages; it bites once quote_film calls it (S2 owns that function).
         # Text with no language named is not judged.
         reason = tts_languages.refusal(entry.vendor_model_for(TTS), request.text_language)
         if reason:
@@ -398,7 +400,7 @@ class ElevenLabsDubbingAdapter(_ElevenLabs):
             raise AdapterError(E_BAD_RESPONSE, "poll: not an object")
         status = body.get("status")
         if status in ("queued", "processing"):
-            return PollResult(PENDING)
+            return PollResult(PENDING, vendor_state=status)
         if status == "completed":
             url = dig(body, "outputs", "lossless_audio")
             if not isinstance(url, str) or not is_url(url):

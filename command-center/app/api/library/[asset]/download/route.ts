@@ -13,7 +13,7 @@ import {
   parseDownloadVariant,
   previewVariantFor,
 } from "@/lib/libraryDownload";
-import { buildSrt } from "@/lib/captions";
+import { buildSrt, buildVtt } from "@/lib/captions";
 import { getDictionary } from "@/lib/i18n/server";
 
 export const runtime = "nodejs";
@@ -67,8 +67,8 @@ async function refuse(request: Request, error: string, status: number) {
  *   the answer says so. The original is never substituted, or "Preview" and
  *   "Download original" would quietly be the same file.
  * - captions: the SRT of the captions the export was rendered with
- *   (editor_exports.doc, the revision as asked for). The burned-in picture is
- *   unchanged.
+ *   (editor_exports.doc, the revision as asked for). Film sidecar exports can also supply a WebVTT
+ *   attachment when pinned to the completed export id.
  *
  * Read-only: nothing here renders, queues, charges or writes a row.
  */
@@ -77,7 +77,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
   if (!user) return refuse(request, "unauthorized", 401);
   const { asset: raw } = await params;
   const id = parseMediaId(raw);
-  const variant = parseDownloadVariant(new URL(request.url).searchParams.get("variant"));
+  const paramsIn = new URL(request.url).searchParams;
+  const variant = parseDownloadVariant(paramsIn.get("variant"));
+  const rawExport = paramsIn.get("export");
+  const exportId = parseMediaId(rawExport);
+  const format = paramsIn.get("format") ?? "srt";
+  if (variant === "captions" && ((rawExport !== null && !exportId) || !["srt", "vtt"].includes(format) || (format === "vtt" && !exportId)))
+    return refuse(request, "bad_request", 400);
   if (!id || !variant) return refuse(request, "bad_request", 400);
 
   const supabase = await createClient();
@@ -91,24 +97,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ asse
   if (!asset) return refuse(request, "not_found", 404);
 
   if (variant === "captions") {
-    const { data: exp, error: expError } = await supabase
-      .from("editor_exports")
-      .select("captions:doc->captions")
+    let query = supabase.from("editor_exports")
+      .select("captions:doc->captions, caption_mode:doc->film_mix->>caption_mode")
       .eq("asset_id", id)
+      .eq("status", "done");
+    if (exportId) query = query.eq("id", exportId);
+    if (format === "vtt") query = query.eq("film_mix_authorized", true);
+    const { data: exp, error: expError } = await query
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
     // A failed read is not "no captions": say it could not be read.
     if (expError) return refuse(request, "read_failed", 502);
-    const cues = exportCues((exp as { captions?: unknown } | null)?.captions);
+    const snapshot = exp as { captions?: unknown; caption_mode?: unknown } | null;
+    if (format === "vtt" && snapshot?.caption_mode !== "sidecar" && snapshot?.caption_mode !== "both")
+      return refuse(request, "no_captions", 404);
+    const cues = exportCues(snapshot?.captions);
     if (cues.length === 0) return refuse(request, "no_captions", 404);
-    const srt = buildSrt(cues);
-    if (!srt) return refuse(request, "no_captions", 404);
-    return new Response(srt, {
+    const subtitles = format === "vtt" ? buildVtt(cues) : buildSrt(cues);
+    if (!subtitles.trim() || subtitles.trim() === "WEBVTT") return refuse(request, "no_captions", 404);
+    return new Response(subtitles, {
       status: 200,
       headers: {
-        "Content-Type": "application/x-subrip; charset=utf-8",
-        "Content-Disposition": attachmentDisposition(downloadFileName({ ...asset, width: null, height: null }, "srt")),
+        "Content-Type": format === "vtt" ? "text/vtt; charset=utf-8" : "application/x-subrip; charset=utf-8",
+        "Content-Disposition": attachmentDisposition(downloadFileName({ ...asset, width: null, height: null }, format)),
         "Cache-Control": NO_STORE,
         "X-Content-Type-Options": "nosniff",
       },

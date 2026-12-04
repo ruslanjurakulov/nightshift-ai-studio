@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VOICES, channelVoiceNotices, isDefaultVoice, offeredVoices, suggestionInAccount, voiceRetirement } from "../lib/voiceRetirement";
-import { VOICES, isVoiceId } from "../lib/ttsModels";
+import { VOICES, isVoiceId } from "../lib/voices";
 
 const GEORGE = "JBFqnCBsd6RMkjVDRZzb"; // a Default voice in lib/voices.json
 const ADAM = "pNInz6obpgDQGcFmaJgB"; // not a Default voice
