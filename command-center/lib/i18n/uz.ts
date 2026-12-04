@@ -3804,6 +3804,7 @@ export const uz: Dictionary = {
       idempotency_conflict: "Bu soʻrov boshqa generatsiya uchun ishlatilgan. Sahifani yangilang.",
       model_not_sellable: "Bu model hozir mavjud emas.",
       model_temporarily_off: "Bu model vaqtincha mavjud emas. Hech narsa yechilmadi. Boshqa modelni tanlang yoki keyinroq urinib koʻring.",
+      provider_unavailable: "Bu model hozircha oʻz taʼminotchisida mavjud emas. Hech narsa yechilmadi. Keyinroq urinib koʻring yoki boshqa modelni tanlang.",
       country_blocked: "Bu model sizning hududingizda mavjud emas. Hech narsa yechilmadi. Roʻyxatdan boshqa modelni tanlang.",
       country_unverified: "Bu model faqat qoʻllab-quvvatlanadigan hududlarda ishlaydi, sizning hududingizni aniqlab boʻlmadi. Hech narsa yechilmadi. VPN yoki proksini oʻchirib, sahifani yangilang yoki boshqa modelni tanlang.",
       prompt_not_taken: "Rasmni kattalashtirish soʻz qabul qilmaydi: promptni tozalang, shunda narx chiqadi. Hech narsa yechilmadi.",

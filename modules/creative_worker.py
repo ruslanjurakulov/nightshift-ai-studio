@@ -154,7 +154,9 @@ Still on sale at the moment of the paid call
 --------------------------------------------
 A job is priced when it is created and may wait in the queue; the model can be retired, hidden, unpriced or switched off in between
 (a registry sync, a retirement migration, the owner's switch). The claim does not look (0036/0198's ``claim_creative_job`` asks only
-for the oldest queued job), and 0124's ``advance 'submitting'`` asks only the owner's switch. So right before ``advance 'submitting'``
+for the oldest queued job), and 0124's ``advance 'submitting'`` asks only the owner's switch (and, since 0273, whether the model's vendor
+account is known to be empty or below its floor: such a job is ended there with ``provider_unavailable`` and its hold released, and
+``advance`` answers false, which this worker reads as "not ours to send any more"). So right before ``advance 'submitting'``
 the worker asks the database again, through the same ``sellable_models`` the Studio lists from (availability beta/ga, probed, no terms
 gate, priced, switch on, not past a shutdown date): a model that is not there for the job's capability now is NOT sent. The job fails
 with ``model_not_available`` (``model_temporarily_off`` when the owner's switch is what took it off, the word 0124 writes itself), and

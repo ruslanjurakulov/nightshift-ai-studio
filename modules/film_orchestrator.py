@@ -70,6 +70,9 @@ logger = logging.getLogger("film_worker")
 FILM_ERROR_CODES = frozenset({
     "auth", "quota", "plan_required", "rate_limited", "bad_request", "voice_not_found", "moderated", "provider_error", "timeout",
     "too_short", "no_output", "worker_lost", "film_studio_off",
+    # 0273: the vendor behind the take's model is known to be empty or low, so film_take_job refused to make the take's job (nothing
+    # was sent, nothing is charged). Its own word, never "provider_error": the remedy is later or another model, not a retry now.
+    "provider_unavailable",
 })
 
 #: The adapter layer's codes (modules/capabilities/base.py, modules/creative_worker.py, modules/creative_adapters.py) onto the closed
@@ -88,6 +91,7 @@ _CODE_MAP = {
     "bad_response": "no_output", "output_lost": "no_output", "no_output": "no_output",
     "too_short": "too_short", "output_too_short": "too_short",
     "worker_lost": "worker_lost", "submit_interrupted": "worker_lost",
+    "provider_unavailable": "provider_unavailable",
 }
 #: ElevenLabs' own words for a voice that is not the account's (modules/capabilities/audio.py, _EL_VOICE).
 _VOICE_VENDOR_CODES = frozenset({"voice_not_found", "invalid_voice_id"})

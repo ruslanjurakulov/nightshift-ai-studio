@@ -504,7 +504,7 @@ class ErrorClasses(unittest.TestCase):
         self.assertTrue(emitted <= fo.FILM_ERROR_CODES, emitted - fo.FILM_ERROR_CODES)
         self.assertEqual(fo.FILM_ERROR_CODES, {"auth", "quota", "plan_required", "rate_limited", "bad_request", "voice_not_found",
                                                "moderated", "provider_error", "timeout", "too_short", "no_output", "worker_lost",
-                                               "film_studio_off"})
+                                               "film_studio_off", "provider_unavailable"})
         # And at run time: every code handed to film_take_failed in every scenario above is one of them.
         for fail in (Err("auth"), Err("strange"), Err("policy"), Err("provider_timeout")):
             h = Harness(adapters={"img-key": FakeAdapter("img-key", fail=[fail, fail]), "tts-a": FakeAdapter("tts-a"),

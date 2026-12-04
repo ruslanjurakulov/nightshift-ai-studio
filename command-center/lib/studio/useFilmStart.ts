@@ -103,6 +103,8 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   model_not_available: "wait",
   model_not_offered: "wait",
   model_temporarily_off: "wait",
+  // 0273: the vendor behind a film's model cannot serve it now; nothing was held.
+  provider_unavailable: "wait",
   model_not_sellable: "wait",
   network: "wait",
   film_studio_disabled: "support",
@@ -130,7 +132,8 @@ export function startRemedy(word: string): StartRemedy {
 }
 
 /** The model is down or off sale: said as such, because the run will not substitute another one (rule 4). */
-export const PROVIDER_DOWN_WORDS = ["model_not_available", "model_not_offered", "model_temporarily_off", "model_not_sellable"] as const;
+export const PROVIDER_DOWN_WORDS = ["model_not_available", "model_not_offered", "model_temporarily_off", "model_not_sellable",
+  "provider_unavailable"] as const;
 export const isProviderDown = (w: string | null) => w !== null && (PROVIDER_DOWN_WORDS as readonly string[]).includes(w);
 
 /** Words that mean this project already started: there is nothing to press, only somewhere to go. */

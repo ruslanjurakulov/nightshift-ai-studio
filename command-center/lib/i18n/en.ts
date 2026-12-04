@@ -3824,6 +3824,7 @@ export const en = {
       idempotency_conflict: "This request was already used for a different generation. Reload the page.",
       model_not_sellable: "This model is not available right now.",
       model_temporarily_off: "This model is temporarily unavailable. Nothing was charged. Choose another model, or try again later.",
+      provider_unavailable: "This model is temporarily unavailable from its provider. Nothing was charged. Try again later, or choose another model.",
       country_blocked: "This model is not available in your region. Nothing was charged. Choose another model from the list.",
       country_unverified: "This model can only be used in supported regions, and we could not confirm yours. Nothing was charged. Turn off any VPN or proxy and reload the page, or choose another model.",
       prompt_not_taken: "Picture upscale takes no words: clear the prompt, then the price is shown. Nothing was charged.",
