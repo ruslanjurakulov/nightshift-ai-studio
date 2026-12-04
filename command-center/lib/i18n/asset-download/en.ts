@@ -11,6 +11,8 @@ export const assetDownloadEn = {
   previewHint: "A lighter copy for a quick look (480p for a video). It is not the file to publish.",
   captions: "Subtitles (SRT)",
   webvtt: "Subtitles (WebVTT)",
+  /** A film master's "no captions": it has no export, so the export's sentence would name the wrong thing. */
+  noFilmCaptions: "This film has no subtitle file of its own to download.",
   checking: "Preparing…",
   newTab: "(opens in a new tab)",
   retry: "Try again",

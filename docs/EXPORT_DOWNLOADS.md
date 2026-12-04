@@ -76,6 +76,11 @@ No route here renders, charges or writes anything: it reads under the caller's s
 
 The answer has the same headers as an export's SRT (`application/x-subrip`, attachment, `private, no-store`, `nosniff`). Only the unpinned address falls back to the film's file; a request pinned with `export={id}` answers for that export only.
 
-**No screen offers this yet.** `AssetDownloads` already takes `captions`, but no screen passes it for a film master today. The studio's live view (stream S3) is to pass `captions` on the final node; until then the address works for anyone who opens it, and no button claims it.
+**Where it is offered.** `AssetDownloads` takes `captions="film"`, which shows "Subtitles (SRT)" on the same unpinned address and says a film's "no captions" as the film's (`noFilmCaptions`), not an export's. Three screens pass it, each only from a hint, never as a promise (the route above decides):
+
+- the Library's file viewer (`MediaViewer`), when `coerceAssets` marks the row `filmCaptions`: `loadMediaLibrary` reads `film_tool:provenance->>tool, film_caption:provenance->>captions_asset_id` beside its columns, and `namesFilmCaptions` (`lib/media.ts`) requires a generated video written by `film_assembly` that names a canonical uuid other than its own id;
+- the Studio live view's final card (`Details`) and the live lane's master (`LiveLane`), when `GET /api/films/{id}/live` answers `master.has_captions: true` for that very file. The route reads the same two keys in its existing master read under the person's session and sends only the flag, never the captions file's id. A master that could not be read (`master: null`), a flag of an older master, or any value but `true` shows no key.
+
+Only SRT is offered. `format=vtt` stays an export-pinned address (`400` unpinned), so a film's own WebVTT is not served as itself; the route converts the validated file to SRT and nothing else.
 
 Follow-up, not changed here: the `original` branch (main's code) still `stat`s and streams through a symlink. It behaves as before this change.

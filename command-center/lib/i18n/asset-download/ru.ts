@@ -8,6 +8,7 @@ export const assetDownloadRu: AssetDownloadDictionary = {
   previewHint: "Облегчённая копия для быстрого просмотра (у видео — 480p). Для публикации она не подходит.",
   captions: "Субтитры (SRT)",
   webvtt: "Субтитры (WebVTT)",
+  noFilmCaptions: "У этого фильма нет собственного файла субтитров для скачивания.",
   checking: "Готовим…",
   newTab: "(откроется в новой вкладке)",
   retry: "Повторить",
