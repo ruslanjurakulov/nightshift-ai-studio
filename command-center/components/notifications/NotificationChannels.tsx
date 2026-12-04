@@ -177,7 +177,11 @@ export function NotificationChannels({
         setInfo(n.testQueued);
         toast.success(n.testQueued);
       }
+      // The server confirmed the disconnect: say so, and close the question, even if the re-read below fails and
+      // the row is still on screen. Otherwise a done disconnect looks like one that did nothing.
+      if (action === "disconnect") setInfo(n.disconnected);
       await refresh(onDisconnect);
+      if (action === "disconnect" && alive.current) setAsking(null);
     }
     if (alive.current) setBusy(null);
   }

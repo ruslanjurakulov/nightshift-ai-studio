@@ -139,6 +139,19 @@ describe("NotificationChannels", () => {
     await waitFor(() => expect(calls[0]).toEqual({ url: "/api/notifications/telegram/channel", body: { id: ID, action: "disconnect" } }));
   });
 
+  it("says a confirmed disconnect happened and closes the question even when the re-read fails", async () => {
+    const t = dictionaries.en.notifyChannels;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (!init?.method || init.method === "GET") return new Response("{}", { status: 503 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }));
+    mount([chat()]);
+    fireEvent.click(screen.getByRole("button", { name: t.disconnect }));
+    fireEvent.click(screen.getByRole("button", { name: t.disconnectYes }));
+    expect(await screen.findByText(t.disconnected)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: t.keep })).toBeNull());
+  });
+
   it("preserves focus across pausing and resuming a chat", async () => {
     const t = dictionaries.en.notifyChannels;
     answer = (_url, body) => {

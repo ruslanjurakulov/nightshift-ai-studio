@@ -40,6 +40,7 @@ export const notifyChannelsEn = {
   disconnect: "Disconnect",
   disconnectAsk: "Disconnect this chat? You stop getting messages there.",
   disconnectYes: "Disconnect",
+  disconnected: "Chat disconnected. It gets no more messages from Nightshift.",
   keep: "Keep it",
   eventsTitle: "Send me a message when",
   events: {

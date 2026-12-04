@@ -36,6 +36,7 @@ export const notifyChannelsRu: NotifyChannelsDictionary = {
   disconnect: "Отключить",
   disconnectAsk: "Отключить этот чат? Сообщения там приходить перестанут.",
   disconnectYes: "Отключить",
+  disconnected: "Чат отключён. Nightshift больше не отправляет в него сообщения.",
   keep: "Оставить",
   eventsTitle: "Присылать сообщение, когда",
   events: {

@@ -36,6 +36,7 @@ export const notifyChannelsUz: NotifyChannelsDictionary = {
   disconnect: "Uzish",
   disconnectAsk: "Bu chatni uzamizmi? U yerga xabar kelmay qoladi.",
   disconnectYes: "Uzish",
+  disconnected: "Chat uzildi. Nightshift unga boshqa xabar yubormaydi.",
   keep: "Qoldirish",
   eventsTitle: "Quyidagi holatda xabar yuborilsin",
   events: {
