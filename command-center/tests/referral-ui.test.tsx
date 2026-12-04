@@ -191,6 +191,27 @@ describe("the referral card", () => {
     await waitFor(() => expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: `${window.location.origin}/i/${TOKEN}` })));
   });
 
+  it("reports a rejected share and leaves focus on Share when the sheet is dismissed", async () => {
+    const share = vi.fn()
+      .mockRejectedValueOnce(new DOMException("Blocked", "NotAllowedError"))
+      .mockRejectedValueOnce(new DOMException("Dismissed", "AbortError"));
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    render(<ReferralCard referrals={withLink()} orgId="org-1" />);
+    const button = await screen.findByRole("button", { name: en.referral.share });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(en.referral.shareFailed);
+    expect(button.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(share).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    await waitFor(() => expect(button.hasAttribute("aria-busy")).toBe(false));
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it("loading: a labelled, busy placeholder, no numbers", () => {
     render(<ReferralCardSkeleton />);
     const section = screen.getByText(en.referral.loading).closest("section");

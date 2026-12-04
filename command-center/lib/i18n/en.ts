@@ -3537,6 +3537,7 @@ export const en = {
     copied: "Copied",
     copyFailed: "Couldn't copy. Press and hold the link to copy it by hand.",
     share: "Share",
+    shareFailed: "Couldn’t share the link. You can copy it and send it yourself.",
     telegram: "Telegram",
     shareText: "I make videos with Nightshift. Join with my link:",
     statsLabel: "Your referrals",

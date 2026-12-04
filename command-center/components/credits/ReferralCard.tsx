@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Send, Share2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -25,6 +25,9 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
   const [state, setState] = useState(referrals);
   const [origin, setOrigin] = useState("");
   const [canShare, setCanShare] = useState(false);
+  const [shareState, setShareState] = useState<"idle" | "sharing" | "failed">("idle");
+  const sharePending = useRef(false);
+  const shareErrorId = useId();
   // create_friend_invite still answers the legacy shape. Only the new link belongs in this card.
   const { create, busy, failed, errorId, focusLink } = useInviteCreation(orgId, (next) => {
     setState((current) => ({ ...current, link: next.link }));
@@ -39,11 +42,16 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
   const url = state.link && origin ? inviteUrl(origin, state.link.token) : "";
 
   async function onShare() {
-    if (!url || !canShare) return;
+    if (!url || !canShare || sharePending.current) return;
+    sharePending.current = true;
+    setShareState("sharing");
     try {
       await navigator.share({ title: c.title, text: c.shareText, url });
-    } catch {
-      /* the person closed the share sheet: nothing to say */
+      setShareState("idle");
+    } catch (error) {
+      setShareState(error instanceof DOMException && error.name === "AbortError" ? "idle" : "failed");
+    } finally {
+      sharePending.current = false;
     }
   }
 
@@ -99,6 +107,9 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
                 type="button"
                 onClick={onShare}
                 disabled={!url}
+                aria-disabled={shareState === "sharing" || undefined}
+                aria-busy={shareState === "sharing" || undefined}
+                aria-describedby={shareState === "failed" ? shareErrorId : undefined}
                 className="btn-quiet inline-flex min-h-12 items-center justify-center gap-2 px-4 text-sm disabled:opacity-40"
                 data-referral-share
               >
@@ -117,6 +128,11 @@ export function ReferralCard({ referrals, orgId }: { referrals: MyReferrals; org
                 <Send aria-hidden className="size-4" />
                 {c.telegram}
               </a>
+            )}
+            {shareState === "failed" && (
+              <p id={shareErrorId} role="alert" className="w-full text-xs text-[var(--color-fail)]">
+                {c.shareFailed}
+              </p>
             )}
           </InviteLink>
 
