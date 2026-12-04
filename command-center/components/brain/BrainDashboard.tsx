@@ -566,7 +566,7 @@ function ProjectsCard({ facts }: { facts: BrainFacts }) {
   );
 }
 
-function MemoryCard({ facts }: { facts: BrainFacts }) {
+function MemoryCard({ facts, canEdit }: { facts: BrainFacts; canEdit: boolean }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tm = td.memory;
@@ -588,7 +588,7 @@ function MemoryCard({ facts }: { facts: BrainFacts }) {
     <Card title={tm.title} icon={Database}>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tm.subtitle}</p>
       {nothing ? (
-        <StateBlock compact actions={look(tm.save)}>{tm.empty}</StateBlock>
+        <StateBlock compact actions={look(canEdit ? tm.save : tm.view)}>{canEdit ? tm.empty : tm.emptyReadOnly}</StateBlock>
       ) : (
         <>
           <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
@@ -598,7 +598,7 @@ function MemoryCard({ facts }: { facts: BrainFacts }) {
               </li>
             ))}
           </ul>
-          {look(tm.manage)}
+          {look(canEdit ? tm.manage : tm.view)}
         </>
       )}
     </Card>
@@ -672,7 +672,7 @@ export function BrainDashboard({
         </div>
         <div className="brain-stack">
           <ChannelCard read={channel} now={now} canRefresh={canRefresh} researchHref={researchHref} />
-          {facts && <><CreditsCard facts={facts} now={now} /><MemoryCard facts={facts} /></>}
+          {facts && <><CreditsCard facts={facts} now={now} /><MemoryCard facts={facts} canEdit={canRefresh} /></>}
         </div>
       </div>
       <details className="brain-retention">

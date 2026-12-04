@@ -145,6 +145,8 @@ export const brainDashUz: BrainDashDictionary = {
     characters: "Personajlar",
     styleKits: "Uslublar",
     brand: "Brend saytlari",
+    view: "Personajlar va uslublarni koʻrish",
+    emptyReadOnly: "Hali personaj yoki uslub saqlanmagan.",
     manage: "Personaj va uslublarni koʻrish va tahrirlash",
     save: "Personaj yoki uslub saqlash",
     empty: "Hali hech narsa saqlanmagan. Saqlagan personaj va uslublaringiz shu yerda eslab qolinadi.",

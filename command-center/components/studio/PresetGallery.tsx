@@ -28,11 +28,13 @@ import { Section } from "@/components/g3/Section";
  */
 export function PresetGallery({
   channelId,
+  canEdit,
   currentStyle,
   agentConfig,
 }: {
   /** The scoped channel's id, or null when "All channels" is selected. */
   channelId: string | null;
+  canEdit: boolean;
   /** The channel's current visual_style_prompt, to mark the applied preset. */
   currentStyle: string;
   /** The channel's full agent_config, spread back on write so nothing is lost. */
@@ -46,29 +48,33 @@ export function PresetGallery({
   const [failed, setFailed] = useState<string | null>(null);
 
   async function apply(presetId: string) {
-    if (!channelId || busy) return;
+    if (!canEdit || !channelId || busy) return;
     const supabase = createClient();
     if (!supabase) return;
     setBusy(presetId);
     setFailed(null);
-    const { error } = await supabase
-      .from("channels")
-      .update({
-        agent_config: { ...agentConfig, visual_style_prompt: presetId },
-        updated_at: new Date().toISOString(),
-      })
-      .eq("channel_id", channelId);
-    setBusy(null);
-    if (error) {
+    try {
+      const { data, error } = await supabase
+        .from("channels")
+        .update({ agent_config: { ...agentConfig, visual_style_prompt: presetId }, updated_at: new Date().toISOString() })
+        .eq("channel_id", channelId)
+        .select("channel_id")
+        .maybeSingle();
+      if (error || data?.channel_id !== channelId) {
+        setFailed(presetId);
+        return;
+      }
+      setApplied(presetId);
+    } catch {
       setFailed(presetId);
-      return;
+    } finally {
+      setBusy(null);
     }
-    setApplied(presetId);
   }
 
   return (
-    <Section title={t.studio.presetsTitle} hint={t.studio.presetsHint} desk>
-      {!channelId && <p className="m-0 text-base text-[var(--color-warn)]">{t.studio.pickChannelHint}</p>}
+    <Section title={t.studio.presetsTitle} hint={canEdit ? t.studio.presetsHint : t.studio.presetsReadOnly} desk>
+      {canEdit && !channelId && <p className="m-0 text-base text-[var(--color-warn)]">{t.studio.pickChannelHint}</p>}
       <ContactSheet min={300} label={t.studio.presetsTitle}>
         {STYLE_PRESETS.map((p, i) => {
           const isApplied = applied === p.id;
@@ -90,17 +96,19 @@ export function PresetGallery({
                     )}
                   </div>
                   <p className="m-0 text-sm leading-relaxed text-[var(--color-muted)]">{p.directive}</p>
-                  <div className="mt-auto flex flex-col gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => apply(p.id)}
-                      disabled={!channelId || busy !== null || isApplied}
-                      className="btn-quiet w-full disabled:opacity-40"
-                    >
-                      {busy === p.id ? t.studio.applying : isApplied ? t.studio.applied : t.studio.applyBtn}
-                    </button>
-                    {failed === p.id && <p className="tnum m-0 text-sm text-[var(--color-fail)]">{t.studio.applyFailed}</p>}
-                  </div>
+                  {canEdit && (
+                    <div className="mt-auto flex flex-col gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => apply(p.id)}
+                        disabled={!channelId || busy !== null || isApplied}
+                        className="btn-quiet w-full disabled:opacity-40"
+                      >
+                        {busy === p.id ? t.studio.applying : isApplied ? t.studio.applied : t.studio.applyBtn}
+                      </button>
+                      {failed === p.id && <p role="alert" className="tnum m-0 text-sm text-[var(--color-fail)]">{t.studio.applyFailed}</p>}
+                    </div>
+                  )}
                 </div>
               }
             >
