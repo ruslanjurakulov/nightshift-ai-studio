@@ -319,8 +319,10 @@ export function PlanPanel({
             aria-describedby={portalMessage ? [portalHintId, portalFeedbackId].join(" ") : portalHintId}
             className="btn-quiet max-w-full self-start whitespace-normal break-words text-sm"
           >
-            <span className="min-w-0">{portal === "opening" ? p.manageOpening : p.manage}</span>
-            <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {portal === "opening" ? p.manageOpening : p.manage}{" "}
+              <ExternalLink className="inline-block size-[.875em] align-[-.125em]" aria-hidden />
+            </span>
           </button>
           {portalMessage && (
             <p id={portalFeedbackId} role="alert" data-portal-message={portal} className="m-0 text-sm text-[var(--color-fail)]">

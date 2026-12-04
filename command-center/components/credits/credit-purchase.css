@@ -28,12 +28,16 @@
 }
 
 .credit-purchase-action[aria-disabled="true"]:not(:disabled) {
-  cursor: wait;
+  cursor: not-allowed;
   color: var(--color-muted);
   background: var(--studio-field);
   box-shadow: inset 0 0 0 1px var(--color-border);
   filter: none;
   transform: none;
+}
+
+.credit-purchase-action[aria-disabled="true"][aria-busy="true"]:not(:disabled) {
+  cursor: wait;
 }
 
 .credit-purchase-action[aria-disabled="true"]:not(:disabled) .ns-price-tag {
