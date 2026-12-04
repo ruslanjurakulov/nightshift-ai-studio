@@ -163,7 +163,7 @@ class PreviewPriceByQualityMigration(unittest.TestCase):
 #: so it is added here on purpose, with its figure.
 PREVIEW_SET = {"minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite", "minimax-h3-max", "runway-gen4.5", "runway-gen4-turbo",
                "grounded-image-1.0", "ideogram-3", "ideogram-4", "ideogram-4.5",
-               # 0243 (priced by image_size, the requested size's own figure): tests/test_preview_price_by_image_size_migration.py.
+               # 0265 (priced by image_size, the requested size's own figure): tests/test_preview_price_by_image_size_migration.py.
                "gemini-3-pro-image", "gemini-nano-banana-2.1",
                # 0235: the two ElevenLabs voices the operator narrates a test film with (a flat per-character figure each).
                "elevenlabs-v3", "elevenlabs-v4"}
@@ -183,7 +183,7 @@ def _figure_ok(x):
 
 
 class NoPreviewIsADeadEnd(unittest.TestCase):
-    """The registry side: every entry marked operator_preview is one 0139, 0149, 0153 or 0243 can price at what the Studio sends."""
+    """The registry side: every entry marked operator_preview is one 0139, 0149, 0153 or 0265 can price at what the Studio sends."""
 
     def setUp(self):
         self.r = reg.load()

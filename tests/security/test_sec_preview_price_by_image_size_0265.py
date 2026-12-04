@@ -1,9 +1,9 @@
-"""An operator preview of a picture model priced by size is quoted at exactly that size's vendor cost (migration 0243).
+"""An operator preview of a picture model priced by size is quoted at exactly that size's vendor cost (migration 0265).
 
 0139 let the platform operator try a hidden model in the operator's own credits-exempt organization, quoted at the vendor's cost when
 no credit price exists; 0149 and 0153 taught that fallback the quoted resolution's and tier's figures. A model priced by picture size
 (spec.pricing.variants.by = image_size, which 0208 sells only at a named size) still had no figure the fallback could read, so every
-preview quote of it was refused `unpriced` (0238's measurement). 0243 reads the named size's own figure. These tests run the real
+preview quote of it was refused `unpriced` (0238's measurement). 0265 reads the named size's own figure. These tests run the real
 quote and the real create on a real Postgres and pin what must hold:
 
 * every size with a figure quotes exactly that figure (x 100 credits, no margin, rounded UP), the quote names the size, the job carries
@@ -13,7 +13,7 @@ quote and the real create on a real Postgres and pin what must hold:
 * no size named, or a size the model does not list (even one the price table has), is refused `invalid_params` (0208, unchanged);
 * everyone 0139's rule refuses still gets no preview price; a model on sale is never quoted at vendor cost; a credit_prices row for
   the size still wins;
-* with 0243 rolled back, only the by-size preview answers change (every other model, flat, by tier or on sale, is answered the same);
+* with 0265 rolled back, only the by-size preview answers change (every other model, flat, by tier or on sale, is answered the same);
 * the shipped Google rows, marked operator_preview, quote each listed size at the registry's own figure (read from the file here);
 * the file: its guard refuses a hand-edited body and 0224's (0228 not applied) by name, a replay changes nothing, the rollback puts
   0228's body back byte for byte and is harmless twice.
@@ -276,7 +276,7 @@ def test_a_model_on_sale_is_never_quoted_at_vendor_cost(conn, sc):
 
 # ── only the by-size preview changes ──────────────────────────────────────────────────────────────────────────────
 
-def test_with_0243_rolled_back_only_the_by_size_preview_changes(conn, sc):
+def test_with_0265_rolled_back_only_the_by_size_preview_changes(conn, sc):
     with conn.transaction(force_rollback=True):
         _become(conn, None)
         _make(conn)
@@ -296,16 +296,16 @@ def test_with_0243_rolled_back_only_the_by_size_preview_changes(conn, sc):
                    for who, org in ((sc.alice.actor, sc.alice.org), (sc.operator, sc.alice.org), (sc.dana, DEFAULT_ORG))
                    for s in FIGURES]
         ours = [(sc.operator, DEFAULT_ORG, SIZED, _params(s)) for s in FIGURES]
-        with_0243 = [_quote(conn, *c) for c in others + ours]
+        with_0265 = [_quote(conn, *c) for c in others + ours]
         _become(conn, None)
-        assert sec_db.has_0243(conn)
-        sec_db.take_off_0243(conn)
+        assert sec_db.has_0265(conn)
+        sec_db.take_off_0265(conn)
         assert sec_db.has_0228(conn)
         without = [_quote(conn, *c) for c in others + ours]
         n = len(others)
-        assert with_0243[:n] == without[:n], "every other answer, refusals included, is 0228's"
-        assert sum(s == "ok" for s, *_ in with_0243[:n]) >= 3, "the positive controls: flat, by tier and on sale are quoted"
-        assert all(s == "ok" for s, *_ in with_0243[n:]), with_0243[n:]
+        assert with_0265[:n] == without[:n], "every other answer, refusals included, is 0228's"
+        assert sum(s == "ok" for s, *_ in with_0265[:n]) >= 3, "the positive controls: flat, by tier and on sale are quoted"
+        assert all(s == "ok" for s, *_ in with_0265[n:]), with_0265[n:]
         assert all(v[:2] == ("NS400", "unpriced") for v in without[n:]), without[n:]
 
 
@@ -348,23 +348,23 @@ def _md5(d):
     return d.su(f"select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = '{SIG}'::regprocedure")[0][0]
 
 
-def test_the_lab_takes_0243_off_with_the_chain_and_puts_it_back_last(conn, sc):
+def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
     session = SimpleNamespace(conn=conn)
     with conn.transaction(force_rollback=True):
         _become(conn, None)
-        assert sec_db.has_0243(conn) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
-        sec_db.take_off_0218(conn)                                      # 0243, 0228, 0224, then 0218 come off
-        assert not sec_db.has_0243(conn) and _md5_conn(conn) == sec_db.CREATIVE_PRICE_0208
+        assert sec_db.has_0265(conn) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
+        sec_db.take_off_0218(conn)                                      # 0265, 0228, 0224, then 0218 come off
+        assert not sec_db.has_0265(conn) and _md5_conn(conn) == sec_db.CREATIVE_PRICE_0208
         sec_db.put_back_0218(conn)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0243
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
         sec_db.take_off_0139(session)                                   # the whole preview chain
         assert _md5_conn(conn) == "e0c4a7806642086398558cf322c95a0d", "0125's body"
         sec_db.put_back_0139(session)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0243
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        assert seq[-1] == sec_db.MIGRATION_0243.name, name
-        assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0243.name), name
+        assert seq[-1] == sec_db.MIGRATION_0265.name, name
+        assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
 
 def _md5_conn(conn):
@@ -376,27 +376,27 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
     admin = sec_db.admin_dsn()
     name = f"ns_preview_size_{uuid.uuid4().hex[:8]}"
     base = sec_db.create_database(admin, name)
-    mig = sec_db.MIGRATION_0243.read_text(encoding="utf-8")
-    rb = sec_db.ROLLBACK_0243.read_text(encoding="utf-8")
+    mig = sec_db.MIGRATION_0265.read_text(encoding="utf-8")
+    rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
         # everything, without 0228 (and so without this file): creative_price is 0224's
         sec_db.apply_files(base, [f for f in sec_db.build_sequence()
-                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0243.name)])
+                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224
         with pytest.raises(Exception) as cm:
             d.su(mig)
-        assert "0243 found a creative_price() that is neither 0228's body nor 0243's" in str(cm.value)
+        assert "0265 found a creative_price() that is neither 0228's body nor 0265's" in str(cm.value)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224, "nothing left behind"
         d.su(sec_db.MIGRATION_0228.read_text(encoding="utf-8"))
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su(mig)
-        assert _md5(d) == sec_db.CREATIVE_PRICE_0243
+        assert _md5(d) == sec_db.CREATIVE_PRICE_0265
         d.su(mig)                                                        # the replay
-        assert _md5(d) == sec_db.CREATIVE_PRICE_0243
+        assert _md5(d) == sec_db.CREATIVE_PRICE_0265
         assert d.su("select has_function_privilege('authenticated', %s, 'EXECUTE') or has_function_privilege('service_role', %s, 'EXECUTE')"
                     " or has_function_privilege('anon', %s, 'EXECUTE')", [SIG, SIG, SIG]) == [(False,)]
-        # 0228's replay refuses 0243's body: the chain is taken off from the top
+        # 0228's replay refuses 0265's body: the chain is taken off from the top
         with pytest.raises(Exception) as cm:
             d.su(sec_db.MIGRATION_0228.read_text(encoding="utf-8"))
         assert "0228 found a creative_price() that is neither" in str(cm.value)
@@ -405,32 +405,32 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
         d.su(rb)                                                         # twice: harmless
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su(mig)
-        assert _md5(d) == sec_db.CREATIVE_PRICE_0243
+        assert _md5(d) == sec_db.CREATIVE_PRICE_0265
         # A hand edit (a drifted live body): the file refuses it by name and leaves it; the rollback leaves it too and changes nothing.
         body = d.su(f"select pg_get_functiondef('{SIG}'::regprocedure)")[0][0]
         d.su(body.replace("begin\n", "begin\n  -- edited by hand\n", 1))
         drifted = _md5(d)
-        assert drifted not in (sec_db.CREATIVE_PRICE_0228, sec_db.CREATIVE_PRICE_0243)
+        assert drifted not in (sec_db.CREATIVE_PRICE_0228, sec_db.CREATIVE_PRICE_0265)
         with pytest.raises(Exception) as cm:
             d.su(mig)
-        assert "0243 found a creative_price() that is neither 0228's body nor 0243's" in str(cm.value)
+        assert "0265 found a creative_price() that is neither 0228's body nor 0265's" in str(cm.value)
         assert _md5(d) == drifted
         d.su(rb)
-        assert _md5(d) == drifted, "the rollback puts a body back only from 0243's own"
+        assert _md5(d) == drifted, "the rollback puts a body back only from 0265's own"
     finally:
         sec_db.drop_database(admin, name)
 
 
 def test_a_creative_price_handed_to_another_owner_is_refused_by_the_file_and_its_rollback(lab):
-    # Breach 0243 F2: create or replace keeps the owner and the md5 reads only the source, so a security definer whose owner was
+    # Breach 0265 F2: create or replace keeps the owner and the md5 reads only the source, so a security definer whose owner was
     # changed by hand passed the guard, the end state and the rollback. Both end states now name the owner.
     admin = sec_db.admin_dsn()
     name = f"ns_preview_owner_{uuid.uuid4().hex[:8]}"
     base = sec_db.create_database(admin, name)
-    mig = sec_db.MIGRATION_0243.read_text(encoding="utf-8")
-    rb = sec_db.ROLLBACK_0243.read_text(encoding="utf-8")
+    mig = sec_db.MIGRATION_0265.read_text(encoding="utf-8")
+    rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
-        sec_db.apply_files(base, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0243.name])
+        sec_db.apply_files(base, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0265.name])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ns_owner_drift') then "
@@ -438,15 +438,15 @@ def test_a_creative_price_handed_to_another_owner_is_refused_by_the_file_and_its
         d.su(f"alter function {SIG} owner to ns_owner_drift")
         with pytest.raises(Exception) as cm:
             d.su(mig)
-        assert "0243 end state: creative_price is not owned by postgres" in str(cm.value)
+        assert "0265 end state: creative_price is not owned by postgres" in str(cm.value)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228, "the refused apply leaves nothing behind"
         d.su(f"alter function {SIG} owner to postgres")
         d.su(mig)
-        assert _md5(d) == sec_db.CREATIVE_PRICE_0243
+        assert _md5(d) == sec_db.CREATIVE_PRICE_0265
         d.su(f"alter function {SIG} owner to ns_owner_drift")
         with pytest.raises(Exception) as cm:
             d.su(rb)
-        assert "rollback 0243 end state: creative_price is not owned by postgres" in str(cm.value)
-        assert _md5(d) == sec_db.CREATIVE_PRICE_0243, "the refused rollback leaves nothing behind"
+        assert "rollback 0265 end state: creative_price is not owned by postgres" in str(cm.value)
+        assert _md5(d) == sec_db.CREATIVE_PRICE_0265, "the refused rollback leaves nothing behind"
     finally:
         sec_db.drop_database(admin, name)

@@ -136,7 +136,7 @@ class TheRegistry(unittest.TestCase):
             m = REGISTRY[mid]
             with self.subTest(mid=mid):
                 self.assertIsNone(m["terms_gate"])
-                # An operator preview since 0243, which teaches creative_price's preview fallback the figure of the requested
+                # An operator preview since 0265, which teaches creative_price's preview fallback the figure of the requested
                 # size (before it, a dead end: tests/test_preview_price_by_image_size_migration.py; the lab measures both).
                 self.assertIs(m["operator_preview"], True)
                 self.assertEqual(m["pricing"]["variants"]["by"], "image_size")

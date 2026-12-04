@@ -181,10 +181,10 @@ FILM_HUNKS = [
 
 HUNKS = {"creative_params_problem": PARAMS_HUNKS, "creative_price": PRICE_HUNKS, "film_price": FILM_HUNKS}
 #: 0228 (music per request, S6) replaces creative_params_problem and creative_price on purpose, with one marked hunk each on 0218's
-#: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. 0243 (operator preview priced by
+#: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. 0265 (operator preview priced by
 #: picture size, S10) replaces creative_price on 0228's body with two marked hunks; tests/test_preview_price_by_image_size_migration.py
 #: pins that it changes nothing else. Every other later file must not.
-REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0243_preview_price_by_image_size.sql")
+REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0265_preview_price_by_image_size.sql")
 LATER = sorted(p.name for p in MIG.glob("*.sql") if p.name[:4] > "0218" and p.name not in REVIEWED_REPLACERS)
 
 
@@ -375,7 +375,7 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         # 0224's creative_price and 0218's creative_params_problem) and 0230 (which refuses to apply without 0208, out and back with
         # it), in this order: 0218, 0219, 0224, 0228, 0230;
         # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's) and 0239 (on 0236's), last.
-        # 0243 (on 0228's creative_price) is put back after the segment hunks, on its own line after this list.
+        # 0265 (on 0228's creative_price) is put back after the segment hunks, on its own line after this list.
         self.assertRegex(on_0124, r'"0218_creative_prompt_limits\.sql"(,\s*(#[^\n]*\s*)*"0219_oauth_creative_operator_models\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0224_dated_credit_price\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0228_music_per_request_price\.sql")?'

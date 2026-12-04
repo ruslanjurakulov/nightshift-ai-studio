@@ -235,7 +235,7 @@ class Numbering(unittest.TestCase):
         # 0230 replaces only 0208's creative_jobs_geo_gate (the allow-list read), outside these pins.
         # 0231 (cancel audit: cancel_creative_job on 0198's body, one restrictive insert policy on app_audit_log) names nothing
         # these pin.
-        # 0243 (operator preview priced by picture size: two hunks in 0228's creative_price; no table, policy, grant or row) was
+        # 0265 (operator preview priced by picture size: two hunks in 0228's creative_price; no table, policy, grant or row) was
         # reviewed the same way: it names nothing these pin.
         # 0238 (0142's CHECK on model_registry narrowed: a country-listed row may go on sale with an allow-list, once 0230's
         # gate is live; no function, policy, grant or row) was reviewed the same way: it names nothing these pin.
@@ -252,7 +252,7 @@ class Numbering(unittest.TestCase):
         # 0258 adds a Film setting and workspace creation trigger.
         # 0259/0260 scope creative video edits to a saved interval and clip.
         # 0261 adds a read-only Brain lookup without changing these migrations.
-        self.assertEqual([n for n in numbers if n > "0131" and n not in ("0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0226", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0243")], [], "a later number needs its own review of this file's pins")
+        self.assertEqual([n for n in numbers if n > "0131" and n not in ("0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0226", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0265")], [], "a later number needs its own review of this file's pins")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.

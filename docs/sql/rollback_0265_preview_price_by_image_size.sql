@@ -1,23 +1,23 @@
--- rollback_0243_preview_price_by_image_size.sql — undo 0243: 0228's creative_price back byte for byte.
+-- rollback_0265_preview_price_by_image_size.sql — undo 0265: 0228's creative_price back byte for byte.
 --
--- Owner-applied, one transaction. Harmless where 0243 is not on (and run twice): the body is put back only from 0243's own, and any
--- other body is left alone. Where 0243 was on, the end state asserts 0228's body. After it, an operator preview of a model priced by
+-- Owner-applied, one transaction. Harmless where 0265 is not on (and run twice): the body is put back only from 0265's own, and any
+-- other body is left alone. Where 0265 was on, the end state asserts 0228's body. After it, an operator preview of a model priced by
 -- picture size is `unpriced` again: before applying this, take operator_preview off gemini-3-pro-image and gemini-nano-banana-2.1 in
 -- schemas/model_registry.json and run python tools/probe_models.py --sync, or the operator's Studio lists two dead ends.
 -- It writes no row and grants nothing; creative_price stays revoked from every API role.
--- Backslash-free, as 0243 is: 0228's creative_price body is written with @@0243_BACKSLASH@@ and put back with chr(92).
+-- Backslash-free, as 0265 is: 0228's creative_price body is written with @@0265_BACKSLASH@@ and put back with chr(92).
 
 begin;
 set local lock_timeout = '5s';
 
 do $rb$
 begin
-  -- Whether 0243 is on now, for the end state below: a rollback run where 0243 is not on (harmless, by design) asserts nothing.
-  perform set_config('nightshift.rollback_0243_was_on',
+  -- Whether 0265 is on now, for the end state below: a rollback run where 0265 is not on (harmless, by design) asserts nothing.
+  perform set_config('nightshift.rollback_0265_was_on',
                      case when (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
-                                 where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)')) = '9268c201fd930c1f7519cc601118661e'
+                                 where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)')) = '8d0957652bcf8df30fdbb2b7cb81b271'
                           then 'on' else 'off' end, true);
-  if current_setting('nightshift.rollback_0243_was_on', true) = 'on' then
+  if current_setting('nightshift.rollback_0265_was_on', true) = 'on' then
     execute replace($cp0228$create or replace function public.creative_price(
   p_org uuid, p_capability text, p_model text, p_params jsonb
 ) returns jsonb
@@ -208,7 +208,7 @@ begin
   -- A negative prompt only for a model whose adapter puts it in the vendor's request: the registry's takes_negative_prompt, which the
   -- sync copies into spec and modules/model_registry.py checks against the adapter. No statement = does not take one. Blank text is no
   -- negative prompt: only white space, every character Python's str.strip() removes (the worker's test), counts as blank.
-  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0243_BACKSLASH@@t@@0243_BACKSLASH@@n@@0243_BACKSLASH@@u000b@@0243_BACKSLASH@@f@@0243_BACKSLASH@@r@@0243_BACKSLASH@@u001c-@@0243_BACKSLASH@@u001f @@0243_BACKSLASH@@u0085@@0243_BACKSLASH@@u00a0@@0243_BACKSLASH@@u1680@@0243_BACKSLASH@@u2000-@@0243_BACKSLASH@@u200a@@0243_BACKSLASH@@u2028@@0243_BACKSLASH@@u2029@@0243_BACKSLASH@@u202f@@0243_BACKSLASH@@u205f@@0243_BACKSLASH@@u3000]'
+  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0265_BACKSLASH@@t@@0265_BACKSLASH@@n@@0265_BACKSLASH@@u000b@@0265_BACKSLASH@@f@@0265_BACKSLASH@@r@@0265_BACKSLASH@@u001c-@@0265_BACKSLASH@@u001f @@0265_BACKSLASH@@u0085@@0265_BACKSLASH@@u00a0@@0265_BACKSLASH@@u1680@@0265_BACKSLASH@@u2000-@@0265_BACKSLASH@@u200a@@0265_BACKSLASH@@u2028@@0265_BACKSLASH@@u2029@@0265_BACKSLASH@@u202f@@0265_BACKSLASH@@u205f@@0265_BACKSLASH@@u3000]'
      and coalesce(m_spec -> 'takes_negative_prompt', 'false'::jsonb) <> 'true'::jsonb then
     perform public.creative_refuse('negative_prompt_not_supported',
       format('%s does not take a negative prompt; remove it or choose a model that does', mdl), 'NS400');
@@ -220,7 +220,7 @@ begin
               then (m_spec -> 'limits' ->> 'max_prompt_chars')::numeric end;
   if lim > 0 and jsonb_typeof(p_params -> 'prompt') = 'string' then
     units := 2 * char_length(p_params ->> 'prompt')
-             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0243_BACKSLASH@@U00010000-@@0243_BACKSLASH@@U0010FFFF]', '', 'g'));
+             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0265_BACKSLASH@@U00010000-@@0265_BACKSLASH@@U0010FFFF]', '', 'g'));
     if units > lim then
       perform public.creative_refuse('prompt_too_long',
         format('%s character%s over this model''s limit of %s; shorten the prompt', units - lim,
@@ -458,10 +458,10 @@ begin
     -- 0139: a preview says so, and the Studio shows it as the operator's record, never as a price on sale.
     || case when preview then jsonb_build_object('preview', true) else '{}'::jsonb end;
 end
-$$$cp0228$, '@@0243_BACKSLASH@@', chr(92));
+$$$cp0228$, '@@0265_BACKSLASH@@', chr(92));
   else
     -- Said, not silent: a rollback that changed nothing must not read as one that worked (Lens N2).
-    raise notice 'rollback 0243: creative_price is not 0243''s body (md5 %); nothing changed',
+    raise notice 'rollback 0265: creative_price is not 0265''s body (md5 %); nothing changed',
       (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
         where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)'));
   end if;
@@ -470,23 +470,23 @@ $rb$;
 
 revoke all on function public.creative_price(uuid, text, text, jsonb) from public, anon, authenticated, service_role;
 
--- End state, where 0243 was on: creative_price is the body 0243 was written on (0228's).
+-- End state, where 0265 was on: creative_price is the body 0265 was written on (0228's).
 do $rb$
 begin
-  if coalesce(current_setting('nightshift.rollback_0243_was_on', true), 'off') <> 'on' then
+  if coalesce(current_setting('nightshift.rollback_0265_was_on', true), 'off') <> 'on' then
     return;
   end if;
   if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) <> '33bb0ea77aedd1ffc3df339034adc6d3' then
-    raise exception 'rollback 0243 end state: creative_price is not 0228''s body';
+    raise exception 'rollback 0265 end state: creative_price is not 0228''s body';
   end if;
   if has_function_privilege('authenticated', 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE') then
-    raise exception 'rollback 0243 end state: an API role can call creative_price';
+    raise exception 'rollback 0265 end state: an API role can call creative_price';
   end if;
   if (select pg_get_userbyid(proowner) from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure)
      is distinct from 'postgres' then
-    raise exception 'rollback 0243 end state: creative_price is not owned by postgres';
+    raise exception 'rollback 0265 end state: creative_price is not owned by postgres';
   end if;
 end
 $rb$;

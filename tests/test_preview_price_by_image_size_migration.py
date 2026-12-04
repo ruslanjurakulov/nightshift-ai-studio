@@ -1,8 +1,8 @@
-"""supabase/migrations/0243_preview_price_by_image_size.sql: an operator preview of a picture model priced by size is quoted at exactly
+"""supabase/migrations/0265_preview_price_by_image_size.sql: an operator preview of a picture model priced by size is quoted at exactly
 the requested size's reviewed figure, and a size without one stays unpriced. The two cleared Google picture rows are marked
 operator_preview on that basis.
 
-SQL does not run in this suite (tests/security/test_sec_preview_price_by_image_size_0243.py does, against a real Postgres). These pin
+SQL does not run in this suite (tests/security/test_sec_preview_price_by_image_size_0265.py does, against a real Postgres). These pin
 what must not change by accident:
 
 * creative_price is 0228's body plus exactly two marked hunks (undo them and the rest is 0228's executed text byte for byte), and the
@@ -24,18 +24,18 @@ from modules import model_registry as reg
 
 ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / "supabase" / "migrations"
-TEXT = (MIG / "0243_preview_price_by_image_size.sql").read_text(encoding="utf-8")
-ROLLBACK = (ROOT / "docs" / "sql" / "rollback_0243_preview_price_by_image_size.sql").read_text(encoding="utf-8")
+TEXT = (MIG / "0265_preview_price_by_image_size.sql").read_text(encoding="utf-8")
+ROLLBACK = (ROOT / "docs" / "sql" / "rollback_0265_preview_price_by_image_size.sql").read_text(encoding="utf-8")
 M0228 = (MIG / "0228_music_per_request_price.sql").read_text(encoding="utf-8")
 LAB = (ROOT / "tests" / "security" / "sec_db.py").read_text(encoding="utf-8")
 DOCS = (ROOT / "docs" / "MIGRATIONS.md").read_text(encoding="utf-8")
 CODE = "\n".join(line.split("--", 1)[0] for line in TEXT.splitlines())
 
 BEFORE = "33bb0ea77aedd1ffc3df339034adc6d3"   # 0228's creative_price, the live body this file is written on
-AFTER = "9268c201fd930c1f7519cc601118661e"
+AFTER = "8d0957652bcf8df30fdbb2b7cb81b271"
 BS = chr(92)
 
-HUNK_COMMENT = """  -- 0243: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
+HUNK_COMMENT = """  -- 0265: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
   -- figure is vsize's: the size the request named (0208 above refuses a quote of such a model that names none, or one it does not
   -- list), the one the quote names, the job carries and the worker sends as imageSize. A size without its own figure is unpriced:
   -- never another size's figure, never the largest size's, never provider_usd_per_unit.
@@ -60,7 +60,7 @@ def executed_body(text, tag, token):
 
 
 OLD = executed_body(M0228, "cp0228", "@@0228_BACKSLASH@@")
-NEW = executed_body(TEXT, "cp0243", "@@0243_BACKSLASH@@")
+NEW = executed_body(TEXT, "cp0265", "@@0265_BACKSLASH@@")
 
 
 class TheBody(unittest.TestCase):
@@ -109,9 +109,9 @@ class TheBody(unittest.TestCase):
 class TheGuards(unittest.TestCase):
     def test_the_drift_guard_takes_only_0228s_body_or_its_own_and_refuses_by_name(self):
         self.assertIn(f"h <> all (array['{BEFORE}', '{AFTER}'])", TEXT)
-        self.assertIn("0243 found a creative_price() that is neither 0228''s body nor 0243''s (md5 %)", TEXT)
+        self.assertIn("0265 found a creative_price() that is neither 0228''s body nor 0265''s (md5 %)", TEXT)
         # The guard runs before the body is replaced.
-        self.assertLess(TEXT.index("0243 found a creative_price()"), TEXT.index("execute replace($cp0243$"))
+        self.assertLess(TEXT.index("0265 found a creative_price()"), TEXT.index("execute replace($cp0265$"))
         # It folds white space the way every guard here does, without a backslash.
         self.assertIn("md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g'))", TEXT)
         # No older body is accepted: 0224's (0228 not applied) or 0218's.
@@ -123,11 +123,11 @@ class TheGuards(unittest.TestCase):
         self.assertIn(f"<> '{AFTER}' then", end)
         self.assertIn("can call creative_price", end)
         verify = TEXT[TEXT.index("-- Verify (the SQL editor, after applying"):]
-        self.assertIn(f"= '{AFTER}' as price_is_0243s", verify)
+        self.assertIn(f"= '{AFTER}' as price_is_0265s", verify)
         self.assertTrue(all(ln.startswith("--") for ln in verify.splitlines() if ln.strip()))
 
-    def test_the_rollback_puts_0228s_body_back_byte_for_byte_and_only_from_0243s(self):
-        self.assertEqual(executed_body(ROLLBACK, "cp0228", "@@0243_BACKSLASH@@"), OLD)
+    def test_the_rollback_puts_0228s_body_back_byte_for_byte_and_only_from_0265s(self):
+        self.assertEqual(executed_body(ROLLBACK, "cp0228", "@@0265_BACKSLASH@@"), OLD)
         self.assertIn(f"where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)')) = '{AFTER}'", ROLLBACK)
         end = ROLLBACK[ROLLBACK.index("-- End state"):]
         self.assertIn(f"<> '{BEFORE}' then", end)
@@ -138,11 +138,11 @@ class TheGuards(unittest.TestCase):
 
 class NothingElse(unittest.TestCase):
     def test_both_end_states_name_the_owner_and_a_rollback_that_does_nothing_says_so(self):
-        # Breach 0243 F2: the md5 reads only the source; create or replace keeps a hand-changed owner. Lens N2: a no-op is said.
-        self.assertIn("is distinct from 'postgres' then\n    raise exception '0243 end state: creative_price is not owned by postgres'",
+        # Breach 0265 F2: the md5 reads only the source; create or replace keeps a hand-changed owner. Lens N2: a no-op is said.
+        self.assertIn("is distinct from 'postgres' then\n    raise exception '0265 end state: creative_price is not owned by postgres'",
                       TEXT)
-        self.assertIn("raise exception 'rollback 0243 end state: creative_price is not owned by postgres'", ROLLBACK)
-        self.assertIn("raise notice 'rollback 0243: creative_price is not 0243''s body (md5 %); nothing changed'", ROLLBACK)
+        self.assertIn("raise exception 'rollback 0265 end state: creative_price is not owned by postgres'", ROLLBACK)
+        self.assertIn("raise notice 'rollback 0265: creative_price is not 0265''s body (md5 %); nothing changed'", ROLLBACK)
 
     def test_it_writes_no_row_and_grants_nothing(self):
         low = CODE.lower()
@@ -162,7 +162,7 @@ class NothingElse(unittest.TestCase):
             self.assertNotIn(figure, ROLLBACK)
 
     def test_the_number_is_unique(self):
-        self.assertEqual(sorted(p.name for p in MIG.glob("0243_*.sql")), ["0243_preview_price_by_image_size.sql"])
+        self.assertEqual(sorted(p.name for p in MIG.glob("0265_*.sql")), ["0265_preview_price_by_image_size.sql"])
 
 
 def _figure_ok(x):
@@ -184,7 +184,7 @@ class TheRegistry(unittest.TestCase):
                 self.assertIs(e.raw["requires_adult"], True)
                 self.assertTrue(e.raw["blocked_countries"] and e.raw["available_countries"])
                 self.assertEqual(e.raw["pricing"]["variants"]["by"], "image_size")
-                self.assertIn("migration 0243", " ".join(e.raw["terms_notes"]))
+                self.assertIn("migration 0265", " ".join(e.raw["terms_notes"]))
 
     def test_every_size_a_size_priced_preview_lists_has_its_own_figure(self):
         # The Studio offers exactly spec.image_sizes (lib/creative/studio.ts) and 0208 refuses any other: each must be priceable,
@@ -205,29 +205,29 @@ class TheRegistry(unittest.TestCase):
 
 class TheLabAndTheDocs(unittest.TestCase):
     def test_the_lab_knows_the_chain(self):
-        self.assertIn(f'CREATIVE_PRICE_0243 = "{AFTER}"', LAB)
-        self.assertIn('MIGRATION_0243 = MIGRATIONS / "0243_preview_price_by_image_size.sql"', LAB)
-        # 0243 comes off before 0228's rollback, and goes back on after 0228.
+        self.assertIn(f'CREATIVE_PRICE_0265 = "{AFTER}"', LAB)
+        self.assertIn('MIGRATION_0265 = MIGRATIONS / "0265_preview_price_by_image_size.sql"', LAB)
+        # 0265 comes off before 0228's rollback, and goes back on after 0228.
         off = LAB[LAB.index("def take_off_0228("):LAB.index("def put_back_0228(")]
-        self.assertLess(off.index("take_off_0243(conn)"), off.index("rollback_0228_body()"))
-        on = LAB[LAB.index("def put_back_0228("):LAB.index("MIGRATION_0243 =")]
-        self.assertIn("put_back_0243(conn)", on)
+        self.assertLess(off.index("take_off_0265(conn)"), off.index("rollback_0228_body()"))
+        on = LAB[LAB.index("def put_back_0228("):LAB.index("MIGRATION_0265 =")]
+        self.assertIn("put_back_0265(conn)", on)
         r0228 = LAB[LAB.index("def rollback_0228_body("):LAB.index("def has_0228(")]
-        self.assertIn("return rollback_0243_body() + ", r0228)
+        self.assertIn("return rollback_0265_body() + ", r0228)
         for fn in ("has_0159", "has_0208", "has_0218"):
             seg = LAB[LAB.index(f"def {fn}("):]
-            self.assertIn("CREATIVE_PRICE_0243", seg[:seg.index("\ndef ")], fn)
+            self.assertIn("CREATIVE_PRICE_0265", seg[:seg.index("\ndef ")], fn)
         on_0124 = LAB[LAB.index("ON_0124 = ("):]
         on_0124 = on_0124[:on_0124.index(")\n")]
-        self.assertTrue(on_0124.rstrip().endswith('"0243_preview_price_by_image_size.sql"'))
-        self.assertLess(on_0124.index('"0228_music_per_request_price.sql"'), on_0124.index('"0243_preview_price_by_image_size.sql"'))
-        self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0243_preview_price_by_image_size.sql"), '
-                      '"0243_preview_price_by_image_size.sql")', LAB)
+        self.assertTrue(on_0124.rstrip().endswith('"0265_preview_price_by_image_size.sql"'))
+        self.assertLess(on_0124.index('"0228_music_per_request_price.sql"'), on_0124.index('"0265_preview_price_by_image_size.sql"'))
+        self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
+                      '"0265_preview_price_by_image_size.sql")', LAB)
 
     def test_the_docs_describe_it(self):
-        self.assertIn("(0243)", DOCS)
-        section = DOCS[DOCS.index("Operator preview priced by picture size (0243)"):]
-        for needle in ("rollback_0243_preview_price_by_image_size.sql", BEFORE, AFTER, "unpriced", "--sync"):
+        self.assertIn("(0265)", DOCS)
+        section = DOCS[DOCS.index("Operator preview priced by picture size (0265)"):]
+        for needle in ("rollback_0265_preview_price_by_image_size.sql", BEFORE, AFTER, "unpriced", "--sync"):
             self.assertIn(needle, section)
 
 

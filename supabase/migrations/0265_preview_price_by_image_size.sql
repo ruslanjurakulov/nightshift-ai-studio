@@ -1,4 +1,4 @@
--- 0243_preview_price_by_image_size.sql — an operator preview of a picture model priced by size is quoted at that size's vendor cost.
+-- 0265_preview_price_by_image_size.sql — an operator preview of a picture model priced by size is quoted at that size's vendor cost.
 --
 -- *** LIVE ON APPLY. *** Merging this file applies it to the live database. It replaces ONE function that exists there (creative_price,
 -- on 0228's body plus the two hunks listed below) and adds nothing. It writes no row and grants nothing. It changes an answer only for
@@ -27,17 +27,19 @@
 -- creative_operator_preview, not replaced. The country gate (0208 / 0230) still acts on the job a preview creates.
 --
 -- THE HUNKS (tests/test_preview_price_by_image_size_migration.py undoes each one and compares the rest with 0228's body byte for byte):
---   the comment        over the preview rate: four lines say what 0243 reads
+--   the comment        over the preview rate: four lines say what 0265 reads
 --   the preview rate   one more WHEN in 0153's CASE: by image_size, with a settled size, the size's figure. The cast, the
 --                      0 < figure <= 100 test and the rate (figure x 100, margin 0) are 0149's lines, unchanged.
 -- No variable is added: vsize is the one 0208's size settings already set. The 0124 switch line, the 0125 shutdown line, 0139's
 -- creative_operator_preview call, 0218's prompt checks, 0224's dated rate and 0228's music quantity are kept.
 --
 -- REPLACES (md5 drift guard, white space folded; this file accepts ONLY this body, or its own on a replay):
---   creative_price (0228)   before 33bb0ea77aedd1ffc3df339034adc6d3, after 9268c201fd930c1f7519cc601118661e
---   So 0243 applies only after 0228 (which needs 0224, on 0218): on any other body it refuses, by name.
--- NUMBER. 0243 (assigned by Atlas for stream S10). Needs 0139, 0208, 0224 and 0228. Stacked on 0238 (#977), which it does not touch.
--- Backslash-free: the body of creative_price carries 0218's prompt regexes, written as @@0243_BACKSLASH@@ and put back with chr(92)
+--   creative_price (0228)   before 33bb0ea77aedd1ffc3df339034adc6d3, after 8d0957652bcf8df30fdbb2b7cb81b271
+--   So 0265 applies only after 0228 (which needs 0224, on 0218): on any other body it refuses, by name.
+-- NUMBER. 0265 (assigned by Atlas for stream S10). Written as 0243; renumbered after main reached 0261 (0262 is reserved by other
+--   work). Needs 0139, 0208, 0224 and 0228. None of main's 0235 to 0261 replaces creative_price (0259 and 0260 hunk into
+--   creative_params_problem only), so the body it sits on is still 0228's. It touches nothing of 0238's or of any later file.
+-- Backslash-free: the body of creative_price carries 0218's prompt regexes, written as @@0265_BACKSLASH@@ and put back with chr(92)
 --   (0224's and 0228's technique), so the live apply path cannot rewrite them; the end state checks the md5 of what results.
 -- LOCKS AND GRANTS: unchanged. creative_price takes no lock (it is stable) and stays revoked from every API role.
 --
@@ -45,8 +47,8 @@
 --   select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) = '33bb0ea77aedd1ffc3df339034adc6d3' as creative_price_is_0228s
 --     from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure;
 --
--- Rollback: docs/sql/rollback_0243_preview_price_by_image_size.sql (owner-applied; puts 0228's creative_price back byte for byte).
--- Docs: docs/MIGRATIONS.md, "Operator preview priced by picture size (0243)".
+-- Rollback: docs/sql/rollback_0265_preview_price_by_image_size.sql (owner-applied; puts 0228's creative_price back byte for byte).
+-- Docs: docs/MIGRATIONS.md, "Operator preview priced by picture size (0265)".
 
 -- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1).
 set local lock_timeout = '5s';
@@ -59,21 +61,21 @@ begin
      or to_regprocedure('public.credits_per_unit_now(text)') is null
      or to_regprocedure('public.model_past_shutdown(jsonb)') is null
      or to_regprocedure('public.model_is_available(text)') is null then
-    raise exception '0243 needs 0139 (creative_operator_preview), 0224 (credits_per_unit_now), 0125 and 0124: apply them first';
+    raise exception '0265 needs 0139 (creative_operator_preview), 0224 (credits_per_unit_now), 0125 and 0124: apply them first';
   end if;
   select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)');
-  if h is null or h <> all (array['33bb0ea77aedd1ffc3df339034adc6d3', '9268c201fd930c1f7519cc601118661e']) then
-    raise exception '0243 found a creative_price() that is neither 0228''s body nor 0243''s (md5 %): apply 0228 first, or read the live body', h;
+  if h is null or h <> all (array['33bb0ea77aedd1ffc3df339034adc6d3', '8d0957652bcf8df30fdbb2b7cb81b271']) then
+    raise exception '0265 found a creative_price() that is neither 0228''s body nor 0265''s (md5 %): apply 0228 first, or read the live body', h;
   end if;
 end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- creative_price: 0228's body, two marked hunks (0243)
+-- creative_price: 0228's body, two marked hunks (0265)
 -- ───────────────────────────────────────────────────────────────────────────
 
 do $cp$
 begin
-  execute replace($cp0243$create or replace function public.creative_price(
+  execute replace($cp0265$create or replace function public.creative_price(
   p_org uuid, p_capability text, p_model text, p_params jsonb
 ) returns jsonb
   language plpgsql stable security definer set search_path = public, pg_temp as $$
@@ -263,7 +265,7 @@ begin
   -- A negative prompt only for a model whose adapter puts it in the vendor's request: the registry's takes_negative_prompt, which the
   -- sync copies into spec and modules/model_registry.py checks against the adapter. No statement = does not take one. Blank text is no
   -- negative prompt: only white space, every character Python's str.strip() removes (the worker's test), counts as blank.
-  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0243_BACKSLASH@@t@@0243_BACKSLASH@@n@@0243_BACKSLASH@@u000b@@0243_BACKSLASH@@f@@0243_BACKSLASH@@r@@0243_BACKSLASH@@u001c-@@0243_BACKSLASH@@u001f @@0243_BACKSLASH@@u0085@@0243_BACKSLASH@@u00a0@@0243_BACKSLASH@@u1680@@0243_BACKSLASH@@u2000-@@0243_BACKSLASH@@u200a@@0243_BACKSLASH@@u2028@@0243_BACKSLASH@@u2029@@0243_BACKSLASH@@u202f@@0243_BACKSLASH@@u205f@@0243_BACKSLASH@@u3000]'
+  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0265_BACKSLASH@@t@@0265_BACKSLASH@@n@@0265_BACKSLASH@@u000b@@0265_BACKSLASH@@f@@0265_BACKSLASH@@r@@0265_BACKSLASH@@u001c-@@0265_BACKSLASH@@u001f @@0265_BACKSLASH@@u0085@@0265_BACKSLASH@@u00a0@@0265_BACKSLASH@@u1680@@0265_BACKSLASH@@u2000-@@0265_BACKSLASH@@u200a@@0265_BACKSLASH@@u2028@@0265_BACKSLASH@@u2029@@0265_BACKSLASH@@u202f@@0265_BACKSLASH@@u205f@@0265_BACKSLASH@@u3000]'
      and coalesce(m_spec -> 'takes_negative_prompt', 'false'::jsonb) <> 'true'::jsonb then
     perform public.creative_refuse('negative_prompt_not_supported',
       format('%s does not take a negative prompt; remove it or choose a model that does', mdl), 'NS400');
@@ -275,7 +277,7 @@ begin
               then (m_spec -> 'limits' ->> 'max_prompt_chars')::numeric end;
   if lim > 0 and jsonb_typeof(p_params -> 'prompt') = 'string' then
     units := 2 * char_length(p_params ->> 'prompt')
-             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0243_BACKSLASH@@U00010000-@@0243_BACKSLASH@@U0010FFFF]', '', 'g'));
+             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0265_BACKSLASH@@U00010000-@@0265_BACKSLASH@@U0010FFFF]', '', 'g'));
     if units > lim then
       perform public.creative_refuse('prompt_too_long',
         format('%s character%s over this model''s limit of %s; shorten the prompt', units - lim,
@@ -417,7 +419,7 @@ begin
   -- 0153: a model priced by quality states one figure per tier (pricing.variants.prices), and the figure is tier's: the tier the
   -- quality settings above settled on (the request's, else medium when it names none), the one the quote names, the job carries and
   -- the worker sends. A tier without its own figure is unpriced: never another tier's figure, never provider_usd_per_unit.
-  -- 0243: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
+  -- 0265: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
   -- figure is vsize's: the size the request named (0208 above refuses a quote of such a model that names none, or one it does not
   -- list), the one the quote names, the job carries and the worker sends as imageSize. A size without its own figure is unpriced:
   -- never another size's figure, never the largest size's, never provider_usd_per_unit.
@@ -519,7 +521,7 @@ begin
     -- 0139: a preview says so, and the Studio shows it as the operator's record, never as a price on sale.
     || case when preview then jsonb_build_object('preview', true) else '{}'::jsonb end;
 end
-$$$cp0243$, '@@0243_BACKSLASH@@', chr(92));
+$$$cp0265$, '@@0265_BACKSLASH@@', chr(92));
 end
 $cp$;
 
@@ -535,41 +537,41 @@ declare
   def text;
   r   record;
 begin
-  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fn) <> '9268c201fd930c1f7519cc601118661e' then
-    raise exception '0243 end state: creative_price is not 0243''s body';
+  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = fn) <> '8d0957652bcf8df30fdbb2b7cb81b271' then
+    raise exception '0265 end state: creative_price is not 0265''s body';
   end if;
   for r in select * from unnest(array['anon', 'authenticated', 'service_role']) role_ loop
     if has_function_privilege(r.role_, 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE') then
-      raise exception '0243 end state: % can call creative_price', r.role_;
+      raise exception '0265 end state: % can call creative_price', r.role_;
     end if;
   end loop;
   if exists (select 1 from pg_proc p where p.oid = fn and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0))) then
-    raise exception '0243 end state: creative_price is executable by public';
+    raise exception '0265 end state: creative_price is executable by public';
   end if;
   if not exists (select 1 from pg_proc p where p.oid = fn and p.prosecdef and p.proconfig @> array['search_path=public, pg_temp']) then
-    raise exception '0243 end state: creative_price is not security definer with a pinned search_path';
+    raise exception '0265 end state: creative_price is not security definer with a pinned search_path';
   end if;
   -- create or replace keeps the owner, and the md5 reads only the source: a security definer handed to another role would pass
-  -- both (Breach 0243 F2). postgres owns it live (read 2026-11-28), as 0164 checks for its own definers.
+  -- both (Breach 0265 F2). postgres owns it live (read 2026-11-28), as 0164 checks for its own definers.
   if (select pg_get_userbyid(p.proowner) from pg_proc p where p.oid = fn) is distinct from 'postgres' then
-    raise exception '0243 end state: creative_price is not owned by postgres';
+    raise exception '0265 end state: creative_price is not owned by postgres';
   end if;
   -- The guards every creative_price keeps (0124's switch, 0125's date, 0224's dated rate) and the preview reached only through 0139's rule.
   def := pg_get_functiondef(fn);
   if position('model_is_available' in def) = 0 or position('model_past_shutdown' in def) = 0
      or position('creative_operator_preview' in def) = 0 or position('credits_per_unit_now' in def) = 0 then
-    raise exception '0243 end state: creative_price lost a guard';
+    raise exception '0265 end state: creative_price lost a guard';
   end if;
   -- Nothing is on sale because of this file: it writes no price and changes no availability.
   if exists (select 1 from public.model_registry where availability in ('beta', 'ga') and coalesce(spec ->> 'terms_gate', '') <> '') then
-    raise exception '0243 end state: a terms-gated model is on sale';
+    raise exception '0265 end state: a terms-gated model is on sale';
   end if;
 end $$;
 
 -- Verify (the SQL editor, after applying; every column should read true):
 --   select
 --     (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---       where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) = '9268c201fd930c1f7519cc601118661e' as price_is_0243s,
+--       where oid = 'public.creative_price(uuid,text,text,jsonb)'::regprocedure) = '8d0957652bcf8df30fdbb2b7cb81b271' as price_is_0265s,
 --     position('creative_operator_preview' in pg_get_functiondef('public.creative_price(uuid,text,text,jsonb)'::regprocedure)) > 0
 --       and position('model_past_shutdown' in pg_get_functiondef('public.creative_price(uuid,text,text,jsonb)'::regprocedure)) > 0
 --       and position('model_is_available' in pg_get_functiondef('public.creative_price(uuid,text,text,jsonb)'::regprocedure)) > 0 as guards_kept,

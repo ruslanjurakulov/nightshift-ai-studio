@@ -3378,8 +3378,8 @@ database doors it used.
   in the exempt organization, `image_size` 1K, answered `NS400 unpriced` for both. Marking them would list two dead ends in the
   operator's Studio, which `tests/test_preview_price_by_quality_migration.py` (NoPreviewIsADeadEnd) and
   `tests/test_preview_price_by_resolution_migration.py` refuse. The way forward is a later migration that extends the preview
-  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0243 does
-  exactly that, and sets the mark: see "Operator preview priced by picture size (0243)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
+  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0265 does
+  exactly that, and sets the mark: see "Operator preview priced by picture size (0265)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
   carry no visitor, so the gate refuses them for these rows (`country_unverified`, 0208): a film's key frames on these models are
   refused even once priced, until a take carries a claim, and Film's own model check needs S2's 0235 (not on main). Opening for
   sale (`beta`/`ga` plus a `credit_prices` row) stays the owner's act.
@@ -3601,9 +3601,10 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
-## Operator preview priced by picture size (0243)
+## Operator preview priced by picture size (0265)
 
-0243 (`0243_preview_price_by_image_size.sql`, stream S10, stacked on 0238) replaces ONE function, `creative_price`, on 0228's body,
+0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
+reserved by other work) replaces ONE function, `creative_price`, on 0228's body,
 with two marked hunks. It writes no row, grants nothing and opens nothing for sale.
 
 - **Evidence.** 0208 sells a model priced by size (`spec.pricing.variants.by = image_size`) only at the size the request names, by
@@ -3619,18 +3620,18 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   figure, never the largest size's, never `provider_usd_per_unit` (CLAUDE.md #4, #5). 0149's cast, bounds and rate (figure x 100,
   margin 0) are unchanged; a `credit_prices` row for the size still wins; who may preview is still 0139's rule.
 - **Drift guard.** Accepts only 0228's `creative_price` (`33bb0ea77aedd1ffc3df339034adc6d3`) or its own
-  (`9268c201fd930c1f7519cc601118661e`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
+  (`8d0957652bcf8df30fdbb2b7cb81b271`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
   (0224's and 0228's `@@..._BACKSLASH@@` plus `chr(92)` technique).
 - **Registry.** Both Google rows gain `"operator_preview": true` and a dated `terms_notes` record. `terms_gate` stays null,
   `api_exposure` stays `web_only`, availability stays `hidden` (the database's), no credit price is added. The repo states no new
   figure: the per-size figures are the ones the rows already carried.
-- **Owner steps.** Apply 0243 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0243 lists two
+- **Owner steps.** Apply 0265 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0265 lists two
   dead ends in the operator's Studio (every preview quote `unpriced`). The rows still need a passing probe (`verified_at`) before
   `creative_price` quotes them at all, and a preview job still needs the web server's signed country (0208 / 0230). Customer
   per-size prices (`credit_prices` rows `model_gemini_3_pro_image_image_1k` ...) remain the owner's later act.
-- **Undo.** `docs/sql/rollback_0243_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
-  byte, only from 0243's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
-  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0243 before 0228.
-- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0243.py`
-  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0243` inside `take_off_0228`, `put_back_0243` after
-  `put_back_0228`, 0243 last in `ON_0156`, `ON_0139` and `ON_0124`).
+- **Undo.** `docs/sql/rollback_0265_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
+  byte, only from 0265's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
+  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0265 before 0228.
+- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0265.py`
+  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
+  `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
