@@ -325,6 +325,8 @@ describe("coerceAccountSummary", () => {
     expect(coerceAccountSummary({ unavailableYoutubeChannelIds: "c1" })?.unavailableYoutubeChannelIds).toBeUndefined();
     expect(coerceAccountSummary({ accounts: [] })?.socialAccountsUnavailable).toBeUndefined();
     expect(coerceAccountSummary({ accounts: [] })?.unavailableYoutubeChannelIds).toBeUndefined();
+    expect(coerceAccountSummary({ youtubeUnavailable: true })?.youtubeUnavailable).toBe(true);
+    expect(coerceAccountSummary({ youtubeUnavailable: "true" })?.youtubeUnavailable).toBeUndefined();
   });
 
   it("keeps real values and turns anything malformed into unknown / —", () => {

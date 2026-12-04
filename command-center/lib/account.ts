@@ -167,6 +167,8 @@ export interface AccountSummary {
   socialAccountsUnavailable?: true;
   /** YouTube channels with no Vault row whose legacy credential read failed. */
   unavailableYoutubeChannelIds?: string[];
+  /** The workspace's YouTube channels could not be listed: whether there are any is unknown. */
+  youtubeUnavailable?: true;
   /** Instagram / TikTok: true when the deployment has that platform's app
    *  keys, so the panel links to Connect instead of "coming soon". */
   connectable: { instagram: boolean; tiktok: boolean };
@@ -204,6 +206,7 @@ export function coerceAccountSummary(data: unknown): AccountSummary | null {
     connectable,
     ...(d.socialAccountsUnavailable === true ? { socialAccountsUnavailable: true } : {}),
     ...(unavailableYoutubeChannelIds.length ? { unavailableYoutubeChannelIds } : {}),
+    ...(d.youtubeUnavailable === true ? { youtubeUnavailable: true } : {}),
   };
 }
 

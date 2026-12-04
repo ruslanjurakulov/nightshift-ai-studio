@@ -126,7 +126,8 @@ export async function fetchSocialAccount(accountId: string): Promise<SocialAccou
 export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; readFailed: boolean; rows: SocialAccount[] }> {
   if (!orgId) return { available: false, readFailed: false, rows: [] };
   const supabase = await createClient();
-  if (!supabase) return { available: false, readFailed: false, rows: [] };
+  // No client is a read that could not happen, not a workspace without the feature.
+  if (!supabase) return { available: false, readFailed: true, rows: [] };
   try {
     const { data, error } = await selectAccounts((cols) =>
       supabase
@@ -150,7 +151,10 @@ export async function fetchSocialAccounts(orgId: string | null): Promise<{ avail
  */
 export async function readConnectedSocialAccounts(): Promise<{ available: boolean; accounts: ConnectedSocialAccount[] }> {
   const org = await getOrgContext();
+  // The membership lookup failed: which organization's accounts these are is unknown, so nothing is claimed.
+  if (org.unavailable) return { available: false, accounts: [] };
   if (!org.supported || !org.current) return { available: true, accounts: [] };
-  const { available, rows } = await fetchSocialAccounts(org.current.id);
-  return { available, accounts: toConnectedAccounts(rows) };
+  const { readFailed, rows } = await fetchSocialAccounts(org.current.id);
+  // 0028 not applied is the platforms' "not set up" placeholder (as before), not a failure to retry.
+  return { available: !readFailed, accounts: toConnectedAccounts(rows) };
 }

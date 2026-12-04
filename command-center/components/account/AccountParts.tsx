@@ -100,7 +100,7 @@ export function AccountSummaryRefresh({
   if (state === "failed") {
     message = t.account.loadFailed;
   } else if (state === "ready" && data) {
-    const youtubeReadFailed = Boolean(data.unavailableYoutubeChannelIds?.length);
+    const youtubeReadFailed = Boolean(data.unavailableYoutubeChannelIds?.length) || data.youtubeUnavailable === true;
     if (youtubeReadFailed && data.socialAccountsUnavailable) {
       message = t.account.publishingConnectionsLoadFailed;
     } else if (youtubeReadFailed) {
@@ -210,7 +210,7 @@ export function ConnectedAccountsList({
             />
           );
         }
-        const unavailable = row.platform !== "youtube" && data?.socialAccountsUnavailable;
+        const unavailable = row.platform === "youtube" ? data?.youtubeUnavailable : data?.socialAccountsUnavailable;
         return (
           <PlaceholderRow
             key={`p:${row.platform}`}

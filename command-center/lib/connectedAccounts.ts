@@ -91,21 +91,37 @@ export async function readConnectedAccountDetails() {
     accounts: [...youtube.accounts, ...social.accounts],
     socialAccountsUnavailable: !social.available,
     unavailableYoutubeChannelIds: youtube.unavailableChannelIds,
+    youtubeUnavailable: youtube.unavailable,
   };
 }
 
-async function readYoutubeAccounts(): Promise<{ accounts: ConnectedAccount[]; unavailableChannelIds: string[] }> {
-  const { channels, credentials, credentialsReadFailed } = await getChannelContext();
-  if (channels.length === 0) return { accounts: [], unavailableChannelIds: [] };
+async function readYoutubeAccounts(): Promise<{
+  accounts: ConnectedAccount[];
+  unavailableChannelIds: string[];
+  /** The channel list itself could not be read: "no YouTube channel" would be a guess. */
+  unavailable: boolean;
+}> {
+  const { channels, credentials, credentialsReadFailed, channelListFailed } = await getChannelContext();
+  if (channelListFailed) return { accounts: [], unavailableChannelIds: [], unavailable: true };
+  if (channels.length === 0) return { accounts: [], unavailableChannelIds: [], unavailable: false };
   const tokens = await fetchTokenStatuses();
   const tokenRows = tokens.available ? tokens.rows : null;
   const verifiedChannels = new Set(tokenRows?.map((token) => token.channel_id));
-  // A Vault row is conclusive. A channel without one relies on the legacy credential read.
-  const unavailableChannelIds = credentialsReadFailed
-    ? channels.filter((channel) => !verifiedChannels.has(channel.channel_id)).map((channel) => channel.channel_id)
-    : [];
+  // A Vault row is conclusive. A channel without one relies on the legacy credential read; when that read failed,
+  // or channel_token_status failed (a Vault-only channel has no health row to fall back on), the answer is unknown,
+  // never "not connected".
+  const hasHealth = (id: string) =>
+    !credentialsReadFailed && credentials.some((r) => r.channel_id === id && r.provider === "youtube");
+  const unavailableChannelIds = channels
+    .filter((channel) => {
+      if (verifiedChannels.has(channel.channel_id)) return false;
+      if (credentialsReadFailed) return true;
+      return tokens.readFailed && !hasHealth(channel.channel_id);
+    })
+    .map((channel) => channel.channel_id);
   return {
     accounts: youtubeAccounts(channels, credentials, tokenRows),
     unavailableChannelIds,
+    unavailable: false,
   };
 }

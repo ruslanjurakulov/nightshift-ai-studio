@@ -229,6 +229,18 @@ describe("Settings → Account", () => {
     expect(document.activeElement).toBe(retry);
   });
 
+  it("never says 'no YouTube channel' or offers Connect when the channel list could not be read", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...SUMMARY, accounts: [], youtubeUnavailable: true })));
+    render(wrap(<AccountMenu email={EMAIL} />));
+    fireEvent.click(screen.getByRole("button", { name: en.account.open }));
+    const panel = within(screen.getByRole("dialog"));
+    await panel.findByText(en.account.youtubeConnectionsLoadFailed);
+    expect(panel.queryByText(en.account.noYoutube)).toBeNull();
+    const youtube = within(panel.getByText("YouTube").closest("li")!);
+    expect(youtube.queryByRole("link", { name: en.account.connect })).toBeNull();
+    expect(panel.getByRole("button", { name: en.common.retry })).toBeTruthy();
+  });
+
   it("keeps a YouTube channel visible with an unknown connection until retry succeeds", async () => {
     const tiktok = { platform: "tiktok", id: "t1", name: "TikTok Account", avatarUrl: null, connected: true };
     const known = { ...SUMMARY.accounts[0], id: "UC2", name: "Second YouTube Channel" };
