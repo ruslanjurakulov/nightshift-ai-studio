@@ -331,6 +331,23 @@ describe("BulkPay (pay all providers)", () => {
     expect(JSON.parse(request.body)).toEqual({ provider: "a", include_in_bulk: false });
   });
 
+  it("starts a clipped payment confirmation at its heading and records nothing on cancel", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, 200, this.tagName === "BUTTON" ? 140 : 100);
+    });
+    try {
+      render(<BulkPay providers={providers} onDone={h.refresh} />);
+      await tap(screen.getByRole("button", { name: new RegExp(en.billing.bulkPay) }));
+      await tap(screen.getByRole("button", { name: en.billing.payDone }));
+      expect(document.activeElement).toBe(within(sheet()).getByRole("heading"));
+      await tap(within(sheet()).getByRole("button", { name: en.ux.confirmCancel }));
+      expect(topups()).toHaveLength(0);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
   it("walks with a frozen list: controls lock, the sheet names provider and amount, a double tap records once", async () => {
     const { BulkPay } = await import("../components/billing/TopupControls");
     let finish: (v: unknown) => void = () => {};
