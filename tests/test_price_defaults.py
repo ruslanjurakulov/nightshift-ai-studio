@@ -37,7 +37,10 @@ EARLIER_SEEDS = (
     SQL / "prices_corrections_2026_10_01.sql",
     MIGRATIONS / "0030_paid_downloads.sql",
     MIGRATIONS / "0070_video_price_variants.sql",
-    # 0274: Lyria 3.5's one track, the owner's price (S6), written by the migration that exempts music from job_minimum.
+    # 0274: Lyria 3.5's one track, the owner's price (S6), written by the migration that exempts music from job_minimum. It left
+    # UNPRICED_ON_PURPOSE below on one condition that only process can hold (SQL cannot see it): 0274 is merged (merging applies it
+    # live) only after the vocal-activity check (#1000) and its music-check service are live and the paid Lyria probe passed. Until
+    # then this seed is unmerged and the unit unpriced, as the entry said.
     MIGRATIONS / "0274_music_price_exempt_from_minimum.sql",
 )
 

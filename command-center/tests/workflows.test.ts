@@ -71,3 +71,20 @@ describe("workflow words", () => {
     expect(all).not.toMatch(/\b(owner|editor|viewer|openai|gemini|runway|kling|veo|flux)\b/i);
   });
 });
+
+describe("a workflow that holds more than its total (0274)", () => {
+  const steps = [
+    { step_index: 0, capability: "music", model: "m", priced: true, credits: 24, hold: 30 },
+    { step_index: 1, capability: "music", model: "m", priced: true, credits: 24, hold: 30 },
+  ];
+  it("reads the database's peak and blocks the run when available is below it, not only below the total", () => {
+    const q = coerceQuote({ workflow_id: "w", version: 1, steps, total: 48, needs: 54, exempt: false, available: 50 });
+    expect(q?.needs).toBe(54);
+    expect(runBlock(q)).toBe("insufficient");
+    expect(runBlock(coerceQuote({ workflow_id: "w", version: 1, steps, total: 48, needs: 54, exempt: false, available: 54 }))).toBeNull();
+  });
+  it("a missing or smaller peak is the total, never a smaller number", () => {
+    expect(coerceQuote({ workflow_id: "w", version: 1, steps, total: 48, exempt: false, available: 50 })?.needs).toBe(48);
+    expect(coerceQuote({ workflow_id: "w", version: 1, steps, total: 48, needs: 10, exempt: false, available: 50 })?.needs).toBe(48);
+  });
+});

@@ -3747,53 +3747,65 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
 ## Music is exempt from job_minimum; Lyria 3.5 sells at 24 credits a track (0274)
 
-0274 (`0274_music_price_exempt_from_minimum.sql`, stream S6; number assigned by Atlas) is **live on apply**. It is stacked on 0267
-and must be applied after it. It replaces two functions, writes one `credit_prices` row and one `model_registry` value, and changes
-no grant. No other capability's quote, hold or charge moves.
+> **Merge order (merging applies it live):** do not merge 0274 until (1) #1000, the vocal-activity check on every Lyria track, is
+> merged and deployed, (2) the music-check service it calls is live for the worker, and (3) the paid Lyria probe
+> (`tools/lyria_vocal_probe.py`) has run and passed. SQL cannot see any of the three (the probe writes only to its Actions log; the
+> check is a worker-side service with no migration; a successful `model_probe_runs` row could predate #1000), so the file's guard
+> cannot enforce them: the rule heads the migration and its PR. 0267 (#984) must be live first.
+
+0274 (`0274_music_price_exempt_from_minimum.sql`, stream S6; number assigned by Atlas) is **live on apply**. It replaces six
+functions, writes one `credit_prices` row and one `model_registry` value, and changes no grant. No other capability's quote, hold
+or charge moves.
 
 - **The owner's decision** (relayed by Atlas): google-lyria-3.5 sells at 24 credits a track; music is exempt from the per-job
   minimum (option B), so the quote is the price; the hold is the price raised to `job_minimum`, because `reserve_credits` refuses
   any hold below it; the model is open to every plan.
-- **Evidence** (main through 0261 plus 0267). `creative_price` (0228's body) raised every positive price to
+- **Evidence** (main through 0277 plus 0267). `creative_price` (0265's body, on 0228's) raised every positive price to
   `credits_round_up(job_minimum)`. `create_creative_job` (0231's body) held exactly the quote and wrote it as `quoted_credits`.
   `finish_creative_job` (0126) captures at most `quoted_credits` and `capture_credits` (0020) releases the rest of the hold; a
-  failure, cancel or expiry releases all of it. The brand scan (0226) already holds `greatest(price, job_minimum)` and captures
-  the price.
+  failure, cancel or expiry releases all of it. Three readers took the quote for the hold (Lens M1, Breach BR-S6P-01..03): a failed
+  job's notification (`credits_returned`), the operator margin report (`credits_released`) and a workflow's start check (available
+  against the sum of prices).
 - **Change.**
-  - `creative_price`: 0228's body, three marked hunks. For `music` the price is not raised; the quote says `minimum: 0` and
+  - `creative_price`: 0265's body, three marked hunks. For `music` the price is not raised; the quote says `minimum: 0` and
     carries `hold` = greatest(price, job_minimum). Every other capability is raised as before and its quote has no `hold`.
   - `create_creative_job`: 0231's body, two marked hunks. It holds greatest(price, the quote's `hold`); `quoted_credits`,
     `routed_credits`, the max-credits check and the job log keep the price. Writing the hold into `quoted_credits` would charge it.
+  - `notify_creative_job_ended` (0064's body): `credits_returned` is the reservation's amount (read inside the update that
+    `creative_end_locked` releases right after), not `quoted_credits`; no reservation on record names no figure.
+  - `operator_margin_report` (0063's body): `credits_released` sums a released job's `release` rows in `credit_transactions`.
+  - `workflow_quote_steps` (0187's body): a step whose quote names a hold carries it, and the answer carries `needs` = the largest
+    "earlier steps' prices + this step's hold" (steps are held one at a time, after the earlier ones were charged) only where it
+    is above `total`. Two tracks: total 48, needs 54.
+  - `start_workflow_run` (0226's body): available is compared with `coalesce(needs, total)`; the NS402 detail names it.
   - `credit_prices`: `model_google_lyria_3_5_request` = 8 credits per request with margin 2.0, which `creative_price` sells at
     8 x (1 + 2.0) = 24. Inserted, or updated with a NOTICE naming the earlier figures (credits only).
-  - `model_registry`: google-lyria-3.5's entitlement becomes NULL, which every reader takes as "any" (`creative_price`, the API
-    and connected-assistant lists, the app). `schemas/model_registry.json` says null too: its schema allows null or
-    `models_<output>:<tier>`, never the word `any`, and the sync copies the column.
-  - With `job_minimum` at 30 (the live value the docs record; the seed file says 1): a track is quoted 24, held 30, charged 24,
-    6 released; a failed track releases all 30. A workspace with 24 to 29 credits available sees the 24-credit quote with its
-    `hold` of 30, and the create is refused NS402 with `needed=30`; nothing is held.
+  - `model_registry`: google-lyria-3.5's entitlement becomes NULL (read as "any" everywhere), as `schemas/model_registry.json` says.
+  - Not changed, on purpose: the API and the connected assistants never quote music (0267), so `oauth_creative_quote_json`, the MCP
+    quote text, the OpenAPI quote schema and 0219's NS402 detail never meet a hold.
+  - With `job_minimum` at 30: a track is quoted 24, held 30, charged 24, 6 released; a failed track releases all 30 and its
+    notification says 30. The Studio shows "holds 30 while it runs; 6 come back" and compares available with the hold.
 - **Guard.** 0230's comment-cut fingerprint; each body must be the earlier one or 0274's own (a replay is a no-op), and
-  `sellable_models('music', 'web')` must not raise 22023 (0267 applied). No backslash: `creative_price`'s prompt regexes are written
-  as `@@0274_BACKSLASH@@` and put back with `chr(92)`.
-  - `creative_price`: 0228's `1a684c0853ea1851223265336c09cc85` -> 0274's `585c4a6ad777b9103bf80ea53997b5f8` (folded only
-    `33bb0ea77aedd1ffc3df339034adc6d3` -> `836bb0c310a702aa67ee1d5b5ec6c676`).
-  - `create_creative_job`: 0231's `bb7c09fade56559b257d0ddb606d043d` -> 0274's `a965207a7bf3b1c7402cfbfe208d346c` (folded only
-    `88c83aa87050731c96ce8a0a5bb28b0a` -> `82e7be2c705d4e42ee411474a71080c9`).
-- **End state.** Both bodies and their definer settings and grants; `credits_per_unit_now` of the unit is 8 (a dated price in
+  `sellable_models('music', 'web')` must not raise 22023 (0267 applied). No backslash (`@@0274_BACKSLASH@@` and `chr(92)`).
+  - `creative_price`: 0265's `41f905d22c0af2b950ad856f8d8d4a7e` -> 0274's `31b728b0f6714044bc5f5808bcdbb929` (folded only
+    `8d0957652bcf8df30fdbb2b7cb81b271` -> `bd0fe49f1fadb4c0bf6736495568a5fe`).
+  - `create_creative_job`: 0231's `bb7c09fade56559b257d0ddb606d043d` -> 0274's `a965207a7bf3b1c7402cfbfe208d346c`.
+  - `notify_creative_job_ended`: 0064's `b9a8aabe9371f4653ce50ddcd6feb9bf` -> `f525a46443a469e3c9a1449f500296c9`.
+  - `operator_margin_report`: 0063's `9d8f1d6c20f5144d9cbbaa2089100a8b` -> `0ca53ced104d96cc1f791e1e8d6b6371`.
+  - `workflow_quote_steps`: 0187's `5e9f15bb2e1019568f9cc0e24433e178` -> `b5e27fd54f9f06c3a089437489deb704`.
+  - `start_workflow_run`: 0226's `b0a9e7fbe96d4ce89ad98698e75ff001` -> `cf5e20876893a9631e7963e1a6e4a465`.
+- **End state.** The six bodies, their definer settings and grants; `credits_per_unit_now` of the unit is 8 (a dated price in
   `credit_price_schedule` in force would win, so the file refuses that); Lyria needs no entitlement.
-- **Order.** Apply by hand after 0267 (so after 0228, 0230, 0231, 0238 and everything through 0261). A replay of 0228 or 0231
-  refuses while 0274 is on (their guards).
 - **Undo.** `docs/sql/rollback_0274_music_price_exempt_from_minimum.sql` (owner-applied): refuses a body that is neither 0274's
-  nor the earlier one, **refuses, naming them, while a music job holds credits** (let them finish or cancel them), puts 0228's
-  and 0231's bodies back verbatim, deletes the price row only while it is still 0274's (8 / 2.0; one the owner changed since is
-  left and named), and puts `models_audio:premium` back. Revert `schemas/model_registry.json` with it, or the next sync opens the
-  model to every plan again. Emergency: hide the model first (`availability = 'hidden'`), which stops new holds at once.
-- **Owner step.** Apply 0274 in the SQL editor (one transaction) after 0267 is live, read the NOTICE (it names the hold a track
-  takes with the live `job_minimum`), then run the Verify query at the end of the file: every column reads true, and
-  `job_minimum_is_the_hold_floor` shows the minimum.
-- **Tests.** `tests/test_music_price_exempt_migration.py` (static: the hunks, the hashes, the rollback, no vendor figures) and
-  `tests/security/test_sec_music_price_0274.py` (a real PostgreSQL: hold 30, quote 24, charge 24, 6 back; a failed or cancelled
-  track gives all 30 back; no charge above the quote; a duplicate submit holds once; 25 available is refused for a hold of 30;
-  image, clip and voice quotes identical to 0228's body; a plan without premium audio makes a track; rollback, replay, drift).
-  Contract `tests/security/sec_music_price_0274.py`. `sec_db.take_off_0231` and `rollback_0228_body` take 0274 off first;
-  `put_back_0228`, `put_back_0231` and `put_back_0267` put it back.
+  nor the earlier one; locks `credit_accounts` and `credit_reservations` in SHARE mode (BR-S6P-04: a create in flight makes it wait
+  and give up at `lock_timeout`, changing nothing), then **refuses, naming them, while a music job holds credits**; puts the six
+  earlier bodies back verbatim; deletes the price row only while it is 8 / 2.0 (one the owner changed since is left and named). A
+  row that existed before 0274 and that 0274 overwrote is deleted, not restored: its earlier figures are in 0274's apply-time
+  NOTICE. Puts `models_audio:premium` back; revert `schemas/model_registry.json` with it. Emergency: hide the model first.
+- **Owner step.** Only under the merge-order rule above. Read the NOTICE (the hold a track takes with the live `job_minimum`, and
+  any earlier price row), then run the Verify query at the end of the file: every md5 column reads true.
+- **Tests.** `tests/test_music_price_exempt_migration.py` (static: every hunk, hash, the rollback, the merge-order rule, no vendor
+  figures), `tests/security/test_sec_music_price_0274.py` and `tests/security/test_sec_breach_music_price_0274.py` (a real
+  PostgreSQL: hold 30, quote 24, charge 24; the notification, the report and the workflow peak; the rollback's lock).
+  `sec_db.take_off_0265`/`take_off_0231` take 0274 off first; `put_back_0265`, `put_back_0228`, `put_back_0231` and
+  `put_back_0267` put it back.

@@ -16,8 +16,10 @@ What would break, and which test says so:
 
 The terms gate is NOT a hard barrier: since 0227 the owner clears it with one in-app action (owner_accept_model_terms), and a
 named probe verifies the row. After that the credit price is the last thing the database enforces (and, for Lyria, 0142's
-countries CHECK). Sonilo's written answer on its terms and the owner's legal sign-off are process preconditions no code enforces:
-no credit price may be written before them. Lyria's price is the owner's decision, written by 0274 (24 credits a track, every plan).
+countries CHECK). The vocal-activity check (Lyria), Sonilo's written answer on its terms and the owner's legal sign-off are process
+preconditions no code enforces: no credit price may be written before them. Lyria's price is the owner's decision (24 credits a
+track, every plan), written by 0274 alone, whose merge-order rule is Lyria's precondition: not merged (merging applies it live)
+until the vocal check (#1000) and its music-check service are live and the paid Lyria probe has passed.
 
 Runs in its own scratch databases (they commit).
 """

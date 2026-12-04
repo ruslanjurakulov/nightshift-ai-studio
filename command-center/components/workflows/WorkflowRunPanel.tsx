@@ -212,7 +212,7 @@ export function WorkflowRunPanel({
             ) : null}
             {block === "insufficient" && total !== null ? (
               <p role="alert" className="m-0 flex flex-wrap items-center gap-3 text-sm text-[var(--color-fail)]">
-                {fmt(r.notEnough, { have: formatCredits(state.quote.available, locale), need: formatCredits(total, locale) })}
+                {fmt(r.notEnough, { have: formatCredits(state.quote.available, locale), need: formatCredits(state.quote.needs ?? total, locale) })}
                 <Link href={path("/credits")} className="btn-sky ghost pill px-4 py-2 text-sm">
                   {r.addCredits}
                 </Link>
@@ -221,6 +221,11 @@ export function WorkflowRunPanel({
             {block === null && !state.quote.exempt && state.quote.available !== null ? (
               <p className="m-0 text-sm text-[var(--color-muted)]">
                 {fmt(r.available, { n: formatCredits(state.quote.available, locale) })}
+              </p>
+            ) : null}
+            {total !== null && state.quote.needs !== null && state.quote.needs > total ? (
+              <p className="m-0 text-sm text-[var(--color-muted)]" data-testid="workflow-needs-note">
+                {fmt(r.needsNote, { needs: formatCredits(state.quote.needs, locale), total: formatCredits(total, locale) })}
               </p>
             ) : null}
             <p className="m-0 text-sm text-[var(--color-muted)]">{r.holdNote}</p>

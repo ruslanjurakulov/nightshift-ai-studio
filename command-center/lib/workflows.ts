@@ -143,6 +143,9 @@ export interface WorkflowQuote {
   unpriced_steps: number[];
   exempt: boolean;
   available: number | null;
+  /** What the run needs available at its peak (0274: the earlier steps' prices plus a step's hold above its price); equals total
+   * when no step holds more than its price. null whenever total is. */
+  needs: number | null;
 }
 
 /**
@@ -181,6 +184,8 @@ export function coerceQuote(data: unknown): WorkflowQuote | null {
     unpriced_steps: steps.filter((s) => !s.priced).map((s) => s.step_index),
     exempt: q.exempt === true,
     available: num(q.available),
+    // Only a figure at or above the real total is read as the peak; anything else is the total (never a smaller number).
+    needs: total === null ? null : (() => { const n = num(q.needs); return n !== null && n >= total ? n : total; })(),
   };
 }
 
@@ -188,7 +193,7 @@ export function coerceQuote(data: unknown): WorkflowQuote | null {
 export type RunBlock = "unpriced" | "insufficient" | null;
 export function runBlock(q: WorkflowQuote | null): RunBlock {
   if (!q || q.total === null || !q.priced) return "unpriced";
-  if (!q.exempt && q.available !== null && q.available < q.total) return "insufficient";
+  if (!q.exempt && q.available !== null && q.available < (q.needs ?? q.total)) return "insufficient";
   return null;
 }
 

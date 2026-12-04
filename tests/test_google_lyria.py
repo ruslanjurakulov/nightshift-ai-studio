@@ -191,6 +191,12 @@ class RegistryEntryTests(unittest.TestCase):
         # 8 credits a request with margin 2.0: creative_price sells it at 8 x (1 + 2.0) = 24, and nothing else names a figure.
         sql = (ROOT / "supabase/migrations/0274_music_price_exempt_from_minimum.sql").read_text()
         self.assertRegex(sql, r"values \('model_google_lyria_3_5_request', 8, 2\.0,")
+        # The precondition the unpriced entry carried (a paid probe, a vocal-activity check) is 0274's merge-order rule now: SQL
+        # cannot see either, so the file that writes the price says, at its top, that it is not merged before both.
+        head = sql[:sql.index("-- *** LIVE ON APPLY")]
+        self.assertIn("do NOT merge until", head)
+        self.assertIn("vocal-activity check", head)
+        self.assertIn("paid Lyria probe", head)
 
     def test_it_needs_no_plan_entitlement(self):
         # 0274 opens it to every plan. The file can only say so with null (its schema allows null or models_<output>:<tier>), the

@@ -1174,7 +1174,9 @@ export type QuoteState =
   | { status: "quoting" }
   // `routed`: Auto's pick (0075) — the model the database chose, why, and the
   // display name it answered; the press sends that model back with the price.
-  | { status: "ready"; credits: number; routed?: RoutedPick }
+  // `hold` (0274): what the database holds while the job runs, only when it is more than the price (music under job_minimum); the
+  // rest comes back. The quote route's own number, never computed here.
+  | { status: "ready"; credits: number; hold?: number; routed?: RoutedPick }
   // `detail`: the database's own sentence for a refusal, when the route passed it (only read to tell two entitlement refusals apart).
   | { status: "error"; code: CreativeError; detail?: string };
 

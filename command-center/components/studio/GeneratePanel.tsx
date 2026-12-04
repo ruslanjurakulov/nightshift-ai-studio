@@ -591,8 +591,12 @@ export function GeneratePanel({
         if (ctrl.signal.aborted) return;
         const credits = body.quote?.credits;
         const pick = routed ? routedPick(body.quote, modelNames) : null;
+        // 0274: a hold above the price is named (and the balance compared with it); one missing or not above it is the price.
+        const rawHold = body.quote?.hold;
+        const hold =
+          typeof rawHold === "number" && Number.isFinite(rawHold) && typeof credits === "number" && rawHold > credits ? rawHold : undefined;
         if (res.ok && typeof credits === "number" && Number.isFinite(credits) && (!routed || pick))
-          setQuote(pick ? { status: "ready", credits, routed: pick } : { status: "ready", credits });
+          setQuote({ status: "ready", credits, ...(hold !== undefined ? { hold } : {}), ...(pick ? { routed: pick } : {}) });
         else
           setQuote({
             status: "error",
@@ -866,8 +870,11 @@ export function GeneratePanel({
   // The price is more than the credits this organization has available (lib/credits-live, the header's reading): the key says
   // how many are missing and opens the top-ups instead of pressing into a refusal. The database's 402 stays the backstop.
   const live = useLiveCredits(orgId);
+  // What the press needs available: the hold when the quote names one above the price (0274: create_creative_job holds it, and
+  // refuses NS402 below it), else the price.
+  const needs = quote.status === "ready" ? (quote.hold ?? quote.credits) : null;
   const shortBy =
-    quote.status === "ready" && !submitting && !recovering && !(sourceRange && quoteSpent) && live && quote.credits > live.available ? quote.credits - live.available : null;
+    needs !== null && !submitting && !recovering && !(sourceRange && quoteSpent) && live && needs > live.available ? needs - live.available : null;
   const isVoice = capability === "tts";
   const sourced = needsSource(capability);
   const recorded = needsRecording(capability);
@@ -1831,7 +1838,7 @@ export function GeneratePanel({
         </span>
       ) : shortBy !== null ? (
         <span className="text-[var(--color-muted)]" data-testid="gen-short-note">
-          {t.gen.needMoreNote}
+          {quote.status === "ready" && quote.hold !== undefined ? t.gen.needMoreHoldNote : t.gen.needMoreNote}
         </span>
       ) : errorCode ? (
         <span className="text-[var(--color-fail)]">
@@ -1863,7 +1870,16 @@ export function GeneratePanel({
       ) : blockedText ? (
         <span className="text-[var(--color-muted)]">{blockedText}</span>
       ) : (
-        <span className="text-[var(--color-muted)]">{routed ? t.gen.router.note : t.gen.holdNote}</span>
+        <span className="text-[var(--color-muted)]" data-testid={quote.status === "ready" && quote.hold !== undefined ? "gen-hold-note" : undefined}>
+          {quote.status === "ready" && quote.hold !== undefined
+            ? fmt(t.gen.holdMore, {
+                hold: formatCredits(quote.hold, locale),
+                back: formatCredits(Math.round((quote.hold - quote.credits) * 100) / 100, locale),
+              })
+            : routed
+              ? t.gen.router.note
+              : t.gen.holdNote}
+        </span>
       )}
     </p>
   );
@@ -1879,7 +1895,13 @@ export function GeneratePanel({
       aria-describedby={`gen-status${goneRef}`}
       aria-label={
         live && quote.status === "ready"
-          ? fmt(t.gen.needMoreLabel, { cost: formatCredits(quote.credits, locale), available: formatCredits(live.available, locale) })
+          ? quote.hold !== undefined
+            ? fmt(t.gen.needMoreHoldLabel, {
+                cost: formatCredits(quote.credits, locale),
+                hold: formatCredits(quote.hold, locale),
+                available: formatCredits(live.available, locale),
+              })
+            : fmt(t.gen.needMoreLabel, { cost: formatCredits(quote.credits, locale), available: formatCredits(live.available, locale) })
           : undefined
       }
     >
