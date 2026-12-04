@@ -311,24 +311,26 @@ export function PlanPanel({
 
       {access === "manage" && (
         <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={manage}
-            aria-disabled={portal === "opening" || undefined}
-            aria-busy={portal === "opening" || undefined}
-            aria-describedby={portalMessage ? [portalHintId, portalFeedbackId].join(" ") : portalHintId}
-            className="btn-quiet max-w-full self-start whitespace-normal break-words text-sm"
-          >
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {portal === "opening" ? p.manageOpening : p.manage}{" "}
-              <ExternalLink className="inline-block size-[.875em] align-[-.125em]" aria-hidden />
-            </span>
-          </button>
-          {portalMessage && (
-            <p id={portalFeedbackId} role="alert" data-portal-message={portal} className="m-0 text-sm text-[var(--color-fail)]">
-              {portalMessage}
-            </p>
-          )}
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={manage}
+              aria-disabled={portal === "opening" || undefined}
+              aria-busy={portal === "opening" || undefined}
+              aria-describedby={portalMessage ? [portalHintId, portalFeedbackId].join(" ") : portalHintId}
+              className="btn-quiet max-w-full self-start whitespace-normal break-words text-sm"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                {portal === "opening" ? p.manageOpening : p.manage}{" "}
+                <ExternalLink className="inline-block size-[.875em] align-[-.125em]" aria-hidden />
+              </span>
+            </button>
+            {portalMessage && (
+              <p id={portalFeedbackId} role="alert" data-portal-message={portal} className="m-0 text-sm text-[var(--color-fail)]">
+                {portalMessage}
+              </p>
+            )}
+          </div>
           <p id={portalHintId} className="text-xs text-[var(--color-muted)]">{cp.manageHint}</p>
           <p className="text-xs text-[var(--color-muted)]">{cp.changePlan}</p>
         </div>
