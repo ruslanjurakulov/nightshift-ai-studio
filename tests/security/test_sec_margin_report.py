@@ -112,6 +112,12 @@ def world(conn, sc):
         j = _sold(su, a, "m-paid", 10, pack)
         _cost(su, j, a, D("0.04"))
         failed = _job(su, a, "m-paid", "failed", quoted=6, ref="cj:lab-m-paid-failed")
+        # 0274: credits_released is what the ledger released for it (its whole hold), not its quote. The row alone, without the lots
+        # and the account it would move (this world builds none for a failed job): the ledger's consistency triggers are off for it.
+        su.conn.execute("set local session_replication_role = replica")
+        su.rows("insert into public.credit_transactions (org_id, kind, amount, balance_after, reserved_after, job_id) "
+                "values (%s, 'release', 6, 0, 0, 'cj:lab-m-paid-failed') returning 1", [a])
+        su.conn.execute("set local session_replication_role = origin")
         _cost(su, failed, a, D("0.02"))
 
         j = _sold(su, a, "m-unpriced", 5, pack)

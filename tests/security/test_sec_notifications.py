@@ -89,6 +89,13 @@ def colleague(conn, sc, role="viewer"):
 def new_job(s, tenant, requester, *, status="running", payer="credits", kind="generate", credit_ref="auto"):
     if credit_ref == "auto":
         credit_ref = f"hold-{uuid.uuid4()}"
+    if credit_ref is not None and payer == "credits":
+        # 0274: a failed job's credits_returned is its hold, read from the reservation, as every real credits job has one. The row
+        # alone (no account or lots behind it, no run-slot count): the ledger's triggers are off for this one insert.
+        s.conn.execute("set local session_replication_role = replica")
+        s.rows("insert into public.credit_reservations (job_id, org_id, amount, status) values (%s, %s, 6, 'open') returning 1",
+               [credit_ref, tenant.org])
+        s.conn.execute("set local session_replication_role = origin")
     return str(s.value(
         "insert into public.creative_jobs (org_id, kind, capability, requested_model, routed_model, params, status, "
         "quoted_credits, requested_by, payer, credit_ref) "

@@ -410,10 +410,11 @@ def test_the_lab_chain_takes_0267_off_with_0192(bare):
     for name in ("ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
         assert seq.index("0192_adult_attestation.sql") < seq.index(sec_db.MIGRATION_0267.name), name
-        # Before 0238, which test_sec_country_sale_0238 lets only the film and segment files follow; only 0274 (which sits on 0267)
-        # comes between them.
+        # Right before 0238, which test_sec_country_sale_0238 lets only the film and segment files, 0265 and 0274 follow; 0274 (on
+        # 0265's creative_price and 0267's sellable_models) comes last, after 0265.
         between = seq[seq.index(sec_db.MIGRATION_0267.name) + 1:seq.index("0238_country_list_sale_needs_allow_list.sql")]
-        assert between == [sec_db.MIGRATION_0274.name], (name, between)
+        assert between == [], (name, between)
+        assert seq.index(sec_db.MIGRATION_0267.name) < seq.index(sec_db.MIGRATION_0274.name), name
     with psycopg.connect(bare.dsn, autocommit=False) as c:
         sec_db.take_off_0192(c)                                          # 0267 first, then 0192's rollback
         assert not sec_db.has_0267(c) and not sec_db.has_0192(c)

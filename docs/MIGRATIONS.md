@@ -3751,7 +3751,7 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
 > merged and deployed, (2) the music-check service it calls is live for the worker, and (3) the paid Lyria probe
 > (`tools/lyria_vocal_probe.py`) has run and passed. SQL cannot see any of the three (the probe writes only to its Actions log; the
 > check is a worker-side service with no migration; a successful `model_probe_runs` row could predate #1000), so the file's guard
-> cannot enforce them: the rule heads the migration and its PR. 0267 (#984) must be live first.
+> cannot enforce them: the rule heads the migration and its PR. Apply only after 0267 (#984) is live.
 
 0274 (`0274_music_price_exempt_from_minimum.sql`, stream S6; number assigned by Atlas) is **live on apply**. It replaces six
 functions, writes one `credit_prices` row and one `model_registry` value, and changes no grant. No other capability's quote, hold

@@ -300,7 +300,7 @@ class TheLabAndDocs(unittest.TestCase):
         for h in (CP_0228_LAB, CP_0265, CP_0274, CCJ_0231, CCJ_0274, FOLD_CP_0274, *(x for o in OTHERS for x in o[3:])):
             self.assertIn(h, LAB)
         self.assertIn("take_off_0274(conn)  # 0274 replaces 0231's create_creative_job", LAB)
-        self.assertIn("return (rollback_0274_if_on() + ", LAB)
+        self.assertIn("return rollback_0274_if_on() + ", LAB)
         self.assertIn("take_off_0274(conn)  # 0274 sits on 0265's creative_price", LAB)
         self.assertIn("sec_music_price_0274.extend(TABLES, FUNCTIONS)", EXPECT)
 

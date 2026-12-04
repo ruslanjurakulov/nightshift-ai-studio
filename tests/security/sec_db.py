@@ -416,7 +416,8 @@ ON_0156 = (*ON_0156, *SEGMENT_MIGRATIONS)
 #: (it names nothing of 0230's or 0238's), wherever 0228 goes.
 #: 0274 (music exempt from job_minimum, Lyria priced) sits on 0265's creative_price (and 0231's create_creative_job and 0267's
 #: sellable_models, which no sequence here leaves out) and refuses any other body: right after 0265.
-ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql", "0274_music_price_exempt_from_minimum.sql")
+ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
+ON_0156 = (*ON_0156, "0274_music_price_exempt_from_minimum.sql")
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -489,8 +490,9 @@ _AT_0238 = ON_0139.index("0238_country_list_sale_needs_allow_list.sql")
 ON_0139 = (*ON_0139[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0139[_AT_0238:])
 #: 0265 sits on 0228's creative_price: after it, last (ON_0156's copy moved here); 0274 sits on 0265's creative_price, 0231's
 #: create_creative_job and 0267's sellable_models: right after 0265.
-ON_0139 = (*(f for f in ON_0139 if f not in ("0265_preview_price_by_image_size.sql", "0274_music_price_exempt_from_minimum.sql")),
-           "0265_preview_price_by_image_size.sql", "0274_music_price_exempt_from_minimum.sql")
+ON_0139 = tuple(f for f in ON_0139 if f != "0274_music_price_exempt_from_minimum.sql")
+ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
+ON_0139 = (*ON_0139, "0274_music_price_exempt_from_minimum.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -537,8 +539,9 @@ ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.na
 _AT_0238 = ON_0124.index("0238_country_list_sale_needs_allow_list.sql")
 ON_0124 = (*ON_0124[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0124[_AT_0238:])
 #: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it, last; 0274 on 0265's, right after it.
-ON_0124 = (*(f for f in ON_0124 if f not in ("0265_preview_price_by_image_size.sql", "0274_music_price_exempt_from_minimum.sql")),
-           "0265_preview_price_by_image_size.sql", "0274_music_price_exempt_from_minimum.sql")
+ON_0124 = tuple(f for f in ON_0124 if f != "0274_music_price_exempt_from_minimum.sql")
+ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
+ON_0124 = (*ON_0124, "0274_music_price_exempt_from_minimum.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -990,9 +993,7 @@ def rollback_0228_body() -> str:
     (harmless where it is not on) first, so that every caller of this helper (rollback_0224_body, rollback_0208_body) can take 0228
     off."""
     text = ROLLBACK_0228.read_text(encoding="utf-8")
-    # 0274 sits on 0265's creative_price, which sits on 0228's, and 0228's rollback would assert a body they replaced: theirs first.
-    return (rollback_0274_if_on() + "\n" + rollback_0265_body() + "\n" + rollback_0259_validator()
-            + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+    return rollback_0265_body() + "\n" + rollback_0259_validator() + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
 
 def has_0228(conn_or_session) -> bool:
@@ -1048,7 +1049,8 @@ CREATIVE_PRICE_0265 = "8d0957652bcf8df30fdbb2b7cb81b271"
 def rollback_0265_body() -> str:
     """0265's rollback without its own begin / commit. Harmless where 0265 is not on (it puts a body back only from 0265's own)."""
     text = ROLLBACK_0265.read_text(encoding="utf-8")
-    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    # 0274 sits on 0265's creative_price, which 0265's rollback asserts: 0274's rollback first, where it is on (run as text).
+    return rollback_0274_if_on() + "\n" + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
 
 def has_0265(conn_or_session) -> bool:
@@ -2011,6 +2013,8 @@ ROLLBACK_0274 = REPO / "docs" / "sql" / "rollback_0274_music_price_exempt_from_m
 CREATIVE_PRICE_CUT_0228 = "1a684c0853ea1851223265336c09cc85"
 CREATIVE_PRICE_CUT_0265 = "41f905d22c0af2b950ad856f8d8d4a7e"
 CREATIVE_PRICE_CUT_0274 = "31b728b0f6714044bc5f5808bcdbb929"
+#: 0274's start_workflow_run, white space folded only (how 0226 pins its own bodies).
+START_WORKFLOW_RUN_0274 = "40a45e43fe78fd9f51c544034d36ffe7"
 #: The four bodies 0274 also replaces (Lens M1, BR-S6P-01..03), before and after: comment-cut fingerprints.
 BODIES_0274 = {
     "public.notify_creative_job_ended()": ("b9a8aabe9371f4653ce50ddcd6feb9bf", "f525a46443a469e3c9a1449f500296c9"),

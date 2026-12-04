@@ -224,9 +224,10 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        # Any later assignment, "=" or "+=", would put something after 0265.
-        self.assertEqual([m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M)][-1], LAB.index(last),
-                         "nothing is appended to ON_0124 after 0265")
+        # Any later assignment, "=" or "+=", would put something after 0265: only 0274 (music, on 0265's creative_price) may.
+        after_0274 = 'ON_0124 = (*ON_0124, "0274_music_price_exempt_from_minimum.sql")'
+        self.assertEqual([m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M)][-2:], [LAB.index(last), LAB.index(after_0274)],
+                         "nothing but 0274 is appended to ON_0124 after 0265")
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
         # Exactly one append per list (ON_0156, ON_0139, ON_0124). Counted on the append form: the bare quoted name also

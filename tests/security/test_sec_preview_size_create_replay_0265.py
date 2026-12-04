@@ -166,6 +166,7 @@ def test_without_0265_none_of_these_creates_is_made(conn, sc):
     with conn.transaction(force_rollback=True):
         _become(conn, None)
         _make(conn, pricing=PRICING)
+        sec_db.take_off_0274(conn)                                      # 0274 (music) sits on 0265's body
         assert sec_db.has_0265(conn)
         sec_db.take_off_0265(conn)
         for s in ("1K", "2K"):
