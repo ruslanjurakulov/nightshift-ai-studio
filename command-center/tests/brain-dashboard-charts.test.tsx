@@ -208,6 +208,48 @@ describe("Brain channel monitoring", () => {
     expect(original.getAttribute("aria-disabled")).toBe("false");
   });
 
+  it("keeps an acknowledged request and its focused control through a temporary read failure", async () => {
+    const send = vi.fn(async () => Response.json({ status: "queued" }));
+    vi.stubGlobal("fetch", send);
+    const good = coerceChannel("science", {
+      ...snapshot,
+      data: { ...snapshot.data, channel: { ...snapshot.data.channel, view_count: 8_000 } },
+    }, null);
+    const view = render(dashboard(good));
+    const original = refreshButton();
+    original.focus();
+    await act(async () => { fireEvent.click(original); });
+
+    view.rerender(dashboard({ state: "failed", channelId: "science" }));
+    expect(screen.getByText(/Showing the last available reading/)).toBeTruthy();
+    expect(screen.getAllByText("Last reading")).toHaveLength(2);
+    expect(screen.getByText("1,200")).toBeTruthy();
+    const check = screen.getByRole("button", { name: "Check request status" });
+    expect(check).toBe(original);
+    expect(check).toBe(document.activeElement);
+    await act(async () => { fireEvent.click(check); });
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+
+    view.rerender(dashboard(good));
+    expect(refreshButton()).toBe(original);
+    expect(original.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByText(/Showing the last available reading/)).toBeNull();
+  });
+
+  it.each([{ state: "failed" }, { state: "failed", channelId: "other" }] as const)(
+    "drops channel numbers when a failed read does not match the last channel (%j)",
+    (failed) => {
+      const view = render(dashboard(coerceChannel("science", snapshot, null)));
+      expect(screen.getByText("1,200")).toBeTruthy();
+      view.rerender(dashboard(failed));
+      expect(screen.queryByText("1,200")).toBeNull();
+      expect(screen.queryByText("Last reading")).toBeNull();
+      view.rerender(dashboard({ state: "failed", channelId: "science" }));
+      expect(screen.queryByText("1,200")).toBeNull();
+    },
+  );
+
   it("unlocks within the same visit at the retry time returned by the server", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({

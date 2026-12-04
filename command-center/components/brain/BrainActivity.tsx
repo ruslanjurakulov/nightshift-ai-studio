@@ -9,26 +9,33 @@ import { formatNumber } from "@/lib/number-format";
 import { netCredits, type BrainFacts, type ChannelRead, type DayPoint } from "@/lib/brain/dashboard";
 import { BrainVideoLink } from "./BrainVideoLink";
 
-export function BrainOverview({ facts, channel }: { facts: BrainFacts | null; channel: ChannelRead }) {
+export function BrainOverview({ facts, channel, channelStale = false }: {
+  facts: BrainFacts | null;
+  channel: ChannelRead;
+  channelStale?: boolean;
+}) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const c = td.overview;
   const known = channel.state === "ok" ? channel : null;
   const metrics = [
-    { label: c.subscribers, value: known?.subscribers, state: known?.subscribersHidden ? td.hidden : null, icon: Users, color: "green" },
-    { label: c.views, value: known?.views, state: null, icon: Eye, color: "violet" },
+    { label: c.subscribers, value: known?.subscribers, state: known?.subscribersHidden ? td.hidden : null, icon: Users, color: "green", stale: channelStale },
+    { label: c.views, value: known?.views, state: null, icon: Eye, color: "violet", stale: channelStale },
     { label: c.videos, value: facts?.videosTotal, state: null, icon: Film, color: "blue" },
     { label: c.credits, value: facts?.spendable, state: facts?.spendable === "exempt" ? c.exempt : null, icon: Coins, color: "green" },
   ];
 
   return (
     <dl className="brain-metrics">
-      {metrics.map(({ label, value, state, icon: Icon, color }) => (
+      {metrics.map(({ label, value, state, icon: Icon, color, stale }) => (
         <div key={label} className="brain-card brain-metric" data-color={color}>
           <span className="brain-icon" aria-hidden><Icon size={19} /></span>
           <dt>{label}</dt>
           <dd data-known={typeof value === "number"}>
             {state ?? (typeof value === "number" ? formatNumber(value, locale) : td.unknown)}
+            {stale && typeof value === "number" && (
+              <span className="block text-xs font-normal leading-normal text-[var(--color-muted)]">{td.channel.lastReading}</span>
+            )}
           </dd>
         </div>
       ))}

@@ -96,6 +96,7 @@ export default async function BrainPage() {
         </div>
       </header>
       <BrainDashboard
+        key={`${org.current.id}:${scope.selection}`}
         read={read}
         channel={channel}
         renderedAt={new Date().toISOString()}
