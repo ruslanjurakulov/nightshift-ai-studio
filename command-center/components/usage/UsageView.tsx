@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Coins } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +26,7 @@ import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { entitlementText } from "@/components/pricing/PlanMatrix";
 import { pluralForm } from "@/components/credits/Equivalents";
 import { useDay } from "@/components/usage/useDay";
+import { reloadPageWithFocus, SLOW_RETRY_MS } from "@/components/ReadError";
 
 /**
  * The Usage page: how much of the plan's credits this billing period has been
@@ -410,31 +411,51 @@ function ExtraCredits({
   const titleId = useId();
   const labelId = useId();
   const hintId = useId();
-  const [on, setOn] = useState(summary.extraEnabled);
-  const [busy, setBusy] = useState(false);
+  const recoveryId = useId();
+  const [requestedOn, setRequestedOn] = useState(summary.extraEnabled);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
   const [failed, setFailed] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const busy = saving || refreshing;
+  const on = busy ? requestedOn : summary.extraEnabled;
+  const blocked = busy || failed || reloading;
+  const showRecovery = failed || slow || reloading;
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const reloadRef = useRef<HTMLButtonElement>(null);
   const { confirm, dialog } = useConfirm();
   // Locked synchronously while the sheet is open: a second tap must not open a second sheet.
   const asking = useRef(false);
-  // A refresh brings the saved value back: the page is the database's, not ours.
-  useEffect(() => setOn(summary.extraEnabled), [summary.extraEnabled]);
+  useEffect(() => {
+    if (failed || reloading) return;
+    if (busy) {
+      const timeout = window.setTimeout(() => setSlow(true), SLOW_RETRY_MS);
+      return () => window.clearTimeout(timeout);
+    }
+    if (reloadRef.current === document.activeElement) switchRef.current?.focus();
+    setSlow(false);
+  }, [busy, failed, reloading]);
 
   async function flip() {
     const supabase = createClient();
-    if (!supabase || busy || !canChange) return;
+    if (!supabase) return;
     const next = !on;
-    setBusy(true);
-    setFailed(false);
-    setOn(next);
-    const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
-    const saved = !error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next;
-    setBusy(false);
+    setSaving(true);
+    setRequestedOn(next);
+    let saved = false;
+    try {
+      const { data, error } = await supabase.rpc("set_use_extra_credits", { p_org: orgId, p_on: next });
+      saved = Boolean(!error && data && typeof data === "object" && (data as Record<string, unknown>).use_extra_credits === next);
+    } catch {
+      // The response can be lost after the database commits.
+    }
+    setSaving(false);
     if (!saved) {
-      setOn(!next);
       setFailed(true);
       return;
     }
-    router.refresh();
+    startRefresh(() => router.refresh());
   }
 
   /**
@@ -442,7 +463,7 @@ function ExtraCredits({
    * it OFF protects the packs and stays one tap.
    */
   async function press() {
-    if (busy || !canChange || asking.current) return;
+    if (blocked || !canChange || asking.current) return;
     // Held until the save has been started, not only while the sheet is open, so a tap in between cannot start a second.
     asking.current = true;
     try {
@@ -472,9 +493,19 @@ function ExtraCredits({
     }
   }
 
+  function reload() {
+    if (reloading) return;
+    setReloading(true);
+    reloadPageWithFocus(reloadRef.current === document.activeElement ? "extra" : undefined);
+  }
+
   const day = useDay();
   const extra = summary.extra.available;
-  const spendable = summary.spendableNow;
+  // Extra credits affect the spendable total only through the pack balance from the same snapshot.
+  const packDifference = (on ? extra : 0) - (summary.extraEnabled ? extra : 0);
+  const spendable = summary.spendableNow + (saving ? packDifference : 0);
+  const spendableMessage = failed ? u.extra.spendableLast : saving ? u.extra.spendablePreview : u.extra.spendable;
+  const switchStatus = failed ? t.common.unknown : refreshing || reloading ? u.extra.checking : saving ? u.extra.saving : on ? u.extra.on : u.extra.off;
   const expiry = summary.extra.soonestExpiry ? fmt(u.extra.expires, { date: day(summary.extra.soonestExpiry) }) : null;
   return (
     <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId} tabIndex={-1}>
@@ -487,16 +518,17 @@ function ExtraCredits({
 
       <div className="flex flex-col gap-2">
         <button
+          ref={switchRef}
           type="button"
           role="switch"
           aria-checked={on}
           aria-labelledby={labelId}
-          aria-describedby={hintId}
+          aria-describedby={showRecovery ? `${hintId} ${recoveryId}` : hintId}
           onClick={press}
-          // Not `disabled` while saving: a disabled button drops keyboard focus, and the person is left
-          // at the top of the page. flip() ignores a second press until the first has been saved.
+          // Keep keyboard focus here while the click handler blocks presses during the save and refresh.
           disabled={!canChange}
-          aria-busy={busy || undefined}
+          aria-disabled={blocked || undefined}
+          aria-busy={busy || reloading || undefined}
           className="usage-switch"
           data-on={on ? "true" : "false"}
         >
@@ -505,16 +537,29 @@ function ExtraCredits({
           </span>
           <span aria-hidden className="usage-switch-key">
             <span className="usage-switch-lamp" />
-            <span>{busy ? u.extra.saving : on ? u.extra.on : u.extra.off}</span>
+            <span>{switchStatus}</span>
           </span>
         </button>
         <p id={hintId} className="text-sm leading-relaxed text-[var(--color-muted)]">
           {u.extra.toggleHint}
         </p>
         {!canChange && <p className="text-xs text-[var(--color-muted)]">{u.extra.adminOnly}</p>}
-        <p role="alert" className="text-sm text-[var(--color-fail)]" hidden={!failed}>
-          {failed ? u.extra.saveFailed : null}
-        </p>
+        {showRecovery && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <p id={recoveryId} role={failed ? "alert" : "status"} className="min-w-0 grow basis-48 text-sm text-[var(--color-muted)]">
+              {failed ? u.extra.saveFailed : u.extra.saveDelayed}
+            </p>
+            <button
+              ref={reloadRef}
+              type="button"
+              onClick={reload}
+              aria-disabled={reloading || undefined}
+              className="btn-quiet min-h-11 max-w-full whitespace-normal text-sm aria-disabled:opacity-40"
+            >
+              {reloading ? t.common.retrying : t.common.retryReloadPage}
+            </button>
+          </div>
+        )}
       </div>
 
       <dl className="flex flex-col gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-4">
@@ -527,11 +572,13 @@ function ExtraCredits({
         </dd>
         {extra > 0 && <dd className="text-xs text-[var(--color-muted)]">{expiry ?? u.extra.noExpiry}</dd>}
         {extra <= 0 && <dd className="text-sm text-[var(--color-muted)]">{u.extra.none}</dd>}
-        {extra > 0 && !on && <dd className="text-sm">{u.extra.waitingOff}</dd>}
+        {extra > 0 && !on && !blocked && <dd className="text-sm">{u.extra.waitingOff}</dd>}
       </dl>
 
-      <p className="text-sm text-[var(--color-muted)]" data-spendable>
-        {fmt(u.extra.spendable, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
+      <p className="text-sm text-[var(--color-muted)]" data-spendable aria-live="polite">
+        {refreshing || reloading
+          ? u.extra.spendableChecking
+          : fmt(spendableMessage, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
       </p>
 
       {(canBuy || canUpgrade) && (

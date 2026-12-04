@@ -3,7 +3,7 @@ import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
 import { ScrollToHash } from "@/components/navigation/ScrollToHash";
 import { USAGE_HEADING } from "@/lib/navigation";
-import { ErrorState } from "@/components/ReadError";
+import { ErrorState, RestoreReadReloadFocus } from "@/components/ReadError";
 import { UsageView } from "@/components/usage/UsageView";
 import { CreditsLink } from "@/components/usage/CreditsLink";
 import { getOrgContext } from "@/lib/orgs-server";
@@ -50,6 +50,7 @@ export default async function UsagePage() {
   const header = (
     <>
       <ScrollToHash />
+      <RestoreReadReloadFocus fallbackFocusId={USAGE_HEADING} />
       <PageHeader icon="usage" title={t.usage.title} subtitle={t.usage.subtitle} actions={<CreditsLink />} titleFocusId={USAGE_HEADING} />
     </>
   );
@@ -91,7 +92,7 @@ export default async function UsagePage() {
       <div className="rhythm ns-open g4">
         {header}
         <div className="panel p-4">
-          <ErrorState compact message={t.usage.readFailed} />
+          <ErrorState compact message={t.usage.readFailed} retryFocusId={USAGE_HEADING} reloadIfStalled />
         </div>
       </div>
     );
