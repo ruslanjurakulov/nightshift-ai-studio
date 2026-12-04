@@ -27,7 +27,7 @@ COLUMNS = ["day", "provider", "usd", "usd_priced", "unpriced_rows", "units", "un
 MIGRATION = REPO / "supabase" / "migrations" / "0263_provider_spend_failed_calls.sql"
 ROLLBACK = REPO / "docs" / "sql" / "rollback_0263_provider_spend_failed_calls.sql"
 BODY_0106 = "dc5aaeb7ce9899dee21104238a0fada5"
-BODY_0263 = "893a14eadc947b7065556c2d67b07530"
+BODY_0263 = "45f045433c24ced91a0f21f2ad07d90a"
 FOLDED = ("select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
           "'[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = 'public.owner_provider_spend(integer)'::regprocedure")
 
@@ -91,8 +91,21 @@ def test_a_day_of_failed_calls_only_has_unknown_units_not_zero(conn, sc):
         _cc(su, _job(su, sc.alice.org), sc.alice.org, "lab-fc2", qty=8, source="failed_call")
         _cc(su, _job(su, sc.bob.org), sc.bob.org, "lab-fc2", unit="second", qty=None, source="failed_call")
         r = mine(conn, sc.operator, "lab-fc")[(_day(), "lab-fc2")]
-    assert r["units"] is None and r["unit"] == "second"
+    # No call of the day delivered: nothing was measured, so neither a quantity nor its unit is said (never 0 second).
+    assert r["units"] is None and r["unit"] is None
     assert r["usd"] is None and r["usd_priced"] is None and r["unpriced_rows"] == 2
+
+
+def test_a_failed_call_with_another_unit_does_not_make_the_day_mixed(conn, sc):
+    # A failed call adds no units, so its unit (another one, or none) must not turn the measured seconds into unknown/'mixed'.
+    with as_superuser(conn, commit=False) as su:
+        _cc(su, _job(su, sc.alice.org), sc.alice.org, "lab-fc5", qty=10, usd=D("0.50"), source="lab price")
+        _cc(su, _job(su, sc.alice.org), sc.alice.org, "lab-fc5", qty=4)
+        _cc(su, _job(su, sc.alice.org), sc.alice.org, "lab-fc5", unit="image", qty=None, source="failed_call")
+        _cc(su, _job(su, sc.alice.org), sc.alice.org, "lab-fc5", unit=None, qty=3, source="failed_call")
+        r = mine(conn, sc.operator, "lab-fc5")[(_day(), "lab-fc5")]
+    assert (r["units"], r["unit"]) == (D("14"), "second")
+    assert r["usd"] is None and r["usd_priced"] == D("0.50") and r["unpriced_rows"] == 3 and r["runs"] == 4
 
 
 def test_an_unpriced_row_that_is_not_a_failed_call_still_needs_its_quantity(conn, sc):
@@ -141,3 +154,14 @@ def test_0263_refuses_a_body_it_does_not_know(conn):
                         "as 'select null::text, null::text, null::numeric, null::numeric, null::bigint, null::numeric, null::text, null::bigint'")
         with pytest.raises(psycopg.errors.RaiseException, match="neither 0106"):
             su.conn.execute(_sql(MIGRATION))
+
+
+def test_a_replay_over_an_extra_execute_grant_stops_and_names_the_role(conn):
+    # The revoke names public, anon, authenticated and service_role only; a grant to any other role would survive a replay
+    # silently if the verify asked has_function_privilege of those four alone. It reads proacl, so it does not.
+    for path, what in ((MIGRATION, "0263 verify"), (ROLLBACK, "rollback 0263")):
+        with as_superuser(conn, commit=False) as su:
+            su.conn.execute("create role lab_extra_exec_978 nologin")
+            su.conn.execute("grant execute on function public.owner_provider_spend(integer) to lab_extra_exec_978")
+            with pytest.raises(psycopg.errors.RaiseException, match=f"{what}.*lab_extra_exec_978"):
+                su.conn.execute(_sql(path))

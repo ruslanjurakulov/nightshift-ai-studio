@@ -8,13 +8,15 @@
 --   read as 10 s used on the Billing page's provider spend panel (components/billing/ProviderSpendPanel.tsx). Its usd was already
 --   right: the row is unpriced, so the day's usd is NULL and unpriced_rows counts it.
 -- DIAGNOSIS. `units` is a measurement of use; a failed call's quantity is a request, not a measurement (CLAUDE.md #5).
--- CHANGE. One function, 0106's owner_provider_spend, two lines marked 0263 in it: a failed_call row's quantity is NULL in the scan,
---   and the units are summed when every row that is NOT a failed call says its quantity (a group of failed calls only has no units:
---   NULL, never 0). The row is still counted, as unpriced; the columns, the security, the grants and every other number are 0106's.
+-- CHANGE. One function, 0106's owner_provider_spend, two places marked 0263 in it: a failed_call row's quantity is NULL in the
+--   scan, and the units and their unit are read from the rows that are NOT failed calls only (each must say its unit and its
+--   quantity; a failed call's own unit, another one or none, never makes the day unknown or 'mixed'; a group of failed calls only
+--   has no units and no unit: NULL, never 0). The row is still counted, as unpriced; the columns, the security, the grants and every other number are 0106's.
 --   Not changed: 0184's owner_analytics_provider_spend (it counts rows and sums usd_estimate only, so a failed call is an unpriced
 --   row there already), the creative_economics view (likewise), creative_job_costs and record_creative_job_cost.
 -- REPLACES (drift guard, as 0230's: md5 of prosrc with every comment cut to the end of its line, then white space folded):
---   owner_provider_spend(integer) 0106's dc5aaeb7ce9899dee21104238a0fada5 -> 0263's 893a14eadc947b7065556c2d67b07530.
+--   owner_provider_spend(integer) 0106's dc5aaeb7ce9899dee21104238a0fada5 -> 0263's 45f045433c24ced91a0f21f2ad07d90a. The guard also accepts 893a14eadc947b7065556c2d67b07530, the body of this
+--   PR's first draft (units then counted a failed call's unit), so a database that ran that draft takes this one over it.
 -- NUMBER. 0263, assigned by the coordinator for S2. Needs 0106 (the function) and 0037 (creative_job_costs.price_source).
 -- Rollback: docs/sql/rollback_0263_provider_spend_failed_calls.sql (owner-applied; puts 0106's body back and asserts it).
 
@@ -35,7 +37,7 @@ begin
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530']) then
+  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '45f045433c24ced91a0f21f2ad07d90a']) then
     raise exception '0263 found an owner_provider_spend(integer) that is neither 0106''s body nor 0263''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -105,12 +107,17 @@ begin
          case when count(*) filter (where a.usd_est is null) = 0 then sum(a.usd_est) end,
          sum(a.usd_est),
          count(*) filter (where a.usd_est is null),
-         -- 0263: every row that is not a failed call must say its quantity (a failed call says none here); a group of
-         -- failed calls only has no units (sum of nothing is NULL: unknown, never 0).
-         case when count(distinct a.u) = 1 and count(a.u) = count(*) and count(a.q) = count(*) filter (where not a.fc)
-              then sum(a.q) end,
-         case when count(a.u) = 0 then null
-              when count(distinct a.u) = 1 and count(a.u) = count(*) then min(a.u)
+         -- 0263: the units and their unit are read from the rows that are not failed calls only: every one of them must
+         -- say its unit (one unit) and its quantity, and a failed call's unit (another one, or none) never makes the day
+         -- unknown or mixed. A group of failed calls only has no units and no unit (unknown, never 0).
+         case when count(distinct a.u) filter (where not a.fc) = 1
+               and count(a.u) filter (where not a.fc) = count(*) filter (where not a.fc)
+               and count(a.q) filter (where not a.fc) = count(*) filter (where not a.fc)
+              then sum(a.q) filter (where not a.fc) end,
+         case when count(a.u) filter (where not a.fc) = 0 then null
+              when count(distinct a.u) filter (where not a.fc) = 1
+               and count(a.u) filter (where not a.fc) = count(*) filter (where not a.fc)
+              then min(a.u) filter (where not a.fc)
               else 'mixed' end,
          count(distinct a.run_key)
     from allrows a
@@ -126,11 +133,14 @@ revoke all on function public.owner_provider_spend(integer) from public, anon, a
 grant execute on function public.owner_provider_spend(integer) to authenticated;
 
 -- Verify: the body is 0263's, still SECURITY DEFINER with a pinned search_path, and only a signed-in caller may execute it (the
--- function refuses all but a platform admin inside). Raises when any of it is not so.
+-- function refuses all but a platform admin inside): EXECUTE is held by its owner and authenticated and by nobody else, read from
+-- proacl itself, so a replay over a function given an extra grant (PUBLIC, or any other role the revoke above does not name)
+-- stops here instead of leaving it. Raises when any of it is not so.
 do $$
 declare
   h text;
   ok boolean;
+  extra text;
 begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')),
          p.prosecdef
@@ -141,10 +151,22 @@ begin
     into h, ok
     from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is distinct from '893a14eadc947b7065556c2d67b07530' then
+  if h is distinct from '45f045433c24ced91a0f21f2ad07d90a' then
     raise exception '0263 verify: owner_provider_spend is not 0263''s body (md5 %)', h;
   end if;
   if ok is not true then
     raise exception '0263 verify: owner_provider_spend lost its security definer, its search_path or its grants';
+  end if;
+  select string_agg(case when a.grantee = 0 then 'PUBLIC' else coalesce(r.rolname, a.grantee::text) end, ', ')
+    into extra
+    from pg_proc p
+    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+    left join pg_roles r on r.oid = a.grantee
+   where p.oid = 'public.owner_provider_spend(integer)'::regprocedure
+     and a.privilege_type = 'EXECUTE'
+     and a.grantee <> p.proowner
+     and (r.rolname is null or r.rolname <> 'authenticated');
+  if extra is not null then
+    raise exception '0263 verify: owner_provider_spend may also be executed by %: revoke it, then apply again', extra;
   end if;
 end $$;

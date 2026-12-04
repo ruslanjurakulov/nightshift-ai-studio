@@ -3606,15 +3606,19 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
   timed out, answered without a file or were abandoned: `price_source = 'failed_call'`, `usd_estimate` NULL, `quantity` = what was
   asked (seconds, characters; NULL for pictures). 0106's `owner_provider_spend` summed every row's quantity into `units`, so a
   failed 10 s clip read as 10 s used on the Billing page's provider panel. Its usd was already NULL (an unpriced row).
-- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and a day of failed
-  calls only has `units` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
+- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and `units` and
+  `unit` are read from the rows that are not failed calls only, so a failed call with another unit (or none) never makes a
+  measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
   Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
   `creative_economics` count such a row as unpriced already and are not changed.
 - **The app** keeps `failed_call` rows out of every rate-card estimate (`lib/billing.ts` studioUse, `lib/owner-analytics/runway.ts`)
   and shows them as "failed calls, billing unknown" (en / ru / uz); they keep the spend total unknown.
 - **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
-  0263's `893a14eadc947b7065556c2d67b07530`; any other body is refused. A Verify block raises when the body, the security definer,
-  the search_path or the grants are not as written. No backslash in the file or its rollback.
+  0263's `45f045433c24ced91a0f21f2ad07d90a`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
+  draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
+  refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
+  reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The
+  rollback accepts the same three bodies and checks the same grants. No backslash in the file or its rollback.
 - **Lab.** `tests/security/test_sec_provider_spend_failed_calls_0263.py` (the finding reproduced under 0106 and gone under 0263,
   the rollback and the re-apply, the guard, the grants).
 - **Replay.** Re-running 0106 puts its body back (it has no guard); apply 0263 again after.

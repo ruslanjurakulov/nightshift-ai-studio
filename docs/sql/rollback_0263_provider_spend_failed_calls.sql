@@ -9,7 +9,7 @@ declare
 begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530']) then
+  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '45f045433c24ced91a0f21f2ad07d90a']) then
     raise exception 'rollback 0263 found an owner_provider_spend(integer) that is neither 0106''s body nor 0263''s (md5 %)', h;
   end if;
 end $$;
@@ -92,14 +92,28 @@ comment on function public.owner_provider_spend(integer) is
 revoke all on function public.owner_provider_spend(integer) from public, anon, authenticated, service_role;
 grant execute on function public.owner_provider_spend(integer) to authenticated;
 
+-- Verify: 0106's body, and EXECUTE held by its owner and authenticated only (read from proacl, as 0263's verify reads it).
 do $$
 declare
   h text;
+  extra text;
 begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
   if h is distinct from 'dc5aaeb7ce9899dee21104238a0fada5' then
     raise exception 'rollback 0263: owner_provider_spend is not 0106''s body (md5 %)', h;
+  end if;
+  select string_agg(case when a.grantee = 0 then 'PUBLIC' else coalesce(r.rolname, a.grantee::text) end, ', ')
+    into extra
+    from pg_proc p
+    cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+    left join pg_roles r on r.oid = a.grantee
+   where p.oid = 'public.owner_provider_spend(integer)'::regprocedure
+     and a.privilege_type = 'EXECUTE'
+     and a.grantee <> p.proowner
+     and (r.rolname is null or r.rolname <> 'authenticated');
+  if extra is not null then
+    raise exception 'rollback 0263: owner_provider_spend may also be executed by %: revoke it, then run this again', extra;
   end if;
 end $$;
 
