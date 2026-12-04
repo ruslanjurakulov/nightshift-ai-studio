@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -15,6 +15,7 @@ import { Equivalents } from "@/components/credits/Equivalents";
 import { Chip } from "@/components/ui/Chip";
 import { PriceButton } from "@/components/ui/PriceButton";
 import { Timecode } from "@/components/ui/Timecode";
+import "./dodo-checkout.css";
 
 /**
  * Buy a credit pack through Dodo Payments (PAYMENTS_PROVIDER=dodo). The same
@@ -33,6 +34,8 @@ import { Timecode } from "@/components/ui/Timecode";
  */
 
 type Phase = "idle" | "opening" | "paid" | "arrived" | "slow" | "cancelled" | "error" | "too_many" | "not_on_sale";
+
+type TopUp = Extract<DodoCheckoutItem, { kind: "pack" | "amount" }>;
 
 const POLL_MS = 3000;
 const POLL_TRIES = 20;
@@ -55,6 +58,8 @@ export function DodoBuyCredits({
   const cp = t.creditsPage;
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
+  const [attempt, setAttempt] = useState<TopUp | null>(null);
+  const feedbackId = useId();
   const phaseRef = useRef<Phase>("idle");
   const before = useRef<number | null>(null);
   const tries = useRef(0);
@@ -94,9 +99,10 @@ export function DodoBuyCredits({
     return () => clearTimeout(timer);
   }, [phase, balance, tick, router, go]);
 
-  async function open(item: DodoCheckoutItem) {
+  async function open(item: TopUp) {
     // One checkout at a time: a second press while one is opening is dropped, not a second session.
     if (phaseRef.current === "opening") return;
+    setAttempt(item);
     go("opening");
     const res: DodoOpenResult = await openDodoCheckout(item, path("/credits"), balance);
     if (res === "redirecting") return;
@@ -116,6 +122,21 @@ export function DodoBuyCredits({
   const amount = view.amount;
   const packsBetter = amount !== null && view.packs.some((p) => packBonusPercent(p, amount.creditsPerCent) !== null);
   const msg = message[phase];
+  const busy = phase === "opening";
+  const amountAttempt = attempt?.kind === "amount" && amount !== null;
+  const packAttempt = attempt?.kind === "pack" && view.packs.some((pack) => pack.id === attempt.id) ? attempt.id : null;
+  const quietMessage = msg?.ok || phase === "slow" || phase === "cancelled";
+  const feedback = msg && (
+    <p
+      id={feedbackId}
+      className="m-0 text-sm"
+      style={{ color: msg.ok ? "var(--color-ok)" : quietMessage ? "var(--color-muted)" : "var(--color-fail)" }}
+      data-buy-message={phase}
+      role={quietMessage ? "status" : "alert"}
+    >
+      {msg.text}
+    </p>
+  );
   const validity =
     packValidMonths === undefined ? cp.packTermsBase : packValidMonths === null ? cp.packTermsNever : fmt(cp.packTermsMonths, { months: packValidMonths });
 
@@ -151,10 +172,14 @@ export function DodoBuyCredits({
         </Link>
       </p>
 
+      {!amountAttempt && !packAttempt && feedback}
+
       {amount && (
         <AddCreditsSheet
           amount={amount}
-          busy={phase === "opening"}
+          busy={busy}
+          opening={busy && amountAttempt}
+          feedback={amountAttempt && feedback ? { id: feedbackId, content: feedback } : undefined}
           packsBetter={packsBetter}
           onSubmit={(usdCents) => open({ kind: "amount", usdCents })}
         />
@@ -173,6 +198,8 @@ export function DodoBuyCredits({
         {view.packs.map((pack) => {
           // Only next to a typed amount does "more credits than typed" mean anything; the figure is the two catalogs' own.
           const bonus = amount ? packBonusPercent(pack, amount.creditsPerCent) : null;
+          const active = packAttempt === pack.id;
+          const opening = busy && active;
           return (
             <li key={pack.id} className="flex flex-col gap-3 rounded-[var(--ns-r-panel)] border border-[var(--color-border)] p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -193,28 +220,21 @@ export function DodoBuyCredits({
               <div className="mt-auto flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
                 <PriceButton
                   tone="quiet"
+                  className="credit-purchase-action"
                   onClick={() => open({ kind: "pack", id: pack.id })}
-                  disabled={phase === "opening"}
-                  label={phase === "opening" ? cp.opening : cp.buy}
+                  aria-disabled={busy || undefined}
+                  aria-busy={opening || undefined}
+                  aria-describedby={active && feedback ? feedbackId : undefined}
+                  label={opening ? cp.opening : cp.buy}
                   priceText={dodoPriceText(pack.usdCents, locale)}
                 />
+                {active && feedback}
               </div>
             </li>
           );
         })}
       </ul>
       {rates && <p className="text-xs text-[var(--color-muted)]">{cp.eq.note}</p>}
-
-      {msg && (
-        <p
-          className="text-sm"
-          style={{ color: msg.ok ? "var(--color-ok)" : phase === "slow" || phase === "cancelled" ? "var(--color-muted)" : "var(--color-fail)" }}
-          data-buy-message={phase}
-          aria-live="polite"
-        >
-          {msg.text}
-        </p>
-      )}
 
       {/* Legal disclosure, not branding: the Merchant of Record must be named before payment. */}
       <p className="text-xs text-[var(--color-muted)]">

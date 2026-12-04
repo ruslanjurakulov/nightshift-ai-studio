@@ -177,13 +177,32 @@ describe("Credits: buying a pack through Dodo", () => {
     expect(live.container.textContent).not.toContain(t.creditsPage.testMode);
   });
 
-  it("says so when the checkout cannot be opened, and does not navigate", async () => {
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "checkout_failed" }), { status: 502 }));
+  it("keeps focus and shows checkout failure next to the pack that was selected", async () => {
+    let release!: (response: Response) => void;
+    const checkout = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.stubGlobal("fetch", checkout);
     renderBuy();
+    const [first, second, third] = screen.getAllByRole("button", { name: new RegExp(t.creditsPage.buy) });
+    second.focus();
+    await act(async () => { fireEvent.click(second); });
+    expect(document.activeElement).toBe(second);
+    expect(second.textContent).toContain(t.creditsPage.opening);
+    expect(second.getAttribute("aria-busy")).toBe("true");
+    expect(first.textContent).toContain(t.creditsPage.buy);
+    expect(third.textContent).toContain(t.creditsPage.buy);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { fireEvent.click(first); });
+    expect(checkout).toHaveBeenCalledOnce();
+
     await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: new RegExp(t.creditsPage.buy) })[0]);
+      release(new Response(JSON.stringify({ error: "checkout_failed" }), { status: 502 }));
     });
-    expect(screen.getByText(t.creditsPage.loadFailed)).toBeTruthy();
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toBe(t.creditsPage.loadFailed);
+    expect(second.closest("li")?.contains(error)).toBe(true);
+    expect(second.getAttribute("aria-describedby")).toBe(error.id);
+    expect(second.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(second);
     expect(h.assigned).toEqual([]);
   });
 });
