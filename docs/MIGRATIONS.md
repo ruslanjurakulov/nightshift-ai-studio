@@ -3599,3 +3599,25 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## 0273 — Vendor balance guard
+
+Apply [0273](../supabase/migrations/0273_vendor_balance_guard.sql) in one SQL Editor transaction after 0228. It also needs
+0124's `advance_creative_job` and 0192's `api_creative_refusal`. Each of the three functions is patched in place with one marked hunk,
+behind an md5 drift guard. The migration takes effect when it is applied. A model whose vendor has a floor row is refused before any
+hold while that vendor's newest reading from its API is fresh and empty. For ElevenLabs it is also refused while the reading is
+below 15000 credits. The refusal word is `provider_unavailable`: NS400 in the app, HTTP 503 on the API. A stale or missing reading
+lets the job run, records `creative_jobs.vendor_balance_state = 'unknown'`, and writes a `provider.balance_unknown` alert.
+Readings the owner typed are ignored. Models of every other vendor are quoted as before.
+
+Before you apply it, check what the guard would read:
+
+```sql
+select provider, metric, remaining, checked_at from public.provider_balances
+ where source = 'api' and provider in ('elevenlabs', 'runway') order by checked_at desc limit 4;
+```
+
+After you apply it, run the Verify block at the end of the file. Change a floor in the SQL Editor
+(`update public.provider_balance_floors ...`); no API role writes it. The [rollback](sql/rollback_0273_vendor_balance_guard.sql)
+puts the three bodies back byte for byte and drops the guard's functions and triggers. It keeps the floors and the recorded job
+states. Run it before rolling back 0228, 0192 or 0124. [What the guard covers, and what it does not](studio/S4_VENDOR_BALANCE_GUARD.md)

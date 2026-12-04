@@ -943,3 +943,17 @@ FUNCTIONS.update({
     "import_film_editor_cut": USER,
     "get_editor_film_source": USER,
 })
+
+# 0273 (the vendor balance guard): the floors are the operator's (a platform admin reads them, no API role writes them); the state
+# reader is the service key's (a worker-side follow-up); everything else is internal to the definer functions and triggers.
+# tests/security/test_sec_vendor_balance_guard_0273.py attacks it.
+TABLES.update({"provider_balance_floors": Platform()})
+FUNCTIONS.update({
+    "provider_balance_state": SERVICE,
+    "model_vendor_balance_state": SERVICE,
+    "provider_balance_alert": SERVICE,
+    "vendor_balance_stop_unsent": SERVICE,
+    "creative_jobs_vendor_balance": SERVICE,
+    "provider_balances_guard_alert": SERVICE,
+    "provider_balance_floors_touch": SERVICE,
+})

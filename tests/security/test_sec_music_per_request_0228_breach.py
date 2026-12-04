@@ -348,7 +348,7 @@ def test_0228_refuses_a_tampered_body_and_writes_nothing(db):
         c.rollback()
     with psycopg.connect(db.dsn) as c:
         assert c.execute(f"select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = '{CP}'::regprocedure"
-                         ).fetchone()[0] == sec_db.CREATIVE_PRICE_0228
+                         ).fetchone()[0] == sec_db.CREATIVE_PRICE_LIVE
 
 
 def test_the_rollbacks_beneath_refuse_to_strip_0228(db):
