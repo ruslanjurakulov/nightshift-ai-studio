@@ -50,12 +50,24 @@ body .app-shell.atmos {
 .ns-pagehead-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
 .app-shell .ns-pagehead .t-hero,
 .app-shell .ns-title {
+  --ns-pagehead-title-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
   font-weight: 600;
-  font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
+  font-size: var(--ns-pagehead-title-size);
   line-height: 1.1;
   letter-spacing: -0.025em;
 }
 .app-shell .ns-pagehead .t-lead { max-width: 60ch; }
+
+@media (max-width: 359.98px) {
+  /* Keep the normal heading scale and limit its growth on the narrowest pages.
+     Inset section cards have less room for the same word. */
+  .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 16.25vw); }
+  .section-card .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 14vw); }
+  .app-shell .operator-workspace .ns-pagehead .t-hero { --ns-pagehead-title-size: var(--ds-fs-heading-xl); }
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-pagehead .ns-pagehead-row .t-hero {
+    font-size: min(var(--ns-pagehead-title-size), var(--ns-pagehead-title-limit));
+  }
+}
 
 /* ── Sidebar ───────────────────────────────────────────────────────────────── */
 .shell-sidebar { background: var(--shell-bg); }
