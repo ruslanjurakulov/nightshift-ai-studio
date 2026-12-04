@@ -126,7 +126,7 @@ function VideoActivity({ videos, videoHrefs }: {
   return (
     <figure className="brain-chart">
       <figcaption>{c.videoScope}</figcaption>
-      <ol className="brain-ranking">
+      <ol className="brain-ranking brain-video-ranking" role="list">
         {measured.map((video) => {
           const href = Object.hasOwn(videoHrefs, video.videoId) ? videoHrefs[video.videoId] : undefined;
           const snapshot = video.snapshotDate ? Date.parse(video.snapshotDate) : NaN;
@@ -138,9 +138,10 @@ function VideoActivity({ videos, videoHrefs }: {
               </div>
               <BrainBar value={video.views} max={max} />
               {video.snapshotDate && Number.isFinite(snapshot) && (
-                <time className="brain-ranking-date" dateTime={video.snapshotDate}>
-                  <span className="sr-only">{c.snapshot} </span>{formatDay(new Date(snapshot), locale, "UTC")}
-                </time>
+                <p className="brain-ranking-date">
+                  <span>{c.snapshot}</span>
+                  <time dateTime={video.snapshotDate}>{formatDay(new Date(snapshot), locale, "UTC")}</time>
+                </p>
               )}
             </li>
           );

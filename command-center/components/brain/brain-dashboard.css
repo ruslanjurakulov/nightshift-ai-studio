@@ -290,9 +290,33 @@
 .brain-ranking-label strong { flex: none; font-variant-numeric: tabular-nums; }
 .brain-channel-ranking .brain-ranking-label { flex-wrap: wrap; }
 .brain-channel-ranking .brain-ranking-label > :first-child { flex: 1 1 10ch; white-space: normal; }
-.brain-ranking-date { display: block; margin-top: 3px; color: var(--brain-muted); font-size: .72rem; }
 .brain-ranking-label .brain-video-link { overflow: visible; }
 .brain-ranking-label .brain-video-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.brain-video-ranking .brain-ranking-label { flex-wrap: wrap; align-items: baseline; }
+.brain-video-ranking .brain-ranking-label > :first-child {
+  flex: 1 1 min(100%, 16ch);
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.brain-video-ranking .brain-ranking-label > :first-child > span {
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.brain-video-ranking .brain-ranking-label strong {
+  margin-inline-start: auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.brain-ranking-date {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+  color: var(--brain-muted);
+  font-size: .72rem;
+}
 .brain-bar {
   height: 7px;
   border-radius: 99px;
