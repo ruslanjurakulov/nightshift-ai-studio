@@ -88,7 +88,7 @@ export function OrgSwitcher({
       <span className="truncate text-sm font-light" style={{ color: error ? "var(--color-fail)" : undefined }}>
         {current?.name ?? t.org.switcherLabel}
       </span>
-      {workspacePicker && busy ? (
+      {busy ? (
         <LoaderCircle size={16} aria-hidden className="shrink-0 motion-safe:animate-spin" />
       ) : (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 shrink-0 text-[var(--color-muted)]">
@@ -128,10 +128,15 @@ export function OrgSwitcher({
         aria-label={t.org.switcherLabel}
         title={error ? t.org.switchFailed : undefined}
         disabled={busy}
+        aria-busy={busy || undefined}
         className={triggerClass}
       >
         {trigger}
       </button>
+      {/* The Studio bar keeps this list. A tooltip and a red name were its only sign of a failed switch, and neither
+          reaches a touch screen or a screen reader: say it in words, as the WorkspacePicker does. Always mounted, so
+          the live region exists before the message arrives and is announced. */}
+      <p role="status" className="workspace-picker-status">{error ? t.org.switchFailed : ""}</p>
 
       {open && (
         <ul
