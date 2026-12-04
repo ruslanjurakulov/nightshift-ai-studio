@@ -15,7 +15,7 @@ M0239 = (ROOT / "supabase" / "migrations" / "0239_film_keyframe_refs_quote.sql")
 SAVE = r"(create or replace function public\.film_save_scenes\(p_film public\.films, p_scenes jsonb\).*?\n\$\$;)"
 
 SAVE_OLD, SAVE_NEW = "4115ba8800b1b1a702585267d27af17c", "420d937da2cb58700bfafb4e76394a12"
-PRICE_OLD, PRICE_NEW = "02016cc4a695a54c5693a5066247269b", "0d61d8b71e3efd13b99ad2fa20cdbc0b"
+PRICE_OLD, PRICE_NEW = "02016cc4a695a54c5693a5066247269b", "0a290ff6a655cbd2a930257027926892"
 
 
 def price_of(text: str, tag: str) -> str:
@@ -41,7 +41,7 @@ class FilmSceneDialogueMigration(unittest.TestCase):
 
     def test_film_price_is_0239s_plus_only_the_marked_hunks(self):
         ours = price_of(MIGRATION, "fp0264")
-        self.assertEqual(marked(ours), 6)
+        self.assertEqual(marked(ours), 6 + 4 + 7)  # 0264 (1) and (2); (3) the style guide counted at the key frame and the clip
         self.assertEqual(undo(ours), price_of(M0239, "fp0239"))
         # 0236's own hunk is still there, untouched, and named first.
         self.assertLess(ours.index("'clip_sound_not_kept'"), ours.index("public.film_sound_problem("))
@@ -97,6 +97,22 @@ class FilmSceneDialogueMigration(unittest.TestCase):
         ours = re.search(SAVE, MIGRATION, re.S).group(1)
         self.assertIn("clip_params.audio must be true or false", ours)
         self.assertNotIn("-- 0264", ours[ours.index("if r.v ? 'clip_params' then"):ours.index("if r.v ? 'transition_in' then")])
+
+    def test_the_style_guide_is_counted_only_on_a_priced_line_and_never_truncates(self):
+        """Review of 0239, finding (a): the composed prompt is refused at the quote, by the worker's unit, with the cut in the sentence.
+        The helper only ever answers null or a refusal: it never hands back a shorter prompt for the take to send (rule 4)."""
+        ours = price_of(MIGRATION, "fp0264")
+        self.assertEqual(ours.count("if coalesce((q ->> 'priced')::boolean, false) then  -- 0264"), 2)
+        self.assertIn("public.film_prompt_problem(f, label, kmodel, spec, sc.visual_prompt, sc.visual_prompt, true, slots)", ours)
+        self.assertIn("public.film_prompt_problem(f, label, cmodel, spec, params ->> 'prompt', sc.visual_prompt, false,", ours)
+        helper = MIGRATION[MIGRATION.index("create or replace function public.film_prompt_problem("):]
+        helper = helper[:helper.index("\n$$;") + 4]
+        self.assertIn("'reason', 'prompt_too_long'", helper)
+        self.assertIn("shorten %s by %s character%s", helper)
+        self.assertIn("2 * char_length(sent) - char_length(regexp_replace(sent, '[' || chr(65536) || '-' || chr(1114111) || ']'", helper)
+        self.assertNotIn("left(", helper)
+        self.assertIn("revoke all on function public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)",
+                      MIGRATION)
 
 
 if __name__ == "__main__":

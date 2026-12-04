@@ -952,4 +952,6 @@ FUNCTIONS.update({
     "film_dialogue_prompt": SERVICE,
     "film_clip_prompt": SERVICE,
     "film_sound_problem": SERVICE,
+    # The review of live 0239, finding (a): the prompt a take sends with its style guide, counted inside film_price.
+    "film_prompt_problem": SERVICE,
 })

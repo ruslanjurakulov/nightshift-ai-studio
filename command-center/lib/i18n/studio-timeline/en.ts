@@ -212,7 +212,7 @@ export const studioTimelineEn = {
       style_needs_description: "A scene's style kit or @character has no description, and its key-frame model cannot take their pictures. Add a description to the style kit or character, or choose a key-frame model that takes reference pictures.",
       source_unavailable: "A scene's starting picture is not ready. Make or choose it in the project.",
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
-      prompt_too_long: "A scene's description is longer than its model takes. Shorten it in the project or choose another model.",
+      prompt_too_long: "A scene's description, with its spoken lines and its style kit's and @characters' descriptions, is longer than its model takes. Shorten one of them by the characters the price names, or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
       seed_not_supported: "A seed cannot be used yet. Remove it from the project.",
       reference_missing: "A reference picture or character was removed. Choose another or remove it in the project.",

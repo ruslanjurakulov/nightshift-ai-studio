@@ -47,6 +47,8 @@
 --                                         pins the two equal).
 --   film_clip_prompt(text, jsonb)         NEW, a spoken scene's clip prompt: the visual prompt, a line break, then the lines.
 --   film_sound_problem(text, jsonb, jsonb, text, text)  NEW, what film_price refuses about a scene's chosen role (below).
+--   film_prompt_problem(films, text, text, jsonb, text, text, boolean, integer)  NEW, the prompt a take sends with its style guide
+--                                         against the model's limit (film_price (3), below); null when it fits.
 --   film_save_scenes         REPLACED on 0239's body (4115ba8800b1b1a702585267d27af17c; 0166's, then 0235's, then 0239's key-frame hunk) with three hunks, every line marked `-- 0264`:
 --                            the two keys are known; sound_role and dialogue are parsed, and the merged scene is checked (lines only on a
 --                            dialogue scene; a dialogue scene has lines; a dialogue scene is ONE shot, because its lines go into that
@@ -76,6 +78,20 @@
 --                            so a prompt over the model's own limit (0218: spec.limits.max_prompt_chars, UTF-16 units) is
 --                            prompt_too_long at the quote, before anything is held. The line's own params (what start_film copies into
 --                            the take and the quote_id hashes) leave the prompt out exactly as before.
+--                            (3) the review of live 0239, finding (a) (MEDIUM): the prompt the worker SENDS is the take's prompt plus
+--                            the style guide CreativeWorker._style appends (creative_style.compose_prompt: the kit's look, each
+--                            mentioned @character's description), and the worker refuses it over the model's limit ("longer than this
+--                            model takes") after the film's hold; 0218 and 0239 named it as a residual. EVIDENCE: tests/security/
+--                            test_sec_film_prompt_refs_0264.py, on 0239's film_price: a 3-picture kit described in 119 characters on a
+--                            key-frame model with a 120-character limit was priced (49 credits) with the sent prompt 62 characters
+--                            over; a described @character on a 160-character clip model priced with the clip 46 over; a spoken clip
+--                            plus a character 27 over. DIAGNOSIS: the quote asked creative_price about the take's own prompt only.
+--                            CHANGE: on a line creative_price priced, film_prompt_problem (NEW, below) composes the prompt the way the
+--                            worker does, counts it in UTF-16 units against spec.limits.max_prompt_chars and refuses prompt_too_long
+--                            with the characters to cut in the sentence ("shorten scene N's prompt or the style kit's description by
+--                            K characters"). Key frame: the kit and the @characters, in the slots 0239 computes. Clip and extend: the
+--                            @characters only (a clip's params carry no kit), in image_refs_max - 1 slots where i2v takes references.
+--                            The worker's own check stays as the backstop (a kit edited after Start); nothing is ever truncated.
 --   Inherited, not replaced: save_film (0166: it passes the scenes to film_save_scenes), quote_film, start_film, quote_film_resume,
 --   start_film_resume and film_resume_price (they re-price through film_price). film_take_job (0198) is NOT replaced: it still sends
 --   the visual prompt alone, to the key frame and to the clip; the worker (modules/film_orchestrator.py, this pull request) adds the
@@ -102,7 +118,7 @@
 --   chr(10).
 -- REPLACES (md5 of prosrc with every run of white space read as one space):
 --   film_save_scenes   0239 4115ba8800b1b1a702585267d27af17c -> 0264 420d937da2cb58700bfafb4e76394a12
---   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0264 0d61d8b71e3efd13b99ad2fa20cdbc0b
+--   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0264 0a290ff6a655cbd2a930257027926892
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, all true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
@@ -145,7 +161,7 @@ begin
   end if;
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
    where x.oid = to_regprocedure('public.film_price(public.films)');
-  if h is null or h <> all (array['02016cc4a695a54c5693a5066247269b', '0d61d8b71e3efd13b99ad2fa20cdbc0b']) then
+  if h is null or h <> all (array['02016cc4a695a54c5693a5066247269b', '0a290ff6a655cbd2a930257027926892']) then
     raise exception '0264 found a film_price() that is neither 0239''s body nor 0264''s (md5 %): apply 0239_film_keyframe_refs_quote.sql first, or read the live body', h;
   end if;
 end $$;
@@ -329,6 +345,119 @@ revoke all on function public.film_dialogue_prompt(jsonb) from public, anon, aut
 revoke all on function public.film_clip_prompt(text, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.film_dialogue(jsonb, text) from public, anon, authenticated, service_role;
 revoke all on function public.film_sound_problem(text, jsonb, jsonb, text, text) from public, anon, authenticated, service_role;
+
+-- The prompt a film take really sends against the model's own prompt limit, or null when it fits (film_price, below). Composed the way
+-- the worker composes it: the take's prompt (the visual prompt; a spoken clip's film_clip_prompt), then creative_style.compose_prompt's
+-- style guide: '[Style guide]', the kit's 'Look: <description>' (only where the take carries the kit: a key frame), each mentioned
+-- @character's '@<name>: <description>' in order of first mention, '[End of style guide]', one line each, after a blank line. An owner
+-- with no description is written 'Look: match the style of the reference pictures' / '@<name>: as shown in the reference pictures'
+-- when one of its pictures is sent (picked in turns in p_slots, as creative_style.pick_references and 0239's key-frame hunk pick), and
+-- not at all when none is (the worker refuses that take by name; 0239 refuses it at the key frame's quote). Descriptions are folded
+-- the way Python's str.split() folds them, and the length is counted in UTF-16 code units, the worker's unit
+-- (creative_style.prompt_units; 0218's spec.limits.max_prompt_chars). The kit's and the characters' words and pictures are the ones
+-- creative_job_style hands the worker (live, readable images; its @name pattern on the visual prompt, at most 16 names).
+create or replace function public.film_prompt_problem(p_film public.films, p_label text, p_model text, p_spec jsonb, p_prompt text,
+                                                      p_visual text, p_kit boolean, p_slots integer)
+  returns jsonb
+  language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  -- The characters Python's str.isspace() is true for (what str.split() and str.rstrip() fold), as a bracket expression's inside.
+  sp       text := chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(28) || '-' || chr(31) || ' ' || chr(133) || chr(160)
+                   || chr(5760) || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288);
+  lim      numeric;
+  owners   jsonb;
+  own      jsonb;
+  seen     text[] := '{}';
+  got      text[] := '{}';
+  n_picked integer := 0;
+  depth    integer := 0;
+  words    text[] := '{}';
+  fix      text[];
+  d        text;
+  sent     text;
+  units    integer;
+  over     integer;
+begin
+  lim := case when jsonb_typeof(p_spec -> 'limits' -> 'max_prompt_chars') = 'number'
+              then (p_spec -> 'limits' ->> 'max_prompt_chars')::numeric end;
+  if lim is null or lim <= 0 then
+    return null;  -- 0218: held to creative_params_problem's 4000 only, which the take's own prompt was asked against
+  end if;
+  select coalesce(jsonb_agg(x.o order by x.k1, x.k2), '[]'::jsonb) into owners from (
+    select 0 as k1, mn.first_at as k2,
+           jsonb_build_object('name', '@' || c.name, 'kit', false, 'description', coalesce(c.description, ''),
+             'refs', coalesce((select jsonb_agg(a.id::text order by cr.position)
+                                 from public.character_references cr join public.media_assets a on a.id = cr.asset_id
+                                where cr.character_id = c.id and cr.org_id = p_film.org_id and a.org_id = p_film.org_id
+                                  and a.kind = 'image' and a.deleted_at is null and a.purged_at is null
+                                  and (a.mime in ('image/jpeg', 'image/png', 'image/webp')
+                                       or (a.mime in ('image/heic', 'image/heif') and 'display' = any (a.variants)))), '[]'::jsonb)) as o
+      from (select lower(m.x[1]) as name, min(m.o) as first_at
+              from regexp_matches(coalesce(p_visual, ''), '(?:^|[^A-Za-z0-9_@])@([A-Za-z0-9_]{2,32})(?![A-Za-z0-9_])', 'g')
+                   with ordinality as m(x, o)
+             group by lower(m.x[1]) order by min(m.o) limit 16) mn
+      join public.characters c on c.name = mn.name and c.org_id = p_film.org_id
+    union all
+    select 1, 0,
+           jsonb_build_object('name', 'the style kit', 'kit', true, 'description', coalesce(k.description, ''),
+             'refs', coalesce((select jsonb_agg(a.id::text order by kr.position)
+                                 from public.style_kit_references kr join public.media_assets a on a.id = kr.asset_id
+                                where kr.kit_id = k.id and kr.org_id = p_film.org_id and a.org_id = p_film.org_id
+                                  and a.kind = 'image' and a.deleted_at is null and a.purged_at is null
+                                  and (a.mime in ('image/jpeg', 'image/png', 'image/webp')
+                                       or (a.mime in ('image/heic', 'image/heif') and 'display' = any (a.variants)))), '[]'::jsonb))
+      from public.style_kits k where p_kit and k.id = p_film.style_kit_id and k.org_id = p_film.org_id) x;
+  if jsonb_array_length(owners) = 0 then
+    return null;  -- nothing is added: the take's own prompt goes as typed, and creative_price asked about it
+  end if;
+  while n_picked < greatest(coalesce(p_slots, 0), 0)
+        and exists (select 1 from jsonb_array_elements(owners) e where jsonb_array_length(e -> 'refs') > depth) loop
+    for own in select e from jsonb_array_elements(owners) with ordinality t(e, i) order by t.i loop
+      if jsonb_array_length(own -> 'refs') > depth and n_picked < p_slots and not ((own -> 'refs' ->> depth) = any (seen)) then
+        seen := seen || (own -> 'refs' ->> depth);
+        got := got || (own ->> 'name');
+        n_picked := n_picked + 1;
+      end if;
+    end loop;
+    depth := depth + 1;
+  end loop;
+  fix := array[format('%s''s prompt', p_label)];
+  if p_prompt is distinct from p_visual then
+    fix := fix || 'its spoken lines'::text;
+  end if;
+  -- The kit's line first, then the characters in order of mention (compose_prompt's order).
+  for own in select e from jsonb_array_elements(owners) with ordinality t(e, i) order by (e ->> 'kit')::boolean desc, t.i loop
+    d := regexp_replace(regexp_replace(own ->> 'description', '^[' || sp || ']+|[' || sp || ']+$', '', 'g'), '[' || sp || ']+', ' ', 'g');
+    if d <> '' then
+      words := words || case when (own ->> 'kit')::boolean then 'Look: ' || d else (own ->> 'name') || ': ' || d end;
+      fix := fix || ((own ->> 'name') || '''s description');
+    elsif (own ->> 'name') = any (got) then
+      words := words || case when (own ->> 'kit')::boolean then 'Look: match the style of the reference pictures'
+                             else (own ->> 'name') || ': as shown in the reference pictures' end;
+    end if;
+  end loop;
+  if cardinality(words) = 0 then
+    return null;
+  end if;
+  sent := '[Style guide]' || chr(10) || array_to_string(words, chr(10)) || chr(10) || '[End of style guide]';
+  if coalesce(p_prompt, '') ~ ('[^' || sp || ']') then
+    sent := regexp_replace(p_prompt, '[' || sp || ']+$', '') || chr(10) || chr(10) || sent;
+  end if;
+  units := 2 * char_length(sent) - char_length(regexp_replace(sent, '[' || chr(65536) || '-' || chr(1114111) || ']', '', 'g'));
+  if units <= lim then
+    return null;
+  end if;
+  over := units - lim::integer;
+  return jsonb_build_object('priced', false, 'reason', 'prompt_too_long',
+    'detail', format('%s: with the style guide the worker adds, the prompt sent to %s is %s character%s over its limit of %s; shorten %s by %s character%s',
+                     p_label, p_model, over, case when over = 1 then '' else 's' end, lim,
+                     case when cardinality(fix) = 1 then fix[1]
+                          else array_to_string(fix[1:cardinality(fix) - 1], ', ') || ' or ' || fix[cardinality(fix)] end,
+                     over, case when over = 1 then '' else 's' end));
+end
+$$;
+revoke all on function public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)
+  from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 3. film_save_scenes: 0239's body plus the three hunks marked -- 0264
@@ -766,6 +895,11 @@ begin
         else
           q := public.film_try_price(f.org_id, cap, kmodel, params);
         end if;
+        -- 0264: the prompt the worker sends is the visual prompt plus the style guide (the kit's and the @characters' descriptions);
+        -- one the model's limit refuses is refused here, with the characters to cut, never held and then refused by the worker.  -- 0264
+        if coalesce((q ->> 'priced')::boolean, false) then  -- 0264
+          q := coalesce(public.film_prompt_problem(f, label, kmodel, spec, sc.visual_prompt, sc.visual_prompt, true, slots), q);  -- 0264
+        end if;  -- 0264
         ln := ln || jsonb_build_object('capability', cap,
                                        'params', (params - 'prompt' - 'negative_prompt' - 'source_asset_id')
                                                  || jsonb_strip_nulls(jsonb_build_object('quality', q -> 'quality')))
@@ -837,6 +971,14 @@ begin
           params := params || jsonb_build_object('prompt', public.film_clip_prompt(sc.visual_prompt, sc.dialogue));  -- 0264
         end if;  -- 0264
         q := public.film_try_price(f.org_id, 'i2v', cmodel, params);
+        -- 0264: and with the style guide the worker adds for the @characters (a clip carries no kit), in the slots the clip's first
+        -- frame leaves for their pictures.  -- 0264
+        if coalesce((q ->> 'priced')::boolean, false) then  -- 0264
+          q := coalesce(public.film_prompt_problem(f, label, cmodel, spec, params ->> 'prompt', sc.visual_prompt, false,  -- 0264
+                 case when jsonb_typeof(spec -> 'inputs' -> 'ref_capabilities') = 'array' and (spec -> 'inputs' -> 'ref_capabilities') ? 'i2v'  -- 0264
+                           and jsonb_typeof(spec -> 'inputs' -> 'image_refs_max') = 'number'  -- 0264
+                      then greatest((spec -> 'inputs' ->> 'image_refs_max')::numeric::integer - 1, 0) else 0 end), q);  -- 0264
+        end if;  -- 0264
         -- The variant creative_price settled on (the model's pinned resolution, silent or with sound) is part of what was priced.
         ln := ln || jsonb_build_object('duration_s', dur,
                                        'params', (params - 'source_asset_id' - 'end_asset_id' - 'prompt' - 'negative_prompt')
@@ -969,11 +1111,12 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_price(public.films)'::regprocedure;
-  if got <> '0d61d8b71e3efd13b99ad2fa20cdbc0b' then
+  if got <> '0a290ff6a655cbd2a930257027926892' then
     raise exception '0264 end state: film_price does not hold this file''s body (md5 %)', got;
   end if;
   foreach fn in array array['public.film_save_scenes(public.films, jsonb)', 'public.film_price(public.films)',
-                            'public.film_sound_problem(text, jsonb, jsonb, text, text)'] loop
+                            'public.film_sound_problem(text, jsonb, jsonb, text, text)',
+                            'public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)'] loop
     if not exists (select 1 from pg_proc p where p.oid = fn::regprocedure and p.prosecdef
                       and p.proconfig @> array['search_path=public, pg_temp']) then
       raise exception '0264 end state: % is not security definer with a pinned search_path', fn;
@@ -981,7 +1124,8 @@ begin
   end loop;
   foreach fn in array array['public.film_save_scenes(public.films, jsonb)', 'public.film_price(public.films)',
                             'public.film_sound_problem(text, jsonb, jsonb, text, text)', 'public.film_dialogue(jsonb, text)',
-                            'public.film_dialogue_prompt(jsonb)', 'public.film_clip_prompt(text, jsonb)'] loop
+                            'public.film_dialogue_prompt(jsonb)', 'public.film_clip_prompt(text, jsonb)',
+                            'public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)'] loop
     foreach r in array array['anon', 'authenticated', 'service_role'] loop
       if has_function_privilege(r, fn, 'EXECUTE') then
         raise exception '0264 end state: % is executable by %', fn, r;
@@ -1022,7 +1166,7 @@ end $$;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.film_save_scenes(public.films, jsonb)'::regprocedure) = '420d937da2cb58700bfafb4e76394a12' as save_scenes_is_0264s,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.film_price(public.films)'::regprocedure) = '0d61d8b71e3efd13b99ad2fa20cdbc0b' as film_price_is_0264s,
+--     where oid = 'public.film_price(public.films)'::regprocedure) = '0a290ff6a655cbd2a930257027926892' as film_price_is_0264s,
 --   (select count(*) from public.film_scenes where sound_role is not null or dialogue is not null) = 0 as no_scene_has_a_role_yet,
 --   not has_column_privilege('authenticated', 'public.film_scenes', 'dialogue', 'SELECT')
 --     and not has_column_privilege('authenticated', 'public.film_scenes', 'dialogue', 'UPDATE')

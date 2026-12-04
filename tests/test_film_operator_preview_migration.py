@@ -236,7 +236,7 @@ class FilmOperatorPreviewMigration(unittest.TestCase):
                     # 0264 replaces 0239's two bodies (never this file's own) with its marked hunks and refuses any other base
                     # (tests/test_film_scene_dialogue_migration.py undoes them back to 0239's bodies).
                     self.assertIn("'4115ba8800b1b1a702585267d27af17c', '420d937da2cb58700bfafb4e76394a12'" if name == "film_save_scenes"
-                                  else "'02016cc4a695a54c5693a5066247269b', '0d61d8b71e3efd13b99ad2fa20cdbc0b'", text)
+                                  else "'02016cc4a695a54c5693a5066247269b', '0a290ff6a655cbd2a930257027926892'", text)
                     continue
                 self.assertNotIn(f"function public.{name}(", text, (f, name))
 

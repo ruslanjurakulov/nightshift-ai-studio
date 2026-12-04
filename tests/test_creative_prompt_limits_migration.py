@@ -224,7 +224,7 @@ class CreativePromptLimitsMigration(unittest.TestCase):
                 if f == "0264_film_scene_dialogue.sql" and name == "film_price":
                     # 0264 replaces 0239's film_price with two more marked hunks, and refuses any other base
                     # (tests/test_film_scene_dialogue_migration.py undoes them back to 0239's body).
-                    self.assertIn("'02016cc4a695a54c5693a5066247269b', '0d61d8b71e3efd13b99ad2fa20cdbc0b'", text)
+                    self.assertIn("'02016cc4a695a54c5693a5066247269b', '0a290ff6a655cbd2a930257027926892'", text)
                     continue
                 if f == "0235_film_operator_preview.sql" and name == "film_price":
                     # 0235 replaces it with this file's body plus its marked check calls, and refuses any other base

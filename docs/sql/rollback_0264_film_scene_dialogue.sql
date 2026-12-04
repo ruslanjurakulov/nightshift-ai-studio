@@ -5,7 +5,8 @@
 --   fields again. And 0239's film_price, verbatim (02016cc4a695a54c5693a5066247269b): no scene has a sound role to refuse, and a clip prompt is the
 --   visual prompt alone again.
 -- WHAT GOES: film_scenes.sound_role and film_scenes.dialogue (their values with them), film_scenes_sound_check, and the helpers
---   film_dialogue, film_dialogue_prompt, film_clip_prompt and film_sound_problem.
+--   film_dialogue, film_dialogue_prompt, film_clip_prompt, film_sound_problem and film_prompt_problem (the style guide counted at the
+--   quote: after the rollback a composed prompt over a model's limit is refused by the worker after the hold again, as under 0239).
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if film_save_scenes is neither 0264's body nor 0239's, or film_price neither 0264's nor
 --   0239's (a later file changed it: take that out first); and while any scene holds a sound role or lines, unless this is set first,
 --   in the same transaction, by someone who means to throw them away:
@@ -33,7 +34,7 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.film_price(public.films)');
-  if h is null or h <> all (array['0d61d8b71e3efd13b99ad2fa20cdbc0b', '02016cc4a695a54c5693a5066247269b']) then
+  if h is null or h <> all (array['0a290ff6a655cbd2a930257027926892', '02016cc4a695a54c5693a5066247269b']) then
     raise exception 'rollback 0264: film_price is neither 0264''s body nor 0239''s (md5 %): read it first', h;
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
@@ -632,6 +633,7 @@ $fp$;
 revoke all on function public.film_price(public.films) from public, anon, authenticated, service_role;
 
 drop function if exists public.film_sound_problem(text, jsonb, jsonb, text, text);
+drop function if exists public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer);
 drop function if exists public.film_dialogue(jsonb, text);
 drop function if exists public.film_clip_prompt(text, jsonb);
 drop function if exists public.film_dialogue_prompt(jsonb);
@@ -659,6 +661,7 @@ begin
   end if;
   if to_regprocedure('public.film_dialogue(jsonb, text)') is not null
      or to_regprocedure('public.film_sound_problem(text, jsonb, jsonb, text, text)') is not null
+     or to_regprocedure('public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)') is not null
      or to_regprocedure('public.film_clip_prompt(text, jsonb)') is not null
      or to_regprocedure('public.film_dialogue_prompt(jsonb)') is not null then
     raise exception 'rollback 0264 end state: a 0264 helper is still there';

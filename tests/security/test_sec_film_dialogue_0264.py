@@ -572,7 +572,8 @@ def test_the_files_hold_no_backslash_and_mark_their_hunks(db):
     for path in (MIGRATION, ROLLBACK):
         assert "\\" not in path.read_text(encoding="utf-8"), path.name
     body = MIGRATION.read_text(encoding="utf-8")
-    assert body.count("  -- 0264\n") == 29      # film_save_scenes' 23 hunk lines and film_price's 6, each marked
+    # film_save_scenes' 23 hunk lines and film_price's 17 (6 for the sound role and the lines, 11 for the style guide), each marked
+    assert body.count("  -- 0264\n") == 40
 
 
 # ── Breach on 0264 (BR-0241-01, BR-0241-02) and rule 6, fixed ─────────────────────────────────────────────────────────────────
