@@ -247,6 +247,7 @@ describe("Brain channel monitoring", () => {
       expect(screen.queryByText("Last reading")).toBeNull();
       view.rerender(dashboard({ state: "failed", channelId: "science" }));
       expect(screen.queryByText("1,200")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Ask for fresh numbers" })).toBeNull();
     },
   );
 

@@ -242,7 +242,7 @@ function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
   const path = useChannelPath();
   const { n, date } = useFormat(locale);
   const fetchedAt = "fetchedAt" in read ? read.fetchedAt : null;
-  const channelId = "channelId" in read ? read.channelId : null;
+  const channelId = read.state !== "failed" && "channelId" in read ? read.channelId : null;
   const refreshing = read.state === "refreshing" || (read.state === "ok" && read.refreshing === true);
   const revision = ("requestFinishedAt" in read ? read.requestFinishedAt : null) ?? fetchedAt;
   const missing = (v: number | null) => (v === null ? <Missing>{td.unknown}</Missing> : n(v));
