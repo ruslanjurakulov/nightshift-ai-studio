@@ -104,3 +104,19 @@ it("keeps the legacy unordered read available for held videos", async () => {
   expect(screen.queryByText(en.held.empty)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("draws 'no view data' in the neutral colour, not the success one", async () => {
+  read.mockReturnValueOnce({ data: [video], error: null }).mockReturnValueOnce(EMPTY);
+  read.mockImplementation(() => EMPTY);
+  await openShelf();
+
+  const card = screen.getByText(en.videos.totalViews).parentElement!;
+  const figure = card.querySelector(".t-figure") as HTMLElement;
+  expect(figure.textContent).toBe(en.common.na);
+  expect(figure.style.color).toBe("var(--color-fg)");
+});
+
+it("says 'no data' in Uzbek, not 'none' (which reads as a measured zero)", async () => {
+  const { uz } = await import("@/lib/i18n/uz");
+  expect(uz.common.na).toBe("Maʼlumot yoʻq");
+});

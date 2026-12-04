@@ -285,7 +285,7 @@ export const uz: Dictionary = {
     step_series_hint: "Seriya — avtopilot ishlab chiqaradigan doimiy yoʻnalish: nisha, format, muddat. Konveyerga ish berish uchun bitta seriya yarating.",
   },
   common: {
-    na: "Yoʻq",
+    na: "Maʼlumot yoʻq",
     none: "yoʻq",
     idle: "boʻsh",
     system: "tizim",

@@ -114,7 +114,8 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         <StatCard
           label={t.videos.totalViews}
           value={viewsUnknown ? t.common.unknown : hasAnyViews ? num(totalViews) : t.common.na}
-          tone={viewsUnknown ? "idle" : "ok"}
+          // No video has a view count yet: neutral, not the colour of a good measurement.
+          tone={viewsUnknown ? "idle" : hasAnyViews ? "ok" : undefined}
           sub={viewsUnknown ? t.common.couldNotRead : t.videos.acrossShown}
         />
         <StatCard
