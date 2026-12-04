@@ -3,12 +3,14 @@
  * Studio → Projects on screen (components/films). What would break without these: an empty list that says nothing or offers nothing;
  * a viewer offered "New project" or editable fields; a double press that makes two drafts, or a retry that makes a second one; a stale
  * save that overwrites silently instead of saying "someone else changed this project"; a rate-limited save that loses the work or
- * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a price, a number or an
- * enabled Start on the dock while pricing is not live; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
+ * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a storyboard that cannot open its
+ * saved project in Live or Timeline; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
  * add, undo, the palette) not working.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ProjectPanel } from "../components/films/ProjectPanel";
+import { filmStudioStrings } from "../lib/i18n/film-studio";
 import { filmStudioEn as t } from "../lib/i18n/film-studio/en";
 import { coerceFilmView } from "../lib/films";
 import { FILM, PIC, S1, S2, filmJson, sceneJson } from "./films-fixtures";
@@ -55,6 +57,86 @@ afterEach(() => {
 const view = (over: Record<string, unknown> = {}, scenes = [sceneJson(S1, 0), sceneJson(S2, 1)]) => coerceFilmView(filmJson(over, scenes))!;
 const canvas = (v = view(), canEdit = true) =>
   render(<FilmCanvas initial={v} canEdit={canEdit} pictures={[{ id: PIC, name: "pic.png", thumbUrl: null }]} characters={[]} listHref="/alpha/create/projects" />);
+
+describe("saved off-list target lengths", () => {
+  it.each([
+    ["en", "1 min 30 s"],
+    ["ru", "1 мин 30 с"],
+    ["uz", "1 daq 30 s"],
+  ])("names the selected 90-second option with units in %s", (locale, name) => {
+    const { film, limits } = view({ target_seconds: 90 });
+    const dict = filmStudioStrings(locale);
+    render(<ProjectPanel t={dict} film={film} settings={film} refs={[]} limits={limits} problems={[]} readOnly={false}
+      pictures={[]} characters={[]} onSettings={vi.fn()} onRefs={vi.fn()} />);
+
+    const picker = screen.getByRole("combobox", { name: dict.create.lengthLabel });
+    const option = within(picker).getByRole("option", { name, selected: true });
+    expect(option.getAttribute("value")).toBe("90");
+  });
+});
+
+describe("last-clip deletion focus", () => {
+  it.each(["Delete", "Backspace", "inspector"])("keeps Commands reachable after removing the last clip through %s", async (removal) => {
+    vi.useFakeTimers();
+    canvas(view({}, [sceneJson(S1, 0)]));
+    const timeline = () => within(screen.getByTestId("fs-timeline"));
+    const narration = screen.getByTestId("fs-timeline").querySelector(".fs-narr-block")?.textContent;
+    const total = screen.getByTestId("fs-total").textContent;
+    fireEvent.click(timeline().getByRole("button"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    if (removal === "inspector") {
+      const button = screen.getAllByRole("button", { name: t.scene.remove })[0];
+      button.focus();
+      fireEvent.click(button);
+    } else {
+      const cell = within(screen.getByTestId("fs-board")).getByRole("option");
+      cell.focus();
+      fireEvent.keyDown(cell, { key: removal });
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    const commands = screen.getByTestId("fs-open-palette");
+    expect(timeline().queryAllByRole("button")).toHaveLength(0);
+    expect(document.activeElement).toBe(commands);
+    fireEvent.click(commands);
+    const palette = screen.getByTestId("fs-palette");
+    expect(within(palette).getByText(t.canvas.addScene).closest("[role=option]")?.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.keyDown(palette, { key: "Escape" });
+    expect(document.activeElement).toBe(commands);
+    fireEvent.keyDown(commands, { key: "z", ctrlKey: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(timeline().getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByTestId("fs-timeline").querySelector(".fs-narr-block")?.textContent).toBe(narration);
+    expect(screen.getByTestId("fs-total").textContent).toBe(total);
+    expect(document.activeElement).toBe(commands);
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps a surviving selected neighbor focused", async () => {
+    vi.useFakeTimers();
+    canvas();
+    const cells = within(screen.getByTestId("fs-board")).getAllByRole("option");
+    fireEvent.keyDown(cells[0], { key: "ArrowRight" });
+    cells[1].focus();
+    fireEvent.keyDown(cells[1], { key: "Delete" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(document.activeElement).toBe(cells[0]);
+    expect(cells[0].getAttribute("aria-selected")).toBe("true");
+    expect(calls).toEqual([]);
+  });
+
+  it("preserves focus moved to a project field after removal", async () => {
+    vi.useFakeTimers();
+    canvas(view({}, [sceneJson(S1, 0)]));
+    const cell = within(screen.getByTestId("fs-board")).getByRole("option");
+    cell.focus();
+    fireEvent.keyDown(cell, { key: "Delete" });
+    const field = screen.getAllByRole("textbox")[0];
+    field.focus();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(document.activeElement).toBe(field);
+    expect(calls).toEqual([]);
+  });
+});
 
 describe("the list", () => {
   it("empty: says so and offers a new project; a viewer gets neither the button nor editable anything", () => {
@@ -110,23 +192,39 @@ describe("the list", () => {
 });
 
 describe("the canvas", () => {
-  it("the dock: Start is off with its reason, and there is no number or price on it (pricing is not live)", () => {
-    canvas();
-    const start = screen.getAllByTestId("fs-start")[0] as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    const why = document.getElementById(start.getAttribute("aria-describedby")!);
-    expect(why?.textContent).toBe(t.dock.notLive);
-    const dock = screen.getByTestId("fs-dock");
-    const quoteSide = dock.querySelector(".fs-dock-quote")!;
-    expect(quoteSide.textContent).not.toMatch(/\d/);
-    expect(dock.textContent).not.toMatch(/cr\b|credit|\$/i);
+  it.each(["draft", "running", "ready", "failed"] as const)("opens the saved %s project in its own Live view or Timeline", (status) => {
+    canvas(view({ status }), false);
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const [label, mode] of [["Live progress", "live"], ["Open timeline", "timeline"]]) {
+      const link = links.getByRole("link", { name: label });
+      expect(link.getAttribute("href")).toBe(`/alpha/studio?view=${mode}&film=${FILM}`);
+      expect(link.getAttribute("target")).toBeNull();
+    }
+    if (status !== "draft") {
+      expect(screen.queryByText("Storyboard: you are here")).toBeNull();
+      expect(screen.getByTestId("fs-project-status").textContent).toBe(t.status[status]);
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
-  it("the AI writer is off with its reason; the storyboard is written by hand", () => {
+  it("keeps the storyboard open when opening a saved view with unsaved edits", () => {
+    canvas();
+    fireEvent.change(screen.getByLabelText(t.scene.title), { target: { value: "Unfinished scene" } });
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const link of links.getAllByRole("link")) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toContain("new tab");
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("the AI writer is off over a project that has scenes, with its reason, and asks the server nothing", () => {
     canvas();
     const ai = screen.getByTestId("fs-ai") as HTMLButtonElement;
-    expect(ai.disabled).toBe(true);
-    expect(document.getElementById(ai.getAttribute("aria-describedby")!)?.textContent).toBe(t.canvas.aiWriteReason);
+    // Off as aria-disabled (never `disabled`: focus is kept), described by its reason first.
+    expect(ai.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(ai.getAttribute("aria-describedby")!.split(" ")[0])?.textContent).toBe(t.canvas.ai.hasScenes);
+    expect(calls.some((c) => c.url.includes("/api/brain/film"))).toBe(false);
   });
 
   it("an empty storyboard says so and adds a first scene", () => {
@@ -163,7 +261,8 @@ describe("the canvas", () => {
     expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: t.canvas.reload }));
     await waitFor(() => expect(screen.queryByTestId("fs-conflict")).toBeNull());
-    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `/api/films/${FILM}` });
+    // The latest project read is the reload (an emptied project may also ask the AI writer's /api/brain/film afterwards).
+    expect(calls.filter((c) => c.url.startsWith("/api/films")).at(-1)).toMatchObject({ method: "GET", url: `/api/films/${FILM}` });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Their title");
   });
 

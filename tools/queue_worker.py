@@ -61,6 +61,14 @@ ledger, reads the privacy BACK from YouTube, and records only what YouTube repor
 closed word when it is not. The step is OFF unless ``NIGHTSHIFT_VISIBILITY_PUBLISH=on`` (it is the only code in this repository that
 changes an existing video's privacy; a channel's own switch, default off, is the second lock).
 
+Channel research (migration 0202, ``modules/channel_research.py``): between render jobs the worker also deletes research rows older
+than 30 days (YouTube's limit on stored data about channels that did not authorize us; at most every ten minutes) and claims at most
+one ``research_requests`` row (a person pressed Refresh or added a competitor on ``/{channel}/research``). It is the only place the
+research feature calls YouTube: public statistics with the platform's ``YOUTUBE_DATA_API_KEY``, the customer's own channel and its
+Analytics totals with that channel's own token (``youtube_publish_credentials``), in memory. Every call is counted in
+``youtube_quota_ledger`` before it is made (1,500 units and 30 searches a Pacific day). It reads only: nothing is published, changed
+or charged. Without the key a public request ends ``not_configured`` and the page names the secret.
+
 Paid downloads (migration 0030, ``modules/paid_downloads.py``): between render
 jobs the worker also keeps ``download_masters`` in step with the masters under
 ``output/``, prepares at most one queued 720p / 1080p download into
@@ -140,11 +148,13 @@ REPO_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_DIR))
 
 from modules import channel_credentials, channel_tokens  # noqa: E402
+from modules import channel_research  # noqa: E402
 from modules import comment_replies  # noqa: E402
 from modules import credits as credit_rules  # noqa: E402
 from modules import log_redaction  # noqa: E402
 from modules import model_switch  # noqa: E402
 from modules.budget import BUDGET_STOP_EXIT  # noqa: E402
+from modules.credential_health import CREDENTIALS_MISSING_EXIT, RECONNECT_REQUIRED_EXIT  # noqa: E402
 from modules.gemini_stages import GEMINI_QUOTA_EXIT  # noqa: E402
 from modules.publish_gate import HELD_BEFORE_RENDER_EXIT  # noqa: E402
 from modules import run_request  # noqa: E402
@@ -202,6 +212,9 @@ _PATTERNS = (
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),  # JWT
     re.compile(r"\bsk-[A-Za-z0-9_-]{12,}"),
+    # A vendor that MASKS a rejected key ("Incorrect API key provided: sk-proj-****...ZQ7w", OpenAI's 401) still shows a fragment of it:
+    # fewer than 12 key characters in a row, so the pattern above misses it, and it would land on a job row members can read (BR-LLM-001).
+    re.compile(r"\bsk-[A-Za-z0-9_-]*\*{3,}[A-Za-z0-9_.*-]*"),
     re.compile(r"\b1//[A-Za-z0-9_-]{20,}"),  # Google refresh token
     re.compile(r"\bya29\.[A-Za-z0-9._-]{20,}"),  # Google access token
 )
@@ -337,6 +350,10 @@ class QueueClient:
 
     def heartbeat(self, job_id: int, worker_id: str) -> Optional[bool]:
         return self._patch_mine(job_id, worker_id, {"heartbeat_at": _now()})
+
+    def record_result_slug(self, job_id: int, worker_id: str, slug: str) -> Optional[bool]:
+        """0189: the slug of the video this run made (render_jobs.result_slug), while the job is running and ours."""
+        return self._patch_mine(job_id, worker_id, {"result_slug": slug})
 
     def finish(self, job_id: int, worker_id: str, status: str, error: Optional[str]) -> Optional[bool]:
         return self._patch_mine(job_id, worker_id, {
@@ -667,6 +684,7 @@ class Worker:
         repurposer=None,
         comments=None,
         visibility=None,
+        research=None,
         series_plans=None,
         switches=None,
         cost_mirror: Optional[Callable[[str], object]] = None,
@@ -715,6 +733,8 @@ class Worker:
         # Publish when approved (migration 0116): makes an approved video public on a channel that switched it on, between
         # render jobs. None = off (the default: NIGHTSHIFT_VISIBILITY_PUBLISH).
         self.visibility = visibility
+        # Channel research (migration 0202): the 30-day purge and one research request between render jobs. None = off.
+        self.research = research
         # Series planning (migration 0120, modules/series_plan_worker.py): a ``series_plan`` job is planned here, in this process,
         # and never reaches main.py. None = this worker does not know the kind (a worker built without it keeps the old refusal).
         self.series_plans = series_plans
@@ -789,6 +809,7 @@ class Worker:
             published = self._repurpose_one() or published
             published = self._comments_one() or published
             published = self._visibility_one() or published
+            published = self._research_one() or published
             job = self.client.claim(self.worker_id, self.stale_minutes)
             if job is None:
                 if once:
@@ -821,6 +842,16 @@ class Worker:
             return bool(self.visibility.run_once())
         except Exception as e:
             logger.warning("visibility request handling failed (%s)", type(e).__name__)
+            return False
+
+    def _research_one(self) -> bool:
+        """The research purge and at most one research request between render jobs; never raises."""
+        if self.research is None:
+            return False
+        try:
+            return bool(self.research.run_once())
+        except Exception as e:
+            logger.warning("research request handling failed (%s)", type(e).__name__)
             return False
 
     def _comments_one(self) -> bool:
@@ -930,6 +961,13 @@ class Worker:
             result_file = self._result_path(job_id)
             result_file.unlink(missing_ok=True)
             run_env = dict(run_env, **{run_request.RESULT_FILE_ENV: str(result_file)})
+        # 0189: every video run reports its slug so get_job_status can name the video it made, a free (exempt) run too. Only a
+        # paid run's file gates the charge (video_check below); this one is read once, after success, and then removed.
+        slug_file: Optional[Path] = result_file
+        if slug_file is None and job.get("kind") == "daily":
+            slug_file = self._result_path(job_id)
+            slug_file.unlink(missing_ok=True)
+            run_env = dict(run_env, **{run_request.RESULT_FILE_ENV: str(slug_file)})
         settled = {"done": False}
 
         def settle(succeeded: bool) -> None:
@@ -942,7 +980,9 @@ class Worker:
             outcome = self._execute(job, argv, run_env, channel_row,
                                     settle=settle if hold is not None else None,
                                     video_check=(lambda: self._run_made_video(result_file))
-                                    if result_file is not None else None)
+                                    if result_file is not None else None,
+                                    on_success=(lambda: self._record_result_slug(job, slug_file))
+                                    if slug_file is not None else None)
             # "paused": the run stopped at its storyboard (modules/storyboard_review)
             # and waits for a person. Released in full like a failed run — planning
             # is never charged on its own; the render is paid by the hold placed
@@ -955,6 +995,8 @@ class Worker:
             # not be finished (Supabase down for the retries), is re-queued by the stale sweep; its next
             # attempt finds the hold captured and decides from THIS file (_already_delivered_and_charged).
             # Deleting it here made that attempt fail a job the customer had already paid for.
+            if slug_file is not None and slug_file is not result_file:
+                slug_file.unlink(missing_ok=True)
             if result_file is not None:
                 if self._row_unconfirmed:
                     logger.warning("job %s: its queue row could not be finished, so %s is kept for the "
@@ -1024,6 +1066,22 @@ class Worker:
 
     def _result_path(self, job_id) -> Path:
         return self.repo_dir / f".run_result_{job_id}.json"
+
+    def _record_result_slug(self, job: Mapping, slug_file: Path) -> None:
+        """0189: write the slug the run reported onto its queue row (while it is still running and ours), so get_job_status can name
+        the video. Bookkeeping only: a missing file, an unreadable slug or an unreachable database leaves the job's video_id NULL
+        ("not recorded"), and never changes the job's outcome or its charge."""
+        try:
+            slug = str(json.loads(slug_file.read_text(encoding="utf-8")).get("slug") or "")
+        except (OSError, ValueError, AttributeError):
+            logger.info("job %s: no run result to name its video", job.get("id"))
+            return
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}", slug):
+            logger.warning("job %s: the run reported a slug the queue row cannot hold; its video is not named", job.get("id"))
+            return
+        record = getattr(self.client, "record_result_slug", None)
+        if callable(record) and record(job["id"], self.worker_id, slug) is not True:
+            logger.warning("job %s: could not record the video it made; get_job_status will not name it", job.get("id"))
 
     def _run_made_video(self, result_file: Path) -> bool:
         """True when main.py wrote its result file after the render stage and
@@ -1339,7 +1397,8 @@ class Worker:
 
     def _execute(self, job: Mapping, argv: List[str], run_env: Mapping[str, str],
                  channel_row: Mapping, settle: Optional[Callable[[bool], None]] = None,
-                 video_check: Optional[Callable[[], bool]] = None) -> str:
+                 video_check: Optional[Callable[[], bool]] = None,
+                 on_success: Optional[Callable[[], None]] = None) -> str:
         job_id = job["id"]
 
         def end(status: str, error: Optional[str], charge: bool = False) -> str:
@@ -1406,7 +1465,9 @@ class Worker:
                     # A paid run that exited 0 with no rendered video behind it
                     # (nothing to deliver): failed, hold released.
                     logger.warning("job %s: the run exited 0 but its render stage left no video", job_id)
-                    return end("failed", "The run finished without producing a video; nothing was charged.")
+                    return end("failed", f"{render_error.NO_VIDEO_HEADER}; nothing was charged.")
+                if on_success is not None:
+                    on_success()
                 return end("succeeded", None, charge=True)
             if rc == STORYBOARD_PAUSED_EXIT:
                 # The job did what it was asked: the run is planned and waits
@@ -1439,6 +1500,19 @@ class Worker:
                 return end("failed", format_error(
                     f"main.py exited with code {rc}: the custom-voice ownership check could not be completed (strict mode); "
                     "nothing was spent and nothing was charged", tail, self._secrets))
+            if rc == RECONNECT_REQUIRED_EXIT:
+                # Google refused this channel's YouTube token at the free pre-run check (expired or revoked): the run
+                # stopped before anything was spent. Exit 1 used to reach the customer as "Something went wrong"; the
+                # fix is theirs and has a name. No video, so the job fails and the hold is released.
+                return end("failed", format_error(
+                    f"main.py exited with code {rc}: the channel's YouTube connection must be reconnected; nothing was "
+                    "spent and nothing was charged", tail, self._secrets))
+            if rc == CREDENTIALS_MISSING_EXIT:
+                # A required key (Gemini, Pexels, ElevenLabs for this channel) is not configured: stopped before anything
+                # was spent. The log tail names which and the fix. No video, so the job fails and the hold is released.
+                return end("failed", format_error(
+                    f"main.py exited with code {rc}: a required credential is not configured; nothing was spent and "
+                    "nothing was charged", tail, self._secrets))
             if rc == HELD_BEFORE_RENDER_EXIT:
                 # The fact-check would block the publish gate: the run stopped before
                 # the voice and the render were bought. No video, so the job fails
@@ -1677,6 +1751,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             url, key, worker_id=args.worker_id,
             credentials=lambda cid: youtube_publish_credentials(cid, os.environ, token_client))
         logger.info("publish when approved: ON (ceiling %s YouTube units a day)", visibility.ceiling)
+    # Channel research (migration 0202): reads only, every call counted in the quota ledger first. Built always, so a request is
+    # ended honestly (not_configured, naming the secret) on a server without YOUTUBE_DATA_API_KEY instead of waiting forever.
+    research = channel_research.ResearchService(
+        url, key, worker_id=args.worker_id,
+        credentials=lambda cid: youtube_publish_credentials(cid, os.environ, token_client))
+    logger.info("channel research: %s", "ON" if research.configured else
+                "public lookups not configured (YOUTUBE_DATA_API_KEY unset); own-channel analytics only")
     # OFF by default: planning is a Gemini call on the platform's shared key, made on a customer's press. The service is built either way,
     # so that a planning job is ended cleanly (and its plan with it) while the switch is off.
     series_plans = series_plan_worker.build(url, key, os.environ)
@@ -1701,6 +1782,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     series_plans=series_plans,
                     switches=switches,
                     comments=comments,
+                    research=research,
                     visibility=visibility)
     worker.install_signal_handlers()
     logger.info("worker %s started (poll %ss, stale after %s min, stop grace %ss, job limit %ss; a customer "

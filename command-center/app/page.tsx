@@ -23,6 +23,8 @@ import { readPublicApiPrices } from "@/lib/server/api-prices";
 import { readPublicCreditRates } from "@/lib/server/public-rates";
 import { readPublicSiteStats } from "@/lib/server/public-stats";
 import { PublicShell } from "@/components/legal/PublicShell";
+// The owner chose (2026-11-22) the homepage as it was before 20 November: Landing, not components/landing/home/HomePage
+// (PR #824), which stays in the repo unused. This file is 60db28fa^'s, unchanged.
 import { Landing } from "@/components/landing/Landing";
 import { faqForSale, landingFaqItems } from "@/components/landing/Faq";
 import { faqPageJsonLd } from "@/lib/studio-page";
@@ -85,7 +87,7 @@ export default async function Home() {
   const graphLd = siteGraphJsonLd({ name: t.brand.name, origin: runtimeSiteOrigin() });
 
   return (
-    <PublicShell t={t} fresh>
+    <PublicShell t={t} fresh intro>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }} />
       {graphLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(graphLd) }} />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(faqLd) }} />

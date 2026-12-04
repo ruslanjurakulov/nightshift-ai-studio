@@ -22,6 +22,8 @@ import {
   isWelcomePath,
 } from "@/lib/public-paths";
 import { authorizeReturnPath } from "@/lib/oauth/authorize";
+import { studioNext } from "@/lib/safe-redirect";
+import { zombieRedirect } from "@/lib/studioRoutes";
 import { hardenSessionCookie } from "@/lib/supabase/cookie-options";
 import { conceptDecision, conceptsEnabled } from "@/lib/concepts";
 import { devPageDecision, devPagesEnabled } from "@/lib/dev-pages";
@@ -29,6 +31,7 @@ import { customVoiceDecision, customVoiceEnabled } from "@/lib/custom-voice";
 import { ENROL_PATH, MFA_VERIFY_PATH, isEnrolOnlyPath, parseAdminMfaMode } from "@/lib/security/admin-mfa";
 import { mfaMiddlewareAction, type MfaMiddlewareClient } from "@/lib/security/mfa-middleware";
 import { buildCsp, cspHeaderName, cspMode, makeNonce, reportUri } from "@/lib/security/csp";
+import { stripMiddlewareOwnedHeaders } from "@/lib/security/internal-headers";
 import {
   FRAME_SRC_HEADER,
   VIEW_COOKIE,
@@ -85,9 +88,11 @@ function channelRedirect(request: NextRequest): URL | null {
  * (`default-src 'none'; sandbox`), and a second policy is not needed there.
  */
 export async function middleware(request: NextRequest) {
-  // The Mobile / Desktop view (lib/view-mode.ts). The header the layout reads to draw the phone frame is ours
-  // alone: whatever a client sent under that name is dropped before anything is decided.
-  request.headers.delete(FRAME_SRC_HEADER);
+  // The channel, path, search, phone-frame and CSP request headers are ours alone (lib/security/internal-headers.ts):
+  // whatever a client sent under those names is dropped before anything is decided, so every return below, early or
+  // not, forwards only values this function set. A spoofed `x-nightshift-channel` once reached /pricing untouched.
+  stripMiddlewareOwnedHeaders(request.headers);
+  // The Mobile / Desktop view (lib/view-mode.ts): the header the layout reads to draw the phone frame.
   const fetchDest = request.headers.get("sec-fetch-dest");
   const pathname = request.nextUrl.pathname;
   const frameSrc = frameSrcFor({
@@ -210,10 +215,11 @@ async function gate(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next({ request });
   }
   // The public API authenticates its own bearer key (lib/public-paths.ts);
-  // there is no session to refresh and nothing to redirect.
-  if (isPublicApiPath(request.nextUrl.pathname)) return NextResponse.next();
+  // there is no session to refresh and nothing to redirect. `{ request }` even so: a bare next() forwards the
+  // client's ORIGINAL headers, so the strip at the top of middleware() would not reach the handler.
+  if (isPublicApiPath(request.nextUrl.pathname)) return NextResponse.next({ request });
   // A signed media link carries its own authorization (lib/server/media.ts).
-  if (isSignedMediaPath(request.nextUrl.pathname)) return NextResponse.next();
+  if (isSignedMediaPath(request.nextUrl.pathname)) return NextResponse.next({ request });
   // A review link carries its own authorization too (its token, checked by the database): no session to
   // refresh, and none to spend a round trip on for every range a phone asks for.
   if (isReviewLinkPath(request.nextUrl.pathname)) return NextResponse.next({ request });
@@ -280,7 +286,12 @@ async function gate(request: NextRequest): Promise<NextResponse> {
     if (decision === "to-login" && request.nextUrl.pathname === "/oauth/authorize") {
       url.search = `?next=${encodeURIComponent(authorizeReturnPath(request.nextUrl.search))}`;
     }
-    const redirect = NextResponse.redirect(url);
+    // Signed in on /login or /signup with a Studio form to come back to (the landing's idea box, a sample's "Try this prompt"):
+    // the static landing cannot know who is signed in, so it always links through sign-up, and "/" would lose the form. Only the
+    // one Studio shape sign-up itself carries passes (lib/safe-redirect.ts studioNext), so this is no open redirect; the Studio
+    // URL then goes through this gate, the second-factor check included, like any other.
+    const studioBack = decision === "to-home" ? studioNext(request.nextUrl.searchParams.get("next")) : null;
+    const redirect = NextResponse.redirect(studioBack ? new URL(studioBack, request.nextUrl.origin) : url);
     // An API-shaped URL is answered by how it was asked for (above), so its redirect varies the same way.
     if (apiPath) redirect.headers.set("Vary", VARY_FETCH);
     return redirect;
@@ -338,6 +349,16 @@ async function gate(request: NextRequest): Promise<NextResponse> {
   const redirectTo = channelRedirect(request);
   if (redirectTo) return NextResponse.redirect(redirectTo);
 
+  // A list screen that moved into Nightshift Studio (lib/studioRoutes ZOMBIE_SECTIONS) goes there before anything renders: a
+  // page-level redirect() came after the streamed shell. After every gate above, so it decides nothing about access; the target
+  // is an app URL that passes through this same gate.
+  const zombie = zombieRedirect(request.nextUrl.pathname, request.nextUrl.search);
+  if (zombie) {
+    const moved = NextResponse.redirect(new URL(zombie, request.nextUrl.origin));
+    response.cookies.getAll().forEach((c) => moved.cookies.set(c));
+    return moved;
+  }
+
   // Otherwise the first segment IS the channel: hand it inward as a header, so
   // any Server Component can read the selection without threading params
   // through every page. Copied rather than mutated — a request's own headers
@@ -373,7 +394,11 @@ export const config = {
   // (tests/middleware-matcher.test.ts fails until it is); until then it is
   // gated, never the other way round. The public site's icon.svg and its
   // self-hosted font files (FONT_FILES in next.config.ts) are named the same way.
+  // Trend-template media (0183): one slug segment (lower-case words joined by hyphens, never a dot) and exactly
+  // preview.mp4 or poster.webp. Marketing previews, public by design; anything else under /templates stays gated.
+  // Landing showcase reel (lib/showcase/items.ts): one hyphenated slug and exactly .mp4, .webp or .vtt (a piece's captions), directly under
+  // /showcase/; anything deeper or with another extension stays gated.
   matcher: [
-    "/((?!_next/static/|_next/image$|favicon\\.ico$|icon\\.png$|icon\\.svg$|apple-icon\\.png$|og\\.png$|manifest\\.webmanifest$|pwa-192\\.png$|pwa-512\\.png$|pwa-maskable-192\\.png$|pwa-maskable-512\\.png$|fonts/onest-latin-v1\\.woff2$|fonts/onest-latin-ext-v1\\.woff2$|fonts/onest-cyrillic-v1\\.woff2$|fonts/onest-cyrillic-ext-v1\\.woff2$|api/media/uploads/[^/]+$).*)",
+    "/((?!_next/static/|_next/image$|favicon\\.ico$|icon\\.png$|icon\\.svg$|apple-icon\\.png$|og\\.png$|manifest\\.webmanifest$|pwa-192\\.png$|pwa-512\\.png$|pwa-maskable-192\\.png$|pwa-maskable-512\\.png$|fonts/onest-latin-v1\\.woff2$|fonts/onest-latin-ext-v1\\.woff2$|fonts/onest-cyrillic-v1\\.woff2$|fonts/onest-cyrillic-ext-v1\\.woff2$|fonts/unbounded-latin-v1\\.woff2$|fonts/unbounded-latin-ext-v1\\.woff2$|fonts/unbounded-cyrillic-v1\\.woff2$|fonts/unbounded-cyrillic-ext-v1\\.woff2$|templates/[a-z0-9]+(?:-[a-z0-9]+)+/preview\\.mp4$|templates/[a-z0-9]+(?:-[a-z0-9]+)+/poster\\.webp$|showcase/[a-z0-9]+(?:-[a-z0-9]+)+\\.mp4$|showcase/[a-z0-9]+(?:-[a-z0-9]+)+\\.webp$|showcase/[a-z0-9]+(?:-[a-z0-9]+)+\\.vtt$|api/media/uploads/[^/]+$).*)",
   ],
 };

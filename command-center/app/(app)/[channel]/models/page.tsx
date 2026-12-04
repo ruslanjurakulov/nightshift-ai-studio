@@ -9,6 +9,7 @@ import { ModelDiscovery } from "@/components/models/ModelDiscovery";
 import { ModelSwitchBoard } from "@/components/models/ModelSwitchBoard";
 import { ModelBudgetBoard } from "@/components/models/ModelBudgetBoard";
 import { isOperator } from "@/lib/auth/org-roles";
+import { viewingAsOperator } from "@/lib/server/owner-view";
 import { resolvePlatformRole } from "@/lib/auth/roles";
 import { modelSwitchOn, readModelSwitches } from "@/lib/server/model-switch";
 import { createClient } from "@/lib/supabase/server";
@@ -18,10 +19,11 @@ import { readCreditPriceList } from "@/lib/server/credits";
 import { chargedPrices } from "@/lib/credits";
 import { budgetModelsFrom } from "@/lib/owner/budget";
 import { readCustomerModels, readOperatorModels } from "@/lib/server/model-discovery";
-import { coerceAdminModels, latestProbes } from "@/lib/models-admin";
-import { filtersFromQuery } from "@/lib/models-discovery";
-import { getChannelContext } from "@/lib/channels-server";
-import { channelPath } from "@/lib/channels";
+import { coerceAdminModels, coerceModelTermsAcceptances, latestProbes } from "@/lib/models-admin";
+import { filtersFromQuery, showsProvider } from "@/lib/models-discovery";
+import { providerLabels } from "@/lib/server/provider-names";
+import { getChannelPath } from "@/lib/channels-path-server";
+import { ownerToolAt } from "@/lib/owner-console/tool-routes";
 import { getOrgContext } from "@/lib/orgs-server";
 import styles from "@/components/models/ModelDiscovery.module.css";
 import "../../app-pages-g2.css";
@@ -61,6 +63,12 @@ export default async function ModelsPage({
   const { t } = await getDictionary();
   const c = t.modelDiscovery;
   const operator = await isOperator();
+  // What the default (browse) view DRAWS: the whole registry, provider names and the views bar only in the Owner account. The
+  // owner's User account browses exactly what a customer does (lib/server/owner-view). The ?view= tools below keep the real
+  // role: they are the owner's tools, opened from the Owner Console, and each is checked again on the server.
+  const path = await getChannelPath();
+  const modelsHref = path("/models");
+  const asOperator = operator && (ownerToolAt(modelsHref) === "/models" || await viewingAsOperator());
   const q = await searchParams;
   const manage = operator && q.view === "manage";
   const switchView = operator && q.view === "switch";
@@ -74,31 +82,30 @@ export default async function ModelsPage({
   // The owner's switches (0124): the view exists only for the platform owner and only while the server variable is on (dark otherwise).
   const switchOn = modelSwitchOn();
   const isOwner = switchOn && platformOwner;
-  const { slug } = await getChannelContext();
 
   const header = (
     <PageHeader
       icon="models"
       title={budgetView ? t.modelBudget.title : c.title}
-      subtitle={budgetView ? undefined : switchView ? t.modelSwitch.subtitle : manage ? t.models.subtitle : operator ? c.subtitleOperator : c.subtitle}
+      subtitle={budgetView ? undefined : switchView ? t.modelSwitch.subtitle : manage ? t.models.subtitle : asOperator ? c.subtitleOperator : c.subtitle}
     />
   );
   // The operator's two views: the catalog, and the availability switches.
-  const views = operator ? (
+  const views = asOperator || manage || switchView || budgetView ? (
     <nav aria-label={c.viewsLabel} className={styles.views}>
-      <Link href={channelPath(slug, "/models")} aria-current={manage || switchView || budgetView ? undefined : "page"}>
+      <Link href={modelsHref} aria-current={manage || switchView || budgetView ? undefined : "page"}>
         {c.viewBrowse}
       </Link>
-      <Link href={`${channelPath(slug, "/models")}?view=manage`} aria-current={manage ? "page" : undefined}>
+      <Link href={`${modelsHref}?view=manage`} aria-current={manage ? "page" : undefined}>
         {c.viewManage}
       </Link>
       {isOwner && (
-        <Link href={`${channelPath(slug, "/models")}?view=switch`} aria-current={switchView ? "page" : undefined}>
+        <Link href={`${modelsHref}?view=switch`} aria-current={switchView ? "page" : undefined}>
           {t.modelSwitch.viewSwitch}
         </Link>
       )}
       {platformOwner && (
-        <Link href={`${channelPath(slug, "/models")}?view=budget`} aria-current={budgetView ? "page" : undefined}>
+        <Link href={`${modelsHref}?view=budget`} aria-current={budgetView ? "page" : undefined}>
           {t.modelBudget.viewBudget}
         </Link>
       )}
@@ -184,8 +191,7 @@ export default async function ModelsPage({
   }
 
   if (manage) {
-    // The availability board, unchanged: the operator's switches (0035).
-    const [registry, probes, prices] = await Promise.all([
+    const [registry, probes, prices, terms] = await Promise.all([
       supabase.rpc("model_registry_admin"),
       supabase
         .from("model_probe_runs")
@@ -194,6 +200,7 @@ export default async function ModelsPage({
         .limit(2000),
       // The operator's own list (base rates); 0084 shows it to no one else.
       readCreditPriceList(supabase),
+      supabase.rpc("model_terms_acceptance_admin"),
     ]);
     if (registry.error) {
       if (isMissingFunction(registry.error)) return note(t.models.notEnabled);
@@ -205,23 +212,34 @@ export default async function ModelsPage({
       prices.supported && !prices.failed
         ? Object.fromEntries(Object.values(prices.prices).map((p) => [p.unit, p.creditsPerUnit]))
         : null;
+    const termsState = isMissingFunction(terms.error)
+      ? "not_enabled"
+      : terms.error || !Array.isArray(terms.data)
+        ? "failed"
+        : coerceModelTermsAcceptances(terms.data);
     if (adminModels.length === 0) return note(t.models.empty);
     return (
       <div className="rhythm ns-open">
         {header}
         {views}
-        <ModelAvailabilityBoard models={adminModels} probes={probes.error ? null : latestProbes(probes.data)} prices={priceList} />
+        <ModelAvailabilityBoard
+          models={adminModels}
+          probes={probes.error ? null : latestProbes(probes.data)}
+          prices={priceList}
+          terms={termsState}
+          platformOwner={platformOwner}
+        />
       </div>
     );
   }
 
   // The open organization, for the one gate that depends on it (`paid`: a first purchase).
-  const org = operator ? null : await getOrgContext().catch(() => null);
-  const read = operator ? await readOperatorModels(supabase) : await readCustomerModels(supabase, org?.current?.id ?? null);
+  const org = asOperator ? null : await getOrgContext().catch(() => null);
+  const read = asOperator ? await readOperatorModels(supabase) : await readCustomerModels(supabase, org?.current?.id ?? null);
   if (read.status === "not_enabled") return note(c.notEnabled);
   if (read.status === "forbidden") return note(c.forbidden);
   if (read.status !== "ok") return failed;
-  if (read.models.length === 0) return note(operator ? c.emptyOperator : c.emptyCustomer);
+  if (read.models.length === 0) return note(asOperator ? c.emptyOperator : c.emptyCustomer);
 
   return (
     <div className="rhythm ns-open">
@@ -229,11 +247,13 @@ export default async function ModelsPage({
       {views}
       <ModelDiscovery
         models={read.models}
-        operator={operator}
+        operator={asOperator}
         pricesRead={read.pricesRead}
         probesRead={read.probesRead}
         initialFilters={filtersFromQuery(q)}
         initialModel={typeof q.model === "string" ? q.model : null}
+        // Who makes each model, for the operator's view only, and only these models' names (never the vendor map).
+        providerNames={showsProvider(asOperator) ? providerLabels(read.models.map((m) => m.provider)) : undefined}
       />
     </div>
   );

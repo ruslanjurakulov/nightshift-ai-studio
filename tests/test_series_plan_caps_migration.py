@@ -132,14 +132,97 @@ class Numbering(unittest.TestCase):
         # none of the three words below.
         # 0171 (Film Studio P2: the film's quote, its one credit hold and the settle functions) was reviewed the same way: it names
         # none of the three words below.
+        # 0191 (a connected assistant's Studio generations: oauth_* functions and tables, 0093's three bodies, the grants' scope check)
+        # was reviewed the same way: it reads, replaces and alters nothing these pins guard, and names none of their words.
         # 0172 (an owner's grant reversal that met a hold collects when the hold is released: owner_reverse_grant, the lot trigger,
         # one table, one trigger on credit_transactions) was reviewed the same way: it names none of the three words below.
+        # 0173 (the seven cleared models on sale: credit_prices rows and model_registry availability / entitlement only) was reviewed
+        # the same way: it names none of the three words below.
         # 0174 (rights acknowledgement: two tables, a model_registry column, four functions, two hunks in 0075's create_creative_job)
         # was reviewed the same way: it names none of the three words below.
-        # 0177 (the failed-job cap: two functions, an index, one hunk each in 0174's create_creative_job, start_workflow_run and
-        # api_creative_refusal and in 0083's workflow_advance_locked) was reviewed the same way: it names none of the three words below.
-        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0174", "0177")
-        self.assertEqual([n for n in numbers if n > "0127" and n not in reviewed], [], "0127 is the highest reviewed: a later number needs its own review of this file's pins")
+        # 0182 (owner analytics: two closed tables, owner-only read functions, one index on dodo_checkout_nonces; names nothing these pin)
+        # 0183 (trend templates: one new table and its seed; no function, no bucket; alters no existing object) was
+        # reviewed the same way: it names none of the three words below.
+        # 0184 (owner costs: one closed table, owner-only functions over creative_job_costs, video_costs, provider_balances)
+        # 0185 (owner FX rates: one closed table and three owner-only functions)
+        # 0186 (trend templates, second set: 'viral' added to creative_templates' category CHECK and ten seed rows; no
+        # function, no grant) was reviewed the same way: it names nothing these pin.
+        # 0187, 0188 and 0189 (rights acknowledgement inputs; Recraft web_mcp; a job's video and the video list order) were reviewed
+        # the same way: they name none of the three words below.
+        # 0190 (the probe log's plan_required word: one check constraint on model_probe_runs) was reviewed the same way: names nothing these pin.
+        # 0192 (the adult attestation: adult_attestations, two calls, its helpers and hold gate, marked hunks in quote_creative_job,
+        # route_model, sellable_models, create_creative_job, api_creative_refusal, creative_platform_reserve, quote_film, start_film and api_create_video) was reviewed the same way: it names none of the three words below.
+        # 0193 (the public names of the models on sale: one new read-only function over sellable_models; alters nothing, names nothing these pin)
+        # 0194 (OpenAI GPT Image on sale once verified and priced) and 0195 (Describe on Claude and GPT, the same shape) were reviewed
+        # the same way: model_registry availability / entitlement only, no price, function, table or grant; they name nothing these pin.
+        # 0196 (a video run on Google needs an adult answer: two functions, 0192's run gate re-pointed, one hunk each in 0192's route_model,
+        # api_create_video, oauth_create_video and 0187's reroute_creative_job) was reviewed the same way: it names none of the three words below.
+        # 0197 (owner brain facts: two owner-only read functions, no table)
+        # 0198 (Film Studio P3: the switch per organization; quote_film, start_film and film_claim_segment each one hunk, the take's
+        # creative job) was reviewed the same way: it names nothing these pin.
+        # 0201 (Brain org facts: one member-only read function, no table)
+        # 0202 (channel research: seven new closed tables, its own functions, a youtube_quota_take overload and the ledger's source CHECK
+        # extended) was reviewed the same way: it replaces and alters nothing these pin.
+        # 0205 (publish to platforms: replaces only publish_request_refusal, which none of these pins name; reads
+        # videos.gate_verdict) was reviewed the same way.
+        # 0219 (the operator route for connected assistants: oauth_creative_models / _quote / _create, two columns on 0191's
+        # closed tables, three internal helpers) was reviewed the same way: it names nothing these pin.
+        # 0215 (Film Studio archive, resume and assembly re-run: three admin calls and internal helpers; marked hunks in 0166's film_read and
+        # archive_film and 0198's start_film, film_claim_segment and claim_creative_job; columns on film_segments, film_takes,
+        # film_quotes) was reviewed the same way: it names nothing these pin.
+        # 0208 (the database's country gate and the price by picture size: one trigger on creative_jobs, two new functions, marked
+        # hunks in creative_params_problem, creative_price, creative_regions_problem and reroute_creative_job) was reviewed the same
+        # way: it names nothing these pin.
+        # 0222 (retires gemini-omni-1.1-flash: one UPDATE of model_registry.availability, no function or table) names nothing
+        # these pin.
+        # 0218 (a model's prompt limit, negative prompt and seed refused at the quote: replaces creative_params_problem and
+        # creative_price on 0208's bodies and film_price on 0171's, nothing else) was reviewed the same way: it names nothing these pin.
+        # 0214 (voice_language_problem: one new service-only read function, no table; replaces no body, names nothing these
+        # pin) was reviewed the same way.
+        # 0228 (music per request, S6: `music` added to 0100's two capability checks; creative_params_problem and creative_price
+        # replaced with one hunk each on 0218's and 0224's bodies) was reviewed the same way: it names nothing these pin.
+        # 0227 changes model terms and the audit allow-list, outside these pins.
+        # 0232 (one storyboard plan per film, its turns reserved) was reviewed the same way: one closed table, one function and two
+        # helpers of Nightshift AI's, and four ai_chat_* bodies (0199's, 0226's); it reads, replaces and alters nothing of 0127's.
+        # 0230 replaces only 0208's creative_jobs_geo_gate (the allow-list read), outside these pins.
+        # 0234 adds an operator check to 0130's two Agent Builder draft functions, outside these pins.
+        # 0224 (dated credit prices: a new closed table credit_price_schedule, an internal reader credits_per_unit_now, a list-price
+        # guard trigger on credit_prices and one line in 0218's creative_price) was reviewed the same way: it names nothing these pin.
+        # 0231 (cancel audit: cancel_creative_job on 0198's body, one restrictive insert policy on app_audit_log) names nothing
+        # these pin.
+        # 0230 replaces only 0208's creative_jobs_geo_gate (the allow-list read), outside these pins.
+        # 0238 (0142's CHECK on model_registry narrowed: a country-listed row may go on sale with an allow-list, once 0230's
+        # gate is live; no function, policy, grant or row) was reviewed the same way: it names nothing these pin.
+        # 0233 (nobody changes the platform roster from a browser: EXECUTE on 0107's three roster functions and INSERT, UPDATE, DELETE
+        # on app_members revoked from the API roles; no body, table or policy) was reviewed the same way: it names nothing these pin.
+        # 0235 (Film Studio: the operator's preview models; two internal overloads of 0166's film_check_model and 0171's
+        # film_model_problem, one marked call each in five film bodies) was reviewed the same way: it names nothing these pin.
+        # 0236 (film clip sound refused until the cut keeps it: one marked six-line hunk in 0218's film_price and one column on
+        # 0171's film_studio_settings) was reviewed the same way: it names nothing these pin.
+        # 0239 (a film's key frame quoted the way it is made: marked hunks in 0236's film_price and 0235's film_apply_settings and
+        # film_save_scenes) was reviewed the same way: it names nothing these pin.
+        # 0246 (film_takes and film_segments progress columns, two service-role writers) and 0248 (a members' median read of
+        # film_takes timings) add new columns and functions only, replace no body and name nothing of 0127's.
+        # 0247 adds a Film-only change hint transport with its own functions, triggers and message policies.
+        # 0257 adds the Film-to-Editor handoff and Editor project/export guards. It does not touch this migration.
+        # 0258 adds a Film setting and workspace creation trigger.
+        # 0259/0260 scope creative video edits to a saved interval and clip.
+        # 0261 adds a read-only Brain lookup without changing these migrations.
+        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261")
+        # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
+        # reviewed the same way.
+        # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.
+        # 0209 (the owner AI's chat history: owner_ai_* tables and owner-only functions; names nothing these pin) likewise.
+        # 0225 (creative_jobs: the member grant narrowed to named columns, and detail.worker redacted in two event trails; no
+        # function, policy or table) was reviewed the same way: it names nothing these pin.
+        # 0204 (Instagram through Unified Login: three columns on social_accounts, store_social_account on 0028's body) was reviewed
+        # against these pins: it names nothing of this file's.
+        # 0212 (the recorded film sweep: one closed table, two service-role functions over 0171's film_expire_segments, a pg_cron
+        # job where installed; replaces nothing) was reviewed the same way: it names nothing these pin.
+        # 0226 carries 0122's render_jobs_payment_guard verbatim plus one marked hunk (the series-plan branch, which reads series_plans,
+        # is unchanged), and names request_series_plan only to say it is not asked: reviewed by hand, outside the word check below.
+        carried = ("0226",)
+        self.assertEqual([n for n in numbers if n > "0127" and n not in reviewed + carried], [], "0127 is the highest reviewed: a later number needs its own review of this file's pins")
         for n in reviewed:
             text = next(MIG.glob(f"{n}_*.sql")).read_text(encoding="utf-8")
             for word in ("request_series_plan", "series_plans", "series_plan_cap_settings"):

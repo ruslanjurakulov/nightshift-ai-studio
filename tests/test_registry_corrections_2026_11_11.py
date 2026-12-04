@@ -34,11 +34,12 @@ WEB_ONLY = {
 
 #: The only entries still offered to the API, and why they were not changed here.
 STILL_ANY = {
-    "openai-gpt-image-2": "openai.com/policies/* answered 403 on 2026-11-11: nothing could be quoted",
-    "openai-gpt-image-2.5-flare": "same",
-    "openai-gpt-image-2.5-sunburst": "same",
-    "luma-ray-3.2": "Luma's terms were not re-read on 2026-11-11",
-    "seedance-1.5-pro": "past its shutdown (2026-11-11): not sold at all",
+    # The OpenAI image rows left this list on 2026-11-20: web_only (Studio only) until the web+MCP exposure is reviewed for them
+    # (migration 0194's header).
+    # luma-ray-3.2 left this list on 2026-11-22: web_only, Luma's API Terms of Use §5 items 4 and 5 need its written consent
+    # (migration 0219; tests/test_terms_gate_exposure.py).
+    # seedance-1.5-pro (past its shutdown, not sold at all) left this list on 2026-11-22: web_only like every ByteDance model, for
+    # BytePlus's terms §4.2.3 (migration 0219; tests/test_no_bytedance_assistant.py).
 }
 
 #: Entries whose terms_gate changed from null on 2026-11-11 (each takes the model off sale).
@@ -86,14 +87,24 @@ class ApiExposure(unittest.TestCase):
             self.assertNotIn("runwayml.com", " ".join(self.r[mid].raw["terms_notes"]), mid)
 
 
+#: Entries whose gate the owner cleared later, with the date and the reason in their own terms_notes (2026-11-28: Google's 18+ and
+#: consumer-use clauses, on the 18+ attestation of 0192; migration 0238). Their history above stays in the notes.
+CLEARED_LATER = {"gemini-3-pro-image": "Owner decision 2026-11-28", "gemini-nano-banana-2.1": "Owner decision 2026-11-28"}
+
+
 class GatesUnderTheSameTerms(unittest.TestCase):
     def setUp(self):
         self.r = reg.load()
 
     def test_the_entries_that_changed_gate_are_exactly_these(self):
         for mid, gate in NEWLY_GATED.items():
-            self.assertEqual(self.r[mid].terms_gate, gate, mid)
-            self.assertIn("was null", " ".join(self.r[mid].raw["terms_notes"]), mid)
+            notes = " ".join(self.r[mid].raw["terms_notes"])
+            self.assertIn("was null", notes, mid)
+            if mid in CLEARED_LATER:
+                self.assertIsNone(self.r[mid].terms_gate, mid)
+                self.assertIn(CLEARED_LATER[mid], notes, mid)
+            else:
+                self.assertEqual(self.r[mid].terms_gate, gate, mid)
 
     def test_every_live_entry_under_one_vendors_terms_carries_a_gate(self):
         # The past-shutdown entries (Veo 3.1, Seedance 1.5 Pro) are not sold at all and were left as they are.
@@ -102,6 +113,9 @@ class GatesUnderTheSameTerms(unittest.TestCase):
             live = [e for e in self.r.values() if e.provider == provider and not e.shut_down(today)]
             self.assertTrue(live, provider)
             for e in live:
+                if e.id in CLEARED_LATER:
+                    self.assertIn(CLEARED_LATER[e.id], " ".join(e.raw["terms_notes"]), e.id)
+                    continue
                 self.assertTrue(e.terms_gate, f"{provider}: {e.id} is ungated")
 
     def test_the_bfl_gate_quotes_the_training_licence_for_every_flux_model(self):

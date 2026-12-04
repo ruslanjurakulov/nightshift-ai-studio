@@ -23,7 +23,9 @@ import requests
 from modules import model_registry as reg
 from modules.capabilities import ADAPTERS, build_adapter
 from modules.capabilities import base
+from modules.capabilities.video import FrameReading
 from modules.capabilities.base import (
+    refused_outright,
     E_AUTH,
     E_BAD_REQUEST,
     E_NOT_CONFIGURED,
@@ -112,6 +114,19 @@ class ClassifyHttpTests(unittest.TestCase):
         self.assertEqual(classify_http(400, "size must be 1024x1024"), E_BAD_REQUEST)
         self.assertEqual(classify_http(404, ""), E_NOT_FOUND)
         self.assertEqual(classify_http(503, ""), E_UNAVAILABLE)
+
+    def test_a_400_that_says_the_balance_is_empty_is_quota_not_a_bad_request(self):
+        # Recraft's probe, 2026-11-20: HTTP 400 {"code":"not_enough_credits"} was recorded as bad_request, which sends the
+        # operator to the input instead of the vendor's balance.
+        self.assertEqual(classify_http(400, '{"code":"not_enough_credits","message":"Not enough credits"}'), E_QUOTA)
+        self.assertEqual(classify_http(400, '{"error":{"type":"insufficient_balance"}}'), E_QUOTA)
+        self.assertEqual(classify_http(422, "Insufficient credits on your account"), E_QUOTA)
+        # The remedy changes, the billing rule does not: only REFUSED_OUTRIGHT statuses prove nothing was taken (no failover).
+        self.assertFalse(refused_outright(400, E_QUOTA))
+        # The narrow list: a parameter that merely names credits or a balance is still the input's fault.
+        self.assertEqual(classify_http(400, "credits must be an integer"), E_BAD_REQUEST)
+        self.assertEqual(classify_http(400, "unknown field: balance"), E_BAD_REQUEST)
+        self.assertFalse(refused_outright(400, E_BAD_REQUEST))
 
     def test_only_transient_codes_are_retryable(self):
         self.assertTrue(AdapterError(E_RATE_LIMITED).retryable)
@@ -223,7 +238,7 @@ class NoKeyAnywhereTests(unittest.TestCase):
                                         duration_s=req.duration_s, input_images=("https://x.test/a.png",))
                 req = url if any("https URL" in p for p in a.problems(first, entry)) else first
             if hasattr(a, "fps_of"):
-                a.fps_of = lambda _path: 24.0
+                a.fps_of = lambda _path: FrameReading(rate=24.0, avg=24.0)
             with self.assertRaises(AdapterError) as cm:
                 a.submit(req, entry.vendor_model)
             logging.getLogger("test").error("adapter failed: %s", cm.exception)
@@ -399,7 +414,8 @@ class RequestShapeTests(unittest.TestCase):
                        CapabilityRequest("t2i", "apple", aspect_ratio="16:9", end_user="u_1a2b3c"),
                        "gpt-image-2", FakeResp(200, {"data": [{"b64_json": png}]}))
         self.assertEqual(kw["json"]["size"], "1536x864")
-        self.assertEqual(kw["json"]["user"], "u_1a2b3c")
+        self.assertEqual(kw["json"]["safety_identifier"], "u_1a2b3c")
+        self.assertNotIn("user", kw["json"])          # deprecated on the Images API
         w, h = map(int, kw["json"]["size"].split("x"))
         self.assertEqual((w % 16, h % 16), (0, 0))
 
@@ -409,6 +425,7 @@ class RequestShapeTests(unittest.TestCase):
                        CapabilityRequest("t2i", "apple", end_user="alice@example.com"),
                        "gpt-image-2", FakeResp(200, {"data": [{"b64_json": png}]}))
         self.assertNotIn("user", kw["json"])
+        self.assertNotIn("safety_identifier", kw["json"])
 
     def test_elevenlabs_sfx_sends_its_model_id(self):
         a = adapter("audio.elevenlabs_sfx", [("POST", "sound-generation", FakeResp(200, content=b"ID3audio"))])

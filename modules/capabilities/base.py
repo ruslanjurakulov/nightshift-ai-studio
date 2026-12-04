@@ -66,7 +66,8 @@ VIDEO_EDIT = "video_edit"            # video + what to change (the prompt) → t
 VIDEO_REFRAME = "video_reframe"      # video → the same video in another shape (CapabilityRequest.aspect_ratio), uncropped
 VIDEO_REMOVE_BG = "video_remove_bg"  # video → the same video without its background
 VIDEO_OPS = (VIDEO_EDIT, VIDEO_REFRAME, VIDEO_REMOVE_BG)
-#: Music (no migration yet, see REGISTRY_ONLY_CAPABILITIES): a track made from words, or scored to a library video.
+#: Music: a track made from words (0228 put `music` in the database's lists), or scored to a library video (`video_music`: no
+#: migration yet, so still registry-only).
 MUSIC = "music"              # text → music, CapabilityRequest.duration_s seconds long
 VIDEO_MUSIC = "video_music"  # video → music that follows it; the output is the audio alone, the video is not changed
 #: Character Studio (0137, docs/CHARACTER_STUDIO.md): a video and 1..N character pictures (CapabilityRequest.input_media and
@@ -83,7 +84,13 @@ CAPABILITIES = (T2I, EDIT, T2V, I2V, TTS, SFX, UPSCALE, REMOVE_BG, VOICE_CHANGE,
 #: migrations, so the migration that teaches the database a capability is also the change that takes it out of here.
 #: A character swap is not a creative job at all (0137 prices, holds and runs it in its own tables), so it stays here for good:
 #: the creative system must never be able to sell it.
-REGISTRY_ONLY_CAPABILITIES = frozenset({MUSIC, VIDEO_MUSIC, VIDEO_CHARACTER_SWAP})
+#: ``music`` left this set once 0228 was confirmed live. A synced row starts ``hidden`` (0035's default; the sync never writes
+#: availability). The terms gate is NOT a hard barrier: since 0227 the owner clears it in the app (owner_accept_model_terms), and a
+#: named probe verifies the row. What the database still enforces after that is the credit price (an unpriced quote is refused),
+#: plus, for Lyria, 0142's countries CHECK (it carries blocked_countries) and its models_audio:premium entitlement. The
+#: vocal-activity check (Lyria), Sonilo's written answer on its terms and the owner's legal sign-off are process preconditions that
+#: no code enforces, so no credit price may be written for a music model before them (tests/security/test_sec_music_synced_dark.py).
+REGISTRY_ONLY_CAPABILITIES = frozenset({VIDEO_MUSIC, VIDEO_CHARACTER_SWAP})
 OUTPUT_OF = {T2I: "image", EDIT: "image", T2V: "video", I2V: "video", TTS: "audio", SFX: "audio",
              UPSCALE: "image", REMOVE_BG: "image", VOICE_CHANGE: "audio", DUB: "audio",
              VIDEO_UPSCALE: "video", DESCRIBE: "text", CAPTIONS: "text",
@@ -147,12 +154,16 @@ E_POLICY = "policy"                   # vendor safety refusal         → user c
 E_NOT_FOUND = "not_found"             # model / task id unknown       → registry entry is stale
 E_UNAVAILABLE = "unavailable"         # vendor 5xx, outage, network   → retry later, same task
 E_BAD_RESPONSE = "bad_response"       # 2xx we do not understand      → adapter needs a fix
+#: The vendor account's PLAN does not allow this (a library voice on a free ElevenLabs plan): not an empty balance —
+#: topping up the same plan changes nothing — and not a wrong key. The person picks what the plan allows, or the
+#: operator changes the plan. Never retried, never failed over. Migration 0190 lets the probe log record it.
+E_PLAN_REQUIRED = "plan_required"
 #: The vendor refused an option the adapter sends through one of its tools (a 400 naming ``param: "tools"``): the
 #: request is a bad request for THIS model, but the fix is the adapter's or the option's, not the prompt's. Never retried
 #: without the tool (that would quietly deliver something other than what was asked). Migration 0143.
 E_VENDOR_TOOL_UNSUPPORTED = "vendor_tool_unsupported"
 ERROR_CODES = (E_NOT_CONFIGURED, E_AUTH, E_QUOTA, E_RATE_LIMITED, E_BAD_REQUEST, E_POLICY,
-               E_NOT_FOUND, E_UNAVAILABLE, E_BAD_RESPONSE, E_VENDOR_TOOL_UNSUPPORTED)
+               E_NOT_FOUND, E_UNAVAILABLE, E_BAD_RESPONSE, E_VENDOR_TOOL_UNSUPPORTED, E_PLAN_REQUIRED)
 #: Codes worth retrying later with the SAME task / request. Never auth, quota,
 #: policy or a bad request — retrying those only spends or fails again.
 RETRYABLE = frozenset({E_RATE_LIMITED, E_UNAVAILABLE})
@@ -160,6 +171,13 @@ RETRYABLE = frozenset({E_RATE_LIMITED, E_UNAVAILABLE})
 _POLICY_WORDS = ("policy", "safety", "moderat", "sensitive", "nsfw", "prohibited", "inappropriate")
 _QUOTA_WORDS = ("insufficient", "balance", "quota", "credit", "billing", "exceeded your", "payment",
                 "arrear")
+#: An empty vendor balance some vendors answer with a plain 400 (Recraft: {"code": "not_enough_credits"}, probe run of
+#: 2026-11-20). Narrower than _QUOTA_WORDS on purpose: on a 400, "credit" or "balance" alone can be a parameter's name, and
+#: an input error read as "top up the vendor" would send the operator to the wrong fix (CLAUDE.md #6).
+_EMPTY_BALANCE_PHRASES = ("not_enough_credits", "not enough credits", "insufficient_credits", "insufficient credits",
+                          "insufficient credit", "insufficient_balance", "insufficient balance", "insufficient funds",
+                          "insufficient_quota", "out of credits", "no credits left", "credit balance is too low",
+                          "balance is not enough", "please top up", "payment required", "account is in arrears")
 
 
 #: HTTP answers that PROVE the vendor refused the call outright (it did not
@@ -167,7 +185,7 @@ _QUOTA_WORDS = ("insufficient", "balance", "quota", "credit", "billing", "exceed
 #: an unknown model, slow down. Never a 5xx (a 502 / 504 from a gateway can
 #: stand in front of a vendor that already accepted and is billing the task).
 REFUSED_OUTRIGHT = frozenset({401, 402, 403, 404, 429})
-_REFUSED_CODES = frozenset({E_AUTH, E_QUOTA, E_RATE_LIMITED, E_NOT_FOUND})
+_REFUSED_CODES = frozenset({E_AUTH, E_QUOTA, E_RATE_LIMITED, E_NOT_FOUND, E_PLAN_REQUIRED})
 
 
 class AdapterError(Exception):
@@ -213,7 +231,8 @@ def never_sent(exc: BaseException) -> bool:
 
 
 def refused_outright(status: int, code: str) -> bool:
-    """A vendor answer that proves the call was refused, not taken."""
+    """A vendor answer that proves the call was refused, not taken. Only the statuses in REFUSED_OUTRIGHT: a 400 that reads as
+    an empty balance gets the right remedy (quota) but does not, by its text alone, prove no task exists (BR-L-019)."""
     return status in REFUSED_OUTRIGHT and code in _REFUSED_CODES
 
 
@@ -231,6 +250,8 @@ def classify_http(status: int, text: str = "") -> str:
     if status == 404:
         return E_NOT_FOUND
     if 400 <= status < 500:
+        if any(p in low for p in _EMPTY_BALANCE_PHRASES):
+            return E_QUOTA
         return E_POLICY if any(w in low for w in _POLICY_WORDS) else E_BAD_REQUEST
     return E_UNAVAILABLE
 
@@ -242,6 +263,9 @@ _TOKEN_PATTERNS = (
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),  # JWT
     re.compile(r"\bsk-[A-Za-z0-9_-]{12,}"),
+    # A vendor that MASKS a rejected key ("Incorrect API key provided: sk-proj-****...ZQ7w", OpenAI's 401) still shows a fragment of it:
+    # fewer than 12 key characters in a row, so the pattern above misses it, and it would land on a job row members can read (BR-LLM-001).
+    re.compile(r"\bsk-[A-Za-z0-9_-]*\*{3,}[A-Za-z0-9_.*-]*"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{20,}"),                                      # Google API key
 )
 REDACTED = "[redacted]"
@@ -355,7 +379,10 @@ class PollResult:
     state: str                                # PENDING | SUCCEEDED | FAILED
     outputs: List[Output] = field(default_factory=list)
     error: Optional[AdapterError] = None
-    progress: Optional[float] = None          # only when the vendor reports one
+    progress: Optional[float] = None          # a PERCENT (0-100), only when the vendor reports one; None = not known
+    #: The vendor's own status word for a task still in flight ("queued", "running", ...), as it sent it: the worker keeps
+    #: it only when it is one short lowercase word (modules/creative_worker.vendor_word), so no free text travels.
+    vendor_state: Optional[str] = None
 
 
 _EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp",
@@ -440,6 +467,10 @@ class HttpAdapter:
     #: Capabilities for which this adapter always sends a resolution — the
     #: request's, else the one the registry pins (``default_resolution``, 0070).
     resolution_capabilities: Sequence[str] = ()
+    #: True only when ``submit`` puts ``CapabilityRequest.negative_prompt`` in the vendor's request. A registry entry says the same in
+    #: ``takes_negative_prompt`` (the registry refuses any other pairing), and migration 0218 refuses a negative prompt, before any hold,
+    #: for every model that does not: one an adapter dropped was paid for and never used (CLAUDE.md #4).
+    TAKES_NEGATIVE_PROMPT = False
     timeout = 60
     #: False = a 3xx from the API host is an error, never followed: the request carries the key in a header,
     #: and a redirect would send it to wherever the answer points (requests drops only ``Authorization``).

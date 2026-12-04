@@ -4,12 +4,12 @@ import { useId, useState } from "react";
 import { X } from "lucide-react";
 import { fmt } from "@/lib/i18n";
 import type { FilmStudioDictionary } from "@/lib/i18n/film-studio";
+import { lengthText as lengthFor } from "@/components/films/lengthText";
 import {
   FILM_ASPECTS,
   FILM_LANGUAGES,
   REF_KINDS,
-  TARGET_MINUTES,
-  clock,
+  TARGET_SECONDS,
   type Film,
   type FilmAspect,
   type FilmLanguage,
@@ -19,6 +19,8 @@ import {
   type RefKind,
   type SettingsDraft,
 } from "@/lib/films";
+import type { FilmModelChoice } from "@/lib/films-models";
+import { FilmModelSettings } from "@/components/films/FilmModelSettings";
 import type { LibraryPicture } from "@/components/films/SceneDetail";
 
 export interface LibraryCharacter {
@@ -34,6 +36,7 @@ export function ProjectPanel({
   t,
   film,
   settings,
+  models,
   refs,
   limits,
   problems,
@@ -46,6 +49,7 @@ export function ProjectPanel({
   t: FilmStudioDictionary;
   film: Film;
   settings: SettingsDraft;
+  models?: FilmModelChoice[] | null;
   refs: readonly RefDraft[];
   limits: FilmLimits;
   problems: Problem[];
@@ -58,7 +62,7 @@ export function ProjectPanel({
   const id = useId();
   const has = (code: Problem["code"]) => problems.some((p) => p.code === code);
   // A saved target that is not one of the offered lengths (another client set it) stays selectable as itself.
-  const minutes = [...new Set<number>([...TARGET_MINUTES.map((m) => m * 60), settings.targetSeconds])].sort((a, b) => a - b);
+  const lengths = [...new Set<number>([...TARGET_SECONDS, settings.targetSeconds])].sort((a, b) => a - b);
 
   return (
     <>
@@ -90,9 +94,9 @@ export function ProjectPanel({
               disabled={readOnly}
               onChange={(e) => onSettings({ targetSeconds: Number(e.target.value) }, "target")}
             >
-              {minutes.map((s) => (
+              {lengths.map((s) => (
                 <option key={s} value={s}>
-                  {s % 60 === 0 ? fmt(t.create.minutes, { n: s / 60 }) : clock(s)}
+                  {lengthFor(t, s)}
                 </option>
               ))}
             </select>
@@ -142,6 +146,7 @@ export function ProjectPanel({
         )}
       </section>
 
+      <FilmModelSettings t={t} settings={settings} models={models ?? null} readOnly={readOnly} onSettings={onSettings} />
       <RefsSection t={t} refs={refs} limits={limits} readOnly={readOnly} pictures={pictures} characters={characters} onRefs={onRefs} tooMany={has("too_many_refs")} />
     </>
   );

@@ -1,14 +1,27 @@
 /** Shared fixtures for the Studio → Projects tests (a film_json answer as 0166 shapes it, with the migration's own limits). */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIMIT_KEYS, type FilmLimits } from "../lib/films";
 
 export const root = join(__dirname, "..");
 export const migration = readFileSync(join(root, "..", "supabase", "migrations", "0166_films_core.sql"), "utf8");
 
-/** film_limits() as 0166 writes it, read from the migration's text. */
+/** The latest migration that writes film_limits() (0166, then 0198's 10-second films), read from the directory, not named. */
+export function limitsMigration(): string {
+  const dir = join(root, "..", "supabase", "migrations");
+  const files = readdirSync(dir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
+  let out = migration;
+  for (const f of files) {
+    const text = readFileSync(join(dir, f), "utf8");
+    if (text.includes("create or replace function public.film_limits()")) out = text;
+  }
+  return out;
+}
+
+/** film_limits() as the latest migration writes it, read from its text. */
 export function migrationLimits(): Record<string, number> {
-  const body = migration.slice(migration.indexOf("create or replace function public.film_limits()"));
+  const text = limitsMigration();
+  const body = text.slice(text.indexOf("create or replace function public.film_limits()"));
   const obj = body.slice(body.indexOf("jsonb_build_object("), body.indexOf("$$;"));
   return Object.fromEntries([...obj.matchAll(/'([a-z_]+)',\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
 }
@@ -47,3 +60,35 @@ export function sceneJson(id: string, position: number, over: Record<string, unk
     current_version: null, status: "draft", first_frame_missing: false, last_frame_missing: false, refs: [], takes: [], ...over,
   };
 }
+
+/** 0198's workspace switch as the member's client reads it: one row per workspace asked about, or none (`[]`, a workspace never switched). */
+export type OrgSwitchAnswer = { data: unknown; error: { code?: string; message?: string } | null } | Error;
+
+/**
+ * A Supabase client's `from` that answers org_film_settings (the workspace switch filmGate reads under `on`) and the project's own
+ * workspace (filmGateFor's `films.select("org_id")`), and hands every other read to `rest`, so a test's own table mock never sees the
+ * gate's reads. `answer` defaults to ORG switched on; `filmOrg` to a project of ORG.
+ */
+export function withOrgSwitch(
+  rest: (table: string) => unknown,
+  answer: () => OrgSwitchAnswer = () => ({ data: [{ org_id: ORG, film_studio_enabled: true }], error: null }),
+  filmOrg: () => OrgSwitchAnswer = () => ({ data: { org_id: ORG }, error: null }),
+) {
+  const settle = async (a: OrgSwitchAnswer) => {
+    if (a instanceof Error) throw a;
+    return a;
+  };
+  return (table: string) => {
+    if (table === "org_film_settings") return { select: () => ({ in: async () => settle(answer()) }) };
+    if (table !== "films") return rest(table);
+    return {
+      select: (cols: string) =>
+        cols === "org_id"
+          ? { eq: () => ({ maybeSingle: async () => settle(filmOrg()) }) }
+          : (rest(table) as { select: (c: string) => unknown }).select(cols),
+    };
+  };
+}
+
+/** The open workspace as getOrgContext gives it (ORG, an editor). */
+export const ORG_CONTEXT = { supported: true, orgs: [], switchable: [], current: { id: ORG, role: "editor" } };

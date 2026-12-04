@@ -70,16 +70,20 @@ describe("preview rows from operator_preview_models()", () => {
     expect(isOperatorOrg(DEFAULT_ORG_ID)).toBe(true);
     expect(isOperatorOrg("11111111-1111-4111-8111-111111111111")).toBe(false);
     expect(isOperatorOrg(null)).toBe(false);
-    // The create page asks only for the platform operator in that organization; the panel alone gets them (not the Assistant).
+    // The create page asks only for the platform operator in that organization, and only in the Owner account (the owner's
+    // User account sees exactly what a customer sees); the panel alone gets them (not the Assistant).
     const page = readFileSync(join(__dirname, "..", "app", "(app)", "[channel]", "create", "page.tsx"), "utf8");
-    expect(page).toContain("const previews = operator && isOperatorOrg(genOrgId) && genOrgId ? await loadOperatorPreviewModels(genOrgId) : [];");
+    expect(page).toContain("const previews = frame && isOperatorOrg(genOrgId) && genOrgId ? await loadOperatorPreviewModels(genOrgId) : [];");
+    expect(page).toContain("const frame = operator && ownerFrame(");
     expect(page.match(/withPreviews\(/g)).toHaveLength(1);
     expect(page).toContain("const panelModels = withPreviews(models, previews);");
-    // Both generate boxes (the overview's composer and the desks' panel) get them; the overview's composer was missing them.
+    // Every generate box (the Create screen, the overview's composer kept for the site hand-off, and the desks' panel) gets them;
+    // the overview's composer was once missing them.
     // The Effects desk gets the same list (lib/effects/catalog.ts): an effect may name a preview model only where the panel it
     // opens offers that model, and the effect's own banner resolves over panelModels too.
     expect(page.match(/models=\{panelModels\}/g)).toHaveLength(3);
-    expect(page).toContain("<EffectsDesk models={panelModels} />");
+    // The desk's cards are resolved on the server over the same list (the effects data is server-only).
+    expect(page).toContain("<EffectsDesk cards={effectDeskCards(panelModels)} />");
     expect(page).toContain("resolveEffect(effectAsk.effect, panelModels)");
     // The Assistant plans only with the models on sale.
     expect(page).toMatch(/const assistant: AssistantData = \{\s*orgId: genOrgId,\s*models,/);

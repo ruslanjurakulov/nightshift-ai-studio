@@ -11,6 +11,12 @@ pinned here is what would otherwise break silently in one language:
   (Needs fontTools AND brotli, which fontTools needs to read .woff2: skipped where
   either is not installed, as in the bot's CI image.)
 * the licence text for every shipped face is in the repo.
+
+One face, on purpose: Onest for everything, display headings included
+(app/tokens.css --ds-font-display). Unbounded, the display face of 2026-11-20,
+was taken out on the owner's word (2026-11-22); its files and licence stay in
+the repository until the owner decides, but no stylesheet may declare it.
+A second face fails here.
 """
 
 import re
@@ -38,6 +44,7 @@ def cmap(name):
 class FontFiles(unittest.TestCase):
     def test_every_file_in_the_css_exists(self):
         urls = re.findall(r'url\("(/fonts/[^"]+)"\)', CSS)
+        # Onest only: four subsets. Eight meant the Unbounded files were downloaded again.
         self.assertEqual(len(urls), 4, urls)
         for url in urls:
             self.assertTrue((APP / "public" / url.lstrip("/")).is_file(), url)
@@ -48,13 +55,20 @@ class FontFiles(unittest.TestCase):
         self.assertLess(latin, 150_000)
         self.assertLess(latin + cyr, 150_000)  # Russian preloads both
 
+    def test_no_page_preloads_the_removed_display_face(self):
+        # A preload downloads a file even when no stylesheet uses it.
+        for rel in ("app/layout.tsx", "app/page.tsx", "components/site/fonts.ts"):
+            text = (APP / rel).read_text(encoding="utf-8")
+            self.assertNotIn("preloadDisplayFont", text, rel)
+            self.assertNotIn("unbounded", text.lower(), rel)
+
     def test_no_second_webfont(self):
         # the wordmark is a vector drawing (components/site/Wordmark.tsx), not a font
         families = set(re.findall(r'font-family: "([^"]+)"', CSS))
         self.assertEqual(families, {"Onest", "Onest Fallback"})
 
     def test_licences_are_shipped(self):
-        for name in ("OFL-Onest.txt", "OFL-SofiaSans.txt"):
+        for name in ("OFL-Onest.txt", "OFL-SofiaSans.txt", "OFL-Unbounded.txt"):
             text = (APP / "brand" / "og-fonts" / name).read_text(encoding="utf-8")
             self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text)
 

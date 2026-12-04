@@ -19,14 +19,18 @@ ROLLBACK = (REPO / "docs" / "sql" / "rollback_0111_video_safety.sql").read_text(
 REPLACED = {"render_jobs_payment_guard": "0076_scene_regenerate.sql", "api_get_job": "0042_web_api_hardening.sql",
             "oauth_get_job": "0093_mcp_oauth.sql"}
 NEW = {"render_job_public_error"}
-CODES = ["credits", "voice", "provider_quota", "media", "render", "timeout", "held", "switched_off", "unknown"]
+CODES = ["credits", "voice", "provider_quota", "media", "render", "timeout", "held", "switched_off",
+         "channel_reconnect_required", "credentials_missing", "spend_ceiling", "unknown"]
 #: Codes the worker and the web app know that migration 0111's SQL helper does not yet list. `held` (the accuracy check
 #: held the script before any video was made) arrived with a PR that may add no migration, so the public API and MCP
 #: callers (api_get_job, oauth_get_job) read a `[code:held]` job as `unknown` until a follow-up migration adds it to
 #: render_job_public_error. The web app's own mapping (parseJobError, create.jobError) already has it. Remove the code
 #: from this tuple when that migration lands and the parity below must hold again. `switched_off` (the owner switched the
-#: run's provider off, migration 0124 / modules/model_switch.py) is in the same position, for the same reason.
-SQL_PENDING = ("held", "switched_off")
+#: run's provider off, migration 0124 / modules/model_switch.py) is in the same position, for the same reason, and so are
+#: `channel_reconnect_required` and `credentials_missing` (the credential preflight's exits 85 and 84) and `spend_ceiling`
+#: (exit 78, which read `unknown` before): the follow-up SQL is
+#: in that PR's description, because the migration numbers it could take were already claimed.
+SQL_PENDING = ("held", "switched_off", "channel_reconnect_required", "credentials_missing", "spend_ceiling")
 
 
 def code(text):
@@ -119,14 +123,14 @@ class TheJobErrorMapping(unittest.TestCase):
 
     def test_the_prefix_rule_is_the_workers_and_the_typescript_layers(self):
         py = (REPO / "modules" / "render_error.py").read_text(encoding="utf-8")
-        ts = (REPO / "command-center" / "lib" / "runBackend.ts").read_text(encoding="utf-8")
+        ts = (REPO / "command-center" / "lib" / "job-errors.ts").read_text(encoding="utf-8")  # the codes, out of runBackend.ts
         self.assertIn(r'PREFIX_RE = re.compile(r"^\[code:([a-z_]+)\][ \t]?")', py)
         self.assertIn(r"/^\[code:([a-z_]+)\][ \t]?/.exec(error)", ts)
         self.assertIn(r"regexp_match(p_error, '^\[code:([a-z_]+)\][ \t]?')", self.helper)
 
     def test_the_code_list_is_the_closed_set_of_the_worker_and_of_typescript(self):
         py = (REPO / "modules" / "render_error.py").read_text(encoding="utf-8")
-        ts = (REPO / "command-center" / "lib" / "runBackend.ts").read_text(encoding="utf-8")
+        ts = (REPO / "command-center" / "lib" / "job-errors.ts").read_text(encoding="utf-8")  # the codes, out of runBackend.ts
         self.assertEqual(re.findall(r"\w+", re.search(r"JOB_ERROR_CODES = \[(.*?)\] as const", ts, re.S).group(1)), CODES)
         for c in CODES:
             self.assertRegex(py, rf'{c.upper()} = "{c}"')

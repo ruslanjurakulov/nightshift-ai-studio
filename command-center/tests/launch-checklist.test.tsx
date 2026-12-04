@@ -87,6 +87,8 @@ const PAGES: PageSpec[] = [
   { path: "/referral", module: "@/app/referral/page", props: {}, indexed: true },
   // Trust and safety: listed like /roadmap and /refund, not counted by the page-view beacon.
   { path: "/trust", module: "@/app/trust/page", props: {}, indexed: true },
+  // The data deletion instructions Meta's App Settings ask for: listed like /refund, not counted by the page-view beacon.
+  { path: "/data-deletion", module: "@/app/data-deletion/page", props: {}, indexed: true },
 ];
 /** Public, with their own metadata (a layout, the page being client code), but not in the sitemap by design: forms, not content. */
 const FORM_PAGES: { path: string; module: string }[] = [
@@ -206,7 +208,7 @@ describe("12 sitemap.xml", () => {
 
   it("misses no public page: every page route in app/ is in the sitemap, on the short list of form pages or of public-but-unindexed pages", () => {
     // app/(app), app/(concepts) and the non-page route groups are private, flag-gated or machine endpoints.
-    const SKIP = ["(app)", "(concepts)", "api", "auth", "oauth", "welcome", "i", "reset-password", "login/verify", "invite", "docs/cli", "docs/skills", "agent-builder"];
+    const SKIP = ["(app)", "(concepts)", "api", "auth", "oauth", "welcome", "i", "reset-password", "login/verify", "invite", "docs/cli", "docs/skills", "agent-builder", "owner"];
     const unindexed = new Set(NOINDEX_PUBLIC.map((p) => p.route));
     const found = walk(join(ROOT, "app"))
       .filter((f) => /\/page\.tsx$/.test(f))
@@ -473,8 +475,10 @@ describe("1 privacy policy, 2 terms of use, 3 cookies and local storage", () => 
 
   // The disclosure must name every cookie and storage key the code uses; a new one that is not listed fails here.
   const NAMES = [
-    "chronos_locale", "ns_view", "chronos_channel", "nightshift_org", "ns_sidebar", "ns_auth_pending", "ns_recovery", "ns_invite",
+    "chronos_locale", "ns_view", "chronos_channel", "nightshift_org", "ns_sidebar", "ns_owner_mode", "ns_auth_pending", "ns_recovery", "ns_invite",
     "__Host-yt_oauth_nonce", "ig_oauth_nonce", "tt_oauth_nonce", "tt_oauth_pkce", "__Host-ns_connect_pending", "chronos_theme",
+    // The owner analytics hub's presentation mode (app/api/owner-analytics/present).
+    "ns_oa_present",
   ];
 
   it.each(LOCALES)("%s: the Cookies section lists every cookie and the theme key the code sets, and the page statistics", (locale) => {
@@ -531,9 +535,12 @@ describe.each(LOCALES)("4 one clear call to action and 16 FAQ (%s)", (locale) =>
     const html = await htmlOf(module, props, locale);
     const start = dictionaries[locale].site.nav.start;
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
-    const keys = [...header.matchAll(/<a [^>]*class="[^"]*\bst-key\b[^"]*"[^>]*>/g)];
+    const all = [...header.matchAll(/<a [^>]*class="[^"]*\bst-key\b[^"]*"[^>]*>/g)];
+    // The phone sheet (components/legal/PublicMenu.tsx) covers the bar when open and repeats that one key at its foot.
+    const keys = all.filter((k) => !k[0].includes("data-sheet-key"));
     expect(keys, "primary buttons in the header").toHaveLength(1);
     expect(keys[0][0]).toContain('href="/signup"');
+    expect(all.filter((k) => k[0].includes("data-sheet-key")).map((k) => /href="([^"]*)"/.exec(k[0])?.[1])).toEqual(["/signup"]);
     expect(header).toContain(start);
   }, 60_000);
 

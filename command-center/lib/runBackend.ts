@@ -1,3 +1,5 @@
+import "server-only";
+
 /**
  * Where "Run now" sends a run: GitHub Actions (the default) or the Supabase job
  * queue a VPS worker drains (roadmap phase B, docs/WORKER_VPS.md).
@@ -7,8 +9,10 @@
  * exact value "queue" is Actions: a typo must fall back to the path that has
  * always worked, not to one that may have no worker behind it.
  *
- * Pure (no server-only import) so it is unit-tested directly; the callers are
- * the run route and the server pages.
+ * Pure, and unit-tested directly; the callers are the run route and the server
+ * pages. Server code only: it validates against lib/imageProviders.ts and
+ * lib/ttsModels.ts, which are server-only (a browser needing a failure code
+ * imports lib/job-errors.ts).
  */
 
 export type RunBackend = "actions" | "queue";
@@ -49,9 +53,34 @@ export type RunOptions = {
 export const VIDEO_PROVIDERS = ["minimax", "higgsfield", "kling", "veo", "seedance", "wan"] as const;
 import { formatPublishHint, parsePublishHint } from "./publish";
 import { IMAGE_PROVIDERS } from "./imageProviders";
-import { isTtsModel, isVoiceId } from "./ttsModels";
+import { isTtsModel } from "./ttsModels";
+import { isVoiceId } from "./voices";
 
 export { IMAGE_PROVIDERS };
+
+/**
+ * Which stages of a video run go to Google, whose terms are 18+ (migration 0196). THE SAME RULE as the database's
+ * render_run_google_stages(kind, params), which the render_jobs run gate reads; this copy is for the Actions dispatch, which
+ * writes no row (tests/test_adult_attestation_google_runs_migration.py pins that both name the same providers).
+ *  - text: every daily run and series plan. The pipeline's only text client is Gemini (modules/gemini_client.py; config.py
+ *    GEMINI_MODEL and its GEMINI_MODEL_* stage variables), and no channel or run field picks another.
+ *  - video: params.video_provider "veo"; image: params.image_provider "nano-banana".
+ *  - a repair re-renders with the scene's own generator, not read here: counted as Google (fails closed).
+ * The runner's footage defaults (CHRONOS_VIDEO_PROVIDER / CHRONOS_IMAGE_PROVIDER) cannot change the verdict: text is Google on
+ * every run.
+ */
+export const GOOGLE_VIDEO_PROVIDERS = ["veo"] as const;
+export const GOOGLE_IMAGE_PROVIDERS = ["nano-banana"] as const;
+export type GoogleStage = "text" | "repair" | "unknown" | "video" | "image";
+export function runGoogleStages(kind: string, params: Record<string, unknown>): GoogleStage[] {
+  const out: GoogleStage[] = [kind === "daily" || kind === "series_plan" ? "text" : kind === "repair" ? "repair" : "unknown"];
+  const odd = (v: unknown) => v !== undefined && v !== null && typeof v !== "string";
+  const v = params.video_provider;
+  const i = params.image_provider;
+  if ((typeof v === "string" && (GOOGLE_VIDEO_PROVIDERS as readonly string[]).includes(v)) || odd(v)) out.push("video");
+  if ((typeof i === "string" && (GOOGLE_IMAGE_PROVIDERS as readonly string[]).includes(i)) || odd(i)) out.push("image");
+  return out;
+}
 
 /**
  * The render_jobs row for a "Run now" in queue mode: exactly the inputs the
@@ -109,23 +138,10 @@ export function buildRenderJobInsert(
 
 export type QueueJobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
-/** Why a render job failed, in the closed set modules/render_error.py writes. */
-export const JOB_ERROR_CODES = ["credits", "voice", "provider_quota", "media", "render", "timeout", "held", "switched_off", "unknown"] as const;
-export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
-
-/**
- * `render_jobs.error` is operator text behind a stable prefix, `[code:voice] main.py exited with code 1\n<log tail>`
- * (the worker adds it, modules/render_error.py; the column is plain text so no migration is needed). Returns the code
- * and the text without the prefix. A failure written before codes existed has no prefix: `code` is null; a prefix this
- * build does not know reads "unknown". Pure.
- */
-export function parseJobError(error: string | null | undefined): { code: JobErrorCode | null; text: string | null } {
-  if (typeof error !== "string" || error === "") return { code: null, text: null };
-  const m = /^\[code:([a-z_]+)\][ \t]?/.exec(error);
-  if (!m) return { code: null, text: error };
-  const code = (JOB_ERROR_CODES as readonly string[]).includes(m[1]) ? (m[1] as JobErrorCode) : "unknown";
-  return { code, text: error.slice(m[0].length) || null };
-}
+// The failure codes are their own module: the Studio's live view needs them in the browser, and importing this file there
+// put the run's whole validation (our generator ids, the narration vendor's model ids) in a static chunk.
+export { JOB_ERROR_CODES, parseJobError, type JobErrorCode } from "./job-errors";
+import { parseJobError, type JobErrorCode } from "./job-errors";
 
 export type QueueJob = {
   id: number;

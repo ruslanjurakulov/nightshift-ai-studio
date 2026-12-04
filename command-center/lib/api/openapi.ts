@@ -8,11 +8,14 @@
 import { API_TIERS, TOPUP_MAX_CENTS, TOPUP_MIN_CENTS } from "@/lib/api/pricing";
 import { API_SCOPES, KEY_RPM_MAX, LEGACY_SCOPES } from "@/lib/api/scopes";
 import { CREATIVE_CAPABILITIES, PARAM_KEYS } from "@/lib/creative/operations";
+import { JOB_ERROR_CODES } from "@/lib/runBackend";
 
 const ERROR_CODES = [
   "invalid_api_key",
   "api_not_activated",
   "key_owner_not_admin",
+  // 0226: the key's maker (or the connected app's person) holds no seat in its organization: only a member spends its credits.
+  "not_a_member",
   "rate_limit_exceeded",
   "concurrency_limit_exceeded",
   "insufficient_balance",
@@ -37,8 +40,10 @@ const ERROR_CODES = [
   "no_model_available",
   // 0174: the model needs a person to confirm their rights to the input in the Studio first; there is no API call for it.
   "acknowledgement_required",
-  // 0177: 5 or more of the organization's generations failed or were refused in the last 24 hours; retry_at names when it frees.
-  "failed_job_limit",
+  // 0192: the model's vendor terms are 18+ and the key's person has not confirmed their age in the app (428), or that person said
+  // they are under 18 and the service is for adults (403).
+  "adult_attestation_required",
+  "adult_only_service",
   "registry_missing",
   "forbidden",
   "invalid_body",
@@ -218,11 +223,16 @@ function buildSpec(serverUrl: string): Record<string, unknown> {
             created_at: { type: "string", format: "date-time" },
             started_at: { type: ["string", "null"], format: "date-time" },
             finished_at: { type: ["string", "null"], format: "date-time" },
+            video_id: { type: ["string", "null"], description: "The video this job made (GET /videos/{id}); null until the run recorded it." },
             error: { type: ["string", "null"], description: "One plain sentence saying why a job failed; never a log." },
             error_code: {
               type: ["string", "null"],
-              enum: ["credits", "voice", "provider_quota", "media", "render", "timeout", "unknown", null],
-              description: "Why a job failed, as a stable code.",
+              enum: [...JOB_ERROR_CODES, null],
+              description:
+                "Why a job failed, as a stable code. channel_reconnect_required: YouTube refused the channel's connection before " +
+                "anything was spent; reconnect YouTube for this channel on the Channels page. credentials_missing: a service key the " +
+                "run needs is not set up. spend_ceiling: the channel's monthly spending ceiling stopped the run. None of these is " +
+                "charged. A failed job always has status failed; the code says why.",
             },
             charge: {
               type: ["object", "null"],

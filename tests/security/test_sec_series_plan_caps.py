@@ -113,6 +113,7 @@ def capworld(world):
     become(s, None)
     s.rows("insert into auth.users (id, email, email_confirmed_at) values (%s, %s, now()) returning 1", [world.ed2.uid, world.ed2.email])
     s.rows("insert into public.org_members (org_id, user_id, email, role) values (%s, %s, %s, 'editor') returning 1", [world.org_a, world.ed2.uid, world.ed2.email])
+    sec_db.attest_adults(s, world.ed2.uid)   # 0196: a series plan spends on Google
     return world
 
 
@@ -159,6 +160,7 @@ def test_no_api_role_can_call_it_and_a_refused_call_changes_nothing(conn, capwor
 def test_every_function_except_request_series_plan_is_exactly_as_without_the_file_and_one_table_is_new(conn, world):
     s = world.su
     sec_db.take_off_0145(s)   # take_off_0127 takes 0145 off with it (0145 sits on 0122's bodies): measure without it on both sides
+    sec_db.take_off_0226(s)   # and 0226 (it sits on 0122's render_jobs_payment_guard), for the same reason
     tables = lambda: {r[0] for r in s.rows("select tablename from pg_tables where schemaname = 'public'")}   # noqa: E731
     with_file, t_with = defs(s), tables()
     sec_db.take_off_0127(s)
@@ -683,6 +685,7 @@ def test_the_rollback_restores_0122_byte_for_byte_drops_the_table_and_0127_appli
 def test_the_rollback_runs_before_0122s_and_0122s_then_runs_clean(conn, world):
     s = world.su
     sec_db.take_off_0145(s)   # 0145 sits on 0122's render_job_params_valid(): off, so the guard under test is the first to answer
+    sec_db.take_off_0226(s)   # 0226 sits on 0122's render_jobs_payment_guard(): off for the same reason
     out = s.run(sec_db.ROLLBACK_0122.read_text(encoding="utf-8").replace("begin;", "").replace("commit;", ""))
     assert not out.ok and "request_series_plan() is not 0122's body" in out.error, "0122's rollback refuses while 0127 is on"
     sec_db.take_off_0127(s)
@@ -742,7 +745,8 @@ def _build_in_order(order):
         by_num = {f.name[:4]: f for f in sec_db.migration_files()}
         for n in order:
             sec_db.apply_files(dsn, [by_num[n]])
-        sec_db.apply_files(dsn, [sec_db.MIGRATIONS / f for f in (*sec_db.ON_0125, *sec_db.ON_0124)])
+        # 0192 is in both lists (it sits on 0125 and on 0174): applied once, last.
+        sec_db.apply_files(dsn, [sec_db.MIGRATIONS / f for f in (*(n for n in sec_db.ON_0125 if n not in sec_db.ON_0124), *sec_db.ON_0124)])
         with psycopg.connect(dsn, autocommit=True) as c:
             fns = {r[0]: (r[1], r[2]) for r in c.execute(
                 "select p.oid::regprocedure::text, md5(p.prosrc), coalesce(p.proacl::text, '') from pg_proc p where pronamespace = 'public'::regnamespace")}

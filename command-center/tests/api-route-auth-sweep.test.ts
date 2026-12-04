@@ -27,12 +27,15 @@ const AUTH_CALLS = [
   "requireOperator",     // a platform operator
   "creativeSession(",    // the creative routes' session helper
   "workflowSession(",    // the workflow routes' session helper
+  "callResearchWriter(", // channel research (lib/server/research, migration 0202): getUser, then one writer function as that person
   "callInbox(",          // the comment inbox routes' helper (lib/server/comment-inbox): getUser, then one database function as that person
   "handleOwnerPost(",    // the owner routes' helper (lib/server/owner-rpc): same origin, the flag, getUser, owner/admin, then one database function as that person
   "adsGate(",           // the Ads routes' helper (lib/server/ads-factory): the NIGHTSHIFT_ADS_FACTORY switch, then getUser, then the member's own client; tests/ads-factory-routes.test.ts proves the order
   "adsScanGate(",       // the brand scan routes' helper (lib/server/ads-brand-scan): NIGHTSHIFT_ADS_BRAND_SCAN, then adsGate(); tests/ads-brand-scan.test.ts proves the order
   "characterStudioGate(", // Character Studio's helper (lib/server/character-studio): NIGHTSHIFT_CHARACTER_STUDIO, then getUser, then the member's own client; tests/character-studio.test.ts proves the order
   "filmGate(",          // Studio → Projects (lib/server/films): NIGHTSHIFT_FILM_STUDIO, then getUser, then the admins-only check, then the member's own client; tests/films-routes.test.ts proves the order
+  "sheetContext(",      // Nightshift AI's character sheets (lib/server/brain/ref-sheets): the flag, getUser, the conversation's own author, editor, age; tests/security-brain-sheets.test.ts proves it
+  "filmGateFor(",       // the same gate for a route that names a project, plus the project's own workspace switch under `on` (tests/films-routes.test.ts)
   "startSocialConnect(", // social connect: getUser + org role inside
   "finishSocialConnect(",
   "runApi(",             // the public API: a bearer key, checked by api_auth
@@ -42,6 +45,9 @@ const AUTH_CALLS = [
 
 /** Routes allowed to carry no check of their own, and why. */
 const PUBLIC_BY_DESIGN: Record<string, string> = {
+  "templates/route.ts":
+    "the Trends gallery's read (0183): published templates only, under the caller's own session (RLS); model availability is asked of sellable_models() in lib/templates/server.ts (getUser there), and an unknown caller gets \"unknown\", never true",
+  "templates/[slug]/route.ts": "one published template, the same read as templates/route.ts",
   "v1/[...rest]/route.ts": "the API's own 404 for an unknown path; it answers nothing about anyone",
   "handle-available/route.ts":
     "the sign-up form's username check, asked before an account exists: same-origin POST only, one yes/no/unknown, limited per address and platform-wide in the database (0096)",

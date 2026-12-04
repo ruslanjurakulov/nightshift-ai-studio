@@ -65,9 +65,13 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: HOME, key: "command" },
       { href: "/studio", key: "studio" },
+      // Trend templates (migration 0181): ready formats that open Create prefilled. A customer rail entry of its own.
+      { href: "/trends", key: "trends" },
       // Comments on the channel's videos, with drafted replies a person approves (migration 0081).
       { href: "/inbox", key: "inbox" },
       { href: "/analytics", key: "analytics" },
+      // The customer's own dashboard: channel, credits and forecast, projects and memory (migration 0201).
+      { href: "/brain", key: "brain" },
       // Housed in Nightshift Studio (hidden from the rail, reached from Studio home's tiles):
       { href: "/create", key: "create" },
       { href: "/videos", key: "videos" },
@@ -93,6 +97,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/providers", key: "providers" },
       { href: "/models", key: "models" },
       { href: "/margin", key: "margin" },
+      // Revenue, people, usage and retention for the platform owner (migration 0182). Owner-only: not in CUSTOMER_NAV_KEYS, and every read refuses an admin too.
+      { href: "/owner-analytics", key: "ownerAnalytics" },
       // People, workspaces and the credits each spent and bought (migration 0138). Operator-only: not in CUSTOMER_NAV_KEYS.
       { href: "/customers", key: "customers" },
       { href: "/billing", key: "billing" },
@@ -113,6 +119,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/learning", key: "learning" },
       { href: "/memory", key: "memory" },
       { href: "/topics", key: "topics" },
+      // Channel research (migration 0202): the channel's own numbers, competitors, channels on a topic, comment themes.
+      { href: "/research", key: "research" },
       { href: "/measurement", key: "measure" },
       { href: "/feedback-loop", key: "feedback" },
       { href: "/autonomy", key: "autonomy" },
@@ -124,7 +132,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/getting-started", key: "onboarding" },
       { href: "/organization", key: "organization" },
       { href: "/developers", key: "developers" },
-      { href: "/members", key: "members" },
       { href: "/security", key: "security" },
       { href: "/approvals", key: "approvals" },
       // The brand channel's posts, approved here by the owner; the page is off unless NIGHTSHIFT_MARKETING_POSTS is on.
@@ -157,9 +164,14 @@ export interface NavFeatures {
   /**
    * NIGHTSHIFT_FILM_STUDIO (lib/server/films.ts), already resolved for this viewer (`admins` lists it for a platform admin only):
    * Studio's Projects section, STUDIO_PROJECTS. Absent reads as off. It is not a rail entry of its own: it is listed beside the
-   * Studio's desks (the desk bar, the customer sidebar's Create group and Studio's overview).
+   * Studio's desks (the desk bar and the canvas's view menu); the customer sidebar does not list it (CUSTOMER_SIDEBAR).
    */
   filmStudio?: boolean;
+  /**
+   * NIGHTSHIFT_AI_CHAT / _ORGS (lib/brain/flag.ts), already resolved for this workspace by the layout: the customer rail's
+   * "Nightshift AI" entry. Absent reads as off, so a workspace the flag does not let in never sees a door to a closed panel.
+   */
+  aiChat?: boolean;
 }
 
 /** Studio → Projects: a whole video planned scene by scene (migration 0166). Under /create, the Studio's own address. */
@@ -194,7 +206,7 @@ export const SECTION_ITEMS: readonly SectionItem[] = [
  * The sections a customer's workspace is made of — everything a person who
  * signed up with an email needs to make and publish videos, buy credits and
  * run their workspace. The rest of NAV_GROUPS is the platform operator's
- * console (providers, agents, the intelligence stack, logs, the platform team)
+ * console (providers, agents, the intelligence stack, logs)
  * and is shown only to a platform owner/admin.
  *
  * The setup checklist ("onboarding", /getting-started) is not here either: it
@@ -211,7 +223,9 @@ export const SECTION_ITEMS: readonly SectionItem[] = [
  */
 export const CUSTOMER_NAV_KEYS: readonly NavKey[] = [
   "command",
+  "brain",
   "create",
+  "trends",
   "videos",
   "inbox",
   "studio",
@@ -225,6 +239,8 @@ export const CUSTOMER_NAV_KEYS: readonly NavKey[] = [
   "credits",
   "usage",
   "series",
+  // Channel research (migration 0202): a customer's own channel, its competitors and its viewers' questions.
+  "research",
   // The Ads workspace: a customer's own brand kits and campaigns (shown only while its switch is on).
   "ads",
   // Character Studio: swap the people in a customer's own video (shown only while its switch is on).
@@ -257,23 +273,29 @@ export const STUDIO_HOUSED_KEYS: readonly NavKey[] = [
   "pipeline",
 ];
 
-export const RAIL_HIDDEN_KEYS: readonly NavKey[] = ["accounts", "members", ...STUDIO_HOUSED_KEYS];
+export const RAIL_HIDDEN_KEYS: readonly NavKey[] = ["accounts", "trends", ...STUDIO_HOUSED_KEYS];
 
-/**
- * A customer's rail: five destinations, nothing else. Home is the first screen
- * after sign-in; Nightshift Studio is where things are made (every creative
- * tool, the videos and the projects, behind one entry); Settings holds the
- * workspace (Account and security; Developers is reached from it). No tab bar:
- * Studio home lays its tools out as tiles — a short rail with the tools behind
- * it, never a wall of tools.
- */
+/** The customer's Trends screen: the trend templates (S3's /api/templates), each one opening Create prefilled. */
+export const TRENDS = "/trends";
+/** The customer's projects: Nightshift Studio's project shelf (the canvas projects and the editor's), which /editor redirects to. */
+export const PROJECTS = "/studio?shelf=projects";
+
+/** Nightshift AI opens a new conversation with its own plan when the workspace enables chat. */
+export const NIGHTSHIFT_AI_ENTRY: NavItem = { href: "/studio?ai=new", key: "nightshiftAi" };
+
 export const CUSTOMER_RAIL: readonly NavItem[] = [
-  { href: CUSTOMER_HOME, key: "home" },
   { href: "/studio", key: "studio" },
-  { href: "/channels", key: "channels" },
-  { href: "/credits", key: "credits" },
-  { href: "/organization", key: "settings" },
+  { href: "/brain", key: "brain" },
 ];
+
+export function customerRail(features: NavFeatures = NO_NAV_FEATURES): readonly NavItem[] {
+  return features.aiChat ? [CUSTOMER_RAIL[0], NIGHTSHIFT_AI_ENTRY, CUSTOMER_RAIL[1]] : CUSTOMER_RAIL;
+}
+
+/** Home is the desktop wordmark and a separate destination on the phone. */
+export function customerTabbar(features: NavFeatures = NO_NAV_FEATURES): readonly NavItem[] {
+  return [{ href: CUSTOMER_HOME, key: "home" }, ...customerRail(features)];
+}
 
 /**
  * Tab bars under a rail entry. Neither has one any more: Studio's tools are tiles on Studio home
@@ -311,7 +333,7 @@ const RAIL_SCREENS: Readonly<Record<RailGroup, readonly string[]>> = {
  * screen with no rail key. Filtered by navShown (switches) and sectionAllowed (operator-only).
  */
 export type StudioTileKey =
-  | Extract<NavKey, "create" | "library" | "editor" | "workflows" | "styles" | "brandLook" | "pipeline" | "ads" | "characterStudio" | "inbox" | "series" | "models">
+  | Extract<NavKey, "create" | "trends" | "library" | "editor" | "workflows" | "styles" | "brandLook" | "pipeline" | "ads" | "characterStudio" | "inbox" | "series" | "models" | "research">
   | "presets";
 
 export interface StudioTile {
@@ -323,16 +345,20 @@ export interface StudioTile {
 export const STUDIO_TILES: readonly StudioTile[] = [
   { href: "/create", key: "create", group: "make" },
   { href: "/library", key: "library", group: "make" },
-  { href: "/editor", key: "editor", group: "make" },
-  { href: "/workflows", key: "workflows", group: "make" },
+  // No Editor or Workflows tile: both list pages redirect to Studio home itself (lib/studioRoutes ZOMBIE_SECTIONS), so a tile
+  // to them was a door back into the room you stand in. A project still opens at /editor/{id}, a workflow at /workflows/{id}.
   { href: "/styles", key: "styles", group: "make" },
   { href: "/presets", key: "presets", group: "make" },
+  // Trends (0183): ready formats that open Create prefilled.
+  { href: "/trends", key: "trends", group: "make" },
   { href: "/studio/look", key: "brandLook", group: "make" },
   { href: "/pipeline", key: "pipeline", group: "make" },
   { href: "/ads", key: "ads", group: "make" },
   { href: "/character-studio", key: "characterStudio", group: "make" },
   { href: "/inbox", key: "inbox", group: "channel" },
   { href: "/series", key: "series", group: "channel" },
+  // Channel research (0202): reached from Studio home by a customer, whose rail does not list it.
+  { href: "/research", key: "research", group: "channel" },
   { href: "/models", key: "models", group: "channel" },
 ];
 
@@ -372,7 +398,7 @@ export function toolHref(tool: StudioTool): string {
  * A customer's desktop sidebar: Studio on top, the tools as direct links (the
  * way a creative app lists them), then their work, and the account at the foot.
  * Every destination is a customer section — never an operator screen — and the
- * five rail destinations (CUSTOMER_RAIL, which the phone's bottom bar keeps)
+ * primary destinations
  * are all here, so the two never disagree about what a customer can reach.
  */
 export interface CustomerSidebar {
@@ -387,40 +413,28 @@ export const CUSTOMER_SIDEBAR: CustomerSidebar = {
   // Kept as data for the canvas's Add node menu (STUDIO_IA.md §4); the sidebar no longer lists them, Studio home's
   // Create tile and its desk chips do. Every link still works (tests/studio-routes.test.ts).
   tools: STUDIO_TOOLS.map((tool) => ({ tool, href: toolHref(tool) })),
-  work: [
-    { href: "/studio", key: "studio" },
-    // The Inbox stays outside the Studio (STUDIO_IA.md §9.4) and was a hub tab: it keeps a row of its own here.
-    { href: "/inbox", key: "inbox" },
-    { href: "/channels", key: "channels" },
-  ],
+  // The whole rail: Home is the wordmark above it, not a row.
+  work: CUSTOMER_RAIL,
   footer: [
     { href: "/credits", key: "credits" },
-    { href: "/developers", key: "developers" },
     { href: "/organization", key: "settings" },
   ],
 };
 
-/**
- * Which sidebar row is the current place, from the section path (no channel,
- * e.g. "/create"). Home owns /home; Studio owns every creative screen and the
- * channel screens its tiles open (Series, Models); Settings owns its page.
- * The query no longer matters: the tools are not rows of their own any more.
- */
-export function sidebarCurrent(section: string): string | null {
-  const first = "/" + (section.split("/").filter(Boolean)[0] ?? "");
+/** Customer destination for a channel-relative route, including the screens reached inside each workspace. */
+export function sidebarCurrent(section: string, aiConversation = false): string | null {
+  const parts = section.split("/").filter(Boolean);
+  const first = "/" + (parts[0] ?? "");
   if (first === CUSTOMER_HOME) return "home";
-  // Developers has its own row; Settings is the workspace page alone.
-  if (first === "/developers") return "developers";
+  if (parts.length === 1 && first === "/studio" && aiConversation) return "nightshiftAi";
+  if (first === "/brain" || first === "/channels" || first === "/research") return "brain";
+  if (first === "/developers" || first === "/organization") return "settings";
   // Usage is part of the credits story (plan allowance, extra credits): its row is Credits.
-  if (first === "/usage") return "credits";
-  // Series and Models were hub tabs; their way in is now a Studio home tile.
-  if (first === "/series" || first === "/models") return "studio";
-  const group = tabsFor(first.slice(1))?.rail;
-  if (group === "studio") return "studio";
-  if (group === "settings") return "settings";
-  for (const item of [...CUSTOMER_SIDEBAR.work, ...CUSTOMER_SIDEBAR.footer]) {
-    if (first === item.href) return item.key;
-  }
+  if (first === "/usage" || first === "/credits") return "credits";
+  // Every creative screen (Studio home and its shelves, a tool, the editor, styles, presets, Trends, a video's page, Series,
+  // Models) is part of the one Nightshift Studio row.
+  if (first === TRENDS || first === "/series" || first === "/models") return "studio";
+  if (tabsFor(first.slice(1))?.rail === "studio") return "studio";
   return null;
 }
 
@@ -476,7 +490,7 @@ export function operatorTabCurrent(section: string): OperatorTab["key"] {
 
 /** The rail for a viewer: the five customer destinations, or the operator's console. */
 export function navGroupsFor(operator: boolean, features: NavFeatures = NO_NAV_FEATURES): NavGroup[] {
-  if (!operator) return [{ items: [...CUSTOMER_RAIL] }];
+  if (!operator) return [{ items: [...customerRail(features)] }];
   const keep = (item: NavItem) => !RAIL_HIDDEN_KEYS.includes(item.key) && navShown(item.key, features);
   return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter(keep) })).filter((g) => g.items.length > 0);
 }
