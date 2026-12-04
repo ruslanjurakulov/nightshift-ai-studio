@@ -157,7 +157,7 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
             )}
           </>
         ) : (
-          <p className="oa-note">{d.readFailed}</p>
+          <p className="oa-note">{d.cohortReadFailed}</p>
         )}
       </section>
 

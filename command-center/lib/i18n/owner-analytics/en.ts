@@ -195,6 +195,7 @@ export const ownerAnalyticsEn = {
   creditsUnknown: "{n} job(s) carry no recorded charge (running or paid from the API balance): their credits are unknown.",
   activityNotRead: "Activity was not read for so long a period, so engagement and ARPU are unknown.",
   cohortsUnread: "Months before {month} were not read, so their cells are blank, not 0%.",
+  cohortReadFailed: "Signup cohort activity is unavailable.",
   churnNote: "Subscribers billed 30 days before the period's end who were no longer billed at its end.",
   notConfigured: "This deployment has no database configured, so there is nothing to measure.",
   eventUncredited: "Paid, not credited",

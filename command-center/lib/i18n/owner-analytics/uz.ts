@@ -182,6 +182,7 @@ export const ownerAnalyticsUz: OwnerAnalyticsDictionary = {
   creditsUnknown: "{n} ta vazifada yechilgan kredit yozilmagan (bajarilmoqda yoki API balansidan toʻlangan): ularning kreditlari nomaʼlum.",
   activityNotRead: "Bunday uzun davr uchun faollik oʻqilmadi, shuning uchun jalb qilinish va ARPU nomaʼlum.",
   cohortsUnread: "{month} dan oldingi oylar oʻqilmagan, shuning uchun ularning kataklari boʻsh, 0% emas.",
+  cohortReadFailed: "Roʻyxatdan oʻtish oyi boʻyicha faollik maʼlumotlari mavjud emas.",
   churnNote: "Davr oxiridan 30 kun oldin toʻlangan, lekin oxirida endi toʻlanmagan obunachilar.",
   notConfigured: "Bu joylashtirishda maʼlumotlar bazasi sozlanmagan, shuning uchun oʻlchanadigan narsa yoʻq.",
   eventUncredited: "Toʻlangan, hisobga oʻtmagan",
