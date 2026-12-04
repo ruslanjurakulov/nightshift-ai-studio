@@ -157,6 +157,8 @@ export const brainDashEn = {
     characters: "Characters",
     styleKits: "Styles",
     brand: "Brand websites",
+    view: "View characters and styles",
+    emptyReadOnly: "No characters or styles saved yet.",
     manage: "View and edit characters and styles",
     save: "Save a character or style",
     empty: "Nothing saved yet. Characters and styles you save are remembered here.",
