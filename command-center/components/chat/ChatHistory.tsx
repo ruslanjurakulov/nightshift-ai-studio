@@ -491,7 +491,7 @@ export function ChatHistoryFrame({
                           data-history-menu
                           onKeyDown={(event) => onActionsKey(event, i.id)}
                           onBlur={(event) => {
-                            if (menu === i.id && !event.currentTarget.contains(event.relatedTarget)) setMenu(null);
+                            if (menu === i.id && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenu(null);
                           }}
                         >
                           <button
