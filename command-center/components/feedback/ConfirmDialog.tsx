@@ -178,7 +178,7 @@ export function ConfirmDialog({
         role="alertdialog"
         side="auto"
         closeLabel={null}
-        className="block max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        className={`block max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] ${focusTitleWhenCancelClipped ? "scroll-py-[12px]" : ""}`}
         style={{ "--ui-sheet-w": "28rem" } as CSSProperties}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
