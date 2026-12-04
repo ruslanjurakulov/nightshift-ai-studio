@@ -18,11 +18,11 @@ name: Deploy web
 # not been reviewed.
 #
 # Never before the tests. Job `ci-green` (deploy/require-green-ci.py) waits for
-# the Tests (tests.yml) and Frontend (frontend.yml) runs of this exact commit
-# ($GITHUB_SHA) and fails unless both concluded `success`; `deploy` needs it, so
+# the Tests (tests.yml), Frontend (frontend.yml) and Security lab (security.yml) runs of this exact commit
+# ($GITHUB_SHA) and fails unless all three concluded `success`; `deploy` needs it, so
 # a red, cancelled or missing suite means nothing reaches the server. #1064 was
 # deployed with failing unit tests because this workflow used to start beside
-# the suites instead of after them. Both suites run on every push to main for
+# the suites instead of after them. All three run on every push to main for
 # this reason (their path filters apply to pull requests only). A manual run is
 # gated the same way, on the commit it was started on, and only on main: the
 # gate counts only push or manual runs ON MAIN (a green pull_request run of an
@@ -107,10 +107,10 @@ jobs:
   # this commit's workflow runs. The deploy key is never in reach of a run whose
   # suites have not passed.
   ci-green:
-    name: Tests and Frontend passed for this commit
+    name: Tests, Frontend and Security lab passed for this commit
     runs-on: ubuntu-latest
-    # Tests may run 40 minutes (tests.yml timeout-minutes) and Frontend 35 (frontend.yml), after a runner queue, and they
-    # start together with this job. The gate itself gives up at 55 (GATE_WAIT_MINUTES), so its own message, which names
+    # Tests may run 40 minutes (tests.yml timeout-minutes), Frontend 35 (frontend.yml) and Security lab 30 (security.yml),
+    # after a runner queue, and they start together with this job. The gate itself gives up at 55 (GATE_WAIT_MINUTES), so its own message, which names
     # the suite or the API that kept it waiting, is what a slow day ends with, not this job's timeout.
     timeout-minutes: 65
     permissions:
@@ -122,7 +122,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Wait for Tests and Frontend on this commit
+      - name: Wait for Tests, Frontend and Security lab on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 deploy/require-green-ci.py

@@ -473,7 +473,8 @@ export interface OperatorTab {
  * operator alone, and every route here is an operator screen the layout redirects a customer away from.
  */
 export const OPERATOR_TABS: readonly OperatorTab[] = [
-  { href: HOME, key: "home", icon: "command" },
+  // A house, as the tab's name says: the Command Center's 2 x 2 grid read as "apps" in an icon-only bar (Pixel, mono).
+  { href: HOME, key: "home", icon: "home" },
   { href: "/studio", key: "studio", icon: "studio" },
   { href: "/billing", key: "billing", icon: "billing" },
   { href: "/alerts", key: "alerts", icon: "alerts" },
@@ -487,7 +488,8 @@ export const OPERATOR_TABS: readonly OperatorTab[] = [
  */
 export function operatorTabCurrent(section: string): OperatorTab["key"] {
   const first = "/" + (section.split("/").filter(Boolean)[0] ?? "");
-  if (first === HOME || first === "/") return "home";
+  // The customer Home (/home) is a home too: an owner who opens it saw "More" lit in the bar, as if they were lost.
+  if (first === HOME || first === CUSTOMER_HOME || first === "/") return "home";
   if (STUDIO_SCREENS.includes(first)) return "studio";
   const own = OPERATOR_TABS.find((t) => t.key !== "more" && t.href === first);
   return own ? own.key : "more";

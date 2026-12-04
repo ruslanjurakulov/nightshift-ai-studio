@@ -1,14 +1,17 @@
 .brain-hub {
-  --brain-ink: light-dark(#221a36, #f1edff);
-  --brain-muted: light-dark(#5d526e, #bcb3d3);
-  --brain-panel: light-dark(#fff, #17172d);
-  --brain-surface: light-dark(#f5f0ff, #111225);
-  --brain-edge: light-dark(#d7cbe8, #453659);
-  --brain-violet: light-dark(#6635ac, #bd9cff);
-  --brain-green: light-dark(#087452, #53e0ad);
-  --brain-pink: light-dark(#a32e60, #ff97be);
-  --brain-blue: light-dark(#285fbe, #8ebcff);
-  --brain-warn: light-dark(#845300, #ffd083);
+  /* Mono (owner, 4 Dec 2026): the app's black, greys and white, flat: no lit corner, no wash, no gradient. The names keep their
+     jobs; violet, pink and blue are the text colour now, and green and the warning colour remain only where a state is said in
+     words (.brain-status[data-tone]): a figure card never turns green for being a figure, least of all one that reads "unknown". */
+  --brain-ink: var(--ds-text);
+  --brain-muted: var(--ds-text-2);
+  --brain-panel: var(--ds-surface-1);
+  --brain-surface: var(--ds-bg);
+  --brain-edge: var(--ds-border);
+  --brain-violet: var(--ds-text);
+  --brain-green: var(--ds-success);
+  --brain-pink: var(--ds-text);
+  --brain-blue: var(--ds-text);
+  --brain-warn: var(--ds-warning);
   --brain-accent: var(--brain-violet);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -31,11 +34,7 @@
   padding: clamp(12px, 2vw, 24px);
   border: 1px solid var(--brain-edge);
   border-radius: 14px;
-  background:
-    linear-gradient(136deg, transparent 58%, color-mix(in srgb, var(--brain-violet) 12%, transparent) 58.2%, transparent 77%),
-    radial-gradient(ellipse at 80% 0%, color-mix(in srgb, var(--brain-violet) 22%, transparent), transparent 58%),
-    radial-gradient(ellipse at 6% 130%, color-mix(in srgb, var(--brain-blue) 16%, transparent), transparent 50%),
-    var(--brain-panel);
+  background: var(--brain-panel);
 }
 .brain-heading, .brain-actions {
   display: flex;
@@ -87,13 +86,10 @@
   gap: 12px;
   border: 1px solid var(--brain-edge);
   border-radius: 12px;
-  background: radial-gradient(ellipse at 4% 0%, color-mix(in srgb, var(--brain-violet) 10%, transparent), transparent 68%), var(--brain-panel);
-  box-shadow: inset 0 1px 0 rgb(171 131 241 / 9%);
+  background: var(--brain-panel);
   padding: clamp(11px, 1.1vw, 16px);
 }
-.brain-hub [data-color="green"] { --brain-accent: var(--brain-green); }
-.brain-hub [data-color="blue"] { --brain-accent: var(--brain-blue); }
-.brain-hub [data-color="pink"] { --brain-accent: var(--brain-pink); }
+/* data-color (BrainActivity, BrainDashboard) named a decorative hue per card; in mono every card's accent is the text colour. */
 .brain-icon {
   display: inline-grid;
   place-items: center;
@@ -116,8 +112,8 @@
   column-gap: 10px;
   row-gap: 2px;
   align-items: center;
-  border-color: color-mix(in srgb, var(--brain-accent) 28%, var(--brain-edge));
-  background: linear-gradient(122deg, color-mix(in srgb, var(--brain-accent) 13%, var(--brain-panel)), var(--brain-panel) 85%);
+  border-color: var(--brain-edge);
+  background: var(--brain-panel);
 }
 .brain-metric .brain-icon { grid-row: span 2; }
 .brain-metric dt, .brain-figure-label { color: var(--brain-muted); font-size: .78rem; line-height: 1.35; }
@@ -275,10 +271,11 @@
 .brain-credit-column span {
   position: absolute;
   inset-inline: 0;
-  background: linear-gradient(to top, color-mix(in srgb, var(--brain-violet) 53%, var(--brain-surface)), var(--brain-violet));
+  background: var(--brain-violet);
   border-radius: 4px 4px 0 0;
 }
-.brain-credit-column span[data-refund="true"] { border-radius: 0 0 4px 4px; background: var(--brain-green); }
+/* A refund hangs below the baseline (its shape) in a lighter grey, >= 3:1 on the card; the legend says "refunded" in words. */
+.brain-credit-column span[data-refund="true"] { border-radius: 0 0 4px 4px; background: color-mix(in srgb, var(--brain-ink) 46%, var(--brain-panel)); }
 .brain-chart-dates {
   display: flex;
   justify-content: space-between;
@@ -363,7 +360,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--brain-accent) 55%, var(--brain-panel)), var(--brain-accent));
+  background: var(--brain-accent);
 }
 .brain-table-wrap { container: brain-recent / inline-size; }
 .brain-table { width: 100%; border-collapse: collapse; font-size: .8rem; }

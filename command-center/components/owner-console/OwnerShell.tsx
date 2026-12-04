@@ -15,7 +15,6 @@ import { OwnerLinkStatus } from "./OwnerToolLink";
 import { Wordmark } from "@/components/site/Wordmark";
 import "./owner-console.css";
 import "./owner-dashboard.css";
-import "@/components/shell/workspace-palette.css";
 
 /**
  * The Owner Console's frame: a narrow sidebar (from `lg`) with the seven sections and, at its foot, the account switcher;

@@ -446,7 +446,8 @@ function AgentBuilderInner({ providerPreviews, copy }: { providerPreviews: Provi
               proOptions={PRO_OPTIONS}
               className={styles.flowBoard}
             >
-              <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#4b5055" />
+              {/* The board's working dot grid, in the app's grey (mono): a tool to place cards by, like the Studio canvas's. */}
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--ds-border-strong)" />
               <Controls showInteractive={false} fitViewOptions={fitOptions} className={styles.flowControls} />
               <Panel position="top-center" className={styles.flowStatus}>
                 <p role="status" aria-live="polite" className={notice ? undefined : styles.flowStatusIdle}>{notice}</p>

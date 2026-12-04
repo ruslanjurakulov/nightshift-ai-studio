@@ -56,6 +56,7 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   const panelId = useId();
 
@@ -68,11 +69,14 @@ export function AccountMenu({
   const { data, state, refresh } = useAccountSummary(open);
   const pending = state === "idle" || state === "loading";
 
-  // Focus into the panel on open; Escape, outside clicks and Tab wrapping.
+  // Focus into the panel on open; Escape, outside clicks and Tab wrapping. Focus lands on the panel's heading, not the
+  // panel: the keyboard's ring round the whole sheet was a heavy frame (Pixel, light theme), and the heading is where a
+  // screen reader should start reading anyway. The panel itself stays focusable for a click on its empty space.
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
-    panel?.focus();
+    const heading = headingRef.current;
+    (heading ?? panel)?.focus();
     function focusables(): HTMLElement[] {
       return panel
         ? Array.from(
@@ -92,7 +96,7 @@ export function AccountMenu({
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === panel)) {
+      if (e.shiftKey && (active === first || active === panel || active === heading)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && active === last) {
@@ -177,12 +181,13 @@ export function AccountMenu({
           aria-labelledby={titleId}
           data-topbar-popup="account"
           tabIndex={-1}
+          data-account-sheet=""
           className={`${card ? "sheet-enter" : "drawer-enter"} absolute z-50 flex ${card ? "bottom-full left-0 mb-2 max-h-[calc(100dvh-96px-var(--ns-shell-h,4rem))]" : `right-0 top-full mt-3 ${operatorFrame ? "max-h-[calc(100dvh-110px)]" : "max-h-[calc(100dvh-200px)]"}`} w-[min(360px,calc(100vw-24px))] flex-col gap-4 overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 shadow-[var(--shadow-elevated)] outline-none`}
         >
           <header className="flex items-start gap-3">
             <Avatar email={shownEmail} version={avatarV} size={40} ring />
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-xs text-[var(--color-muted)]">
+              <h2 id={titleId} ref={headingRef} tabIndex={-1} data-reading-focus="" className="text-xs text-[var(--color-muted)]">
                 {t.account.title}
               </h2>
               <p className="truncate text-sm text-[var(--color-fg)]" title={shownEmail ?? undefined}>
@@ -194,7 +199,7 @@ export function AccountMenu({
               type="button"
               onClick={() => close()}
               aria-label={t.account.close}
-              className="btn-sky is-quiet pill inline-flex size-10 shrink-0 items-center justify-center p-0"
+              className="btn-sky is-quiet pill inline-flex size-11 shrink-0 items-center justify-center p-0"
             >
               <X aria-hidden className="size-4" />
             </button>

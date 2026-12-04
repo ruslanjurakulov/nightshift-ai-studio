@@ -150,6 +150,8 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
 
   it("operatorTabCurrent maps sections to tabs", () => {
     expect(operatorTabCurrent("/command-center")).toBe("home");
+    // The customer Home, opened by the owner, is Home in the bar, not More.
+    expect(operatorTabCurrent("/home")).toBe("home");
     // Every creative screen (a video's page too) lights Studio, where the videos now are.
     expect(operatorTabCurrent("/videos/abc123")).toBe("studio");
     expect(operatorTabCurrent("/studio")).toBe("studio");

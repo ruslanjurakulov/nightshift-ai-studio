@@ -114,7 +114,7 @@ describe("the channel's DNA card", () => {
     section();
     const card = screen.getByRole("region", { name: t.dna.title });
     expect(card.id).toBe("dna-chan-a");
-    for (const text of ["Warm film", "@hero", "Adam", "O'zbek", t.dna.formats.shorts, "9:16", "calm, curious"]) {
+    for (const text of ["Warm film", "@hero", "Adam", "Oʻzbek", t.dna.formats.shorts, "9:16", "calm, curious"]) {
       expect(within(card).getByText(text)).toBeTruthy();
     }
     expect(card.textContent).not.toContain(KIT);

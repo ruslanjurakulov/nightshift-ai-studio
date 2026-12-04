@@ -95,7 +95,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
       <div className="oc-stack">
         <div className="oc-overview-kpis">
           <Kpis label={head.title}>
-            <Kpi label={d.net} icon={<Wallet size={16} />} tone={metrics.net !== null && metrics.net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
+            <Kpi label={d.net} icon={<Wallet size={16} />} tone={metrics.net === null ? undefined : metrics.net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
               <Count n={metrics.net} f={f} format={money} />
             </Kpi>
             <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} tone={profitTone} trend={profitTrend}><Count n={metrics.profit} f={f} format={money} /></Kpi>
@@ -118,8 +118,9 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
           <OwnerReadout layout="tiles" title={c.dashboard.customerIntelligence} f={f} format={n}
             items={[
               { label: a.confirmedAccounts, count: p?.signups.total ?? null },
-              { label: f.kpi.paying, count: p?.payingTotal ?? null, tone: "ok" },
-              { label: f.kpi.mrr, count: rev && !rev.truncated && rev.mrr.state === "measured" ? rev.mrr.value : null, format: money, tone: "ok" },
+              // No tone: a count of paying workspaces is a figure, not a good or bad state (mono keeps green for states).
+              { label: f.kpi.paying, count: p?.payingTotal ?? null },
+              { label: f.kpi.mrr, count: rev && !rev.truncated && rev.mrr.state === "measured" ? rev.mrr.value : null, format: money },
               { label: a.repeats, count: load.customerPurchases?.repeatRate ?? null, format: percent },
             ]}
             link={{ href: `/owner/users?period=${range}`, label: c.tools.customers }}

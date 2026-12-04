@@ -205,7 +205,7 @@ export function DodoBuyCredits({
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-[15px] font-medium">{t.credits.buy.pack[pack.id]}</span>
                 {bonus !== null && (
-                  <Chip plain tone="lit">
+                  <Chip plain tone="status">
                     {fmt(ac.bonus, { pct: bonus })}
                   </Chip>
                 )}

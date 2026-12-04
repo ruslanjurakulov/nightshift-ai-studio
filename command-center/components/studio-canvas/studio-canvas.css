@@ -1,51 +1,52 @@
 /*
  * Nightshift Studio's canvas. Ported from docs/studio/prototype/studio-canvas-prototype.html: the same rules under a
  * `cv-` prefix (the app already has `.node`, `.seg`, `.pill`…), with its tokens at the top of this file, scoped to the Studio.
- * Electric blue = the machine is working, neon lime = a person's mark (the token names still say violet and amber: same jobs);
- * light is emitted only by real state (a wire glows only while a node on it is working). Fixed chrome is layout, never laid over the work: the deck is its own row, the map keeps a
+ * Mono (4 Dec 2026): working and chosen are the same white, so they are told apart by SHAPE, never by hue: working is a wire's moving
+ * dashes (.cv-flowline), a breathing lamp with its word and a travelling edge on a working tile; chosen is the selection ring on a
+ * grey capsule (.is-sel). Nothing glows (the token names still say violet and amber: same jobs). Fixed chrome is layout, never laid over the work: the deck is its own row, the map keeps a
  * corner that Fit leaves empty, and the Library is glass over the board's edge so the board keeps its width.
  */
 
 /* ── Nightshift Studio canvas tokens ───────────────────────────────────────────
-   The owner's look (sampled from their reference video): a black workspace, electric blue for the machine working,
-   neon lime for a person's mark, a neon colour per wire type. Scoped to the Studio's own surfaces (the canvas,
-   its bar, its rail, and `.cv-tok`: what the canvas portals over the app), so no other page changes colour. They live here, not in app/globals.css,
-   whose theme tests count each app token's declarations (light, prefers-dark, data-theme=dark).
-   Dark is the default here; light follows the app's theme selectors (an explicit choice wins, then the system).
-   Primary keys use a deeper blue (#1a5fd0 → #1f6fe5) so their white words keep 4.5:1; the glow is #2f8bff. */
+   The canvas's own names (its jobs: --run the machine working, --amber a person's mark, --p-* a wire's type), scoped to the
+   Studio's surfaces (the canvas, its bar, its rail, and `.cv-tok`: what the canvas portals over the app). They live here, not
+   in app/globals.css, whose theme tests count each app token's declarations.
+   Mono (owner, 4 Dec 2026): every name points at the app's --ds-* roles, so the canvas is the same black, greys and white as
+   the rest of the signed-in app and follows its light theme with no block of its own here. "Working" is a wire's moving dashes,
+   "chosen" the selection ring on a grey capsule (shape, not hue); colour is left to success, warning and danger, each with its words. */
 .cv-root,
 .cv-appbar,
 .cv-rail,
 .cv-tok,
 .app-shell:has([data-studio-canvas]) .ns-tabbar {
-  --grad: linear-gradient(135deg, #1a5fd0, #1f6fe5);
+  --grad: linear-gradient(var(--ds-accent-solid), var(--ds-accent-solid));
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --d-state: 200ms;
   --d-scene: 560ms;
-  --ground: #000; --canvas: #000; --console: #0a0f1c; --raise: #0f1626; --key: #121b2e; --key-hi: #19243b;
-  --rule: rgb(80 140 220 / 0.16); --rule-strong: #4a5d82;
-  --text: #e6eefc; --dim: #8fa3c4; --faint: #7d8bb0;
-  /* The machine working: electric blue (the names say violet; the tokens are the old violet's jobs). */
-  --run: #2f8bff; --run-hi: #57a2ff; --run-glow: rgb(47 139 255 / 0.75);
-  --violet-ink: #57a2ff; --violet-soft: rgb(47 139 255 / 0.16); --violet-light: rgb(47 139 255 / 0.5);
-  /* A person's mark: neon lime (the names say amber; same job). */
-  --amber: #c8ff2e; --amber-ink: #c8ff2e; --on-amber: #0a1200; --amber-soft: rgb(200 255 46 / 0.14); --amber-light: rgb(200 255 46 / 0.4);
-  --go: #3dff8a; --tally: #ff4d5e; --caution: #ffd23f; --tally-soft: rgb(255 77 94 / 0.12);
-  /* studio-live and studio-timeline still read --focus inside the canvas; it now follows the design system's focus token. */
-  --focus: var(--ds-focus); --film: #03050b; --lamp-off: #6b7a99; --scrim: rgb(2 5 12 / 0.7);
-  --p-text: #ffd23f; --p-image: #33d6ff; --p-video: #ff4fa3; --p-audio: #3dff8a;
-  --dot: rgb(120 170 255 / 0.10);
-  --node-bg: linear-gradient(165deg, #0f1a2e, #0a1222 60%);
-  --glass: rgb(8 18 36 / 0.86);
-  --nebula: none;
-  --empty-glow-display: none;
-  --lift-1: 0 1px 2px rgb(0 0 0 / 0.45), 0 8px 20px -10px rgb(0 0 0 / 0.75);
-  --lift-2: 0 2px 4px rgb(0 0 0 / 0.5), 0 22px 44px -18px rgb(0 0 0 / 0.9);
-  --lift-3: 0 0 0 1px rgb(80 140 220 / 0.08), 0 30px 70px -20px rgb(0 0 0 / 0.9);
-  --flow: #57a2ff;
-  --flow-glow: drop-shadow(0 0 4px #2f8bff);
-  --art-working: linear-gradient(135deg, #0b2348, #060d1c 55%, #0d2a55);
-  --shimmer: rgb(47 139 255 / 0.28);
+  --ground: var(--ds-bg); --canvas: var(--ds-bg); --console: var(--ds-surface-1); --raise: var(--ds-surface-1); --key: var(--ds-surface-2); --key-hi: var(--ds-surface-3);
+  --rule: var(--ds-border); --rule-strong: var(--ds-border-strong);
+  --text: var(--ds-text); --dim: var(--ds-text-2); --faint: var(--ds-muted);
+  /* The machine working: the text colour as light (the names say violet; the tokens are the old violet's jobs). */
+  --run: var(--ds-text); --run-hi: var(--ds-text); --run-glow: color-mix(in srgb, var(--ds-text) 40%, transparent);
+  --violet-ink: var(--ds-accent); --violet-soft: var(--ds-accent-soft); --violet-light: color-mix(in srgb, var(--ds-text) 30%, transparent);
+  /* A person's mark: the selection role (the names say amber; same job). */
+  --amber: var(--ds-select); --amber-ink: var(--ds-select); --on-amber: var(--ds-on-select); --amber-soft: var(--ds-select-soft); --amber-light: color-mix(in srgb, var(--ds-select) 35%, transparent);
+  --go: var(--ds-success); --tally: var(--ds-danger); --caution: var(--ds-warning); --tally-soft: var(--ds-danger-soft);
+  /* studio-live and studio-timeline still read --focus inside the canvas; it follows the design system's focus token. */
+  --focus: var(--ds-focus); --film: #000000; --lamp-off: var(--ds-muted); --scrim: var(--ds-scrim);
+  --p-text: var(--ds-type-text); --p-image: var(--ds-type-image); --p-video: var(--ds-type-video); --p-audio: var(--ds-type-audio);
+  --dot: color-mix(in srgb, var(--ds-text) 8%, transparent);
+  --node-bg: linear-gradient(var(--ds-surface-1), var(--ds-surface-1));
+  --glass: color-mix(in srgb, var(--ds-surface-1) 92%, transparent);
+  /* No nebula: the ground is flat. An empty gradient keeps the value an image, as the rules that layer it expect. */
+  --nebula: linear-gradient(transparent, transparent);
+  --lift-1: var(--ds-elev-1);
+  --lift-2: var(--ds-elev-2);
+  --lift-3: var(--ds-elev-3);
+  --flow: var(--ds-text-2);
+  --flow-glow: drop-shadow(0 0 0 transparent);
+  --art-working: linear-gradient(135deg, var(--ds-surface-2), var(--ds-surface-1));
+  --shimmer: color-mix(in srgb, var(--ds-text) 12%, transparent);
   /* The composer inside the inspector draws with the app's tokens: point them at the canvas's, so it is one surface. */
   --color-panel: var(--console);
   --color-border: var(--rule);
@@ -56,26 +57,26 @@
   --color-hover: var(--key-hi);
   --color-bg: var(--canvas);
   --color-accent-soft: var(--violet-soft);
-  --color-on-accent: #ffffff;
+  --color-on-accent: var(--ds-on-accent);
   --color-ok: var(--go);
   --color-fail: var(--tally);
   --color-warn: var(--caution);
   --ns-select: var(--amber-soft);
   --ns-cta-bg: var(--grad);
-  --ns-cta-fg: #ffffff;
+  --ns-cta-fg: var(--ds-on-accent);
   /* Resolved at :root from the old --ns-cta-bg, so they are set again here. */
-  --cta-base: #1a5fd0;
-  --cta-fg: #ffffff;
+  --cta-base: var(--ds-accent-solid);
+  --cta-fg: var(--ds-on-accent);
   --studio-cta-bg: var(--grad);
-  --studio-cta-fg: #ffffff;
+  --studio-cta-fg: var(--ds-on-accent);
   --studio-field: var(--key);
   --studio-raised: var(--console);
-  /* The brand key's tinted glass (app/glass.css, app/(app)/app-glass.css): electric blue on the Studio, white words >= 4.7:1. */
-  --glass-primary: rgb(26 95 208 / 0.95);
-  --glass-primary-fg: #ffffff;
-  --glass-primary-edge-hi: #57a2ff;
-  --glass-primary-edge-lo: #0d3f96;
-  --glass-primary-glow: 0 1px 2px rgb(13 63 150 / 0.3), 0 8px 20px -8px rgb(47 139 255 / 0.6);
+  /* The brand key's glass (app/glass.css, app/(app)/app-glass.css): the app's white key with black words, no glow. */
+  --glass-primary: var(--ds-accent-solid);
+  --glass-primary-fg: var(--ds-on-accent);
+  --glass-primary-edge-hi: var(--ds-accent-solid);
+  --glass-primary-edge-lo: var(--ds-accent-solid);
+  --glass-primary-glow: var(--ds-elev-1);
   --ns-amber: var(--amber);
   --ns-amber-ink: var(--amber-ink);
   --ns-on-amber: var(--on-amber);
@@ -83,8 +84,8 @@
   --ns-act-ink: var(--violet-ink);
   --ns-act-soft: var(--violet-soft);
   --ns-focus: var(--ds-focus);
-  --ns-lit-edge: var(--run-glow);
-  --ns-lit-glow: var(--run-glow);
+  --ns-lit-edge: var(--ds-accent-solid);
+  --ns-lit-glow: transparent;
   --ns-console: var(--console);
   --ns-key: var(--key);
   --ns-key-hi: var(--key-hi);
@@ -98,65 +99,13 @@
   --ns-caution: var(--caution);
   --ns-lamp-off: var(--lamp-off);
 }
-:root[data-theme="light"] :is(.cv-root, .cv-appbar, .cv-rail, .cv-tok, .app-shell:has([data-studio-canvas]) .ns-tabbar) {
-  --ground: #e9f0fa; --canvas: #f3f7fd; --console: #ffffff; --raise: #f8fbff; --key: #e8eff9; --key-hi: #dce6f4;
-  --empty-glow-display: block;
-  --rule: rgb(30 70 140 / 0.14); --rule-strong: #7d8aa6;
-  --text: #0f1b33; --dim: #45526d; --faint: #5b6782;
-  --run: #1f6fe5; --run-hi: #1a5fd0; --run-glow: rgb(31 111 229 / 0.45);
-  --violet-ink: #1a5fd0; --violet-soft: rgb(31 111 229 / 0.10); --violet-light: rgb(31 111 229 / 0.3);
-  --amber: #5a8f00; --amber-ink: #4a7600; --on-amber: #ffffff; --amber-soft: rgb(90 143 0 / 0.14); --amber-light: rgb(90 143 0 / 0.35);
-  --go: #0a7a3a; --tally: #c8102e; --caution: #8a6d00; --tally-soft: rgb(200 16 46 / 0.08);
-  --film: #03050b; --lamp-off: #8c97ad; --scrim: rgb(15 27 51 / 0.4);
-  /* The neon type colours, darkened to at least 3:1 on white. */
-  --p-text: #8a6d00; --p-image: #0a7fa0; --p-video: #c2186f; --p-audio: #0a7a3a;
-  --dot: rgb(30 70 140 / 0.13);
-  --node-bg: linear-gradient(165deg, #ffffff, #f8fbff 60%);
-  --glass: rgb(255 255 255 / 0.9);
-  --nebula: radial-gradient(1000px 560px at 10% -10%, rgb(31 111 229 / 0.10), transparent 62%),
-            radial-gradient(900px 520px at 100% 0%, rgb(51 214 255 / 0.08), transparent 60%);
-  --lift-1: 0 1px 2px rgb(30 70 140 / 0.06), 0 6px 16px -8px rgb(30 70 140 / 0.18);
-  --lift-2: 0 2px 4px rgb(30 70 140 / 0.07), 0 18px 36px -16px rgb(30 70 140 / 0.3);
-  --lift-3: 0 1px 2px rgb(30 70 140 / 0.06), 0 26px 60px -18px rgb(30 70 140 / 0.32);
-  --flow: #1f6fe5;
-  --flow-glow: drop-shadow(0 0 3px rgb(31 111 229 / 0.5));
-  --art-working: linear-gradient(135deg, #0b2348, #060d1c 55%, #0d2a55);
-  --shimmer: rgb(47 139 255 / 0.28);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) :is(.cv-root, .cv-appbar, .cv-rail, .cv-tok, .app-shell:has([data-studio-canvas]) .ns-tabbar) {
-    --ground: #e9f0fa; --canvas: #f3f7fd; --console: #ffffff; --raise: #f8fbff; --key: #e8eff9; --key-hi: #dce6f4;
-    --empty-glow-display: block;
-    --rule: rgb(30 70 140 / 0.14); --rule-strong: #7d8aa6;
-    --text: #0f1b33; --dim: #45526d; --faint: #5b6782;
-    --run: #1f6fe5; --run-hi: #1a5fd0; --run-glow: rgb(31 111 229 / 0.45);
-    --violet-ink: #1a5fd0; --violet-soft: rgb(31 111 229 / 0.10); --violet-light: rgb(31 111 229 / 0.3);
-    --amber: #5a8f00; --amber-ink: #4a7600; --on-amber: #ffffff; --amber-soft: rgb(90 143 0 / 0.14); --amber-light: rgb(90 143 0 / 0.35);
-    --go: #0a7a3a; --tally: #c8102e; --caution: #8a6d00; --tally-soft: rgb(200 16 46 / 0.08);
-    --film: #03050b; --lamp-off: #8c97ad; --scrim: rgb(15 27 51 / 0.4);
-    /* The neon type colours, darkened to at least 3:1 on white. */
-    --p-text: #8a6d00; --p-image: #0a7fa0; --p-video: #c2186f; --p-audio: #0a7a3a;
-    --dot: rgb(30 70 140 / 0.13);
-    --node-bg: linear-gradient(165deg, #ffffff, #f8fbff 60%);
-    --glass: rgb(255 255 255 / 0.9);
-    --nebula: radial-gradient(1000px 560px at 10% -10%, rgb(31 111 229 / 0.10), transparent 62%),
-              radial-gradient(900px 520px at 100% 0%, rgb(51 214 255 / 0.08), transparent 60%);
-    --lift-1: 0 1px 2px rgb(30 70 140 / 0.06), 0 6px 16px -8px rgb(30 70 140 / 0.18);
-    --lift-2: 0 2px 4px rgb(30 70 140 / 0.07), 0 18px 36px -16px rgb(30 70 140 / 0.3);
-    --lift-3: 0 1px 2px rgb(30 70 140 / 0.06), 0 26px 60px -18px rgb(30 70 140 / 0.32);
-    --flow: #1f6fe5;
-    --flow-glow: drop-shadow(0 0 3px rgb(31 111 229 / 0.5));
-    --art-working: linear-gradient(135deg, #0b2348, #060d1c 55%, #0d2a55);
-    --shimmer: rgb(47 139 255 / 0.28);
-}
-}
 @media (prefers-reduced-transparency: reduce) {
   :is(.cv-root, .cv-appbar, .cv-rail, .cv-tok, .app-shell:has([data-studio-canvas]) .ns-tabbar) { --glass: var(--console); }
 }
-/* The phone tab bar's raised Studio key takes the Studio's blue on the Studio only. */
+/* The phone tab bar on the Studio: the canvas's console, and its raised create key the app's white primary. */
 .app-shell:has([data-studio-canvas]) .ns-tabbar { background: var(--console); border-top-color: var(--rule); }
 .app-shell:has([data-studio-canvas]) .ns-tabbar .ns-tab-avatar { background: var(--violet-soft); border-color: var(--rule); color: var(--violet-ink); }
-.app-shell:has([data-studio-canvas]) .ns-tab-create { background: #2f8bff; box-shadow: 0 8px 22px -8px rgb(47 139 255 / 0.7); }
+.app-shell:has([data-studio-canvas]) .ns-tab-create { background: var(--ds-accent-solid); color: var(--ds-on-accent); box-shadow: none; }
 
 /* The workspace fills the window below the bar: the page itself never scrolls on a desktop. */
 main:has([data-studio-canvas]) {
@@ -182,9 +131,9 @@ main:has([data-studio-canvas]) {
 @media (max-width: 1023px) {
   .cv-root:not(.is-flow) { height: calc(100dvh - var(--cv-top, 60px) - 72px - env(safe-area-inset-bottom)); }
 }
-:is(.cv-root, .cv-tok) :focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+:is(.cv-root, .cv-tok) :focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 /* The palette input drops its own ring so the row needs a visible focus boundary. */
-.cv-pi:has(input:focus-visible) { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+.cv-pi:has(input:focus-visible) { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
 .cv-pi input:focus-visible { outline: none; }
 .cv-tok { font-size: 14px; line-height: 1.45; color: var(--text); }
 .cv-root kbd,
@@ -232,13 +181,13 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   height: 44px;
   margin: 0 auto 10px;
   border-radius: 12px;
-  color: #fff;
+  color: var(--ds-on-accent);
   background: var(--grad);
   font-weight: 600;
   font-size: 20px;
   padding: 0;
 }
-.cv-rail a.cv-rail-logo:hover { color: #fff; background: var(--grad); }
+.cv-rail a.cv-rail-logo:hover { color: var(--ds-on-accent); background: var(--grad); }
 .cv-rail a {
   position: relative;
   display: flex;
@@ -305,8 +254,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 10px;
+  height: 44px;
+  padding: 0 14px;
   border: 1px solid var(--rule);
   border-radius: 99px;
   color: var(--dim);
@@ -334,6 +283,9 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 }
 .cv-seg a[aria-current="page"],
 .cv-seg button[aria-pressed="true"] { color: var(--text); background: var(--console); box-shadow: var(--lift-1); }
+/* The mode a person chose (select / hand) carries the selection mark as the key's own inner edge; a link to the current page is a
+   place, not a choice, and keeps the raised plate alone. */
+.cv-seg button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ds-focus), var(--lift-1); }
 .cv-seg button[aria-disabled="true"] { color: var(--faint); cursor: not-allowed; }
 .cv-seg button:disabled { color: var(--faint); cursor: not-allowed; }
 .cv-search { min-width: 0; }
@@ -345,7 +297,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
+  /* 44: a pointer target as big as a thumb's (the toolbar keys were 40). */
+  height: 44px;
   padding: 0 12px;
   border: 1px solid var(--rule);
   border-radius: 11px;
@@ -356,9 +309,10 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   white-space: nowrap;
 }
 .cv-kbtn:hover:not(:disabled) { background: var(--key-hi); }
-.cv-kbtn[aria-pressed="true"] { border-color: var(--amber-light); background: var(--amber-soft); color: var(--amber-ink); }
+/* The pressed edge is the full selection colour: at 40% it measured 1.88:1 on white, under the 3:1 a control's mark needs. */
+.cv-kbtn[aria-pressed="true"] { border-color: var(--ds-focus); background: var(--ds-select-soft); color: var(--ds-focus); }
 .cv-kbtn.is-icon { width: 40px; padding: 0; }
-.cv-kbtn.is-primary { color: #fff; border-color: transparent; background: var(--grad); }
+.cv-kbtn.is-primary { color: var(--ds-on-accent); border-color: transparent; background: var(--grad); }
 /* A key that cannot be pressed looks it: grey, not a paler violet. */
 .cv-kbtn:disabled,
 .cv-kbtn.is-primary:disabled { color: var(--faint); border-color: var(--rule); background: var(--key); cursor: not-allowed; }
@@ -413,15 +367,17 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-strip b { color: var(--text); font-weight: 600; }
 .cv-strip-warn { color: var(--caution); }
 
-/* lamps: a filled lamp for a real state, a ring for idle, violet breathing only while a job works */
+/* lamps: a filled lamp for a real state, a ring for idle, breathing only while a job works; each beside its word, no glow */
 .cv-lampw { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--dim); }
 .cv-lamp-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-lamp { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--lamp-off); }
-.cv-lamp.is-ok { background: var(--go); box-shadow: 0 0 8px color-mix(in srgb, var(--go) 60%, transparent); }
-.cv-lamp.is-run { background: var(--run); box-shadow: 0 0 10px var(--run-glow); }
+.cv-lamp.is-ok { background: var(--go); }
+.cv-lamp.is-run { background: var(--run); }
 .cv-lamp.is-live { animation: cv-breathe 1.6s ease-in-out infinite alternate; }
 .cv-lamp.is-fail { background: var(--tally); }
-.cv-lamp.is-warn { background: transparent; border: 2px solid var(--amber); }
+/* --amber is the canvas's selection colour (the tokens above): a warning, a step that needs a person, and a drag in progress
+   take their own shapes and colours, so the selection colour on the canvas only ever means "a person chose this". */
+.cv-lamp.is-warn { background: transparent; border: 2px solid var(--ds-warning); }
 .cv-lamp.is-idle { background: transparent; border: 2px solid var(--lamp-off); }
 @keyframes cv-breathe { from { opacity: 0.55; } to { opacity: 1; } }
 
@@ -449,19 +405,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   background: var(--nebula);
   opacity: 0.7;
 }
-/* While something is actually working, the top of the board glows violet. */
-.cv-stage::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 220px;
-  z-index: 1;
-  pointer-events: none;
-  background: radial-gradient(60% 100% at 50% 0%, var(--violet-light), transparent 70%);
-  opacity: calc(var(--busy) * 0.5);
-  transition: opacity var(--d-scene) var(--ease);
-}
-.cv-stage.is-busy { --busy: 1; }
+/* While something works the board does not glow (mono): the working wire's moving dashes, the node's breathing lamp and its
+   status words beside it (parts.tsx Lamp) say so. .is-busy stays on the stage for tests and tools that read it. */
 .cv-stage[data-hand="true"] { cursor: grab; }
 .cv-stage[data-panning="true"] { cursor: grabbing; }
 .cv-flowboard { position: absolute !important; inset: 0; z-index: 0; background: transparent !important; }
@@ -483,7 +428,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-e.t-video { stroke: var(--p-video); }
 .cv-e.t-audio { stroke: var(--p-audio); }
 .cv-e.is-hl { opacity: 1; stroke-width: calc(2.6px * min(var(--inv), 2.2)); }
-.cv-e.is-sel { stroke: var(--amber) !important; opacity: 1; stroke-width: calc(3px * min(var(--inv), 2.2)); }
+.cv-e.is-sel { stroke: var(--ds-focus) !important; opacity: 1; stroke-width: calc(3px * min(var(--inv), 2.2)); }
 .cv-hit { fill: none; stroke: transparent; stroke-width: 14px; pointer-events: stroke; cursor: pointer; }
 .cv-root[data-mode="hand"] .cv-hit { pointer-events: none; }
 .cv-flowline {
@@ -496,7 +441,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   pointer-events: none;
 }
 @keyframes cv-flow { to { stroke-dashoffset: -18; } }
-.cv-ghost { fill: none; stroke: var(--amber); stroke-width: 2px; stroke-dasharray: 4 6; }
+.cv-ghost { fill: none; stroke: var(--ds-accent); stroke-width: 2px; stroke-dasharray: 4 6; }
 
 /* ── nodes ────────────────────────────────────────────────────────────────── */
 .cv-node {
@@ -514,14 +459,16 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 }
 .cv-node:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 3px; }
 .cv-node.s-working,
-.cv-node.s-queued { box-shadow: 0 0 0 1px var(--violet-light), 0 26px 50px -16px var(--violet-light), var(--lift-2); }
+.cv-node.s-queued { box-shadow: 0 0 0 1px var(--violet-light), var(--lift-2); }
 .cv-node.s-failed { border-color: color-mix(in srgb, var(--tally) 60%, transparent); }
-.cv-node.s-needs { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.cv-node.s-needs { border-color: color-mix(in srgb, var(--ds-warning) 70%, transparent); }
 .cv-node.s-closed { opacity: 0.78; }
-.cv-node.is-sel { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber), 0 0 0 6px var(--amber-soft), 0 0 34px -4px var(--amber-light), var(--lift-2); }
-.cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--amber), 0 0 0 6px var(--amber-soft), 0 26px 50px -16px var(--violet-light); }
-.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--amber), var(--lift-3); }
-.cv-node.is-drop { border-color: var(--amber); outline: 2px dashed var(--amber); outline-offset: 4px; }
+/* Selected: a person's mark, the app's selection colour (--ds-focus, app/tokens.css; SYSTEM.md §4): the card's own edge and a
+   soft band. The focus ring is drawn outside it with a gap, so the two differ by shape. */
+.cv-node.is-sel { border-color: var(--ds-focus); box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--ds-glow-select), var(--lift-2); }
+.cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--lift-2); }
+.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--ds-accent), var(--lift-3); }
+.cv-node.is-drop { border-color: var(--ds-accent); outline: 2px dashed var(--ds-accent); outline-offset: 4px; }
 /* The title bar is the handle. */
 .cv-nh { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 12px 8px; cursor: grab; }
 .cv-node.is-dragging .cv-nh { cursor: grabbing; }
@@ -578,7 +525,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, transparent 20%, var(--shimmer) 45%, rgb(51 214 255 / 0.18) 55%, transparent 80%);
+  background: linear-gradient(100deg, transparent 20%, var(--shimmer) 50%, transparent 80%);
   background-size: 220% 100%;
   animation: cv-shimmer 1.6s linear infinite;
 }
@@ -614,7 +561,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-port.t-audio::before { width: 14px; height: 13px; box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .cv-port:hover::before { outline: 2px solid var(--pc); outline-offset: 3px; }
 .react-flow__handle.cv-port.connectingto::before,
-.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--amber); outline-offset: 4px; }
+.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--ds-accent); outline-offset: 4px; }
 .cv-port > span { pointer-events: none; }
 
 /* ── minimap: glass, in a corner Fit keeps clear, collapsible ─────────────── */
@@ -638,7 +585,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-mini-h button:hover { color: var(--text); background: var(--key); }
 .cv-mn { fill: var(--rule-strong); opacity: 0.55; }
 .cv-mn.is-run { fill: var(--run); opacity: 0.9; }
-.cv-mn.is-sel { fill: var(--amber); opacity: 1; }
+.cv-mn.is-sel { fill: var(--ds-focus); opacity: 1; }
 .cv-mv { fill: none; stroke: var(--text); stroke-width: 1.5; }
 
 /* ── deck: the canvas's controls, a dock floating over the board's foot, above the timeline lane ──────────────
@@ -680,10 +627,13 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-deck::-webkit-scrollbar { display: none; }
 .cv-deck .cv-kbtn:not(.is-primary) { border-color: transparent; background: transparent; }
 .cv-deck .cv-kbtn:not(.is-primary):hover:not(:disabled) { background: var(--key); }
-.cv-deck .cv-kbtn[aria-pressed="true"] { border-color: var(--amber-light); background: var(--amber-soft); }
+.cv-deck .cv-kbtn[aria-pressed="true"] { border-color: var(--ds-focus); background: var(--ds-select-soft); }
 .cv-deck .cv-kbtn:disabled { background: transparent; }
 .cv-deck .cv-seg { height: 40px; padding: 2px; border-color: transparent; background: var(--key); }
-.cv-deck .cv-seg button { min-height: 34px; width: 36px; padding: 0; justify-content: center; }
+/* Select / Pan: 44 wide, and the 34px-tall key reaches 44 through a band above and below it (inside the deck's own padding),
+   so the dock keeps its 40px line and no neighbour's target overlaps. */
+.cv-deck .cv-seg button { position: relative; min-height: 34px; width: 44px; padding: 0; justify-content: center; }
+.cv-deck .cv-seg button::before { content: ""; position: absolute; inset: -5px 0; }
 .cv-deck .cv-vsep { height: 24px; margin: 0 6px; }
 .cv-deck .cv-qnote { margin: 0 6px 0 10px; font-size: 13px; }
 /* The dock fits the board it floats in, not the window: beside the Nightshift AI panel or an open inspector the board is
@@ -716,7 +666,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   .cv-klabel,
   .cv-chip-label,
   .cv-search-label { display: none; }
-  .cv-chip-link { width: 38px; justify-content: center; padding: 0; }
+  .cv-chip-link { flex: none; width: 44px; justify-content: center; padding: 0; }
 }
 @media (max-width: 900px) {
   .cv-pswitch-kd,
@@ -987,16 +937,17 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-tile-feature .cv-tile {
   min-height: 98px;
   padding-inline: 16px;
-  border-color: #42546e;
-  background: #101b2b;
-  color: #f7f9ff;
+  border-color: var(--ds-border);
+  /* The card's own surface in either theme (it was fixed #1c1c1e, a dark slab among paper cards); the picture fades into it. */
+  background: var(--ds-surface-1);
+  color: var(--ds-text);
 }
 .cv-tile-feature .cv-tile::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: 0 0 0 23%;
-  background-image: linear-gradient(90deg, #101b2b 1%, rgb(16 27 43 / 84%) 27%, rgb(16 27 43 / 6%) 79%), var(--start-art);
+  background-image: linear-gradient(90deg, var(--ds-surface-1) 1%, color-mix(in srgb, var(--ds-surface-1) 84%, transparent) 27%, color-mix(in srgb, var(--ds-surface-1) 6%, transparent) 79%), var(--start-art);
   background-size: cover;
   background-position: center;
 }
@@ -1006,14 +957,16 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-tile-feature[data-medium="voice"] { --start-art: url("/showcase/language-duo.webp"); }
 .cv-tile-feature .cv-tile-label { max-width: 60%; }
 .cv-tile-feature .cv-tile-label b { font-size: 18px; }
-.cv-tile-feature .cv-tile-label > span { color: #d2deef; }
+.cv-tile-feature .cv-tile-label > span { color: var(--ds-text-2); }
 .cv-tile-feature .cv-tile-mark,
-.cv-tile-feature .cv-tile-next { color: #fff; }
-.cv-tile-feature .cv-tile-next { box-sizing: content-box; padding: 6px; border-radius: 50%; background: rgb(5 12 22 / 82%); }
+.cv-tile-feature .cv-tile-next { color: var(--ds-text); }
+.cv-tile-feature .cv-tile-next { box-sizing: content-box; padding: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ds-surface-1) 82%, transparent); }
 .cv-tile-feature .cv-tile:hover { border-color: var(--amber-ink); }
 .cv-unavailable { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; margin-top: 12px; color: var(--dim); font-size: 12px; }
 .cv-unavailable ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.cv-unavailable button { padding: 2px 7px; border: 1px solid var(--rule); border-radius: 6px; color: var(--dim); font: inherit; cursor: not-allowed; }
+.cv-unavailable button { position: relative; padding: 2px 7px; border: 1px solid var(--rule); border-radius: 6px; color: var(--dim); font: inherit; cursor: not-allowed; }
+/* A closed kind is a disabled key whose title says why; its hover target is 44 tall without making the row tall. */
+.cv-unavailable button::before { content: ""; position: absolute; inset: calc((100% - 44px) / 2) 0; }
 .cv-start-blank { display: inline-flex; gap: 7px; align-items: center; min-height: 44px; margin-top: 6px; color: var(--violet-ink); font-size: 13px; font-weight: 550; text-align: start; }
 .cv-start-blank:hover { text-decoration: underline; }
 @container (max-width: 470px) {
@@ -1050,7 +1003,7 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-pi input { flex: 1; min-width: 0; min-height: 40px; border: 0; outline: none; background: none; color: var(--text); font-size: 17px; }
 .cv-pal-list { margin: 0; padding: 6px; overflow: auto; list-style: none; }
 .cv-pal-o { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px; border-radius: 10px; color: var(--text); font-size: 15px; }
-.cv-pal-o[aria-selected="true"] { background: var(--key); box-shadow: inset 3px 0 0 var(--amber); }
+.cv-pal-o[aria-selected="true"] { background: var(--key); box-shadow: inset 3px 0 0 var(--ds-focus); }
 .cv-pal-o[aria-disabled="true"] { cursor: not-allowed; }
 .cv-pal-o[aria-disabled="true"] .cv-opt-on,
 .cv-pal-o[aria-disabled="true"] svg { color: var(--faint); }
@@ -1113,9 +1066,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   font-size: 14px;
   text-align: left;
 }
-.cv-fcard.is-sel { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+.cv-fcard.is-sel { border-color: var(--ds-focus); box-shadow: var(--ds-glow-select); }
 .cv-fcard.s-working,
-.cv-fcard.s-queued { box-shadow: 0 0 0 1px var(--violet-light), 0 10px 26px -12px var(--violet-light); }
+.cv-fcard.s-queued { box-shadow: 0 0 0 1px var(--violet-light); }
 .cv-fcard.s-failed { border-color: color-mix(in srgb, var(--tally) 60%, transparent); }
 .cv-fcard .cv-lampw { align-items: flex-start; }
 .cv-fcard .cv-lamp { margin-top: 4px; }
@@ -1214,8 +1167,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   .cv-chip-label,
   .cv-search-label,
   .cv-search kbd { display: none !important; }
-  .cv-search { width: 44px; height: 44px; padding: 0; }
-  .cv-chip-link { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  /* Icon-only on a phone: 44 x 44 circles like the header's other keys. flex: none, or the row squeezed them to 37 wide. */
+  .cv-search,
+  .cv-chip-link { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
   .cv-pal { top: 8px; }
 }
 
@@ -1291,7 +1245,7 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   transform: scale(min(var(--inv, 1), 1.5));
   transition: opacity var(--d-state) var(--ease);
 }
-.cv-plus:hover { color: #fff; border-color: transparent; background: var(--grad); box-shadow: 0 0 16px -2px var(--run-glow); }
+.cv-plus:hover { color: var(--ds-on-accent); border-color: transparent; background: var(--grad); box-shadow: none; }
 .cv-node:hover .cv-plus,
 .cv-node:focus-within .cv-plus,
 .cv-node.is-sel .cv-plus,
@@ -1337,7 +1291,7 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-art-note { padding: 0 12px; color: var(--dim); font-size: 13px; text-align: center; }
 
 /* ── the timeline lane: under the dock, the wired chains read as a video track and a voice track ─────────────
-   An editor's console (the owner's references: a near-black panel, a lime timecode, a ruler, rounded pills per track) on the
+   An editor's console (the owner's references: a near-black panel, a bright timecode, a ruler, rounded pills per track) on the
    canvas's own tokens. Numbers that are readings (timecode, ruler, lengths) are set in the system monospace with tabular figures;
    words stay in the app's sans, sentence case (docs/design/HUMAN_TYPE.md), except the two track labels, which follow the editor
    reference the owner sent (small monospace capitals) as a deliberate, lane-only exception. A plan is dashed, a made thing is solid, an unknown
@@ -1347,23 +1301,23 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-tok,
 .cv-appbar,
 .cv-rail {
-  /* The design system's type colours (docs/design/SYSTEM.md, S5's --ds-type-*), with its values as the fallback until those tokens
-     load here. Lime stays the selection's; blue stays "working". */
-  --ln-video: var(--ds-type-video, #ff4fa3);
-  --ln-video-ink: #2a0016;
-  --ln-audio: var(--ds-type-audio, #3dff8a);
-  --ln-audio-ink: #04210f;
+  /* The design system's type colours (docs/design/SYSTEM.md, --ds-type-*). Behind the login they are one grey (mono): a lane
+     says its type in words, never by hue alone. Black words on the grey pill (8.4:1 on #aeaeb2). */
+  --ln-video: var(--ds-type-video);
+  --ln-video-ink: #000000;
+  --ln-audio: var(--ds-type-audio);
+  --ln-audio-ink: #000000;
   --ln-ground: color-mix(in srgb, var(--film) 55%, var(--console));
-  /* A key's or a dock's edge (WCAG 1.4.11, 3:1): #5d7096 is >= 3.2:1 on every dark ground and key surface here, the
-     near-black #0a0b0e-#1e2229 included; the hairline --rule (1.2:1) stays for dividers, which are not controls. */
-  --edge: #5d7096;
+  /* A key's or a dock's edge (WCAG 1.4.11, 3:1): the app's --ds-border-strong (mono #7c7c80: 5.05:1 on #000, 4.09:1 on
+     #1c1c1e, 3.35:1 on #2c2c2e); the hairline --rule (1.2:1) stays for dividers, which are not controls. */
+  --edge: var(--ds-border-strong);
 }
 :root[data-theme="light"] :is(.cv-root, .cv-tok, .cv-appbar, .cv-rail) {
-  --ln-video: var(--ds-type-video, #b0105f); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio, #076b36); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: #6b7894;
+  --ln-video: var(--ds-type-video); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) :is(.cv-root, .cv-tok, .cv-appbar, .cv-rail) {
-    --ln-video: var(--ds-type-video, #b0105f); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio, #076b36); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: #6b7894;
+    --ln-video: var(--ds-type-video); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
   }
 }
 /* The translated dock key pushed the page sideways when Nightshift AI narrowed the board. */
@@ -1505,7 +1459,7 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--faint) 16%, transparent) 0 4px, transparent 4px 9px);
 }
 .cv-ruler i:first-child { padding-left: 13px; }
-/* Where the lane starts: a thin lime line with its flag. It marks 0; nothing plays here, so it never moves. */
+/* Where the lane starts: a thin line in the selection colour with its flag. It marks 0; nothing plays here, so it never moves. */
 .cv-lane-head { position: absolute; top: 0; bottom: 0; left: 0; z-index: 3; width: 1px; background: var(--text); pointer-events: none; }
 .cv-lane-head::before { content: ""; position: absolute; top: 0; left: 0; width: 9px; height: 10px; border-radius: 0 2px 2px 0; background: var(--text); clip-path: polygon(0 0, 100% 0, 100% 70%, 0 100%); }
 .cv-track { position: relative; margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); background: linear-gradient(90deg, color-mix(in srgb, var(--rule) 55%, transparent) 1px, transparent 1px) 0 0 / calc(var(--pxs) * 5) 100%; }
@@ -1580,8 +1534,12 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 }
 .cv-master.is-made .cv-master-btn { border: 1px solid color-mix(in srgb, var(--go) 60%, var(--rule)); border-left: 2px solid var(--go); background: color-mix(in srgb, var(--go) 10%, var(--key)); }
 .cv-master.s-fail .cv-master-btn { border: 1px solid var(--tally); background: color-mix(in srgb, var(--tally) 10%, transparent); }
-.cv-master.is-sel .cv-master-btn { outline: 2px solid var(--amber); outline-offset: 1px; }
-.cv-master-btn:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+/* Selected: the key's own inner edge, on an overlay: the arrival glow (.is-new, cv-master-in) animates the key's box-shadow and
+   used to wipe the mark for 1.2s. The outline 2px outside is the keyboard's (below), with a clean gap: the same colour, so they differ
+   by shape, and a made master keeps its green edge under the mark. */
+.cv-master.is-sel .cv-master-btn { position: relative; }
+.cv-master.is-sel .cv-master-btn::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
+.cv-master-btn:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .cv-master-art { flex: none; width: 56px; height: 32px; overflow: hidden; border-radius: 5px; background: var(--film); }
 .cv-master-art img { width: 100%; height: 100%; object-fit: cover; }
 .cv-master-txt { display: grid; gap: 2px; min-width: 0; line-height: 1.25; }
@@ -1589,8 +1547,13 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-master-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--dim); font-size: 13px; }
 .cv-master-st { overflow-wrap: anywhere; }
 .cv-master-act { min-width: 0; font-size: 13px; }
-.cv-pill.is-sel { outline: 2px solid var(--amber); outline-offset: 1px; box-shadow: 0 0 0 5px var(--amber-soft), 0 0 18px -4px var(--amber); z-index: 2; }
-.cv-pill:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+/* Selected: the pill's own inner edge in the selection colour, on an overlay above the picture (.cv-pill-art sits 1px over the left edge and
+   covered an inset shadow there) and out of reach of the arrival glow (.is-new animates the pill's box-shadow). Outside, only a
+   soft glow, and none while the keyboard's ring is drawn, so the ring keeps a clean 2px gap. The border is the pill's status. */
+.cv-pill.is-sel { box-shadow: 0 0 16px -6px var(--ds-focus); z-index: 2; }
+.cv-pill.is-sel::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
+.cv-pill.is-sel:focus-visible { box-shadow: none; }
+.cv-pill:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .cv-pill-art { flex: none; align-self: stretch; width: 64px; margin: 3px 0 3px -1px; overflow: hidden; border-radius: 5px; background: var(--film); }
 .cv-pill-art img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .cv-pill-ic { flex: none; width: 15px; height: 15px; margin-left: 4px; opacity: 0.85; }
@@ -1618,10 +1581,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   pointer-events: none;
 }
 @keyframes cv-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-/* Just wired: the pill grows in from its start, with a short glow in its track's colour. */
-.cv-pill.is-new { transform-origin: left center; animation: cv-seg-in 520ms var(--ease) both, cv-seg-glow 1200ms ease-out both; }
+/* Just wired: the pill grows in from its start (no glow in mono). */
+.cv-pill.is-new { transform-origin: left center; animation: cv-seg-in 520ms var(--ease) both; }
 @keyframes cv-seg-in { from { opacity: 0; transform: scaleX(0.4); } to { opacity: 1; transform: none; } }
-@keyframes cv-seg-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ln) 70%, transparent); } 40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ln) 35%, transparent), 0 0 22px 2px color-mix(in srgb, var(--ln) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .cv-lane-empty { position: absolute; left: 20px; right: 20px; top: calc(var(--ruler-h) + var(--tv-h) / 2); margin: 0; transform: translateY(-50%); color: var(--dim); font-size: 13px; pointer-events: none; }
 /* The card's name, flying from the card to where its segment lands (portalled; JS skips it under reduced motion). */
 .cv-fly {
@@ -1652,6 +1614,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) {
   .cv-fly { display: none; }
   .cv-pill.is-working::after { animation: none; }
+  /* The arrival glows are motion too: the pill and the master simply appear. */
+  .cv-pill.is-new,
+  .cv-master.is-new .cv-master-btn { animation: none; }
 }
 /* A laptop beside the Nightshift AI panel: the heads narrow first. */
 @container (max-width: 720px) {
@@ -1685,9 +1650,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
    only when this session saw the job go from working to done (useJustFinished). Under reduced motion nothing travels: the
    beam is a still accent edge, the words plain, the ring drawn without a pulse; the words always say the state. */
 .cv-fcard { position: relative; }
-/* The finish ring sits OUTSIDE a person's selection mark, never in its place (lime/amber selection stays a person's). */
+/* The finish ring sits OUTSIDE a person's selection mark, never in its place (the selection colour stays a person's). */
 .cv-node.is-just-done:not(.is-sel) { box-shadow: 0 0 0 1px var(--ds-success), 0 0 0 5px color-mix(in srgb, var(--ds-success) 22%, transparent), var(--lift-2); }
-.cv-node.is-sel.is-just-done { box-shadow: 0 0 0 1px var(--amber), 0 0 0 6px var(--amber-soft), 0 0 0 9px color-mix(in srgb, var(--ds-success) 55%, transparent), var(--lift-2); }
+.cv-node.is-sel.is-just-done { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), 0 0 0 9px color-mix(in srgb, var(--ds-success) 55%, transparent), var(--lift-2); }
 .cv-finish {
   position: absolute;
   inset: 0;
@@ -1706,18 +1671,5 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @keyframes cv-finish-in { from { opacity: 0; } }
 @keyframes cv-result-in { from { opacity: 0; scale: 1.04; filter: blur(6px); } }
 
-/* The light theme keeps the first-run wash. */
-.cv-empty-glow {
-  display: var(--empty-glow-display);
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  translate: -50% -55%;
-  width: min(820px, 92%);
-  aspect-ratio: 16 / 9;
-  border-radius: 50%;
-  filter: blur(64px);
-  opacity: 0.7;
-  pointer-events: none;
-}
+/* The empty studio: the first question sits on the flat ground (mono: no wash behind it). */
 .cv-empty > .cv-ecard { position: relative; }

@@ -128,7 +128,7 @@ function PlanHeading({ id, title, lead, name, status, pastDue }: {
         <p className="text-sm font-light text-[var(--color-muted)]">{lead}</p>
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-start gap-1.5 sm:justify-end">
-        <Chip plain tone="lit" className={chipClass}>{name}</Chip>
+        <Chip plain className={chipClass}>{name}</Chip>
         {status && <Chip plain tone={pastDue ? "warn" : undefined} className={chipClass}>{status}</Chip>}
       </div>
     </div>

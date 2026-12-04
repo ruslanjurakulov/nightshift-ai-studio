@@ -12,7 +12,6 @@ import { StudioMovedNotice } from "@/components/studio-hub/StudioMovedNotice";
 import { useShell } from "@/components/shell/ShellContext";
 import { PageTransition } from "@/components/motion/PageTransition";
 import { navigate } from "@/lib/editor-nav";
-import "@/components/shell/workspace-palette.css";
 
 export { HOME };
 

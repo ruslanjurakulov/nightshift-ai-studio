@@ -189,9 +189,11 @@
   color: var(--color-fg);
   background: var(--color-panel-2);
 }
+/* The filter a person chose: the selection lime as the key's own edge (SYSTEM.md §4); blue is the machine and the primary key. */
 .editor-clip-filters button[aria-pressed="true"] {
-  background: var(--color-accent-soft);
-  color: var(--color-primary);
+  background: var(--ds-select-soft);
+  color: var(--color-fg);
+  box-shadow: inset 0 0 0 1px var(--ds-focus);
   font-weight: 650;
 }
 .editor-clip-section:not([hidden]) {

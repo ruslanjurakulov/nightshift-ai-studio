@@ -21,7 +21,7 @@ const OFF = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 disabled:
 /**
  * "Download original" and "Preview" of one library file, always as two
  * different addresses (lib/libraryDownload.ts), plus "Subtitles (SRT)" where
- * the export had captions.
+ * the export had captions or a film master names its own captions file.
  *
  * A download (original, SRT) is checked before the browser is sent: one
  * ranged byte of the same address, under the same session. A refusal then
@@ -48,8 +48,9 @@ export function AssetDownloads({
   /** "ready": the preview copy exists (a video's 480p proxy). "missing": it should exist and does not, so the button is
    *  shown disabled and says so. "none": this kind of file has no separate preview; no button. */
   preview: "ready" | "missing" | "none";
-  /** Offer the SRT of the export's captions. */
-  captions?: boolean;
+  /** Offer the SRT of the export's captions. "film": a film master's own captions file (S4 G3), served as SRT by the same
+   *  address; its "none" is said as the film's, not an export's. */
+  captions?: boolean | "film";
   /** Pin the subtitle to this finished export when used by the editor. */
   captionExportId?: string;
   width?: number | null;
@@ -123,6 +124,10 @@ export function AssetDownloads({
   const working = (k: Kind) => state?.kind === k && state.busy;
   const refusal = state && !state.busy ? state.refusal : null;
   const which = state?.kind === "captions" ? td.captions : td.original;
+  // A film master has no export: "This export has no subtitles" or "export it again" would name something that is not there.
+  const filmCaptions = state?.kind === "captions" && captions === "film";
+  const sentence = (r: DownloadRefusal) =>
+    filmCaptions && r === "no_captions" ? td.noFilmCaptions : filmCaptions && r === "gone" ? td.filmCaptionsGone : td.errors[r];
   const describe = (suffix: string) => (compact ? undefined : `${id}-${suffix}`);
 
   return (
@@ -215,7 +220,7 @@ export function AssetDownloads({
             <p className="m-0 flex min-w-0 items-start gap-2 break-words text-xs text-[var(--color-fail)]">
               <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0">
-                <span className="font-semibold">{which}:</span> {td.errors[refusal]}
+                <span className="font-semibold">{which}:</span> {sentence(refusal)}
               </span>
             </p>
             {canRetryDownload(refusal) && state ? (

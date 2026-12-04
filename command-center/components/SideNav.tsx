@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { Ellipsis } from "lucide-react";
 import { revealCurrentTab } from "@/components/navigation/SectionTabs";
 import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
 import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { ICONS } from "@/components/navigation/navIcons";
+import { MenuGlyph, NavGlyph } from "@/components/navigation/NavGlyph";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { ALL_SECTIONS, customerTabbar, HOME, NIGHTSHIFT_AI_ENTRY, OPERATOR_TABS, navGroupsFor, operatorTabCurrent, tabsFor, type NavKey, type OperatorTab } from "@/lib/navigation";
@@ -71,7 +71,6 @@ function NavList({ operator, onNavigate }: { operator: boolean; onNavigate?: () 
           )}
           {group.items.map(({ href, key }) => {
             const active = isActive(href, key);
-            const Icon = ICONS[key];
             return (
               <Link
                 key={href}
@@ -81,7 +80,7 @@ function NavList({ operator, onNavigate }: { operator: boolean; onNavigate?: () 
                 data-active={active ? "true" : undefined}
                 className="side-link"
               >
-                <Icon aria-hidden className="size-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+                <NavGlyph name={key} variant={active ? "filled" : "regular"} className="size-5 shrink-0" />
                 <span className="truncate">{t.nav[key]}</span>
               </Link>
             );
@@ -200,18 +199,17 @@ function StudioRail() {
         N
       </Link>
       {items.map(({ href, key, label }) => {
-        const Icon = ICONS[key];
         const active = key === "nightshiftAi" ? current === key : !(key === "studio" && current === "nightshiftAi") && isActive(href, key);
         return (
           <Link key={href} href={path(href)} aria-current={active ? "page" : undefined} title={t.nav[key]}>
-            <Icon aria-hidden className="size-5" strokeWidth={1.8} />
+            <NavGlyph name={key} variant={active ? "filled" : "regular"} className="size-5" />
             <span className="cv-rail-label">{label}</span>
           </Link>
         );
       })}
       <span className="cv-rail-sp" />
       <Link href={path(ALL_SECTIONS)} title={t.nav.allSections}>
-        <Ellipsis aria-hidden className="size-5" strokeWidth={1.8} />
+        <MenuGlyph className="size-5" />
         <span className="cv-rail-label">{r.admin}</span>
       </Link>
     </nav>
@@ -236,7 +234,6 @@ function BottomBar() {
         <ul className="mx-auto grid max-w-[520px] auto-cols-fr grid-flow-col items-end px-2 pt-1">
           {ordered.map(({ href, key }) => {
             const active = current === key;
-            const Icon = ICONS[key];
             const label = t.nav[key];
             const shortLabel = key === "studio" || key === "nightshiftAi" || key === "brain" ? t.studioCanvas.rail[key] : label;
             return (
@@ -246,9 +243,11 @@ function BottomBar() {
                   className="ns-tab w-full min-w-0" aria-label={label}>
                   <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>
                     {active && <Plate id="tab-current" className="is-tab" />}
-                    <Icon aria-hidden className="size-[19px]" strokeWidth={active ? 2.2 : 1.8} />
+                    <NavGlyph name={key} variant={active ? "filled" : "regular"} className="size-[22px]" />
                   </span>
-                  <span className="truncate">{shortLabel}</span>
+                  {/* Icons only on the bar (the reference's); the link's aria-label is its name, the short label stays for the
+                      reader of a narrow screen with a zoomed bar, never shown. */}
+                  <span className="sr-only">{shortLabel}</span>
                 </Link>
               </li>
             );
@@ -295,15 +294,15 @@ function OperatorBottomBar() {
             ...OPERATOR_TABS.slice(2),
           ] : OPERATOR_TABS).map(({ href, key, icon }) => {
             const active = studioCurrent === "nightshiftAi" ? key === "nightshiftAi" : current === key;
-            const Icon = icon === "sections" ? Ellipsis : ICONS[icon];
             return (
               <li key={key} className="flex min-w-0 justify-center">
                 <Link href={path(href)} aria-current={active ? "page" : undefined} className="ns-tab w-full min-w-0">
                   <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>
                     {active && <Plate id="tab-current" className="is-tab" />}
-                    <Icon aria-hidden className="size-[19px]" strokeWidth={active ? 2.2 : 1.8} />
+                    {icon === "sections" ? <MenuGlyph className="size-[22px]" /> : <NavGlyph name={icon} variant={active ? "filled" : "regular"} className="size-[22px]" />}
                   </span>
-                  <span className="max-w-full truncate px-0.5">{key === "nightshiftAi" ? t.studioCanvas.rail.nightshiftAi : label[key]}</span>
+                  {/* Icons only (the reference's bar): the name is still the link's text, read by a screen reader and by voice control. */}
+                  <span className="sr-only">{key === "nightshiftAi" ? t.studioCanvas.rail.nightshiftAi : label[key]}</span>
                 </Link>
               </li>
             );
