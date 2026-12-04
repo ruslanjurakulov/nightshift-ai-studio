@@ -1,3 +1,10 @@
+/* Keep the native form bridge and the current-value description inside the picker. */
+.workspace-picker > select[aria-hidden="true"],
+.workspace-picker > .sr-only {
+  inset-inline-start: 0;
+  inset-block-start: 0;
+}
+
 .workspace-picker-list {
   --workspace-picker-width: 360px;
   z-index: 60;
