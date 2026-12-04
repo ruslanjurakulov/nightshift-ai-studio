@@ -326,8 +326,15 @@ class RegistryOnly(Rig):
         self.assertEqual({e.id for e in probe_models.registry_only_left_out(self.entries.values(), ids, None)}, set(ids))
 
     def test_no_migration_teaches_the_database_dialogue_yet(self):
+        # Only a capability CHECK can teach the database the capability. The bare word is not enough to look for:
+        # 0257's Film mix carries a 'dialogue' key (the spoken track of an Editor cut), which sells nothing.
+        import re
+        seen = 0
         for path in (reg.Path(reg.__file__).resolve().parent.parent / "supabase" / "migrations").glob("*.sql"):
-            self.assertNotIn("'dialogue'", path.read_text(), path.name)
+            for name, body in re.findall(r"constraint (\w*capabilit\w*)\s+check \((.*?)\);", path.read_text(), re.S):
+                seen += 1
+                self.assertNotIn("'dialogue'", body, f"{path.name}: {name}")
+        self.assertGreater(seen, 0)
 
     def test_the_probe_request_is_one_line_in_the_probe_voice(self):
         req = self.v3.probe_request(voice_id=AZIZA)

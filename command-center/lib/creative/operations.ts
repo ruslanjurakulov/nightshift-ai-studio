@@ -228,7 +228,23 @@ export const AUDIO_CAPABILITIES = ["t2v", "i2v"] as const satisfies readonly Cre
 /** Upscale factors 0046 accepts; the model must also list the factor (spec.upscale_factors). */
 export const UPSCALE_FACTORS = [2, 4] as const;
 
-/** Keys 0036 / 0046 / 0048 / 0050 / 0052 / 0055 / 0060 / 0070 / 0099's creative_params_problem accepts; anything else is refused there too. */
+/** Approved interval in the source file, in integer milliseconds. */
+export type SourceRange = readonly [number, number];
+
+export function isSourceRange(value: unknown): value is SourceRange {
+  return Array.isArray(value) && value.length === 2 &&
+    value.every(n => Number.isSafeInteger(n) && n >= 0 && n < 10_000_000_000) && value[0] < value[1];
+}
+
+/** The saved timeline address attached to a segment edit. The cursor is not part of the job. */
+export function parseEditorCut(value: unknown): { project: string; clip: string } | null {
+  if (typeof value !== "string") return null;
+  const parts = value.split(":");
+  if (parts.length !== 2 || !isUuid(parts[0]) || !/^[A-Za-z0-9_-]{1,64}$/.test(parts[1])) return null;
+  return { project: parts[0].toLowerCase(), clip: parts[1] };
+}
+
+/** Keys accepted by the creative quote and create routes. */
 export const PARAM_KEYS = [
   "prompt",
   "negative_prompt",
@@ -238,6 +254,8 @@ export const PARAM_KEYS = [
   "voice_id",
   "seed",
   "source_asset_id",
+  "source_range_ms",
+  "editor_cut",
   "factor",
   "style_kit_id",
   "target_language",
@@ -250,6 +268,13 @@ export const PARAM_KEYS = [
   // 0208
   "image_size",
 ] as const;
+
+/**
+ * The tools whose every model takes no words, though the database still lets a prompt key through for them: picture upscale's
+ * one model, Ideogram's Topaz Standard V2, whose adapter refuses words rather than drop them. The Studio's box offers none for
+ * these (lib/creative/studio promptRule) and the quote and create routes refuse them (lib/creative/route-around wordsNotTaken).
+ */
+export const WORDLESS_CAPABILITIES: readonly string[] = ["upscale"];
 
 /** Codes the routes answer with. Each has a sentence in lib/i18n `creative.errors`. */
 export const CREATIVE_ERRORS = [
@@ -290,11 +315,16 @@ export const CREATIVE_ERRORS = [
   "insufficient_credits",
   "run_limit_reached",
   "forbidden",
+  // 0226: a generation spends the workspace's credits, which takes a seat in it (a platform admin who holds none reads, never spends).
+  "not_a_member",
   "not_found",
   "not_cancellable",
   // The model needs words for this tool (registry inputs.prompt_required) and none were sent: refused at the quote and the
   // create, before anything is held, instead of failing at the adapter after the press.
   "prompt_required",
+  // The tool takes no words (picture upscale: lib/creative/route-around WORDLESS_CAPABILITIES) and some were sent: refused at the
+  // quote and the create, before anything is held, instead of failing at the adapter after the press.
+  "prompt_not_taken",
   // 0218: refused at the quote, before anything is held. A prompt longer than the model's own limit (counted the way the worker
   // counts: an emoji is two), a negative prompt on a model whose adapter would drop it, and a seed (no model receives one yet).
   "prompt_too_long",
@@ -373,6 +403,7 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   prompt_too_long: { status: 400, code: "prompt_too_long" },
   negative_prompt_not_supported: { status: 400, code: "negative_prompt_not_supported" },
   seed_not_supported: { status: 400, code: "seed_not_supported" },
+  not_a_member: { status: 403, code: "not_a_member" },
 };
 const NS409: Partial<Record<string, CreativeError>> = {
   price_changed: "price_changed",
@@ -555,6 +586,10 @@ export function parseGenerationInput(
   const recorded = RECORDING_CAPABILITIES.includes(capability);
   const filmed = (VIDEO_FILE_CAPABILITIES as readonly string[]).includes(capability);
   const sourced = recorded || filmed || (PICTURE_SOURCE_CAPABILITIES as readonly string[]).includes(capability);
+  if ("source_range_ms" in params && (capability !== "video_edit" || mode !== "exact" || !isSourceRange(params.source_range_ms)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "source_range_ms requires an exact video edit with increasing integer milliseconds" }) };
+  if ("editor_cut" in params && (!isSourceRange(params.source_range_ms) || !parseEditorCut(params.editor_cut)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "editor_cut requires a saved project and clip for a segment edit" }) };
   if (sourced && !isUuid(params.source_asset_id))
     return {
       ok: false,

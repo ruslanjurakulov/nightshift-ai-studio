@@ -44,7 +44,7 @@ const exact: Answer = (parts) => ok({ chapters: parts.map((p) => {
   const k = Math.ceil(p.seconds / 30);
   const lens = Array.from({ length: k }, (_, i) => Math.floor(p.seconds / k) + (i < p.seconds % k ? 1 : 0));
   return { id: p.id, scenes: lens.map((d, i) => ({ title: `${p.id}-${i}`, duration_s: d, visual_prompt: `shot of ${p.id}`, character_ids: ["c1"], location_id: "l1",
-    dialogue: i === 0 ? [{ character_id: "c1", line: "Hold the line!" }] : [] })) };
+    dialogue: [] /* wordless: only speech "none" can be planned today (speechAllowed) */ })) };
 }) });
 const shortBy = (n: number): Answer => (parts) => ok({ chapters: parts.map((p) => ({ id: p.id, scenes: [{ title: "x", duration_s: Math.min(30, p.seconds - n), visual_prompt: "v" }] })) });
 
@@ -134,7 +134,10 @@ vi.mock("@/lib/server/brain/llm", async () => {
   };
 });
 
-const { POST } = await import("@/app/api/brain/turn/route");
+const { POST: routePost } = await import("@/app/api/brain/turn/route");
+// The parity suite (tests/helpers/brainStreamParity): JSON as written, or streamed with end.body read as the answer.
+const { viaMode } = await import("./helpers/brainStreamParity");
+const POST = (r: Request) => viaMode(routePost, r);
 const choose = (body: Record<string, unknown> = {}) => POST(new Request("https://x/api/brain/turn", { method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ action: "choose", session: SESSION, index: 0, request_id: RID, ...body }) }));
 const called = (fn: string) => rpc.mock.calls.filter((c) => c[0] === fn).map((c) => c[1] as Record<string, unknown>);
@@ -369,7 +372,8 @@ describe("plan_over_cap at the boundary", () => {
   it("the lifetime trial is held to the same count: trial_left == needed - 1 is refused, == needed begins", async () => {
     setup(1200, Array(10).fill(120));
     state.quota = { used: 0, limit: null, trial_left: NEEDED - 1 };
-    expect(await (await choose()).json()).toEqual({ error: "plan_over_cap", needed: NEEDED, about: WINDOWS, left: NEEDED - 1 });
+    // 0232 fix round: on the trial the refusal says scope "trial" (its remedy is a plan, not tomorrow).
+    expect(await (await choose()).json()).toEqual({ error: "plan_over_cap", needed: NEEDED, about: WINDOWS, left: NEEDED - 1, scope: "trial" });
     state.quota = { used: 0, limit: null, trial_left: NEEDED };
     expect((await choose({ request_id: "press55555" })).status).toBe(200);
   });
@@ -388,13 +392,13 @@ describe("plan_over_cap at the boundary", () => {
 
 describe("an old stored payload", () => {
   it("scenes that add up are drafted as they are: no plan turn, no vendor call", async () => {
-    setup(60, [], { chapters: [], scenes: [storedScene(20), storedScene(20), storedScene(20, { dialogue: [{ character_id: "c1", line: "Go" }] })] });
+    setup(60, [], { chapters: [], scenes: [storedScene(20), storedScene(20), storedScene(20)] });
     const res = await choose();
     expect(res.status).toBe(200);
     expect(called("ai_chat_reserve_turn")).toHaveLength(0);
     expect(llm).not.toHaveBeenCalled();
     expect(savedScenes().map((s) => s.planned_seconds)).toEqual([20, 20, 20]);
-    expect(savedScenes()[2]).toMatchObject({ clip_params: { audio: true } });
+    expect(savedScenes()[2]).not.toHaveProperty("clip_params");
   });
 
   it("scenes that do not add up and no chapters: an old proposal, said as one (ask again), nothing spent", async () => {

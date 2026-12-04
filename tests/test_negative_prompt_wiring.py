@@ -15,6 +15,7 @@ measurement of the body, not of a request that never got that far.
 import dataclasses
 import os
 import struct
+from pathlib import Path
 import tempfile
 import unittest
 import zlib
@@ -92,8 +93,14 @@ def _submit(entry, picture, negative):
     hosts = getattr(cls, "upload_hosts", None)
     session = _Session(upload_url=f"https://{hosts[0]}/lab.png" if hosts else None)
     adapter = cls(env=_Env(), session=session)
+    video = picture
+    if entry.adapter == "video.xai_edit":
+        from tools.probe_models import probe_video
+        video = Path(picture).with_suffix(".mp4")
+        if not video.exists():
+            probe_video(video)
     req = entry.probe_request(voice_id="A" * 20, generated_image=picture, generated_speech=picture,
-                              generated_end_image=picture, generated_video=picture)
+                              generated_end_image=picture, generated_video=str(video))
     cap = next((c for c in _PREFERRED if c in entry.capabilities), req.capability)
     if cap != req.capability:
         # The probe's own settings where the two capabilities share them (a clip model probed by i2v keeps its resolution and length).
@@ -137,7 +144,9 @@ class NegativePromptWiring(unittest.TestCase):
         self.assertLessEqual(set(unproven), {
             "gemini-2.5-flash-image-relight", "elevenlabs-scribe-v2", "assemblyai-universal-2", "runway-video-upscale",
             "generic-video-edit", "generic-video-reframe", "generic-video-remove-bg", "elevenlabs-voice-changer",
-            "elevenlabs-dubbing-v2", "elevenlabs-dubbing-v1", "sonilo-video-music", "kling-4.0-omni-edit", "seedance-2.5-edit"},
+            "elevenlabs-dubbing-v2", "elevenlabs-dubbing-v1", "sonilo-video-music", "kling-4.0-omni-edit", "seedance-2.5-edit",
+            # Topaz Standard V2 takes no prompt: the adapter refuses words before any call, so the lab's prompted request is never sent.
+            "ideogram-upscale"},
             unproven)
 
     def test_the_adapters_that_could_not_be_driven_never_read_a_negative_prompt_into_a_body(self):
@@ -145,7 +154,9 @@ class NegativePromptWiring(unittest.TestCase):
 
         for mid in ("gemini-2.5-flash-image-relight", "elevenlabs-scribe-v2", "assemblyai-universal-2", "runway-video-upscale",
                     "generic-video-edit", "elevenlabs-voice-changer", "elevenlabs-dubbing-v2", "kling-4.0-omni-edit",
-                    "seedance-2.5-edit"):
+                    "seedance-2.5-edit",
+                    # Refuses words before any call (Topaz Standard V2 takes no prompt), so it is pinned here instead.
+                    "ideogram-upscale"):
             cls = mr.ADAPTERS[mr.get(mid).adapter]
             src = inspect.getsource(cls.submit)
             self.assertNotIn("negative_prompt", src.replace("request.negative_prompt:", ""), mid)
