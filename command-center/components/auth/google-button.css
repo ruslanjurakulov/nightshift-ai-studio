@@ -2,7 +2,7 @@
    Google's sign-in branding, light variant, in BOTH themes: white fill, a #747775 one-pixel stroke, #1F1F1F label
    in a medium weight, the multi-colour G unaltered on the white, 10px between the G and the label. Those colours are
    Google's, not the page's, so they are fixed values and do not follow the theme (a white key on the dark card, as
-   Krea does; on the light card the stroke is what edges it). Shape and height are ours: as round as the inputs below
+   the leading studios do; on the light card the stroke is what edges it). Shape and height are ours: as round as the inputs below
    it and about as tall, so the button and the email field read as one column. */
 .ns-google { display: flex; flex-direction: column; gap: 14px; }
 .ns-google-btn {
