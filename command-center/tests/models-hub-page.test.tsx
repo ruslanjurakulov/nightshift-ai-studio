@@ -293,7 +293,7 @@ describe("the price list fails (pricefail)", () => {
     expect(html).toContain(h.attention.price_unknown);
     expect(html).not.toContain(h.attention.unpriced);
     // The status filter offers the unknown as its own choice, apart from "On sale".
-    expect(html).toContain(`<option value="price_unknown">${h.state.price_unknown}</option>`);
+    expect(html).toContain(`<option value="price_unknown">${h.stateOption.price_unknown}</option>`);
   });
 });
 

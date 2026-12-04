@@ -120,6 +120,11 @@ export interface HubAccount {
   /** Left in the provider's own unit, or in USD; null = unknown. */
   left: { amount: number; unit: string } | null;
   leftEstimate: boolean;
+  /**
+   * Whose figure "left" is: the vendor's API, the owner's typed reading, or our own ledger (top-ups minus spend, an estimate);
+   * null when the figure is unknown or its reading recorded no source. Shown in words beside the figure (rule 5).
+   */
+  leftSource: "api" | "manual" | "ledger" | null;
   /** Days left at the 7-day pace; "never" when nothing is being spent; null = unknown. */
   runsOut: number | "never" | null;
   autoRecharge: boolean;

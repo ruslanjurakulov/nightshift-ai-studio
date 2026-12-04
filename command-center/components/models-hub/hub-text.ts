@@ -2,6 +2,7 @@ import { fmt, type Dictionary } from "@/lib/i18n";
 import { formatNumber, formatSignificant, formatUsdAmount, roundSignificant } from "@/lib/number-format";
 import { balanceKnown, type HubModel, type HubSaleState } from "@/lib/models-hub-view";
 import type { LampTone } from "@/components/ui/StatusLamp";
+import { creditUnit, type CreditUnitForms } from "@/lib/credits";
 
 type H = Dictionary["modelsHub"];
 
@@ -34,9 +35,17 @@ export function usdFigure(v: number, locale: string): string {
   return formatUsdAmount(value, locale, 0, decimals);
 }
 
+/**
+ * A vendor's unit as words: "credits" in the reader's language and plural form ("18 000 кредитов", not "18 000 credits"), from
+ * the app's own credit forms; any other unit is the vendor's own label, printed as stored rather than guessed at.
+ */
+export function unitWord(unit: string, amount: number, locale: string, creditForms: CreditUnitForms): string {
+  return unit === "credits" || unit === "credit" ? creditUnit(amount, locale, creditForms) : unit;
+}
+
 /** An amount in the vendor's own unit, or dollars. */
-export function amountFigure(amount: number, unit: string, locale: string): string {
-  return unit === "usd" ? usdFigure(amount, locale) : `${formatNumber(amount, locale, 2)} ${unit}`;
+export function amountFigure(amount: number, unit: string, locale: string, creditForms: CreditUnitForms): string {
+  return unit === "usd" ? usdFigure(amount, locale) : `${formatNumber(amount, locale, 2)} ${unitWord(unit, amount, locale, creditForms)}`;
 }
 
 /** The list's price cell: the lowest charged rate, or why there is none (never a 0). */

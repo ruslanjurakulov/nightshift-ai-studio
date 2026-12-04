@@ -32,7 +32,7 @@ export const modelsHubEn = {
   list: {
     label: "Models",
     search: "Search models",
-    searchPh: "Name, id or provider",
+    searchPh: "Name, id, provider",
     filters: "Filters",
     provider: "Provider",
     allProviders: "All providers",
@@ -57,6 +57,8 @@ export const modelsHubEn = {
     unavailable: "Not on sale",
     price_unknown: "Sale state unknown: price list not read",
   },
+  /** The status filter's own short labels: the long reason cut off in a 768 px list column. */
+  stateOption: { price_unknown: "Sale state unknown" },
   price: {
     notPriced: "Not priced",
     unknown: "Price unknown",
@@ -197,7 +199,12 @@ export const modelsHubEn = {
     runwayUnread: "The provider runway could not be read.",
     left: "Left",
     unknown: "Unknown",
-    estimate: "estimate",
+    leftSource: {
+      api: "from the vendor's API",
+      manual: "entered by you",
+      ledger: "estimated from our ledger: top-ups minus spend",
+      unrecorded: "source not recorded",
+    },
     runsOut: "Runs out",
     days: "In {n} days",
     lessThanDay: "In less than a day",

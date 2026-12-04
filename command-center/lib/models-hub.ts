@@ -190,6 +190,8 @@ export function accountOf(
   const keys = [...new Set([billingId, registryProvider.toLowerCase()].filter((k): k is string => !!k))];
   const reading = (source: "api" | "manual") =>
     balances ? keys.map((k) => newestReading(balances, k, source)).reduce<HubBalanceReading | null>((a, b) => (a && (!b || Date.parse(a.checkedAt) >= Date.parse(b.checkedAt)) ? a : b), null) : null;
+  const leftEstimate = line ? line.leftNative === null && line.leftUsd !== null : false;
+  const hasLeft = !!line && (line.leftNative !== null || line.leftUsd !== null);
   return {
     billingId,
     name: line?.name ?? billed?.name ?? null,
@@ -204,7 +206,9 @@ export function accountOf(
           ? { amount: line.leftUsd, unit: "usd" }
           : null
       : null,
-    leftEstimate: line ? line.leftNative === null && line.leftUsd !== null : false,
+    leftEstimate,
+    // A USD figure with no native reading is the ledger's estimate even where the runway did not name its source.
+    leftSource: hasLeft ? line.leftSource ?? (leftEstimate ? "ledger" : null) : null,
     runsOut: line ? line.runsOut : null,
     autoRecharge: line?.autoRecharge ?? false,
     quotaAt: line?.quotaAt ?? null,

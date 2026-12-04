@@ -22,7 +22,8 @@ import { Chip } from "@/components/ui/Chip";
 import { StateBlock } from "@/components/states/StateBlock";
 import { ErrorState } from "@/components/ReadError";
 import { CapabilityIcons } from "./CapabilityIcons";
-import { STATE_TONE, amountFigure, balanceShort, usdFigure } from "./hub-text";
+import { ScrollEdges } from "./ScrollEdges";
+import { STATE_TONE, amountFigure, balanceShort, unitWord, usdFigure } from "./hub-text";
 import { providerLabel } from "@/lib/model-switch-text";
 
 type H = ReturnType<typeof useI18n>["t"]["modelsHub"];
@@ -287,8 +288,7 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
             {p.noUnit}
           </StateBlock>
         ) : m.price.kind === "priced" ? (
-          // A focusable scroll region: on a phone the table is wider than its card, and a keyboard must be able to scroll it.
-          <div className="mh-table-wrap scroll-focus" tabIndex={0} role="region" aria-label={`${h.sections.price} · ${t.common.scrollTable}`}>
+          <ScrollEdges className="mh-table-wrap scroll-focus" label={`${h.sections.price} · ${t.common.scrollTable}`}>
             <table className="mh-table">
               <thead>
                 <tr>
@@ -328,7 +328,7 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollEdges>
         ) : null)}
 
       {m.shared.length > 0 && (
@@ -424,15 +424,17 @@ function VendorSection({ m, h }: { m: HubModel; h: H }) {
 // ── d. vendor account ───────────────────────────────────────────────────────
 
 function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const a = m.account;
   const ac = h.account;
   const balance = balanceShort(m, h);
+  const forms = t.shell.creditUnit;
   const reading = (r: typeof a.api) =>
     r ? (
       fmt(ac.reading, {
         amount: r.remaining === null ? ac.unknown : formatNumber(r.remaining, locale, 2),
-        unit: r.unit,
+        // NaN selects the general form: "unknown credits", not the singular.
+        unit: unitWord(r.unit, r.remaining ?? Number.NaN, locale, forms),
         when: relativeTime(r.checkedAt, locale),
       })
     ) : (
@@ -454,7 +456,11 @@ function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
             <Row label={ac.left}>
               {a.left ? (
                 <>
-                  {amountFigure(a.left.amount, a.left.unit, locale)} {a.leftEstimate && <span className="mh-muted">({ac.estimate})</span>}
+                  {amountFigure(a.left.amount, a.left.unit, locale, forms)}{" "}
+                  {/* Whose figure it is, in words: our ledger's top-ups minus spend is an estimate, never a vendor's measurement. */}
+                  <span className="mh-muted" data-left-source={a.leftSource ?? "unrecorded"}>
+                    ({a.leftSource ? ac.leftSource[a.leftSource] : ac.leftSource.unrecorded})
+                  </span>
                 </>
               ) : (
                 <span className="mh-muted">{ac.unknown}</span>

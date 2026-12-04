@@ -57,7 +57,10 @@
   color: var(--color-fg);
   font-size: 1rem;
   outline: none;
+  /* A placeholder longer than the 768 px list column ends in an ellipsis rather than a cut word. */
+  text-overflow: ellipsis;
 }
+.mh-search input::placeholder { text-overflow: ellipsis; }
 /* One select a line on a phone: three side by side cut "All capabilities" to a few letters at 360 px. */
 .mh-selects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
 @media (min-width: 480px) { .mh-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -226,17 +229,36 @@
 
 /*
  * The price table scrolls in its own box (a tab stop, .scroll-focus) rather than breaking a unit id letter by letter. The edge
- * that still has columns behind it carries a soft shadow (the `local` layers cover it once that edge is reached), so a cut-off
- * table says it scrolls. Needs a solid ground: the section's panel.
+ * that still has columns behind it carries a shadow (ScrollEdges sets data-scroll-start / -end on the frame), so a cut-off
+ * table says it scrolls. The shadow is drawn from currentColor, never from a panel token: in the dark theme
+ * --workspace-panel is itself a gradient, and a gradient inside a gradient voided the whole background. No transition, so
+ * there is nothing for reduced motion to switch off.
  */
-.mh-table-wrap {
-  overflow-x: auto;
-  background:
-    linear-gradient(to right, var(--workspace-panel, var(--color-panel)) 30%, transparent) left center / 2rem 100% no-repeat local,
-    linear-gradient(to left, var(--workspace-panel, var(--color-panel)) 30%, transparent) right center / 2rem 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.22), transparent) left center / 0.75rem 100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.22), transparent) right center / 0.75rem 100% no-repeat scroll;
+.mh-scroll-frame { position: relative; min-width: 0; }
+.mh-table-wrap { overflow-x: auto; }
+.mh-scroll-frame::before,
+.mh-scroll-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0.9rem;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
 }
+.mh-scroll-frame::before {
+  left: 0;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.22), transparent);
+  background: linear-gradient(to right, color-mix(in srgb, currentColor 28%, transparent), transparent);
+}
+.mh-scroll-frame::after {
+  right: 0;
+  background: linear-gradient(to left, rgb(0 0 0 / 0.22), transparent);
+  background: linear-gradient(to left, color-mix(in srgb, currentColor 28%, transparent), transparent);
+}
+.mh-scroll-frame[data-scroll-start]::before,
+.mh-scroll-frame[data-scroll-end]::after { opacity: 1; }
 .mh-table .mh-mono { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
 .mh-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .mh-table th, .mh-table td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--color-border); text-align: left; vertical-align: top; font-weight: 400; }
@@ -252,6 +274,39 @@
 
 .mh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .mh-refresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+/*
+ * The balance form is the owner-analytics one (CostForms), whose rules read --oa-* custom properties that only `.oa` defines,
+ * and `.oa` is a navy theme of its own. Unset, every border and background of the form was invalid: the inputs and the Save
+ * chip drew nothing. Here they map to the app's tokens, so the form follows the hub's theme, light or dark.
+ */
+.mh-enter {
+  --oa-canvas: var(--color-bg);
+  --oa-surface: var(--color-bg);
+  --oa-raised: var(--color-panel);
+  --oa-rule: var(--ds-border-strong, var(--color-border));
+  --oa-ink: var(--color-fg);
+  --oa-dim: var(--color-muted);
+  --oa-blue: var(--ds-focus);
+  --oa-lime: var(--ds-select);
+  --oa-bad: var(--color-fail);
+  --oa-good: var(--color-ok);
+}
+.mh-enter .oa-picker { align-items: flex-end; gap: 0.5rem 0.75rem; padding-top: 0.25rem; }
+.mh-enter .oa-slider { color: var(--color-muted); font-size: 0.85rem; }
+/* 44 px to tap; 1rem text so a phone does not zoom the page on focus. */
+.mh-enter .oa-slider input:not([type="range"]) { min-height: var(--ds-control-md, 44px); padding: 0 0.6rem; font-size: 1rem; }
+.mh-enter .oa-chip {
+  min-height: var(--ds-control-md, 44px);
+  padding: 0 1rem;
+  color: var(--oa-ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mh-enter .oa-chip:disabled { opacity: 0.6; cursor: not-allowed; }
+.mh-enter .oa-chip:focus-visible,
+.mh-enter .oa-slider input:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mh-enter .oa-chip { transition: none; } .mh-enter .oa-chip:active { transform: none; } }
 .mh-enter summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; font-weight: 500; list-style: none; }
 /* display:flex drops the browser's own disclosure triangle: draw one, turned down while open, so it reads as something that opens. */
 .mh-enter summary::-webkit-details-marker { display: none; }

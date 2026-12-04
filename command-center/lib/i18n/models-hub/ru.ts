@@ -27,7 +27,7 @@ export const modelsHubRu: ModelsHubDictionary = {
   list: {
     label: "Модели",
     search: "Поиск моделей",
-    searchPh: "Название, id или провайдер",
+    searchPh: "Название, id, провайдер",
     filters: "Фильтры",
     provider: "Провайдер",
     allProviders: "Все провайдеры",
@@ -52,6 +52,7 @@ export const modelsHubRu: ModelsHubDictionary = {
     unavailable: "Не в продаже",
     price_unknown: "Статус продажи неизвестен: прайс-лист не прочитан",
   },
+  stateOption: { price_unknown: "Статус продажи неизвестен" },
   price: {
     notPriced: "Без цены",
     unknown: "Цена неизвестна",
@@ -192,7 +193,12 @@ export const modelsHubRu: ModelsHubDictionary = {
     runwayUnread: "Запас у провайдера не удалось прочитать.",
     left: "Осталось",
     unknown: "Неизвестно",
-    estimate: "оценка",
+    leftSource: {
+      api: "из API вендора",
+      manual: "введено вами",
+      ledger: "оценка по нашему учёту: пополнения минус расходы",
+      unrecorded: "источник не записан",
+    },
     runsOut: "Закончится",
     days: "Через {n} дн.",
     lessThanDay: "Меньше чем через день",

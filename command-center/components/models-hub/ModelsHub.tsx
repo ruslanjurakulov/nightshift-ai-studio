@@ -121,7 +121,8 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
                 <option value="all">{h.list.allStatuses}</option>
                 {HUB_STATES.map((s) => (
                   <option key={s} value={s}>
-                    {h.state[s]}
+                    {/* A short label where one exists: the select is as wide as the list column, and the reason is in the row. */}
+                    {(h.stateOption as Partial<Record<HubSaleState, string>>)[s] ?? h.state[s]}
                   </option>
                 ))}
               </select>

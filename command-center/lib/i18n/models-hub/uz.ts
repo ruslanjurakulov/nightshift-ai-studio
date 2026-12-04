@@ -27,7 +27,7 @@ export const modelsHubUz: ModelsHubDictionary = {
   list: {
     label: "Modellar",
     search: "Modellarni qidirish",
-    searchPh: "Nomi, id yoki provayder",
+    searchPh: "Nomi, id, provayder",
     filters: "Filtrlar",
     provider: "Provayder",
     allProviders: "Barcha provayderlar",
@@ -52,6 +52,7 @@ export const modelsHubUz: ModelsHubDictionary = {
     unavailable: "Sotuvda emas",
     price_unknown: "Sotuv holati nomaʼlum: narxlar roʻyxati oʻqilmadi",
   },
+  stateOption: { price_unknown: "Sotuv holati nomaʼlum" },
   price: {
     notPriced: "Narxi yoʻq",
     unknown: "Narxi nomaʼlum",
@@ -192,7 +193,12 @@ export const modelsHubUz: ModelsHubDictionary = {
     runwayUnread: "Provayder zaxirasini oʻqib boʻlmadi.",
     left: "Qoldi",
     unknown: "Nomaʼlum",
-    estimate: "taxminiy",
+    leftSource: {
+      api: "provayder API dan",
+      manual: "siz kiritgansiz",
+      ledger: "bizning hisobimiz boʻyicha taxmin: toʻldirilgan minus sarflangan",
+      unrecorded: "manbasi yozilmagan",
+    },
     runsOut: "Tugaydi",
     days: "{n} kundan soʻng",
     lessThanDay: "Bir kundan kamroq vaqtda",
