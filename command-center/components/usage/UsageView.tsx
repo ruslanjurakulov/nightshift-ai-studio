@@ -386,6 +386,8 @@ function FreePlan({ summary, gaps, canUpgrade }: { summary: UsageSummary; gaps: 
 
 // ── extra credits ────────────────────────────────────────────────────────────
 
+const EXTRA_CREDITS_HEADING = "extra-credits-title";
+
 function ExtraCredits({
   summary,
   orgId,
@@ -407,7 +409,6 @@ function ExtraCredits({
   const router = useRouter();
   const u = t.usage;
   const forms = t.shell.creditUnit;
-  const titleId = useId();
   const labelId = useId();
   const hintId = useId();
   const recoveryId = useId();
@@ -495,7 +496,7 @@ function ExtraCredits({
   function reload() {
     if (reloading) return;
     setReloading(true);
-    reloadPageWithFocus(reloadRef.current === document.activeElement ? "extra" : undefined);
+    reloadPageWithFocus(reloadRef.current === document.activeElement ? EXTRA_CREDITS_HEADING : undefined);
   }
 
   const day = useDay();
@@ -507,9 +508,9 @@ function ExtraCredits({
   const switchStatus = failed ? t.common.unknown : refreshing || reloading ? u.extra.checking : saving ? u.extra.saving : on ? u.extra.on : u.extra.off;
   const expiry = summary.extra.soonestExpiry ? fmt(u.extra.expires, { date: day(summary.extra.soonestExpiry) }) : null;
   return (
-    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId} tabIndex={-1}>
+    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={EXTRA_CREDITS_HEADING} tabIndex={-1}>
       <div className="flex flex-col gap-1.5">
-        <h2 id={titleId} className="t-section [overflow-wrap:anywhere]">
+        <h2 id={EXTRA_CREDITS_HEADING} className="t-section [overflow-wrap:anywhere]" tabIndex={-1}>
           {u.extra.title}
         </h2>
         <p className="text-sm font-light text-[var(--color-muted)]">{u.extra.lead}</p>
