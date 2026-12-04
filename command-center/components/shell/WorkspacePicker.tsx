@@ -41,7 +41,7 @@ export function WorkspacePicker({
   const current = choices.find((choice) => choice.value === value);
 
   return (
-    <div className="relative">
+    <div className="workspace-picker relative">
       <Select.Root
         value={value}
         open={open}
