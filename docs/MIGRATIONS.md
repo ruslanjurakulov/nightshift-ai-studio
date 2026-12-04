@@ -3625,7 +3625,9 @@ the older list. A lost approval cannot be recovered.
   refused `sheet_changed` (NS409, detail the sheet and view) and nothing written (Lens M2, Breach BRK2-01: two overlapping makes of
   one view lost a paid job's id and key). The app answers 409 `sheet_changed`, the panel re-reads and says so (en / ru / uz), and
   the person asks again; the fallback without 0276 applies the same rule (`staleView`). makeSheets' phase 3 is based on what its
-  phase 1 stored, so its own job ids and reverts are never stale. Otherwise the later attempt, then the further state (planned <
+  phase 1 stored, so its own job ids and reverts are never stale, and every write's base names the row's own view where the
+  server itself dropped something on read (a failed job's key, an old look's picture: `readBase`), so a retry after a failure or
+  a new look is never read as stale (`brain-ref-sheets-route.test.ts` pins both). Otherwise the later attempt, then the further state (planned <
   failed < making < ready < approved). A new sheet is added. A stored sheet the caller did not send is an earlier plan's (character and stage ids are
   the model's, so a re-chosen cast has new keys): it is kept while everything fits, and when the stored and the sent together
   would pass 40 sheets or 196608 bytes the ones holding nothing are dropped before counting (DB M1, Breach BRK-02: such leftovers

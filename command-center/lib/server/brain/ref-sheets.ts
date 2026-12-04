@@ -16,7 +16,7 @@ import { logAudit } from "@/lib/server/audit";
 import { FILM_MODEL_PREFERENCE, MODEL_ID } from "@/lib/brain/film-models";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 import {
-  REF_LINE, SHEETS_MAX, makeable, mergeConcurrent, mergeSheets, staleView, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
+  REF_LINE, SHEETS_MAX, makeable, mergeConcurrent, mergeSheets, staleView, viewHolds, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
   type AssetFacts, type FilmLink, type GateModel, type RefGate, type RefSheet, type RefView, type SheetBrief, type SheetView,
 } from "@/lib/brain/ref-sheets";
 
@@ -301,6 +301,27 @@ export async function saveSheets(c: SheetCtx, sheets: RefSheet[], base: readonly
 }
 
 /**
+ * The base a write names: each view as shown, except where the shown view dropped something the ROW held when this request read
+ * it (currentSheets' deliberate drops: a failed job's key, a vanished create's key, an old look's picture and job); there, the
+ * row's own view. 0276 (and staleView) take a stored job, picture, key or approval that is neither in the caller's view nor in its
+ * base as another request's, stored meanwhile (sheet_changed); naming the row's view where the server itself dropped them keeps a
+ * retry after a failure or a new look from reading as stale, while a view only ADDED to (a finished job's picture) stays the shown
+ * one, so a view the person did not touch still merges by the further state (an approval another tab saved is kept).
+ */
+function readBase(c: SheetCtx, shown: readonly RefSheet[]): RefSheet[] {
+  const row = c.session.brief.ref_sheets;
+  return shown.map((s) => {
+    const r = row.find((x) => x.character_id === s.character_id && x.stage === s.stage);
+    if (!r) return s;
+    return { ...s, views: s.views.map((v) => {
+      const was = r.views.find((x) => x.view === v.view);
+      const have = new Set(viewHolds(v));
+      return was && viewHolds(was).some((h) => !have.has(h)) ? was : v;
+    }) };
+  });
+}
+
+/**
  * The person's confirm. Refused as price_changed, before anything is held, unless the fresh quote is the very set the person was
  * shown (its token) and within the total they confirmed (Breach BR-RS-01). Then two phases, so a paid picture is never lost from the
  * sheet (Lens M1): 1) every view to make is saved as "making" with the key its job will have; 2) one create_creative_job per view,
@@ -327,7 +348,7 @@ export async function makeSheets(c: SheetCtx, m: SheetModel, confirmed: number, 
     const { s, v } = at(sheets, vq);
     sheets = set(sheets, vq, { status: "making", job_id: null, error: null, key: viewInput(c, m, s, v, null).idempotencyKey });
   }
-  const intent = await saveSheets(c, sheets, before);
+  const intent = await saveSheets(c, sheets, readBase(c, before));
   if (!intent.ok) return intent.res;
   // Phase 3 starts from what phase 1 STORED (the intent merged with anything another request saved meanwhile), and says so as its
   // base: a view it did not touch is then unchanged, and a revert or a job id is a change against its own intent, never against
@@ -389,7 +410,7 @@ export async function markView(c: SheetCtx, ref: { character_id: unknown; stage:
     // A side or back still being made from the old front keeps its job (it is paid for); every other one starts again.
     return v.view === "front" && w.status !== "making" && w.status !== "planned" ? again(w) : w;
   }) });
-  const saved = await saveSheets(c, next, sheets);
+  const saved = await saveSheets(c, next, readBase(c, sheets));
   return saved.ok ? brainJson({ sheets: saved.sheets }) : saved.res;
 }
 

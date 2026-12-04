@@ -445,7 +445,7 @@ export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSh
 }
 
 /** What a view holds that no merge may drop: its job, its picture, its job's key, an approval. */
-function viewHolds(v: RefView | undefined): string[] {
+export function viewHolds(v: RefView | undefined): string[] {
   if (!v) return [];
   return [v.job_id ? `job:${v.job_id.toLowerCase()}` : "", v.asset_id ? `asset:${v.asset_id.toLowerCase()}` : "",
           v.key ? `key:${v.key}` : "", v.status === "approved" ? "approved" : ""].filter(Boolean);
