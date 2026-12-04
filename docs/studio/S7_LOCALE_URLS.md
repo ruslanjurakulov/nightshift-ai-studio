@@ -99,7 +99,10 @@ the browser, so a person who later picks English would be sent back to `/ru` for
 break), and it would tell Google the English page moved. The 307 carries `Cache-Control: private, no-store` and
 `Vary: Cookie, Accept-Language`; served pages get `Vary` too, so no cache hands one language's answer to another. Not
 redirected: crawlers' cookie-less, header-less requests (they get English, as they should for `x-default`), RSC/prefetch
-fetches, non-GET, signed-in `/` and `/studio` (the app), the query string is kept.
+fetches, non-GET, signed-in `/` and `/studio` (the app), the query string is kept. An RSC/prefetch fetch of an
+unprefixed page is served, without a rewrite or a cookie write, in the cookie's language when the cookie says `ru` or
+`uz` (English otherwise, crawlers included): a soft navigation keeps the root layout, so it must get a body in the
+layout's language.
 
 **Remembering the choice.** The switcher writes the cookie and navigates to the same page in the other language
 (`localeHref`). Opening a `/ru` or `/uz` URL as a navigation also sets the cookie when it differs (kling's behaviour: the
@@ -140,9 +143,11 @@ signed media, review links, invite links, unsubscribe, fonts and static files (m
    Tests: unit (helper, Accept-Language, redirect table, every pinned behaviour of §5), Playwright on a production build
    (every localizable page × 3 → 200, `lang`, `hreflang`, canonical; switcher keeps the page; no redirect loop; app untouched).
 2. **`claude/nsai-s7-body-links`** — `localeHref` in the body components (`StudioPage`, `SolutionView`, `Autopilot*`),
-   and the homepage components after #889 merges. Until then a Russian page's body links are unprefixed; a visitor with
-   the cookie set (every visitor who opened a `/ru` URL) is sent straight back to `/ru` by the 307, so nobody lands in
-   the wrong language, and crawlers find the `/ru` URLs through `hreflang` and the sitemap.
+   and the homepage (`components/landing/Landing.tsx`). Until then a Russian page's body links are unprefixed. The 307
+   covers only document loads of those URLs (a new tab, a reload, a link with JavaScript off). A click on a
+   `next/link` is a soft navigation: no redirect, the address bar shows the English URL, and the page is served in the
+   cookie's language (§4), so it reads Russian under the Russian layout but at the wrong URL until the next load.
+   Crawlers find the `/ru` URLs through `hreflang` and the sitemap.
 
 ### As built (PR #910), and where it deviates from §4
 
@@ -162,6 +167,8 @@ Measured on a production build (`next build && next start`, Chromium through Pla
   with its own (`res.setHeader('Vary', …)` in its app-page template), so the middleware's value does not survive there;
   those pages already go out `Cache-Control: private, no-cache, no-store`, which is what keeps a cache from storing them.
 - **A language prefix over a non-page** (`/ru/chronos/videos`, `/ru/login`) is the public 404 rendered in that language.
+  The switcher there swaps the prefix and loads the result (`/ru/xyz` → `/xyz`, `/uz/xyz`), leading slashes cut to
+  one so the target stays on this site; a refresh would have answered in the prefix's language again.
 - **The header follows the page's language** (merge of main `ce9134a77`, 4 Dec). S5's `menuHref(path)` was identity
   by agreement; it is now `menuHref(locale, path)` = `localeHref(locale, path)`, and `menuPath(pathname)` =
   `splitLocalePath(pathname).path`, so `/ru/trust` lights Trust. The locale is the page's, read by `PublicShell` from its
@@ -169,9 +176,16 @@ Measured on a production build (`next build && next start`, Chromium through Pla
   shows the switcher's pending choice at once, which would flip every header link before the reload. The list in
   `lib/public-nav.ts` stays un-prefixed (its tests resolve those paths to route files). `/login`, `/signup` and the
   flag-gated developer pages come back unchanged from `localeHref`.
-- **Interim, until the body-link PR lands:** a soft navigation from a `/ru` page through a body link that is still
-  unprefixed (§3's body components) reaches the English URL with the Russian layout kept (the same mechanism as
-  above). The header, the footers, `LegalFooter` and the 404 are localized here.
+- **Interim, until the body-link PR lands:** which soft navigations land where.
+  - Header, footers, `LegalFooter`, 404 links: localized here, so they reach the `/ru` URL.
+  - A body link still unprefixed (§3), with the cookie on `ru`/`uz` (anyone who opened a `/ru` URL or used the
+    switcher): the English URL in the address bar, the body in the cookie's language, the layout unchanged. Language
+    consistent, URL wrong until the next document load, which the 307 then sends to `/ru`.
+  - The same with no cookie, or the cookie on `en`: English body. On a `/ru` page reached by a fresh document load the
+    cookie is always written (§4), so this needs a browser that refuses cookies; the body is then English under the
+    Russian layout until the next load.
+  - The signed-in app's links to public pages (`ConnectedApps`, BuyCredits' Terms link): served in the cookie's
+    language, as before language URLs.
 - **The homepage's brand intro (main, `lib/site/brand-intro.ts`) plays on `/` only**, by a `location.pathname !== "/"`
   check in both the inline script and `introBlocked()`. On `/ru` and `/uz` it does not play. That is the safe direction
   (no intro is one of its own "do not play" cases) and the script is CSP-hashed, so it is left to its owner rather than
