@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits, movesBalance, type CreditTransaction } from "@/lib/credits";
 import type { TxnLabel } from "@/lib/account";
 import { ErrorState } from "@/components/ReadError";
 import { EmptyState } from "@/components/ui";
+import { NumberGroups } from "@/components/ui/Timecode";
 import "./credit-records.css";
 
 const PAGE = 20;
@@ -31,17 +32,7 @@ export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
   };
   const total = (amount: number | null, positive = false) => {
     if (amount === null) return t.status.unknown;
-    const formatted = (positive ? "+" : "") + formatCredits(amount, locale);
-    // Break long values only at group separators, keeping decimals with their last group.
-    const separator = locale === "en" ? "," : "\u00a0";
-    const groups = formatted.split(separator);
-    if (groups.length === 1) return formatted;
-    return groups.map((group, index) => (
-      <Fragment key={index}>
-        {index > 0 && <wbr />}
-        <span className="whitespace-nowrap">{group}{index < groups.length - 1 && separator}</span>
-      </Fragment>
-    ));
+    return <NumberGroups text={(positive ? "+" : "") + formatCredits(amount, locale)} locale={locale} />;
   };
 
   useEffect(() => {

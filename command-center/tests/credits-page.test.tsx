@@ -370,6 +370,27 @@ describe("credits page: clear, honest, terms before buying", () => {
     expect(has(html, en.credits.pricesTitle)).toBe(false);
   });
 
+  it("shows the recorded spendable amount when top-up credits are switched off", async () => {
+    state.client = supabaseStub((name) => {
+      if (name === "usage_summary") {
+        return {
+          data: {
+            extra_enabled: false,
+            spendable_now: 0,
+            extra_credits: { available: 70 },
+            bonus_credits: { available: 0 },
+          },
+          error: null,
+        };
+      }
+      return name in TABLES ? { data: TABLES[name], error: null } : EMPTY;
+    });
+    const html = renderToStaticMarkup(await load());
+    expect(html).toMatch(/data-balance-available[^>]*>(<[^>]+>)*0</);
+    expect(html).toMatch(/role="meter"[^>]*aria-valuemax="75"[^>]*aria-valuenow="0"/);
+    expect(has(html, en.usage.credits.sourceOff)).toBe(true);
+  });
+
   it("models unreadable: no equivalents at all rather than invented ones", async () => {
     state.client = supabaseStub((name) =>
       name === "sellable_models"
