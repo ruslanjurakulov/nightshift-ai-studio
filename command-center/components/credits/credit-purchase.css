@@ -39,3 +39,9 @@
 .credit-purchase-action[aria-disabled="true"]:not(:disabled) .ns-price-tag {
   color: var(--color-muted);
 }
+
+.ns-tc.plan-card-price {
+  font-size: 1.75rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -37,6 +37,7 @@ export const addCreditsEn = {
   processing: "Processing…",
   checkoutFailed: "The checkout couldn’t open. Try again in a moment.",
   checkoutIssue: "The checkout reported a problem. If you already submitted payment, check its status before trying again.",
+  alreadySubscribed: "This workspace already has an active subscription. Check the current plan before trying again.",
   tooMany: "The checkout was opened too many times today. Try again tomorrow, or contact support.",
   notOnSale: "This isn't on sale right now. Refresh the page and try again.",
   packsTitle: "Packs · better value",
