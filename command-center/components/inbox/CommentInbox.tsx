@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Inbox } from "lucide-react";
 import { PriceButton } from "@/components/ui/PriceButton";
@@ -89,7 +89,20 @@ export function CommentInbox({
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [filter, setFilter] = useState<Filter>("all");
+  const inbox = useRef<HTMLDivElement>(null);
+  const focusedRemoval = useRef<HTMLElement | null>(null);
+  const recordRemoval = useCallback((card: HTMLElement) => {
+    if (card.contains(document.activeElement)) focusedRemoval.current = card;
+  }, []);
   const active = isActive(items);
+
+  useLayoutEffect(() => {
+    const removed = focusedRemoval.current;
+    focusedRemoval.current = null;
+    if (removed && !removed.isConnected && document.activeElement === document.body) {
+      inbox.current?.querySelector<HTMLButtonElement>(`button[data-inbox-filter="${filter}"]`)?.focus();
+    }
+  }, [filter, items]);
 
   // While the worker is drafting or posting, look again every few seconds.
   useEffect(() => {
@@ -107,10 +120,10 @@ export function CommentInbox({
   const deskId = shown.find((it) => cardState(it) === "ready")?.comment.id ?? null;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div ref={inbox} className="flex flex-col gap-5">
       <ChipRow label={t.inbox.filtersLabel} wrap className="g3-chips">
         {FILTERS.map((f) => (
-          <Chip key={f} pressed={filter === f} onClick={() => setFilter(f)}>
+          <Chip key={f} pressed={filter === f} data-inbox-filter={f} onClick={() => setFilter(f)}>
             {t.inbox.filters[f]}
           </Chip>
         ))}
@@ -133,6 +146,7 @@ export function CommentInbox({
                 price={price}
                 canAct={canAct}
                 refresh={refresh}
+                onRemoval={recordRemoval}
               />
             </li>
           ))}
@@ -151,6 +165,7 @@ function Card({
   price,
   canAct,
   refresh,
+  onRemoval,
 }: {
   item: InboxItem;
   index: number;
@@ -160,6 +175,7 @@ function Card({
   price: InboxPrice;
   canAct: boolean;
   refresh: () => void;
+  onRemoval: (card: HTMLElement) => void;
 }) {
   const { t, fmt, locale } = useI18n();
   const uid = useId();
@@ -176,6 +192,15 @@ function Card({
   const moveApprovalFocus = useRef(false);
   const key = useRef<string | null>(null);
   const actionPending = busy !== null || undefined;
+
+  useLayoutEffect(() => {
+    const card = article.current;
+    // The parent can return focus to the active filter before painting if the
+    // updated comment no longer belongs in that view.
+    return () => {
+      if (card) onRemoval(card);
+    };
+  }, [onRemoval]);
 
   // A new draft (or an edit made elsewhere) replaces what the box holds.
   const draftId = draft?.id ?? null;
@@ -202,7 +227,12 @@ function Card({
   const fail = (a: Answer) =>
     setMessage({ tone: "fail", text: a.status === 0 ? t.inbox.errors.network : appendExtraOff(inboxErrorText(a.body, t.inbox), a.body, t) });
 
-  async function ask() {
+  function refreshAfterAction(source: HTMLButtonElement) {
+    if (document.activeElement === source) article.current?.focus();
+    refresh();
+  }
+
+  async function ask(source: HTMLButtonElement) {
     if (busy || price.state === "unpriced" || price.state === "failed") return;
     setBusy("ask");
     setMessage(null);
@@ -217,7 +247,7 @@ function Card({
     setBusy(null);
     if (a.status !== 0) key.current = null;
     if (!a.ok) return fail(a);
-    refresh();
+    refreshAfterAction(source);
   }
 
   async function save(source: HTMLButtonElement) {
@@ -240,39 +270,38 @@ function Card({
     const a = await call(`/api/inbox/drafts/${draft.id}/approve`, "POST", { body: cleanReply(text) });
     setBusy(null);
     if (!a.ok) return fail(a);
-    if (document.activeElement === source) article.current?.focus();
     setConfirming(false);
-    refresh();
+    refreshAfterAction(source);
   }
 
-  async function discard() {
+  async function discard(source: HTMLButtonElement) {
     if (busy || !draft) return;
     setBusy("discard");
     setMessage(null);
     const a = await call(`/api/inbox/drafts/${draft.id}`, "DELETE");
     setBusy(null);
     if (!a.ok) return fail(a);
-    refresh();
+    refreshAfterAction(source);
   }
 
-  async function dismiss(dismissed: boolean) {
+  async function dismiss(source: HTMLButtonElement, dismissed: boolean) {
     if (busy) return;
     setBusy("dismiss");
     setMessage(null);
     const a = await call(`/api/inbox/comments/${comment.id}/dismiss`, "POST", { dismissed });
     setBusy(null);
     if (!a.ok) return fail(a);
-    refresh();
+    refreshAfterAction(source);
   }
 
-  async function retry() {
+  async function retry(source: HTMLButtonElement) {
     if (busy || !post) return;
     setBusy("retry");
     setMessage(null);
     const a = await call(`/api/inbox/posts/${post.id}/retry`, "POST");
     setBusy(null);
     if (!a.ok) return fail(a);
-    refresh();
+    refreshAfterAction(source);
   }
 
   const label = "text-sm text-[var(--color-muted)]";
@@ -412,7 +441,7 @@ function Card({
                 >
                   {busy === "save" ? t.inbox.reply.saving : t.inbox.reply.save}
                 </button>
-                <button type="button" aria-disabled={actionPending} onClick={() => void discard()} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
+                <button type="button" aria-disabled={actionPending} onClick={(event) => void discard(event.currentTarget)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
                   {t.inbox.reply.discard}
                 </button>
               </div>
@@ -451,25 +480,25 @@ function Card({
                 locale={locale}
                 aria-disabled={actionPending}
                 className={BUSY_CONTROL}
-                onClick={() => void ask()}
+                onClick={(event) => void ask(event.currentTarget)}
               />
             ) : (
-              <button type="button" aria-disabled={actionPending} onClick={() => void ask()} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
+              <button type="button" aria-disabled={actionPending} onClick={(event) => void ask(event.currentTarget)} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
                 {busy === "ask" ? t.inbox.draft.asking : state === "draft_failed" ? t.inbox.draft.askAgain : t.inbox.draft.askIncluded}
               </button>
             ))}
           {state === "post_failed" && post?.errorCode && (RETRYABLE as readonly string[]).includes(post.errorCode) && (
-            <button type="button" aria-disabled={actionPending} onClick={() => void retry()} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
+            <button type="button" aria-disabled={actionPending} onClick={(event) => void retry(event.currentTarget)} className={`btn-sky pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.posted.retry}
             </button>
           )}
           {(state === "open" || state === "held" || state === "draft_failed" || state === "post_failed") && (
-            <button type="button" aria-disabled={actionPending} onClick={() => void dismiss(true)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
+            <button type="button" aria-disabled={actionPending} onClick={(event) => void dismiss(event.currentTarget, true)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.dismiss}
             </button>
           )}
           {state === "dismissed" && (
-            <button type="button" aria-disabled={actionPending} onClick={() => void dismiss(false)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
+            <button type="button" aria-disabled={actionPending} onClick={(event) => void dismiss(event.currentTarget, false)} className={`btn-sky ghost pill min-h-[44px] px-4 py-2 text-sm ${BUSY_CONTROL}`}>
               {t.inbox.restore}
             </button>
           )}
