@@ -331,6 +331,9 @@ FAKE_DOCKER = textwrap.dedent(
           reload) [[ "$body" == *RELOAD_FAILS* ]] && exit 1; printf '%s' "$body" >"$FAKE_CADDY_LIVE"; exit 0 ;;
         esac
         exit 0 ;;
+      *" run --rm --no-deps -T media-worker python tools/media_worker.py --probe")
+        printf '%s\\n' "${FAKE_MEDIA_RUN_PROBE-}"
+        exit "${FAKE_MEDIA_RUN_PROBE_RC:-0}" ;;
       *" exec -T media-worker python tools/media_worker.py --probe")
         printf '%s\\n' "${FAKE_MEDIA_PROBE-probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204}"
         exit "${FAKE_MEDIA_PROBE_RC:-0}" ;;
@@ -1888,6 +1891,45 @@ class RemoteDeployWorkerTests(_RemoteDeployFixture):
         probe = next(i for i, c in enumerate(calls) if c.endswith("exec -T media-worker python tools/media_worker.py --probe"))
         removed = next(i for i, c in enumerate(calls) if c.endswith("rm --stop --force notify-worker"))
         self.assertLess(probe, removed)
+        # Caddy is still reconciled after the probe, not left on the last commit's file.
+        self.assertIn("==> caddy: ", proc.stdout[proc.stdout.index("probe: no valid result"):])
+
+    def test_a_crash_looping_worker_is_diagnosed_in_a_fresh_container_and_still_fails(self):
+        line = "probe: uid=1000 url_set=true key_set=true media_dir=not_writable staging_dir=writable ffmpeg=true heic=true report=204"
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="Error: container is restarting",
+                           FAKE_MEDIA_PROBE_RC="1", FAKE_MEDIA_RUN_PROBE=line)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=1", proc.stdout)
+        self.assertIn("probe (fresh container): uid=1000 url_set=true key_set=true media_dir=not_writable", proc.stdout)
+        self.assertIn("media-worker readiness failed; make both media volumes writable by uid 1000", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+        self.assertTrue(any(c.endswith("run --rm --no-deps -T media-worker python tools/media_worker.py --probe")
+                            for c in self.docker_calls()))
+
+    def test_the_fallback_never_runs_when_the_exec_answered_and_its_text_stays_private(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE_RC="1", FAKE_MEDIA_PROBE="nope",
+                           FAKE_MEDIA_RUN_PROBE=f"probe: private {self.SECRET}", FAKE_MEDIA_RUN_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe (fresh container): no valid result exit=2", proc.stdout)
+        good = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="probe: uid=1000 url_set=true key_set=true "
+                           "media_dir=writable staging_dir=writable ffmpeg=true heic=true report=503", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(good.returncode, 0)
+        self.assertNotIn("fresh container", good.stdout)
+
+    def test_the_final_failure_names_the_remedy_for_each_failing_field(self):
+        base = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"
+        cases = {
+            "staging_dir=not_writable": "alpine chown 1000 /v",
+            "key_set=false": "the worker env section (NIGHTSHIFT_WORKER_ENV)",
+            "report=404": "apply migration 0045_worker_status.sql",
+        }
+        for field, remedy in cases.items():
+            with self.subTest(field=field):
+                name = field.split("=")[0]
+                line = " ".join(field if w.startswith(name + "=") else w for w in base.split())
+                proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=line, FAKE_MEDIA_PROBE_RC="2")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(remedy, proc.stderr)
 
     def test_probe_rejects_legacy_exit_zero_with_failed_required_checks(self):
         good = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"

@@ -1022,7 +1022,7 @@ main() {
   # A failed media readiness probe fails the deploy, but only at the very end:
   # dying here would skip 8b, and a sender switched off would keep running with
   # its token still on the disk, behind a Caddy that never got this commit's file.
-  local media_unready=0
+  local media_unready=0 media_remedy=""
   if [[ "$worker" == on ]]; then
     log "docker compose up -d --build --no-deps worker"
     compose up -d --build --no-deps worker \
@@ -1081,25 +1081,55 @@ main() {
     done
     # Check the actual media worker container's user, configuration and mounts.
     # Only a complete diagnostic made of the probe's fixed words is public.
-    local probe_out probe_rc=0 probe_report probe_pattern probe_ready
+    local probe_out probe_rc=0 probe_report probe_pattern probe_ready fallback_out fallback_rc=0 fallback_report
     probe_out="$(compose exec -T media-worker python tools/media_worker.py --probe 2>&1)" || probe_rc=$?
     local dir_state='(unset|relative|missing|not_writable|writable)'
     probe_pattern="^probe: uid=[0-9]{1,10} url_set=(true|false) key_set=(true|false) media_dir=${dir_state} staging_dir=${dir_state} ffmpeg=(true|false) heic=(true|false) report=([1-5][0-9]{2}|unknown|skipped|error)$"
     probe_ready='^probe: uid=[0-9]{1,10} url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=(true|false) report=2[0-9]{2}$'
     probe_report="$(grep -E "$probe_pattern" <<<"$probe_out" || true)"
-    if [[ -n "$probe_report" && "$probe_report" != *$'\n'* ]]; then
+    [[ "$probe_report" == *$'\n'* ]] && probe_report=""
+    if [[ -n "$probe_report" ]]; then
       printf '%s\n' "$probe_report"
     else
       echo "probe: no valid result exit=${probe_rc}"
       echo "probe: output_hints=$(hint_words "$probe_out")"
     fi
+    if (( probe_rc != 0 )) || [[ ! "$probe_report" =~ $probe_ready ]]; then
+      media_unready=1
+    fi
+    # A crash-looping media worker cannot be exec'd into, and that is exactly
+    # when the reason matters (a volume uid 1000 cannot write, say). Ask again in
+    # a fresh container of the same configuration, for the diagnosis only: the
+    # deploy has already failed and nothing this prints can make it pass.
+    if [[ -z "$probe_report" ]] && (( probe_rc != 0 )); then
+      fallback_out="$(compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" || fallback_rc=$?
+      fallback_report="$(grep -E "$probe_pattern" <<<"$fallback_out" || true)"
+      if [[ -n "$fallback_report" && "$fallback_report" != *$'\n'* ]]; then
+        printf 'probe (fresh container): %s\n' "${fallback_report#probe: }"
+        probe_report="$fallback_report"
+      else
+        echo "probe (fresh container): no valid result exit=${fallback_rc}"
+      fi
+    fi
+    # The fix for each failing field, in fixed words: the deploy log is public.
+    if (( media_unready )); then
+      if [[ "$probe_report" =~ (media_dir|staging_dir)=not_writable ]]; then
+        [[ "$probe_report" =~ ^probe:\ uid=([0-9]+) ]]
+        media_remedy+="; make both media volumes writable by uid ${BASH_REMATCH[1]} (docker run --rm -v <volume>:/v alpine chown ${BASH_REMATCH[1]} /v)"
+      fi
+      [[ "$probe_report" =~ (media_dir|staging_dir)=(unset|relative|missing) ]] \
+        && media_remedy+="; mount the media and media_staging volumes at the absolute paths in deploy/docker-compose.yml"
+      [[ "$probe_report" == *" url_set=false"* || "$probe_report" == *" key_set=false"* ]] \
+        && media_remedy+="; set SUPABASE_URL and SUPABASE_SERVICE_KEY in the worker env section (NIGHTSHIFT_WORKER_ENV)"
+      [[ "$probe_report" == *" ffmpeg=false"* ]] && media_remedy+="; the worker image has no ffmpeg/ffprobe: rebuild it from Dockerfile.worker"
+      [[ "$probe_report" == *" report=404" ]] && media_remedy+="; apply migration 0045_worker_status.sql"
+      [[ "$probe_report" =~ \ report=(401|403)$ ]] && media_remedy+="; SUPABASE_SERVICE_KEY is not accepted: replace it in the worker env section"
+      true
+    fi
     # The same question for the media worker's own log: which known phrases
     # does its recent output contain (why it exits with 2)?
     media_log="$(compose logs --no-color --tail 200 media-worker 2>&1 || true)"
     echo "media-worker log hints: $(hint_words "$media_log" || true)"
-    if (( probe_rc != 0 )) || [[ ! "$probe_report" =~ $probe_ready ]]; then
-      media_unready=1
-    fi
     if [[ "$creative" == on ]]; then
       creative_log="$(compose logs --no-color --tail 200 creative-worker 2>&1 || true)"
       echo "creative-worker log hints: $(hint_words "$creative_log" || true)"
@@ -1151,7 +1181,7 @@ main() {
   "$DOCKER" image prune -f >/dev/null 2>&1 || true
 
   if (( media_unready )); then
-    die "media-worker readiness failed; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
+    die "media-worker readiness failed${media_remedy}; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
   fi
 
   log "deployed $sha; web is healthy; worker $worker; creative-worker $creative; film-worker $film; film-sweep $filmsweep; notify-worker $notify; email-worker $email; operator-bot $operator; marketing-worker $marketing; brand-scan-worker $brandscan"

@@ -47,6 +47,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -60,6 +61,7 @@ logger = logging.getLogger("media_worker")
 
 DEFAULT_POLL_SECONDS = 5.0
 PROBE_NOT_READY = 2
+PROBE_RETRY_SECONDS = 2.0
 
 
 def _abs_dir(name: str) -> Optional[Path]:
@@ -115,6 +117,11 @@ def probe() -> int:
         reporter = WorkerStatusReporter(url, key, worker_id="deploy-probe", kind="other",
                                         scrub=make_scrubber(os.environ) or _withheld)
         accepted = reporter.report("stopped", "deploy probe")
+        if not accepted:
+            # By now the deploy has switched everything over; one network blip
+            # must not be what fails it. A second refusal is an answer.
+            time.sleep(PROBE_RETRY_SECONDS)
+            accepted = reporter.report("stopped", "deploy probe")
         report = reporter.last_status or "unknown"
     fields = {
         "uid": os.getuid(),

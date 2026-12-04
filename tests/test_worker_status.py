@@ -405,16 +405,23 @@ class ProbeTest(unittest.TestCase):
         import contextlib
         import io
 
+        answers = [status] if isinstance(status, str) else list(status)
+        self.reports = 0
+        test = self
+
         class Reporter:
             def __init__(self, *a, **k):
                 self.last_status = None
 
             def report(self, state, detail=None):
-                self.last_status = status
-                return status.startswith("2")
+                self.last_status = answers[min(test.reports, len(answers) - 1)]
+                test.reports += 1
+                return self.last_status.startswith("2")
 
         out = io.StringIO()
+        self.sleep = mock.Mock()
         with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(media_worker.time, "sleep", self.sleep), \
                 mock.patch.object(media_worker, "WorkerStatusReporter", Reporter), \
                 mock.patch.object(media_worker, "make_scrubber", return_value=None), \
                 mock.patch.object(media_worker.media_library, "find_tools", return_value=(("ffmpeg", "ffprobe") if ffmpeg else None)), \
@@ -465,6 +472,20 @@ class ProbeTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("heic=false", text)
 
+
+    def test_one_refused_status_report_is_retried_once_before_the_probe_says_not_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
+                   "NIGHTSHIFT_MEDIA_DIR": directory, "NIGHTSHIFT_MEDIA_STAGING_DIR": directory}
+            code, text = self.run_probe(env, status=["error", "204"])
+            self.assertEqual((code, self.reports), (0, 2))
+            self.assertIn("report=204", text)
+            self.sleep.assert_called_once_with(media_worker.PROBE_RETRY_SECONDS)
+            code, text = self.run_probe(env, status=["503", "503", "204"])
+            self.assertEqual((code, self.reports), (2, 2))
+            self.assertIn("report=503", text)
+            code, _ = self.run_probe(env)
+            self.assertEqual((code, self.reports), (0, 1))
 
     def test_probe_exceptions_exit_unready_without_printing_the_message(self):
         import contextlib
