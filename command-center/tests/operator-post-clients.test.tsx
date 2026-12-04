@@ -142,9 +142,6 @@ describe("Billing: record a payment", () => {
 });
 
 describe("Alerts: send a test", () => {
-  beforeEach(() => {
-    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, reload: vi.fn() } as unknown as Location);
-  });
   it.each(FAILURES)("$name is not 'Test recorded'", async ({ reply, text }) => {
     h.fetch.mockImplementation(async () => reply());
     render(<SendTestAlert />);
@@ -170,6 +167,31 @@ describe("Alerts: send a test", () => {
     render(<SendTestAlert />);
     await tap(screen.getByRole("button", { name: en.alerts.sendTest }));
     expect(screen.getByText(en.alerts.testSent)).toBeTruthy();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the test button focused and suppresses repeated activation until a failed request can be retried", async () => {
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    h.fetch.mockResolvedValueOnce(jsonRes({ ok: true, recorded: true }));
+    render(<SendTestAlert />);
+    const button = screen.getByRole("button", { name: en.alerts.sendTest });
+    button.focus();
+
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => { finish(jsonRes({ error: "unavailable" }, 503)); });
+    expect(screen.getByRole("status").textContent).toBe(en.alerts.testFailed);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    expect(h.refresh).not.toHaveBeenCalled();
+
+    await tap(button);
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 });
 
