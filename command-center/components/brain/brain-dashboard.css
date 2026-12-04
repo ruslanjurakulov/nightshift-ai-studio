@@ -275,6 +275,27 @@
 .brain-ranking-label { margin-bottom: 4px; font-size: .83rem; }
 .brain-ranking-label > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brain-ranking-label strong { flex: none; font-variant-numeric: tabular-nums; }
+.brain-tools .brain-ranking-label { flex-wrap: wrap; align-items: baseline; }
+.brain-tools .brain-ranking-label > span {
+  flex: 1 1 min(100%, 8ch);
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.brain-tool-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.brain-tool-value strong { max-width: 100%; }
+.brain-tool-value span { color: var(--brain-muted); font-size: .76rem; }
 .brain-video-ranking .brain-ranking-label { flex-wrap: wrap; align-items: baseline; }
 .brain-video-ranking .brain-ranking-label > :first-child {
   flex: 1 1 min(100%, 16ch);

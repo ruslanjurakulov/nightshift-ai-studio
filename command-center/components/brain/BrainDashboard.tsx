@@ -484,17 +484,23 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
       {facts.spendable !== "exempt" && (
         <div className="brain-tools">
           <div className="brain-card-header">
-            <span className="brain-figure-label">{period === 14 ? c.byTool14 : c.byTool30}</span>
-            <div className="brain-segment" role="group" aria-label={tc.title}>
+            <span id="brain-tool-spend-title" className="brain-figure-label">{period === 14 ? c.byTool14 : c.byTool30}</span>
+            <div className="brain-segment" role="group" aria-label={c.toolSpendPeriod}>
               <button type="button" aria-pressed={period === 14} onClick={() => setPeriod(14)}>{c.days14}</button>
               <button type="button" aria-pressed={period === 30} onClick={() => setPeriod(30)}>{c.days30}</button>
             </div>
           </div>
           {spent.length ? (
-            <ul className="brain-ranking">
+            <ul className="brain-ranking" role="list" aria-labelledby="brain-tool-spend-title">
               {spent.map(({ tool, credits }) => (
                 <li key={tool} data-tool={tool} data-color={credits < 0 ? "green" : undefined}>
-                  <div className="brain-ranking-label"><span>{tc.tools[tool]}</span><strong>{n(credits)}</strong></div>
+                  <div className="brain-ranking-label">
+                    <span>{tc.tools[tool]}</span>
+                    <div className="brain-tool-value">
+                      <strong>{n(credits)}</strong>
+                      {credits < 0 && <span>{c.netToolRefund}</span>}
+                    </div>
+                  </div>
                   <BrainBar value={Math.abs(credits)} max={max} />
                 </li>
               ))}

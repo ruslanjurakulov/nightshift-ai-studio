@@ -60,6 +60,32 @@ describe("Brain charts use measured amounts", () => {
     expect(list.queryByText("invalid")).toBeNull();
   });
 
+  it("describes a net refund by tool and associates the list with the selected period", () => {
+    const spend = coerceFacts({
+      org_id: "dashboard-fixture",
+      credits: {
+        spend_by_tool_14d: { film: -35, "cj:t2i": 14 },
+        spend_by_tool_30d: { "cj:tts": 289 },
+        usage: { spendable_now: 80 },
+      },
+    })!;
+    const navigation = { researchHref: null, videoHrefs: {} };
+    render(<I18nProvider locale="en">
+      <BrainDashboard read={{ state: "ok", facts: spend }} channel={{ state: "not_enabled" }}
+        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} {...navigation} />
+    </I18nProvider>);
+    const period = within(screen.getByRole("group", { name: "Tool spending period" }));
+    const refund = within(screen.getByRole("list", { name: "Net credits by tool · 14 days" })).getAllByRole("listitem")[0];
+    expect(within(refund).getByText("Films")).toBeTruthy();
+    expect(within(refund).getByText("-35")).toBeTruthy();
+    expect(within(refund).getByText("Net refund")).toBeTruthy();
+    fireEvent.click(period.getByRole("button", { name: "30 days" }));
+    const thirtyDays = within(screen.getByRole("list", { name: "Net credits by tool · 30 days" }));
+    expect(thirtyDays.getByText("Voice and sound")).toBeTruthy();
+    expect(thirtyDays.getByText("289")).toBeTruthy();
+    expect(thirtyDays.queryByText("Net refund")).toBeNull();
+  });
+
   it("names the largest refund on a refund-only chart and omits the spending peak", () => {
     render(<I18nProvider locale="en"><BrainActivity facts={{ ...facts, daily: [
       { day: "2026-11-30", credits: 0 }, { day: "2026-12-01", credits: -10 },

@@ -51,6 +51,8 @@ export const brainDashRu: BrainDashDictionary = {
     byTool30: "Чистый расход по инструментам · 30 дней",
     days14: "14 дней",
     days30: "30 дней",
+    toolSpendPeriod: "Период расхода по инструментам",
+    netToolRefund: "Чистый возврат",
     noToolSpend: "За этот период чистый расход по инструментам был нулевым.",
   },
   channel: {

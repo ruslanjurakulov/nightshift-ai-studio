@@ -55,6 +55,8 @@ export const brainDashEn = {
     byTool30: "Net credits by tool · 30 days",
     days14: "14 days",
     days30: "30 days",
+    toolSpendPeriod: "Tool spending period",
+    netToolRefund: "Net refund",
     noToolSpend: "Net credits by tool were zero in this period.",
   },
   channel: {
