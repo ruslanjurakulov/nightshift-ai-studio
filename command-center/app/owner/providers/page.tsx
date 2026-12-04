@@ -20,6 +20,7 @@ import { selectionQuery } from "@/lib/owner-analytics/period";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { loadOwnerFacts } from "../_facts";
+import { HubLink } from "@/components/models-hub/HubLink";
 import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -125,6 +126,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
             <Count n={shortestRunway} f={f} format={daysLabel} />
           </Kpi>
         </Kpis>
+        <HubLink label={t.modelsHub.links.hub} />
         <div className="oc-dashboard-grid oc-dashboard-grid-three oc-api-main">
           <OwnerProviderBalance providers={prov} c={c} locale={locale} selected={selected} title={m.providerMonitor}
             controls={<OwnerProviderPicker lines={lines} selectedIndex={selectedIndex} href={providerHref} m={m} />} />
