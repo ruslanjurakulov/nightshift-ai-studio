@@ -198,7 +198,7 @@ describe("Credits: buying a pack through Dodo", () => {
       release(new Response(JSON.stringify({ error: "checkout_failed" }), { status: 502 }));
     });
     const error = screen.getByRole("alert");
-    expect(error.textContent).toBe(t.creditsPage.loadFailed);
+    expect(error.textContent).toBe(t.addCredits.checkoutFailed);
     expect(second.closest("li")?.contains(error)).toBe(true);
     expect(second.getAttribute("aria-describedby")).toBe(error.id);
     expect(second.getAttribute("aria-disabled")).toBeNull();

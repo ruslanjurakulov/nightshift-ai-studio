@@ -115,7 +115,7 @@ export function DodoBuyCredits({
     arrived: { text: cp.packArrived, ok: true },
     slow: { text: cp.packSlow },
     cancelled: { text: cp.cancelled },
-    error: { text: cp.loadFailed },
+    error: { text: ac.checkoutFailed },
     too_many: { text: ac.tooMany },
     not_on_sale: { text: ac.notOnSale },
   };

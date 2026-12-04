@@ -31,6 +31,7 @@ export const addCreditsUz: AddCreditsDictionary = {
   payWith: "Toʻlov: karta yoki boshqa usul, Dodo Payments xavfsiz toʻlov sahifasida kiritiladi. Karta maʼlumotlaringiz bizga kelmaydi.",
   submit: "Kredit qoʻshish",
   processing: "Bajarilmoqda…",
+  checkoutFailed: "To‘lov sahifasini ochib bo‘lmadi. Bir ozdan so‘ng qayta urinib ko‘ring.",
   tooMany: "Bugun toʻlov sahifasi juda koʻp marta ochildi. Ertaga qayta urinib koʻring yoki qoʻllab-quvvatlash xizmatiga yozing.",
   notOnSale: "Bu hozir sotuvda yoʻq. Sahifani yangilab, qayta urinib koʻring.",
   packsTitle: "Paketlar · foydaliroq",
