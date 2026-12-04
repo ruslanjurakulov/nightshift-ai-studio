@@ -59,3 +59,17 @@ describe("formatUsdOwner (the owner's dollar figures)", () => {
     expect(formatUsdOwner(0.0005, "en")).toBe("$0.001");
   });
 });
+
+describe("formatSignificant", () => {
+  it("matches Intl's maximumSignificantDigits for en, by table for ru and uz", async () => {
+    const { formatSignificant } = await import("@/lib/number-format");
+    for (const n of [0.008, 0.024, 10, 25, 1234.5678, 0.0000123456789, 1.5]) {
+      expect(formatSignificant(n, "en", 8)).toBe(new Intl.NumberFormat("en", { maximumSignificantDigits: 8 }).format(n));
+      expect(formatSignificant(n, "en", 6)).toBe(new Intl.NumberFormat("en", { maximumSignificantDigits: 6 }).format(n));
+    }
+    expect(formatSignificant(0.008, "uz")).toBe("0,008");
+    expect(formatSignificant(1234.5, "ru")).toBe("1\u00a0234,5");
+    expect(formatSignificant(0, "uz")).toBe("0");
+    expect(formatSignificant(Number.NaN, "en")).toBe("—");
+  });
+});

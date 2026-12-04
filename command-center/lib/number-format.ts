@@ -41,6 +41,18 @@ export function formatNumber(n: number, locale = "en", maxFraction = 2): string 
 }
 
 /**
+ * `n` to at most `digits` significant digits (what `Intl.NumberFormat(locale, { maximumSignificantDigits })` prints),
+ * by the same table as formatNumber. Small rates such as 0.008 credits per character keep their figures.
+ */
+export function formatSignificant(n: number, locale = "en", digits = 8): string {
+  if (!Number.isFinite(n)) return "—";
+  if (n === 0) return formatNumber(0, locale, 0);
+  // Decimals needed for `digits` significant figures; capped so n * 10^fraction stays a safe integer.
+  const fraction = Math.max(0, digits - 1 - Math.floor(Math.log10(Math.abs(n))));
+  return formatNumber(n, locale, Math.min(fraction, 20));
+}
+
+/**
  * `n` with grouped thousands and between `minFraction` and `maxFraction`
  * decimals: `formatNumber` that keeps trailing zeros down to a minimum
  * ("9.50" with two, "10" with none). Rounded half away from zero in integer
