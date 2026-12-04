@@ -240,8 +240,8 @@ class FilmFailureExits(unittest.TestCase):
 
 
 class FilmResume(unittest.TestCase):
-    """A worker killed (or refused) after the vendor delivered and before its job recorded 'processing' leaves a 'submitted' job;
-    the claim that resumes it polls again. One call, one row."""
+    """A worker killed (or refused) after the vendor delivered and before its job recorded 'processing' leaves a 'submitted' job
+    whose delivered row is already written; the claim that resumes it polls again and writes none. One call, one row."""
 
     def _kill_at_processing(self, how):
         db = CostDb()
@@ -263,7 +263,8 @@ class FilmResume(unittest.TestCase):
             pass  # the process died (exit 143): nothing after this line ran
         kf = db.take("keyframe")
         self.assertEqual(db.jobs[kf["job"]]["task"], "task-img-key-1")
-        self.assertEqual(db.rows("keyframe"), [])  # nothing written before 'processing'
+        # Written as the vendor answered, before 'processing' could be refused or lost (a job ended now keeps the measurement).
+        self.assertEqual([u.price_source for u in db.rows("keyframe")], [None])
         db.lost, db.seg["worker"] = True, "w-dead"
         self.assertEqual(tfo.Harness(db, adapters, worker_id="w-2").run().result, "settled")
         rows = db.rows("keyframe")
@@ -523,16 +524,17 @@ class CreativeWorkerCosts(tcw.Base):
         self.run_job(["ok"], q=q)
         self.assert_one_failed_call(q)
 
-    def test_the_database_out_of_reach_while_settling_leaves_the_row_to_the_next_claim(self):
-        # The job is left with its task id stored; the stale sweep re-queues it and the claim that polls it writes the row.
+    def test_the_database_out_of_reach_while_settling_keeps_the_delivered_row_and_the_next_claim_writes_none(self):
+        # The job is left with its task id stored; its delivered row was written as the vendor answered, so the claim that
+        # polls it again after the stale sweep finds it (resumed_call) and writes no second one.
         q, _ = self.run_job(["ok"], q=CostQueue(tcw.job(), down_at="finish"))
         self.assertIsNone(q.finished)
-        self.assertEqual(q.costs, [])
+        self.assertEqual([u.price_source for u in q.costs], [None])
         task = q.current["provider_task_id"]
         q.down_at, q.job = None, dict(q.current, status="provider_pending")
         self.run_job(["ok"], q=q)
         self.assertTrue(q.finished["ok"])
-        self.assertEqual(len(q.costs), 1)  # one call, one row, written by the claim that settled it
+        self.assertEqual(len(q.costs), 1)  # one call, one row, written by the worker the vendor answered
         self.assertIsNone(q.costs[0].price_source)
         self.assertEqual(q.current["provider_task_id"], task)
 

@@ -33,9 +33,12 @@ Cost rows (0037, reporting only): every call that reached a vendor (a task id or
 creative_job_costs row, whatever the take's outcome, because the takes that fail are the ones whose vendor spend the platform absorbs.
 A delivered answer writes the vendor's usage; a failed one, a timeout, an answer without a file, or a call abandoned with nobody left
 to poll it writes the adapter's usage for what was asked (``price_source`` failed_call, usd None, a picture count NULL: an estimate,
-never a measurement). A take's delivered row is written once its job records 'processing'; before that, a take left with its task id
-stored writes nothing, and the claim that polls it next writes its row, after asking the database whether the call has one already
-(cw.resumed_call). A take 0171 ended as worker_lost with a task id stored gets its failed_call estimate from the claim that finds it.
+never a measurement). A delivered answer's row is written as soon as the poll returns it, before anything that can be refused or
+lost (the job's 'processing' step, the storing): a job 0171 then ends as worker_lost still holds the vendor's measured usage, never
+an estimate in its place. A take left with its task id stored before its poll answered writes nothing, and the claim that polls it
+next writes its row, after asking the database whether the call has one already (cw.resumed_call), so a resumed delivered call is
+never written twice. A take 0171 ended as worker_lost with a task id stored and no row gets its failed_call estimate from the claim
+that finds it.
 A retry is a second call and a second row; each narration scene is one call and one row. Not covered: a submit that raised (nothing
 says whether the vendor took it), and a worker that died between storing a ``sync:`` key and polling it.
 
@@ -798,13 +801,12 @@ class FilmOrchestrator:
                 # No row here: the worker that made the call polled a synchronous answer (and each narration scene) right after it,
                 # and wrote its row then; what was lost is the storing (module doc, "Cost rows", for the one window not covered).
                 raise _TakeFailed("no_output", "the worker stopped after the provider answered and before the result was stored")
-            # The worker that submitted this task left it stored for this claim to poll, normally without its row. One that got as
-            # far as 'processing' (or died just after writing a failure's row) did write it: the database is asked (resumed_call).
+            # The worker that submitted this task left it stored for this claim to poll. One whose poll answered (delivered or
+            # failed) wrote the call's row before it left: the database is asked (resumed_call), so the call never gets two.
             call = cw.resumed_call(self.db, job)
             try:
                 files = self._poll(adapter, str(task), request, work / "out", lease, call, self._take_progress(tid))
-                return self._deliver(seg, take, tj, job, request, files, str(task), work, None, processing=status == "processing",
-                                     call=call)
+                return self._deliver(seg, take, tj, job, request, files, str(task), work, None, processing=status == "processing")
             except _TakeFailed:
                 cw.record_unfinished_call(self.db, adapter, request, call)
                 raise
@@ -833,7 +835,7 @@ class FilmOrchestrator:
                 raise _Stop("job_lost")
             stored = True
             files = self._poll(adapter, task, request, work / "out", lease, call, self._take_progress(tid))
-            return self._deliver(seg, take, tj, job, request, files, task, work, None, call=call)
+            return self._deliver(seg, take, tj, job, request, files, task, work, None)
         except _TakeFailed:
             cw.record_unfinished_call(self.db, adapter, request, call)
             raise
@@ -957,10 +959,11 @@ class FilmOrchestrator:
                 if not files:
                     cw.record_unfinished_call(self.db, adapter, request, call, res.usage)
                     raise _TakeFailed("no_output", "the provider reported success without an output file")
-                # Kept, not written: a take's row is written once its job records 'processing' (_deliver), so a worker that dies
-                # before then leaves a 'submitted' job whose next claim polls again and writes the one row. Any failure after
-                # this writes the vendor's usage, never an estimate (record_unfinished_call).
+                # Written now, before 'processing' or the storing can be refused or lost: a job ended after this (0171's
+                # worker_lost, the sweep) finds this measured row, where a deferred write left _abandoned_call to estimate a call
+                # the vendor delivered and billed. A claim that resumes the task polls again and finds it (cw.resumed_call).
                 call.deliver(res.usage)
+                cw.record_call_cost(self.db, request.job_id, res.usage, call)
                 return files
             if res.state == cw.FAILED:
                 cw.record_unfinished_call(self.db, adapter, request, call, res.usage)
@@ -1004,7 +1007,6 @@ class FilmOrchestrator:
             except BaseException:
                 cw.record_unfinished_call(self.db, adapter, req, call)
                 raise
-            cw.record_call_cost(self.db, job, call.usage, call)
             scene_seconds = float(s["planned_seconds"])
             seconds = self.media.narration_duration(files[0], scene_seconds)
             if seconds is None:
@@ -1029,16 +1031,12 @@ class FilmOrchestrator:
         return self._deliver(seg, take, tj, job, request, [mixed], task_id, work, extra)
 
     def _deliver(self, seg, take, tj, job: str, request: cw.GenerationRequest, files: Sequence[Path], task: str, work: Path,
-                 narration: Optional[Mapping[str, Any]], *, processing: bool = False, call: Optional[cw.VendorCall] = None) -> str:
+                 narration: Optional[Mapping[str, Any]], *, processing: bool = False) -> str:
         """Register the result (and a clip's last frame) through the job, then hand it to film_take_succeeded. ``processing``: a
         resumed job that was already storing (0036 moves it there once); the same asset ids make a second store the same rows."""
         tid, kind, org = str(take["id"]), str(take["kind"]), str(seg["org_id"])
         if not processing and not self.db.advance_job(job, self.worker_id, "processing"):
             raise _Stop("job_lost")
-        if call is not None:
-            # 'processing' is recorded: from here no claim polls this task again (a resumed 'processing' job asks the database
-            # whether this row exists), so the delivered answer's row is written now, once.
-            cw.record_call_cost(self.db, job, call.usage, call)
         provenance = narration_provenance(job, tid, narration) if kind == "narration" else {
             "job_id": job, "film_take_id": tid, "capability": request.capability, "model": request.model,
             "rights": "generated_for_org"}

@@ -26,7 +26,8 @@ Cost rows
 Every call that reached a vendor (a task id came back) gets exactly one
 ``creative_job_costs`` row (0037), whatever the job's outcome: the failed
 ones are spend the platform absorbs. A delivered file writes the vendor's
-usage after the job is settled; a failed task, a timeout, an answer without a
+usage as soon as the poll returns it, before the job's 'processing' step or
+the storing can be refused or lost; a failed task, a timeout, an answer without a
 file, a refusal after the poll, or a task id that could not be stored writes
 the adapter's usage for what was asked, ``price_source`` 'failed_call' with no
 USD (a picture count NULL): an estimate, never a measurement. A job left with
@@ -1470,8 +1471,11 @@ class CreativeWorker:
             # Nothing usable came back: charging for it would be charging for nothing. The call is still the vendor's
             # (a failed_call row, written by _poll).
             raise _Refused("bad_response", "the provider reported success without an output file")
-        # A file came back: the vendor's own usage is this call's row, even if storing or settling it fails below.
+        # A file came back: the vendor's own usage is this call's row, written now, before 'processing' or the storing can be
+        # refused or lost. Kept for after the settling, a refused step ("left") or a job the sweep ended left a billed call with no
+        # row at all; a claim that resumes the task polls again and finds this one (resumed_call).
         call.deliver(result.usage)
+        record_call_cost(self.queue, job_id, result.usage, call)
         if request.capability in TEXT_CAPABILITIES:
             return self._store_text(request, files, result, call)
         if request.capability in CAPTION_CAPABILITIES:
@@ -1490,7 +1494,6 @@ class CreativeWorker:
         if asset_ids:
             # The library holds the outputs now; the job folder is scratch.
             shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return f"completed:{len(described)}" if status in (None, "completed") else str(status)
 
@@ -1514,7 +1517,6 @@ class CreativeWorker:
             out["width"], out["height"] = request.source_size
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:text" if status in (None, "completed") else str(status)
 
@@ -1555,7 +1557,6 @@ class CreativeWorker:
                "storage": "table"}
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        record_call_cost(self.queue, job_id, result.usage, call)  # reporting only; the job is settled
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:captions" if status in (None, "completed") else str(status)
 
