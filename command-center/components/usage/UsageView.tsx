@@ -530,13 +530,13 @@ function ExtraCredits({
           aria-disabled={blocked || undefined}
           aria-busy={busy || reloading || undefined}
           className="usage-switch"
-          data-on={on ? "true" : "false"}
+          data-on={failed ? undefined : on ? "true" : "false"}
         >
           <span id={labelId} className="min-w-0 flex-1 basis-[12rem] text-left text-[15px] font-medium leading-snug">
             {u.extra.toggleLabel}
           </span>
           <span aria-hidden className="usage-switch-key">
-            <span className="usage-switch-lamp" />
+            {!failed && <span className="usage-switch-lamp" />}
             <span>{switchStatus}</span>
           </span>
         </button>

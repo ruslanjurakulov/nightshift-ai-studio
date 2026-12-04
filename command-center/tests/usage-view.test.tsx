@@ -101,6 +101,7 @@ describe("the extra-credits switch", () => {
     const sw = screen.getByRole("switch");
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(sw.getAttribute("aria-disabled")).toBe("true");
+    expect(sw.querySelector(".usage-switch-lamp")).toBeNull();
     expect(screen.getByText("At the last check, a new run could use 1,180 credits.")).toBeTruthy();
     expect(screen.getByRole("button", { name: dictionaries.en.common.retryReloadPage })).toBeTruthy();
     fireEvent.click(sw);
