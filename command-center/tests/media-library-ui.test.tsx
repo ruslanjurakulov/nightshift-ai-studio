@@ -140,6 +140,44 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: tm.search }));
   });
 
+  it.each(["retry", "sort"] as const)("uses the upload poll's recovery when focus is on %s", async (focus) => {
+    vi.useFakeTimers();
+    try {
+      const pending: MediaUpload = {
+        id: "20000000-0000-4000-8000-000000000002", name: "checking.png", status: "ingesting", reason: null,
+        bytes: 4096, assetId: null, createdAt: "2026-09-10T00:00:00Z", folderId: null,
+      };
+      let finishRetry!: (response: Response) => void;
+      fetchMock.mockImplementationOnce(() => json({ error: "read_failed" }, 503))
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { finishRetry = resolve; }))
+        .mockImplementationOnce(() => json(lib([asset("image", "checked.png", 3)])));
+      render(withI18n(<MediaLibrary orgId={ORG} initial={lib([], [pending])} />));
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+
+      const retry = screen.getByRole("button", { name: en.common.retry });
+      retry.focus();
+      fireEvent.click(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      const sort = screen.getByRole("combobox", { name: tm.sort });
+      if (focus === "sort") sort.focus();
+
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(tile("checked.png")).toBeTruthy();
+      const destination = focus === "retry" ? screen.getByRole("searchbox", { name: tm.search }) : sort;
+      expect(document.activeElement).toBe(destination);
+
+      await act(async () => {
+        finishRetry(new Response(JSON.stringify(lib([asset("image", "older.png", 1)])), { status: 200 }));
+      });
+      expect(screen.queryByRole("button", { name: "Open older.png" })).toBeNull();
+      expect(document.activeElement).toBe(destination);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("the route's loading.tsx is the library skeleton", async () => {
     const { default: LibraryLoading } = await import("../app/(app)/[channel]/library/loading");
     const html = renderToStaticMarkup(await LibraryLoading());

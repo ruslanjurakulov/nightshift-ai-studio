@@ -90,6 +90,7 @@ const CAPTION_PX = 72;
 const SEARCH_DEBOUNCE_MS = 350;
 
 type ErrorWord = keyof ReturnType<typeof useI18n>["t"]["media"]["errors"];
+type LibraryReadRetry = { button: HTMLButtonElement; folder: string | null; query: string };
 
 /** Which library dialog is open, if any. */
 type Dialog = { kind: "create" | "rename" | "delete" | "move" | "bulk-delete" } | null;
@@ -161,7 +162,8 @@ export function MediaLibrary({
   const dismissInFlight = useRef(false);
   const dismissedUploads = useRef(new Set<string>());
   const [readFailed, setReadFailed] = useState(Boolean(initial?.error));
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, setRetrying] = useState<LibraryReadRetry | null>(null);
+  const retryIntent = useRef<LibraryReadRetry | null>(null);
   const [view, setView] = useState<LibraryView>(initialView ?? DEFAULT_VIEW);
   const [batchOutcome, setBatchOutcome] = useState<{ attempted: number; failures: string[]; notSent: number } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -353,6 +355,18 @@ export function MediaLibrary({
         setReadFailed(true);
         return false;
       }
+      // The upload poll may recover this read before the manual retry answers.
+      // Capture focus before the accepted response removes the retry control.
+      const retry = retryIntent.current;
+      if (retry && retry.folder === folder && retry.query === serverQuery) {
+        if (retry.button.isConnected && (document.activeElement === retry.button || focusWasLost())) {
+          focusNext.current = () => focusWasLost()
+            ? searchInput.current ?? uploadTrigger.current ?? libraryRegion.current
+            : null;
+        }
+        retryIntent.current = null;
+        setRetrying(null);
+      }
       setData(dismissedUploads.current.size > 0
         ? { ...next, uploads: next.uploads.filter((upload) => !isDismissable(upload) || !dismissedUploads.current.has(upload.id)) }
         : next);
@@ -503,25 +517,29 @@ export function MediaLibrary({
   }, [data?.folder, foldersOn, folder, folderList, foldersState]);
 
   async function retryRead(button: HTMLButtonElement) {
-    if (retrying) return;
-    setRetrying(true);
-    const restored = await refresh();
-    if (restored && (document.activeElement === button || document.activeElement === document.body)) {
-      focusNext.current = () => searchInput.current ?? uploadTrigger.current ?? libraryRegion.current;
+    const active = retryIntent.current;
+    if (active && active.folder === folder && active.query === serverQuery) return;
+    const retry = { button, folder, query: serverQuery };
+    retryIntent.current = retry;
+    setRetrying(retry);
+    await refresh();
+    if (retryIntent.current === retry) {
+      retryIntent.current = null;
+      setRetrying(null);
     }
-    setRetrying(false);
   }
 
+  const retryingCurrentView = retrying !== null && retrying.folder === folder && retrying.query === serverQuery;
   const readError = readFailed && (
     <div className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-library-error>
       <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{tm.readFailed}</p>
       <button
         type="button"
-        aria-disabled={retrying || undefined}
+        aria-disabled={retryingCurrentView || undefined}
         onClick={(event) => void retryRead(event.currentTarget)}
         className="btn-quiet min-h-11"
       >
-        {retrying ? t.common.retrying : t.common.retry}
+        {retryingCurrentView ? t.common.retrying : t.common.retry}
       </button>
     </div>
   );
