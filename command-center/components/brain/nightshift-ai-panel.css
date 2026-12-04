@@ -12,10 +12,10 @@
   border-radius: 1rem;
   background: #000;
 }
-/* The Studio used to switch from lime on the canvas to blue inside the chat. */
+/* The chat takes the app's focus ring (white behind the login) and its white "working" colour, never a blue of its own. */
 .ns-ai-dock :is(.chat-shell, .chat-frame) {
   --chat-focus: var(--ds-focus);
-  --ns-act: #8ab4ff;
+  --ns-act: #ffffff;
   --ns-focus: var(--ds-focus);
 }
 .ns-ai-dock > .chat-shell { height: 100%; }

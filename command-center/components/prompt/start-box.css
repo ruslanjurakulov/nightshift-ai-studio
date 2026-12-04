@@ -164,3 +164,13 @@ div.sb-card:hover { border-color: var(--ds-border); background: var(--ds-surface
 .sb-card-skel { min-height: 64px; border-style: dashed; background: var(--ds-surface-1); cursor: default; }
 .sb-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-3); margin: 0; color: var(--ds-text-2); font-size: 0.875rem; }
 .sb-state p { margin: 0; }
+
+/* Behind the login (mono, 4 Dec 2026) the box speaks the chat composer's pill language: the #1c1c1e fill (surface-1), 26px
+   corners (half the 52px one-line pill), a faint top highlight and no lift. Its edge stays --ds-border-strong (>= 3:1), because
+   it is the field's only boundary. Scoped to the skin: the landing page's box is public and keeps its look. */
+.ds-skin .sb-row {
+  border-radius: 26px;
+  background: var(--ds-surface-1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+.ds-skin .sb-row:has(.sb-field:focus-visible) { box-shadow: 0 0 0 1px var(--ds-focus); }
