@@ -274,10 +274,15 @@ class KreaSubmitTests(KreaCase):
         self.assertEqual(req.json(), {"prompt": "a red apple on a white table", "thinking_mode": "fast",
                                       "resolution": "2K", "aspect_ratio": "16:9"})
 
-    def test_the_size_is_always_explicit_and_one_k_unless_the_job_names_one(self):
-        # Krea omitted = 1K; the job bridge passes no image size and the quote prices the base unit (1K).
-        self.adapter().submit(k_req(image_size=None), "krea-3")
-        self.assertEqual(self.sent().json()["resolution"], "1K")
+    def test_a_request_without_a_size_is_refused_never_sent_at_a_default(self):
+        # krea-3 is priced by size (0208): the database settles the size at the quote and the bridge carries it. A request
+        # with none was priced at no size, so it is refused before any call rather than sent at 1K (ours or Krea's).
+        with self.assertRaises(AdapterError) as cm:
+            self.adapter().submit(k_req(image_size=None), "krea-3")
+        self.assertEqual(cm.exception.code, E_BAD_REQUEST)
+        self.assertTrue(cm.exception.not_accepted)
+        self.assertIn("image size (none)", cm.exception.message)
+        self.assertEqual(self.vendor.seen("POST", KREA_PATH), [])
 
     def test_the_dearer_thinking_modes_and_every_unverified_field_are_never_sent(self):
         self.adapter().submit(k_req(), "krea-3")
