@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { inSelection, orgWide, scopeQuery, type ChannelScope } from "@/lib/channels";
 import { buildNotifications, type Notification, type NotificationKind } from "@/lib/intelligence";
@@ -16,6 +16,16 @@ import "@/app/(app)/app-pages-g5.css";
 
 const SEEN_KEY = "chronos_notif_seen";
 const CLEARED_KEY = "chronos_notif_cleared";
+
+type Feed = {
+  state: "loading" | "ready" | "stale" | "error";
+  events: SystemEventRow[];
+  signals: FeedbackSignalRow[];
+};
+
+function temporaryReadFailure(status: number) {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
 
 const KIND_LABEL: Record<NotificationKind, keyof Dictionary["ops"]> = {
   published: "notifPublished",
@@ -40,62 +50,113 @@ const KIND_TONE: Record<NotificationKind, "ok" | "fail" | "warn" | "info" | "run
  * everything up to now (also per-device). Nothing is fabricated.
  */
 export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
+  // A workspace change may reuse the header. Its previous feed must never be
+  // rendered in the new scope, even while the next read is pending.
+  const scopeKey = JSON.stringify(orgWide(scope));
+  return <OperatorNotifications key={scopeKey} scopeKey={scopeKey} />;
+}
+
+function OperatorNotifications({ scopeKey }: { scopeKey: string }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
   const { operator } = useShell();
-  const [events, setEvents] = useState<SystemEventRow[]>([]);
-  const [signals, setSignals] = useState<FeedbackSignalRow[]>([]);
+  const supabase = useMemo(() => createClient(), []);
+  const current = useMemo(() => JSON.parse(scopeKey) as ChannelScope, [scopeKey]);
+  const [feed, setFeed] = useState<Feed>(() => ({ state: supabase ? "loading" : "error", events: [], signals: [] }));
+  const [reading, setReading] = useState(false);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState<number>(0);
   const [cleared, setCleared] = useState<number>(0);
   const ref = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const panelId = useId();
-  const knownKeys = useRef<Set<string>>(new Set());
-  // The whole current organization, whichever channel is selected. Realtime
-  // delivers whatever RLS allows — for a platform admin, every tenant — so
-  // live rows are filtered by the same scope as the initial read.
-  const scopeKey = JSON.stringify(orgWide(scope));
+  const activeRead = useRef<{ controller: AbortController; arrivals: SystemEventRow[] } | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!supabase || activeRead.current) return;
+    const read = { controller: new AbortController(), arrivals: [] as SystemEventRow[] };
+    activeRead.current = read;
+    setReading(true);
+
+    function fail(temporary: boolean) {
+      if (!temporary && (document.activeElement === listRef.current || document.activeElement === clearRef.current)) {
+        panelRef.current?.focus();
+      }
+      setFeed((previous) => temporary && (previous.state === "ready" || previous.state === "stale")
+        ? { ...previous, state: "stale" }
+        : { state: "error", events: [], signals: [] });
+    }
+
+    try {
+      const { signal } = read.controller;
+      const [events, signals] = await Promise.all([
+        scopeQuery(supabase.from("system_events").select("*"), current, { nullIsGlobal: true })
+          .order("ts", { ascending: false }).limit(100).abortSignal(signal),
+        scopeQuery(supabase.from("feedback_signals").select("*"), current)
+          .order("analyzed_date", { ascending: false }).limit(100).abortSignal(signal),
+      ]);
+      if (activeRead.current !== read) return;
+      if (events.error || signals.error) {
+        fail([events, signals].every((result) => !result.error || temporaryReadFailure(result.status)));
+        return;
+      }
+      const rowsByKey = new Map<string, SystemEventRow>();
+      // A live notification can arrive while the fetch is in progress.
+      for (const row of [...read.arrivals, ...((events.data as SystemEventRow[]) ?? [])]) {
+        if (!rowsByKey.has(row.event_key)) rowsByKey.set(row.event_key, row);
+      }
+      if (document.activeElement === retryRef.current) panelRef.current?.focus();
+      setFeed({ state: "ready", events: [...rowsByKey.values()].slice(0, 200), signals: (signals.data as FeedbackSignalRow[]) ?? [] });
+    } catch {
+      if (activeRead.current === read) fail(true);
+    } finally {
+      if (activeRead.current === read) {
+        activeRead.current = null;
+        setReading(false);
+      }
+    }
+  }, [supabase, current]);
 
   useEffect(() => {
-    const current = JSON.parse(scopeKey) as ChannelScope;
     try {
       setSeen(Number(localStorage.getItem(SEEN_KEY) ?? 0));
       setCleared(Number(localStorage.getItem(CLEARED_KEY) ?? 0));
     } catch {
       // ignore
     }
-    const supabase = createClient();
     if (!supabase) return;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-
-    (async () => {
-      const [ev, sg] = await Promise.all([
-        scopeQuery(supabase.from("system_events").select("*"), current, { nullIsGlobal: true }).order("ts", { ascending: false }).limit(100),
-        scopeQuery(supabase.from("feedback_signals").select("*"), current).order("analyzed_date", { ascending: false }).limit(100),
-      ]);
-      const rows = (ev.data as SystemEventRow[]) ?? [];
-      rows.forEach((r) => knownKeys.current.add(r.event_key));
-      setEvents(rows);
-      setSignals((sg.data as FeedbackSignalRow[]) ?? []);
-
-      channel = supabase
-        .channel("chronos_notifications")
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "system_events" }, (payload) => {
-          const row = payload.new as SystemEventRow;
-          if (!inSelection(row.channel_id, current, { nullIsGlobal: true })) return;
-          if (knownKeys.current.has(row.event_key)) return;
-          knownKeys.current.add(row.event_key);
-          setEvents((prev) => [row, ...prev].slice(0, 200));
-        })
-        .subscribe();
-    })();
+    void refresh();
+    const channel = supabase
+      .channel(`chronos_notifications:${panelId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "system_events" }, (payload) => {
+        const row = payload.new as SystemEventRow;
+        // Realtime can include every tenant for a platform admin.
+        if (!inSelection(row.channel_id, current, { nullIsGlobal: true })) return;
+        const read = activeRead.current;
+        if (read) read.arrivals = [row, ...read.arrivals].slice(0, 200);
+        setFeed((previous) => {
+          if ((previous.state !== "ready" && previous.state !== "stale") || previous.events.some((event) => event.event_key === row.event_key)) {
+            return previous;
+          }
+          return { ...previous, events: [row, ...previous.events].slice(0, 200) };
+        });
+      })
+      .subscribe();
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
 
     return () => {
-      if (channel) supabase.removeChannel(channel);
+      const pending = activeRead.current;
+      activeRead.current = null;
+      pending?.controller.abort();
+      void supabase.removeChannel(channel);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [scopeKey]);
+  }, [current, panelId, refresh, supabase]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,8 +171,8 @@ export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
   useOverlay(open, { onClose: () => setOpen(false), container: panelRef, opener: buttonRef });
 
   const notifications = useMemo(
-    () => buildNotifications(events, signals, 30).filter((n) => (storedMs(n.ts) ?? 0) > cleared),
-    [events, signals, cleared],
+    () => buildNotifications(feed.events, feed.signals, 30).filter((n) => (storedMs(n.ts) ?? 0) > cleared),
+    [feed.events, feed.signals, cleared],
   );
   const unread = useMemo(() => notifications.filter((n) => (storedMs(n.ts) ?? 0) > seen).length, [notifications, seen]);
 
@@ -130,7 +191,9 @@ export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
   }
 
   function clearAll() {
+    if (feed.state !== "ready") return;
     const now = Date.now();
+    if (document.activeElement === clearRef.current) panelRef.current?.focus();
     setCleared(now);
     try {
       localStorage.setItem(CLEARED_KEY, String(now));
@@ -182,7 +245,13 @@ export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
             <span className="g5-notif-title">{t.ops.notifTitle}</span>
             <span className="flex items-center gap-1">
               {notifications.length > 0 && (
-                <button type="button" onClick={clearAll} className="btn-sky is-quiet pill px-4 py-2 text-sm font-normal">
+                <button
+                  ref={clearRef}
+                  type="button"
+                  aria-disabled={feed.state !== "ready" || undefined}
+                  onClick={clearAll}
+                  className="btn-sky is-quiet pill px-4 py-2 text-sm font-normal aria-disabled:opacity-50"
+                >
                   {t.ops.notifClear}
                 </button>
               )}
@@ -196,7 +265,28 @@ export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
               </button>
             </span>
           </div>
-          {notifications.length === 0 ? (
+          {feed.state === "loading" && (
+            <div className="g5-notif-empty">
+              <p role="status">{t.notifications.loading}</p>
+            </div>
+          )}
+          {(feed.state === "error" || feed.state === "stale") && (
+            <div className="g5-notif-empty">
+              <p role="status">{feed.state === "stale" ? t.notifications.refreshError : t.notifications.loadError}</p>
+              {supabase && (
+                <button
+                  ref={retryRef}
+                  type="button"
+                  aria-disabled={reading || undefined}
+                  onClick={() => void refresh()}
+                  className="btn-sky is-quiet pill min-h-[44px] max-w-full whitespace-normal break-words px-4 py-2 text-sm"
+                >
+                  {reading ? t.notifications.loading : t.notifications.retry}
+                </button>
+              )}
+            </div>
+          )}
+          {feed.state === "ready" && notifications.length === 0 && (
             <div className="g5-notif-empty">
               <p>{t.ops.notifEmpty}</p>
               {/* The log is the operator's screen: a customer is not offered a link the app would bounce. */}
@@ -206,8 +296,9 @@ export function NotificationsCenter({ scope }: { scope: ChannelScope }) {
                 </Link>
               )}
             </div>
-          ) : (
-            <ul tabIndex={0} aria-label={t.ops.notifTitle} className="g5-notif-list scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
+          )}
+          {notifications.length > 0 && (
+            <ul ref={listRef} tabIndex={0} aria-label={t.ops.notifTitle} className="g5-notif-list scroll-focus max-h-[60vh] overflow-y-auto overscroll-contain">
               {notifications.map((n: Notification) => (
                 <li key={n.id} className="g5-notif-item">
                   <span aria-hidden className="ns-lamp" data-tone={KIND_TONE[n.kind]} />

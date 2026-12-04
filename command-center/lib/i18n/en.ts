@@ -254,6 +254,7 @@ export const en = {
     markRead: "Mark as read",
     markError: "Couldn't update your notifications. Try again.",
     loadError: "Couldn't load your notifications.",
+    refreshError: "Couldn't refresh. Showing your last loaded notifications.",
     retry: "Try again",
     ageNow: "just now",
     ageM: "{n}m ago",
