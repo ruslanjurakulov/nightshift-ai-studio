@@ -157,7 +157,8 @@ describe("selection", () => {
     pick("Alpha.png");
     pick("voice.mp3", true);
     const bar = container.querySelector("[data-library-selection]") as HTMLElement;
-    expect(within(bar).getByRole("status").textContent).toBe("3 selected");
+    const status = within(bar).getByRole("status");
+    expect(within(status).getByText("3 selected", { exact: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select beach.png" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("button", { name: "Select intro.mp4" }).getAttribute("aria-pressed")).toBe("true");
   });
@@ -448,14 +449,14 @@ describe("selection stays on what is shown", () => {
     const { container } = start();
     fireEvent.click(screen.getByRole("button", { name: "Select Alpha.png" }));
     fireEvent.click(screen.getByRole("button", { name: "Select intro.mp4" }));
-    const count = () => container.querySelector("[data-library-selection] [role=status]")?.textContent;
-    expect(count()).toBe("2 selected");
+    const count = (label: string) => within(container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!).getByText(label, { exact: true });
+    expect(count("2 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Videos/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "alpha" } });
-    expect(count()).toBe("0 selected");
+    expect(count("0 selected")).toBeTruthy();
   });
 
   it("the Shift-click anchor does not survive leaving select mode", () => {
@@ -464,7 +465,8 @@ describe("selection stays on what is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: tm.selectDone }));
     fireEvent.click(screen.getByRole("button", { name: tm.select }));
     fireEvent.click(screen.getByRole("button", { name: "Select beach.png" }), { shiftKey: true });
-    expect(container.querySelector("[data-library-selection] [role=status]")?.textContent).toBe("1 selected");
+    const status = container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!;
+    expect(within(status).getByText("1 selected", { exact: true })).toBeTruthy();
   });
 
   it("scroll-padding keeps focused tiles clear of the bar while select mode is on, and is undone after", () => {
