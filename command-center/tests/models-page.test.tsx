@@ -16,6 +16,7 @@ vi.mock("server-only", () => ({}));
 
 const state = vi.hoisted(() => ({
   operator: false,
+  ownerRoute: false,
   calls: [] as string[],
   results: {} as Record<string, { data: unknown; error: null | { code?: string; message?: string } }>,
 }));
@@ -38,7 +39,9 @@ vi.mock("@/lib/i18n/public-context", async () => {
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), usePathname: () => "/chronos/models" }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (s: string) => `/chronos${s}` }));
-vi.mock("@/lib/channels-server", () => ({ getChannelContext: async () => ({ slug: "chronos" }) }));
+vi.mock("@/lib/channels-path-server", () => ({
+  getChannelPath: async () => (s: string) => state.ownerRoute ? `/owner/providers/tools${s}` : `/chronos${s}`,
+}));
 vi.mock("@/components/feedback/ToastProvider", () => ({ useToast: () => ({ success: () => {}, error: () => {} }) }));
 vi.mock("@/lib/auth/org-roles", () => ({ isOperator: async () => state.operator }));
 // The Owner account in view (lib/server/owner-view): these cases are the operator looking as the operator.
@@ -91,6 +94,7 @@ async function page(q: Record<string, string> = {}): Promise<string> {
 }
 
 beforeEach(() => {
+  state.ownerRoute = false;
   state.calls = [];
   state.results = {
     sellable_models: { data: [sellableRow], error: null },
@@ -103,6 +107,15 @@ beforeEach(() => {
 });
 
 describe("Models page", () => {
+  it("keeps the registry and browse links in Owner Command", async () => {
+    state.operator = true;
+    state.ownerRoute = true;
+    const html = await page({ view: "manage" });
+    expect(html).toContain('href="/owner/providers/tools/models"');
+    expect(html).toContain('href="/owner/providers/tools/models?view=manage"');
+    expect(html).not.toContain('href="/chronos/models');
+    state.operator = false;
+  });
   it("shows a customer what sellable_models() returns, and never asks for the registry", async () => {
     state.operator = false;
     const html = await page();

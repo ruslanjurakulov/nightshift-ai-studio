@@ -11,7 +11,7 @@ import { loadSellableModels } from "@/lib/creative/registry";
 import { loadAiToolAvailability, loadImproveModels } from "@/lib/server/ai-tools";
 import { loadStudioModels } from "@/lib/server/creative";
 import { modelsFor, type StudioModel } from "@/lib/creative/studio";
-import { parseIdParam } from "@/lib/creative/improve";
+import { parseClipReturnTarget, parseIdParam } from "@/lib/creative/improve";
 import {
   loadEditorImages,
   loadEditorProject,
@@ -93,6 +93,7 @@ export default async function EditorProjectPage({
         title={p.title}
         rev={p.rev}
         doc={p.doc}
+        filmSource={p.filmSource}
         exports={p.exports}
         assets={p.assets}
         videos={videos.state === "ok" ? videos.value : []}
@@ -106,6 +107,8 @@ export default async function EditorProjectPage({
         aiModels={aiModels}
         musicModels={modelsFor(studioModels, "music")}
         offerAssetId={parseIdParam(q.add)}
+        returnTarget={parseClipReturnTarget(q.clip, q.source, q.offset)}
+        segmentResult={q.segment === "1"}
         focusPanel={focus === "captions" ? "captions" : null}
         multiRatio={p.multiRatio}
         hires={p.hires}
