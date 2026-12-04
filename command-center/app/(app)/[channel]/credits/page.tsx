@@ -151,7 +151,6 @@ export default async function CreditsPage() {
   const lots = planValue(lotsRead);
   const catalogFailed = catalogRead.state === "failed";
   const summaryFailed = summaryRead.state === "failed";
-  const lotsFailed = lotsRead.state === "failed";
   const matrix = dodoMode
     ? withDodoPlans(planMatrix(catalog, PLAN_ENV, null), dodo, DODO_CATALOG_PLAN_PRICES, locale)
     : planMatrix(catalog, PLAN_ENV, paddleClient);
@@ -262,13 +261,7 @@ export default async function CreditsPage() {
         <CreditActivity rows={coerceTransactions(txns.data)} showRefs={platformAdmin} />
       )}
 
-      {!exempt && lotsFailed && (
-        <div className="panel p-5 sm:p-6">
-          <h2 className="t-section">{t.plans.lotsTitle}</h2>
-          <ErrorState compact message={t.plans.lotsReadFailed} />
-        </div>
-      )}
-      {!exempt && lots && <CreditLots lots={lots} />}
+      {!exempt && lotsRead.state !== "unsupported" && <CreditLots read={lotsRead} />}
 
       {/* Operator tools: the deployment switch, granting, and the raw price list. */}
       {platformAdmin && (
