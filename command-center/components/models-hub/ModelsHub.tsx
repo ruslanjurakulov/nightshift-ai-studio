@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, Search, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -39,9 +39,25 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
     window.history.pushState(null, "", url);
   };
 
-  // Opening a model on a phone replaces the list: start the detail at its top, not where the list was scrolled to.
+  // The model last open: where focus returns when the list comes back (the back key, or the browser's own Back).
+  const lastOpen = useRef<string | null>(null);
+  const detailRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (selectedId && typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) window.scrollTo({ top: 0 });
+    const narrow = typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches === true;
+    if (selectedId) {
+      lastOpen.current = selectedId;
+      // On a phone the detail replaces the list, so the row that opened it is gone (display:none) and focus would fall to
+      // <body>: start the detail at its top and put focus on its heading.
+      if (narrow) {
+        window.scrollTo({ top: 0 });
+        detailRef.current?.querySelector<HTMLElement>("[data-detail-focus]")?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    // The list is back (and visible again): focus the row that was open, if the filters still show it.
+    const id = lastOpen.current;
+    lastOpen.current = null;
+    if (id) document.querySelector<HTMLElement>(`[data-model="${id.replace(/["\\]/g, "\\$&")}"]`)?.focus({ preventScroll: !narrow });
   }, [selectedId]);
 
   const set = <K extends keyof HubFilters>(k: K, v: HubFilters[K]) => setFilters((f) => ({ ...f, [k]: v }));
@@ -131,7 +147,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
         )}
       </aside>
 
-      <section className="mh-detail" aria-label={selected ? selected.displayName : h.pick.title}>
+      <section ref={detailRef} className="mh-detail" aria-label={selected ? selected.displayName : h.pick.title}>
         {selectedId && (
           <a
             className="mh-back"
@@ -148,9 +164,11 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
         {selected ? (
           <HubDetail key={selected.id} m={selected} doc={doc} />
         ) : selectedId ? (
+          <div tabIndex={-1} data-detail-focus="">
           <StateBlock tone="warn" role="status">
             {fmt(h.notFound, { id: selectedId })}
           </StateBlock>
+          </div>
         ) : (
           <div className="mh-pick">
             <StateBlock title={h.pick.title} centered>
@@ -203,6 +221,10 @@ function HubRow({ m, current, onOpen, pathname }: { m: HubModel; current: boolea
         <span data-tone={m.failures && m.failures.failed > 0 ? "warn" : undefined}>
           {m.failures ? fmt(h.list.failures, { n: m.failures.failed }) : h.list.failuresUnknown}
         </span>
+        {/* A refusal for want of balance met while routing counts no failed job, and must still show. */}
+        {m.failures && m.failures.failed === 0 && m.failures.lastQuotaAt && (
+          <span data-tone="fail">{fmt(h.list.refused, { when: relativeTime(m.failures.lastQuotaAt, locale) })}</span>
+        )}
       </span>
     </a>
   );

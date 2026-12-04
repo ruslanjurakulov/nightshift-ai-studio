@@ -109,7 +109,8 @@ function healthy() {
       data: [{ model: "kling-a", unit: "second", jobs: 6, completed: 4, failed: 2, quota_failed: 1, last_status: "failed", last_error_code: "quota", last_at: "2026-12-01T00:00:00Z" }],
       error: null,
     },
-    "rpc:owner_security_get": { data: { price_max_change_ratio: 3 }, error: null },
+    // The shape coerceOwnerSecurity accepts (0107): ok, and the settings with the second-factor switch.
+    "rpc:owner_security_get": { data: { ok: true, settings: { admin_aal2_required: false, price_max_change_ratio: 3 } }, error: null },
     "from:credit_price_history": { data: [], error: null },
   };
 }

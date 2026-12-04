@@ -186,9 +186,15 @@ export interface HubDoc {
     activity: SectionRead;
   };
   /** NIGHTSHIFT_OWNER_RPC and migration 0107: the only path this page edits a price through. */
-  priceEdit: { state: "on"; maxRatio: number | null } | { state: "flag_off" } | { state: "unsupported" };
-  /** The price history (credit_price_history), read only while price editing is on; null when it was not asked. */
-  history: { state: "ok"; entries: PriceHistoryEntry[] } | { state: "failed" | "unsupported" } | null;
+  /** `failed`: the switch is on but whether editing is allowed could not be read (read-only, with Retry). */
+  priceEdit: { state: "on"; maxRatio: number | null } | { state: "flag_off" } | { state: "unsupported" } | { state: "failed" };
+  /**
+   * The price history (credit_price_history), read only while price editing is on; null when it was not asked. `truncated`: the
+   * read returned its full `limit`, so it holds only the newest changes.
+   */
+  history: { state: "ok"; entries: PriceHistoryEntry[]; truncated?: boolean; limit?: number } | { state: "failed" | "unsupported" } | null;
+  /** Reads that stopped at a ceiling: the number of rows they hold (the newest), or null when complete. Absent = complete. */
+  limits?: { probes: number | null };
   /** The base price list as the price editor needs it; null when it could not be read. */
   priceList: CreditPrice[] | null;
   /** The switch: off (with the reason), or read. */

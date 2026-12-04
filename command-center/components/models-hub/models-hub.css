@@ -114,6 +114,13 @@
 .mh-row-name { font-weight: 600; overflow-wrap: anywhere; }
 .mh-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--color-muted); }
 .mh-row-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.8rem; color: var(--color-muted); }
+/* A provider label or a figure with no space in it (an id, a long slug) wraps inside its flex row, never widens the page. */
+.mh-row-provider,
+.mh-model-sub > span,
+.mh-row-meta > span,
+.mh-row-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mh-row-sub, .mh-row-meta, .mh-model-sub, .mh-row-head, .mh-model-head > div { min-width: 0; max-width: 100%; }
+.mh-model-name, .mh-model-head .mh-mono { overflow-wrap: anywhere; word-break: break-word; }
 .mh-flag {
   display: inline-flex;
   align-items: center;

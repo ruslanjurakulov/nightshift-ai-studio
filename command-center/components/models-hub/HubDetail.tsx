@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -46,7 +46,7 @@ export function HubDetail({ m, doc }: { m: HubModel; doc: HubDoc }) {
     <article className="mh-model" aria-labelledby={`mh-${m.id}-title`}>
       <header className="mh-model-head">
         <div className="min-w-0">
-          <h2 id={`mh-${m.id}-title`} className="mh-model-name">
+          <h2 id={`mh-${m.id}-title`} className="mh-model-name" tabIndex={-1} data-detail-focus="">
             {m.displayName}
           </h2>
           <p className="mh-muted mh-mono">{m.id}</p>
@@ -272,6 +272,8 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
   const unitSet = new Set(m.units);
   const priceList = doc.priceList?.filter((x) => unitSet.has(x.unit)) ?? [];
   const history = doc.history?.state === "ok" ? doc.history.entries.filter((e) => unitSet.has(e.unit)) : null;
+  const historyTruncated = doc.history?.state === "ok" && doc.history.truncated === true;
+  const historyLimit = doc.history?.state === "ok" ? (doc.history.limit ?? doc.history.entries.length) : 0;
   const read = readNote(doc.reads.prices, p.unread, p.missing);
 
   return (
@@ -342,10 +344,25 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
               <p className="mh-muted">{p.editHint}</p>
               {/* rpc is always passed: in this mode the editor saves and deletes through /api/owner/prices only. */}
               <CreditPricesEditor prices={priceList} canEdit rpc={{ maxRatio: doc.priceEdit.maxRatio }} ledgerUnits={m.units} />
-              {doc.history?.state === "unsupported" ? null : (
-                <OwnerPriceHistory history={history} prices={priceList} maxRatio={doc.priceEdit.maxRatio} />
+              {doc.history?.state === "unsupported" ? null : historyTruncated && history?.length === 0 ? (
+                // The read held only the newest changes and none of them is this model's: "none" would be a guess.
+                <p className="mh-muted" data-history="truncated-none">
+                  {fmt(p.historyNoneTruncated, { n: historyLimit })}
+                </p>
+              ) : (
+                <>
+                  <OwnerPriceHistory history={history} prices={priceList} maxRatio={doc.priceEdit.maxRatio} />
+                  {historyTruncated && (
+                    <p className="mh-muted" data-history="truncated">
+                      {fmt(p.historyTruncated, { n: historyLimit })}
+                    </p>
+                  )}
+                </>
               )}
             </>
+          ) : doc.priceEdit.state === "failed" ? (
+            // Whether this page may edit could not be read: read-only, and say so with Retry (never "needs migration 0107").
+            <Unread message={p.editFailed} />
           ) : doc.priceEdit.state === "on" ? (
             // Editing is on, but the list itself could not be read: nothing to edit against, and the read note above says why.
             <p className="mh-muted">{p.unread}</p>
@@ -450,7 +467,8 @@ function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
               ) : a.runsOut === "never" ? (
                 ac.never
               ) : (
-                fmt(ac.days, { n: Math.floor(a.runsOut) })
+                // Under one day rounds to "0 days", which reads as "already out": say it in words.
+                a.runsOut < 1 ? ac.lessThanDay : fmt(ac.days, { n: Math.floor(a.runsOut) })
               )}
             </Row>
           </>
@@ -500,11 +518,15 @@ function RefreshBalances({ h }: { h: H }) {
   const { t } = useI18n();
   const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">("idle");
   const [why, setWhy] = useState<string | null>(null);
+  // A second press in the same tick sees the old state; the ref does not, so one press is one dispatch.
+  const inFlight = useRef(false);
   async function run() {
-    if (state === "busy") return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setState("busy");
     setWhy(null);
     const out = await postOperator("/api/billing/refresh");
+    inFlight.current = false;
     if (out.ok) return setState("ok");
     setWhy(operatorFailureText(t, out, h.account.refreshFailed));
     setState("fail");
@@ -527,6 +549,7 @@ function RefreshBalances({ h }: { h: H }) {
 function VerifySection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
   const { locale } = useI18n();
   const v = h.verify;
+  const probeLimit = doc.limits?.probes ?? null;
   return (
     <>
       <p data-tone={m.admin.verifiedAt ? "ok" : "warn"}>
@@ -543,6 +566,12 @@ function VerifySection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
         <h4 className="mh-sub-title">{v.probes}</h4>
         {m.probes === null ? (
           readNote(doc.reads.probes === "ok" ? "failed" : doc.reads.probes, v.unread, h.notInstalled)
+        ) : m.probes.length === 0 && probeLimit !== null ? (
+          // The log was read only to its newest N runs: this model's last probe may be older, and may have failed.
+          <div data-probes="truncated-none">
+            <p className="mh-muted">{fmt(v.noneTruncated, { n: probeLimit })}</p>
+            <p data-tone="warn">{v.lastUnknown}</p>
+          </div>
         ) : m.probes.length === 0 ? (
           <p className="mh-muted">{v.none}</p>
         ) : (
@@ -613,11 +642,23 @@ function FailuresSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
     return doc.reads.activity === "missing" ? <Missing message={f.missing} /> : <Unread message={f.unread} />;
   }
   const x = m.failures;
-  if (x.jobs === 0) return <p className="mh-muted">{f.noJobs}</p>;
+  // No job ran here, but a refusal for want of balance was met while routing (0184's last_quota_at): never "no jobs".
+  if (x.jobs === 0 && x.lastQuotaAt === null) return <p className="mh-muted">{f.noJobs}</p>;
+  if (x.jobs === 0) {
+    return (
+      <>
+        <p className="mh-muted">{f.period}</p>
+        <p data-tone="fail" data-routed-refusal="">
+          {fmt(f.routedRefusal, { when: relativeTime(x.lastQuotaAt, locale) })}
+        </p>
+      </>
+    );
+  }
   const when = (iso: string | null) => (iso ? relativeTime(iso, locale) : <span className="mh-muted">{f.never}</span>);
   const code = x.lastErrorCode;
   const cause = code ? ((f.cause as Record<string, string>)[code] ?? f.causeUnknown) : null;
-  const status = x.lastStatus ? ((f.jobStatus as Record<string, string>)[x.lastStatus] ?? x.lastStatus) : null;
+  // A job ran, so the newest one had a status: one the read did not carry is unknown, not "not in this period".
+  const status = x.lastStatus ? ((f.jobStatus as Record<string, string>)[x.lastStatus] ?? x.lastStatus) : f.statusUnknown;
   return (
     <>
       <p className="mh-muted">{f.period}</p>
@@ -641,7 +682,7 @@ function FailuresSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
       </dl>
       <dl className="mh-defs">
         <Row label={f.lastJob}>
-          {status ?? <span className="mh-muted">{f.never}</span>}
+          {x.lastStatus ? status : <span className="mh-muted">{status}</span>}
           {x.lastAt && <span className="mh-muted"> · {relativeTime(x.lastAt, locale)}</span>}
         </Row>
         <Row label={f.lastError}>
@@ -652,6 +693,9 @@ function FailuresSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
               </span>
               <span className="block">{cause}</span>
             </>
+          ) : x.failed > 0 ? (
+            // Failures in the period, but the newest job did not fail: its (absent) error is not theirs.
+            <span className="mh-muted" data-earlier-errors="">{f.earlierErrors}</span>
           ) : (
             <span className="mh-muted">{f.never}</span>
           )}

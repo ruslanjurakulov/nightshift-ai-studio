@@ -232,7 +232,9 @@ export function attentionOf(m: Pick<HubModel, "admin" | "probes" | "price" | "ac
   if (m.admin.termsGate) flags.push("terms_open");
   // The catalog's own verdict (fromAdminRow): no unit, or a price list that was read and lacks the base row or every variant.
   if (m.reasons.some((r) => r.kind === "no_unit" || r.kind === "unpriced")) flags.push("unpriced");
-  if (m.failures && m.failures.quotaFailed > 0) flags.push("quota_failures");
+  // 0184 also records a refusal for want of balance met while ROUTING (a failover that never ran a job here): jobs and
+  // quota_failed can both be 0 with last_quota_at set. That refusal is the vendor's empty balance all the same.
+  if (m.failures && (m.failures.quotaFailed > 0 || m.failures.lastQuotaAt !== null)) flags.push("quota_failures");
   const status = m.account.status;
   if (status === "low" || status === "empty") flags.push("balance_low");
   else if (status === "unknown") flags.push("balance_unknown");

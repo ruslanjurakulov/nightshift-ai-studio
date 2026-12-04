@@ -2,7 +2,7 @@
 
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
-import { useId, useOptimistic, useState, useTransition } from "react";
+import { useId, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
@@ -110,16 +110,21 @@ export function useAvailabilityChange(model: AdminModel) {
     return t.models.err_failed;
   };
 
+  // `busy` is state: two presses in one tick both read it false. The ref is set synchronously, so a double press sends one write.
+  const inFlight = useRef(false);
+
   async function change(to: Availability) {
-    if (busy || refreshing || to === availability) return;
+    if (inFlight.current || busy || refreshing || to === availability) return;
     const blocker = availabilityBlocker(model, to);
     if (blocker) {
       setError(errorText(blocker));
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     const out = await postOperator("/api/models/availability", { id: model.id, availability: to });
+    inFlight.current = false;
     setBusy(false);
     if (!out.ok) {
       // A session that ended, a missing second step or no connection say so; the route's own refusals keep their words.
