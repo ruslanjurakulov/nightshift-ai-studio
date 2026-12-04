@@ -364,15 +364,57 @@ class EditorSnapshotTest(Base):
         self.assertEqual(snapshot["asset_ids"], sorted(film.assets))
         self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
 
-    def test_a_snapshot_refusal_or_missing_rpc_still_records_the_master_exactly_once(self):
-        for refusal in (None, fa.DbRefused("film_record_editor_assembly", 400, "snapshot_invalid")):
-            with self.subTest(refusal=refusal):
-                db = self.film().db()
-                db.record_editor = mock.Mock(return_value=None, side_effect=refusal)
-                outcome = run(db, self.root, deps=self.fake_deps(db))
-                self.assertTrue(outcome.ok, outcome)
-                db.record_editor.assert_called_once()
-                self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+    def test_a_stored_cut_is_named_recorded(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=lambda *args: self.record_editor(db, *args))
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        self.assertEqual(outcome.editor, "recorded")
+        self.assertNotIn("editable cut", outcome.detail or "")
+
+    def test_a_refused_cut_delivers_the_film_once_and_names_why_editing_is_unavailable(self):
+        # The film is good (rendered, probed, registered) and is what the price is for, so it completes and is charged
+        # once. What it must not be is a plain success: the refusal is named on the outcome and logged as an error, and
+        # Studio's read of the cut answers editor_snapshot_missing, so "Open in editor" is never offered for it.
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=fa.DbRefused("film_record_editor_assembly", 400, "snapshot_invalid"))
+        with self.assertLogs(fa.logger, level="ERROR") as logs:
+            outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_called_once()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "snapshot_invalid")
+        self.assertIn("no editable cut (snapshot_invalid)", outcome.detail)
+        self.assertTrue(any("snapshot_invalid" in line and SEG in line for line in logs.output), logs.output)
+
+    def test_a_database_without_the_snapshot_rpc_completes_the_film_and_says_so(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(return_value=None)
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_called_once()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "unsupported")
+        self.assertIn("no editable cut (unsupported)", outcome.detail)
+
+    def test_a_cut_the_worker_could_not_build_is_named_not_built(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock()
+        with mock.patch.object(fa.film_editor_snapshot, "build_snapshot", side_effect=ValueError("bad cut")), \
+                self.assertLogs(fa.logger, level="ERROR"):
+            outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertTrue(outcome.ok, outcome)
+        db.record_editor.assert_not_called()
+        self.assertEqual(db.records(), [("record", True, outcome.asset_id)])
+        self.assertEqual(outcome.editor, "not_built")
+
+    def test_any_other_refusal_of_the_cut_is_not_turned_into_a_completed_film(self):
+        db = self.film().db()
+        db.record_editor = mock.Mock(side_effect=fa.DbRefused("film_record_editor_assembly", 409, "idempotency_conflict"))
+        outcome = run(db, self.root, deps=self.fake_deps(db))
+        self.assertFalse(outcome.ok, outcome)
+        self.assertEqual(outcome.reason, "store_failed")
+        self.assertNotIn(("record", True, outcome.asset_id), db.records())
 
     def test_a_retry_uses_the_registered_master_and_checks_the_saved_sidecar_before_staging(self):
         for changed_sidecar in (False, True):

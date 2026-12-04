@@ -71,6 +71,20 @@ Xavfsizlik:
 - Qiymatlar hech qachon logga chiqmaydi (repozitoriy public — Actions logi ham
   hammaga ko'rinadi). Xatoda faqat **nomi** aytiladi, qiymati emas.
 - Pull request'da workflow **ishlamaydi**.
+- Deploy faqat **shu commit** uchun **Tests** (`tests.yml`) va **Frontend**
+  (`frontend.yml`) muvaffaqiyatli tugagandan keyin boshlanadi (`ci-green` job,
+  `deploy/require-green-ci.py`). Biri qizil, bekor qilingan yoki umuman
+  ishlamagan bo'lsa, hech narsa deploy qilinmaydi; tuzatib (yoki flaky bo'lsa
+  qayta ishga tushirib), deploy'ni qayta ishga tushiring. Qo'lda ishga
+  tushirish ham xuddi shu tekshiruvdan o'tadi. Faqat **main** dagi `push`
+  yoki qo'lda ishga tushirilgan run hisoblanadi: boshqa branch yoki pull
+  request'dagi yashil run o'tmaydi, va `main` dan boshqa branch'da deploy
+  ishlamaydi.
+- **Bir marta, egasi qiladi:** Settings → Environments → `production` →
+  Deployment branches and tags → **Selected branches** → faqat `main`.
+  Boshqa branch'dan ishga tushirilgan workflow o'sha branch'dagi faylni
+  ishlatadi (tekshiruvni o'chirib tashlashi mumkin); `production` sirlarini
+  faqat shu sozlama to'liq yopadi.
 - Supabase **service key** bu yerga hech qachon kirmaydi (u faqat bot uchun).
 
 ### Caddyfile o'zgarsa (avtomatik reload)
