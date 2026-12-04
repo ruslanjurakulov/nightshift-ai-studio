@@ -151,6 +151,8 @@ export interface ProviderRunway {
   leftUsd: number | null;
   /** The provider's own reading in its own unit (credits, tokens…), when it reported one. */
   leftNative: { amount: number; unit: string } | null;
+  /** Where "left" comes from: a reading from the provider's API, one the owner typed in, or our ledger's top-ups minus spend. */
+  leftSource?: "api" | "manual" | "ledger" | null;
   /** The runway is counted in the provider's own unit (its reading against the pipeline's use of that unit), as Billing does. */
   nativeRunway: boolean;
   /** What "runs out" divides: left and the 7-day pace, in USD or in the native unit (`nativeRunway`); null when unknown. */
@@ -396,6 +398,7 @@ export function providerRunways(x: RunwayData): ProviderRunway[] {
       ledger,
       leftUsd,
       leftNative,
+      leftSource: rem.kind === "reported" ? rem.source ?? null : rem.kind === "estimate" ? "ledger" : null,
       nativeRunway,
       left,
       perDay7d,

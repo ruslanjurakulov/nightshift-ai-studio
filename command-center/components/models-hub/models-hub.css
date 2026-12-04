@@ -1,0 +1,361 @@
+/*
+ * The Models hub (/owner/models). Tokens only (app/tokens.css): lime (--ds-select) marks the model a person chose and nothing
+ * else; a state is a status colour with its word beside it. Phone first: the list and the detail take turns below 768 px, sit
+ * side by side from 768 px (the list compact), and the list shows its price, balance and failures from 1280 px.
+ */
+.mh-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.mh-root[data-selected] .mh-list { display: none; }
+.mh-root:not([data-selected]) .mh-detail { display: none; }
+
+.mh-muted { color: var(--color-muted); }
+.mh-mono { font-family: var(--ds-font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+.mh-num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Scoped, and never on a chip or a lamp: those draw their own tone. */
+.mh-root [data-tone="warn"]:not(.ns-chip, .ns-lamp, .ns-lamp-row) { color: var(--color-warn); }
+.mh-root [data-tone="fail"]:not(.ns-chip, .ns-lamp, .ns-lamp-row) { color: var(--color-fail); }
+.mh-root [data-tone="ok"]:not(.ns-chip, .ns-lamp, .ns-lamp-row) { color: var(--color-ok); }
+
+/* ── the list ───────────────────────────────────────────────────────────── */
+.mh-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.mh-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-panel, 0.8rem);
+  background: var(--workspace-panel, var(--color-panel));
+}
+.mh-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-key, 0.6rem);
+  background: var(--color-bg);
+  color: var(--color-muted);
+}
+/* The keyboard ring is the app's width (globals.css :focus-visible, primitives.css): 3px outside a 2px gap, read against the page. */
+.mh-search:focus-within { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+.mh-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-fg);
+  font-size: 1rem;
+  outline: none;
+  /* A placeholder longer than the 768 px list column ends in an ellipsis rather than a cut word. */
+  text-overflow: ellipsis;
+}
+.mh-search input::placeholder { text-overflow: ellipsis; }
+/* One select a line on a phone: three side by side cut "All capabilities" to a few letters at 360 px. */
+.mh-selects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+@media (min-width: 480px) { .mh-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.mh-selects select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-key, 0.6rem);
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+}
+.mh-filter-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.85rem; }
+.mh-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--ds-border-strong, var(--color-border));
+  border-radius: var(--ds-r-pill, 999px);
+  background: var(--color-panel);
+  color: var(--color-fg);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.mh-toggle[aria-pressed="true"] { border-color: var(--ds-select); background: var(--ds-select-soft); }
+.mh-toggle:disabled { opacity: 0.6; }
+.mh-count {
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--ds-hover, var(--color-border));
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.mh-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+
+.mh-rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.4rem; }
+.mh-row {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.7rem 0.8rem;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-key, 0.6rem);
+  background: var(--workspace-panel, var(--color-panel));
+  color: var(--color-fg);
+  text-decoration: none;
+}
+.mh-row:hover { border-color: var(--ds-border-strong, var(--color-muted)); }
+.mh-row:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+.mh-row[aria-current="true"] { border-color: var(--ds-select); box-shadow: inset 3px 0 0 var(--ds-select); background: var(--ds-select-soft); }
+.mh-row-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.mh-row-name { font-weight: 600; overflow-wrap: anywhere; }
+.mh-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.8rem; color: var(--color-muted); }
+.mh-row-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; font-size: 0.8rem; color: var(--color-muted); }
+/* A provider label or a figure with no space in it (an id, a long slug) wraps inside its flex row, never widens the page. */
+.mh-row-provider,
+.mh-model-sub > span,
+.mh-row-meta > span,
+.mh-row-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mh-row-sub, .mh-row-meta, .mh-model-sub, .mh-row-head, .mh-model-head > div { min-width: 0; max-width: 100%; }
+.mh-model-name, .mh-model-head .mh-mono { overflow-wrap: anywhere; word-break: break-word; }
+.mh-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex-shrink: 0;
+  color: var(--color-warn);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mh-caps { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.mh-cap {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.35rem;
+  color: var(--color-muted);
+}
+
+/* ── the detail ─────────────────────────────────────────────────────────── */
+.mh-detail { min-width: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.mh-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-pill, 999px);
+  color: var(--color-fg);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.mh-pick { padding: 2rem 1rem; border: 1px dashed var(--color-border); border-radius: var(--ds-r-panel, 0.8rem); }
+
+.mh-model { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.mh-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-panel, 0.8rem);
+  background: var(--workspace-panel, var(--color-panel));
+  box-shadow: var(--ds-elev-1, none);
+}
+.mh-model-name { margin: 0; font-size: var(--ds-fs-heading-md, 1.25rem); font-weight: var(--ds-fw-heading, 650); overflow-wrap: anywhere; }
+.mh-model-head p { margin: 0.15rem 0 0; }
+.mh-model-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; color: var(--color-muted); font-size: 0.9rem; }
+.mh-attention {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--color-warn);
+  color: var(--color-warn);
+}
+.mh-attention ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+.mh-sec {
+  border: 1px solid var(--color-border);
+  border-radius: var(--ds-r-panel, 0.8rem);
+  background: var(--workspace-panel, var(--color-panel));
+  scroll-margin-top: 5rem;
+}
+.mh-sec-title {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+.mh-sec-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; min-width: 0; }
+.mh-sec-body p { margin: 0; }
+.mh-sec-body p.mh-muted { font-size: 0.875rem; line-height: 1.45; }
+/* A lamp's words and a flag's words wrap rather than run out of their card. */
+.mh-root .ns-lamp-row { white-space: normal; min-width: 0; align-items: flex-start; }
+/* A label on two lines hangs beside its lamp (the lamp on the first line), never wraps back under it. */
+.mh-root .ns-lamp-row .ns-lamp { margin-top: 0.45em; }
+.mh-root .ns-lamp-row .ns-lamp-label { min-width: 0; }
+.mh-attention .ns-chip { height: auto; min-height: 1.75rem; white-space: normal; text-align: left; }
+.mh-attention .ns-chip .truncate { overflow: visible; white-space: normal; text-overflow: clip; }
+.mh-sub { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
+.mh-sub-title { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--color-fg); }
+.mh-label { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--color-muted); }
+.mh-control { min-width: 0; }
+.mh-switch { display: flex; flex-direction: column; gap: 0.75rem; }
+.mh-msg { min-height: 1.25rem; font-size: 0.9rem; }
+
+.mh-defs { margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.mh-def { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+.mh-def dt { font-size: 0.8rem; color: var(--color-muted); }
+.mh-def dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.mh-reasons { margin: 0; padding-left: 1.1rem; }
+
+/*
+ * The price table scrolls in its own box (a tab stop, .scroll-focus) rather than breaking a unit id letter by letter. The edge
+ * that still has columns behind it carries a shadow (ScrollEdges sets data-scroll-start / -end on the frame), so a cut-off
+ * table says it scrolls. The shadow is drawn from currentColor, never from a panel token: in the dark theme
+ * --workspace-panel is itself a gradient, and a gradient inside a gradient voided the whole background. No transition, so
+ * there is nothing for reduced motion to switch off.
+ */
+.mh-scroll-frame { position: relative; min-width: 0; }
+.mh-table-wrap { overflow-x: auto; }
+.mh-scroll-frame::before,
+.mh-scroll-frame::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0.9rem;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+}
+.mh-scroll-frame::before {
+  left: 0;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.22), transparent);
+  background: linear-gradient(to right, color-mix(in srgb, currentColor 28%, transparent), transparent);
+}
+.mh-scroll-frame::after {
+  right: 0;
+  background: linear-gradient(to left, rgb(0 0 0 / 0.22), transparent);
+  background: linear-gradient(to left, color-mix(in srgb, currentColor 28%, transparent), transparent);
+}
+.mh-scroll-frame[data-scroll-start]::before,
+.mh-scroll-frame[data-scroll-end]::after { opacity: 1; }
+.mh-table .mh-mono { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
+.mh-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.mh-table th, .mh-table td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--color-border); text-align: left; vertical-align: top; font-weight: 400; }
+.mh-table thead th { border-top: 0; font-size: 0.75rem; font-weight: 600; color: var(--color-muted); }
+.mh-table .mh-num { text-align: right; }
+.mh-shared { padding: 0.5rem 0.75rem; border-left: 3px solid var(--color-warn); font-size: 0.9rem; }
+.mh-link { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 44px; color: var(--ds-accent); font-size: 0.9rem; }
+
+.mh-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.mh-options { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.mh-options li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-top: 1px solid var(--color-border); font-size: 0.9rem; }
+.mh-options li:first-child { border-top: 0; }
+
+.mh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.mh-refresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+/*
+ * The balance form is the owner-analytics one (CostForms), whose rules read --oa-* custom properties that only `.oa` defines,
+ * and `.oa` is a navy theme of its own. Unset, every border and background of the form was invalid: the inputs and the Save
+ * chip drew nothing. Here they map to the app's tokens, so the form follows the hub's theme, light or dark.
+ */
+.mh-enter {
+  --oa-canvas: var(--color-bg);
+  --oa-surface: var(--color-bg);
+  --oa-raised: var(--color-panel);
+  --oa-rule: var(--ds-border-strong, var(--color-border));
+  --oa-ink: var(--color-fg);
+  --oa-dim: var(--color-muted);
+  --oa-blue: var(--ds-focus);
+  --oa-lime: var(--ds-select);
+  --oa-bad: var(--color-fail);
+  --oa-good: var(--color-ok);
+}
+.mh-enter .oa-picker { align-items: flex-end; gap: 0.5rem 0.75rem; padding-top: 0.25rem; }
+.mh-enter .oa-slider { color: var(--color-muted); font-size: 0.85rem; }
+/* 44 px to tap; 1rem text so a phone does not zoom the page on focus. */
+.mh-enter .oa-slider input:not([type="range"]) { min-height: var(--ds-control-md, 44px); padding: 0 0.6rem; font-size: 1rem; }
+.mh-enter .oa-chip {
+  min-height: var(--ds-control-md, 44px);
+  padding: 0 1rem;
+  color: var(--oa-ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mh-enter .oa-chip:disabled { opacity: 0.6; cursor: not-allowed; }
+.mh-enter .oa-chip:focus-visible,
+.mh-enter .oa-slider input:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .mh-enter .oa-chip { transition: none; } .mh-enter .oa-chip:active { transform: none; } }
+.mh-enter summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; font-weight: 500; list-style: none; }
+/* display:flex drops the browser's own disclosure triangle: draw one, turned down while open, so it reads as something that opens. */
+.mh-enter summary::-webkit-details-marker { display: none; }
+.mh-enter summary::before {
+  content: "";
+  flex-shrink: 0;
+  border-block: 0.3rem solid transparent;
+  border-left: 0.4rem solid currentColor;
+  transition: transform 0.15s ease;
+}
+.mh-enter[open] summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .mh-enter summary::before { transition: none; } }
+
+.mh-probes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
+.mh-probes li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; font-size: 0.875rem; }
+
+/* The counts go four across only when their card is wide enough: the failures card is half width from 1280 px. */
+.mh-sec-body { container-type: inline-size; }
+.mh-counts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+@container (min-width: 34rem) { .mh-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.mh-counts div { padding: 0.6rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--ds-r-key, 0.6rem); }
+.mh-counts dt { font-size: 0.75rem; color: var(--color-muted); }
+.mh-counts dd { margin: 0.15rem 0 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-fg); }
+.mh-counts div[data-tone="warn"] dd { color: var(--color-warn); }
+.mh-counts div[data-tone="fail"] dd { color: var(--color-fail); }
+
+/* 768: side by side, the list compact (name, provider, state; the figures are in the detail). */
+@media (min-width: 768px) {
+  .mh-root { grid-template-columns: minmax(15rem, 17rem) minmax(0, 1fr); }
+  .mh-root[data-selected] .mh-list,
+  .mh-root:not([data-selected]) .mh-detail { display: flex; }
+  .mh-back { display: none; }
+  /* The padding keeps a row's focus ring (3px past a 2px gap) inside the scrolling list, which would otherwise clip it. */
+  .mh-list { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 5px; }
+  .mh-selects { grid-template-columns: minmax(0, 1fr); }
+  .mh-row-meta, .mh-row-sub .mh-caps { display: none; }
+  .mh-def { grid-template-columns: 11rem minmax(0, 1fr); gap: 1rem; }
+}
+
+/* 1280: the list shows the figures too. */
+@media (min-width: 1280px) {
+  .mh-root { grid-template-columns: minmax(22rem, 26rem) minmax(0, 1fr); }
+  .mh-row-meta, .mh-row-sub .mh-caps { display: flex; }
+  .mh-row-sub .mh-caps { display: inline-flex; }
+  .mh-detail .mh-model { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; align-items: start; }
+  .mh-detail .mh-model > .mh-model-head,
+  .mh-detail .mh-model > .mh-attention,
+  .mh-detail .mh-model > .mh-sec[data-section="status"],
+  .mh-detail .mh-model > .mh-sec[data-section="price"] { grid-column: 1 / -1; }
+  /* The half-width cards are narrow: the label column shrinks with them. */
+  .mh-detail .mh-sec:not([data-section="status"], [data-section="price"]) .mh-def { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr); gap: 0.75rem; }
+}
