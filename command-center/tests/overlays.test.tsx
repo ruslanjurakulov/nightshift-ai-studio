@@ -111,9 +111,9 @@ describe("command palette", () => {
     render(withI18n(<CommandPalette scope={{ selection: "chronos", orgChannelIds: ["chronos", "old-id"], includeGlobal: false }}
       channelSlugs={{ chronos: "chronos", "old-id": "night-owl-studio" }} />));
     open();
-    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
     fireEvent.change(input, { target: { value: "Octopus" } });
-    await screen.findByRole("button", { name: "Octopus film" });
+    await screen.findByRole("option", { name: "Octopus film" });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(push).toHaveBeenCalledWith("/night-owl-studio/videos/v1");
     expect(load).toHaveBeenCalledWith("videos", ["chronos", "old-id"], expect.any(AbortSignal));
@@ -134,15 +134,15 @@ describe("command palette", () => {
     const palette = (id: string) => withI18n(<CommandPalette scope={{ selection: id, orgChannelIds: [id], includeGlobal: false }} />);
     const { rerender } = render(palette("old"));
     open();
-    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
     fireEvent.change(input, { target: { value: "film" } });
     expect(oldSignal?.aborted).toBe(false);
     rerender(palette("new"));
-    await screen.findByRole("button", { name: "Current studio film" });
+    await screen.findByRole("option", { name: "Current studio film" });
     await act(async () => release({ data: [{ video_id: "old-clip", title: "Previous studio film" }], error: null }));
     expect(oldSignal?.aborted).toBe(true);
     expect(screen.queryByText("Previous studio film")).toBeNull();
-    expect(screen.getByRole("button", { name: "Current studio film" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Current studio film" })).toBeTruthy();
   });
 
   it("retries a failed search without closing the palette", async () => {
@@ -153,13 +153,54 @@ describe("command palette", () => {
     })));
     render(withI18n(<CommandPalette scope={unscopedScope()} />));
     open();
-    const input = within(screen.getByRole("dialog")).getByRole("textbox");
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
     fireEvent.change(input, { target: { value: "Octopus" } });
     const retry = await screen.findByRole("button", { name: dictionaries.en.ux.errorRetry });
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    expect(retry.closest('[role="listbox"]')).toBeNull();
     failed = false;
     fireEvent.click(retry);
-    await screen.findByRole("button", { name: "Octopus film" });
+    await screen.findByRole("option", { name: "Octopus film" });
+    expect(input.getAttribute("aria-expanded")).toBe("true");
     expect(document.activeElement).toBe(input);
+  });
+
+  it("exposes the arrow-highlighted customer search result while focus stays on the search", async () => {
+    const titles = ["Voyager archive chapter seven: Kestrel transmission", "Voyager archive chapter seven: Otter telemetry"];
+    createDataClient.mockReturnValue(searchClient(async (table) => ({
+      data: table === "videos" ? titles.map((title, i) => ({ video_id: `film-${i}`, title })) : [],
+      error: null,
+    })));
+    render(withI18n(<CommandPalette scope={unscopedScope()} />));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Voyager" } });
+    const options = await screen.findAllByRole("option");
+    const list = screen.getByRole("listbox");
+    expect(input.getAttribute("aria-controls")).toBe(list.id);
+    expect(options.map((option) => option.textContent)).toEqual(titles);
+    expect(options.every((option) => option.querySelector(".g3-pal-label"))).toBe(true);
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[0].id);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toBe(options[1]);
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[1].id);
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/chronos/videos/film-1");
+  });
+
+  it("keeps the Studio editor launcher and its Escape behavior", () => {
+    pathname = "/chronos/studio";
+    render(withI18n(<><button type="button">opener</button><CommandPalette scope={unscopedScope()} /></>));
+    const opener = screen.getByRole("button", { name: "opener" });
+    opener.focus();
+    open();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("textbox")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Nightshift Brain" })).toBeTruthy();
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(document.activeElement).toBe(opener);
   });
 
   it("is a labelled modal dialog that opens on the search field", () => {
@@ -190,7 +231,7 @@ describe("command palette", () => {
     // Focus on a result button, not the input: Escape used to do nothing there.
     open();
     const dialog = screen.getByRole("dialog");
-    dialog.querySelectorAll("button")[1].focus();
+    within(dialog).getByRole("button", { name: dictionaries.en.ops.shortcutsClose }).focus();
     fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
