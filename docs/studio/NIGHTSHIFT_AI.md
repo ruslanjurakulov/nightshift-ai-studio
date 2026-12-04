@@ -598,7 +598,10 @@ the segment is left for the next claim.
 `film_studio_off` is the settle reason (`films.pause_reason`) when the platform's or the organization's switch went off during the
 run: nothing new begins (the database refuses `film_begin_take` and a new `film_take_job` with `film_studio_disabled`), a take that
 was about to be sent ends with `error_code = film_studio_off`, and the takes that had not begun are skipped. A task already at the
-vendor is still polled to its end, and a running segment may still be re-claimed for that.
+vendor is still polled to its end, and a running segment may still be re-claimed for that: the worker drives every running take
+through `film_take_job` before it stops (a take whose submit began without a stored task id ends as `worker_lost`, never sent
+again), then settles with `film_studio_off`, capturing only the takes that completed. An assembly is not begun while off: a segment
+whose takes all completed settles with `film_studio_off`, the assembly line released, and a resume prices it.
 
 A take's creative job (`payer = 'film'`) is never shown in the Studio's job feed, never listed by the credit worker's queue, never
 cancellable by a member (`not_found`), notifies nobody, and ends when its take ends.

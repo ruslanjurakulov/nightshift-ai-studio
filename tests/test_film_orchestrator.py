@@ -111,6 +111,8 @@ class FakeDb:
             return {"began": True}
         if self.seg["status"] != "running":
             raise fo.FilmRefused("not_running")
+        if not self.on:  # 0198: a planned take never begins while off (a running one is answered above)
+            raise fo.FilmRefused("film_studio_disabled")
         t["status"] = "running"
         return {"began": True}
 
@@ -584,6 +586,31 @@ class Resume(unittest.TestCase):
         self.assertEqual(h.adapters["vid-clip"].polls, 1)
         self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
         self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_never_resubmits_a_take_whose_paid_call_may_have_reached_the_vendor(self):
+        # submit began but no task id was stored: 0198 hands the job back while off, and the worker must not send it again.
+        db = FakeDb()
+        db.seg["worker"] = "w-0"
+        take = db.takes_[0]
+        take["status"] = "running"
+        job = db.take_job(take["id"], "w-0")
+        db.jobs[job["job_id"]].update(submitting=True, status="running")
+        db.on = False
+
+        h = Harness(db)
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertTrue(all(adapter.submits == 0 for adapter in h.adapters.values()))
+        self.assertEqual([f[2] for f in db.failed], ["worker_lost"])
+        self.assertEqual(db.count("begin_assembly"), 0)
+
+    def test_switch_off_at_reclaim_begins_no_planned_take(self):
+        db = FakeDb()
+        db.on = False
+        out = Harness(db).run()
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual(db.count("begin"), 0)
+        self.assertEqual(db.jobs, {})
 
     def test_switch_off_after_all_takes_finished_releases_the_unstarted_assembly(self):
         db = FakeDb()
