@@ -271,7 +271,6 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   const Notice = readableSearch ? "div" : "li";
   const rows = open && results.map((item, i) => {
     const row = {
-      onMouseEnter: () => setActive(i),
       onClick: () => choose(item),
       className: "g3-pal-row",
       "data-active": i === activeIndex ? "true" : undefined,
@@ -290,9 +289,20 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
           </li>
         )}
         {readableSearch ? (
-          <li {...row} id={`${listId}-${i}`} role="option" aria-selected={i === activeIndex}>{content}</li>
+          <li
+            {...row}
+            id={`${listId}-${i}`}
+            role="option"
+            aria-selected={i === activeIndex}
+            onPointerMove={(event) => {
+              // Keyboard scrolling can put a row under a stationary pointer.
+              if (event.pointerType === "mouse" && (event.movementX || event.movementY)) setActive(i);
+            }}
+          >
+            {content}
+          </li>
         ) : (
-          <li><button {...row} type="button">{content}</button></li>
+          <li><button {...row} type="button" onMouseEnter={() => setActive(i)}>{content}</button></li>
         )}
       </Fragment>
     );
