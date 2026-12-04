@@ -126,8 +126,9 @@ export async function fetchSocialAccount(accountId: string): Promise<SocialAccou
 export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; readFailed: boolean; rows: SocialAccount[] }> {
   if (!orgId) return { available: false, readFailed: false, rows: [] };
   const supabase = await createClient();
-  // No client is a read that could not happen, not a workspace without the feature.
-  if (!supabase) return { available: false, readFailed: true, rows: [] };
+  // No client is a deployment without a database: permanent, so "not available here" (as lib/server/downloads.ts says
+  // it), never a read failure whose Retry cannot succeed.
+  if (!supabase) return { available: false, readFailed: false, rows: [] };
   try {
     const { data, error } = await selectAccounts((cols) =>
       supabase

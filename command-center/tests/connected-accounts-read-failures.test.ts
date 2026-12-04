@@ -107,8 +107,10 @@ describe("readConnectedSocialAccounts", () => {
     expect(await readConnectedSocialAccounts()).toEqual({ available: false, accounts: [] });
   });
 
-  it("counts a missing Supabase client as a failed read, not an empty workspace", async () => {
+  it("treats a missing Supabase client as a permanent 'not set up', not a read to retry (as downloads do)", async () => {
     supabaseClient.mockResolvedValue(null);
-    expect(await fetchSocialAccounts("org-1")).toEqual({ available: false, readFailed: true, rows: [] });
+    expect(await fetchSocialAccounts("org-1")).toEqual({ available: false, readFailed: false, rows: [] });
+    // The account menu then shows the platforms' not-set-up placeholder, not "couldn't load" with a Retry loop.
+    expect(await readConnectedSocialAccounts()).toEqual({ available: true, accounts: [] });
   });
 });
