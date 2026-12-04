@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
 import { STYLE_PRESETS, presetGradient } from "@/lib/stylePresets";
@@ -45,12 +45,14 @@ export function PresetGallery({
   // the "Current" badge is right on first paint, updated on a successful write.
   const [applied, setApplied] = useState<string>(currentStyle.trim());
   const [busy, setBusy] = useState<string | null>(null);
+  const inFlight = useRef(false);
   const [failed, setFailed] = useState<string | null>(null);
 
   async function apply(presetId: string) {
-    if (!canEdit || !channelId || busy) return;
+    if (!canEdit || !channelId || inFlight.current || presetId === applied) return;
     const supabase = createClient();
     if (!supabase) return;
+    inFlight.current = true;
     setBusy(presetId);
     setFailed(null);
     try {
@@ -68,6 +70,7 @@ export function PresetGallery({
     } catch {
       setFailed(presetId);
     } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   }
@@ -101,10 +104,12 @@ export function PresetGallery({
                       <button
                         type="button"
                         onClick={() => apply(p.id)}
-                        disabled={!channelId || busy !== null || isApplied}
-                        className="btn-quiet w-full disabled:opacity-40"
+                        disabled={!channelId}
+                        aria-disabled={busy !== null || isApplied || undefined}
+                        aria-busy={busy === p.id || undefined}
+                        className="btn-quiet w-full disabled:opacity-40 aria-disabled:opacity-40"
                       >
-                        {busy === p.id ? t.studio.applying : isApplied ? t.studio.applied : t.studio.applyBtn}
+                        <span aria-live="polite">{busy === p.id ? t.studio.applying : isApplied ? t.studio.applied : t.studio.applyBtn}</span>
                       </button>
                       {failed === p.id && <p role="alert" className="tnum m-0 text-sm text-[var(--color-fail)]">{t.studio.applyFailed}</p>}
                     </div>
