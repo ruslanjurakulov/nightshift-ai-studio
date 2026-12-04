@@ -20,11 +20,13 @@ import { studioHubUz } from "./studio-hub/uz";
 import { studioCanvasUz } from "./studio-canvas/uz";
 import { studioTimelineUz } from "./studio-timeline/uz";
 import { studioLiveUz } from "./studio-live/uz";
+import { liveNodesUz } from "./live-nodes/uz";
 import { ownerSafetyUz } from "./owner-safety/uz";
 import { confirmSheetsUz } from "./confirm-sheets/uz";
 import { ownerRpcUz } from "./owner-rpc/uz";
 import { marketingUz } from "./marketing/uz";
 import { modelSwitchUz } from "./model-switch/uz";
+import { modelsHubUz } from "./models-hub/uz";
 import { modelBudgetUz } from "./model-budget/uz";
 import { planFinderUz } from "./plan-finder/uz";
 import { billingLedgerUz } from "./billing-ledger/uz";
@@ -90,11 +92,13 @@ export const uz: Dictionary = {
   studioCanvas: studioCanvasUz,
   studioTimeline: studioTimelineUz,
   studioLive: studioLiveUz,
+  liveNodes: liveNodesUz,
   ownerSafety: ownerSafetyUz,
   confirmSheets: confirmSheetsUz,
   ownerRpc: ownerRpcUz,
   marketing: marketingUz,
   modelSwitch: modelSwitchUz,
+  modelsHub: modelsHubUz,
   studioHome: studioHomeUz,
   landingHome: homeUz,
   modelBudget: modelBudgetUz,
@@ -3836,7 +3840,7 @@ export const uz: Dictionary = {
     subtitle: "Tasvirlang, narxni koʻring, yarating. Kreditlar ish davomida band qilinadi va faqat muvaffaqiyatli boʻlsa yechiladi.",
     kindLabel: "Nima yaratiladi",
     toolRowLabel: "Vositalar",
-    kinds: { t2i: "Rasm", t2v: "Video", tts: "Ovoz", sfx: "Tovush", music: "Musiqa", edit: "Tahrirlash", i2v: "Jonlantirish", upscale: "Kattalashtirish", remove_bg: "Fonni olib tashlash", voice_change: "Ovozni almashtirish", dub: "Dublyaj / tarjima", video_upscale: "Video sifatini oshirish", describe: "Tasvirlash", captions: "Subtitrlar", expand: "Rasmni kengaytirish", relight: "Yorugʻlikni oʻzgartirish", erase: "Obyektni oʻchirish", video_edit: "Videoni tahrirlash", video_reframe: "Video shaklini oʻzgartirish", video_remove_bg: "Video fonini olib tashlash" },
+    kinds: { t2i: "Rasm", t2v: "Video", tts: "Ovoz", sfx: "Ovoz effekti", music: "Musiqa", edit: "Tahrirlash", i2v: "Jonlantirish", upscale: "Kattalashtirish", remove_bg: "Fonni olib tashlash", voice_change: "Ovozni almashtirish", dub: "Dublyaj / tarjima", video_upscale: "Video sifatini oshirish", describe: "Tasvirlash", captions: "Subtitrlar", expand: "Rasmni kengaytirish", relight: "Yorugʻlikni oʻzgartirish", erase: "Obyektni oʻchirish", video_edit: "Videoni tahrirlash", video_reframe: "Video shaklini oʻzgartirish", video_remove_bg: "Video fonini olib tashlash" },
     promptLabel: "Tasvirlang",
     voiceTextLabel: "Aytiladigan matn",
     promptPh: {
@@ -3857,6 +3861,7 @@ export const uz: Dictionary = {
       video_edit: "Nimani oʻzgartirish kerak — sahna oqshomdek koʻrinsin, odamlar va harakat qolsin",
       video_reframe: "",
       video_remove_bg: "",
+      sfx: "Ogʻir yogʻoch eshik gʻichirlab ochiladi, keyin boʻgʻiq zarb eshitiladi",
     },
     toolsLabel: "Rasmdan boshlash",
     optional: "ixtiyoriy",
@@ -3877,6 +3882,7 @@ export const uz: Dictionary = {
     looks: { soft: "Yumshoq", warm: "Iliq", cool: "Sovuq", golden_hour: "Oltin soat", dramatic: "Dramatik", studio: "Studiya" },
     lookOrWords: "Yoki yorugʻlikni pastda tasvirlang. Yozganingiz tanlangan yorugʻlikning oʻrnini bosadi.",
     opWords: { expand: "Yangi chetlarda nima bor", relight: "Yorugʻlikni tasvirlang", erase: "Nimani oʻchirish", video_edit: "Nimani oʻzgartirish" },
+    soundWords: { sfx: "Ovozni tasvirlang" },
     expandNote: "Rasm tanlangan shaklga kengaytiriladi, yangi chetlar toʻldiriladi. Natija Kutubxonangizga yangi versiya sifatida saqlanadi. Narx har bir shakl uchun bir xil.",
     relightNote: "Faqat yorugʻlik va soyalar oʻzgaradi. Yorugʻlikni tanlang yoki tasvirlang. Natija Kutubxonangizga yangi versiya sifatida saqlanadi.",
     eraseNote: "Bitta obyektni nomlang: u olib tashlanadi, oʻrni toʻldiriladi; chizish shart emas. Natija Kutubxonangizga yangi versiya sifatida saqlanadi.",
@@ -3969,6 +3975,8 @@ export const uz: Dictionary = {
     snapAuto: "Bu yerda hech bir model {from} yaratmaydi — {to} tanlandi.",
     snapModelDefault: "oʻzining standart qiymati",
     noLength: "{model} bu yerda hech qanday klip davomiyligini taklif qilmaydi, shuning uchun narxini aytib boʻlmaydi. Boshqa model tanlang.",
+    noSoundLength: "{model} bu yerda hech qanday ovoz davomiyligini taklif qilmaydi, shuning uchun narxini aytib boʻlmaydi.",
+    noSoundLengthAuto: "Bu yerda hech bir model ovoz davomiyligini taklif qilmaydi, shuning uchun narxini aytib boʻlmaydi.",
     modelGone: "Soʻralgan model bu vosita uchun mavjud emas, shuning uchun {default} tanlandi.",
     modelGoneNamed: "{model} modeli bu vosita uchun mavjud emas, shuning uchun {default} tanlandi.",
     // Ommaviy namunaning «rasmdan video» havolasi (lib/site/sample-source.ts): uning boshlangʻich rasmi kutubxonaga forma manbasi sifatida qoʻyiladi.
@@ -4031,7 +4039,7 @@ export const uz: Dictionary = {
     dismiss: "Yopish",
     cancel: "Bekor qilish",
     cancelling: "Bekor qilinmoqda…",
-    tabs: { t2i: "Rasm", t2v: "Video", tts: "Ovoz", edit: "Tahrirlash", i2v: "Jonlantirish", upscale: "Kattalashtirish", remove_bg: "Qirqish", voice_change: "Ovozni almashtirish", dub: "Dublyaj / tarjima", video_upscale: "Video sifati", describe: "Tasvirlash", expand: "Kengaytirish", relight: "Yorugʻlik", erase: "Oʻchirish", video_edit: "Video tahriri", video_reframe: "Video shakli", video_remove_bg: "Video foni" },
+    tabs: { t2i: "Rasm", t2v: "Video", tts: "Ovoz", edit: "Tahrirlash", i2v: "Jonlantirish", upscale: "Kattalashtirish", remove_bg: "Qirqish", voice_change: "Ovozni almashtirish", dub: "Dublyaj / tarjima", video_upscale: "Video sifati", describe: "Tasvirlash", expand: "Kengaytirish", relight: "Yorugʻlik", erase: "Oʻchirish", video_edit: "Video tahriri", video_reframe: "Video shakli", video_remove_bg: "Video foni", sfx: "Ovoz effekti" },
     modelChange: "Oʻzgartirish",
     modelChangeLabel: "Modelni oʻzgartirish",
     blocked: {
@@ -4998,6 +5006,7 @@ export const uz: Dictionary = {
       video_edit: "Videoni tahrirlash",
       video_reframe: "Video shakli",
       video_remove_bg: "Videoni qirqish",
+      sfx: "Ovoz effekti",
     },
     toolFrom: {
       t2i: "tavsif boʻyicha",
@@ -5017,6 +5026,7 @@ export const uz: Dictionary = {
       video_edit: "soʻzlar bilan",
       video_reframe: "kesmasdan boshqa shaklga",
       video_remove_bg: "fon olib tashlanadi",
+      sfx: "qisqa ovoz, tavsif boʻyicha",
     },
     voiceStyles: {
       "pNInz6obpgDQGcFmaJgB": "past, hikoya uchun",
@@ -6266,5 +6276,39 @@ export const uz: Dictionary = {
       invalid: "Bu ulanish jarayonni yaroqsiz qiladi.",
     },
     handle: "Port",
+  },
+  editorMusic: {
+    open: "Musiqa yaratish",
+    title: "Bu video uchun musiqa",
+    close: "«Musiqa yaratish»ni yopish",
+    promptLabel: "Bu video uchun musiqani tasvirlang",
+    promptPh: "Iliq akustik gitara va yumshoq pianino, osoyishta va umidli, sekin surʼat",
+    promptHint: "Cholgʻularni, kayfiyatni va surʼatni oddiy soʻzlar bilan ayting. Faqat cholgʻu musiqasi: qoʻshiq va qoʻshiq matnisiz.",
+    disclosure: "Trekni yaratish uchun tavsifingiz musiqa modelini yaratgan kompaniyaga yuboriladi.",
+    synthId: "Google oʻzi yaratgan har bir trekka eshitilmaydigan SynthID suv belgisini qoʻyadi.",
+    model: "Musiqa modeli",
+    madeWith: "{model} yaratadi",
+    make: "Musiqa yaratish",
+    makePriced: "Musiqa yaratish · {n} kredit",
+    needWords: "Avval musiqani tasvirlang, shundan soʻng narxi koʻrsatiladi.",
+    confirm: "Bu trek {n} kreditga yaratilsinmi? Kreditlar yaratilayotgan paytda band qilinadi va faqat muvaffaqiyatli boʻlsa yechiladi.",
+    confirmGo: "Yaratish · {n} kredit",
+    back: "Orqaga",
+    working: "Musiqa yaratilmoqda…",
+    elapsed: "Ishlanmoqda: {now}",
+    workingNote: "Bu bir necha daqiqa olishi mumkin. Panelni yopsangiz ham jarayon toʻxtamaydi: tayyor trek kutubxonangizga tushadi.",
+    reading: "Tayyor trek oʻqilmoqda…",
+    failed: "Musiqa yaratilmadi va taymlaynga hech narsa qoʻshilmadi.",
+    unreadable: "Musiqa yaratildi, lekin uning faylini bu yerda oʻqib boʻlmadi. Uni kutubxonangizdan toping va «Musiqa yoki ovoz qoʻshish» orqali qoʻshing.",
+    full: "Taymlaynda yana bir ovoz uchun joy yoʻq. Bittasini olib tashlang, soʻng musiqa yarating.",
+    fullAfter: "Trek tayyor, lekin taymlaynda yana bir ovoz uchun joy yoʻq. U kutubxonangizda: bitta ovozni olib tashlang, soʻng uni «Musiqa yoki ovoz qoʻshish» orqali qoʻshing.",
+    noSubstitute: "Uning oʻrniga musiqa boshqa hech narsa bilan yaratilmaydi.",
+    lost: "Bu sahifa kutgan musiqa endi topilmadi, shuning uchun hech narsa qoʻshilmadi. Agar trek tayyor boʻlgan boʻlsa, u kutubxonangizda.",
+    pending: "Bu loyiha uchun musiqa hali yaratilmoqda.",
+    pendingShow: "Koʻrsatish",
+    signedOut: "Seansingiz tugadi, shuning uchun bu sahifa musiqani tekshira olmaydi. Qayta kiring: tayyor trek kutubxonangizga tushadi.",
+    stalled: "Musiqa odatdagidan uzoqroq yaratilmoqda yoki sahifa serverga ulana olmayapti. U baribir tayyor boʻlishi mumkin: keyinroq kutubxonangizni tekshiring.",
+    addNow: "Hozir qoʻshish",
+    tryAgain: "Qayta urinish",
   },
 };
