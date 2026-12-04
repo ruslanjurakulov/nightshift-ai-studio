@@ -54,18 +54,18 @@ function inbox(opts: {
 const PRICED: InboxPrice = { state: "priced", credits: 4.5 };
 
 function show(items: ReturnType<typeof inbox>, over: Partial<{ price: InboxPrice; canAct: boolean; locale: "en" | "ru" | "uz" }> = {}) {
-  return render(
-    withI18n(
-      <CommentInbox
-        items={items}
-        channelNames={{ "chan-a": "Night Owl" }}
-        videoTitles={{ "vid-a": "How tides work" }}
-        price={over.price ?? PRICED}
-        canAct={over.canAct ?? true}
-      />,
-      over.locale,
-    ),
+  const screenFor = (current: ReturnType<typeof inbox>) => withI18n(
+    <CommentInbox
+      items={current}
+      channelNames={{ "chan-a": "Night Owl" }}
+      videoTitles={{ "vid-a": "How tides work" }}
+      price={over.price ?? PRICED}
+      canAct={over.canAct ?? true}
+    />,
+    over.locale,
   );
+  const view = render(screenFor(items));
+  return { ...view, updateItems: (current: ReturnType<typeof inbox>) => view.rerender(screenFor(current)) };
 }
 
 let calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }>;
@@ -85,6 +85,58 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("focus after a comment changes", () => {
+  const pending = () => inbox({ comments: [comment(C1)] });
+  const dismissed = () => inbox({ comments: [comment(C1, { status: "dismissed" })] });
+
+  it("moves focus from a successful action to the same comment before its controls change", async () => {
+    const { updateItems } = show(pending());
+    const card = screen.getByRole("article");
+    const button = within(card).getByRole("button", { name: t.inbox.dismiss });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(document.activeElement).toBe(card);
+
+    updateItems(dismissed());
+    expect(card.getAttribute("data-state")).toBe("dismissed");
+    expect(document.activeElement).toBe(card);
+  });
+
+  it("returns to the active filter when the focused comment leaves the filtered view", async () => {
+    const { updateItems } = show(pending());
+    const filter = screen.getByRole("button", { name: t.inbox.filters.todo });
+    fireEvent.click(filter);
+    const button = within(screen.getByRole("article")).getByRole("button", { name: t.inbox.dismiss });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+
+    updateItems(dismissed());
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByText(t.inbox.emptyFiltered)).toBeTruthy();
+    expect(document.activeElement).toBe(filter);
+  });
+
+  it("leaves focus on the new control if someone moves while waiting for the action", async () => {
+    let finish!: (response: Response) => void;
+    answer = () => new Promise((resolve) => { finish = resolve; });
+    const { updateItems } = show(pending());
+    const filters = screen.getByRole("group", { name: t.inbox.filtersLabel });
+    fireEvent.click(within(filters).getByRole("button", { name: t.inbox.filters.todo }));
+    const button = within(screen.getByRole("article")).getByRole("button", { name: t.inbox.dismiss });
+    button.focus();
+    fireEvent.click(button);
+    const newTarget = within(filters).getByRole("button", { name: t.inbox.filters.all });
+    newTarget.focus();
+    finish(await json({ ok: true }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+
+    updateItems(dismissed());
+    expect(document.activeElement).toBe(newTarget);
+  });
 });
 
 describe("hostile text", () => {
