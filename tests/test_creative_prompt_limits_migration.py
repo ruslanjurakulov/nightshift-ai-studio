@@ -372,7 +372,7 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         # 0218 closes the list, or is followed only by 0219 (which refuses to apply without it), 0224 (on its creative_price), 0228 (on
         # 0224's creative_price and 0218's creative_params_problem) and 0230 (which refuses to apply without 0208, out and back with
         # it), in this order: 0218, 0219, 0224, 0228, 0230;
-        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's) and 0239 (on 0236's), last.
+        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's), 0239 (on 0236's) and 0277 (on 0235's check), last.
         self.assertRegex(on_0124, r'"0218_creative_prompt_limits\.sql"(,\s*(#[^\n]*\s*)*"0219_oauth_creative_operator_models\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0224_dated_credit_price\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0228_music_per_request_price\.sql")?'
@@ -380,7 +380,8 @@ class CreativePromptLimitsMigration(unittest.TestCase):
                                   r'(,\s*(#[^\n]*\s*)*"0238_country_list_sale_needs_allow_list\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0235_film_operator_preview\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?'
-                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?$')
+                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?'
+                                  r'(,\s*(#[^\n]*\s*)*"0277_film_no_bytedance\.sql")?$')
         # 0218 before 0224 in every list both are in (0224 sits on 0218's creative_price; put back in this order).
         self.assertLess(on_0124.index('"0218_creative_prompt_limits.sql"'), on_0124.index('"0224_dated_credit_price.sql"'))
         self.assertLess(LAB.index("ON_0156 = (*ON_0156, MIGRATION_0218.name)"),
