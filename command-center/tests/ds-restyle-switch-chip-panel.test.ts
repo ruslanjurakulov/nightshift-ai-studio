@@ -229,7 +229,8 @@ describe("one selection colour across the app: lime, never amber", () => {
   // The amber names and values (the canvas's and the timeline's --amber/--sel are lime by value, but a rule that reads an
   // "amber" name is one theme edit away from painting amber again), and the machine's blue.
   const AMBER = /--ns-amber|--amber\b|--amber-|--ns-select\b|--fs-amber|--ns-warm|#f29a1e|#ffa940|#ffb547|\b255 169 64\b|\b242 154 30\b|\b255 181 71\b/i;
-  const BLUE = /--ns-act\b|--ns-act-|--run\b|--ds-accent|--color-primary|--studio-cta-bg|--ns-cta-bg/;
+  // (--ll-accent / --lt-accent: the live lane's and live timeline's names for --ds-accent; a pressed key read them after the merge.)
+  const BLUE = /--ns-act\b|--ns-act-|--run\b|--ds-accent|--color-primary|--studio-cta-bg|--ns-cta-bg|--ll-accent|--lt-accent/;
   // Decided, each for a stated reason, and nothing else:
   const KEPT: Record<string, string> = {
     // The intelligence map's lit stage is the machine running (its lamp says "run"), not something a person chose.
@@ -298,6 +299,13 @@ describe("one selection colour across the app: lime, never amber", () => {
       ["app/globals.css", '.usage-switch[data-on="true"]'],
       ["app/(app)/app-pages-g2.css", '.g2-switch[aria-checked="true"] .g2-switch-track'],
       ["app/(app)/app-redesign.css", '.studio-seg > button[aria-pressed="true"]'],
+      // Chosen states that arrived from main in the machine's blue (merge of 2026-12-04).
+      ["components/studio-live/studio-live.css", '.lv-scene-media .cv-kbtn[aria-pressed="true"]'],
+      ["components/studio-live/live-lane.css", '.ll-master .cv-kbtn[aria-pressed="true"]'],
+      ["components/studio-live/live-timeline.css", '.lt-piece[aria-pressed="true"]'],
+      ["components/editor/editor-film-workspace.css", '.editor-clip-filters button[aria-pressed="true"]'],
+      ["components/owner-console/owner-console.css", '.oc-audit-present .oa-chip[aria-pressed="true"]'],
+      ["components/owner-console/owner-dashboard.css", '.oc-detail .oa-chip[aria-pressed="true"]'],
     ];
     for (const [f, sel] of want) {
       const decls = rules(read(f)).filter((r) => r.sels.includes(sel)).flatMap((r) => r.decls).filter((d) => PAINT.test(d));
@@ -424,6 +432,13 @@ describe("the timeline's selected clip shows its mark in every state, bright on 
     expect(winner(FILES, clip("is-v1 is-short"), "#c", "::after", "box-shadow")).toBeNull();
   });
 
+  it.each(["is-v1 is-short is-sel", "is-v1 is-draft is-sel"])("a %s clip keeps the outer band and glow: the selection out-ranks the state's box-shadow: none", (cls) => {
+    const w = winner(FILES, clip(cls), "#c", "", "box-shadow")!;
+    expect(w.sel).toBe(".tl-root .tl-lane .tl-clip.is-sel");
+    // The band is 2px at most, so with the 3px ring 2px off the clip the two never merge into one band (and it goes under focus).
+    expect(w.decl).toBe("box-shadow: 0 0 0 2px var(--sel-soft), 0 0 18px -6px var(--sel)");
+  });
+
   it("the edge is the bright lime in both themes (the clips are navy in both), with its dark ink inside", () => {
     const css = read("components/studio-timeline/studio-timeline.css");
     expect([...css.matchAll(/--tl-mark:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#c8ff2e"]);
@@ -465,6 +480,23 @@ describe("focus and selection keep a clean gap", () => {
     expect(ring("components/studio-timeline/studio-timeline.css", ".tl-clip:focus-visible")).toBe("outline: 3px solid var(--focus)");
     expect(ring("components/studio-live/studio-live.css", ".lv-card:focus-visible")).toBe("outline: 3px solid var(--focus)");
     expect(ring("components/studio/studio-explore.css", ".sx .nx-clip-pause:focus-visible")).toBe("outline: 3px solid var(--ds-focus)");
+    // The live board's plan view and the timeline's scene library (both arrived from main with 2px rings).
+    for (const [f, sel] of [
+      ["components/studio-live/studio-live.css", '.plan-switch [role="tab"]:focus-visible'],
+      ["components/studio-live/studio-live.css", ".psc:has(.psc-key:focus-visible)"],
+      ["components/studio-live/studio-live.css", ".plan-controls .react-flow__controls-button:focus-visible"],
+      ["components/studio-live/studio-live.css", ".plan-inline-key:focus-visible"],
+      ["components/studio-live/studio-live.css", ".plan-activity-summary:focus-visible"],
+      ["components/studio-live/live-timeline.css", ".lt-seek:focus-visible"],
+      ["components/studio-timeline/studio-timeline.css", ".tl-scene-library :focus-visible"],
+    ]) expect(ring(f, sel), sel).toBe("outline: 3px solid var(--ds-focus)");
+  });
+
+  it("a chosen live-timeline piece keeps a 1px gap between its inner lime edge and the inset ring", () => {
+    const r = rules(read("components/studio-live/live-timeline.css"));
+    expect(r.find((x) => x.sels.includes('.lt-piece[aria-pressed="true"]'))!.decls).toContain("box-shadow: inset 0 0 0 2px var(--ds-focus)");
+    // The edge is 1-3px in (inside the 1px border); the ring, 2px wide at -6px, is 4-6px in.
+    expect(r.find((x) => x.sels.includes(".lt-piece:focus-visible"))!.decls).toEqual(expect.arrayContaining(["outline: 2px solid var(--text)", "outline-offset: -6px"]));
   });
 });
 
@@ -478,12 +510,18 @@ describe("lime on the canvas means only 'chosen'", () => {
     }
     expect(rules(C).find((r) => r.sels.includes(".cv-lamp.is-warn"))!.decls.join("; ")).toMatch(/--ds-warning/);
     expect(rules(C).find((r) => r.sels.includes(".cv-node.s-needs"))!.decls.join("; ")).toMatch(/--ds-warning/);
+    // A drag is a person's act in progress, not a choice made: the accent, neutral to the selection.
+    for (const sel of [".cv-node.is-dragging", ".cv-node.is-drop", ".cv-ghost", ".react-flow__handle.cv-port.valid::before"]) {
+      expect(rules(C).filter((r) => r.sels.includes(sel)).flatMap((r) => r.decls).join("; "), sel).toMatch(/--ds-accent/);
+    }
   });
   it("the pressed canvas key's edge is the full lime (40% was 1.88:1 on white)", () => {
     expect(rules(C).find((r) => r.sels.includes('.cv-kbtn[aria-pressed="true"]'))!.decls).toContain("border-color: var(--ds-focus)");
   });
-  it("the arrival glow respects reduced motion", () => {
-    expect(rules(C).some((r) => r.at === "@media (prefers-reduced-motion: reduce)" && r.sels.includes(".cv-pill.is-new") && r.decls.includes("animation: none"))).toBe(true);
+  it("the arrival glows respect reduced motion", () => {
+    for (const sel of [".cv-pill.is-new", ".cv-master.is-new .cv-master-btn"]) {
+      expect(rules(C).some((r) => r.at === "@media (prefers-reduced-motion: reduce)" && r.sels.includes(sel) && r.decls.includes("animation: none")), sel).toBe(true);
+    }
   });
 });
 

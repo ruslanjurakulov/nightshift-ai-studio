@@ -500,7 +500,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   pointer-events: none;
 }
 @keyframes cv-flow { to { stroke-dashoffset: -18; } }
-.cv-ghost { fill: none; stroke: var(--run); stroke-width: 2px; stroke-dasharray: 4 6; }
+.cv-ghost { fill: none; stroke: var(--ds-accent); stroke-width: 2px; stroke-dasharray: 4 6; }
 
 /* ── nodes ────────────────────────────────────────────────────────────────── */
 .cv-node {
@@ -526,8 +526,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
    a soft band and the select glow. The focus ring is drawn outside it with a gap, so the two differ by shape. */
 .cv-node.is-sel { border-color: var(--ds-focus); box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--ds-glow-select), var(--lift-2); }
 .cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), 0 26px 50px -16px var(--violet-light); }
-.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--run), var(--lift-3); }
-.cv-node.is-drop { border-color: var(--run); outline: 2px dashed var(--run); outline-offset: 4px; }
+.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--ds-accent), var(--lift-3); }
+.cv-node.is-drop { border-color: var(--ds-accent); outline: 2px dashed var(--ds-accent); outline-offset: 4px; }
 /* The title bar is the handle. */
 .cv-nh { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 12px 8px; cursor: grab; }
 .cv-node.is-dragging .cv-nh { cursor: grabbing; }
@@ -620,7 +620,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-port.t-audio::before { width: 14px; height: 13px; box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .cv-port:hover::before { outline: 2px solid var(--pc); outline-offset: 3px; }
 .react-flow__handle.cv-port.connectingto::before,
-.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--run); outline-offset: 4px; }
+.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--ds-accent); outline-offset: 4px; }
 .cv-port > span { pointer-events: none; }
 
 /* ── minimap: glass, in a corner Fit keeps clear, collapsible ─────────────── */
@@ -1667,8 +1667,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) {
   .cv-fly { display: none; }
   .cv-pill.is-working::after { animation: none; }
-  /* The arrival glow is motion too: the pill simply appears. */
-  .cv-pill.is-new { animation: none; }
+  /* The arrival glows are motion too: the pill and the master simply appear. */
+  .cv-pill.is-new,
+  .cv-master.is-new .cv-master-btn { animation: none; }
 }
 /* A laptop beside the Nightshift AI panel: the heads narrow first. */
 @container (max-width: 720px) {

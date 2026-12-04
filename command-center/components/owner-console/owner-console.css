@@ -666,10 +666,11 @@
   color: var(--color-fg);
   background: var(--color-panel-2);
 }
+/* A chosen filter is a person's mark: the selection lime (SYSTEM.md §4), with the words in the text colour. */
 .oc-audit-present .oa-chip[aria-pressed="true"] {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--color-accent-soft);
+  border-color: var(--ds-focus);
+  color: var(--color-fg);
+  background: var(--ds-select-soft);
 }
 .oc-audit-card .oc-table-controls { align-self: start; width: min(100%, 34rem); }
 .oc-audit-card .oc-table td:not(:first-child) { overflow-wrap: anywhere; }

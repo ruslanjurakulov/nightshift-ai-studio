@@ -182,11 +182,12 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-clip.is-c1 .tl-lb { top: 50%; transform: translateY(-50%); font-weight: 500; color: var(--c); text-shadow: none; }
 /* Selected: the clip's own inner edge, drawn on an overlay above the thumbnails and the label, so no state rule can take it away.
    A trimmed or draft V1 clip (.is-v1.is-short / .is-draft, (0,3,0), box-shadow: none) showed no selection at all when the mark was
-   the clip's own box-shadow, and the thumbnails (inset 18px 0 0) painted over an inset edge. The edge is two-tone: the bright
-   lime (the dark theme's --ds-select) against a navy V1 clip in either theme, where #406a00 was 2.0:1, and the lime's own ink
-   inside it against a pale clip on paper. Not an outline: that is the keyboard's 3px ring, 2px off the clip with a clean gap. */
+   the clip's own box-shadow, and the thumbnails (inset 18px 0 0) painted over an inset edge. The edge is the bright lime (the dark
+   theme's --ds-select) in both themes, because the V1 clips are navy in both: #406a00 (light --sel) is 1.95:1 on the clip's top, #c8ff2e
+   10.6:1. Its own dark ink 1px inside keeps it apart from a pale picture. Outside the clip: a 2px --sel-soft band and the --sel glow;
+   not an outline: that is the keyboard's 3px ring, 2px off the clip, and the band goes while the ring is drawn. */
 .tl-root { --tl-mark: #c8ff2e; --tl-mark-ink: #0a1200; }
-.tl-root .tl-lane .tl-clip.is-sel { box-shadow: 0 0 18px -6px var(--sel); z-index: 3; }
+.tl-root .tl-lane .tl-clip.is-sel { box-shadow: 0 0 0 2px var(--sel-soft), 0 0 18px -6px var(--sel); z-index: 3; }
 .tl-root .tl-lane .tl-clip.is-sel::after {
   content: "";
   position: absolute;
@@ -250,7 +251,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-scene-library .tl-sq { display: grid; place-items: center; width: 44px; background: var(--key); border: 1px solid var(--rule); border-radius: 10px; color: var(--dim); }
 .tl-scene-library .tl-libitem { min-height: 50px; }
 .tl-scene-library .tl-libitem[aria-current="true"] { box-shadow: inset 3px 0 var(--t-video); }
-.tl-scene-library :focus-visible, .tl-search:focus-within { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+.tl-scene-library :focus-visible, .tl-search:focus-within { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
 .tl-scene-library .tl-search input:focus-visible { outline: 0; }
 .tl-scene-library .tl-liblist { overscroll-behavior: contain; }
 

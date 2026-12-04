@@ -69,7 +69,7 @@
 
 .lt-seek::-webkit-slider-thumb { width: 1px; height: 1px; appearance: none; }
 .lt-seek::-moz-range-thumb { width: 1px; height: 1px; border: 0; background: transparent; }
-.lt-seek:focus-visible { outline: 2px solid var(--lt-accent); outline-offset: -3px; }
+.lt-seek:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
 
 .lt-track {
   position: relative;
@@ -107,8 +107,12 @@ button.lt-piece { cursor: pointer; }
 .lt-audio .lt-piece[data-state="landed"] { --lt-piece-color: #348568; }
 .lt-music { --lt-piece-color: #9868d7; }
 .lt-piece[data-planned="true"], .lt-piece[data-basis="requested"] { border-style: dashed; }
-.lt-piece[aria-pressed="true"] { z-index: 2; box-shadow: inset 0 0 0 2px var(--lt-accent); }
-.lt-piece:focus-visible { z-index: 3; outline: 2px solid var(--text); outline-offset: -3px; }
+/* Chosen: the selection lime as the piece's inner edge (1-3px in from the border edge). A ring outside a piece would be cut by
+   the scroller (.lt-scroll clips) and run under the sticky track label at the start, so the keyboard's ring sits inside, 4-6px
+   in: a 1px gap from the edge, so the two differ by shape, and at most 1px into the text box (it starts 5px in). It stays 2px: a 3px
+   ring would have to reach 7px in, 2px over the text. */
+.lt-piece[aria-pressed="true"] { z-index: 2; box-shadow: inset 0 0 0 2px var(--ds-focus); }
+.lt-piece:focus-visible { z-index: 3; outline: 2px solid var(--text); outline-offset: -6px; }
 
 .lt-thumb {
   position: absolute;
