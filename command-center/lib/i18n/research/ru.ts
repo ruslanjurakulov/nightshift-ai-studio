@@ -45,6 +45,7 @@ export const researchRu: ResearchDictionary = {
   lastFailed: "Последнее обновление не завершилось.",
   status: {
     no_data: "Пока ничего не получено. Нажмите «Обновить».",
+    no_data_viewer: "Данные пока не получены.",
     not_connected: "Этот канал ещё не подключён к YouTube.",
     budget_exhausted: "Дневной лимит исследований исчерпан.",
     not_enabled: "Исследование для этого рабочего пространства ещё не включено. Его включает оператор платформы.",
@@ -111,6 +112,7 @@ export const researchRu: ResearchDictionary = {
     already: "Уже в списке.",
     count: "{n} из {max}",
     empty: "Конкурентов пока нет. Добавьте каналы, с которыми хотите сравнивать.",
+    emptyViewer: "Конкурентов пока не добавили.",
     pending: "Проверяем в YouTube…",
     notAsked: "Ещё не проверено. Нажмите «Обновить», чтобы проверить.",
     lookupFailed: "YouTube не смог найти этот канал; проверьте ссылку или удалите его.",
@@ -132,6 +134,7 @@ export const researchRu: ResearchDictionary = {
     searching: "Запрашиваем…",
     recentLabel: "Недавние темы",
     empty: "Найдите тему, чтобы увидеть, какие каналы YouTube показывает по ней.",
+    emptyViewer: "Тема не выбрана.",
     noResults: "YouTube не показал каналов по этой теме.",
     resultsFor: "Результаты по теме «{topic}»",
     noDataYet: "По этой теме ещё ничего не получено. Нажмите «Найти».",

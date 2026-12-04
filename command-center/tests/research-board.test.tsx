@@ -337,6 +337,16 @@ describe("competitors", () => {
 });
 
 describe("refresh and topic search", () => {
+  it("describes empty research panels for a viewer with disabled editor controls", () => {
+    show(props({ canEdit: false, own: parsePanel(answer("no_data", null, { fetched_at: null }), parseOwn) }));
+    const own = within(screen.getByTestId("research-own"));
+    expect(own.getByText(en.status.no_data_viewer)).toBeTruthy();
+    expect(own.queryByText(en.status.no_data)).toBeNull();
+    expect((own.getByRole("button", { name: /Refresh/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(screen.getByTestId("research-competitors")).getByText(en.competitors.emptyViewer)).toBeTruthy();
+    expect(within(screen.getByTestId("research-topic")).getByText(en.topic.emptyViewer)).toBeTruthy();
+  });
+
   it("a refresh press says it was asked; a refusal says why", async () => {
     const fetchMock = vi.fn()
       .mockImplementationOnce(() => json({ ok: true, status: "queued", request_id: 1 }))

@@ -45,6 +45,7 @@ export const researchUz: ResearchDictionary = {
   lastFailed: "Oxirgi yangilash tugamadi.",
   status: {
     no_data: "Hali hech narsa olinmagan. «Yangilash»ni bosing.",
+    no_data_viewer: "Hali maʼlumot olinmagan.",
     not_connected: "Bu kanal hali YouTubeʼga ulanmagan.",
     budget_exhausted: "Bugungi tadqiqot limiti tugadi.",
     not_enabled: "Bu ish maydoni uchun tadqiqot hali yoqilmagan. Uni platforma operatori yoqadi.",
@@ -111,6 +112,7 @@ export const researchUz: ResearchDictionary = {
     already: "Roʻyxatda bor.",
     count: "{n} / {max}",
     empty: "Hali raqiblar yoʻq. Solishtirmoqchi boʻlgan kanallarni qoʻshing.",
+    emptyViewer: "Hali raqiblar qoʻshilmagan.",
     pending: "YouTubeʼda tekshirilmoqda…",
     notAsked: "Hali tekshirilmagan. Tekshirish uchun «Yangilash»ni bosing.",
     lookupFailed: "YouTube bu kanalni topa olmadi; havolani tekshiring yoki uni olib tashlang.",
@@ -132,6 +134,7 @@ export const researchUz: ResearchDictionary = {
     searching: "Soʻralmoqda…",
     recentLabel: "Soʻnggi mavzular",
     empty: "YouTube qaysi kanallarni koʻrsatishini bilish uchun mavzuni qidiring.",
+    emptyViewer: "Mavzu tanlanmagan.",
     noResults: "YouTube bu mavzu boʻyicha kanal koʻrsatmadi.",
     resultsFor: "«{topic}» boʻyicha natijalar",
     noDataYet: "Bu mavzu boʻyicha hali hech narsa olinmagan. «Qidirish»ni bosing.",

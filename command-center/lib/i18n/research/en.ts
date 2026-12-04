@@ -43,6 +43,7 @@ export const researchEn = {
   lastFailed: "The last refresh did not finish.",
   status: {
     no_data: "Nothing fetched yet. Press Refresh.",
+    no_data_viewer: "No data has been fetched yet.",
     not_connected: "This channel is not connected to YouTube yet.",
     budget_exhausted: "Today's research budget is used.",
     not_enabled: "Research isn't switched on for this workspace yet. The platform operator turns it on.",
@@ -109,6 +110,7 @@ export const researchEn = {
     already: "Already in the list.",
     count: "{n} of {max}",
     empty: "No competitors yet. Add the channels you want to compare with.",
+    emptyViewer: "No competitors have been added.",
     pending: "Checking with YouTube…",
     notAsked: "Not checked yet. Press Refresh to check it.",
     lookupFailed: "YouTube could not look this one up; check the link or remove it.",
@@ -130,6 +132,7 @@ export const researchEn = {
     searching: "Asking…",
     recentLabel: "Recent topics",
     empty: "Search a topic to see which channels YouTube lists for it.",
+    emptyViewer: "No topic selected.",
     noResults: "YouTube listed no channels for this topic.",
     resultsFor: "Results for “{topic}”",
     noDataYet: "Nothing fetched for this topic yet. Press Search.",

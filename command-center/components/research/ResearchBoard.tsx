@@ -213,7 +213,7 @@ function StatusNote({ ctx, panel, empty }: { ctx: Ctx; panel: Panel<unknown>; em
   }
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <p className="m-0">{empty ?? r.status.no_data}</p>
+      <p className="m-0">{empty ?? (ctx.canEdit ? r.status.no_data : r.status.no_data_viewer)}</p>
       {remedy && <p className="m-0 text-[var(--color-muted)]">{remedy}</p>}
     </div>
   );
@@ -600,7 +600,7 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
           })}
         </ul>
       ) : (
-        <StatusNote ctx={ctx} panel={panel} empty={r.competitors.empty} />
+        <StatusNote ctx={ctx} panel={panel} empty={ctx.canEdit ? r.competitors.empty : r.competitors.emptyViewer} />
       )}
     </Card>
   );
@@ -624,6 +624,8 @@ function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel:
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   const busy = submitting || reading;
   const d = panel.data;
+  const emptyTopic = ctx.canEdit ? r.topic.empty : r.topic.emptyViewer;
+  const missingTopic = ctx.canEdit ? r.topic.noDataYet : r.status.no_data_viewer;
 
   if (topicQuery !== previousTopic) {
     setPreviousTopic(topicQuery);
@@ -736,9 +738,9 @@ function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel:
           )}
         </div>
       ) : topicQuery || panel.status !== "ok" ? (
-        <StatusNote ctx={ctx} panel={panel} empty={topicQuery ? r.topic.noDataYet : r.topic.empty} />
+        <StatusNote ctx={ctx} panel={panel} empty={topicQuery ? missingTopic : emptyTopic} />
       ) : (
-        <p className="m-0 text-sm text-[var(--color-muted)]">{r.topic.empty}</p>
+        <p className="m-0 text-sm text-[var(--color-muted)]">{emptyTopic}</p>
       )}
     </Card>
   );
