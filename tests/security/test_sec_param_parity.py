@@ -481,7 +481,10 @@ def test_every_model_and_capability_has_a_base_request_that_reaches_the_vendor_c
         reached = r["quote"] is None and (r["worker"] is None or r["file_dependent"])
         if _is_g1(mr.get(m), cap) and not _g1_fixed():
             reached = r["quote"] is None   # G1: the worker refuses every such job until #999 (see the xfail below)
-        if _exempt(m, cap) and reached:
+        # Only a conclusive pass proves an exempt pair exercisable. A refusal of the stand-in file (file_dependent: no ffmpeg on
+        # CI's security job, so the lab video is not a real clip) says nothing either way; counting it as "reached" made the three
+        # generic-video placeholders look stale on CI only.
+        if _exempt(m, cap) and r["quote"] is None and r["worker"] is None:
             stale.append(f"{m}/{cap}")
         elif not _exempt(m, cap) and not reached:
             dead.append(f"{m}/{cap}: quote {r['quote']} worker {r['worker']}")
