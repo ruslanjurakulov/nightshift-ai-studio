@@ -9,7 +9,7 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
 import type { FilmModelChoice } from "@/lib/films-models";
-import { clock, type FilmView } from "@/lib/films";
+import { FILM_MAX_RENDER_SECONDS, clock, type FilmView } from "@/lib/films";
 import { StationTrack } from "@/components/films/StationTrack";
 import { FilmTimeline } from "@/components/films/FilmTimeline";
 import { SceneBoard } from "@/components/films/SceneBoard";
@@ -397,6 +397,7 @@ export function CanvasView({
       limits={limits}
       problems={filmProblems}
       readOnly={readOnly}
+      resolutionEditable={p.resolutionEditable && !aiBusy}
       pictures={pictures}
       characters={characters}
       onSettings={p.changeSettings}
@@ -608,7 +609,7 @@ export function CanvasView({
           )}
         </aside>
 
-        <FilmTimeline t={t} scenes={draft.scenes} selected={selected} target={draft.settings.targetSeconds} max={limits.max_film_seconds} onSelect={openScene} />
+        <FilmTimeline t={t} scenes={draft.scenes} selected={selected} target={draft.settings.targetSeconds} max={Math.min(limits.max_film_seconds, FILM_MAX_RENDER_SECONDS)} onSelect={openScene} />
 
         <div className="fs-inline-only fs-inspector fs-narrow-project">{project}</div>
         <div className="fs-dock fs-dock-narrow fs-inline-only" role="region" aria-label={t.dock.label}>

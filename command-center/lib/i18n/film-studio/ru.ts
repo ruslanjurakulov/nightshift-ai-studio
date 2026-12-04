@@ -236,6 +236,7 @@ export const filmStudioRu: FilmStudioDictionary = {
     outputResolution: "Разрешение фильма",
     defaultResolution: "1080p (по умолчанию)",
     unsupportedResolution: "{resolution} (не поддерживается)",
+    resolutionNotOffered: "{resolution} больше не предлагается. Выберите 720p, 768p или 1080p.",
     sourceTopic: "Тема",
     sourceScript: "Сценарий",
     keyboardHint: "Клавиши: стрелки — между сценами, Home и End — в начало и конец, Enter открывает, Esc закрывает.",
@@ -373,6 +374,7 @@ export const filmStudioRu: FilmStudioDictionary = {
     empty: "Сцены появятся здесь, когда вы их добавите.",
     total: "{planned} из {max} максимум · цель {target}",
     label: "Таймлайн: сцен {n}, запланировано {planned}",
+    overRenderLimit: "Сцены в сумме длятся {planned}; фильм можно сделать длиной не более {max}. Сократите сцены, прежде чем узнавать цену.",
   },
 
   problems: {

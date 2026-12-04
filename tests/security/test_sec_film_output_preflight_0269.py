@@ -8,8 +8,8 @@ import pytest
 import sec_db
 from modules import film_timeline as ft
 from test_sec_film_e2e_lab import adapters, lab  # noqa: F401
-from test_sec_film_resume_0215 import assembly_failed, rerun, resume, rquote
-from test_sec_films_money import SCENES, SETTINGS, a, db, no_live_segment  # noqa: F401
+from test_sec_film_resume_0215 import assembly_failed, positions, rerun, resume, rquote
+from test_sec_films_money import SCENES, SETTINGS, a, db, err, no_live_segment  # noqa: F401
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -129,9 +129,16 @@ def test_worker_releases_a_legacy_queue_hold_without_sending_any_take(db, a, lab
     assert db.film_row(film) == ("draft", "film_output_format")
 
 
-def _film_price_md5(c):
+def _md5(c, sig):
     return c.execute("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
-                     "where oid = 'public.film_price(public.films)'::regprocedure").fetchone()[0]
+                     "where oid = %s::regprocedure", [sig]).fetchone()[0]
+
+
+def _film_price_md5(c):
+    # Both bodies move together: film_price's md5 stands for the pair, save_film's is asserted beside it.
+    pair = (_md5(c, "public.film_price(public.films)"), _md5(c, "public.save_film(uuid, integer, jsonb)"))
+    assert pair in ((sec_db.FILM_PRICE_0269, sec_db.SAVE_FILM_0269), (sec_db.FILM_PRICE_0239, sec_db.SAVE_FILM_0166)), pair
+    return pair[0]
 
 
 def test_the_file_and_its_rollback_are_idempotent_and_refuse_a_hand_changed_body(db):
@@ -151,7 +158,8 @@ def test_the_file_and_its_rollback_are_idempotent_and_refuse_a_hand_changed_body
             assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
             body = c.execute("select pg_get_functiondef('public.film_price(public.films)'::regprocedure)").fetchone()[0]
             c.execute(body.replace("-- 0269: match", "-- 0269 (by hand): match", 1))
-            for text, words in ((migration, "0269 found a film_price()"), (rollback, "rollback 0269 found a film_price()")):
+            for text, words in ((migration, "0269 found a public.film_price(public.films)"),
+                                (rollback, "rollback 0269 found a public.film_price(public.films)")):
                 c.execute("savepoint s")
                 with pytest.raises(psycopg.Error) as e:
                     c.execute(text)
@@ -159,3 +167,71 @@ def test_the_file_and_its_rollback_are_idempotent_and_refuse_a_hand_changed_body
                 c.execute("rollback to savepoint s")
         finally:
             c.rollback()
+
+
+# ── a paused film the quote now refuses ──────────────────────────────────────────────────────────────────────────────────────
+
+def _paused_before_0269(db, a, settings=None, scenes=None):
+    """A film started and paused (paid takes) while 0269 was not there to refuse it: the state 0269 must not strand."""
+    db.su(sec_db.ROLLBACK_0269.read_text(encoding="utf-8"))
+    try:
+        fid = db.film(a, settings=settings or SETTINGS, **({"scenes": scenes} if scenes else {}))
+        seg = db.quoted_start(a, fid)
+        assert db.claim("w-1")["id"] == seg["id"]
+        pos = positions(db, fid)
+        # test_sec_film_resume_0215.paused's shape: scene 2's clip fails twice, everything else is made and paid.
+        for t in db.takes(seg["id"]):
+            tid, kind, scene = str(t[0]), t[1], t[2]
+            if kind == "clip" and pos[str(scene)] == 1:
+                db.begin(tid, "w-1")
+                retry = db.fail(tid, "provider_error", "w-1")["retry_take_id"]
+                db.begin(retry, "w-1")
+                db.fail(retry, "provider_error", "w-1")
+            else:
+                db.make(a, tid, kind, "w-1")
+        out = db.settle(seg["id"], "takes_failed", "w-1")
+        assert out["settled"] is True and db.film_row(fid)[0] == "paused", out
+    finally:
+        db.su(sec_db.MIGRATION_0269.read_text(encoding="utf-8"))
+    return fid, seg
+
+
+def test_a_paused_2k_film_changes_only_its_resolution_and_then_resumes_priced(db, a):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "2k"})
+    refused = rquote(db, a.admin, fid)
+    assert refused["priced"] is False and refused["quote_id"] is None
+    assert [r["reason"] for r in refused["refusals"]] == ["film_output_format"]
+    holds = db.holds(a.org)
+    # Anything else on a paused film stays refused, alone or beside the resolution.
+    for patch in ({"title": "Another"}, {"resolution": "1080p", "title": "Another"}, {"aspect": "9:16"}):
+        _code, word, _ = err(lambda: db.save(a.editor, fid, db.version(fid), patch))
+        assert word == "film_not_editable", (patch, word)
+    version = db.version(fid)
+    db.save(a.editor, fid, version, {"resolution": "1080p"})
+    assert db.su("select resolution, status, version from public.films where id = %s", [fid])[0] == ("1080p", "paused", version + 1)
+    assert db.holds(a.org) == holds  # a save moves no money
+    q = rquote(db, a.admin, fid)
+    assert q["priced"] and q["quote_id"], q["refusals"]
+    assert resume(db, a.admin, fid, q["quote_id"])["ok"] is True
+
+
+def test_a_viewer_cannot_change_a_paused_films_resolution(db, a):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "4k"})
+    _code, word, _ = err(lambda: db.save(a.viewer, fid, db.version(fid), {"resolution": "1080p"}))
+    assert word == "forbidden", word
+    assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "4k"
+
+
+def test_a_paused_film_over_600_seconds_is_told_to_archive_and_nothing_is_held(db, a):
+    scenes = [{**SCENES[0], "planned_seconds": 20, "shot_count": 2, "narration": ""} for _ in range(30)]
+    scenes[-1] = {**scenes[-1], "planned_seconds": 21, "shot_count": 3}
+    rich = db.new_org(credits=3000)  # 601 s of takes is far past the lab's usual 100 credits
+    fid, _seg = _paused_before_0269(db, rich, scenes=scenes)
+    holds = db.holds(rich.org)
+    q = rquote(db, rich.admin, fid)
+    assert q["priced"] is False and q["quote_id"] is None
+    assert [r["reason"] for r in q["refusals"]] == ["film_too_long_to_finish"]
+    assert "archive" in q["refusals"][0]["detail"]
+    _code, word, _ = err(lambda: db.save(rich.editor, fid, db.version(fid), {"scenes": scenes[:-1]}))
+    assert word == "film_not_editable", word  # the scenes of a paused film still never change
+    assert db.holds(rich.org) == holds

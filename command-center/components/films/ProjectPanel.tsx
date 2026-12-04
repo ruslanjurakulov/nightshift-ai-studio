@@ -8,8 +8,10 @@ import { lengthText as lengthFor } from "@/components/films/lengthText";
 import {
   FILM_ASPECTS,
   FILM_LANGUAGES,
+  FILM_DEFAULT_RESOLUTION,
   FILM_OUTPUT_RESOLUTIONS,
   REF_KINDS,
+  draftWarnings,
   TARGET_SECONDS,
   type Film,
   type FilmAspect,
@@ -42,6 +44,7 @@ export function ProjectPanel({
   limits,
   problems,
   readOnly,
+  resolutionEditable = false,
   pictures,
   characters,
   onSettings,
@@ -55,6 +58,8 @@ export function ProjectPanel({
   limits: FilmLimits;
   problems: Problem[];
   readOnly: boolean;
+  /** A paused film: only its output resolution may change (0269's save_film), so this one field stays open while the rest is read-only. */
+  resolutionEditable?: boolean;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   onSettings: (patch: Partial<SettingsDraft>, field: string) => void;
@@ -64,8 +69,10 @@ export function ProjectPanel({
   const has = (code: Problem["code"]) => problems.some((p) => p.code === code);
   // A saved target that is not one of the offered lengths (another client set it) stays selectable as itself.
   const lengths = [...new Set<number>([...TARGET_SECONDS, settings.targetSeconds])].sort((a, b) => a - b);
-  const resolution = (settings.resolution === undefined ? film.resolution : settings.resolution) ?? "";
-  const legacyResolution = resolution !== "" && !FILM_OUTPUT_RESOLUTIONS.some((r) => r === resolution);
+  // No saved resolution renders at the default, so the default is shown as chosen rather than as a second, blank "1080p" entry.
+  const saved = settings.resolution === undefined ? film.resolution : settings.resolution;
+  const resolution = saved ?? FILM_DEFAULT_RESOLUTION;
+  const legacyResolution = draftWarnings(saved, []).some((w) => w.code === "resolution_not_offered");
 
   return (
     <>
@@ -136,20 +143,30 @@ export function ProjectPanel({
               ))}
             </select>
           </div>
-          <div className="fs-field">
+          <div className="fs-field" data-bad={legacyResolution ? "true" : undefined}>
             <label htmlFor={`${id}-resolution`}>{t.canvas.outputResolution}</label>
             <select
               id={`${id}-resolution`}
               className="ns-field"
               value={resolution}
-              disabled={readOnly}
+              disabled={readOnly && !resolutionEditable}
               aria-invalid={legacyResolution || undefined}
-              onChange={(e) => onSettings({ resolution: e.target.value || null }, "resolution")}
+              aria-describedby={legacyResolution ? `${id}-resolution-bad` : undefined}
+              // Choosing the default on a film that never chose one keeps it unset: nothing to save, and no change of meaning.
+              onChange={(e) => onSettings({ resolution: e.target.value === FILM_DEFAULT_RESOLUTION && film.resolution === null ? null : e.target.value }, "resolution")}
             >
               {legacyResolution && <option value={resolution} disabled>{fmt(t.canvas.unsupportedResolution, { resolution })}</option>}
-              <option value="">{t.canvas.defaultResolution}</option>
-              {FILM_OUTPUT_RESOLUTIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+              {FILM_OUTPUT_RESOLUTIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r === FILM_DEFAULT_RESOLUTION ? t.canvas.defaultResolution : r}
+                </option>
+              ))}
             </select>
+            {legacyResolution && (
+              <p className="fs-bad" id={`${id}-resolution-bad`}>
+                {fmt(t.canvas.resolutionNotOffered, { resolution })}
+              </p>
+            )}
           </div>
         </div>
         {film.sourceText.trim() && (

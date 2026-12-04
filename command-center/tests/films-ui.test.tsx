@@ -372,7 +372,9 @@ describe("the canvas", () => {
 
   it("the timeline is as long as the planned scenes and reads them against the target and the ceiling", () => {
     canvas();
-    expect(screen.getByTestId("fs-total").textContent).toBe("0:16 of 20:00 at most · target 5:00");
+    // The ceiling is what the assembly renders (0269's 10:00), not film_limits' 20:00 a draft may still be saved at.
+    expect(screen.getByTestId("fs-total").textContent).toBe("0:16 of 10:00 at most · target 5:00");
+    expect(screen.queryByTestId("fs-over-render-limit")).toBeNull();
     fireEvent.click(within(screen.getByTestId("fs-timeline")).getByRole("button", { name: "Scene 2, 0:08" }));
     expect(within(screen.getByTestId("fs-board")).getAllByRole("option")[1].getAttribute("aria-selected")).toBe("true");
   });

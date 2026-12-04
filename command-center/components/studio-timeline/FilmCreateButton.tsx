@@ -13,6 +13,7 @@ import {
   ALREADY_STARTED_WORDS,
   blockRemedy,
   isProviderDown,
+  quoteLineText,
   startReasonText,
   startRemedy,
   useFilmStart,
@@ -160,14 +161,14 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     }
   };
 
-  const blockLine = (r: BlockReason): ReactNode => {
+  const blockLine = (r: BlockReason, q: FilmQuote | null): ReactNode => {
     if (r.kind === "no_quote") return k.noQuote;
     if (r.kind === "not_admin") return c.notAdmin;
     // A model that is down is said by ProviderUnavailable, beside the list.
     if (r.kind === "unpriced") {
       if (r.needsClipModel) return k.clipModelNeeded;
       if (isProviderDown(r.word)) return null;
-      const text = reasonText(r.word) ?? k.unpriced.other;
+      const text = quoteLineText(r.word, dicts, q) ?? k.unpriced.other;
       // The database names what it checked ("Eleven v3 does not speak Uzbek"): shown under the reason for a voice's language, where
       // "choose another voice model" alone does not say which one failed.
       const detail = r.detail && r.word !== null && VOICE_LANGUAGE_WORDS.includes(r.word) ? r.detail : null;
@@ -200,7 +201,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     case "blocked": {
       const onlyNoQuote = state.reasons.length === 1 && state.reasons[0].kind === "no_quote";
       key = onlyNoQuote ? { label: k.getPrice, enabled: true, onClick: recheck } : { label: k.create, credits: null, enabled: false, onClick: press };
-      const lines = state.reasons.map(blockLine).filter((l) => l !== null);
+      const lines = state.reasons.map((r) => blockLine(r, state.quote)).filter((l) => l !== null);
       note = (
         <>
           <span className="block">{k.blockedTitle}</span>

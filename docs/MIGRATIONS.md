@@ -3605,19 +3605,35 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
 - **Why.** 0166 lets a film save up to 1200 s of scenes and a master resolution of 480p, 2k or 4k, but the renderer
   (`modules/film_timeline.py`) makes only 16:9, 9:16 or 1:1 at 720p, 768p or 1080p, and at most 600 s (`MAX_FILM_S`, the
   longest assembly measured). Such a film was quoted, held, and its takes were sent and captured before `build_cut` refused it.
-- **Change.** One marked hunk in 0239's `film_price`, in front of the assembly line: `film_output_format` for an unsupported
-  master format, `film_too_long` for more than 600 s of scenes (600 is priced, 601 is not). The line is unpriced, so the quote
-  has no total and no quote ID (never 0). `quote_film`, `start_film`, `film_resume_price` and the resume start all price through
-  `film_price`, and both starts price again before `reserve_credits`, so a quote stored before 0269 cannot reserve anything.
-  Per-clip resolution is not asked: a take's own size is scaled into the master frame.
+- **film_price.** One marked hunk in 0239's body, in front of the assembly line: `film_output_format` for an unsupported
+  master format; `film_too_long` for more than 600 s of scenes on a draft (600 is priced, 601 is not); and
+  `film_too_long_to_finish` on a paused film, whose scenes cannot change once takes exist, so its remedy is to archive it (the
+  takes made stay in the library). The line is unpriced, so the quote has no total and no quote ID (never 0). `quote_film`,
+  `start_film`, `film_resume_price` and the resume start all price through `film_price`, and both starts price again before
+  `reserve_credits`, so a quote stored before 0269 cannot reserve anything. Per-clip resolution is not asked: a take's own size
+  is scaled into the master frame.
+- **save_film.** One marked hunk in 0166's body: a paused film accepts a patch whose only key is `resolution` (editors and up,
+  as any save). Without it, a paused 2k film could neither resume nor be fixed. The save bumps the version, so an older resume
+  quote is refused and the next one prices the new resolution. Nothing else of a paused film changes.
 - **Worker.** For a segment queued before 0269, `FilmOrchestrator` asks the same two questions before any new take: it sends no
   new take, still polls a take a provider already accepted, and settles the segment with the reason. Credits held for takes never
   sent are released; a take the provider already made is captured under the usual rules (it stays usable once the film is fixed).
-- **Dashboard.** The project settings show the saved output resolution (an unsupported saved value stays visible, marked) and
-  offer 720p, 768p and 1080p; the quote names both refusals with their remedy in en, ru and uz.
-- **Requires** 0239; its drift guard accepts only 0239's `film_price` (md5 `02016cc4…`) or its own (`ef076470…`), and its last
-  block asserts the body, SECURITY DEFINER, the pinned search_path and that no API role may execute it.
-- **Undo.** `docs/sql/rollback_0269_film_output_preflight.sql` puts 0239's body back byte for byte; run it before rolling back or
-  replaying 0239.
+- **Dashboard.** Nothing longer than 600 s is offered: the new-project and project lengths stop at 10 minutes (a saved 15 or
+  20 minute target stays selectable as itself), the timeline reads the total against 10:00 and warns past it without blocking a
+  save, and the Brain never plans more than 600 s (`lib/filmRenderLimit.ts`, pinned to the Python by
+  `tests/test_film_output_preflight_migration.py`). The project settings show the saved output resolution (an unsupported value
+  stays visible and is marked, with what to choose instead) and offer 720p, 768p and 1080p; a paused film keeps that one field
+  open. Both start keys (the Brain's Create and the timeline's Assemble) say each refusal with the same sentence in en, ru and uz,
+  with the scenes' total for `film_too_long` and a link to the project.
+- **Not covered.** A start refused here has already counted against the hourly start limit (`film_take_rate` runs before
+  `film_price` in `start_film`); moving the check into `film_precheck` would patch two more bodies. **Owner follow-up:**
+  `film_limits().max_film_seconds` and `films_format_check` still allow 1200 s and 480p/2k/4k, for the rows that already exist;
+  narrowing them is a later, separate migration once those rows are dealt with.
+- **Requires** 0239 and 0166; its drift guard accepts only 0239's `film_price` (md5 `02016cc4…`) or its own (`a7c7cf53…`), and
+  0166's `save_film` (`f1352391…`) or its own (`ca498dd7…`). Its last block asserts both bodies, SECURITY DEFINER, the pinned
+  search_path and the grants (no API role on `film_price`; `authenticated` only on `save_film`).
+- **Undo.** `docs/sql/rollback_0269_film_output_preflight.sql` puts both bodies back byte for byte and checks the same end state;
+  run it before rolling back or replaying 0239 or 0166.
 - **Tests.** `tests/test_film_output_preflight_migration.py`, `tests/test_film_orchestrator.py` (`Stops`),
-  `tests/security/test_sec_film_output_preflight_0269.py`, `command-center/tests/film-output-resolution.test.tsx`.
+  `tests/security/test_sec_film_output_preflight_0269.py`, `tests/security/test_sec_film_output_preflight_0269_breach.py`,
+  `command-center/tests/film-output-resolution.test.tsx`, `film-create-button.test.tsx`, `studio-timeline-ui.test.tsx`.

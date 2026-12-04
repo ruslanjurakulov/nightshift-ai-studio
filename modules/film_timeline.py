@@ -501,7 +501,7 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
         if n == 1 and sc.get("first_frame") == "previous":
             raise FilmTimelineRefused("invalid_scene", "scene 1 cannot continue a previous scene", n)
 
-    seconds = sum(s["planned_seconds"] for s in ordered)
+    seconds = sum(int(s["planned_seconds"]) for s in ordered)
     check_film_duration(seconds)
     total_ms = seconds * 1000
 

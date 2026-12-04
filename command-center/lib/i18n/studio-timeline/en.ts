@@ -205,6 +205,7 @@ export const studioTimelineEn = {
     chooseAnother: "Choose another model",
     clipModelNeeded: "The clips need a video model. Open the project to choose one. If the list is empty, your storyboard is saved and you can check again later.",
     providerDown: "The model a line of this project needs is not available right now. Nightshift does not swap in another model: try again later, or choose another model in the project.",
+    filmLength: "{planned} of max {max}",
     unpriced: {
       model_not_set: "A scene has no model chosen. Choose one in the project.",
       prompt_missing: "A scene has no picture description. Write one in the project.",
@@ -213,7 +214,8 @@ export const studioTimelineEn = {
       source_unavailable: "A scene's starting picture is not ready. Make or choose it in the project.",
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
       film_too_long: "The scenes are longer than the 10-minute film limit. Shorten them in the project.",
-      film_output_format: "Choose a film output resolution of 720p, 768p or 1080p in the project settings.",
+      film_output_format: "Choose 720p, 768p or 1080p under Output resolution in the project settings.",
+      film_too_long_to_finish: "This paused project's scenes run past the 10-minute limit, and they cannot change once clips are made, so it cannot be finished. Archive it; the clips already made stay in your library.",
       prompt_too_long: "A scene's description is longer than its model takes. Shorten it in the project or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
       seed_not_supported: "A seed cannot be used yet. Remove it from the project.",

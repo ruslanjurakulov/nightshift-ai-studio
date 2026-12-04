@@ -18,8 +18,16 @@ SEC_DB = REPO / "tests" / "security" / "sec_db.py"
 FILM_PRICE_0239 = "02016cc4a695a54c5693a5066247269b"
 
 
+TS_LIMITS = REPO / "command-center" / "lib" / "filmRenderLimit.ts"
+
+
+def _hunks(text: str) -> list:
+    """Every $after$ ... $after$ body: film_price's, then save_film's."""
+    return re.findall(r"\$after\$(.*?)\$after\$", text, re.S)
+
+
 def _hunk(text: str) -> str:
-    return text[text.index("$after$") + len("$after$"):text.rindex("$after$")]
+    return _hunks(text)[0]
 
 
 class FilmOutputPreflightMigration(unittest.TestCase):
@@ -43,25 +51,42 @@ class FilmOutputPreflightMigration(unittest.TestCase):
             ft.check_film_duration(601)
         self.assertEqual(e.exception.reason, "film_too_long")
 
-    def test_the_rollback_removes_exactly_the_hunk_the_file_adds(self):
-        self.assertEqual(_hunk(self.sql), _hunk(self.rollback))
+    def test_the_rollback_removes_exactly_the_hunks_the_file_adds(self):
+        self.assertEqual(len(_hunks(self.sql)), 2)
+        self.assertEqual(_hunks(self.sql), _hunks(self.rollback))
         before = re.compile(r"\$before\$(.*?)\$before\$", re.S)
-        self.assertEqual(before.search(self.sql).group(1), before.search(self.rollback).group(1))
+        self.assertEqual(before.findall(self.sql), before.findall(self.rollback))
+
+    def test_a_paused_film_may_change_only_its_resolution(self):
+        save = _hunks(self.sql)[1]
+        self.assertIn("f.status = 'paused'", save)
+        self.assertIn("= array['resolution']", save)
+
+    def test_the_browser_offers_exactly_what_the_renderer_makes(self):
+        ts = TS_LIMITS.read_text(encoding="utf-8")
+        self.assertEqual(int(re.search(r"FILM_MAX_RENDER_SECONDS = (\d+);", ts).group(1)), int(ft.MAX_FILM_S))
+        offered = re.search(r"FILM_OUTPUT_RESOLUTIONS = \[([^\]]*)\]", ts).group(1)
+        self.assertEqual({r.strip(' "') for r in offered.split(",")}, {r for _, r in ft.FRAMES})
+        self.assertEqual(re.search(r'FILM_DEFAULT_RESOLUTION = "([^"]+)"', ts).group(1), ft.DEFAULT_RESOLUTION)
 
     def test_the_drift_guards_name_0239s_body_and_this_files_and_agree_with_the_lab(self):
-        own = re.search(r'^FILM_PRICE_0269 = "([0-9a-f]{32})"$', SEC_DB.read_text(encoding="utf-8"), re.M).group(1)
+        lab = SEC_DB.read_text(encoding="utf-8")
+        pins = [re.search(rf'^{name} = "([0-9a-f]{{32}})"$', lab, re.M).group(1)
+                for name in ("FILM_PRICE_0269", "SAVE_FILM_0166", "SAVE_FILM_0269")]
         for text in (self.sql, self.rollback):
-            self.assertIn(FILM_PRICE_0239, text)
-            self.assertIn(own, text)
+            for md5 in (FILM_PRICE_0239, *pins):
+                self.assertIn(md5, text)
         self.assertNotIn("@@", self.sql)
 
     def test_the_file_is_one_guarded_transaction_with_a_verify_block_and_no_backslash(self):
         self.assertIn("set local lock_timeout", self.sql)
         self.assertNotIn(chr(92), self.sql)
         self.assertNotIn(chr(92), self.rollback)
-        verify = self.sql[self.sql.rindex("-- Verify"):]
-        for words in ("prosecdef", "search_path=public, pg_temp", "has_function_privilege"):
-            self.assertIn(words, verify)
+        for text in (self.sql, self.rollback):
+            self.assertIn("set local lock_timeout", text)
+            verify = text[text.rindex("-- Verify"):]
+            for words in ("prosecdef", "search_path=public, pg_temp", "has_function_privilege"):
+                self.assertIn(words, verify)
         # The lab embeds the rollback inside these dollar quotes (sec_db.rollback_0239_if_on).
         self.assertNotIn("$rb0269$", self.rollback)
         self.assertNotIn("$if0269$", self.rollback)

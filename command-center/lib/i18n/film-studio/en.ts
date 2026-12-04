@@ -241,6 +241,7 @@ export const filmStudioEn = {
     outputResolution: "Output resolution",
     defaultResolution: "1080p (default)",
     unsupportedResolution: "{resolution} (unsupported)",
+    resolutionNotOffered: "{resolution} is no longer offered. Choose 720p, 768p or 1080p.",
     sourceTopic: "Topic",
     sourceScript: "Script",
     keyboardHint: "Keys: arrows move between scenes, Home and End jump, Enter opens, Esc closes.",
@@ -378,6 +379,7 @@ export const filmStudioEn = {
     empty: "Scenes appear here as you add them.",
     total: "{planned} of {max} at most · target {target}",
     label: "Timeline: {n} scenes, {planned} planned",
+    overRenderLimit: "The scenes add up to {planned}; a film can be made at most {max} long. Shorten the scenes before you get the price.",
   },
 
   problems: {

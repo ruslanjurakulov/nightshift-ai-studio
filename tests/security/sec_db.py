@@ -1792,7 +1792,10 @@ def put_back_0235(conn_or_session) -> None:
 
 MIGRATION_0269 = MIGRATIONS / "0269_film_output_preflight.sql"
 ROLLBACK_0269 = REPO / "docs" / "sql" / "rollback_0269_film_output_preflight.sql"
-FILM_PRICE_0269 = "ef076470b863a7c2494e413e60f15aa8"
+FILM_PRICE_0269 = "a7c7cf5335bd350b872b6dfec3868a1e"
+#: 0269 also opens 0166's save_film to a resolution-only patch on a paused film (one marked hunk).
+SAVE_FILM_0166 = "f13523910eb7c9084052ba5fdcc899a6"
+SAVE_FILM_0269 = "ca498dd76517514097b05c6dca758a35"
 
 MIGRATION_0239 = MIGRATIONS / "0239_film_keyframe_refs_quote.sql"
 ROLLBACK_0239 = REPO / "docs" / "sql" / "rollback_0239_film_keyframe_refs_quote.sql"
