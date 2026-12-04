@@ -230,7 +230,7 @@ button.nchip:hover { background: var(--key-hi); }
 .world.lod .frame .fh { font-size: calc(17px * var(--inv)); height: calc(52px * var(--inv)); transform-origin: 0 0; }
 .world.lod .frame .fh .k { display: none; }
 
-/* Semantic zoom, measured against ComfyUI's level of detail and Spaces' group ports (node-canvas-benchmark.md).
+/* Semantic zoom, measured against ComfyUI's level of detail and another node canvas's group ports (a node-canvas benchmark kept outside the repository).
    Below 87% a box's label moves above the box, where it never covers a member. Below 62% (the overview) a node
    says what it is, scenes show their number, and lines to members of a box arrive as one bundle. */
 .lodl .lo { display: none; }
@@ -1195,7 +1195,7 @@ function route(p1, p2, src) {
   return `M${p1.x} ${p1.y}H${xa - r}Q${xa} ${p1.y} ${xa} ${p1.y + sy(p1.y, yb) * r}V${yb - sy(p1.y, yb) * r}Q${xa} ${yb} ${xa - r} ${yb}H${xb + r}Q${xb} ${yb} ${xb} ${yb + sy(yb, p2.y) * r}V${p2.y - sy(yb, p2.y) * r}Q${xb} ${p2.y} ${xb + r} ${p2.y}H${p2.x}`;
 }
 // Zoomed out (or collapsed), a line into a member of a box is drawn into the box, and duplicates merge into one
-// bundle with a count. The stored relations never change; only the drawing does (Spaces' group ports, ComfyUI's
+// bundle with a count. The stored relations never change; only the drawing does (another node canvas's group ports, ComfyUI's
 // subgraph). Lines inside one box (a scene continuing the previous one) are not drawn at all at that size.
 const OV_K = 0.62, LOD_K = 0.87;
 function drawnEdges(ov) {
@@ -1228,7 +1228,7 @@ function lineage(id) {
 function obstacles(skip) { return nodes().filter((n) => !boxOf(n.id) && !skip.has(n.id)).map((n) => ({ x0: n.x - 14, x1: n.x + W(n) + 14, y0: n.y - (isBox(n) ? 124 : 14), y1: n.y + (isBox(n) ? n.h : n.h || 200) + 14 })); }
 const hitAny = (obs, x, y) => obs.some((o) => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1);
 // Forward lines are curves, as in every tool we measured. A curve that would cut through a box or a node is
-// re-drawn as an elbow around it (Weave's elbow wires), on the side that costs the shorter detour.
+// re-drawn as an elbow around it (elbow wires, as another node canvas draws them), on the side that costs the shorter detour.
 function routeEdge(p1, p2, a, b) {
   if (p2.x < p1.x + 30) return route(p1, p2, a);
   const skip = new Set([a.id, b.id]); [a, b].forEach((n) => { const bx = boxOf(n.id); if (bx) skip.add(bx.id); });
@@ -1517,7 +1517,7 @@ function select(id, o = {}) {
   const n = nd(id); if (n && n.type === "scene" && !["shot", "angle", "takes"].includes(S.tab)) S.tab = "shot";
   if (n && n.type !== "scene") S.tab = "main";
   // opening a scene asks the backend for its quote (a free read), so the price is on the key without a click, as
-  // Spaces shows cost on its Run button. Changing an input still clears it, and that is still said out loud.
+  // Another node canvas shows cost on its Run button. Changing an input still clears it, and that is still said out loud.
   if (o.open !== false && n && n.type === "scene" && !n.auto && n.st !== "working" && !S.quotes[n.id]) quoteScene(n);
   markSel(); renderEdges(); renderMini();
   if (o.open !== false) renderInsp();

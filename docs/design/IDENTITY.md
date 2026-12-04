@@ -162,5 +162,5 @@ emoji section markers; glassmorphism blobs; sparkle icons for AI.
 | Leader A one big Generate with price, old price struck | `PriceButton` (`credits`, `was`) | Studio composer |
 | Leader A preset gallery with "for whom" line | `TileGrid` + `Frame` caption | to adopt (PresetGallery) |
 | Leader A phone tab bar with centre create | `.ns-tabbar` with the lit `.ns-tab-create` key | customer shell |
-| MagicLight step cards with a total at each step | `StepCard` (`price`, `total`) | to adopt (storyboard review) |
+| Another product's step cards with a total at each step | `StepCard` (`price`, `total`) | to adopt (storyboard review) |
 | Credit counter in the header that opens balance (never a payment offer) | `CreditMenu` key with `Meter` | customer shell |
