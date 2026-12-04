@@ -26,6 +26,7 @@ import threading
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from modules import creative_worker as cw
@@ -692,6 +693,44 @@ class Assembly(unittest.TestCase):
         h = Harness(assemble=bad)
         h.run()
         self.assertEqual(h.db.settles, ["render_failed"])
+
+    def test_a_completed_film_without_an_editable_cut_is_named_not_folded_into_a_plain_success(self):
+        # film_assembly completes the film when 0257 refuses its cut (snapshot_invalid). If the orchestrator dropped `editor`, every
+        # film could lose "Open in editor" after a timeline-format change and the worker would report nothing but "completed".
+        def refused(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+            return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, recorded=True, editor="snapshot_invalid",
+                                   detail="no editable cut (snapshot_invalid): Studio offers the film's download, not Open in editor")
+
+        h = Harness(assemble=refused)
+        with self.assertLogs("film_worker", level=logging.ERROR) as logs:
+            out = h.run()
+        self.assertEqual(h.db.settles, ["completed"])
+        self.assertEqual(out.editor, "snapshot_invalid")
+        line = next(m for m in logs.output if "editable cut" in m)
+        self.assertIn(SEG, line)
+        self.assertIn("editor=snapshot_invalid", line)
+
+    def test_a_recorded_editable_cut_or_an_assembly_that_does_not_say_logs_no_error(self):
+        for editor in ("recorded", None):
+            with self.subTest(editor=editor):
+                def fine(seg, **k):
+                    h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+                    return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, detail=None, recorded=True, editor=editor)
+
+                h = Harness(assemble=fine)
+                with self.assertNoLogs("film_worker", level=logging.ERROR):
+                    out = h.run()
+                self.assertEqual((h.db.settles, out.editor), (["completed"], editor))
+
+    def test_a_failed_assembly_carries_no_editor_state(self):
+        def bad(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], False, None)
+            return SimpleNamespace(ok=False, asset_id=None, reason="render_failed", detail=None, recorded=True, editor="not_built")
+
+        h = Harness(assemble=bad)
+        out = h.run()
+        self.assertEqual((h.db.settles, out.editor), (["render_failed"], None))
 
     def test_without_the_assembly_module_the_failure_is_recorded_then_settled(self):
         h = Harness()

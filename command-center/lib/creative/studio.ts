@@ -330,6 +330,9 @@ export interface StudioModel {
   displayName: string;
   capabilities: string[];
   beta: boolean;
+  /** The registry's vendor id (model_registry.provider, as sellable_models / operator_preview_models answer it); absent when the
+   *  row carried none, which a filter by vendor must read as "not known", never as "not that vendor". */
+  provider?: string;
   /** Speech models use their own provider's voice catalogue and verified languages. */
   voiceProvider?: string;
   voiceLanguages?: string[];
@@ -751,6 +754,9 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
   });
 }
 
+const providerOf = (row: Record<string, unknown>): { provider?: string } =>
+  typeof row.provider === "string" && row.provider.trim() ? { provider: row.provider.trim() } : {};
+
 /** model_registry rows -> what can be picked: beta/ga AND verified, nothing else. */
 export function coerceModels(rows: unknown): StudioModel[] {
   if (!Array.isArray(rows)) return [];
@@ -768,6 +774,7 @@ export function coerceModels(rows: unknown): StudioModel[] {
       displayName: typeof row.display_name === "string" && row.display_name.trim() ? row.display_name.trim() : row.id,
       capabilities: caps,
       beta: row.availability === "beta",
+      ...providerOf(row),
       verifiedAt: typeof row.verified_at === "string" ? row.verified_at : null,
     });
   }
@@ -794,6 +801,7 @@ export function coercePreviewModels(rows: unknown): StudioModel[] {
       capabilities: caps,
       beta: false,
       preview: true,
+      ...providerOf(row),
       verifiedAt: typeof row.verified_at === "string" ? row.verified_at : null,
     });
   }

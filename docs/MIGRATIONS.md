@@ -3600,6 +3600,44 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
+a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
+`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
+something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
+27 Nov.
+
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
+
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
+hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
+`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
+lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
+
+- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
+  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
+  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
+  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
+  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
+- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
+  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
+  their bodies.
+- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
+- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
 ## 0268 — Charge a paid media generation only after library delivery
 
 Apply [0268](../supabase/migrations/0268_creative_delivery_settlement.sql) in one SQL Editor transaction after 0126 (it refuses any `finish_creative_job` body other than 0126's or its own, and any `creative_end_locked` body other than 0036's or its own, re-applies cleanly, and checks both bodies and grants before it commits). Deploy the creative worker of the same commit with it; the order between them does not matter.
@@ -3610,6 +3648,6 @@ Until now, when the creative worker could not copy a finished image, video or au
 - **Unchanged.** Describe and captions results, film takes (payer `film`), what every failure path releases, region-edit pricing (0126) and rows already terminal. Previously completed jobs are not recalculated.
 - **A member's delete.** A result a member deletes after it reached the library and before settlement is still charged: it was delivered and could be downloaded. Only a result that never reached the library is released.
 - **Studio.** `delivery_failed` and `library_unavailable` read as the existing "something went wrong on our side" reason, with the credits shown as returned.
-- **Numbering.** 0268, assigned at integration (first drafted as 0242). 0262 is reserved by other work. The numbering tests of 0127, 0131 and 0133 list it as reviewed.
+- **Numbering.** 0268, assigned at integration (first drafted as 0242). The numbering tests of 0127, 0131 and 0133 list it as reviewed.
 - **Verify.** The read-only query at the end of the file: `finish_creative_job` md5 `d807fb8aaf183577fa02c0b2f6c9c22d` executable by `service_role` only, `creative_end_locked` md5 `4345b3ee2c9a01e0ae5f016783b2113a` executable by no API role, both security definer with `search_path = public, pg_temp`; the trigger `media_assets_ended_job_guard` is enabled (function md5 `c5d4b62ce763282565afec8565c550e7`).
 - **Rollback.** [rollback_0268](sql/rollback_0268_creative_delivery_settlement.sql) puts 0126's `finish_creative_job` (md5 `6af709d6345f32e8eef6e9dd64d04c44`) and 0036's `creative_end_locked` (md5 `a22314d13f14437a65b70401364a1bbc`) back byte for byte and drops the trigger and its function. Rows already soft-deleted stay deleted. Run it before rolling back or replaying 0126. Afterwards an older worker that reports success without a library copy is charged again, so run it only with this commit's worker or with the creative worker stopped.
