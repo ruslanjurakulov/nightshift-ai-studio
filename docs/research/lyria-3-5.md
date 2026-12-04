@@ -1,4 +1,4 @@
-# Google Lyria 3.5 on the Gemini API: contract, price, terms (Scout, read 2026-11-27)
+# Google Lyria 3.5 on the Gemini API: contract, billing, terms (Scout, read 2026-11-27)
 
 This is docs-only: no call was made, and no key or sign-up was used. The owner's decision (27 Nov, through Atlas) is to add
 Lyria 3.5 music on the Gemini API paid tier, as migration 0228 (S6). Re-copy any clause verbatim from the live page before legal
@@ -28,9 +28,9 @@ sign-off.
 - **Safety filter.** It blocks prompts that "request specific artist voices or the generation of copyrighted lyrics". That block
   must reach the person as a named error, never a substitute (rule 4).
 
-## Price ([pricing](https://aistudio.google.com/docs/pricing))
+## Billing ([pricing](https://aistudio.google.com/docs/pricing))
 
-- Lyria 3.5 (Full Song): **"$0.08 per song"**, on the paid tier only. The free tier is "Not available".
+- Lyria 3.5 (Full Song) is billed per song, on the paid tier only; the amount is on the official pricing page (read 2026-11-27), and the owner checks it before buying. The free tier is "Not available".
 - A "song" is not defined (there is no maximum length stated). Billing appears to be per request: **unverified**.
 - Paid-tier content is "**not** used to improve our products".
 - The Vertex AI price for 3.5 is unverified: the page did not render.
