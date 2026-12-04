@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import uuid
 from decimal import Decimal
 
@@ -139,12 +140,13 @@ def db():
 
 @pytest.fixture(autouse=True)
 def clean(db):
-    """Every test starts with the seeded floors, no balance reading, no guard alert and no open job."""
+    """Every test starts with the migration's seeds (Runway guarded with no floor set; ElevenLabs' row off until BR-L-229's Scout
+    check), no balance reading, no guard alert and no open job."""
     db.su("delete from public.provider_balances")
-    db.su("delete from public.alert_events where kind like 'provider.balance%%'")
     db.su("delete from public.provider_balance_floors")
-    db.su("insert into public.provider_balance_floors (provider, metric, low_below) values ('elevenlabs','credits',15000),"
-          "('runway','credits',null)")
+    db.su("insert into public.provider_balance_floors (provider, metric, low_below, enabled) values "
+          "('elevenlabs','credits',null,false), ('runway','credits',null,true)")
+    db.su("delete from public.alert_events where kind like 'provider.balance%%'")
     db.su("delete from public.web_rate_counters")
     drain(db)
     yield
@@ -169,8 +171,14 @@ def bal(db, provider, remaining, age="0 seconds", source="api", metric="credits"
           "values (%s, %s, %s, %s, %s, now() - %s::interval)", [provider, metric, remaining, metric, source, age])
 
 
+def guard(db, provider, low_below=None):
+    """Switch ``provider``'s floor on (ElevenLabs' is seeded off), with ``low_below`` as its floor."""
+    db.su("update public.provider_balance_floors set enabled = true, low_below = %s where provider = %s", [low_below, provider])
+
+
 def put_state(db, provider, state):
-    """Make ``provider``'s reading read as ``state`` (a provider with a floor; runway has no low threshold, so low is set on it)."""
+    """Make ``provider``'s reading read as ``state``. Its floor is switched on first; neither seed sets a low floor, so low sets one."""
+    db.su("update public.provider_balance_floors set enabled = true where provider = %s and not enabled", [provider])
     if state == "low":
         db.su("update public.provider_balance_floors set low_below = 100 where provider = %s", [provider])
         bal(db, provider, 50)
@@ -292,9 +300,12 @@ def test_each_state_is_read_from_the_vendors_own_newest_reading(db):
     assert state(db, "runway")["state"] == "empty"
     bal(db, "runway", -3)
     assert state(db, "runway")["state"] == "empty"
+    bal(db, "elevenlabs", 0)
+    assert state(db, "elevenlabs")["state"] == "unchecked", "BR-L-229: ElevenLabs' floor is seeded off, so its recorded 0 refuses nothing"
+    guard(db, "elevenlabs", 15000)
     bal(db, "elevenlabs", 14_999)
     s = state(db, "elevenlabs")
-    assert (s["state"], s["low_below"]) == ("low", 15000), "the seeded floor is ELEVENLABS_LOW_CREDITS' default"
+    assert (s["state"], s["low_below"]) == ("low", 15000), s
     bal(db, "elevenlabs", 15_000)
     assert state(db, "elevenlabs")["state"] == "ok", "at the floor is not below it"
 
@@ -447,6 +458,7 @@ def test_a_queued_job_whose_vendor_turned_low_is_ended_unsent_and_its_hold_relea
     j = job(db, jid)
     assert (j["status"], j["error_code"], j["charged_credits"], j["submit_started_at"]) == ("failed", "provider_unavailable", 0, None)
     assert not MONEY_WORDS.search(j["error"]), j["error"]
+    assert "nothing is charged" in j["error"] and "released" not in j["error"], "BR-L-230: no payer is named"
     assert reservation(db, got[1]) == "released"
     assert db.su("select reserved::float from public.credit_accounts where org_id=%s", [ORG_A])[0][0] == 0
     rows = alerts(db, "provider.balance_refused")
@@ -503,13 +515,14 @@ def test_a_burst_of_unverified_jobs_makes_one_alert_an_hour_with_no_customer_in_
 
 def test_a_reading_that_closes_the_guard_alerts_once_and_a_fine_one_does_not(db):
     bal(db, "runway", 500)
+    guard(db, "elevenlabs", 15000)          # no reading yet: unknown, which a floor change does not alert
     bal(db, "elevenlabs", 20_000)
     assert alerts(db) == []
     bal(db, "runway", 0)
     bal(db, "runway", 0)
     rows = alerts(db, "provider.balance_refused")
     assert len(rows) == 1 and rows[0][1] == "critical" and "runway" in rows[0][3], rows
-    assert "remaining=0" in rows[0][4] and "threshold=none" in rows[0][4], rows[0][4]
+    assert "remaining=0" in rows[0][4] and "threshold=no floor set" in rows[0][4], rows[0][4]
     bal(db, "elevenlabs", 100)
     rows = alerts(db, "provider.balance_refused")
     assert len(rows) == 2 and rows[1][1] == "warn" and "threshold=15000" in rows[1][4], rows
@@ -657,59 +670,280 @@ SIGS = {
     "public.creative_price(uuid, text, text, jsonb)": (sec_db.CREATIVE_PRICE_0228, sec_db.CREATIVE_PRICE_0273),
     "public.advance_creative_job(uuid, text, text, text, jsonb)": (sec_db.ADVANCE_CREATIVE_JOB_0124, sec_db.ADVANCE_CREATIVE_JOB_0273),
     "public.api_creative_refusal(text, text, text)": (sec_db.API_CREATIVE_REFUSAL_0192, sec_db.API_CREATIVE_REFUSAL_0273),
+    "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": (sec_db.START_WORKFLOW_RUN_0226, sec_db.START_WORKFLOW_RUN_0273),
 }
+CP = "public.creative_price(uuid, text, text, jsonb)"
+GATE_BLOCK = ("  if not public.model_is_available(mdl) then\n    perform public.creative_refuse('model_temporarily_off',\n"
+              "      format('%s is temporarily unavailable', mdl));\n  end if;\n")
+#: The two creative_price files 0273 may follow (BR-L-221), each on its own branch until it merges. The lab reads the merged file when
+#: there is one, else the copy kept beside this test (tests/security/fixtures_0273/), taken from those branches unchanged.
+FIXTURES = sec_db.REPO / "tests" / "security" / "fixtures_0273"
+F0265, F0272 = "0265_preview_price_by_image_size.sql", "0272_param_parity.sql"
+BASES = {"0228": (), "0228+0265": (F0265,), "0228+0272": (F0272,), "all": (F0265, F0272)}
 
 
 def md5s(conn):
     return {s: sec_db._md5_of(conn, s) for s in SIGS}
 
 
-def test_replay_changes_nothing_rollback_restores_every_body_and_it_applies_again():
+def prosrcs(conn):
+    return {s: conn.execute("select prosrc from pg_proc where oid = to_regprocedure(%s)", [s]).fetchone()[0] for s in SIGS}
+
+
+def base_file(name):
+    merged = sec_db.MIGRATIONS / name
+    return merged if merged.exists() else FIXTURES / name
+
+
+def scratch(prefix):
     admin = sec_db.admin_dsn()
     if not admin:
+        if os.environ.get("NIGHTSHIFT_SECURITY_REQUIRED"):
+            pytest.fail(f"{sec_db.DSN_ENV} is not set", pytrace=False)
         pytest.skip(f"{sec_db.DSN_ENV} is not set")
-    name = f"ns_vendor_rb_{uuid.uuid4().hex[:8]}"
-    dsn = sec_db.build(admin, name)
+    name = f"{prefix}_{uuid.uuid4().hex[:8]}"
+    return admin, name, sec_db.build(admin, name)
+
+
+def assert_in_place(c):
+    src = prosrcs(c)
+    for s, body in src.items():
+        assert body.count(sec_db.MARKER_0273) == 1, s
+    cp = src[CP]
+    assert GATE_BLOCK + "  " + sec_db.MARKER_0273 in cp, "right after the owner's switch"
+    assert cp.index(sec_db.MARKER_0273) < cp.index("'entitlement_required'"), "before anything is priced"
+    wf = src["public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)"]
+    assert wf.index(sec_db.MARKER_0273) < wf.index("perform public.creative_refuse('unpriced'")
+    assert wf.index("'acknowledgement_required'") < wf.index(sec_db.MARKER_0273), "after 0174's own word"
+
+
+@pytest.mark.parametrize("base", list(BASES))
+def test_applies_replays_and_rolls_back_on_every_creative_price_base(base):
+    """BR-L-221: Atlas applies 0265, 0272 and 0273 by number, and either of the first two may be held back. 0273 places its hunk by
+    anchor lines, so it applies, replays and rolls back on 0228's creative_price alone, with 0265's, with 0272's, and with both."""
+    merged = [f for f in (F0265, F0272) if (sec_db.MIGRATIONS / f).exists()]
+    if any(f not in BASES[base] for f in merged):
+        pytest.skip(f"{merged} merged: the lab's chain already carries it, so this base cannot be built from it")
+    admin, name, dsn = scratch("ns_vendor_base")
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
-            assert md5s(c) == {s: after for s, (_b, after) in SIGS.items()}
-            c.execute("update public.provider_balance_floors set low_below = 7 where provider = 'runway'")
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
-            assert md5s(c) == {s: after for s, (_b, after) in SIGS.items()}
-            assert c.execute("select low_below from public.provider_balance_floors where provider = 'runway'").fetchone()[0] == 7, \
-                "a replay never undoes the owner's floor"
             c.execute(sec_db.rollback_0273_body())
-            assert md5s(c) == {s: before for s, (before, _a) in SIGS.items()}
+            assert md5s(c) == {s: before for s, (before, _a) in SIGS.items()} or merged, "0273 off: 0228/0124/0192/0226's bodies"
+        sec_db.apply_files(dsn, [base_file(f) for f in BASES[base] if f not in merged])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            before = prosrcs(c)
+        sec_db.apply_files(dsn, [MIGRATION])
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert_in_place(c)
+            after = prosrcs(c)
+            if base == "0228":
+                assert md5s(c) == {s: a for s, (_b, a) in SIGS.items()}
+            assert c.execute("select public.provider_balance_state('runway') ->> 'state'").fetchone()[0] == "unknown"
+        sec_db.apply_files(dsn, [MIGRATION])                       # a replay changes nothing
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert prosrcs(c) == after
+        sec_db.apply_files(dsn, [ROLLBACK, ROLLBACK])               # and the rollback, twice, gives every body back byte for byte
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert prosrcs(c) == before
             assert c.execute("select to_regprocedure('public.provider_balance_state(text)')").fetchone()[0] is None
-            c.execute(sec_db.rollback_0273_body())  # harmless twice
-            assert md5s(c) == {s: before for s, (before, _a) in SIGS.items()}
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
-            assert md5s(c) == {s: after for s, (_b, after) in SIGS.items()}
+        sec_db.apply_files(dsn, [MIGRATION])                       # and it applies again
+        with psycopg.connect(dsn, autocommit=True) as c:
+            assert prosrcs(c) == after
     finally:
         sec_db.drop_database(admin, name)
 
 
-def test_the_drift_guard_refuses_a_body_it_does_not_know():
-    admin = sec_db.admin_dsn()
-    if not admin:
-        pytest.skip(f"{sec_db.DSN_ENV} is not set")
-    name = f"ns_vendor_drift_{uuid.uuid4().hex[:8]}"
-    dsn = sec_db.build(admin, name)
+def test_the_anchor_missing_stops_the_file_and_names_the_fix():
+    admin, name, dsn = scratch("ns_vendor_drift")
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
             c.execute(sec_db.rollback_0273_body())
-            body = c.execute("select pg_get_functiondef('public.api_creative_refusal(text, text, text)'::regprocedure)").fetchone()[0]
-            c.execute(body.replace("Nothing was held or charged.", "Nothing was held or charged at all.", 1))
+            body = c.execute(f"select pg_get_functiondef('{CP}'::regprocedure)").fetchone()[0]
+            c.execute(body.replace("if not public.model_is_available(mdl) then", "if not public.model_is_available(lower(mdl)) then", 1))
+            before = prosrcs(c)
             with pytest.raises(psycopg.Error) as e:
                 c.execute(MIGRATION.read_text(encoding="utf-8"))
-            assert "neither 0192's body nor 0273's" in str(e.value)
+            assert "differs from 0228/0265/0272 at the model_is_available gate" in str(e.value)
+            assert "pg_get_functiondef" in str(e.value)
+            c.execute("rollback")
+            assert prosrcs(c) == before, "nothing of the file stays"
+            assert c.execute("select to_regprocedure('public.provider_balance_state(text)')").fetchone()[0] is None
     finally:
         sec_db.drop_database(admin, name)
 
 
-def test_the_hashes_the_lab_and_the_files_carry_agree():
+def test_the_file_refuses_a_deployment_where_members_read_every_job_column(db):
+    """Lens L4: before 0225, members hold the table-wide SELECT, so the new column would be theirs. The file says to apply 0225."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute("grant select on public.creative_jobs to authenticated")
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(sec_db.migration_0273_body())
+        assert "apply 0225 first" in str(e.value)
+        c.rollback()
+
+
+def test_migration_0273_is_one_transaction_and_validates_without_access_exclusive(db):
+    """BR-L-231: one transaction; the CHECK added NOT VALID and validated (the scan under SHARE UPDATE EXCLUSIVE); the service role
+    gets select, insert, update and delete on the floors and nothing more."""
+    code = [ln for ln in MIGRATION.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("--")]
+    assert code[0].strip() == "begin;" and code[-1].strip() == "commit;"
+    text = MIGRATION.read_text(encoding="utf-8")
+    assert ") not valid;" in text and "validate constraint creative_jobs_vendor_balance_state_check" in text
+    assert "grant all" not in text.lower()
+    assert db.su("select convalidated from pg_constraint where conname = 'creative_jobs_vendor_balance_state_check'") == [(True,)]
+    privs = {p for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+             if db.su("select has_table_privilege('service_role', 'public.provider_balance_floors', %s)", [p])[0][0]}
+    assert privs == {"SELECT", "INSERT", "UPDATE", "DELETE"}
+    rb = [ln for ln in ROLLBACK.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.lstrip().startswith("--")]
+    assert rb[0].strip() == "begin;" and rb[-1].strip() == "commit;"
+
+
+# ═══ THE ROLLBACK REFUSES RATHER THAN BREAK A LIVE BODY (BR-L-222) ═════════════════════════════════════════════════════════
+
+def test_rollback_refuses_a_body_carrying_the_hunk_it_cannot_take_out(db):
+    for damage in (lambda d: d.replace("-- } 0273", "-- (the closing marker lost)", 1),
+                   lambda d: d.replace("  -- } 0273\n", "  -- } 0273\n" + d[d.index("  -- 0273 vendor balance gate {"):
+                                                                          d.index("  -- } 0273\n") + len("  -- } 0273\n")], 1)):
+        with psycopg.connect(db.dsn, autocommit=False) as c:
+            body = c.execute(f"select pg_get_functiondef('{CP}'::regprocedure)").fetchone()[0]
+            c.execute(damage(body))
+            c.execute("savepoint s")
+            with pytest.raises(psycopg.Error) as e:
+                c.execute(sec_db.rollback_0273_body())
+            assert "rollback 0273" in str(e.value) and "creative_price" in str(e.value), str(e.value)
+            c.execute("rollback to savepoint s")
+            assert c.execute("select to_regprocedure('public.model_vendor_balance_state(text)') is not null").fetchone()[0], \
+                "nothing is dropped: the body still calls it"
+            c.rollback()
+    put_state(db, "runway", "empty")
+    refused(lambda: quote(db, "img-rw"))
+
+
+def test_rollback_never_drops_a_helper_a_live_body_still_calls(db):
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute("create function public.lab_reads_vendor_state() returns jsonb language plpgsql as "
+                  "$f$ begin return public.provider_balance_state('runway'); end $f$")
+        c.execute("savepoint s")
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(sec_db.rollback_0273_body())
+        assert "lab_reads_vendor_state" in str(e.value) and "nothing is dropped" in str(e.value)
+        c.execute("rollback to savepoint s")
+        assert c.execute("select public.lab_reads_vendor_state() ->> 'state'").fetchone()[0] == "unknown"
+        c.rollback()
+
+
+# ═══ NO JOB WAITS ON ANOTHER WORKSPACE (BR-L-223) ═══════════════════════════════════════════════════════════════════════════
+
+def _open_create(db, uid, org):
+    c = psycopg.connect(db.dsn, autocommit=False)
+    c.execute("set lock_timeout = '1500ms'")
+    c.execute("select set_config('request.jwt.claims', %s, true)", [claims("authenticated", uid)])
+    c.execute("set local role authenticated")
+    c.execute("select public.create_creative_job(%s,'t2i','img-rw',%s::jsonb,'exact',null,100::numeric)", [org, json.dumps(PROMPT)])
+    return c
+
+
+@pytest.mark.parametrize("alert_already_written", [True, False])
+def test_an_unknown_vendor_job_never_waits_on_another_workspaces_open_transaction(db, alert_already_written):
+    if alert_already_written:
+        create(db, "img-rw")                         # this hour's alert is written and committed
+        assert len(alerts(db, "provider.balance_unknown")) == 1
+    holder = _open_create(db, UA, ORG_A)             # org A's create is left open (it may hold the alert's advisory lock)
+    try:
+        t0 = time.monotonic()
+        other = _open_create(db, UB, ORG_B)          # org B on the same vendor must not wait for it
+        assert time.monotonic() - t0 < 1.0
+        other.commit()
+        other.close()
+        holder.commit()
+    finally:
+        holder.close()
+    assert len(alerts(db, "provider.balance_unknown")) == 1, "still one alert for the hour"
+
+
+def test_an_alert_that_cannot_be_written_never_fails_the_job(db):
+    """Lens L2: the job trigger's unknown-alert is wrapped: the work goes on, the failure is a warning in the database log."""
+    db.su("alter table public.alert_events add constraint vb_lab_no_guard_alerts check (kind not like 'provider.balance%%') not valid")
+    try:
+        before = footprint(db)
+        out = create(db, "img-rw")
+        assert out["job"]["status"] == "queued" and job(db, out["job"]["id"])["vendor_balance_state"] == "unknown"
+        assert footprint(db)[0] == before[0] + 1
+    finally:
+        db.su("alter table public.alert_events drop constraint vb_lab_no_guard_alerts")
+
+
+# ═══ THE LAST GATE ACTS ONLY ON A JOB STILL UNSENT AND STILL THIS WORKER'S (BR-L-224, BR-L-230) ══════════════════════════════
+
+def test_the_advance_gate_never_ends_a_job_another_worker_began_sending(db):
+    put_state(db, "runway", "ok")
+    jid = create(db, "img-rw")["job"]["id"]
+    db.su("update public.creative_jobs set status='running', worker_id='A', started_at=now() where id=%s", [jid])
+    stale = db.su("select row_to_json(j)::text from public.creative_jobs j where id=%s", [jid])[0][0]
+    # Meanwhile the job was handed to worker B, which began the paid submit; then the vendor reads empty.
+    db.su("update public.creative_jobs set worker_id='B', submit_started_at=now() where id=%s", [jid])
+    put_state(db, "runway", "empty")
+    for worker in ("A", "B"):
+        ended = db.su("select public.vendor_balance_stop_unsent(json_populate_record(null::public.creative_jobs, %s::json), %s)",
+                      [stale, worker])[0][0]
+        assert ended is False, worker
+    j = job(db, jid)
+    assert (j["status"], j["error_code"]) == ("running", None) and j["submit_started_at"] is not None
+    # The same row, still A's and unsent: ended, and its text names no payer.
+    db.su("update public.creative_jobs set worker_id='A', submit_started_at=null where id=%s", [jid])
+    assert db.su("select public.vendor_balance_stop_unsent(json_populate_record(null::public.creative_jobs, %s::json), 'A')",
+                 [stale])[0][0] is True
+    j = job(db, jid)
+    assert (j["status"], j["error_code"]) == ("failed", "provider_unavailable")
+    assert j["error"] == "this model is temporarily unavailable from its provider; nothing was submitted and nothing is charged"
+
+
+# ═══ A FLOOR CHANGED BY HAND TELLS THE OPERATOR (BR-L-228) ═════════════════════════════════════════════════════════════════
+
+def test_raising_a_floor_over_the_current_reading_alerts_the_operator(db):
+    bal(db, "runway", 500)
+    assert alerts(db) == []
+    db.su("update public.provider_balance_floors set low_below = 1000 where provider = 'runway'")
+    rows = alerts(db, "provider.balance_refused")
+    assert len(rows) == 1 and rows[0][1] == "warn" and "threshold=1000" in rows[0][4], rows
+    refused(lambda: quote(db, "img-rw"))
+    db.su("update public.provider_balance_floors set low_below = 1001 where provider = 'runway'")
+    assert len(alerts(db, "provider.balance_refused")) == 1, "one an hour"
+    # Switching ElevenLabs' floor on over a recorded 0 says so too.
+    bal(db, "elevenlabs", 0)
+    assert len(alerts(db, "provider.balance_refused")) == 1, "a disabled floor alerts nothing"
+    guard(db, "elevenlabs")
+    assert len(alerts(db, "provider.balance_refused")) == 2
+
+
+# ═══ A WORKFLOW STEP ON A REFUSED VENDOR IS NAMED (Lens M1) ════════════════════════════════════════════════════════════════
+
+def test_a_workflow_with_a_step_on_a_refused_vendor_is_refused_by_name_before_unpriced(db):
+    steps = [{"capability": "t2i", "model": "img-gg", "params": {"prompt": "a lighthouse"}},
+             {"capability": "t2i", "model": "img-rw", "params": {"prompt": "a harbour"}}]
+    wf = db.act("authenticated", UA, "select public.save_workflow(%s::uuid, null, 'vb flow', '[]'::jsonb, %s::jsonb)",
+                [ORG_A, json.dumps(steps)])[0][0]
+    put_state(db, "runway", "empty")
+    q = db.act("authenticated", UA, "select public.quote_workflow(%s, '{}'::jsonb)", [wf["id"]])[0][0]
+    assert q["priced"] is False and q["steps"][1]["reason"] == "provider_unavailable", q
+    before = footprint(db)
+    st, word, detail = err(lambda: db.act(
+        "authenticated", UA, "select public.start_workflow_run(%s::uuid, %s::uuid, %s::integer, '{}'::jsonb, %s::numeric)",
+        [str(uuid.uuid4()), wf["id"], wf["version"], 7]))
+    assert (st, word) == ("NS400", "provider_unavailable"), (st, word, detail)
+    assert detail.startswith("step(s) 2 use a model that is temporarily unavailable from its provider"), detail
+    assert not MONEY_WORDS.search(detail)
+    assert footprint(db) == before
+    assert db.su("select count(*) from public.workflow_runs where org_id=%s", [ORG_A])[0][0] == 0
+
+
+def test_the_lab_and_the_files_agree():
     text = MIGRATION.read_text(encoding="utf-8")
     rb = ROLLBACK.read_text(encoding="utf-8")
-    for before, after in SIGS.values():
-        assert before in text and after in text and before in rb and after in rb
-    assert Decimal("15000") == Decimal(re.search(r"\('elevenlabs', 'credits', (\d+)\)", text).group(1))
+    assert sec_db.MARKER_0273 in text and "-- } 0273" in text
+    assert "if not public.model_is_available(mdl) then" in text
+    for sig in SIGS:
+        assert sig.split("(")[0].removeprefix("public.") in rb
+    assert "('elevenlabs', 'credits', null, false)" in text and "('runway', 'credits', null, true)" in text
+    for f in (F0265, F0272):
+        assert base_file(f).exists(), f

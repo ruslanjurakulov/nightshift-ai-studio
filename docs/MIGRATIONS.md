@@ -2744,6 +2744,9 @@ table or grant; `film_expire_segments` is called, never replaced. It spends noth
   what the old functions wrote in between.
 - Lab: `tests/security/test_sec_worker_identity_reads.py`. Rollback: `docs/sql/rollback_0225_creative_jobs_member_columns.sql`
   restores the table grant only; the redaction is not undone (the worker ids are not stored anywhere else).
+- **After 0273.** 0273 adds `creative_jobs.vendor_balance_state` (withheld from members), so 0225's column guard stops a re-run.
+  To run 0225 again, take 0273 off first with its rollback, then apply 0273 again. Do the same before 0225's rollback, which would
+  otherwise give members the table-wide grant back, and with it the new column (BR-L-232).
 
 ## The operator's own assistant may use the Studio's web models; no ByteDance model for any assistant (0219)
 
@@ -3602,22 +3605,38 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
 
 ## 0273 — Vendor balance guard
 
-Apply [0273](../supabase/migrations/0273_vendor_balance_guard.sql) in one SQL Editor transaction after 0228. It also needs
-0124's `advance_creative_job` and 0192's `api_creative_refusal`. Each of the three functions is patched in place with one marked hunk,
-behind an md5 drift guard. The migration takes effect when it is applied. A model whose vendor has a floor row is refused before any
-hold while that vendor's newest reading from its API is fresh and empty. For ElevenLabs it is also refused while the reading is
-below 15000 credits. The refusal word is `provider_unavailable`: NS400 in the app, HTTP 503 on the API. A stale or missing reading
-lets the job run, records `creative_jobs.vendor_balance_state = 'unknown'`, and writes a `provider.balance_unknown` alert.
-Readings the owner typed are ignored. Models of every other vendor are quoted as before.
+Apply [0273](../supabase/migrations/0273_vendor_balance_guard.sql) after 0225, 0226 and 0228, and after 0265 and 0272 when those
+are applied (in number order; either may be held back). The file is one transaction (its own `begin`/`commit`). It patches four
+functions in place, each with one marked hunk placed by an anchor line, not by a whole-body hash:
+
+- `creative_price` (0228, 0228+0265, 0228+0272 or all three);
+- `advance_creative_job` (0124);
+- `api_creative_refusal` (0192);
+- `start_workflow_run` (0226).
+
+If an anchor is not found exactly once, the file stops and names the function to compare with `pg_get_functiondef`. It also stops
+with "apply 0225 first" when members still hold the table-wide grant on `creative_jobs`.
+
+The migration takes effect when it is applied. Only Runway is guarded: its models are refused before any hold while Runway's newest
+measurement from its API is fresh and empty. There is no floor set for it, so it is never refused for being low. ElevenLabs' floor
+row is seeded **disabled** (BR-L-229, the overage flag; the reason is in the file's header), so nothing about ElevenLabs changes.
+The refusal word is `provider_unavailable`: NS400 in the app, HTTP 503 on the API. A workflow names the steps before the generic
+`unpriced`. A stale or missing measurement lets the job run, records `creative_jobs.vendor_balance_state = 'unknown'`, and writes a
+`provider.balance_unknown` alert. Readings the owner typed are ignored. Models of every other vendor are quoted as before.
 
 Before you apply it, check what the guard would read:
 
 ```sql
 select provider, metric, remaining, checked_at from public.provider_balances
- where source = 'api' and provider in ('elevenlabs', 'runway') order by checked_at desc limit 4;
+ where source = 'api' and provider = 'runway' order by checked_at desc limit 3;
 ```
 
+If the newest Runway measurement is 0 and fresh, Runway is refused from the moment the file commits.
+
 After you apply it, run the Verify block at the end of the file. Change a floor in the SQL Editor
-(`update public.provider_balance_floors ...`); no API role writes it. The [rollback](sql/rollback_0273_vendor_balance_guard.sql)
-puts the three bodies back byte for byte and drops the guard's functions and triggers. It keeps the floors and the recorded job
-states. Run it before rolling back 0228, 0192 or 0124. [What the guard covers, and what it does not](studio/S4_VENDOR_BALANCE_GUARD.md)
+(`update public.provider_balance_floors ...`); no API role writes it, and a floor raised over the current reading alerts the
+operator. Switch ElevenLabs on only after the Scout check of BR-L-229. The [rollback](sql/rollback_0273_vendor_balance_guard.sql)
+takes each hunk out by its markers and gives every body back byte for byte. It refuses, changing nothing, if a hunk cannot be
+taken out cleanly or another function still calls a guard helper. It keeps the floors and the recorded job states. Run it before
+rolling back 0228, 0226, 0192 or 0124, and before re-running or rolling back 0225 (see 0225 above).
+[What the guard covers, and what it does not](studio/S4_VENDOR_BALANCE_GUARD.md)

@@ -66,7 +66,7 @@ def replay_history_redaction(db):
                 # 0273 decided its vendor_balance_state (withheld from members) after 0225 was written. For this replay the column
                 # goes and 0273 puts it back, in the same transaction (the lab's recorded states are not what this test reads).
                 text = ("alter table public.creative_jobs drop column vendor_balance_state;\n" + text + "\n"
-                        + sec_db.MIGRATION_0273.read_text(encoding="utf-8"))
+                        + sec_db.migration_0273_body())
             db.su(text)
     with psycopg.connect(db.dsn, autocommit=True) as c:
         sec_db.put_back_0235(c)
