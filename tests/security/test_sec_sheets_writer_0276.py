@@ -163,8 +163,8 @@ def test_the_author_writes_only_the_sheets_never_another_key_the_step_or_the_car
 
 
 def test_the_merge_is_the_apps_the_callers_change_wins_otherwise_the_later_attempt_then_the_further_state(w):
-    # Stored meanwhile by another writer: front approved, side made, back on its second attempt.
-    meanwhile = [sheet(views=[view("front", "approved", asset_id=str(uuid.uuid4())), view("side", "ready", asset_id=str(uuid.uuid4())),
+    # Stored meanwhile by another writer: front approved, side failed on its second attempt (no job kept), back on its second attempt.
+    meanwhile = [sheet(views=[view("front", "approved", asset_id=str(uuid.uuid4())), view("side", "failed", attempt=1, error="nsfw"),
                               view("back", "planned", attempt=1)])]
     put_sheets(w.su, w.sid, meanwhile)
     # This request started from the seeded list and changed only the side (a redo: attempt 1, planned); its front and back are the
@@ -176,6 +176,13 @@ def test_the_merge_is_the_apps_the_callers_change_wins_otherwise_the_later_attem
     assert v["front"]["status"] == "approved"                     # unchanged by the caller: the further state stays
     assert v["side"] == view("side", "planned", attempt=1)        # the caller's change: theirs, even though "earlier"
     assert v["back"]["attempt"] == 1                               # unchanged by the caller: the later attempt stays
+    # But a change that would drop what the row holds and the caller never saw (a picture stored meanwhile) is refused by name, and
+    # the row is left as it was (Lens M2, Breach BRK2-01).
+    held = [sheet(views=[view("front", "approved", asset_id=str(uuid.uuid4())), view("side", "ready", asset_id=str(uuid.uuid4())),
+                         view("back", "planned", attempt=1)])]
+    put_sheets(w.su, w.sid, held)
+    assert refused(w.su, w.alice, SAVE, [w.sid, j(mine), j(w.sheets), None]) == "sheet_changed"
+    assert stored(w.su, w.sid)["ref_sheets"] == held
 
 
 def test_a_sheet_only_one_side_has_is_kept_and_a_new_one_is_added(w):

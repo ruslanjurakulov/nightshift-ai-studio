@@ -150,6 +150,40 @@ class AiChatSaveSheetsMigration(unittest.TestCase):
         self.assertNotRegex(w, r"where n <= 40")
         self.assertIn("'too_many_sheets', 'the sheets stored and sent together are more than 40'", w)
 
+    def test_the_apply_locks_the_calls_before_the_conversations(self):
+        # Lens L3: ai_chat_finish_turn locks its call, then updates the conversation. Taking the conversations first and the calls'
+        # ACCESS EXCLUSIVE (the outcome CHECK's ALTER) later could deadlock with a turn finishing during the apply.
+        sql = code(TEXT)
+        calls = sql.index("lock table public.ai_chat_calls in share row exclusive mode;")
+        sessions = sql.index("lock table public.ai_chat_sessions in share row exclusive mode;")
+        self.assertLess(calls, sessions)
+        self.assertLess(sessions, sql.index("alter table public.ai_chat_calls"))
+        self.assertLess(sessions, sql.index("alter table public.ai_chat_sessions"))
+
+    def test_the_rollback_replaces_finish_turn_only_over_a_body_it_knows(self):
+        # Lens L4: a later migration's finish_turn must never be silently put back to 0199's by this rollback.
+        sql = code(ROLLBACK_TEXT)
+        guard = sql.index("h <> all (array['3febe54caf51ac84e0bb0309645d4c08', 'b0420b460b7717b7d084f7a9bdc3e809'])")
+        self.assertIn("h is null or", sql[guard - 20:guard])
+        self.assertLess(guard, sql.index("create or replace function public.ai_chat_finish_turn("))
+        self.assertLess(guard, sql.index("drop function if exists"))
+
+    def test_a_stale_view_is_refused_rather_than_dropping_what_the_row_holds(self):
+        # Lens M2 / Breach BRK2-01: "the caller changed it, so the caller's wins" alone let a stale tab drop a paid job's id, key,
+        # picture or an approval that another request stored meanwhile.
+        w = body("ai_chat_save_sheets")
+        self.assertIn("'sheet_changed'", w)
+        self.assertIn("not (v_h <@ v_known)", w)
+        self.assertLess(w.index("'sheet_changed'"), w.index("update public.ai_chat_sessions"))
+
+    def test_off_ready_only_a_job_id_save_on_a_stored_key_gets_through(self):
+        # Lens L6: makeSheets' phase 3 is not refused because the chat moved the plan; nothing else is let through off 'ready'.
+        w = body("ai_chat_save_sheets")
+        self.assertIn("v_narrow := s.step <> 'ready';", w)
+        self.assertIn("if v_narrow and (p_sheets is null or p_film_link is not null) then", w)
+        self.assertIn("(b - 'job_id' - 'asset_id') is distinct from (a - 'job_id' - 'asset_id')", w)
+        self.assertLess(w.index("if s.step = 'created' then"), w.index("v_narrow := s.step <> 'ready';"))
+
     def test_the_command_center_calls_the_writer_with_the_files_arguments(self):
         cc = REPO / "command-center"
         calls = []

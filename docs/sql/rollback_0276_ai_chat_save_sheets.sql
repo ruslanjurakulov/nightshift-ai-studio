@@ -21,6 +21,19 @@ set local lock_timeout = '5s';
 -- The count below and the CHECK it decides on see the same rows (DB L5).
 lock table public.ai_chat_sessions in share row exclusive mode;
 
+-- Replace ai_chat_finish_turn only when it is 0276's body or 0199's own (Lens L4): a later migration that changed it again must not
+-- be silently undone by this file. Anything else stops the rollback before anything is dropped.
+do $$
+declare
+  h text;
+begin
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.ai_chat_finish_turn(uuid, text, integer, integer, text, jsonb, jsonb, text, jsonb, jsonb)');
+  if h is null or h <> all (array['3febe54caf51ac84e0bb0309645d4c08', 'b0420b460b7717b7d084f7a9bdc3e809']) then
+    raise exception 'rollback 0276 found public.ai_chat_finish_turn with an unknown body (md5 %): a later migration changed it? compare before rolling back', coalesce(h, 'missing');
+  end if;
+end $$;
+
 -- 0199's ai_chat_finish_turn back verbatim, with 0199's grants.
 create or replace function public.ai_chat_finish_turn(p_call uuid, p_outcome text, p_tokens_in integer, p_tokens_out integer,
                                                      p_text text, p_payload jsonb, p_slots jsonb, p_step text,

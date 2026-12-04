@@ -3615,23 +3615,34 @@ the older list. A lost approval cannot be recovered.
   workspace, else `session_not_found` (NS404; another person, a colleague, a viewer). 0226 did not change that function and a
   sheet write spends nothing (each picture is its own `create_creative_job`, which asks `is_org_spender`), so no spender question
   is asked. `created` is `session_closed`, any other step but `ready` is `plan_not_ready` (detail: the step), a project's storyboard
-  conversation (`film_plan`) is `film_conversation` (all NS409).
+  conversation (`film_plan`) is `film_conversation` (all NS409). One exception off `ready` (Lens L6): a sheets-only write whose
+  every sent sheet and view is already stored and whose only change is ADDING the job id or picture to a view whose stored job key
+  is set is taken on `asking` and `proposing` too (makeSheets' phase 3 when the chat moved the plan meanwhile: the jobs are paid).
+  Anything else off `ready`, and anything at all on `created`, is refused as before.
 - **Merge, not compare-and-swap.** The database merges view by view with the app's rule (`mergeConcurrent`): a view the caller
-  changed (differs from `base`) is the caller's; otherwise the later attempt, then the further state (planned < failed < making <
-  ready < approved). A new sheet is added. A stored sheet the caller did not send is an earlier plan's (character and stage ids are
+  changed (differs from `base`) is the caller's, but only when everything the stored view holds (a job id, a picture, a job's key,
+  an approval) is in the caller's view or its base; otherwise another request stored it meanwhile and the caller's view is stale,
+  refused `sheet_changed` (NS409, detail the sheet and view) and nothing written (Lens M2, Breach BRK2-01: two overlapping makes of
+  one view lost a paid job's id and key). The app answers 409 `sheet_changed`, the panel re-reads and says so (en / ru / uz), and
+  the person asks again; the fallback without 0276 applies the same rule (`staleView`). makeSheets' phase 3 is based on what its
+  phase 1 stored, so its own job ids and reverts are never stale. Otherwise the later attempt, then the further state (planned <
+  failed < making < ready < approved). A new sheet is added. A stored sheet the caller did not send is an earlier plan's (character and stage ids are
   the model's, so a re-chosen cast has new keys): it is kept while everything fits, and when the stored and the sent together
   would pass 40 sheets or 196608 bytes the ones holding nothing are dropped before counting (DB M1, Breach BRK-02: such leftovers
   locked the conversation for good). One holding a picture, a job, a job's key or an approval (`ai_chat_sheet_holds`, internal;
   the app's `holdsPaid`) is never dropped; if those alone pass the caps, `too_many_sheets` / `sheets_too_large`, never cut, in the
-  database and in the app's fallback alike (`mergeConcurrent` no longer slices). The panel says the remedy, "start a new
-  conversation for this story" (en / ru / uz). A compare-and-swap would refuse the loser, and the loser is often the write that must not
+  database and in the app's fallback alike (`mergeConcurrent` no longer slices). The panel says the remedy, "press New chat and
+  plan this story again with fewer characters or stages; the pictures already made stay in the library" (en / ru / uz). By design
+  (Breach round 3, Low): paid sheets of an earlier plan count toward the 40, so a re-chosen cast can push a conversation over it,
+  and a legacy paid duplicate (`invalid_stored_sheets`) locks a conversation's sheets; neither is cut or dropped, because each
+  holds a paid job or an approval, and New chat is the remedy both say. A compare-and-swap would refuse the loser, and the loser is often the write that must not
   fail (the job ids saved right after paid creates); retrying it is this merge again in the app. A stored sheet written through 0199
   before is read the way `readSheets` reads it (`ai_chat_sheet_repair`, internal): a sheet without a valid character, stage or
   views list is dropped, otherwise only its unreadable views are, and a bad field reads as its default; of two stored sheets with
   one key the LAST is kept, as the app's merge keeps it. Only where that drops nothing held: a repair or a duplicate that would lose
   a picture, a job, a job's key or an approval is refused `invalid_stored_sheets` (DB L4), never dropped. Pre-apply count of stored
-  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_sessions` (share row exclusive) before its
-  counts (DB L5).
+  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_calls`, then `ai_chat_sessions` (share row
+  exclusive, the order `ai_chat_finish_turn` takes their rows in; Lens L3) before its counts and ALTERs (DB L5).
 - **The sheets have their own size budget** (Breach BR-SW-08). 0199's CHECK counted the whole BRIEF against 262144 bytes; with the
   trigger putting the stored sheets back, a 75 KB turn plus 191 KB of accepted sheets broke it inside `ai_chat_finish_turn` (raw
   23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0276 replaces
@@ -3659,13 +3670,15 @@ the older list. A lost approval cannot be recovered.
   re-read, merge and whole-BRIEF save; the turn route's BRIEF still carries the sheets and the link (`carrySheets`), which is what
   keeps them on such a database (with 0276 the trigger overrules that carry, so it stays harmless). 0276's refusals reach the panel
   by name: shape refusals 422, `plan_not_ready` (with its step), `session_closed` and `film_conversation` 409.
-- **Locks**: the conversation's row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
+- **Locks**: the apply takes `ai_chat_calls` then `ai_chat_sessions` (share row exclusive) first. The writer: the conversation's
+  row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
 - **Publishing, privacy, credits**: untouched (CLAUDE.md rules 2 and 3).
 - **Replay.** Replays onto itself (create or replace; the trigger dropped and created). Re-running 0199 leaves it on. 0199's rollback
   drops the table and the trigger with it.
 - **Requires** 0018 (`is_org_member`), 0036 (`creative_refuse`), 0166 (`films`, `film_scenes`), 0199.
-- **Undo.** `docs/sql/rollback_0276_ai_chat_save_sheets.sql` (owner-applied): the trigger and the four functions dropped, 0199's
-  `ai_chat_finish_turn` back verbatim with its grants, and 0199's CHECK back where every conversation fits it. Where one holds more
+- **Undo.** `docs/sql/rollback_0276_ai_chat_save_sheets.sql` (owner-applied): refuses before anything unless `ai_chat_finish_turn`
+  is 0276's (3febe54caf51ac84e0bb0309645d4c08) or 0199's (b0420b460b7717b7d084f7a9bdc3e809), so a later file's body is never undone
+  (Lens L4); then the trigger and the four functions dropped, 0199's `ai_chat_finish_turn` back verbatim with its grants, and 0199's CHECK back where every conversation fits it. Where one holds more
   than 262144 bytes with its sheets, 0276's split CHECK stays and a NOTICE says how many (DB M2): fitting 0199's would mean deleting
   approvals and paid job ids by hand, and 0199's functions work under the split CHECK unchanged (run the file again later to restore
   0199's). The call outcomes keep `brief_too_large`, and the calls ended that way keep it (rule 5; DB L3, Lens 8). The stored
@@ -3695,4 +3708,11 @@ the older list. A lost approval cannot be recovered.
   `tests/security/test_sec_sheets_writer_0276.py` (a real PostgreSQL: two
   connections racing on the row in both orders and two tabs, the merge, the trigger under 0199's two writers and the owner, who
   may, the closed and unready plans, every cap, the guard, replay, rollback; contract `tests/security/sec_sheets_writer_0276.py`);
-  `command-center/tests/brain-sheets-writer-0276.test.ts` and `brain-story-route.test.ts` (the app with and without 0276).
+  `tests/security/test_sec_breach2_0276.py` (Breach round 3: BRK2-01 stale views, L6 off-ready job ids, L4 rollback guard);
+  `command-center/tests/brain-sheets-writer-0276.test.ts` and `brain-story-route.test.ts` (the app with and without 0276), and
+  Probe's `brain-turn-paid-end-0276.test.ts` (L5: choosing again rewrites a missing film link), `brief-size-edges-0276.test.ts`
+  (N8), `brain-sheets-refusal-copy-0276.test.tsx`, `brain-history-view-bound-0276.test.ts`.
+- **Cross-branch with 0275** (`claude/nsai-s1-brain-m1`, not on main when this was written; Lens M1): 0275's
+  `command-center/lib/brain/failure.ts` has no `brief_too_large` among its research reasons, so a turn ended that way reads as an
+  unknown failure and offers Retry, and every retry is a paid turn. Whichever of 0275 and 0276 lands SECOND must add
+  `brief_too_large` there as a no-retry reason, with its `errors.brief_too_large` copy and a vitest.

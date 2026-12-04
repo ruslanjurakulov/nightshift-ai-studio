@@ -31,7 +31,11 @@
 --   missing, as 0199 says them). 0226 did not change ai_chat_save_brief (it asks is_org_spender only where credits or a turn are
 --   spent); a sheet write spends nothing (every picture is its own create_creative_job, which asks is_org_spender itself), so this
 --   function asks no spender question either. Then the step: 'created' -> session_closed (NS409, 0199's word); anything but
---   'ready' -> plan_not_ready (NS409, detail = the step), the rule the sheets route already applies (stepRefusal). A project's own
+--   'ready' -> plan_not_ready (NS409, detail = the step), the rule the sheets route already applies (stepRefusal), with one
+--   exception (Lens L6): a sheets-only write whose every sent sheet and view is already stored, and whose only change to a view is
+--   ADDING the job id or picture of a view whose stored job key is set (everything else of the view equal), is let through on
+--   'asking' and 'proposing' too. That is makeSheets' phase 3 when the chat moved the plan while pictures were being started; the
+--   jobs are paid, and refusing their ids would leave them findable by key only. Never on 'created'. A project's own
 --   storyboard conversation (BRIEF key film_plan, lib/brain/film-plan.ts) -> film_conversation (NS409): it never has sheets.
 --
 -- MERGE, NOT COMPARE-AND-SWAP. The database merges view by view, with the rule the app has used since #980
@@ -39,7 +43,13 @@
 --     for each sheet of p_sheets (key: character_id + stage), each of front / side / back:
 --       only one side has the view                  -> that one;
 --       the caller CHANGED it (differs from p_base) -> the caller's (an intent before its create, a revert after a refused create,
---                                                      an approval, a redo);
+--                                                      an approval, a redo), but only when everything the stored view holds (a
+--                                                      job id, a picture, a job's key, an approval) is in the caller's view or in
+--                                                      its base; otherwise another request stored it meanwhile and the caller's
+--                                                      view is stale: refused as sheet_changed (NS409, detail = the sheet and
+--                                                      view), never taken (Lens M2, Breach BRK2-01). The app re-reads and the
+--                                                      person asks again; nothing was spent before makeSheets' intent, and its
+--                                                      phase 3 saves against the intent it stored, so only a real overlap refuses;
 --       otherwise                                   -> the later attempt, and within one attempt the further state
 --                                                      (planned < failed < making < ready < approved), the caller's on a tie.
 --     A sent sheet the row does not have is added. A stored sheet the caller did not send is an earlier plan's (character and stage
@@ -115,7 +125,9 @@
 --   only let the update through or raise, and a raise rolls the call record back with it. ai_chat_calls_outcome_check (0199's, or
 --   this file's on a replay) gains 'brief_too_large', a paid outcome counted like every other but the four 0199 forgives.
 --
--- LOCKS. One row lock, the conversation's, taken first; then reads only (films, film_scenes). 0232's order (workspace advisory lock,
+-- LOCKS. The apply takes ai_chat_calls, then ai_chat_sessions, in SHARE ROW EXCLUSIVE before anything else (the order
+--   ai_chat_finish_turn takes their rows in; Lens L3). The writer: one row lock, the conversation's, taken first; then reads only
+--   (films, film_scenes). 0232's order (workspace advisory lock,
 --   conversation row, leases, calls, person) is kept: nothing here takes an advisory lock or a lease.
 --
 -- NO BACKSLASH in this file or its rollback (an apply tool can rewrite escape sequences). The md5 fold is
@@ -148,7 +160,13 @@ begin
   if to_regclass('public.ai_chat_sessions') is null then
     raise exception '0276 needs 0199 (ai_chat_sessions): apply 0199_studio_ai_chat.sql first';
   end if;
-  -- The counts below and the ALTERs after them see the same rows (DB L5): no conversation is written in between.
+  -- The counts below and the ALTERs after them see the same rows (DB L5): no conversation is written in between. Calls first,
+  -- then conversations (Lens L3): ai_chat_finish_turn locks its call row and then updates the conversation, so taking the
+  -- conversations first and the calls' ACCESS EXCLUSIVE (its CHECK below) later could deadlock with a turn finishing meanwhile.
+  if to_regclass('public.ai_chat_calls') is null then
+    raise exception '0276 needs 0199 (ai_chat_calls): apply 0199_studio_ai_chat.sql first';
+  end if;
+  lock table public.ai_chat_calls in share row exclusive mode;
   lock table public.ai_chat_sessions in share row exclusive mode;
   if to_regprocedure('public.is_org_member(uuid, text)') is null or to_regprocedure('public.creative_refuse(text, text, text)') is null then
     raise exception '0276 needs is_org_member (0018) and creative_refuse (0036)';
@@ -384,6 +402,11 @@ declare
   ra integer[];
   rb integer[];
   v_brief jsonb;
+  v_narrow boolean;
+  v_known text[];
+  v_h text[];
+  v_i integer;
+  bv jsonb;
   uuid_re constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 begin
   if v_user is null then
@@ -397,7 +420,11 @@ begin
   if s.step = 'created' then
     perform public.creative_refuse('session_closed', 'this plan was handed off; start a new conversation', 'NS409');
   end if;
-  if s.step <> 'ready' then
+  -- Off 'ready', only one write is let through (L6): makeSheets' phase 3 saving the job id or picture of a view whose stored job
+  -- key is the caller's own (checked view by view in the merge below), so a paid picture started before the chat moved the plan
+  -- is never refused out of its sheet. Everything else waits for the plan, as before.
+  v_narrow := s.step <> 'ready';
+  if v_narrow and (p_sheets is null or p_film_link is not null) then
     perform public.creative_refuse('plan_not_ready', s.step, 'NS409');
   end if;
   if s.brief ? 'film_plan' then
@@ -490,8 +517,8 @@ begin
     -- merge is never larger than the two together), the ones holding nothing are dropped before counting, or such leftovers would
     -- lock the conversation for good (DB M1, Breach BRK-02); one holding a picture, a job, a job's key or an approval is kept.
     v_sent := array(select (e ->> 'character_id') || ':' || coalesce(e ->> 'stage', '') from jsonb_array_elements(p_sheets) e);
-    if (select count(distinct k) from unnest(v_keys || v_sent) k) > 40
-       or octet_length(v_stored::text) + octet_length(p_sheets::text) > 196608 then
+    if not v_narrow and ((select count(distinct k) from unnest(v_keys || v_sent) k) > 40
+       or octet_length(v_stored::text) + octet_length(p_sheets::text) > 196608) then
       v_stored := coalesce((select jsonb_agg(o.x order by o.n) from jsonb_array_elements(v_stored) with ordinality o(x, n)
                              where (o.x ->> 'character_id') || ':' || coalesce(o.x ->> 'stage', '') = any (v_sent)
                                 or public.ai_chat_sheet_holds(o.x) > 0), '[]'::jsonb);
@@ -504,6 +531,9 @@ begin
       select (o.n - 1)::integer into v_idx from jsonb_array_elements(v_out) with ordinality o(x, n)
        where (o.x ->> 'character_id') || ':' || coalesce(o.x ->> 'stage', '') = v_k limit 1;
       if v_idx is null then
+        if v_narrow then
+          perform public.creative_refuse('plan_not_ready', s.step, 'NS409');
+        end if;
         v_out := v_out || jsonb_build_array(v_e);
         continue;
       end if;
@@ -514,14 +544,46 @@ begin
       foreach v_name in array array['front', 'side', 'back'] loop
         a := (select x from jsonb_array_elements(v_f -> 'views') x where x ->> 'view' = v_name limit 1);
         b := (select x from jsonb_array_elements(v_e -> 'views') x where x ->> 'view' = v_name limit 1);
+        bv := (select x from jsonb_array_elements(case when jsonb_typeof(v_b0 -> 'views') = 'array' then v_b0 -> 'views'
+                                                       else '[]'::jsonb end) x where x ->> 'view' = v_name limit 1);
+        if v_narrow and b is not null and b is distinct from a then
+          -- L6: off 'ready' a view may only gain the job id or picture of the job its stored key names; anything else waits.
+          -- b is read the way a stored view is (ai_chat_sheet_repair), so a field the app leaves at its default compares equal.
+          b := public.ai_chat_sheet_repair(jsonb_build_object('character_id', 'x', 'stage', null, 'views', jsonb_build_array(b))) -> 'views' -> 0;
+          if a is null or b is null or (a -> 'key') = 'null'::jsonb
+             or (b - 'job_id' - 'asset_id') is distinct from (a - 'job_id' - 'asset_id')
+             or ((a -> 'job_id') <> 'null'::jsonb and lower(a ->> 'job_id') is distinct from lower(b ->> 'job_id'))
+             or ((a -> 'asset_id') <> 'null'::jsonb and lower(a ->> 'asset_id') is distinct from lower(b ->> 'asset_id')) then
+            perform public.creative_refuse('plan_not_ready', s.step, 'NS409');
+          end if;
+        end if;
+        if a is not null and b is not null and b is distinct from bv then
+          -- BRK2-01 / Lens M2: the caller changed this view, but its view of the row may be stale. What the stored view holds (a
+          -- job, a picture, a job's key, an approval) must be in the caller's view or in the base it started from; otherwise
+          -- another request stored it meanwhile, and taking the caller's view would drop a paid job or a person's approval. Refused
+          -- by name before anything is written: the app re-reads and asks again (phase 1 spent nothing yet; phase 3's keys stay
+          -- findable through sheets_not_saved).
+          v_known := '{}';
+          for v_i in 1 .. 3 loop
+            w := case v_i when 1 then b when 2 then bv else a end;
+            v_h := array_remove(array[
+              case when jsonb_typeof(w -> 'job_id') = 'string' then 'job:' || lower(w ->> 'job_id') end,
+              case when jsonb_typeof(w -> 'asset_id') = 'string' then 'asset:' || lower(w ->> 'asset_id') end,
+              case when jsonb_typeof(w -> 'key') = 'string' then 'key:' || (w ->> 'key') end,
+              case when w ->> 'status' = 'approved' then 'approved' end], null);
+            if v_i < 3 then
+              v_known := v_known || v_h;
+            elsif not (v_h <@ v_known) then
+              perform public.creative_refuse('sheet_changed', v_k || ':' || v_name, 'NS409');
+            end if;
+          end loop;
+        end if;
         if a is null and b is null then
           continue;
         elsif a is null or b is null then
           w := coalesce(b, a);
-        elsif b is distinct from (select x from jsonb_array_elements(case when jsonb_typeof(v_b0 -> 'views') = 'array'
-                                                                          then v_b0 -> 'views' else '[]'::jsonb end) x
-                                    where x ->> 'view' = v_name limit 1) then
-          -- The caller changed this view: theirs.
+        elsif b is distinct from bv then
+          -- The caller changed this view, and nothing stored is lost by it (above): theirs.
           w := b;
         else
           ra := array[coalesce((a ->> 'attempt')::numeric::integer, 0), array_position(array['planned', 'failed', 'making', 'ready', 'approved'], a ->> 'status')];

@@ -22,7 +22,7 @@ vi.mock("@/lib/server/geo-claim", () => ({ geoClaimHeaders: () => undefined }));
 vi.mock("@/lib/server/films", () => ({ filmGateFor: async () => ({ ok: true }) }));
 
 import { GET, POST } from "@/app/api/brain/sheets/route";
-import { holdsPaid, mergeConcurrent, type RefSheet } from "@/lib/brain/ref-sheets";
+import { holdsPaid, mergeConcurrent, readSheets, staleView, type RefSheet } from "@/lib/brain/ref-sheets";
 
 const get = async () => {
   const res = await GET(new Request(`http://x/api/brain/sheets?session=${SESSION}`));
@@ -122,6 +122,66 @@ describe("with 0276 applied", () => {
     fake.state.sheetsError = { code: "NS404", message: "session_not_found", details: "" };
     expect((await approve()).status).toBe(404);
     expect(calls("ai_chat_save_brief")).toHaveLength(0);
+  });
+});
+
+describe("a stale view never drops what another request stored (Lens M2, Breach BRK2-01; sheet_changed)", () => {
+  // What would break without these: two overlapping makes of one view, the later one's intent or job-id save taking the whole view
+  // and so dropping the other's paid job id, picture or key from the sheet (the person pays again; the first picture is lost).
+  const J1 = "11111111-1111-4111-8111-111111111111";
+  const J2 = "22222222-2222-4222-8222-222222222222";
+  const K = (n: number) => `sheet:${String(n).repeat(48)}`;
+  const one = (front: Partial<RefSheet["views"][number]>): RefSheet[] => [{ character_id: "c1", stage: null, views: [
+    { view: "front", prompt: "p", asset_id: null, status: "planned", job_id: null, attempt: 0, error: null, key: null, ...front }] }];
+
+  it("names the view whose stored job or key neither the caller's view nor its base has", () => {
+    const stored = one({ status: "making", job_id: J1, key: K(1) });
+    expect(staleView(stored, one({ status: "making", job_id: J2, key: K(2) }), one({}))).toBe("c1::front");
+    // The caller started from what is stored: theirs, a redo dropping the job included.
+    expect(staleView(stored, one({}), stored)).toBeNull();
+    // A job id saved on the caller's own stored key: nothing lost.
+    expect(staleView(one({ status: "making", key: K(1) }), one({ status: "making", key: K(1), job_id: J1 }), one({}))).toBeNull();
+    // An unchanged view never refuses (the further state wins in the merge).
+    expect(staleView(stored, one({}), one({}))).toBeNull();
+    // An approval stored meanwhile is held too.
+    expect(staleView(one({ status: "approved", asset_id: J1 }), one({ status: "planned", attempt: 1 }), one({ status: "ready", asset_id: J1 }))).toBe("c1::front");
+  });
+
+  it("with 0276: the refusal is said as sheet_changed, nothing is created, and the panel has words for it", async () => {
+    fake.state.with0276 = true;
+    fake.state.sheetsError = { code: "NS409", message: "sheet_changed", details: "c1::front" };
+    const r = await make();
+    expect(r).toMatchObject({ status: 409, body: { error: "sheet_changed" } });
+    expect(calls("create_creative_job")).toHaveLength(0);
+  });
+
+  it("with 0276: a make's job-id save is based on the intent it stored, so its own reverts and job ids are never stale", async () => {
+    fake.state.with0276 = true;
+    expect((await make()).status).toBe(200);
+    const [intent, jobs] = calls("ai_chat_save_sheets");
+    // Phase 3's base is exactly what phase 1 stored (and answered), not the older read phase 1 started from.
+    expect(jobs.args.p_base).toEqual(readSheets(fake.state.saved[0].ref_sheets));
+    expect(intent.args.p_base).not.toEqual(jobs.args.p_base);
+    expect(storedSheets().flatMap((x) => x.views).filter((v) => v.status === "making" && v.job_id && v.key)).toHaveLength(3);
+  });
+
+  const pictureMeanwhile = (shown: RefSheet[]) => {
+    fake.state.beforeSheetsWrite = () => {
+      const s = fake.state.session!;
+      const sheets = shown.map((x, i) => i !== 0 ? x
+        : { ...x, views: x.views.map((v) => v.view === "front" ? { ...v, status: "ready" as const, job_id: J1, asset_id: J2, key: K(3) } : v) });
+      fake.state.session = { ...s, brief: { ...(s.brief as object), ref_sheets: sheets } };
+    };
+  };
+
+  it.each([true, false])("with 0276 %s: a picture another tab stored between this make's read and its intent is kept, the make refused", async (on) => {
+    fake.state.with0276 = on;
+    pictureMeanwhile((await get()).body.sheets);
+    const r = await make();
+    expect(r).toMatchObject({ status: 409, body: { error: "sheet_changed" } });
+    expect(calls("create_creative_job")).toHaveLength(0);
+    expect(calls("ai_chat_save_brief")).toHaveLength(0);
+    expect(storedSheets()[0].views.find((v) => v.view === "front")).toMatchObject({ job_id: J1, asset_id: J2, key: K(3) });
   });
 });
 
@@ -254,7 +314,7 @@ describe("the app's merge drops an earlier plan's unpaid sheets only to make roo
 describe("every refusal 0276 names reaches the person as words, in all three languages", () => {
   // What would break without this: a code the writer raises falling through RefSheetsPanel's lookup to the generic "failed", so a
   // conversation locked by 40 kept sheets reads as a passing error with no remedy (or a string missing in ru/uz shows English).
-  const codes = ["too_many_sheets", "sheets_too_large", "invalid_stored_sheets", "invalid_film_link"] as const;
+  const codes = ["too_many_sheets", "sheets_too_large", "invalid_stored_sheets", "invalid_film_link", "sheet_changed"] as const;
 
   it.each(codes)("%s has its own sheets copy in en, ru and uz", async (code) => {
     const { aiChatEn } = await import("@/lib/i18n/ai-chat/en");

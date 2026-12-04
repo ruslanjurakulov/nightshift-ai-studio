@@ -444,6 +444,37 @@ export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSh
   return [...out.values()];
 }
 
+/** What a view holds that no merge may drop: its job, its picture, its job's key, an approval. */
+function viewHolds(v: RefView | undefined): string[] {
+  if (!v) return [];
+  return [v.job_id ? `job:${v.job_id.toLowerCase()}` : "", v.asset_id ? `asset:${v.asset_id.toLowerCase()}` : "",
+          v.key ? `key:${v.key}` : "", v.status === "approved" ? "approved" : ""].filter(Boolean);
+}
+
+/**
+ * The first view a write would take from a stale caller (0276's sheet_changed, Lens M2 / Breach BRK2-01): one the caller changed
+ * against its base, while the stored view holds a job, a picture, a key or an approval that neither the caller's view nor its base
+ * has, so another request stored it meanwhile. Null when mergeConcurrent may take every changed view. The same rule as 0276's
+ * writer, for the path without it and for the vitest fake of it.
+ */
+export function staleView(fresh: readonly RefSheet[], ours: readonly RefSheet[], base: readonly RefSheet[] = []): string | null {
+  const key = (s: Pick<RefSheet, "character_id" | "stage">) => `${s.character_id}:${s.stage ?? ""}`;
+  for (const s of ours) {
+    const f = fresh.find((x) => key(x) === key(s));
+    if (!f) continue;
+    const was = base.find((x) => key(x) === key(s));
+    for (const v of SHEET_VIEWS) {
+      const a = f.views.find((x) => x.view === v);
+      const b = s.views.find((x) => x.view === v);
+      const bv = was?.views.find((x) => x.view === v);
+      if (!a || !b || sameView(b, bv)) continue;
+      const known = new Set([...viewHolds(b), ...viewHolds(bv)]);
+      if (viewHolds(a).some((h) => !known.has(h))) return `${key(s)}:${v}`;
+    }
+  }
+  return null;
+}
+
 /** The reference line attach adds to a key-frame prompt; an older one is replaced, never added twice. */
 export const REF_LINE = "Reference pictures: ";
 export function withRefLine(prompt: string, line: string): string {

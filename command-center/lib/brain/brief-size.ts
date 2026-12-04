@@ -13,7 +13,12 @@ const enc = new TextEncoder();
 /** The most bytes one double can take in jsonb's text form, rounded up. */
 export const NUMBER_WORST = 330;
 
-function size(v: unknown): number {
+function size(v: unknown, asJson = true): number {
+  // JSON.stringify (and so PostgREST) writes an object with toJSON as what toJSON returns, called once, never on its own answer
+  // again; counted as {} it read a Date or any such value as 2 bytes (Lens N8).
+  if (asJson && v !== null && typeof v === "object" && typeof (v as { toJSON?: unknown }).toJSON === "function") {
+    return size((v as { toJSON: (k: string) => unknown }).toJSON(""), false);
+  }
   if (v === null || v === undefined) return 4;
   if (typeof v === "string") return enc.encode(JSON.stringify(v)).length;
   if (typeof v === "number") {

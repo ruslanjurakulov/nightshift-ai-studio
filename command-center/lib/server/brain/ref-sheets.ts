@@ -16,7 +16,7 @@ import { logAudit } from "@/lib/server/audit";
 import { FILM_MODEL_PREFERENCE, MODEL_ID } from "@/lib/brain/film-models";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 import {
-  REF_LINE, SHEETS_MAX, makeable, mergeConcurrent, mergeSheets, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
+  REF_LINE, SHEETS_MAX, makeable, mergeConcurrent, mergeSheets, staleView, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
   type AssetFacts, type FilmLink, type GateModel, type RefGate, type RefSheet, type RefView, type SheetBrief, type SheetView,
 } from "@/lib/brain/ref-sheets";
 
@@ -264,6 +264,9 @@ export function sheetsRefusal(error: { code?: string; message?: string; details?
     return brainJson({ error: "plan_not_ready", ...(step ? { step } : {}) }, 409);
   }
   if (code === "film_conversation") return brainJson({ error: "film_conversation" }, 409);
+  // Another tab or request stored a job, a picture or an approval on a view this write would have replaced: nothing was written,
+  // and the panel reads the sheets again so the person sees what is there before asking again (Lens M2).
+  if (code === "sheet_changed") return brainJson({ error: "sheet_changed" }, 409);
   if (SHEET_SHAPE.has(code)) return brainJson({ error: code }, 422);
   return dbRefusal(error) ?? brainJson({ error: "unavailable" }, 503);
 }
@@ -287,7 +290,9 @@ export async function saveSheets(c: SheetCtx, sheets: RefSheet[], base: readonly
   if (!fresh.ok) return fresh;
   const refused = stepRefusal(fresh.step);
   if (refused) return { ok: false, res: refused };
-  const merged = mergeConcurrent(readSheets(fresh.raw.ref_sheets), sheets, base);
+  const current = readSheets(fresh.raw.ref_sheets);
+  if (staleView(current, sheets, base)) return { ok: false, res: brainJson({ error: "sheet_changed" }, 409) };
+  const merged = mergeConcurrent(current, sheets, base);
   // The same refusal 0276 makes: more than 40 sheets is said, never cut (a sheet past the 40th may hold a paid job's id).
   if (merged.length > SHEETS_MAX) return { ok: false, res: brainJson({ error: "too_many_sheets" }, 422) };
   const saved = (await c.supabase.rpc("ai_chat_save_brief", { p_session: c.session.id, p_brief: { ...fresh.raw, ref_sheets: merged }, p_step: "ready" })) as Rpc;
@@ -324,6 +329,11 @@ export async function makeSheets(c: SheetCtx, m: SheetModel, confirmed: number, 
   }
   const intent = await saveSheets(c, sheets, before);
   if (!intent.ok) return intent.res;
+  // Phase 3 starts from what phase 1 STORED (the intent merged with anything another request saved meanwhile), and says so as its
+  // base: a view it did not touch is then unchanged, and a revert or a job id is a change against its own intent, never against
+  // the older read (which 0276 would rightly refuse as sheet_changed, or which would put an older view back).
+  sheets = intent.sheets;
+  const stored = intent.sheets;
   // 2. The creates.
   const claim = geoClaimHeaders([m.id], headers, c.userId);
   let refusal: { status: number; body: Record<string, unknown> } | null = null;
@@ -348,7 +358,7 @@ export async function makeSheets(c: SheetCtx, m: SheetModel, confirmed: number, 
     sheets = set(sheets, vq, { status: "making", job_id: job.id });
   }
   // 3. The job ids. Always answered with the sheets as they now are, after any create.
-  const saved = await saveSheets(c, sheets, before);
+  const saved = await saveSheets(c, sheets, stored);
   const shown = saved.ok ? saved.sheets : sheets;
   if (!saved.ok && started > 0) {
     // Pictures were started (credits held for them) and the sheet could not be saved: never "nothing held"; their keys find them.

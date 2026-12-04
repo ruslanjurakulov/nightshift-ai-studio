@@ -1,5 +1,5 @@
 import { createClient, getUser } from "@/lib/supabase/server";
-import { carrySheets, filmLinkOf } from "@/lib/brain/ref-sheets";
+import { carrySheets, filmLinkOf, readFilmLink } from "@/lib/brain/ref-sheets";
 import { saveFilmLink, storedSheets } from "@/lib/server/brain/ref-sheets";
 import { BRIEF_MAX_BYTES, briefBytes } from "@/lib/brain/brief-size";
 import { requireOrgRole } from "@/lib/auth/org-roles";
@@ -572,7 +572,20 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
       const q = await supabase.rpc("quote_film", { p_film: f.id, p_version: v0 });
       const quoteRead = q.error ? null : coerceQuote(q.data);
       const brief: Brief = { ...heard(buildBrief(s.id, slots, planned, "ready")), price: priceOf(quoteRead) };
-      // Nothing is written: the conversation's BRIEF and the film are left as they are (Lens L3: a re-price takes no lease).
+      // Nothing is written: the conversation's BRIEF and the film are left as they are (Lens L3: a re-price takes no lease). Except
+      // the film link (Lens L5): when the one this conversation keeps is missing or names another film (its write was refused after
+      // the first choice's save, or it predates the link), choosing again is the remedy invalid_film_link names, so it is rebuilt
+      // here from the draft as create_film_draft read it (0166 film_read, scenes in position order). Only on a ready plan, the one
+      // step the writer takes it on; a storyboard the person changed since no longer pairs scene for scene, and is left to attach
+      // to say so (storyboard_changed) rather than linked by position.
+      const kept = readFilmLink((s.brief as { film_link?: unknown } | null)?.film_link);
+      if (s.step === "ready" && (!kept || kept.film_id !== f.id)) {
+        const rebuilt = filmLinkOf(f.id, brief.scenes ?? [], cd);
+        if (rebuilt) {
+          const linked = await saveFilmLink(supabase, s.id, rebuilt);
+          if (!linked.ok) return linked.res;
+        }
+      }
       return brainJson({ brief, film: { id: f.id, version: v0 }, models, ...startable(brief, q) });
     }
     // A storyboard that is not yet in the draft (stored, or chosen from an older proposal): written now, so under the lease too.
