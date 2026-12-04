@@ -1263,10 +1263,11 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         # 0215's is_org_spender: off first of all, on again last. 0235 sits on 0218's film_price and 0215's film_resume_precheck,
         # whose rollbacks refuse it: off before them, on again after them; 0236 sits on
         # 0235's film_price, and 0239 on 0236's: off before them, on again after them. 0266 (a start's country carried) sits on
-        # 0226's start_workflow_run and 0215's and 0198's film bodies: off first of all.
+        # 0226's start_workflow_run and 0215's and 0198's film bodies: off first of all. 0277 sits on 0235's film_check_model:
+        # off before it.
         with psycopg.connect(db.dsn) as connection:
             sec_db.take_off_0259_params(connection)
-        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0266, sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0266, sec_db.ROLLBACK_0277, sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
                                     sec_db.ROLLBACK_0215, sec_db.ROLLBACK_0208, sec_db.ROLLBACK_0198, sec_db.ROLLBACK_0196,
                                     sec_db.ROLLBACK_0192])
     sec_db.apply_files(db.dsn, [path, path])
