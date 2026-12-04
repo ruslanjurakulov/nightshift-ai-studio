@@ -58,24 +58,19 @@ describe("mobile navigation", () => {
     expect(labels).toEqual(["Home", "Studio", "Billing", "Alerts", "More"]);
   });
 
-  it("gives a customer a bottom tab bar with Create in the centre and no drawer", () => {
+  it("gives a customer visible Home, Studio and Brain destinations with no drawer", () => {
     render(withI18n(<SideNav />));
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
     const bar = screen.getAllByRole("navigation", { name: "Menu" }).at(-1)!;
     const labels = Array.from(bar.querySelectorAll("a")).map((a) => a.textContent);
-    // The sprint IA: the rail's five, with Create raised in the centre where the thumb is. Credits and the account are the
-    // top bar's credit pill and avatar on a phone.
-    expect(labels).toEqual(["Home", "Trends", "Create", "Projects", "Library"]);
-    expect(Array.from(bar.querySelectorAll("a")).map((a) => a.getAttribute("href")?.split("/").slice(2).join("/"))).toEqual(["home", "trends", "create", "studio?shelf=projects", "library"]);
+    expect(labels).toEqual(["Home", "Studio", "Brain"]);
+    expect(Array.from(bar.querySelectorAll("a")).map((a) => a.getAttribute("href"))).toEqual(["/chronos/home", "/chronos/studio", "/chronos/brain"]);
   });
 
-  it("names the hub Nightshift Studio everywhere but the phone's tab, whose short form is that same brand in every language", () => {
-    // Five tabs share 390px: the full name would be cut to "Nightshift S…". The short form is the brand's second word, never a
-    // translated "Студия" or "Studiya", so the tab still means the place the sidebar and the breadcrumbs call Nightshift Studio.
+  it("keeps the Studio name across locales and the short operator tab label", () => {
     for (const code of ["en", "ru", "uz"] as const) {
       expect(dictionaries[code].nav.hub).toBe("Nightshift Studio");
       expect(dictionaries[code].nav.studio).toBe("Nightshift Studio");
-      expect(dictionaries[code].shell.hubTab).toBe("Studio");
       expect(dictionaries[code].ownerShell.tabStudio).toBe("Studio");
     }
   });
