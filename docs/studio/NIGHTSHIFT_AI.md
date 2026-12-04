@@ -733,10 +733,13 @@ the two, and it rests on 0171 as written.
   already exceed it (Lens L4). The assembly times the captions with Whisper base on the file instead. A word that
   overlaps a segment is kept as it is. A word whose timings fall entirely outside every segment lies in a silence the
   narration never speaks in: a transcription artefact (Whisper invents words in silence), not speech. It is **dropped,
-  never failing the paid film** (Atlas's decision for the owner, 21 Nov), and recorded:
-  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s}] (at most 50),
-    reason}`;
-  - in the outcome's `detail` ("N word(s) outside speech dropped from the captions: <times>") and `dropped_words`;
+  never failing the paid film** (Atlas's decision for the owner, 21 Nov). So is every word with no place on the
+  timeline (BR-L-215). Each one is recorded with its `reason`: `outside_speech`, `non_finite`, `zero_length` (Whisper
+  produces these), `empty` or `missing_timing`. A time that is not finite is recorded as `null`. They are recorded:
+  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s, reason}] (at most
+    50), reason}`;
+  - in the outcome's `detail` ("N word(s) dropped from the captions (outside speech: n, …): <times>") and
+    `dropped_words`;
   - in the worker's log.
 
 ### What the assembly refuses (no silent fallback, rule 4)
@@ -747,6 +750,12 @@ Each of these fails the assembly at 0, by name, with the remedy in `detail`. A s
   `aspect_mismatch`, `too_many_audio_clips`, `film_too_long`, …);
 - `narration_missing`;
 - `captions_failed` (captions were asked for and could not be timed);
+- `captions_unavailable`: captions were asked for and the Whisper model is not on this worker (`NIGHTSHIFT_WHISPER_DIR`
+  unset, `base.pt` missing, unreadable or not the real checkpoint). The model is never downloaded at run time, and a retry
+  does not help: rebuild the worker image (Dockerfile.worker bakes it), or set captions to none. Today this is found
+  only at assembly time, after the takes were paid. `film_assembly.captions_model_ready()` is the cheap check for the
+  film worker's start; S2 wires it into tools/film_worker.py (pending), and then a worker without the model claims
+  nothing;
 - `disk_low`: less free space than the fast intermediates need, which is 8 MB per second of 1080p scaled by pixels, plus
   the output. Below that, the editor's renderer would quietly switch to a second lossy generation;
 - `render_timed_out` and `render_failed`;
