@@ -45,6 +45,21 @@ describe("Brain charts use measured amounts", () => {
     expect(screen.queryByText("Waiting for statistics")).toBeNull();
   });
 
+  it("labels a known ranking date and omits an invalid date", () => {
+    const withDates = {
+      ...facts,
+      recentVideos: facts.recentVideos.map((video) => ({
+        ...video, snapshotDate: video.videoId === "first" ? "2026-12-01" : "invalid",
+      })),
+    };
+    render(<I18nProvider locale="en"><BrainActivity facts={withDates} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Video performance" }));
+    const list = within(screen.getByRole("list"));
+    expect(list.getAllByText("Statistics date")).toHaveLength(1);
+    expect(list.getByText("Dec 1, 2026").closest("time")?.dateTime).toBe("2026-12-01");
+    expect(list.queryByText("invalid")).toBeNull();
+  });
+
   it("names the largest refund on a refund-only chart and omits the spending peak", () => {
     render(<I18nProvider locale="en"><BrainActivity facts={{ ...facts, daily: [
       { day: "2026-11-30", credits: 0 }, { day: "2026-12-01", credits: -10 },

@@ -121,16 +121,25 @@ function VideoActivity({ videos }: { videos: BrainFacts["recentVideos"] }) {
   return (
     <figure className="brain-chart">
       <figcaption>{c.videoScope}</figcaption>
-      <ol className="brain-ranking">
-        {measured.map((video) => (
-          <li key={video.videoId}>
-            <div className="brain-ranking-label">
-              <span dir="auto" title={video.title ?? video.videoId}>{video.title ?? video.videoId}</span>
-              <strong>{formatNumber(video.views, locale)}</strong>
-            </div>
-            <BrainBar value={video.views} max={max} />
-          </li>
-        ))}
+      <ol className="brain-ranking brain-video-ranking" role="list">
+        {measured.map((video) => {
+          const snapshot = video.snapshotDate ? Date.parse(video.snapshotDate) : NaN;
+          return (
+            <li key={video.videoId}>
+              <div className="brain-ranking-label">
+                <span dir="auto">{video.title ?? video.videoId}</span>
+                <strong>{formatNumber(video.views, locale)}</strong>
+              </div>
+              <BrainBar value={video.views} max={max} />
+              {video.snapshotDate && Number.isFinite(snapshot) && (
+                <p className="brain-ranking-date">
+                  <span>{c.snapshot}</span>
+                  <time dateTime={video.snapshotDate}>{formatDay(new Date(snapshot), locale, "UTC")}</time>
+                </p>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </figure>
   );
