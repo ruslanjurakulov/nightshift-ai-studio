@@ -380,6 +380,7 @@ select.ns-field { padding-right: 12px; }
 .g5-state-head[data-bare="true"] { align-items: flex-start; }
 .g5-state-head[data-bare="true"] .ns-lamp { margin-top: 0.5rem; }
 .g5-welcome-desk { padding: 24px 20px; min-width: 0; }
+.g5-welcome-desk :is(.g5-h, button[type="submit"]) { scroll-margin-block: 8px; }
 .g5-welcome-desk :is(.g5-actions > button, .g5-actions > a, .g5-next-step a) {
   min-width: 0;
   max-width: 100%;

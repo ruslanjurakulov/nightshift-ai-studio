@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
@@ -30,15 +30,23 @@ describe("/welcome, Studio first", () => {
     expect(links).toEqual(["/all-channels/create?kind=image", "/all-channels/create?kind=video", "/all-channels/create?kind=audio"]);
   });
 
-  it("keeps three steps whether or not the workspace was just made, and resumes the last step after a reload", () => {
+  it("keeps three steps, shows the focused heading after navigating, and resumes the last step after reload", async () => {
     render(<I18nProvider locale="en"><WelcomeFlow {...props} /></I18nProvider>);
     expect(screen.getByText("Step 2 of 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: en.signup.skip }));
     expect(screen.getByText("Step 3 of 3")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.signup.nextTitle }));
+    const nextHeading = screen.getByRole("heading", { name: en.signup.nextTitle });
+    const nextScroll = vi.fn();
+    nextHeading.scrollIntoView = nextScroll;
+    expect(document.activeElement).toBe(nextHeading);
+    await waitFor(() => expect(nextScroll).toHaveBeenCalledOnce());
     expect(window.location.search).toContain("step=next");
     fireEvent.click(screen.getByRole("button", { name: `← ${en.signup.back}` }));
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.customerApp.welcome.title }));
+    const createHeading = screen.getByRole("heading", { name: en.customerApp.welcome.title });
+    const createScroll = vi.fn();
+    createHeading.scrollIntoView = createScroll;
+    expect(document.activeElement).toBe(createHeading);
+    await waitFor(() => expect(createScroll).toHaveBeenCalledOnce());
     expect(startIndex(false, "next")).toBe(2);
     expect(startIndex(false, null)).toBe(1);
     // A new account always starts at the workspace, whatever the address says.
@@ -54,16 +62,38 @@ describe("/welcome, Studio first", () => {
 
     const input = screen.getByRole("textbox", { name: en.signup.wsLabel });
     const submit = screen.getByRole("button", { name: en.signup.wsCreate });
+    const submitScroll = vi.fn();
+    submit.scrollIntoView = submitScroll;
     fireEvent.change(input, { target: { value: "New workspace" } });
     submit.focus();
     fireEvent.click(submit);
     expect((await screen.findByRole("alert")).textContent).toBe(en.org.createFailed);
     expect(document.activeElement).toBe(submit);
+    await waitFor(() => expect(submitScroll).toHaveBeenCalledOnce());
     expect((input as HTMLInputElement).value).toBe("New workspace");
 
     fireEvent.click(submit);
     const heading = await screen.findByRole("heading", { name: en.customerApp.welcome.title });
     expect(document.activeElement).toBe(heading);
     expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves focus and scroll alone if a user returns to the name while waiting for an error response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "create_failed" }), { status: 500 })));
+    render(<I18nProvider locale="en"><WelcomeFlow {...props} needsWorkspace /></I18nProvider>);
+
+    const input = screen.getByRole("textbox", { name: en.signup.wsLabel });
+    const submit = screen.getByRole("button", { name: en.signup.wsCreate });
+    const submitScroll = vi.fn();
+    submit.scrollIntoView = submitScroll;
+    fireEvent.change(input, { target: { value: "New workspace" } });
+    submit.focus();
+    fireEvent.click(submit);
+    input.focus();
+
+    expect((await screen.findByRole("alert")).textContent).toBe(en.org.createFailed);
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(document.activeElement).toBe(input);
+    expect(submitScroll).not.toHaveBeenCalled();
   });
 });

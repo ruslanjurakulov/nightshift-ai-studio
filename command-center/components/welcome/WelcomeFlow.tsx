@@ -40,6 +40,13 @@ const MAKE = [
 
 const inputClass = "ns-field min-w-0";
 
+function revealAfterLayout(target: HTMLElement) {
+  const frame = requestAnimationFrame(() => {
+    if (document.activeElement === target) target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 function rememberAllChannels() {
   // The org switch already happened server-side (/api/org/create sets the org
   // cookie); this is the channel memory a new workspace starts with.
@@ -82,7 +89,10 @@ export function WelcomeFlow({
   useLayoutEffect(() => {
     if (!shouldFocusStep.current) return;
     shouldFocusStep.current = false;
-    stepHeading.current?.focus();
+    const heading = stepHeading.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    return revealAfterLayout(heading);
   }, [index]);
   const setIndex = (i: number) => {
     shouldFocusStep.current = true;
@@ -100,6 +110,11 @@ export function WelcomeFlow({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = submitButton.current;
+    if (error && button && document.activeElement === button) return revealAfterLayout(button);
+  }, [error]);
   // Home, named outright: the bare segment's redirect chooses the console for an operator (app/(app)/[channel]/page.tsx).
   const home = channelPath(ALL_CHANNELS_SLUG, "/home");
   const at = (section: string) => channelPath(ALL_CHANNELS_SLUG, section);
@@ -179,7 +194,7 @@ export function WelcomeFlow({
             </p>
           )}
           <div className="g5-actions" style={{ justifyContent: "flex-end" }}>
-            <Button type="submit" variant="primary" loading={busy} busyLabel={t.signup.wsCreating} disabled={validateOrgName(name) === null}>
+            <Button ref={submitButton} type="submit" variant="primary" loading={busy} busyLabel={t.signup.wsCreating} disabled={validateOrgName(name) === null}>
               {t.signup.wsCreate}
             </Button>
           </div>
