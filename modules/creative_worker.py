@@ -1066,12 +1066,12 @@ class CreativeWorker:
                                           "nothing was charged")
         image_size = params.get("image_size")
         image_size = image_size if isinstance(image_size, str) and image_size else None
-        if getattr(entry, "variants_by", None) == "image_size" and image_size not in entry.image_sizes:
-            # The same for a model sold by picture size (0208 lets a region edit name one): every region's call is sent the size
-            # the quote priced, never Google's own default (1K) under a 2K or 4K price.
-            raise _Refused("bad_request", f"this job carries {'the ' + image_size + ' size' if image_size else 'no image size'} for "
-                                          f"{entry.id} (it is sold by picture size: {', '.join(entry.image_sizes) or 'none'}), so it "
-                                          "cannot be billed as quoted; nothing was charged — start it again and choose one of those sizes")
+        # The same for a model sold by picture size (0208 lets a region edit name one): every region's call is sent the size
+        # the quote priced, never Google's own default (1K) under a 2K or 4K price.
+        from modules.creative_adapters import priced_size_problem  # creative_adapters imports this module
+        size_problem = priced_size_problem(entry, image_size)
+        if size_problem:
+            raise _Refused("bad_request", size_problem)
 
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""), capability="edit", model=model, params=params)
         info = self._source_answer(request)

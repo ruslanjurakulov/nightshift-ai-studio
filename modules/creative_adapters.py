@@ -181,6 +181,22 @@ def _str(v) -> Optional[str]:
     return v if isinstance(v, str) and v else None
 
 
+def priced_size_problem(entry, image_size) -> Optional[str]:
+    """Why a job on a model sold by picture size cannot be sent as quoted, or None. One wording for the adapter seam and
+    the worker's region edit, so the two refusals never drift apart (#988 Lens). The worker's entry comes from its own
+    registry file and the price from the database's spec: if they ever disagree (a sync lag), this refuses honestly
+    rather than billing a size nobody quoted."""
+    if getattr(entry, "variants_by", None) != "image_size":
+        return None
+    size = image_size if isinstance(image_size, str) and image_size else None
+    if size is not None and size in entry.image_sizes:
+        return None
+    got = f"the {size} size" if size is not None else "no image size"
+    offered = ", ".join(entry.image_sizes) or "none"
+    return (f"this job carries {got} for {entry.id} (it is sold by picture size: {offered}), so it cannot be billed as "
+            "quoted; nothing was charged — start it again and choose one of those sizes")
+
+
 def capability_request(request: GenerationRequest) -> CapabilityRequest:
     """The job's validated params (0036/0046) in the capability layer's terms."""
     p: Mapping = request.params or {}
@@ -271,17 +287,12 @@ class RegistryAdapter:
                 "bad_request",
                 f"this job carries no quality tier for {self.entry.id}, so it cannot be billed as quoted; "
                 "nothing was charged — start it again")
-        if self.entry.variants_by == "image_size" and cap in ("t2i", "edit") and (
-                req.image_size is None or req.image_size not in self.entry.image_sizes):
+        size_problem = priced_size_problem(self.entry, req.image_size) if cap in ("t2i", "edit") else None
+        if size_problem:
             # The database settles the size at the quote and prices the job at it (0208): a job without one, or with one this
             # model does not list, was priced at no size it can be made at. Sending none bills the vendor's own default
             # (Gemini: 1K); sending one of ours bills a size nobody quoted. Refused before any call, so the hold is released.
-            offered = ", ".join(self.entry.image_sizes) or "none"
-            got = f"the {req.image_size} size" if req.image_size is not None else "no image size"
-            raise CreativeAdapterError(
-                "bad_request",
-                f"this job carries {got} for {self.entry.id} (it is sold by picture size: {offered}), so it cannot be "
-                "billed as quoted; nothing was charged — start it again and choose one of those sizes")
+            raise CreativeAdapterError("bad_request", size_problem)
         if cap in VIDEO_VARIANT_CAPABILITIES:
             # What the quote priced is what is sent (0070): the resolution and
             # the soundtrack the database wrote into the job. A priced variant
