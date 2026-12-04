@@ -42,6 +42,18 @@ a shared client under four threads never gets another song's numbers; a child ki
 hangs releases the lock and the next song is checked; an HLS playlist / ffconcat list / SDP behind an ID3 tag (which passes the
 sniff and DOES reach ffmpeg's concat demuxer) never fetches a URL or reads a file; the bind check refuses 0.0.0.0, "::",
 ::ffff:0.0.0.0, CGNAT and public addresses.
+
+ROUND 2 (head f66c1da15, after 19d348cbd). 01..04 held against variants (chunked and dripping-chunked answers, 64 KiB +/- 1,
+gzip, short bodies, three concurrent uploads, chunked uploads, cgroup v1/v2/nested/parent-slice/unreadable/missing, timeouts one
+hair outside their range, RIFF/ID3-fronted playlists, data URIs and lying WAV headers). The BR-S6V-04 pin above is vacuous (its
+port "0" is refused on its own); Round2Held pins the timeout with a valid port. New, red until fixed (expectedFailure):
+  * BR-S6V-05b (medium, 05 still open)  two 8 s sung phrases split by one quieter second evade the 10 s longest-run signal.
+  * BR-S6V-06 (low)   an upload dripping inside the per-read timeout holds a slot for ever; two of them switch Lyria off.
+  * BR-S6V-07 (low)   spoofed X-Music-Check-Id values grow the waiting book without bound and inflate /ready's depth.
+  * BR-S6V-08 (low, latent)  vendor-side not_accepted refusals (429/401/403/404/no key) still fail a routed Lyria job over to
+    another music model, which has no instrumental check.
+  * BR-S6V-09 (info)  parse_signals lets OverflowError out for an integer too big for a float (still refused downstream).
+  * BR-S6V-10 (low)   an own cgroup not found under a v2 root mount answers the host's MemAvailable.
 """
 
 from __future__ import annotations
@@ -522,6 +534,518 @@ class Bind(unittest.TestCase):
         for bad in ("0", "0.0.0.0", "::", "::ffff:0.0.0.0", "::ffff:8.8.8.8", "100.64.0.1", "8.8.8.8", "", " "):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 srv.internal_bind(bad.strip())
+
+
+
+# ══ Round 2 (head f66c1da15): variants of 01..05, the new code, and odd numbers ═══════════════════════════════════════════════
+
+def _service(checker, *, socket_timeout_s=None):
+    """``_http_service`` with the handler built under a shorter socket timeout (the class attribute is read at make_handler)."""
+    if socket_timeout_s is None:
+        return _http_service(checker)
+    with mock.patch.object(srv, "SOCKET_TIMEOUT_S", socket_timeout_s):
+        handler = srv.make_handler(checker)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def _drip_upload(port, stop: threading.Event, alive: dict, key, *, every_s=0.4, declared=1 << 20):
+    """A slow-loris upload that never stalls long enough for one socket read to time out: one byte every ``every_s``."""
+    c = socket.create_connection(("127.0.0.1", port), timeout=5)
+    c.sendall(b"POST /check HTTP/1.1\r\nHost: music-check\r\nContent-Length: %d\r\n\r\nID3" % declared)
+    alive[key] = True
+    try:
+        while not stop.is_set():
+            time.sleep(every_s)
+            c.sendall(b"\x00")
+    except OSError:
+        alive[key] = False
+    finally:
+        c.close()
+
+
+class SlowDripUploads(unittest.TestCase):
+    """BR-S6V-06 (low, OPEN). BR-S6V-02's fix bounds each socket READ (30 s) and the number of uploads (2), not how long an upload
+    may take. Two peers that each send one byte every 0.4 s (well inside any per-read timeout) hold both upload slots for as long
+    as they like: every real song is answered busy until its client's deadline (check_did_not_run, after Google made it), and
+    /ready reports depth 2 so every new Lyria job ends music_check_unavailable. Seen: with the socket timeout at 1 s, both drips
+    were still held after 8 s (8x the timeout); ready() refused; measure() ran to its deadline. Fail-closed (no song accepted, the
+    person's hold released), unauthenticated, from anywhere on the worker's network, at 2.5 bytes a second.
+    Fix: one wall-clock deadline per upload (e.g. SOCKET_TIMEOUT_S plus Content-Length at a floor rate), checked between reads,
+    and a shared secret on /check so that only the worker can take a slot at all."""
+
+    @unittest.expectedFailure
+    def test_br_s6v_06_an_upload_that_drips_inside_the_read_timeout_is_still_cut_off(self):
+        checker = srv.Checker(run=lambda p: dict(LOW), memory=lambda: None)
+        httpd = _service(checker, socket_timeout_s=1.0)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        stop, alive = threading.Event(), {}
+        self.addCleanup(stop.set)
+        port = httpd.server_address[1]
+        for k in range(srv.MAX_UPLOADS):
+            threading.Thread(target=_drip_upload, args=(port, stop, alive, k), daemon=True).start()
+        time.sleep(8.0)
+        held = [k for k, v in alive.items() if v]
+        self.assertLess(len(held), srv.MAX_UPLOADS, f"{len(held)} uploads dripping one byte per 0.4 s still hold every slot "
+                                                    "after 8x the socket timeout")
+
+
+class SpoofedCheckIds(unittest.TestCase):
+    """BR-S6V-07 (low, OPEN). The X-Music-Check-Id header is the client's word, and every busy answer records its id as
+    "waiting" (Checker.note_waiting / end(waiting=True)). ``_waiting`` is pruned only inside depth() (a GET /ready), so a peer
+    that sends header-only POSTs with fresh ids grows it without bound between /ready calls, and inflates the depth /ready
+    reports to whatever it likes, so ready() refuses every Lyria job. Seen: 50 spoofed busy requests -> depth 53, 51 entries.
+    It cannot make ready() under-count (it can only remove its own ids, and the real client's are uuid4).
+    Fix: cap the waiting book (drop the oldest beyond a small bound, e.g. 4 * MAX_QUEUE_DEPTH), prune on insert, and accept the
+    id only from an authenticated caller (the shared secret of BR-S6V-06)."""
+
+    @unittest.expectedFailure
+    def test_br_s6v_07_spoofed_ids_cannot_grow_the_waiting_book_without_bound(self):
+        gate = threading.Event()
+
+        def run(path):
+            gate.wait(20)                      # a real song holds the lock while the spoofer works
+            return dict(LOW)
+
+        checker = srv.Checker(run=run, memory=lambda: None)
+        httpd = _http_service(checker)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(gate.set)
+        port = httpd.server_address[1]
+        real = socket.create_connection(("127.0.0.1", port), timeout=5)
+        self.addCleanup(real.close)
+        real.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(MP3) + MP3)
+        deadline = time.monotonic() + 5
+        while not checker.busy and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(checker.busy)
+        for k in range(300):
+            c = socket.create_connection(("127.0.0.1", port), timeout=5)
+            c.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n%s: spoof%d\r\n\r\nID3"
+                      % (vc.REQUEST_ID_HEADER.encode(), k))
+            c.recv(256)
+            c.close()
+        self.assertLessEqual(len(checker._waiting), 64, f"{len(checker._waiting)} spoofed ids are kept as waiting songs")
+
+    def test_held_spoofed_ids_never_make_ready_report_less_than_is_in_flight(self):
+        # A peer can only end ids it sent: the real song in flight stays counted whatever ids are thrown at the service.
+        gate = threading.Event()
+        checker = srv.Checker(run=lambda p: (gate.wait(20), dict(LOW))[1], memory=lambda: None)
+        checker.begin("real-song")
+        for k in range(20):
+            checker.begin(f"spoof{k}")
+            checker.end(f"spoof{k}", waiting=False)
+            checker.end("anon-" + "0" * 16, waiting=False)       # ending an id that never began
+        self.assertEqual(checker.depth(), 1)
+        gate.set()
+
+
+class RoutedFailover(unittest.TestCase):
+    """BR-S6V-08 (low, latent, OPEN). Lens M1 made every music-check refusal stay on Lyria (MusicCheckUnavailableError,
+    not_accepted False). The VENDOR's own pre-generation refusals still fail a routed Lyria job over: Google 429 (rate_limited),
+    401/403 (auth), 404 (not_found) and a worker without GEMINI_API_KEY (not_configured) are not_accepted, so the worker asks
+    reroute_creative_job, which moves the job to the next sellable music model, and no other music adapter carries the
+    instrumental check (sonilo-music has none). Seen with the worker's FakeQueue: every one of the five called reroute.
+    Latent today: sonilo-music is dark (unpriced), so the database has no candidate. The day a second music model is sold, a
+    routed instrumental job can come back sung as a success.
+    Fix: a routed job whose model carries an output check is never moved to a model that does not (the worker refuses the move
+    when the source adapter has a ``ready`` gate the target lacks, or reroute_creative_job filters music candidates by an
+    ``instrumental_check`` flag in the registry); or the Lyria adapter marks these refusals not_accepted=False as M1 did."""
+
+    def setUp(self):
+        if not HAVE_NUMPY:
+            self.skipTest(NEEDS_NUMPY)
+        from tests import test_vocal_check as tv
+
+        self.tv = tv
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def run_routed(self, status, body, *, key=True):
+        tv = self.tv
+        vendor = tv.FakeVendor()
+        self.addCleanup(vendor.close)
+        env = {"GEMINI_BASE_URL": vendor.base_url + "/v1beta"}
+        if key:
+            env["GEMINI_API_KEY"] = tv.KEY
+        adapter = tv.build_adapter("audio.google_lyria", env=env, session=vendor.session())
+        tv.with_check(adapter, tv.FakeMusicCheck())
+        ra = tv.ca.RegistryAdapter(tv.reg.load()[tv.LYRIA], adapter, sync_store={})
+        q = tv.FakeQueue(tv.music_job(mode="auto"))
+        q.reroutes = [{"model": "sonilo-music", "params": {"prompt": "a calm solo piano piece"}}]
+        w = tv.cw.CreativeWorker(q, lambda m: ra if m == tv.LYRIA else None, worker_id="w1", out_dir=self.tmp,
+                                 credits=tv.FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+        vendor.on("POST", tv.POST, tv.Resp(status, body))
+        self.assertTrue(w.run_once())
+        return [c for c in q.calls if c[0] == "reroute"]
+
+    @unittest.expectedFailure
+    def test_br_s6v_08_a_routed_instrumental_job_is_never_moved_to_a_model_without_the_check(self):
+        cases = {"rate_limited": (429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "rate"}}, True),
+                 "auth": (401, {"error": {"code": 401, "status": "UNAUTHENTICATED", "message": "key"}}, True),
+                 "not_found": (404, {"error": {"code": 404, "status": "NOT_FOUND", "message": "model"}}, True),
+                 "not_configured": (200, self.tv._answer(), False)}
+        moved = {name: self.run_routed(st, body, key=key) for name, (st, body, key) in cases.items()}
+        self.assertEqual({k: v for k, v in moved.items() if v}, {}, "these refusals moved a routed Lyria job to another music model")
+
+
+class OddNumbersRound2(unittest.TestCase):
+    """BR-S6V-09 (info, OPEN). ``parse_signals`` promises CheckDidNotRun for anything that is not three numbers, but an integer too
+    large for a float (``1`` followed by 400 zeros is valid JSON and a Python int) raises OverflowError from ``float()``. Nothing
+    is accepted: the adapter's ``except Exception`` and the server's handler both turn it into a refusal (pinned below as held).
+    Fix: catch OverflowError in ``_share``/``_seconds`` (or test ``isinstance(value, int)`` against the range before float())."""
+
+    BIG = "1" + "0" * 400
+
+    def body(self, umx="0.0", panns="0.0", run="0"):
+        return '{"%s": %s, "%s": %s, "%s": %s}' % (vc.UMX_FIELD, umx, vc.PANNS_FIELD, panns, vc.UMX_RUN_FIELD, run)
+
+    @unittest.expectedFailure
+    def test_br_s6v_09_an_integer_too_big_for_a_float_is_check_did_not_run(self):
+        for field in ("umx", "panns", "run"):
+            with self.subTest(field), self.assertRaises(vc.CheckDidNotRun):
+                vc.parse_signals(json.loads(self.body(**{field: self.BIG})))
+
+    def test_held_an_integer_too_big_for_a_float_never_reaches_a_user(self):
+        from modules.capabilities.google_interactions import CheckDidNotRunError, GoogleLyriaAdapter
+
+        raw = self.body(umx=self.BIG).encode()
+        s, url = _raw_server(lambda c: c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(raw) + raw))
+        self.addCleanup(s.close)
+        with self.assertRaises(CheckDidNotRunError):
+            GoogleLyriaAdapter._check_audio(vc.MusicCheckClient(url, timeout_s=3.0), MP3)
+        # And the service never forwards a child line like it: run_child refuses it, check_path answers 500.
+        checker = srv.Checker(run=lambda p: srv.run_child(p, timeout_s=30.0, command=lambda q: [
+            sys.executable, "-c", f"print({json.dumps(self.body(run=self.BIG))!r})"]), memory=lambda: None)
+        with self.assertRaises(Exception) as cm:
+            checker.check(MP3)
+        self.assertNotIsInstance(cm.exception, AssertionError)
+
+    def test_held_every_odd_answer_shape_is_a_refusal_or_the_exact_numbers(self):
+        u, p, r = vc.UMX_FIELD, vc.PANNS_FIELD, vc.UMX_RUN_FIELD
+        low = json.dumps(LOW).encode()
+        sung = json.dumps({u: 0.9, p: 0.9, r: 60}).encode()
+
+        def fixed(raw, extra=b""):
+            return lambda c: c.sendall(b"HTTP/1.1 200 OK\r\n%sContent-Length: %d\r\n\r\n" % (extra, len(raw)) + raw)
+
+        def chunked_drip(c):
+            c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            for ch in low:
+                time.sleep(0.3)
+                c.sendall(b"1\r\n%s\r\n" % bytes([ch]))
+            c.sendall(b"0\r\n\r\n")
+
+        def pad_to(n, doc=low):
+            out = doc[:-1] + b', "p": "' + b"x" * (n - len(doc) - len(', "p": ""')) + b'"}'
+            assert len(out) == n
+            return out
+        refused = {
+            "chunked drip past the deadline": chunked_drip,
+            "one byte over 64 KiB": fixed(pad_to(vc.MAX_ANSWER_BYTES + 1)),
+            "gzip-encoded numbers (read raw, never inflated)": fixed(__import__("gzip").compress(low), b"Content-Encoding: gzip\r\n"),
+            "Content-Length longer than the body": lambda c: c.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(low) + 50) + low),
+            "two JSON documents": fixed(low + b"\n" + sung),
+            "BOM in front": fixed(b"\xef\xbb\xbf" + low),
+            "string run": fixed(json.dumps({u: 0.0, p: 0.0, r: "0"}).encode()),
+            "null run": fixed(json.dumps({u: 0.0, p: 0.0, r: None}).encode()),
+            "negative run": fixed(json.dumps({u: 0.0, p: 0.0, r: -1}).encode()),
+            "run over 600 s": fixed(json.dumps({u: 0.0, p: 0.0, r: 601}).encode()),
+            "run NaN": fixed(self.body(run="NaN").encode()),
+            "run -Infinity": fixed(self.body(run="-Infinity").encode()),
+            "run missing": fixed(json.dumps({u: 0.0, p: 0.0}).encode()),
+        }
+        for name, h in refused.items():
+            s, url = _raw_server(h)
+            self.addCleanup(s.close)
+            with self.subTest(name), self.assertRaises(vc.CheckDidNotRun):
+                vc.MusicCheckClient(url, timeout_s=2.0, sleep=lambda x: None).measure(MP3)
+        # Read exactly: a chunked answer, and an answer of exactly 64 KiB, are the numbers they carry, nothing else.
+        def chunked(c):
+            c.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            for i in range(0, len(sung), 5):
+                c.sendall(b"%x\r\n%s\r\n" % (len(sung[i:i + 5]), sung[i:i + 5]))
+            c.sendall(b"0\r\n\r\n")
+
+        for name, h in {"chunked": chunked, "exactly 64 KiB": fixed(pad_to(vc.MAX_ANSWER_BYTES, sung))}.items():
+            s, url = _raw_server(h)
+            self.addCleanup(s.close)
+            with self.subTest(name):
+                got = vc.MusicCheckClient(url, timeout_s=2.0, sleep=lambda x: None).measure(MP3)
+                self.assertTrue(vc.refused_as_sung(False, got))
+
+    def test_held_a_run_just_under_ten_seconds_with_nothing_else_is_the_only_acceptance_at_the_edge(self):
+        # -0.0 and subnormals are numbers, and they are below every threshold: accepted is correct for them. 9.999 s is under the
+        # provisional 10 s (BR-S6V-05 stays open for the burst measurement); 10.0 is refused.
+        self.assertEqual(vc.sung_by(vc.parse_signals({vc.UMX_FIELD: -0.0, vc.PANNS_FIELD: 5e-324, vc.UMX_RUN_FIELD: 9.999})), [])
+        self.assertTrue(vc.sung_by(vc.parse_signals({vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.0, vc.UMX_RUN_FIELD: 10.0})))
+
+
+@unittest.skipUnless(HAVE_NUMPY, NEEDS_NUMPY)
+class SungBurstRound2(unittest.TestCase):
+    """BR-S6V-05 (medium, still OPEN as the ledger says). The longest-run signal needs 10 CONSECUTIVE seconds above -10 dB. A sung
+    hook of 16 s whose phrases are split by one quieter second (a breath, a held instrumental beat, a dip to -12 dB) reads as two
+    runs of 8 s; its share is 16/180 = 0.089; so it is again caught by PANNs alone, the gap BR-S6V-05 was about. Phrase gaps are
+    normal in singing, and the per-second grid puts a gap wherever a breath straddles a second boundary.
+    Fix (provisional, like the 10 s itself): count sung seconds in any sliding 20 s window (>= 10 of them refuses), or a run that
+    tolerates one or two seconds below the step; confirm with the burst measurement before beta (rule 8)."""
+
+    @unittest.expectedFailure
+    def test_br_s6v_05b_a_sixteen_second_hook_split_by_one_quieter_second_is_refused(self):
+        from tools import vocal_activity as va
+
+        ratios = [-57.0] * 60 + [-6.0] * 8 + [-12.0] + [-6.0] * 8 + [-57.0] * 103
+        summary = va.ratio_summary(ratios, 0)
+        self.assertEqual(summary["thresholds"]["-10"]["longest_run_s"], 8)
+        signals = vc.signals_from_measurement({"umx_vocal_to_mix": summary, "panns": {"voice_max": 0.09}})
+        self.assertTrue(vc.sung_by(signals), "16 s of singing at -6 dB with one breath is accepted as instrumental")
+
+
+@unittest.skipUnless(HAVE_NUMPY, NEEDS_NUMPY)
+class ChunkSeams(unittest.TestCase):
+    def test_held_the_crossfade_reconstructs_any_context_free_stem_exactly_at_every_length(self):
+        # A sung second can only be hidden in a seam if the two windows DISAGREE about it (a context effect of the model), never
+        # by the stitching: with weights that sum to exactly 1 the stitched stem of a context-free separator is the stem.
+        import numpy as np
+        from modules import vocal_chunks as vch
+
+        rng = np.random.default_rng(7)
+        for rate, chunk_s, overlap_s in ((1, 30, 5), (3, 30, 15), (7, 10, 5), (11, 3, 1), (100, 30, 5)):
+            size, ov = int(round(chunk_s * rate)), int(round(overlap_s * rate))
+            for n in sorted({1, size - 1, size, size + 1, size + ov - 1, size + ov, size + ov + 1, 2 * size - ov - 1,
+                             2 * size - ov, 2 * size - ov + 1, 5 * size + 7, *map(int, rng.integers(1, 8 * size, 12))}):
+                if n <= 0:
+                    continue
+                mix = rng.standard_normal((2, n)).astype(np.float32)
+                out = vch.chunked_separate(lambda x: x * 0.5, mix, rate, chunk_s, overlap_s)
+                with self.subTest(rate=rate, n=n):
+                    self.assertLess(float(np.abs(out - 0.5 * mix).max()), 1e-5)
+
+    def test_held_a_window_with_one_nan_or_a_short_stem_fails_the_song(self):
+        import numpy as np
+        from modules import vocal_chunks as vch
+
+        mix = np.ones((2, 100), dtype=np.float32)
+        for name, sep in {"nan in the last window": lambda x: np.where(np.arange(x.shape[1]) == x.shape[1] - 1, np.nan, x),
+                          "inf": lambda x: x * np.inf, "one sample short": lambda x: x[:, :-1],
+                          "mono stem": lambda x: x[:1]}.items():
+            with self.subTest(name), self.assertRaises(vc.CheckDidNotRun):
+                vch.chunked_separate(sep, mix, 1, 30, 5)
+        for bad in ((30, 0), (30, 16), (30, -1)):
+            with self.subTest(overlap=bad), self.assertRaises(ValueError):
+                vch.chunked_separate(lambda x: x, mix, 1, *bad)
+
+
+class Round2Held(unittest.TestCase):
+    def test_held_three_concurrent_real_uploads_two_upload_and_the_third_is_told_busy_unread(self):
+        gate = threading.Event()
+        checker = srv.Checker(run=lambda p: (gate.wait(10), dict(LOW))[1], memory=lambda: None)
+        httpd = _http_service(checker)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(gate.set)
+        port = httpd.server_address[1]
+        body = MP3 + b"\x00" * (1 << 20)
+        socks = []
+        for _ in range(2):
+            c = socket.create_connection(("127.0.0.1", port), timeout=5)
+            c.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(body))
+            c.sendall(body[: len(body) // 2])               # both mid-upload: both slots taken
+            socks.append(c)
+        self.addCleanup(lambda: [c.close() for c in socks])
+        time.sleep(0.3)
+        third = socket.create_connection(("127.0.0.1", port), timeout=5)
+        self.addCleanup(third.close)
+        third.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(body))
+        head = third.recv(4096)
+        self.assertIn(b" 503 ", head.split(b"\r\n", 1)[0] + b" ")
+        self.assertIn(b'"busy"', head + third.recv(4096) if b'"busy"' not in head else head)
+
+    def test_held_a_chunked_upload_without_content_length_is_refused_unread(self):
+        httpd = _http_service(srv.Checker(run=lambda p: dict(LOW), memory=lambda: None))
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        c = socket.create_connection(("127.0.0.1", httpd.server_address[1]), timeout=5)
+        self.addCleanup(c.close)
+        c.sendall(b"POST /check HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nID3\r\n0\r\n\r\n")
+        self.assertIn(b" 411 ", c.recv(4096))
+
+    def test_held_both_timeouts_refuse_a_value_one_hair_outside_their_range(self):
+        for raw in ("29.999", "3600.001", "1e309", "-inf", "nan", "0x20", ""):
+            env = {"NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S": raw or "x"}
+            with self.subTest(service=raw), self.assertRaises(ValueError):
+                srv.config_from(env)
+        for raw in ("29.999", "3600.001", "1e309", "-inf", "nan", "0x20"):
+            with self.subTest(client=raw), self.assertRaises(ValueError):
+                vc.timeout_from({vc.TIMEOUT_ENV: raw})
+        self.assertEqual(srv.config_from({"NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S": "30"})[2], 30.0)
+        self.assertEqual(srv.config_from({"NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S": "3600"})[2], 3600.0)
+
+    def test_br_s6v_04_pin_a_bad_child_timeout_alone_stops_the_service(self):
+        # The original BR-S6V-04 pin sets NIGHTSHIFT_MUSIC_CHECK_PORT=0, which config_from refuses ON ITS OWN ("must be a port
+        # number from 1 to 65535"), so that test stays green even with the timeout range check removed. Here the port is valid.
+        class Started(Exception):
+            pass
+
+        def no_listen(*a, **kw):
+            raise Started()
+
+        for bad in ("inf", "nan", "0", "-5", "29.9", "3600.5"):
+            env = {"NIGHTSHIFT_MUSIC_CHECK_BIND": "127.0.0.1", "NIGHTSHIFT_MUSIC_CHECK_PORT": "8765",
+                   "NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S": bad}
+            with self.subTest(bad=bad), mock.patch.object(srv, "ThreadingHTTPServer", no_listen), \
+                    mock.patch("sys.stderr", io.StringIO()):
+                try:
+                    code = srv.serve(env)
+                except Started:
+                    self.fail(f"the service started with NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S={bad}")
+                self.assertEqual(code, 2)
+
+
+class OwnCgroupRound2(unittest.TestCase):
+    """BR-S6V-03 variants: the fix holds for nested v1 and v2 limits, a parent slice, a limit file that cannot be read, and no
+    own line. One layout still answers the host's number (BR-S6V-10 below)."""
+
+    setUp, write, free_as_if_in = OwnCgroup.setUp, OwnCgroup.write, OwnCgroup.free_as_if_in
+
+    def free(self, self_cgroup, files):
+        for rel, text in files.items():
+            self.write(rel, text)
+        return self.free_as_if_in(self_cgroup)
+
+    def test_held_layouts_that_limit_this_process_are_refused(self):
+        cases = {
+            "v2 parent slice limits, own unlimited": ({"s/memory.max": str(2 * GIB), "s/memory.current": str(int(1.8 * GIB)),
+                                                      "s/a/memory.max": "max", "s/a/memory.current": "1"}, "0::/s/a\n"),
+            "v1 docker parent limits, own unlimited": ({"memory/docker/memory.limit_in_bytes": str(2 * GIB),
+                                                        "memory/docker/memory.usage_in_bytes": str(int(1.9 * GIB)),
+                                                        "memory/docker/abc/memory.limit_in_bytes": "9223372036854771712",
+                                                        "memory/docker/abc/memory.usage_in_bytes": "1"},
+                                                       "5:memory:/docker/abc\n0::/\n"),
+            "v2 limit but no current": ({"x/memory.max": str(8 * GIB)}, "0::/x\n"),
+            "v2 limit not a number": ({"x/memory.max": "lots", "x/memory.current": "1"}, "0::/x\n"),
+            "v2 negative limit": ({"x/memory.max": "-5", "x/memory.current": "1"}, "0::/x\n"),
+            "v1 line, no memory mount": ({}, "5:memory:/docker/abc\n"),
+            "empty /proc/self/cgroup": ({"memory.max": str(8 * GIB)}, ""),
+        }
+        for name, (files, line) in cases.items():
+            shutil.rmtree(self.cg, ignore_errors=True)
+            with self.subTest(name):
+                free = self.free(line, files)
+                self.assertIsNotNone(srv.memory_refusal(lambda: free), f"{name}: answered {free} bytes free")
+
+    @unittest.expectedFailure
+    def test_br_s6v_10_an_own_cgroup_that_is_not_under_the_mount_is_unknown_not_the_hosts_number(self):
+        # BR-S6V-10 (low, OPEN): /proc/self/cgroup names /docker/abc, no suffix of it exists under the v2 mount, and the mount
+        # is a hierarchy root (no memory.max). _levels falls back to the mount, which has no limit file, so "no level limits" and
+        # the host's 12 GiB MemAvailable is the answer: the own cgroup was never found, and an unknown read as "enough" (rule 5).
+        # Fix: when the own path is not found (only the mount is left, and the path was not "/"), and the mount has no limit file,
+        # return None.
+        free = self.free("0::/docker/abc\n", {"memory.stat": "anon 1\ninactive_file 0\n"})
+        self.assertIsNone(free, f"answered {free / GIB if free else free:.1f} GiB free for a cgroup it never found")
+
+
+@unittest.skipUnless(HAVE_NUMPY, NEEDS_NUMPY)
+class HostileContainersRound2(unittest.TestCase):
+    def test_held_riff_or_id3_fronted_playlists_data_uris_and_lying_wavs_never_fetch_or_read(self):
+        import struct
+        from tools import vocal_activity as va
+
+        try:
+            va.ffmpeg_exe()
+        except Exception:
+            self.skipTest("no ffmpeg on this machine")
+        hits = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(404)
+                self.end_headers()
+
+        h = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=h.serve_forever, daemon=True).start()
+        self.addCleanup(h.server_close)
+        self.addCleanup(h.shutdown)
+        port = h.server_address[1]
+
+        def wav(tag=1, ch=1, rate=8000, bits=16, data=b"\x00" * 16000, data_size=None, riff_size=None):
+            fmt = struct.pack("<HHIIHH", tag, ch, rate, rate * ch * bits // 8, ch * bits // 8, bits)
+            body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + \
+                struct.pack("<I", len(data) if data_size is None else data_size) + data
+            return b"RIFF" + struct.pack("<I", len(body) if riff_size is None else riff_size) + body
+
+        hls = f"#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:10,\nhttp://127.0.0.1:{port}/hls.ts\n#EXT-X-ENDLIST\n".encode()
+        concat = f"ffconcat version 1.0\nfile 'http://127.0.0.1:{port}/c.mp3'\nfile '/etc/passwd'\n".encode()
+        refused = {
+            "RIFF + hls": b"RIFF\x00\x00\x00\x00WAVE" + hls,
+            "RIFF + concat": b"RIFF\x00\x00\x00\x00WAVE" + concat,
+            "RIFF + data URI": b"RIFF\x00\x00\x00\x00WAVE" + b"data:audio/mpeg;base64,SUQzBAAAAAAAAA==",
+            "ID3 + data URI": b"ID3\x04\x00\x00\x00\x00\x00\x00data:audio/mpeg;base64,SUQzBAAAAAAAAA==",
+            "ID3 with a huge tag size + concat": b"ID3\x04\x00\x00\x7f\x7f\x7f\x7f" + concat,
+            "MPEG sync + hls": b"\xff\xfb\x90\x64" + hls,
+            "WAV whose mp3 payload is a playlist": wav(tag=0x55, data=b"ID3\x04\x00\x00\x00\x00\x00\x00" + hls),
+            "WAV with 0 channels": wav(ch=0),
+            "WAV at 0 Hz": wav(rate=0),
+            "WAV declaring 1 Hz (a million seconds)": wav(rate=1, bits=8, data=b"\x80" * 1000000),
+        }
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        p = tmp / "song.bin"
+        for name, data in refused.items():
+            p.write_bytes(data)
+            with self.subTest(name), self.assertRaises(va.MeasurementError):
+                va.decode(p, va.UMX_RATE, 2)
+        # A WAV that declares 4 GiB of data decodes what is there (1 s), never what it claims.
+        p.write_bytes(wav(data_size=0xFFFFFFFF, riff_size=0xFFFFFFFF))
+        self.assertEqual(va.decode(p, va.UMX_RATE, 2).shape, (2, va.UMX_RATE))
+        self.assertEqual(hits, [])
+
+
+@unittest.skipUnless(HAVE_NUMPY, NEEDS_NUMPY)
+class MoneyRound2(unittest.TestCase):
+    setUp, run_job = Money.setUp, Money.run_job
+
+    def answer(self, resp):
+        # FakeVendor answers from the FIRST route that matches: each case gets its own.
+        with self.vendor._lock:
+            self.vendor._routes.clear()
+        self.vendor.on("POST", self.tv.POST, resp)
+
+    def test_held_one_failed_call_row_without_usd_for_every_after_completion_refusal_and_none_before(self):
+        tv = self.tv
+        refusals = {
+            "sung (run only)": tv.FakeMusicCheck(vc.Signals(0.0, 0.0, 10)),
+            "check did not run": tv.FakeMusicCheck(error=vc.CheckDidNotRun("x")),
+            "client bug": tv.FakeMusicCheck(error=OverflowError("int too large to convert to float")),
+        }
+        for name, check in refusals.items():
+            for mode in ("exact", "auto"):
+                with self.subTest(name, mode=mode):
+                    self.answer(tv.Resp(200, tv._answer()))
+                    q = self.run_job(check, mode=mode)
+                    self.assertEqual([c[1] for c in q.calls if c[0] == "finish"], [False])
+                    self.assertIsNone(q.finished["charge"])
+                    self.assertFalse([c for c in q.calls if c[0] == "reroute"])
+                    self.assertEqual(len(q.costs), 1)
+                    self.assertEqual((q.costs[0].usd, q.costs[0].price_source), (None, tv.cw.FAILED_CALL_PRICE_SOURCE))
+        # Google sang in its text block: refused before the audio check, still one row and no USD.
+        self.answer(tv.Resp(200, tv._answer("Verse 1: la la la, I sing to you")))
+        q = self.run_job(tv.FakeMusicCheck())
+        self.assertEqual([c[1] for c in q.calls if c[0] == "finish"], [False])
+        self.assertEqual([(u.usd, u.price_source) for u in q.costs], [(None, tv.cw.FAILED_CALL_PRICE_SOURCE)])
+        # Refused before submitting (the music check not ready): nothing was sent, so no row.
+        self.answer(tv.Resp(200, tv._answer()))
+        q = self.run_job(tv.FakeMusicCheck(not_ready="full"))
+        self.assertEqual(q.costs, [])
 
 
 if __name__ == "__main__":
