@@ -8,12 +8,16 @@ import { Chip } from "@/components/ui/Chip";
 
 /**
  * The shared switch, chip and panel (components/ui/SegmentedSwitch, Chip, Panel) drawn from the --ds-* tokens
- * (docs/design/SYSTEM.md §3–§5), with the app's one selection colour, lime. What would break without these:
+ * (docs/design/SYSTEM.md §3–§5), with the app's one selection colour, --ds-focus / --ds-select. That colour was lime until the
+ * owner's mono decision of 4 Dec 2026: behind the login it is now white on dark (black on paper), a white edge on a grey capsule,
+ * and the public pages without the skin keep lime (tests/ds-mono.test.ts pins both). The wiring below is the same; the names that
+ * said "lime" now say "the selection colour", because the requirement changed, not to make a test pass.
+ * What would break without these:
  * - a restyled .ns-* rule that still paints an old name (--ns-amber, --color-*, a hex), so the component changes colour
  *   with the ds-skin remap instead of reading the system's tokens;
  * - the Studio composer's .studio-chip / .studio-seg, which shared those rules, quietly restyled with them (only their
  *   selection colour was meant to move);
- * - a selected key that looks like a focused one (both are lime, so they must differ by shape);
+ * - a selected key that looks like a focused one (both are the selection colour, white behind the login, so they differ by shape);
  * - a chip or segment key that shrinks below a thumb on a phone.
  *
  * tests/fixtures/studio-composer-rules.json (re-included in the root .gitignore) was generated once: every .studio-chip /
@@ -109,7 +113,7 @@ describe("the shared switch, chip and panel paint only --ds-* tokens", () => {
     expect(decl(".ns-panel")).toContain("border: 1px solid var(--ds-border)");
   });
 
-  it("marks a pressed, checked or selected key in lime, never amber or blue, with a lamp that still fills", () => {
+  it("marks a pressed, checked or selected key in the selection colour, never amber or blue, with a lamp that still fills", () => {
     const bySel = new Map<string, string[]>();
     for (const r of rules(GLOBALS)) for (const s of r.sels) bySel.set(s, [...(bySel.get(s) ?? []), ...r.decls]);
     for (const s of ['.ns-chip[aria-pressed="true"]', '.ns-chip[role="radio"][aria-checked="true"]', '.ns-chip[data-radio][data-on="true"]']) {
@@ -121,10 +125,10 @@ describe("the shared switch, chip and panel paint only --ds-* tokens", () => {
       expect(bySel.get(s)!.join("; "), s).toMatch(/box-shadow: inset 0 0 0 1px var\(--ds-focus\), var\(--ds-glow-select\)/);
       expect(bySel.get(s)!.join("; "), s).not.toMatch(/--ds-accent|--studio-cta|--ns-amber/);
     }
-    // lit is "the chosen one": the same lime; warn is the warning colour.
+    // lit is "the chosen one": the same selection colour; warn is the warning colour.
     expect(GLOBALS).toMatch(/\.ns-chip\[data-tone="lit"\],[^{]*\{ color: var\(--ds-focus\); border-color: var\(--ds-focus\); \}/);
     expect(GLOBALS).toMatch(/\.ns-chip\[data-tone="warn"\],[^{]*\{ color: var\(--ds-warning\); border-color: var\(--ds-warning\); \}/);
-    // The glass's chosen tint is lime too (it was amber under a lime edge: two selection colours on one key).
+    // The glass's chosen tint is the selection colour too (it was amber under a lime edge: two selection colours on one key).
     const glassTokens = read("app/glass.css");
     const selects = [...glassTokens.matchAll(/--glass-select:\s*([^;]+);/g)].map((m) => m[1]);
     expect(selects).toHaveLength(3);
@@ -132,7 +136,7 @@ describe("the shared switch, chip and panel paint only --ds-* tokens", () => {
   });
 });
 
-describe("selection and focus are both lime, so they differ by shape", () => {
+describe("selection and focus are the same colour (white behind the login), so they differ by shape", () => {
   it("selection is the key's own edge (inset / border, no outline); focus is a 3px outline at least 2px outside", () => {
     const all = rules(GLOBALS);
     const selected = all.filter((r) => r.sels.some((s) => /^\.ns-(seg > button|chip)\[(aria-pressed|aria-checked|aria-selected)="true"\]$/.test(s) || /^\.ns-chip\[(role="radio"\]\[aria-checked|data-radio\]\[data-on)="true"\]$/.test(s)));
@@ -187,7 +191,7 @@ describe("the Studio composer's chips and segments", () => {
     expect(now).toEqual(FIXTURE);
   });
 
-  it("and their pressed state is the same lime as the shared chip's", () => {
+  it("and their pressed state is the same selection colour as the shared chip's", () => {
     expect(FIXTURE['app/globals.css .studio-chip[aria-pressed="true"]'][0]).toContain("border-color: var(--ds-focus)");
     expect(FIXTURE['app/(app)/app-redesign.css .studio-seg > button[aria-pressed="true"]'][0]).toContain("box-shadow: inset 0 -2px 0 var(--ds-focus)");
   });
@@ -209,7 +213,7 @@ describe("a thumb's worth on a phone", () => {
   });
 });
 
-describe("one selection colour across the app: lime, never amber", () => {
+describe("one selection colour across the app (white behind the login), never amber", () => {
   // Every stylesheet the signed-in app loads. The public site (components/site/, the landing's .lp-*) is left out on purpose:
   // the owner kept it as it looked before 20 November (lib/skin.ts), amber included.
   const files: string[] = [];
@@ -272,7 +276,7 @@ describe("one selection colour across the app: lime, never amber", () => {
     expect([...seen].sort()).toEqual(Object.keys(KEPT).sort());
   });
 
-  it("the ones that moved paint the lime tokens", () => {
+  it("the ones that moved paint the selection tokens", () => {
     const LIME = /var\(--ds-focus\)|var\(--ds-select-soft\)|var\(--ds-glow-select\)|var\(--sel\)|var\(--sel-soft\)|var\(--glass-select\)/;
     const want: [string, string][] = [
       ["components/studio-canvas/studio-canvas.css", ".cv-node.is-sel"],
@@ -312,7 +316,7 @@ describe("one selection colour across the app: lime, never amber", () => {
       expect(decls.length, `${f} ${sel}`).toBeGreaterThan(0);
       expect(decls.some((d) => LIME.test(d)), `${f} ${sel}: ${decls.join("; ")}`).toBe(true);
     }
-    // The timeline's selection names are the app's lime, in every theme (no second, hand-picked green on paper).
+    // The timeline's selection names are the app's selection colour, in every theme (no second, hand-picked colour on paper).
     const tl = read("components/studio-timeline/studio-timeline.css");
     expect(tl).toMatch(/--sel: var\(--ds-focus\);/);
     expect(tl).toMatch(/--sel-soft: var\(--ds-select-soft\);/);
@@ -345,11 +349,12 @@ describe("one selection colour across the app: lime, never amber", () => {
     expect(first("components/films/films.css", '.fs-pic[aria-pressed="true"]::after')).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\), inset 0 0 0 4px var\(--ds-on-select\)/);
   });
 
-  it("the lime reads as text and takes its own ink: light #406a00, dark #c8ff2e, the same as --ds-select", () => {
+  it("the selection colour reads as text and takes its own ink, the same as --ds-select: lime without the skin, mono behind the login", () => {
     const tokens = read("app/tokens.css");
     const focus = [...tokens.matchAll(/--ds-focus:\s*(#[0-9a-f]{6});/gi)].map((m) => m[1].toLowerCase());
     const select = [...tokens.matchAll(/--ds-select:\s*(#[0-9a-f]{6});/gi)].map((m) => m[1].toLowerCase());
-    expect(focus).toEqual(["#406a00", "#c8ff2e", "#c8ff2e"]);
+    // The three base blocks (light, prefers-dark, explicit dark) for pages without the skin (/welcome), then the mono layer's three.
+    expect(focus).toEqual(["#406a00", "#c8ff2e", "#c8ff2e", "#000000", "#ffffff", "#ffffff"]);
     // --ds-select is held to 4.5:1 as text on all four grounds (ds-tokens.test.tsx); the lit chip's words are --ds-focus.
     expect(focus).toEqual(select);
   });
@@ -411,7 +416,7 @@ function winner(files: string[], html: string, target: string, pseudo: "" | "::b
   return best;
 }
 
-describe("the timeline's selected clip shows its mark in every state, bright on the navy clip", () => {
+describe("the timeline's selected clip shows its mark in every state, bright on the film-black clip", () => {
   const FILES = ["components/studio-canvas/studio-canvas.css", "components/studio-timeline/studio-timeline.css"];
   const clip = (cls: string) =>
     `<div class="cv-root tl-root"><div class="tl-lane"><div id="c" class="tl-clip ${cls}"><div class="tl-thumbs"></div><span class="tl-lb">x</span></div></div></div>`;
@@ -432,25 +437,27 @@ describe("the timeline's selected clip shows its mark in every state, bright on 
     expect(winner(FILES, clip("is-v1 is-short"), "#c", "::after", "box-shadow")).toBeNull();
   });
 
-  it.each(["is-v1 is-short is-sel", "is-v1 is-draft is-sel"])("a %s clip keeps the outer band and glow: the selection out-ranks the state's box-shadow: none", (cls) => {
+  it.each(["is-v1 is-short is-sel", "is-v1 is-draft is-sel"])("a %s clip keeps the outer band: the selection out-ranks the state's box-shadow: none", (cls) => {
     const w = winner(FILES, clip(cls), "#c", "", "box-shadow")!;
     expect(w.sel).toBe(".tl-root .tl-lane .tl-clip.is-sel");
     // The band is 2px at most, so with the 3px ring 2px off the clip the two never merge into one band (and it goes under focus).
-    expect(w.decl).toBe("box-shadow: 0 0 0 2px var(--sel-soft), 0 0 18px -6px var(--sel)");
+    // No glow since the mono decision (4 Dec 2026: "a faint highlight, never a glow"); the band and the inner edge carry it.
+    expect(w.decl).toBe("box-shadow: 0 0 0 2px var(--sel-soft)");
   });
 
-  it("the edge is the bright lime in both themes (the clips are navy in both), with its dark ink inside", () => {
+  it("the edge is white in both themes (the clips are film-black in both), with its black ink inside", () => {
     const css = read("components/studio-timeline/studio-timeline.css");
-    expect([...css.matchAll(/--tl-mark:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#c8ff2e"]);
-    expect([...css.matchAll(/--tl-mark-ink:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#0a1200"]);
-    // The V1 clip's top: rgb(47 139 255 / 0.35) over the film #03050b, about #123460. #406a00 (light --sel) was 2.0:1 there.
+    expect([...css.matchAll(/--tl-mark:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#ffffff"]);
+    expect([...css.matchAll(/--tl-mark-ink:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#000000"]);
+    expect(css).toContain(".tl-clip.is-v1 { background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05)), var(--film); }");
+    // The V1 clip's top: white at 0.14 over the film #000, about #242424. Paper's black --sel would be 1.3:1 there.
     const lum = (hex: string) => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const ratio = (x: string, y: string) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
-    expect(ratio("#c8ff2e", "#123460")).toBeGreaterThan(3);
-    expect(ratio("#406a00", "#123460")).toBeLessThan(3);
+    expect(ratio("#ffffff", "#242424")).toBeGreaterThan(3);
+    expect(ratio("#000000", "#242424")).toBeLessThan(3);
   });
 });
 
@@ -472,7 +479,7 @@ describe("focus and selection keep a clean gap", () => {
     expect(has(GL, ':where(body:has(.app-shell)) .ns-chip[aria-pressed="true"]', "box-shadow: var(--g-ring), var(--g-shadow)")).toBe(true);
   });
 
-  it("the film, canvas, timeline and live-board rings are 3px, and the explore pause key's is the app's lime", () => {
+  it("the film, canvas, timeline and live-board rings are 3px, and the explore pause key's is the app's focus colour", () => {
     const ring = (f: string, sel: string) => rules(read(f)).find((r) => r.sels.includes(sel))!.decls.find((d) => d.startsWith("outline:"));
     expect(ring("components/films/films.css", ".fs-root *:focus-visible")).toBe("outline: 3px solid var(--ns-focus)");
     expect(ring("components/studio-canvas/studio-canvas.css", ":is(.cv-root, .cv-tok) :focus-visible")).toBe("outline: 3px solid var(--ds-focus)");
@@ -492,7 +499,7 @@ describe("focus and selection keep a clean gap", () => {
     ]) expect(ring(f, sel), sel).toBe("outline: 3px solid var(--ds-focus)");
   });
 
-  it("a chosen live-timeline piece keeps a 1px gap between its inner lime edge and the inset ring", () => {
+  it("a chosen live-timeline piece keeps a 1px gap between its inner selection edge and the inset ring", () => {
     const r = rules(read("components/studio-live/live-timeline.css"));
     expect(r.find((x) => x.sels.includes('.lt-piece[aria-pressed="true"]'))!.decls).toContain("box-shadow: inset 0 0 0 2px var(--ds-focus)");
     // The edge is 1-3px in (inside the 1px border); the ring, 2px wide at -6px, is 4-6px in.
@@ -500,9 +507,9 @@ describe("focus and selection keep a clean gap", () => {
   });
 });
 
-describe("lime on the canvas means only 'chosen'", () => {
+describe("the selection colour on the canvas means only 'chosen'", () => {
   const C = read("components/studio-canvas/studio-canvas.css");
-  it("a warning, a step that needs a person and a drag no longer read the canvas's lime --amber", () => {
+  it("a warning, a step that needs a person and a drag no longer read the canvas's selection --amber", () => {
     for (const sel of [".cv-lamp.is-warn", ".cv-node.s-needs", ".cv-node.is-dragging", ".cv-node.is-drop", ".cv-ghost", ".react-flow__handle.cv-port.valid::before"]) {
       const decls = rules(C).filter((r) => r.sels.includes(sel)).flatMap((r) => r.decls);
       expect(decls.length, sel).toBeGreaterThan(0);
@@ -515,7 +522,7 @@ describe("lime on the canvas means only 'chosen'", () => {
       expect(rules(C).filter((r) => r.sels.includes(sel)).flatMap((r) => r.decls).join("; "), sel).toMatch(/--ds-accent/);
     }
   });
-  it("the pressed canvas key's edge is the full lime (40% was 1.88:1 on white)", () => {
+  it("the pressed canvas key's edge is the full selection colour (40% was 1.88:1 on white)", () => {
     expect(rules(C).find((r) => r.sels.includes('.cv-kbtn[aria-pressed="true"]'))!.decls).toContain("border-color: var(--ds-focus)");
   });
   it("the arrival glows respect reduced motion", () => {
@@ -531,7 +538,7 @@ describe("Chip tones: lit is a choice, status is a state", () => {
     expect(renderToStaticMarkup(createElement(Chip, { tone: "status", children: "Ready" }))).toMatch(/<button[^>]*data-tone="status"/);
     expect(renderToStaticMarkup(createElement(Chip, { pressed: true, tone: "lit", children: "16:9" }))).toMatch(/aria-pressed="true"[^>]*data-tone="lit"/);
   });
-  it("styles status in the success colour, never lime", () => {
+  it("styles status in the success colour, never the selection's", () => {
     const G = read("app/globals.css");
     expect(G).toMatch(/\.ns-chip\[data-tone="status"\],[^{]*\{ color: var\(--ds-success\); border-color: var\(--ds-success\); \}/);
     expect(read("app/(app)/app-glass.css")).toMatch(/\.ns-chip\[data-tone="status"\] \{ --g-edge-hi: var\(--ds-success\); --g-edge-lo: var\(--ds-success\); \}/);
