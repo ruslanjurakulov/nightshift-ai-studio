@@ -7,7 +7,7 @@ import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/
 import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag, when } from "@/components/owner-console/OwnerFacts";
 import { getDictionary } from "@/lib/i18n/server";
 import { fill, int } from "@/lib/owner-analytics/format";
-import { block, channelNeedsLook, healthView } from "@/lib/owner-console/facts-view";
+import { block, channelNeedsLook, channelsNeedingLook, healthView } from "@/lib/owner-console/facts-view";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
@@ -56,7 +56,9 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
       ]
     : null;
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
-  const affectedChannels = h.channels.filter(channelNeedsLook).slice(0, 4);
+  const flaggedChannels = channelsNeedingLook(h.channels);
+  const affectedChannels = flaggedChannels.slice(0, 4);
+  const moreFlagged = flaggedChannels.length - affectedChannels.length;
   const backlog = sum(h.creative.queued, h.render.queued);
   const running = sum(h.creative.running, h.render.running);
   const failed = sum(h.creative.failed24h, h.render.failed24h);
@@ -174,6 +176,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
                 })}
               </ul>
             ) : <p className="oc-note">{h.channels.length ? hz.channelsClear : hz.noChannels}</p>}
+            {moreFlagged > 0 && <p className="oc-note">{fill(hz.moreFlagged, { n: n(moreFlagged) })}</p>}
           </section>
         </div>
 
