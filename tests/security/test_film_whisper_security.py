@@ -77,6 +77,20 @@ class WordCacheTest(_Cache):
                 self.assertEqual(self.words(), GOOD)
         self.assertEqual(len(self.calls), 1)
 
+    def test_a_time_too_large_for_a_float_is_dropped_not_pinned(self):
+        # Lens on #1270: JSON integers have no size limit and math.isfinite raises OverflowError on one this big. Before the
+        # fix that escaped valid_words, the entry stayed, and every start of the film failed captions_failed until the prune.
+        self.cache.write_text('[{"word": "x", "start": ' + "9" * 400 + ', "end": ' + "9" * 401 + "}]", encoding="utf-8")
+        self.assert_replaced("huge integer time")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
+    def test_a_fifo_in_the_cache_files_place_never_blocks_the_assembly(self):
+        # A FIFO already there is refused by the lstat check before any open. The race this cannot reproduce (a FIFO
+        # swapped in between lstat and open) is what O_NONBLOCK on the open covers: without it that open would wait
+        # for a writer that never comes, with the segment's lease held.
+        os.mkfifo(self.cache)
+        self.assert_replaced("fifo")
+
     def test_a_symlinked_cache_entry_is_not_followed(self):
         target = self.root / "elsewhere.json"
         target.write_text(json.dumps([{"word": "planted", "start": 0.0, "end": 1.0}]), encoding="utf-8")
