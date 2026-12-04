@@ -32,12 +32,14 @@ export function RestoreReadReloadFocus({ fallbackFocusId }: { fallbackFocusId?: 
     delete state[RELOAD_FOCUS_KEY];
     window.history.replaceState(state, "");
     if (saved.href !== window.location.href || saved.expiresAt < Date.now()) return;
-    const heading = document.getElementById(saved.focusId)
-      ?? (fallbackFocusId ? document.getElementById(fallbackFocusId) : null);
-    if (heading && document.activeElement === document.body) {
-      heading.focus({ preventScroll: true });
+    const savedTarget = document.getElementById(saved.focusId);
+    const target = savedTarget && !savedTarget.matches(":disabled")
+      ? savedTarget
+      : fallbackFocusId ? document.getElementById(fallbackFocusId) : null;
+    if (target && document.activeElement === document.body) {
+      target.focus({ preventScroll: true });
       requestAnimationFrame(() => {
-        if (heading === document.activeElement) heading.scrollIntoView({ block: "center", behavior: "instant" });
+        if (target === document.activeElement) target.scrollIntoView({ block: "center", behavior: "instant" });
       });
     }
   }, [fallbackFocusId]);
