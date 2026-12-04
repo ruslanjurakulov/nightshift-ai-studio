@@ -823,10 +823,10 @@ option {
 @media (max-width: 1023px) {
   .scroll-top[data-dock="true"] { bottom: calc(env(safe-area-inset-bottom) + 4.75rem); }
   /* Use the reserved footer space on reading pages, clear of inputs and actions as the reader scrolls. */
-  .app-shell:not(:has([data-studio-canvas], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"] {
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"] {
     position: absolute;
   }
-  .app-shell:not(:has([data-studio-canvas], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"][data-deep="true"] {
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"][data-deep="true"] {
     opacity: 1;
     transform: none;
     pointer-events: auto;
