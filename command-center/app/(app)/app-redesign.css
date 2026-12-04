@@ -55,12 +55,30 @@ body .app-shell.atmos {
 .ns-pagehead-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
 .app-shell .ns-pagehead .t-hero,
 .app-shell .ns-title {
+  --ns-pagehead-title-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
   font-weight: 600;
-  font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
+  font-size: var(--ns-pagehead-title-size);
   line-height: 1.1;
   letter-spacing: -0.025em;
 }
 .app-shell .ns-pagehead .t-lead { max-width: 60ch; }
+.app-shell .operator-workspace .ns-pagehead { gap: .75rem; }
+.app-shell .operator-workspace .ns-pagehead .t-hero {
+  font-size: var(--ds-fs-heading-xl);
+  line-height: var(--ds-lh-heading-xl);
+}
+.app-shell .operator-workspace .ns-pagehead .t-lead { margin-block-start: .5rem; }
+
+@media (max-width: 359.98px) {
+  /* Keep the normal heading scale and limit its growth on the narrowest pages.
+     Inset section cards have less room for the same word. */
+  .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 16.25vw); }
+  .section-card .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 14vw); }
+  .app-shell .operator-workspace .ns-pagehead .t-hero { --ns-pagehead-title-size: var(--ds-fs-heading-xl); }
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-pagehead .ns-pagehead-row .t-hero {
+    font-size: min(var(--ns-pagehead-title-size), var(--ns-pagehead-title-limit));
+  }
+}
 
 /* ── Sidebar ───────────────────────────────────────────────────────────────── */
 .shell-sidebar { background: var(--shell-bg); }
@@ -304,8 +322,9 @@ body .app-shell.atmos {
 .ns-step[data-state="current"] { border-color: var(--ns-act); background: var(--ns-act-soft); }
 
 /* ── Sidebar: full, or a slim rail of icons ────────────────────────────────── */
-.shell-sidebar { width: 256px; } /* the wordmark lockup is 31px high, 183px wide, beside the 44px toggle */
-.shell-sidebar[data-collapsed="true"] { width: 72px; }
+/* The wordmark lockup is 31px high and 183px wide beside the 44px toggle. */
+.shell-sidebar { --sidebar-width: 256px; width: var(--sidebar-width); }
+.shell-sidebar[data-collapsed="true"] { --sidebar-width: 72px; }
 @media (prefers-reduced-motion: no-preference) {
   .shell-sidebar { transition: width var(--ns-dur-2) var(--ns-ease); }
 }
@@ -343,6 +362,42 @@ body .app-shell.atmos {
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] { justify-content: center; padding: 6px; gap: 0; }
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] > span:last-child { display: none; }
 .shell-sidebar[data-collapsed="true"] .shell-sidebar-head + nav { padding-inline: 12px; }
+
+/* Keep the customer account dialog above the app header. */
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar:has([data-shell-usercard][aria-expanded="true"]) {
+  z-index: 40;
+}
+
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+  /* Leave room above the launcher, whose two text lines grow with the root font. */
+  max-block-size: min(calc(100dvh - 96px - var(--ns-shell-h, 4rem)), calc(100dvh - 5.5rem));
+  overscroll-behavior-y: contain;
+}
+
+@media (max-height: 440px) {
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar-nav {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+    /* The menu sits beside the rail so it stays visible as either region scrolls. */
+    position: fixed;
+    inset-block: auto 12px;
+    inset-inline-start: calc(var(--sidebar-width) + 8px);
+    max-block-size: calc(100dvh - 24px);
+    margin: 0;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar[data-collapsed="true"] > :has([data-shell-usercard]) {
+    padding-inline: 12px;
+  }
+}
 
 /* The rail's tooltip: shown on hover and on keyboard focus, beside the row (fixed, so the nav's scrolling cannot clip it). */
 .shell-tip {

@@ -100,6 +100,15 @@ describe("operator channel panel", () => {
     expect(screen.queryByText(tt.operatorNote)).toBeNull();
   });
 
+  it("offers retry when the connection lookup fails and leaves reconnection unavailable", () => {
+    render(panel({ available: false, readFailed: true }));
+    expect(screen.getByRole("alert").textContent).toContain(tt.readFailed);
+    expect(screen.getByRole("button", { name: dictionaries.en.common.retry })).toBeTruthy();
+    expect(screen.queryByText(tt.notAvailable)).toBeNull();
+    expect(screen.queryByText(tt.notConnected)).toBeNull();
+    expect(screen.queryByRole("link", { name: tt.connect })).toBeNull();
+  });
+
   it("has the new words in all three languages and passes axe in each", async () => {
     for (const locale of ["en", "ru", "uz"] as const) {
       const d = dictionaries[locale].channelTokens;

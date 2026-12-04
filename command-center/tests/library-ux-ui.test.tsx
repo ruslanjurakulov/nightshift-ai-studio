@@ -143,6 +143,14 @@ describe("the view lives in the address", () => {
   });
 });
 
+it("names a file and describes its missing preview in the library", () => {
+  const missingPreview = { ...photos[1], thumbUrl: null };
+  render(wrap(<MediaLibrary orgId={ORG} initial={lib([photos[0], missingPreview])} />));
+
+  expect(screen.getByRole("button", { name: "Open intro.mp4", description: tm.noPreview })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open beach.png" }).hasAttribute("aria-describedby")).toBe(false);
+});
+
 describe("selection", () => {
   const start = () => {
     const r = render(wrap(<MediaLibrary orgId={ORG} initial={lib(photos)} />));
@@ -157,7 +165,8 @@ describe("selection", () => {
     pick("Alpha.png");
     pick("voice.mp3", true);
     const bar = container.querySelector("[data-library-selection]") as HTMLElement;
-    expect(within(bar).getByRole("status").textContent).toBe("3 selected");
+    const status = within(bar).getByRole("status");
+    expect(within(status).getByText("3 selected", { exact: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select beach.png" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("button", { name: "Select intro.mp4" }).getAttribute("aria-pressed")).toBe("true");
   });
@@ -179,9 +188,9 @@ describe("selection", () => {
     const { container } = start();
     pick("Alpha.png");
     fireEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
-    expect(screen.getByText(/Delete 1 files\?/)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Delete 1 file?" })).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByText(/Delete 1 files\?/)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(container.querySelector("[data-library-selection]")?.textContent).toContain("1 selected");
   });
 
@@ -343,12 +352,13 @@ describe("a refusal that every file would get stops the queue", () => {
     h.release();
     await waitFor(() => expect(h.posts).toEqual(["a.png", "b.png"]));
     h.release();
-    const alert = await screen.findByText(/2 of 4 files could not be sent|3 of 4 files could not be sent/);
+    const alert = await screen.findByText(/1 of 2 files could not be sent/);
     expect(h.posts).toEqual(["a.png", "b.png"]);
     const box = alert.closest("[role=alert]") as HTMLElement;
     expect(box.textContent).toContain(en.media.errors.too_many_uploads);
-    expect(box.textContent).toContain(tu.notSent.replace("{n}", "2"));
-    expect(box.textContent).toContain("3 of 4 files could not be sent");
+    const unsent = await screen.findByText("2 files left unsent.");
+    expect(unsent.getAttribute("role")).toBe("status");
+    expect(box.contains(unsent)).toBe(false);
     expect(container.querySelector('input[type="file"]')).toHaveProperty("disabled", false);
   });
 
@@ -371,12 +381,32 @@ describe("a refusal that every file would get stops the queue", () => {
     expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
     dropFiles(document.body, [pngFile("a.png"), pngFile("b.png"), pngFile("c.png")]);
     await waitFor(() => expect(h.posts).toEqual(["a.png"]));
-    fireEvent.click(screen.getByRole("button", { name: tu.cancelQueue }));
+    const stop = screen.getByRole("button", { name: tu.cancelQueue });
+    stop.focus();
+    fireEvent.click(stop);
+    expect(document.activeElement).toBe(stop);
+    expect(stop.getAttribute("aria-busy")).toBe("true");
     h.release();
-    const msg = await screen.findByText(tu.notSent.replace("{n}", "2"));
-    expect(msg).toBeTruthy();
+    const msg = await screen.findByText("2 files left unsent.");
+    expect(msg.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: tm.upload }));
     expect(h.posts).toEqual(["a.png"]);
     expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
+  });
+
+  it("removes the stop control before the last file and transfers its focus", async () => {
+    const h = holdTickets();
+    render(wrap(<MediaLibrary orgId={ORG} initial={lib(photos)} />));
+    dropFiles(document.body, [pngFile("a.png"), pngFile("b.png")]);
+    await waitFor(() => expect(h.posts).toEqual(["a.png"]));
+    screen.getByRole("button", { name: tu.cancelQueue }).focus();
+    h.release();
+    await waitFor(() => expect(h.posts).toEqual(["a.png", "b.png"]));
+    expect(screen.queryByRole("button", { name: tu.cancelQueue })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Uploading b\.png/ }));
+    h.release();
+    await waitFor(() => expect(screen.getByRole("button", { name: tm.upload })).toBeTruthy());
   });
 });
 
@@ -427,14 +457,14 @@ describe("selection stays on what is shown", () => {
     const { container } = start();
     fireEvent.click(screen.getByRole("button", { name: "Select Alpha.png" }));
     fireEvent.click(screen.getByRole("button", { name: "Select intro.mp4" }));
-    const count = () => container.querySelector("[data-library-selection] [role=status]")?.textContent;
-    expect(count()).toBe("2 selected");
+    const count = (label: string) => within(container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!).getByText(label, { exact: true });
+    expect(count("2 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Videos/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "alpha" } });
-    expect(count()).toBe("0 selected");
+    expect(count("0 selected")).toBeTruthy();
   });
 
   it("the Shift-click anchor does not survive leaving select mode", () => {
@@ -443,7 +473,8 @@ describe("selection stays on what is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: tm.selectDone }));
     fireEvent.click(screen.getByRole("button", { name: tm.select }));
     fireEvent.click(screen.getByRole("button", { name: "Select beach.png" }), { shiftKey: true });
-    expect(container.querySelector("[data-library-selection] [role=status]")?.textContent).toBe("1 selected");
+    const status = container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!;
+    expect(within(status).getByText("1 selected", { exact: true })).toBeTruthy();
   });
 
   it("scroll-padding keeps focused tiles clear of the bar while select mode is on, and is undone after", () => {
@@ -451,5 +482,34 @@ describe("selection stays on what is shown", () => {
     expect(document.documentElement.style.scrollPaddingBottom).not.toBe("");
     fireEvent.click(screen.getByRole("button", { name: tm.selectDone }));
     expect(document.documentElement.style.scrollPaddingBottom).toBe("");
+  });
+
+  it("flows an oversized selection bar and docks it again when the viewport grows", () => {
+    const root = document.documentElement;
+    const readRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-library-selection") ? { height: 400 } as DOMRect : readRect.call(this);
+    });
+    vi.stubGlobal("innerHeight", 320);
+    root.style.scrollPaddingBottom = "25px";
+    try {
+      const { container, unmount } = start();
+      const bar = container.querySelector("[data-library-selection]")!;
+      expect(bar.classList.contains("static")).toBe(true);
+      expect(bar.nextElementSibling).toBeNull();
+      expect(root.style.scrollPaddingBottom).toBe("25px");
+
+      vi.stubGlobal("innerHeight", 900);
+      fireEvent(window, new Event("resize"));
+      expect(bar.classList.contains("fixed")).toBe(true);
+      expect(bar.nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
+      expect(root.style.scrollPaddingBottom).toBe("564px");
+      unmount();
+      expect(root.style.scrollPaddingBottom).toBe("25px");
+    } finally {
+      cleanup();
+      rect.mockRestore();
+      root.style.removeProperty("scroll-padding-bottom");
+    }
   });
 });

@@ -89,6 +89,7 @@ export function ConsentForm({
   const limitOk = Number.isInteger(parsed) && parsed >= 0 && parsed <= maxLimit;
 
   async function send(decision: "allow" | "deny") {
+    if (busy !== null) return;
     setError(null);
     if (decision === "allow" && !limitOk) {
       setError(text.limitInvalid);
@@ -138,7 +139,7 @@ export function ConsentForm({
         </label>
       )}
       <label className="st-field">
-        <span>{text.limitLabel}</span>
+        <span id="oauth-limit-label">{text.limitLabel}</span>
         <input
           inputMode="numeric"
           pattern="[0-9]*"
@@ -150,6 +151,7 @@ export function ConsentForm({
             if (e.key === "Enter") e.preventDefault();
           }}
           aria-invalid={!limitOk}
+          aria-labelledby="oauth-limit-label"
           aria-describedby="oauth-limit-hint oauth-limit-echo"
         />
         <small id="oauth-limit-hint">{text.limitHint}</small>
@@ -158,11 +160,12 @@ export function ConsentForm({
         {echo ? withParts(echo, { app: <AppName name={app} />, n }) : text.limitInvalid}
       </p>
       {error && <OAuthNotice tone="fail">{error}</OAuthNotice>}
+      {/* Keep the decision in the tab order so a failed request does not drop keyboard focus. */}
       <div className="flex flex-col gap-3 sm:flex-row-reverse">
-        <button type="button" className="st-key" data-block="true" disabled={busy !== null} onClick={() => void send("allow")}>
+        <button type="button" className="st-key" data-block="true" aria-disabled={busy !== null} onClick={() => void send("allow")}>
           {busy === "allow" ? text.working : text.allow}
         </button>
-        <button type="button" className="st-key" data-tone="quiet" data-block="true" disabled={busy !== null} onClick={() => void send("deny")}>
+        <button type="button" className="st-key" data-tone="quiet" data-block="true" aria-disabled={busy !== null} onClick={() => void send("deny")}>
           {busy === "deny" ? text.working : text.deny}
         </button>
       </div>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -21,6 +21,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => (
     <a href={href} {...rest}>
       {children}
@@ -51,6 +52,7 @@ import { SideNav } from "@/components/SideNav";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import { Header } from "@/components/Header";
 import { OwnerGlance } from "@/components/dashboard/OwnerGlance";
+import { OwnerShell } from "@/components/owner-console/OwnerShell";
 import {
   ALL_SECTIONS,
   NO_NAV_FEATURES,
@@ -84,8 +86,10 @@ beforeEach(() => {
   ownerFrame = false;
   pathname = "/chronos/command-center";
   search = "";
+  window.history.replaceState(null, "", "/");
   push.mockClear();
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+  Element.prototype.scrollIntoView ??= vi.fn();
 });
 afterEach(cleanup);
 
@@ -217,6 +221,49 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
 });
 
 describe("the owner's phone header", () => {
+  it("dismisses the account switcher when keyboard focus leaves it", () => {
+    pathname = "/owner/providers";
+    render(withI18n(<OwnerShell email={null}><button type="button">Report action</button></OwnerShell>));
+    const account = screen.getByTestId("owner-account-button");
+    account.focus();
+    fireEvent.click(account);
+
+    const dialog = screen.getByRole("dialog", { name: en.ownerConsole.switcher.title });
+    const buttons = within(dialog).getAllByRole("button");
+    expect(document.activeElement).toBe(buttons[1]);
+    act(() => buttons[0].focus());
+    expect(screen.getByRole("dialog", { name: en.ownerConsole.switcher.title })).toBe(dialog);
+
+    const next = screen.getByRole("button", { name: "Report action" });
+    act(() => next.focus());
+    expect(screen.queryByRole("dialog", { name: en.ownerConsole.switcher.title })).toBeNull();
+    expect(account.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("opens the same Owner Command search from both headers", () => {
+    pathname = "/owner/subscriptions";
+    const { container } = render(withI18n(<OwnerShell email={null}><h1>Subscriptions</h1></OwnerShell>));
+    const name = en.ownerConsole.shell.search;
+    const mobile = within(container.querySelector(".oc-top") as HTMLElement).getByRole("button", { name });
+    const desktop = within(container.querySelector(".oc-desktop-top") as HTMLElement).getByRole("button", { name });
+    const dialog = container.querySelector("dialog") as HTMLDialogElement;
+    expect(container.querySelectorAll("dialog")).toHaveLength(1);
+    expect(mobile.getAttribute("aria-controls")).toBe(dialog.id);
+    expect(desktop.getAttribute("aria-controls")).toBe(dialog.id);
+    const showModal = vi.fn(() => dialog.setAttribute("open", ""));
+    Object.defineProperty(dialog, "showModal", { value: showModal });
+
+    fireEvent.click(mobile);
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(mobile);
+    const search = within(dialog);
+    fireEvent.change(search.getByRole("searchbox"), { target: { value: "customers" } });
+    expect(search.getByRole("link", { name: en.ownerConsole.nav.users }).getAttribute("href")).toBe("/owner/users");
+    expect(search.getByRole("link", { name: `${en.ownerConsole.tools.customers} ${en.ownerConsole.dashboard.details}` }).getAttribute("href"))
+      .toBe("/owner/users/tools/customers");
+  });
+
   function header() {
     return render(
       withI18n(<Header operator orgs={ORGS} currentOrgId="o1" channels={CHANNELS} selection="chronos" email="owner@example.com" />),
@@ -233,6 +280,19 @@ describe("the owner's phone header", () => {
     expect(screen.queryByRole("button", { name: en.nav.menu })).toBeNull();
   });
 
+  it("opens the command palette from the operator's search button and keeps its opener focused", () => {
+    header();
+    const opened = vi.fn();
+    window.addEventListener("chronos:palette-open", opened, { once: true });
+    // A closed button has nothing to close: its name carries no "(Esc to close)".
+    const search = screen.getByRole("button", { name: en.ops.paletteOpen });
+    expect(search.getAttribute("aria-label")).not.toMatch(/Esc/);
+    expect(search.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(search);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(search);
+  });
+
   it("opens a sheet with the FULL names, and picking a channel keeps the screen", () => {
     pathname = "/chronos/billing";
     header();
@@ -245,9 +305,143 @@ describe("the owner's phone header", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("keeps the Research topic and drops the old conversation after a phone channel switch", () => {
+    pathname = "/chronos/research";
+    window.history.replaceState(null, "", `${pathname}?topic=audience&conversation=old-thread`);
+    header();
+
+    fireEvent.click(document.querySelector("[data-context-switcher]") as HTMLElement);
+    const sheet = screen.getByRole("dialog", { name: en.ownerShell.ctxLabel });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Extinct World/ }));
+
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith("/extinct-world/research?topic=audience");
+  });
+
+  it("keeps the mobile workspace status outside the long options list and can retry after an error", async () => {
+    const orgs = [...ORGS, ...Array.from({ length: 24 }, (_, index) => ({
+      ...ORGS[1], id: `workspace-${index + 1}`, name: `Workspace ${index + 1}`, slug: `workspace-${index + 1}`,
+    }))];
+    let resolveSwitch!: (response: Response) => void;
+    const fetchSwitch = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveSwitch = resolve; }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchSwitch);
+
+    try {
+      render(withI18n(<Header operator orgs={orgs} currentOrgId="o1" channels={CHANNELS} selection="chronos" />));
+      fireEvent.click(document.querySelector("[data-context-switcher]") as HTMLElement);
+      const sheet = screen.getByRole("dialog", { name: en.ownerShell.ctxLabel });
+      const workspace = within(sheet).getByRole("button", { name: /Workspace 24/ });
+      const channel = within(sheet).getByRole("button", { name: /Extinct World/ });
+      const options = workspace.closest("section")?.parentElement;
+      expect(options).toBeTruthy();
+      vi.spyOn(options!, "getBoundingClientRect").mockReturnValue({ top: 50, bottom: 200 } as DOMRect);
+      const workspaceBounds = vi.spyOn(workspace, "getBoundingClientRect").mockReturnValue({ top: 170, bottom: 230 } as DOMRect);
+      workspace.focus();
+
+      fireEvent.click(workspace);
+      const status = within(sheet).getByRole("status");
+      expect(status.textContent?.trim()).toBe(en.ux.loading);
+      expect(options?.classList.contains("overflow-y-auto")).toBe(true);
+      expect(options?.contains(status)).toBe(false);
+      expect(options?.scrollTop).toBe(30);
+      expect(document.activeElement).toBe(workspace);
+      expect(workspace.getAttribute("aria-disabled")).toBe("true");
+      expect(channel.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(workspace);
+      fireEvent.click(channel);
+      expect(fetchSwitch).toHaveBeenCalledOnce();
+      expect(push).not.toHaveBeenCalled();
+
+      workspaceBounds.mockReturnValue({ top: 180, bottom: 240 } as DOMRect);
+      await act(async () => { resolveSwitch(new Response(null, { status: 503 })); });
+      const alert = within(sheet).getByRole("alert");
+      expect(alert.textContent?.trim()).toBe(en.ownerShell.ctxFailed);
+      expect(options?.contains(alert)).toBe(false);
+      expect(options?.scrollTop).toBe(70);
+      expect(within(sheet).getByRole("button", { name: /Nightshift Studio Holdings/ }).getAttribute("aria-current")).toBe("true");
+      expect(workspace.hasAttribute("aria-disabled")).toBe(false);
+      expect(document.activeElement).toBe(workspace);
+
+      await act(async () => { fireEvent.click(workspace); });
+      expect(fetchSwitch).toHaveBeenCalledTimes(2);
+      expect(push).toHaveBeenCalledOnce();
+      expect(push).toHaveBeenCalledWith("/all-channels");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders no picker with a single organization and a single channel", () => {
     render(withI18n(<Header operator orgs={[ORGS[0]]} currentOrgId="o1" channels={[CHANNELS[0]]} selection="chronos" email="owner@example.com" />));
     expect(document.querySelector("[data-context-switcher]")).toBeNull();
+  });
+});
+
+describe("channel context in the shared header", () => {
+  it.each([false, true])("updates both pickers when a link changes the channel and the layout is reused (operator %s)", (operator) => {
+    const header = () => withI18n(<Header operator={operator} channels={CHANNELS} selection="chronos" />);
+    const { container, rerender } = render(header());
+    const mobile = container.querySelector("[data-context-switcher]");
+    const desktop = screen.getByRole("combobox", { name: en.channels.switcherLabel });
+
+    expect(mobile?.getAttribute("aria-label")).toContain("Chronos Documentary Channel");
+    expect(desktop.textContent).toContain("Chronos Documentary Channel");
+
+    pathname = "/extinct-world/videos/v1";
+    rerender(header());
+    expect(mobile?.getAttribute("aria-label")).toContain("Extinct World");
+    expect(desktop.textContent).toContain("Extinct World");
+
+    pathname = "/chronos/command-center";
+    rerender(header());
+    expect(mobile?.getAttribute("aria-label")).toContain("Chronos Documentary Channel");
+    expect(desktop.textContent).toContain("Chronos Documentary Channel");
+  });
+
+  it("shows the aggregate context when the operator returns to the every-channel URL", () => {
+    pathname = "/all-channels/command-center";
+    const { container } = render(withI18n(<Header operator channels={CHANNELS} selection="chronos" />));
+    expect(container.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain(en.channels.allChannels);
+    expect(screen.getByRole("combobox", { name: en.channels.switcherLabel }).textContent).toContain(en.channels.allChannels);
+  });
+
+  it("names a channel saved without a name by its id, never as a blank pill", () => {
+    const unnamed = [CHANNELS[0], { ...CHANNELS[1], name: "" }] as ChannelRow[];
+    pathname = "/extinct/command-center";
+    const { container, unmount } = render(withI18n(<Header operator={false} channels={unnamed} selection="extinct" />));
+    expect(screen.getByRole("combobox", { name: en.channels.switcherLabel }).textContent).toContain("extinct");
+    expect(container.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toMatch(/: extinct$/);
+    unmount();
+
+    // The Studio bar's own list, which renders every choice when opened.
+    pathname = "/chronos/studio";
+    render(withI18n(<Header operator={false} channels={unnamed} selection="chronos" />));
+    fireEvent.click(screen.getByRole("button", { name: en.channels.switcherLabel }));
+    const option = screen.getAllByRole("option")[1];
+    expect(option.querySelector("span.font-light")?.textContent).toBe("extinct");
+  });
+
+  it("keeps the server selection in the Studio editor bar", () => {
+    pathname = "/chronos/studio";
+    const { container } = render(withI18n(<Header operator={false} channels={CHANNELS} selection="extinct" />));
+    const studio = container.querySelector("[data-studio-bar]");
+    expect(studio?.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toContain("Extinct World");
+    expect(screen.getByRole("button", { name: en.channels.switcherLabel }).textContent).toContain("Extinct World");
+  });
+
+  it("switches from the Studio header to the same project shelf in the other channel", () => {
+    pathname = "/chronos/studio";
+    window.history.replaceState(null, "", `${pathname}?shelf=projects&kind=edit&project=old-project`);
+    render(withI18n(<Header operator={false} channels={CHANNELS} selection="chronos" />));
+
+    fireEvent.click(screen.getByRole("button", { name: en.channels.switcherLabel }));
+    fireEvent.click(screen.getByRole("option", { name: /Extinct World/ }));
+
+    expect(push).toHaveBeenCalledOnce();
+    expect(push).toHaveBeenCalledWith("/extinct-world/studio?shelf=projects&kind=edit");
   });
 });
 
