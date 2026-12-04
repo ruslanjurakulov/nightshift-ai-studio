@@ -491,7 +491,19 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
 export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
+  const router = useRouter();
   const c = t.brainDash.activeProject;
+  const card = useRef<HTMLDivElement>(null);
+  const retryFocused = useRef(false);
+
+  useEffect(() => {
+    if (read.state === "failed" || !retryFocused.current) return;
+    retryFocused.current = false;
+    if (document.activeElement !== document.body) return;
+    const target = card.current?.querySelector("a") ?? card.current ?? document.getElementById("main");
+    target?.focus();
+  }, [read.state]);
+
   if (read.state === "hidden") return null;
 
   let body: React.ReactNode;
@@ -515,7 +527,16 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
       </div>
     );
   } else if (read.state === "failed") {
-    body = <StateBlock tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{c.failed}</StateBlock>;
+    body = (
+      <StateBlock tone="fail" role="alert" actions={
+        <ReadRetryButton retryFocusId="brain-active-project" onRetry={() => {
+          retryFocused.current = card.current?.contains(document.activeElement) ?? false;
+          router.refresh();
+        }} />
+      }>
+        {c.failed}
+      </StateBlock>
+    );
   } else if (read.state === "empty") {
     body = (
       <StateBlock compact actions={
@@ -529,7 +550,7 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   }
 
   return (
-    <div className="min-w-0" data-testid="brain-active-project" data-state={read.state}>
+    <div ref={card} id="brain-active-project" tabIndex={-1} className="min-w-0" data-testid="brain-active-project" data-state={read.state}>
       <Card title={c.title} icon={Film}>{body}</Card>
     </div>
   );
