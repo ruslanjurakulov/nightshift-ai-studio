@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -356,6 +356,7 @@ function LedgerFacts({ ledger, usdPerCredit }: { ledger: ProviderLedger; usdPerC
 function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   const { t, locale } = useI18n();
   const tl = t.billingLedger;
+  const rowId = useId();
   const [price, setPrice] = useState(p.price === null ? "" : String(p.price));
   const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">("idle");
   const [failWhy, setFailWhy] = useState<string | null>(null);
@@ -400,7 +401,7 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   return (
     <li className="g5-row g5-prov">
       <div className="flex min-w-0 flex-col items-start gap-2">
-        <h3 className="g5-row-title" style={{ fontWeight: 600 }}>
+        <h3 id={rowId} className="g5-row-title" style={{ fontWeight: 600 }}>
           {p.name}
         </h3>
         <StatusLamp
@@ -443,7 +444,7 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
       {p.pipeline !== false && (
       <div className="g5-prov-price">
         <label className="g5-field">
-          <span className="g5-k">{fmt(t.billing.price, { unit: p.unitLabel })}</span>
+          <span id={`${rowId}-price`} className="g5-k">{fmt(t.billing.price, { unit: p.unitLabel })}</span>
           <input
             type="number"
             inputMode="decimal"
@@ -458,13 +459,27 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
             className="ns-field tnum"
           />
         </label>
-        <button type="button" onClick={save} disabled={state === "busy"} className="btn-quiet disabled:opacity-40">
+        <button
+          type="button"
+          id={`${rowId}-save`}
+          aria-labelledby={`${rowId}-save ${rowId}-price ${rowId}`}
+          onClick={save}
+          disabled={state === "busy"}
+          className="btn-quiet disabled:opacity-40"
+        >
           {state === "ok" ? t.billing.saved : t.billing.save}
         </button>
       </div>
       )}
       <div className="g5-prov-end">
-        <button type="button" onClick={() => setPaying((v) => !v)} aria-expanded={paying} className="btn-quiet">
+        <button
+          type="button"
+          id={`${rowId}-pay`}
+          aria-labelledby={`${rowId}-pay ${rowId}`}
+          onClick={() => setPaying((v) => !v)}
+          aria-expanded={paying}
+          className="btn-quiet"
+        >
           {t.billing.pay}
         </button>
         {p.payUrl ? (
