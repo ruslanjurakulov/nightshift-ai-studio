@@ -343,6 +343,11 @@ const TABLES: Record<string, unknown> = {
 const client = () => supabaseStub((name) => (name in TABLES ? { data: TABLES[name], error: null } : EMPTY));
 
 describe("credits page: clear, honest, terms before buying", () => {
+  it("names the document after the Credits page", async () => {
+    const { generateMetadata } = await import("../app/(app)/[channel]/credits/page");
+    expect((await generateMetadata()).title).toBe(`${en.credits.title} · ${en.brand.name}`);
+  });
+
   const load = async () => (await import("../app/(app)/[channel]/credits/page")).default() as Promise<ReactElement>;
   const has = (html: string, text: string) => html.includes(esc(text));
 

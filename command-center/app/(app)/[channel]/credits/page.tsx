@@ -54,6 +54,11 @@ const FAILED_READ = { state: "failed" as const };
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+export async function generateMetadata() {
+  const { t } = await getDictionary();
+  return { title: `${t.credits.title} · ${t.brand.name}` };
+}
+
 /**
  * The current organization's credits, phone-first: the balance at the top
  * (available, on hold for jobs in progress, and by source with expiry), then

@@ -108,6 +108,11 @@ beforeEach(() => {
 });
 
 describe("the Usage page", () => {
+  it("names the document after the Usage page", async () => {
+    const { generateMetadata } = await import("../app/(app)/[channel]/usage/page");
+    expect((await generateMetadata()).title).toBe(`${en.usage.title} · ${en.brand.name}`);
+  });
+
   it("a subscriber at 62%: the share, the figures, the renewal, the switch and the extra balance", async () => {
     const html = await render();
     expect(html).toContain("62%");

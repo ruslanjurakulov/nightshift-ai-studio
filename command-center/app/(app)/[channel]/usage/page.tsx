@@ -23,6 +23,11 @@ const FAILED_READ = { state: "failed" as const };
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
+export async function generateMetadata() {
+  const { t } = await getDictionary();
+  return { title: `${t.usage.title} · ${t.brand.name}` };
+}
+
 /**
  * The Usage page: how much of the plan's credits this billing period has
  * used, the plan's other limits, and the extra-credits switch (migration
