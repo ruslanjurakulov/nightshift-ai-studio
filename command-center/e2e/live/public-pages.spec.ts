@@ -22,17 +22,17 @@ type PageCase = {
   redirectTo?: string;
 } & ({ marker: string } | { heading: (lang: Lang) => string });
 
-const HOME: PageCase = { name: "home", path: "/", status: 200, marker: "#hm-hero-title" };
+const HOME: PageCase = { name: "home", path: "/", status: 200, marker: "h1#hm-hero-title" };
 
 const PAGES: readonly PageCase[] = [
   HOME,
-  { name: "pricing", path: "/pricing", status: 200, marker: "#pricing-title" },
+  { name: "pricing", path: "/pricing", status: 200, marker: "h1#pricing-title" },
   { name: "models", path: "/models", status: 200, redirectTo: "/login", heading: (lang) => site[lang].auth.signInTitle },
   { name: "login", path: "/login", status: 200, heading: (lang) => site[lang].auth.signInTitle },
   { name: "data-deletion", path: "/data-deletion", status: 200, heading: (lang) => getLegalTexts(lang).dataDeletion.title },
   { name: "privacy", path: "/privacy", status: 200, heading: (lang) => getLegalTexts(lang).privacy.title },
   { name: "terms", path: "/terms", status: 200, heading: (lang) => getLegalTexts(lang).terms.title },
-  { name: "404", path: "/this-page-does-not-exist-e2e-probe", status: 404, marker: "#nf-title" },
+  { name: "404", path: "/this-page-does-not-exist-e2e-probe", status: 404, marker: "h1#nf-title" },
 ];
 
 const test = base.extend<{ readonlyGuard: void }>({
