@@ -185,6 +185,8 @@ class MediaProbeFailurePathTests(gha._RemoteDeployFixture):
             NIGHTSHIFT_LOCK_FILE=str(self.tmp / ".deploy.lock"), NIGHTSHIFT_DOCKER=str(real),
             NIGHTSHIFT_HEALTH_TIMEOUT="10", NIGHTSHIFT_WORKER_SETTLE_SECONDS="0",
             FAKE_DOCKER_LOG=str(self.docker_log),
+            # The bound is what is under test, not its size: a short one keeps CI from sleeping a minute per run.
+            NIGHTSHIFT_MEDIA_PROBE_TIMEOUT="2",
             NIGHTSHIFT_CADDYFILE_APPROVED_SHA256=self.approved[self.sha], NIGHTSHIFT_CURL=str(self.tmp / "curl"),
             FAKE_CADDY_LIVE=str(self.live), NIGHTSHIFT_CADDY_VERIFY_TIMEOUT="0", NIGHTSHIFT_CADDY_RETRY_SLEEP="0",
         )
