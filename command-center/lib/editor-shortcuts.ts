@@ -25,6 +25,7 @@ export type ShortcutAction =
   /** I / O: the in and out marks at the playhead. */
   | "markIn"
   | "markOut"
+  | "addMarker"
   /** Q / W: ripple trim the clip under the playhead up to it (its start) or from it (its end). */
   | "rippleHead"
   | "rippleTail"
@@ -149,6 +150,7 @@ const LETTER_ACTIONS: Record<string, ShortcutAction> = {
   l: "shuttleForward",
   i: "markIn",
   o: "markOut",
+  m: "addMarker",
   q: "rippleHead",
   w: "rippleTail",
   v: "toolTrim",
@@ -248,6 +250,7 @@ export const SHORTCUT_HELP: readonly ShortcutHelpRow[] = [
   { action: "prevEdit", keys: [["↑"], ["↓"]] },
   { action: "markIn", keys: [["I"]] },
   { action: "markOut", keys: [["O"]] },
+  { action: "addMarker", keys: [["M"]] },
   { action: "extract", keys: [["'"]] },
   { action: "lift", keys: [[";"]] },
   { action: "insert", keys: [[","]] },

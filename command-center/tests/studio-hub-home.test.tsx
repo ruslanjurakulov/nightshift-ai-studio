@@ -68,9 +68,9 @@ async function page(sp: Record<string, string> = {}) {
 }
 
 describe("Studio's list views", () => {
-  it("are titled with the brand, keep Brand look one click away, and lead back to the canvas", async () => {
+  it("name the open shelf, keep Brand look one click away, and lead back to the canvas", async () => {
     const html = await page({ shelf: "projects" });
-    expect(html).toContain(">Nightshift Studio<");
+    expect(html).toMatch(/<h1[^>]*>Projects<\/h1>/);
     expect(html).toMatch(/href="\/chronos\/studio\/look"[^>]*data-testid="channel-look-chip"/);
     expect(html).toMatch(/href="\/chronos\/studio"[^>]*data-testid="back-to-canvas"/);
   });
