@@ -5,9 +5,10 @@ import { flushSync } from "react-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, Command, Keyboard, Plus, Redo2, Undo2, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
-import { useChannelPath } from "@/lib/channels-client";
 import { fmt } from "@/lib/i18n";
+import { useChannelPath } from "@/lib/channels-client";
 import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
+import type { FilmModelChoice } from "@/lib/films-models";
 import { clock, type FilmView } from "@/lib/films";
 import { StationTrack } from "@/components/films/StationTrack";
 import { FilmTimeline } from "@/components/films/FilmTimeline";
@@ -39,18 +40,21 @@ function withTransition(change: () => void) {
  * references), the timeline, and the dock.
  *
  * The dock owns its own band. On a wide screen it is the board's second grid row, so the board's scroll area ends above it; on a
- * narrow one it is the last band in the page's flow. It links the saved film to the Timeline for pricing, or the live board to
- * follow a run and recover it when the film pauses.
+ * narrow one it is the last band in the page's flow. Live and Timeline open the saved project from the header.
  */
 export function FilmCanvas({
   initial,
   canEdit,
   pictures,
+  models = null,
+  openModels = false,
   characters,
   listHref,
 }: {
   initial: FilmView;
   canEdit: boolean;
+  models?: FilmModelChoice[] | null;
+  openModels?: boolean;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -58,19 +62,23 @@ export function FilmCanvas({
   const { locale } = useI18n();
   const t = filmStudioStrings(locale);
   const p = useFilmProject(initial, canEdit);
-  return <CanvasView t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
+  return <CanvasView openModels={openModels} models={models} t={t} p={p} pictures={pictures} characters={characters} listHref={listHref} canEdit={canEdit} />;
 }
 
 export function CanvasView({
   t,
   p,
   pictures,
+  models = null,
+  openModels = false,
   characters,
   listHref,
   canEdit,
 }: {
   t: FilmStudioDictionary;
   p: FilmProject;
+  models?: FilmModelChoice[] | null;
+  openModels?: boolean;
   pictures: readonly LibraryPicture[];
   characters: readonly LibraryCharacter[];
   listHref: string;
@@ -83,7 +91,7 @@ export function CanvasView({
   // the canvas is read-only: an edit made meanwhile would be superseded by the plan's save, or would supersede the plan (Lens M3).
   const [aiBusy, setAiBusy] = useState(false);
   const readOnly = projectReadOnly || aiBusy;
-  const [selected, setSelected] = useState<string | null>(draft.scenes[0]?.key ?? null);
+  const [selected, setSelected] = useState<string | null>(openModels ? null : (draft.scenes[0]?.key ?? null));
   const [sheet, setSheet] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
@@ -93,6 +101,17 @@ export function CanvasView({
   const [showProblems, setShowProblems] = useState(false);
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
+
+  const canvasRoot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openModels) return;
+    setSelected(null);
+    const frame = requestAnimationFrame(() => {
+      const headings = canvasRoot.current?.querySelectorAll<HTMLElement>("[data-film-models-heading]");
+      Array.from(headings ?? []).find((heading) => heading.getClientRects().length > 0)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openModels, view.film.id]);
 
   const total = draft.scenes.reduce((s, x) => s + x.plannedSeconds, 0);
   const selIndex = draft.scenes.findIndex((s) => s.key === selected);
@@ -336,21 +355,15 @@ export function CanvasView({
     </div>
   );
 
-  const destination = view.editable ? "timeline" : "live";
-  const dockLabel = view.editable ? t.dock.reviewPrice : t.dock.live;
-  const nextHref = path(`/studio?view=${destination}&film=${encodeURIComponent(view.film.id)}`);
-  const runLink = (why: string) => (
-    <div className="fs-dock-quote">
-      {dirty || saving || aiBusy ? (
-        <>
-          <p id={why} className="fs-dock-why">{aiBusy ? t.dock.waitForPlan : t.dock.saveFirst}</p>
-          <button type="button" className="fs-start" disabled aria-describedby={why} data-testid="fs-start">{dockLabel}</button>
-        </>
-      ) : (
-        <Link href={nextHref} className="fs-start" data-testid="fs-start">{dockLabel}</Link>
-      )}
-    </div>
-  );
+  // Opening the saved project in another tab keeps the current edits and their autosave alive.
+  const keepDraftOpen = dirty || saving;
+  const viewLinkProps = {
+    prefetch: false,
+    target: keepDraftOpen ? "_blank" : undefined,
+    rel: keepDraftOpen ? "noopener" : undefined,
+    "aria-describedby": keepDraftOpen ? `${ids}-saved-view` : undefined,
+  };
+  const filmParam = encodeURIComponent(view.film.id);
 
   const detail = (headingId: string) =>
     sel ? (
@@ -376,6 +389,7 @@ export function CanvasView({
 
   const project = (
     <ProjectPanel
+      models={models}
       t={t}
       film={view.film}
       settings={draft.settings}
@@ -391,7 +405,7 @@ export function CanvasView({
   );
 
   return (
-    <div className="fs-root fs-canvas-page">
+    <div ref={canvasRoot} className="fs-root fs-canvas-page">
       <div className="fs-sr" aria-live="polite">
         {announce}
       </div>
@@ -428,6 +442,15 @@ export function CanvasView({
                   )}
                 </div>
               </div>
+              <nav aria-label={t.dock.views} className="fs-row" data-testid="fs-project-views">
+                <Link className="btn-quiet min-h-11 px-4 text-sm" href={path(`/studio?view=live&film=${filmParam}`)} {...viewLinkProps}>
+                  {t.dock.live}
+                </Link>
+                <Link className="btn-quiet min-h-11 px-4 text-sm" href={path(`/studio?view=timeline&film=${filmParam}`)} {...viewLinkProps}>
+                  {t.dock.timeline}
+                </Link>
+                {keepDraftOpen && <p id={`${ids}-saved-view`} className="fs-small">{t.dock.savedView}</p>}
+              </nav>
               <StationTrack t={t} film={view.film} />
               {archiveAsk && !readOnly && (
                 <div className="fs-confirm" role="alertdialog" aria-labelledby={`${ids}-arch`} aria-describedby={`${ids}-arch-b`}>
@@ -568,7 +591,6 @@ export function CanvasView({
           </div>
           <div className="fs-dock fs-dock-wide" role="region" aria-label={t.dock.label} data-testid="fs-dock">
             {saveBar}
-            {runLink(`${ids}-why`)}
           </div>
         </section>
 
@@ -591,7 +613,6 @@ export function CanvasView({
         <div className="fs-inline-only fs-inspector fs-narrow-project">{project}</div>
         <div className="fs-dock fs-dock-narrow fs-inline-only" role="region" aria-label={t.dock.label}>
           {saveBar}
-          {runLink(`${ids}-why-n`)}
         </div>
       </div>
 

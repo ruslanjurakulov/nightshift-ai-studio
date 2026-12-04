@@ -16,6 +16,35 @@ export const filmStudioUz: FilmStudioDictionary = {
   notAvailable: "Bu serverda loyihalar hali sozlanmagan. Hech narsa oʻzgarmadi.",
   noOrg: "Avval ish maydonini oching: loyiha ish maydoniga tegishli.",
 
+  models: {
+    heading: "Video uchun modellar",
+    defaults: "Sahnaga alohida model berilmagan boʻlsa, u shu yerda tanlangan kadr va klip modellaridan foydalanadi.",
+    keyframe: "Tayanch kadr modeli",
+    clip: "Klip modeli",
+    voiceModel: "Ovozli bayon modeli",
+    unset: "Tanlanmagan",
+    unavailable: "Saqlangan model (hozir mavjud emas)",
+    savedChoice: "Saqlangan tanlov",
+    preview: "Operator sinovi",
+    loadFailed: "Modellar roʻyxatini yuklab boʻlmadi. Loyihani qayta oching.",
+    noKeyframe: "Bu ish maydonida hozir tayanch kadr yaratish uchun model mavjud emas.",
+    noClip: "Bu ish maydonida hozir klip yaratish uchun model mavjud emas.",
+    noVoice: "Hozir bu yerda {language} tilini qoʻllashi tasdiqlangan ovozli bayon modeli mavjud emas.",
+    channelVoice: "Kanal ovozi",
+    channelHint: "Kanal ovozi uchun film narxi belgilanmagan. Ovozli sahnalar narxini hisoblash uchun bayon modeli va suxandon ovozini tanlang.",
+    speaker: "Suxandon ovozi",
+    speakerName: "Suxandon ovozi: {name}",
+    speakerSaved: "Loyiha uchun suxandon ovozi saqlangan.",
+    changeSpeaker: "Ovozni almashtirish",
+    pickSpeaker: "Tanlangan bayon modelini saqlash uchun suxandon ovozini tanlang.",
+    chooseSpeaker: "Suxandon ovozini tanlang",
+    locks: {
+      first_purchase: "Kredit xarid qilish kerak",
+      not_on_sale: "Bu tarifda mavjud emas",
+      adult_only: "Voyaga yetganlikni tasdiqlash kerak",
+    },
+  },
+
   list: {
     heading: "{studio}: loyihalaringiz",
     newProject: "Yangi loyiha",
@@ -95,7 +124,6 @@ export const filmStudioUz: FilmStudioDictionary = {
     shoot: "Suratga olish",
     assemble: "Montaj",
     handoff: "Topshirish",
-    later: "{station}: keyingi versiyalarda qoʻshiladi",
     done: "{station}: bajarildi",
     current: "{station}: siz shu yerdasiz",
   },
@@ -329,12 +357,11 @@ export const filmStudioUz: FilmStudioDictionary = {
   },
 
   dock: {
-    label: "Loyihani ishga tushirish",
-    reviewPrice: "Narxni vaqt jadvalida koʻrish",
-    live: "Loyiha holatini koʻrish",
-    saveFirst: "Vaqt jadvalini ochishdan oldin oʻzgarishlarni saqlang.",
-    waitForPlan: "Kadrlar rejasi saqlanishini kuting.",
-    scenes: "{n} ta sahna · {planned} rejalangan",
+    label: "Kadrlar rejasidagi oʻzgarishlar",
+    views: "Loyiha koʻrinishlari",
+    live: "Jonli jarayon",
+    timeline: "Taymlaynni ochish",
+    savedView: "Kadrlar rejasida saqlanmagan oʻzgarishlar bor. Loyihaning saqlangan nusxasi yangi varaqda ochiladi.",
   },
 
   timeline: {

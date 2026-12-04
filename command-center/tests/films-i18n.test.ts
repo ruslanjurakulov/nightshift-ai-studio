@@ -63,11 +63,10 @@ describe("the three dictionaries", () => {
     expect(filmStudioEn.list.heading).toContain("{studio}");
   });
 
-  it("give the editor’s route to pricing and the live project", () => {
+  it("describe opening saved project views and quote AI message usage without guessing a cost", () => {
     for (const d of [filmStudioEn, filmStudioRu, filmStudioUz]) {
-      expect(d.dock.reviewPrice).not.toMatch(/\d/);
-      expect(d.dock.live.length).toBeGreaterThan(5);
-      expect(d.dock.saveFirst.length).toBeGreaterThan(10);
+      expect(d.dock.live).not.toBe(d.dock.timeline);
+      expect(d.dock.savedView).toBeTruthy();
       // The AI writer's cost line names messages, never a price or credits figure (only the words "no credits are used").
       for (const k of ["cost", "costTrial", "costUnknown"] as const) {
         expect(d.canvas.ai[k]).toMatch(/\{about\}/);

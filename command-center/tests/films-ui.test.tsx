@@ -3,8 +3,8 @@
  * Studio → Projects on screen (components/films). What would break without these: an empty list that says nothing or offers nothing;
  * a viewer offered "New project" or editable fields; a double press that makes two drafts, or a retry that makes a second one; a stale
  * save that overwrites silently instead of saying "someone else changed this project"; a rate-limited save that loses the work or
- * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a price, a number or an
- * enabled Start on the dock while pricing is not live; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
+ * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a storyboard that cannot open its
+ * saved project in Live or Timeline; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
  * add, undo, the palette) not working.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -192,18 +192,30 @@ describe("the list", () => {
 });
 
 describe("the canvas", () => {
-  it("links a saved draft to the priced Timeline without submitting anything", () => {
-    canvas();
-    const dock = screen.getByTestId("fs-dock");
-    const link = within(dock).getByRole("link", { name: t.dock.reviewPrice });
-    expect(link.getAttribute("href")).toBe(`/alpha/studio?view=timeline&film=${FILM}`);
-    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  it.each(["draft", "running", "ready", "failed"] as const)("opens the saved %s project in its own Live view or Timeline", (status) => {
+    canvas(view({ status }), false);
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const [label, mode] of [["Live progress", "live"], ["Open timeline", "timeline"]]) {
+      const link = links.getByRole("link", { name: label });
+      expect(link.getAttribute("href")).toBe(`/alpha/studio?view=${mode}&film=${FILM}`);
+      expect(link.getAttribute("target")).toBeNull();
+    }
+    if (status !== "draft") {
+      expect(screen.queryByText("Storyboard: you are here")).toBeNull();
+      expect(screen.getByTestId("fs-project-status").textContent).toBe(t.status[status]);
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
-  it("links a paused project to the live recovery view", () => {
-    canvas(view({ status: "paused" }));
-    const link = within(screen.getByTestId("fs-dock")).getByRole("link", { name: t.dock.live });
-    expect(link.getAttribute("href")).toBe(`/alpha/studio?view=live&film=${FILM}`);
+  it("keeps the storyboard open when opening a saved view with unsaved edits", () => {
+    canvas();
+    fireEvent.change(screen.getByLabelText(t.scene.title), { target: { value: "Unfinished scene" } });
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const link of links.getAllByRole("link")) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toContain("new tab");
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
   it("the AI writer is off over a project that has scenes, with its reason, and asks the server nothing", () => {

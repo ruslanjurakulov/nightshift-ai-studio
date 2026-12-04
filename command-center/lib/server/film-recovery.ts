@@ -32,7 +32,9 @@ export function quoteForRecovery(raw: unknown, filmId: string, version: number):
 }
 
 const RECOVERY_REFUSALS = new Map<string, ReadonlySet<string>>([
-  ["NS400", new Set(["not_a_member", "asset_not_usable", "reference_missing", "model_not_offered", "model_not_available", "adult_only_service", "adult_attestation_required"])],
+  // The model words are named so the panel says "this model is not available, nothing is swapped in" (rule 4) instead of "failed".
+  ["NS400", new Set(["not_a_member", "asset_not_usable", "reference_missing", "model_not_offered", "model_not_available", "model_not_set",
+    "model_temporarily_off", "model_not_sellable", "adult_only_service", "adult_attestation_required"])],
   ["NS409", new Set(["film_not_resumable", "nothing_to_resume", "assembly_not_retryable", "not_assembly_failure", "film_studio_disabled"])],
 ]);
 

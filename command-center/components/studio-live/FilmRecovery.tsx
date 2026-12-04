@@ -19,6 +19,13 @@ type Stage =
   | { at: "unknown"; receipt: RecoveryReceipt; error?: string }
   | { at: "queued" };
 
+/**
+ * Refusals 0215 raises only after its replay lookup found no segment for this key (start_film_resume under the organization's lock;
+ * rerun_film_assembly only when the key is unknown). A retry that hears one of them can drop the stored confirmation: without this,
+ * a film edited or switched off after a lost answer left the panel on "retry" forever.
+ */
+const SETTLED_AFTER_REPLAY = new Set(["film_not_resumable", "film_changed", "nothing_to_resume", "not_assembly_failure", "assembly_not_retryable", "film_studio_disabled"]);
+
 function savedReceipt(key: string): RecoveryReceipt | null {
   try {
     return coerceRecoveryReceipt(JSON.parse(sessionStorage.getItem(key) ?? "null"));
@@ -124,9 +131,10 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
       onQueued();
       return;
     }
-    if (!result.uncertain && refusal && (!retry || start?.ok === false)) {
-      // A resolved database result is replayed before it checks the price, active slots or latest segment.
-      // Earlier web/permission errors cannot settle a request that may have already gone through.
+    if (!result.uncertain && refusal && (!retry || start?.ok === false || SETTLED_AFTER_REPLAY.has(refusal))) {
+      // start_film_resume (and rerun_film_assembly) answer an existing key's segment before these checks, so any of these words
+      // proves this key made nothing. Earlier web/permission errors (session, rate, role) cannot settle a request that may have
+      // already gone through, so the confirmation is kept for the next retry.
       writeReceipt(key, null);
       if (mounted.current) setStage({ at: "idle", error: refusal });
     } else if (mounted.current) {

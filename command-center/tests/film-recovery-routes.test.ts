@@ -116,4 +116,64 @@ describe("Film Studio recovery API", () => {
     expect((await quote.POST(post("quote", { version: 3 }), params)).status).toBe(404);
     expect(h.rpc).not.toHaveBeenCalled();
   });
+  it("refuses an expired session before any database call", async () => {
+    h.user.mockResolvedValue(null);
+    expect((await quote.POST(post("quote", { version: 3 }), params)).status).toBe(401);
+    expect((await start.POST(post("start", receipt), params)).status).toBe(401);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("a double press sends the same key twice and the database's replay comes back as the first segment, not a second hold", async () => {
+    let first = true;
+    h.rpc.mockImplementation(async (name) => {
+      if (name === "film_json") return { data: { film: { id: FILM, clip_model: "ideogram-3" }, scenes: [] }, error: null };
+      const replayed = !first;
+      first = false;
+      return { data: { ok: true, id: SEGMENT, replayed }, error: null };
+    });
+    const a = await (await start.POST(post("start", receipt), params)).json();
+    const b = await (await start.POST(post("start", receipt), params)).json();
+    expect(a).toEqual({ start: { ok: true, id: SEGMENT, replayed: false } });
+    expect(b).toEqual({ start: { ok: true, id: SEGMENT, replayed: true } });
+    const keys = h.rpc.mock.calls.filter(([n]) => n === "start_film_resume").map(([, args]) => args.p_idempotency_key);
+    expect(keys).toEqual([receipt.idem, receipt.idem]);
+  });
+
+  it("names insufficient credits at quote time and at start (a counted refusal), with no hold", async () => {
+    rpcAnswers({ startable: false, blocked_by: [{ reason: "insufficient_credits", available: 3, needed: 17 }] });
+    const q = await (await quote.POST(post("quote", { version: 3 }), params)).json();
+    expect(q.quote).toMatchObject({ startable: false, blockedBy: ["insufficient_credits"], total: 17 });
+    h.rpc.mockImplementation(async (name) => name === "film_json"
+      ? { data: { film: { id: FILM, clip_model: "ideogram-3" }, scenes: [] }, error: null }
+      : { data: { ok: false, reason: "insufficient_credits", code: "NS402", detail: "available=3 needed=17" }, error: null });
+    const r = await start.POST(post("start", receipt), params);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ start: { ok: false, reason: "insufficient_credits" } });
+  });
+
+  it("names an unavailable model (provider down) instead of a generic failure, and never prices around it", async () => {
+    rpcAnswers({ priced: false, total: null, quote_id: null, startable: false, refusals: [{ reason: "model_not_available", detail: "scene 1" }] });
+    const q = await (await quote.POST(post("quote", { version: 3 }), params)).json();
+    expect(q.quote).toMatchObject({ startable: false, total: null, quoteId: null, blockedBy: ["model_not_available"] });
+    h.rpc.mockImplementation(async (name) => name === "film_json"
+      ? { data: { film: { id: FILM, clip_model: "ideogram-3" }, scenes: [] }, error: null }
+      : { data: null, error: { code: "NS400", message: "model_temporarily_off" } });
+    const r = await start.POST(post("start", receipt), params);
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "model_temporarily_off" });
+  });
+
+  it("a malformed database answer is a 502, never a made-up success", async () => {
+    h.rpc.mockImplementation(async (name) => name === "film_json"
+      ? { data: { film: { id: FILM, clip_model: "ideogram-3" }, scenes: [] }, error: null }
+      : { data: { ok: true, id: "not-a-uuid", replayed: false }, error: null });
+    expect((await start.POST(post("start", receipt), params)).status).toBe(502);
+    rpcAnswers({ film_id: OTHER_ORG });
+    expect((await quote.POST(post("quote", { version: 3 }), params)).status).toBe(502);
+  });
+
+  it("a quote of another version than the one asked is refused, so a stale tab never confirms a newer price", async () => {
+    rpcAnswers({ version: 4 });
+    expect((await quote.POST(post("quote", { version: 3 }), params)).status).toBe(502);
+  });
 });
