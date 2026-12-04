@@ -264,7 +264,7 @@ vCPU. This time the container was shared with other test runs (load average 5.5 
   mime, `-protocol_whitelist file`, the library's decoder threads and address-space limit. It converts the PCM as
   `load_audio` does. On the same synthetic files, the decoded sample arrays are byte-identical to `load_audio`'s:
   180 s gives 2,880,000 samples and 600 s gives 9,600,000, with equal sha256. Whisper therefore gets the same input
-  as before.
+  as before. Through Whisper base on the 180 s file, both decodes give the same 130 words, byte-identical as JSON.
 - The wall times here measure the shared host, not the change. The unloaded figure stays the one above (31 s). The
   child adds a torch import and one extra sha256 of 139 MB; that overhead was not measured on an idle host. The
   slowest loaded run (412 s) used 21 % of the 1,920 s budget.
