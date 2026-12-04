@@ -182,7 +182,9 @@ FILM_HUNKS = [
 HUNKS = {"creative_params_problem": PARAMS_HUNKS, "creative_price": PRICE_HUNKS, "film_price": FILM_HUNKS}
 #: 0228 (music per request, S6) replaces creative_params_problem and creative_price on purpose, with one marked hunk each on 0218's
 #: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. Every other later file must not.
-REVIEWED_REPLACERS = ("0228_music_per_request_price.sql",)
+#: 0274 (music exempt from job_minimum, S6) replaces creative_price again, on 0228's body with three marked hunks around the job
+#: minimum only; tests/test_music_price_exempt_migration.py pins that every other line is 0228's (so this file's hunks stay).
+REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0274_music_price_exempt_from_minimum.sql")
 LATER = sorted(p.name for p in MIG.glob("*.sql") if p.name[:4] > "0218" and p.name not in REVIEWED_REPLACERS)
 
 
