@@ -5,7 +5,7 @@
  *
  * Every sentence about publishing was checked against modules/publish_gate.py, modules/visibility_publish.py,
  * docs/APPROVE_PUBLISH_1B.md, config.YOUTUBE_PRIVACY and migrations 0004, 0112, 0116 and 0145; tests/autopilot-pillar.test.tsx
- * pins the ones a constant can hold. No provider and no competitor is named (docs/research/competitors.md): the category is
+ * pins the ones a constant can hold. No provider and no competitor is named (the owner's rule for public copy): the category is
  * "many autopilot tools". {hours} is lib/site/autopilot-pillar APPROVAL_HOURS.
  */
 export const pillarEn = {
