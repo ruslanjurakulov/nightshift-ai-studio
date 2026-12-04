@@ -238,6 +238,21 @@
   .lv-board.plan-board { min-height: 60dvh; }
 }
 
+@media (max-width: 420px), (max-height: 480px) {
+  /* A multiline status and the composer can exceed the dock at enlarged text sizes. Let the page scroll them in order. */
+  .studio-split[data-tab="chat"] .ns-ai-dock {
+    height: auto;
+    min-height: max(20rem, calc(100dvh - var(--split-dock-top, 11rem) - 4.5rem - env(safe-area-inset-bottom)));
+    overflow: clip;
+  }
+  .studio-split[data-tab="chat"] .chat-shell[data-contained] {
+    height: auto;
+    min-height: inherit;
+  }
+  .studio-split[data-tab="chat"] .chat-thread { flex: 1 0 auto; overflow-y: visible; }
+  .studio-split[data-tab="chat"] .chat-composer { position: static; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lv-card, .lv-board .react-flow__edge-path { transition: none; }
   .lv-card.is-working { transform: none; }
