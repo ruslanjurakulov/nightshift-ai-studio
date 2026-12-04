@@ -336,6 +336,8 @@
   --ds-type-image: #636366;
   --ds-type-video: #636366;
   --ds-type-audio: #636366;
+  /* The inactive navigation glyph (components/navigation/nav-glyph.css): 4.0:1 on #f2f2f7, 4.5:1 on #fff. */
+  --mono-glyph-off: #767680;
   --ds-elev-1: 0 1px 2px rgb(0 0 0 / 0.05);
   --ds-elev-2: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -12px rgb(0 0 0 / 0.12);
   --ds-elev-3: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 48px -20px rgb(0 0 0 / 0.2);
@@ -378,6 +380,7 @@
     --ds-type-image: #aeaeb2;
     --ds-type-video: #aeaeb2;
     --ds-type-audio: #aeaeb2;
+  --mono-glyph-off: #8e8e93;
     --ds-elev-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3);
     --ds-elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.6);
     --ds-elev-3: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 48px -20px rgb(0 0 0 / 0.8);
@@ -422,6 +425,7 @@
   --ds-type-image: #aeaeb2;
   --ds-type-video: #aeaeb2;
   --ds-type-audio: #aeaeb2;
+  --mono-glyph-off: #8e8e93;
   --ds-elev-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3);
   --ds-elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.6);
   --ds-elev-3: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 48px -20px rgb(0 0 0 / 0.8);

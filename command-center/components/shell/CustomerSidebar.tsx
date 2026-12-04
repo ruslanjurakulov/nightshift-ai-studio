@@ -10,7 +10,7 @@ import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { useChannelPath } from "@/lib/channels-client";
 import { CUSTOMER_SIDEBAR, customerRail, sidebarCurrent, type NavItem } from "@/lib/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
-import { ICONS } from "@/components/navigation/navIcons";
+import { NavGlyph } from "@/components/navigation/NavGlyph";
 import { useShell } from "@/components/shell/ShellContext";
 import { Wordmark } from "@/components/site/Wordmark";
 import type { AccountPlan } from "@/lib/account";
@@ -171,7 +171,6 @@ function FooterList({ items, current, collapsed }: { items: readonly NavItem[]; 
 function Row({ item, current, collapsed }: { item: NavItem; current: string | null; collapsed: boolean }) {
   const { t } = useI18n();
   const path = useChannelPath();
-  const Icon = ICONS[item.key];
   // "Credits" in the rail, "Plans & credits" here: the page holds both.
   const label = item.key === "credits" ? t.shell.plansCredits : t.nav[item.key];
   const on = current === item.key;
@@ -181,7 +180,7 @@ function Row({ item, current, collapsed }: { item: NavItem; current: string | nu
       <Link href={path(item.href)} onNavigate={item.key === "nightshiftAi" ? revealHiddenStudioAi : undefined}
         aria-current={on ? (exact ? "page" : "location") : undefined} className={rowClass(on)} data-tip={collapsed ? label : undefined}>
         {on && <Plate id={PLATE} />}
-        <Icon aria-hidden className="shell-icon size-[18px]" strokeWidth={1.9} />
+        <NavGlyph name={item.key} variant={on ? "filled" : "regular"} className="shell-icon size-5" />
         <span className={collapsed ? "sr-only" : "truncate"}>{label}</span>
       </Link>
     </li>
