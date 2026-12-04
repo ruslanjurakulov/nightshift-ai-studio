@@ -9,6 +9,8 @@
 .lv-muted { margin: 0; font-size: 13px; color: var(--dim); }
 .lv-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--text); }
 .lv-stale { margin: 0; font-size: 13px; color: var(--caution); }
+/* A stale reading: the lines are the last ones read, dimmed where they are (the sentence is LiveView's, above the board). */
+.lv-activity[data-stale] .lv-activity-list { opacity: 0.6; }
 .lv-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; flex: 1; }
 .lv-main.has-details { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }
 .lv-board { position: relative; min-height: 0; height: clamp(380px, calc(100dvh - 260px), 640px); border: 1px solid var(--rule); border-radius: 14px; background: var(--console); overflow: hidden; }

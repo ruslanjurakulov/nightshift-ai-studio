@@ -304,6 +304,10 @@ describe("Create in place: the board morphs", () => {
     await flush();
     await flush();
     expect(details().open).toBe(true);
+    // The Studio's own column draws the same tagged log as the live page (one tag per recorded row), not the plain list (Lens #913 M1).
+    const tags = [...details().querySelectorAll('[data-testid="live-activity-tag"]')].map((el) => el.textContent);
+    expect(tags).toHaveLength(2);
+    expect(details().querySelector(".lv-activity.is-log")).toBeTruthy();
   });
 });
 

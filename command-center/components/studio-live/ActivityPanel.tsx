@@ -110,7 +110,7 @@ function useArrived(ids: readonly string[] | null, plan: string | null): Arrived
 
 type Mark = "arriving" | "still" | null;
 
-/** One line, redrawn only when its own line, time text or mark changes (a poll that adds one line redraws one row). */
+/** One line, memoised on its line, time text and mark: a line carried over from the previous reading keeps its object and is not redrawn. */
 const LogRow = memo(function LogRow({ line, time, mark, t }: { line: LogLine; time: string; mark: Mark; t: T }) {
   const { text, known } = activityText(t, asItem(line));
   const outcome = outcomeOf(line.word);
@@ -206,8 +206,8 @@ export function ActivityPanel({
   return (
     <section className={`lv-activity${log ? " is-log" : ""}`} aria-labelledby="lv-activity-title" data-testid="live-activity" data-stale={stale ? "" : undefined}>
       <h2 id="lv-activity-title" className="ds-t-heading-sm">{a.title}</h2>
-      {/* Visible only: LiveView's own polite region already says these words, and a second region would say them twice. */}
-      {stale ? <p className="lv-stale" data-testid="live-activity-stale">{t.studioLive.stale}</p> : null}
+      {/* No second sentence: LiveView already says "showing the last reading" above the board, and the same words twice on one
+          screen read as two problems. The panel only dims its lines (data-stale), so the cue stays where the lines are. */}
       {empty ? (
         <p className="lv-muted" data-testid="live-activity-empty">{a.empty}</p>
       ) : count === 0 ? null : log ? (

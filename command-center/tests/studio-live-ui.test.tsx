@@ -584,7 +584,7 @@ describe("Activity, a project's log in the reference style", () => {
     expect(document.querySelectorAll(".is-new")).toHaveLength(0);
   });
 
-  it("a failed read keeps the lines and says, in the panel, that they may be out of date", async () => {
+  it("a failed read keeps the lines, dims them, and says it once (LiveView's line, not a second one in the panel)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let n = 0;
     answer = () => {
@@ -593,9 +593,11 @@ describe("Activity, a project's log in the reference style", () => {
     };
     render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await screen.findByTestId("live-activity");
-    expect(screen.queryByTestId("live-activity-stale")).toBeNull();
+    expect(screen.getByTestId("live-activity").hasAttribute("data-stale")).toBe(false);
     await nextPoll();
-    expect((await screen.findByTestId("live-activity-stale")).textContent).toBe(c.stale);
+    expect((await screen.findByTestId("live-stale")).textContent).toBe(c.stale);
+    expect(screen.getByTestId("live-activity").hasAttribute("data-stale")).toBe(true);
+    expect(screen.getAllByText(c.stale).filter((el) => !el.classList.contains("sr-only"))).toHaveLength(1);
     expect(rows()).toHaveLength(4);
   });
 

@@ -314,8 +314,8 @@ export const studioLiveUz: StudioLiveDictionary = {
     tags: {
       clip: "Klip",
       clipScene: "Klip, {n}-sahna",
-      clipShot: "Klip, {n}-sahna, {shot}-kadr",
-      clipShotOnly: "Klip, {shot}-kadr",
+      clipShot: "Klip, {n}-sahna, {shot}-plan",
+      clipShotOnly: "Klip, {shot}-plan",
       key: "Kalit kadr",
       keyScene: "Kalit kadr, {n}-sahna",
       voice: "Ovoz",
