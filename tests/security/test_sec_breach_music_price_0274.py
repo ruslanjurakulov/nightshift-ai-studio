@@ -10,13 +10,14 @@ Held (each pinned so that a later change that breaks it fails here by name):
   Lyria (entitlement now NULL) stays off the API and connected apps                                    test_lyria_stays_web_only
   a dated price row is not org-specific; a dated row in force is the sale price for every org           test_dated_price_*
 
-Open (xfail strict; each turns red, and must be un-marked, the day it is fixed):
-  BR-S6P-01  a failed track's notification says "credits returned: 24" while 30 were released (CLAUDE.md #5)
-  BR-S6P-02  operator_margin_report counts a failed track's released credits as 24, not the 30 it released
-  BR-S6P-03  start_workflow_run accepts a music step with 24..29 available (it checks the price, the step needs the hold): the run
-             starts and its music step waits on NS402 until the 24-hour confirmation lapses (CLAUDE.md #6, fail early)
-  BR-S6P-04  the 0274 rollback's "refuses while a music job holds credits" is check-then-act: a create in flight while the rollback
-             runs commits a 0274-shaped hold after it (money stays consistent: test_after_the_race_the_track_still_settles_at_24)
+Fixed by 0274 (each was a strict xfail; the test now pins the fix):
+  BR-S6P-01  a failed track's notification said "credits returned: 24" while 30 were released: it names the reservation  test_br_s6p_01_*
+  BR-S6P-02  operator_margin_report counted a failed track's released credits as 24: it sums the release rows           test_br_s6p_02_*
+  BR-S6P-03  start_workflow_run accepted a music step with 24..29 available: it compares available with the run's peak
+             hold (workflow_quote_steps' needs) and refuses NS402 before step 1 is held                                 test_br_s6p_03_*
+  BR-S6P-04  the rollback's "refuses while a music job holds credits" was check-then-act: it now locks credit_accounts and
+             credit_reservations in SHARE mode first, so a create in flight makes it wait and give up (lock_timeout),
+             changing nothing                                                                                          test_br_s6p_04_*
 
 Lab only: a scratch database built by sec_db (every migration), the fixture of test_sec_music_price_0274.py. Nothing calls a provider.
 """
@@ -236,7 +237,6 @@ def _failed_track(db, tag):
     return org, uid, jid
 
 
-@pytest.mark.xfail(strict=True, reason="BR-S6P-01: notify_creative_job_ended reports quoted_credits (24) as credits_returned; 30 were released")
 def test_br_s6p_01_failed_track_notification_names_what_was_released(db):
     org, uid, jid = _failed_track(db, "br01")
     data = db.su("select data from public.notifications where kind = 'creative_job_failed' and ref = %s", [jid])
@@ -247,7 +247,6 @@ def test_br_s6p_01_failed_track_notification_names_what_was_released(db):
     assert float(data[0][0]["credits_returned"]) == released
 
 
-@pytest.mark.xfail(strict=True, reason="BR-S6P-02: operator_margin_report sums quoted_credits (24) as credits_released; 30 were released")
 def test_br_s6p_02_margin_report_counts_the_released_hold(db):
     org, _uid, _jid = _failed_track(db, "br02")
     rows = db.act("authenticated", U_OWN, "select credits_released::float from public.operator_margin_report(null, null) "
@@ -258,7 +257,6 @@ def test_br_s6p_02_margin_report_counts_the_released_hold(db):
     assert rows and sum(r[0] for r in rows) == released
 
 
-@pytest.mark.xfail(strict=True, reason="BR-S6P-03: start_workflow_run checks available >= sum of prices (24), not of holds (30)")
 def test_br_s6p_03_a_workflow_with_a_track_is_refused_up_front_when_the_hold_cannot_be_taken(db):
     drain(db)
     org, uid = new_org(db, 50, "br03")
@@ -294,7 +292,6 @@ class _Race:
     rolled_back = False
 
 
-@pytest.mark.xfail(strict=True, reason="BR-S6P-04: the rollback's open-hold check does not lock out a create in flight")
 def test_br_s6p_04_rollback_refuses_while_a_track_is_being_created(db):
     drain(db)
     org, uid = new_org(db, 100, "br04")
@@ -304,18 +301,27 @@ def test_br_s6p_04_rollback_refuses_while_a_track_is_being_created(db):
     try:
         as_role(a, "authenticated", uid, {"x-nightshift-geo": sign("UZ", uid)})
         _Race.jid = a.execute(CREATE, [org, "music", LYRIA, json.dumps(SONG), "exact", key("br04"), PRICE]).fetchone()[0]["job"]["id"]
-        # The owner pastes the rollback while that create has not committed yet.
+        # The owner pastes the rollback while that create has not committed yet: it waits on the create's locks and gives up at
+        # lock_timeout, changing nothing (the fix); before it, it committed and the create's 0274-shaped hold committed after it.
         b.execute("set lock_timeout = '5s'")
-        b.execute(strip_tx(ROLLBACK))
-        b.commit()
-        _Race.rolled_back = True
+        try:
+            b.execute(strip_tx(ROLLBACK))
+            b.commit()
+            _Race.rolled_back = True
+        except psycopg.errors.LockNotAvailable:
+            b.rollback()
         a.commit()
     finally:
         a.close()
         b.close()
-    open_music = db.su("select count(*) from public.creative_jobs j join public.credit_reservations r on r.job_id = j.credit_ref "
-                       "where j.capability = 'music' and r.status = 'open' and j.org_id = %s", [org])[0][0]
-    assert open_music == 0, "the rollback committed and a 0274-shaped music hold (30 for 24) committed after it"
+    assert not _Race.rolled_back, "the rollback committed while a track was being created"
+    with psycopg.connect(db.dsn) as c0:
+        assert sec_db.has_0274(c0), "the refused rollback changed something"
+    # The create went through under 0274 (the file is still on): its hold of 30 settles at 24 like any other track.
+    assert hold_of(db, _Race.jid)[0][:2] == (HOLD, "open")
+    claim(db, "w-br04", _Race.jid)
+    finish(db, "w-br04", _Race.jid, True)
+    assert account(db, org) == (100.0 - PRICE, 0.0) and hold_of(db, _Race.jid) == [(HOLD, "captured", PRICE)]
 
 
 def test_after_the_race_the_track_still_settles_at_24(db):
@@ -336,3 +342,38 @@ def test_after_the_race_the_track_still_settles_at_24(db):
             with psycopg.connect(db.dsn, autocommit=False) as c:
                 c.execute(strip_tx(MIGRATION))
                 c.commit()
+
+
+@pytest.mark.parametrize("have,starts", [(53, False), (54, True)])
+def test_a_workflow_needs_the_earlier_prices_plus_the_largest_hold_not_the_sum_of_holds(db, have, starts):
+    """Steps are held one at a time, each after the earlier ones were charged: two tracks need 24 + 30 = 54 at the peak, not 60
+    (refusing 54 would be a wrong number, CLAUDE.md #5) and not 48 (BR-S6P-03). The quote names that figure as `needs`."""
+    drain(db)
+    org, uid = new_org(db, have, f"wfneeds{have}")
+    geo = {"x-nightshift-geo": sign("UZ", uid)}
+    steps = [{"capability": "music", "model": LYRIA, "params": SONG}, {"capability": "music", "model": LYRIA, "params": SONG}]
+    wf = db.act("authenticated", uid, "select public.save_workflow(%s::uuid, null, 'two songs', '[]'::jsonb, %s::jsonb)",
+                [org, json.dumps(steps)])[0][0]
+    q = db.act("authenticated", uid, "select public.quote_workflow(%s, '{}'::jsonb)", [wf["id"]])[0][0]
+    assert (float(q["total"]), float(q["needs"])) == (2 * PRICE, PRICE + HOLD), q
+    assert [float(s["hold"]) for s in q["steps"]] == [HOLD, HOLD], q
+    run = str(uuid.uuid4())
+    call = lambda: db.act("authenticated", uid, "select public.start_workflow_run(%s::uuid, %s::uuid, %s::integer, '{}'::jsonb, "  # noqa: E731
+                          "%s::numeric)", [run, wf["id"], wf["version"], 2 * PRICE], headers=geo)
+    if starts:
+        call()
+        assert db.su("select count(*) from public.workflow_runs where id = %s", [run])[0][0] == 1
+    else:
+        st, msg = raised(call)
+        assert st == "NS402" and "needed=54" in msg, (st, msg)
+        assert account(db, org) == (float(have), 0.0)
+    drain(db)
+
+
+def test_a_workflow_without_music_names_no_needs(db):
+    org, uid = new_org(db, 100, "wfnomusic")
+    steps = [{"capability": "t2i", "model": "lab-img-low", "params": {"prompt": "a red kite"}}] * 2
+    wf = db.act("authenticated", uid, "select public.save_workflow(%s::uuid, null, 'two pictures', '[]'::jsonb, %s::jsonb)",
+                [org, json.dumps(steps)])[0][0]
+    q = db.act("authenticated", uid, "select public.quote_workflow(%s, '{}'::jsonb)", [wf["id"]])[0][0]
+    assert q["priced"] is True and "needs" not in q and all("hold" not in s for s in q["steps"]), q

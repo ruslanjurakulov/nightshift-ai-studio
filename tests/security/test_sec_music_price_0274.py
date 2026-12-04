@@ -10,7 +10,7 @@ an image, a clip and a voice, each priced below job_minimum (so the floor is vis
 What would break, and which test says so:
   0274 is not the live body, or its price / entitlement are not written            test_the_live_bodies_price_and_entitlement_are_0274s
   a track is quoted at job_minimum instead of its price                            test_a_track_is_quoted_24_and_names_a_hold_of_30,
-    (red on 0228's body: 30)                                                       test_every_other_capability_is_quoted_and_held_as_before
+    (red on 0265's body: 30)                                                       test_every_other_capability_is_quoted_and_held_as_before
   the hold is the price (reserve_credits refuses it) or quoted_credits the hold    test_a_track_holds_30_quotes_24_charges_24_and_gives_6_back
     (an overcharge)
   a refused or failed track keeps credits                                          test_a_failed_track_gives_the_whole_30_back
@@ -18,11 +18,11 @@ What would break, and which test says so:
   a duplicate submit holds twice                                                   test_a_duplicate_submit_holds_once
   25 credits available start a track that needs a hold of 30                       test_a_hold_of_30_needs_30_available
   a hold of 24 would be refused by reserve_credits (why the hold is not the price)  test_reserve_credits_refuses_a_hold_below_job_minimum
-  another capability's quote or hold moved (compared with 0228/0231's bodies)       test_every_other_capability_is_quoted_and_held_as_before
+  another capability's quote or hold moved (compared with 0265/0231's bodies)       test_every_other_capability_is_quoted_and_held_as_before
   a plan without premium audio is refused Lyria                                     test_a_plan_without_premium_audio_makes_a_track
   rollback leaves 0274 behind, replays, drift                                       test_rollback_refuses_while_a_track_holds_then_restores,
                                                                                    test_replay_is_a_no_op_and_a_drifted_body_is_refused
-  the lab chain cannot take 0274 off / put it back around 0228 and 0231             test_the_lab_chain_takes_0274_off_with_0228_and_0231
+  the lab chain cannot take 0274 off / put it back around 0228, 0265 and 0231       test_the_lab_chain_takes_0274_off_with_0228_and_0231
 
 Runs in its own scratch database (it commits). Nothing calls a provider.
 """
@@ -352,10 +352,10 @@ def _other_quotes(c):
 def test_every_other_capability_is_quoted_and_held_as_before(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         now = _other_quotes(c)
-        c.execute(strip_tx(sec_db.ROLLBACK_0274))                      # 0228's creative_price and 0231's create_creative_job
-        assert sec_db.cut_md5(c, CP) == sec_db.CREATIVE_PRICE_CUT_0228
+        c.execute(strip_tx(sec_db.ROLLBACK_0274))                      # 0265's creative_price and 0231's create_creative_job
+        assert sec_db.cut_md5(c, CP) == sec_db.CREATIVE_PRICE_CUT_0265
         was = _other_quotes(c)
-        # Red: on 0228's body, with the same price row and no entitlement, a track is quoted at job_minimum and names no hold.
+        # Red: on 0265's body, with the same price row and no entitlement, a track is quoted at job_minimum and names no hold.
         c.execute("insert into public.credit_prices (unit, credits_per_unit, margin) values (%s, 8, 2.0)", [UNIT])
         c.execute("update public.model_registry set entitlement = null where id = %s", [LYRIA])
         as_role(c, "authenticated", U_A)
@@ -408,11 +408,13 @@ def test_rollback_refuses_while_a_track_holds_then_restores(db):
         finish(db, "m274-w6", jid, False)
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(strip_tx(sec_db.ROLLBACK_0274))
-        assert sec_db.cut_md5(c, CP) == sec_db.CREATIVE_PRICE_CUT_0228
+        assert sec_db.cut_md5(c, CP) == sec_db.CREATIVE_PRICE_CUT_0265
         assert sec_db.cut_md5(c, CCJ) == sec_db.CREATE_CREATIVE_JOB_CUT_0231
-        # Byte for byte 0228's and 0231's own bodies.
+        # Byte for byte 0265's and 0231's own bodies (and the four others' below).
         assert c.execute("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = to_regprocedure(%s)",
-                         [CP]).fetchone()[0] == sec_db.CREATIVE_PRICE_0228
+                         [CP]).fetchone()[0] == sec_db.CREATIVE_PRICE_0265
+        for sig, (was, _now) in sec_db.BODIES_0274.items():
+            assert sec_db.cut_md5(c, sig) == was, sig
         assert c.execute("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = to_regprocedure(%s)",
                          [CCJ]).fetchone()[0] == "88c83aa87050731c96ce8a0a5bb28b0a"
         assert c.execute("select count(*) from public.credit_prices where unit = %s", [UNIT]).fetchone()[0] == 0
@@ -430,7 +432,8 @@ def test_replay_is_a_no_op_and_a_drifted_body_is_refused(db):
         c.execute(mig)
         assert c.execute("select prosrc from pg_proc where oid = to_regprocedure(%s)", [CP]).fetchone()[0] == src
         c.rollback()
-    for sig, word in ((CP, "creative_price"), (CCJ, "create_creative_job")):
+    for sig, word in ((CP, "creative_price"), (CCJ, "create_creative_job"),
+                      *((s, s.split("(")[0].split(".")[1]) for s in sec_db.BODIES_0274)):
         with psycopg.connect(db.dsn, autocommit=False) as c:
             body = c.execute("select pg_get_functiondef(to_regprocedure(%s))", [sig]).fetchone()[0]
             c.execute(body.replace("begin\n", "begin\n  perform 1;\n", 1))
@@ -450,17 +453,17 @@ def test_the_lab_chain_takes_0274_off_with_0228_and_0231(db):
     for name in ("ON_0156", "ON_0139", "ON_0124"):
         seq = list(getattr(sec_db, name))
         i = seq.index(sec_db.MIGRATION_0274.name)
-        assert seq.index("0228_music_per_request_price.sql") < i, name
+        assert seq.index("0228_music_per_request_price.sql") < seq.index("0265_preview_price_by_image_size.sql") < i, name
         if "0231_cancel_audit.sql" in seq:
             assert seq.index("0231_cancel_audit.sql") < i and seq.index("0267_music_in_job_path_lists.sql") < i, name
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # rollback_0228_body (and so rollback_0224_body) starts with 0274's rollback where it is on: run as text, as tests do. (0228's
         # own rollback then refuses here, where a synced row names music: that refusal is 0228's, unchanged.)
         c.execute(sec_db.rollback_0274_if_on())
-        assert not sec_db.has_0274(c) and sec_db.has_0228(c)
+        assert not sec_db.has_0274(c) and sec_db.has_0265(c)
         c.execute(sec_db.rollback_0274_if_on())                       # where 0274 is off: nothing
         sec_db.put_back_0228(c)
-        assert sec_db.has_0274(c)                                     # 0274 back on 0228's body
+        assert sec_db.has_0274(c)                                     # 0274 back on 0265's body
         sec_db.take_off_0231(c)
         assert not sec_db.has_0274(c) and not sec_db.has_0231(c)
         sec_db.put_back_0231(c)

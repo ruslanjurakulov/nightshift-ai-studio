@@ -2,22 +2,31 @@
 -- to every plan) out again.
 -- OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent.
 --
--- WHAT COMES BACK: 0228's creative_price (1a684c0853ea1851223265336c09cc85 comment-cut, 33bb0ea77aedd1ffc3df339034adc6d3 folded)
---   and 0231's create_creative_job (bb7c09fade56559b257d0ddb606d043d comment-cut, 88c83aa87050731c96ce8a0a5bb28b0a folded),
---   verbatim: every positive quote, music's included, is raised to job_minimum again, and the hold is the quote.
+-- WHAT COMES BACK, verbatim, each from its own file: 0265's creative_price (41f905d22c0af2b950ad856f8d8d4a7e comment-cut,
+--   8d0957652bcf8df30fdbb2b7cb81b271 folded), 0231's create_creative_job (bb7c09fade56559b257d0ddb606d043d comment-cut), 0064's
+--   notify_creative_job_ended (b9a8aabe9371f4653ce50ddcd6feb9bf), 0063's operator_margin_report (9d8f1d6c20f5144d9cbbaa2089100a8b),
+--   0187's workflow_quote_steps (5e9f15bb2e1019568f9cc0e24433e178) and 0226's start_workflow_run (b0a9e7fbe96d4ce89ad98698e75ff001).
+--   Every positive quote, music's included, is raised to job_minimum again, and the hold is the quote; a failed job's notification
+--   and the margin report read quoted_credits again, and a workflow is checked against its total again (all equal to the hold
+--   once no quote names one).
 -- WHAT GOES: the credit price 0274 wrote (model_google_lyria_3_5_request at 8 with margin 2.0), so Lyria 3.5 is unpriced and off
 --   sale again (without 0274 it would be quoted at job_minimum, not the owner's 24). A row the owner changed since is left alone
---   and named in a NOTICE. google-lyria-3.5's entitlement goes back to models_audio:premium where it has none (NULL or 'any');
---   revert schemas/model_registry.json too, or the next sync opens it to every plan again.
--- WHAT IS KEPT: everything else. 0228's and 0267's functions, the grants, every job and ledger row.
--- WHAT IT DOES: 0. REFUSES (changes nothing) if creative_price is neither 0274's body nor 0228's, or create_creative_job neither
---   0274's nor 0231's (a later file changed it: take that out first). 1. REFUSES, naming them, while a music job holds credits (an
---   open reservation): its hold was taken under 0274's rule, and a rollback does not change the rules under a job in flight. Let
---   them finish, or cancel them (which gives the hold back); every hold ends within hours (creative_expire_locked). 2. Puts both
---   earlier bodies back. 3. Removes the price row and puts the entitlement back. 4. Asserts the end state.
+--   and named in a NOTICE. A row that existed BEFORE 0274 and that 0274 overwrote is NOT restored: it is deleted like 0274's own
+--   (this file cannot tell them apart). Its earlier figures are in the NOTICE 0274 printed when it was applied ("0274:
+--   model_google_lyria_3_5_request was ... credits per unit with margin ..."); write them back by hand if they are wanted.
+--   google-lyria-3.5's entitlement goes back to models_audio:premium where it has none (NULL or 'any'); revert
+--   schemas/model_registry.json too, or the next sync opens it to every plan again.
+-- WHAT IS KEPT: everything else. 0265's, 0228's and 0267's other functions, the grants, every job and ledger row.
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the six bodies is neither 0274's nor the earlier file's (a later file changed
+--   it: take that out first). 1. Locks credit_accounts and credit_reservations in SHARE mode (BR-S6P-04: a create in flight is
+--   waited for, or the file gives up at lock_timeout and changes nothing; the next create waits for this commit), then REFUSES,
+--   naming them, while a music job holds credits (an open reservation): its hold was taken under 0274's rule, and a rollback does
+--   not change the rules under a job in flight. Let them finish, or cancel them (which gives the hold back); every hold ends
+--   within hours (creative_expire_locked). 2. Puts the six earlier bodies back. 3. Removes the price row and puts the entitlement
+--   back. 4. Asserts the end state.
 -- EMERGENCY PROCEDURE: take Lyria 3.5 off sale first (update public.model_registry set availability = 'hidden' where id =
 --   'google-lyria-3.5'), which stops new holds at once; then run this file once the jobs in flight have ended.
--- No backslash anywhere in this file: 0228's body is written with @@0228_BACKSLASH@@ and put back with chr(92), as 0228 does.
+-- No backslash anywhere in this file: 0265's body is written with @@0265_BACKSLASH@@ and put back with chr(92), as 0265 does.
 
 begin;
 set local lock_timeout = '5s';
@@ -29,14 +38,40 @@ declare
 begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)');
-  if h is null or h <> all (array['585c4a6ad777b9103bf80ea53997b5f8', '1a684c0853ea1851223265336c09cc85']) then
-    raise exception 'rollback 0274: creative_price() is neither 0274''s body nor 0228''s (md5 %): a later file changed it; take that file out first', h;
+  if h is null or h <> all (array['31b728b0f6714044bc5f5808bcdbb929', '41f905d22c0af2b950ad856f8d8d4a7e']) then
+    raise exception 'rollback 0274: creative_price() is neither 0274''s body nor 0265''s (md5 %): a later file changed it; take that file out first', h;
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)');
   if h is null or h <> all (array['a965207a7bf3b1c7402cfbfe208d346c', 'bb7c09fade56559b257d0ddb606d043d']) then
     raise exception 'rollback 0274: create_creative_job() is neither 0274''s body nor 0231''s (md5 %): a later file changed it; take that file out first', h;
   end if;
+  select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.notify_creative_job_ended()');
+  if h is null or h <> all (array['f525a46443a469e3c9a1449f500296c9', 'b9a8aabe9371f4653ce50ddcd6feb9bf']) then
+    raise exception 'rollback 0274: notify_creative_job_ended() is neither 0274''s body nor 0064''s (md5 %): a later file changed it; take that file out first', h;
+  end if;
+  select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.operator_margin_report(date, date)');
+  if h is null or h <> all (array['0ca53ced104d96cc1f791e1e8d6b6371', '9d8f1d6c20f5144d9cbbaa2089100a8b']) then
+    raise exception 'rollback 0274: operator_margin_report() is neither 0274''s body nor 0063''s (md5 %): a later file changed it; take that file out first', h;
+  end if;
+  select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.workflow_quote_steps(public.workflows, jsonb)');
+  if h is null or h <> all (array['b5e27fd54f9f06c3a089437489deb704', '5e9f15bb2e1019568f9cc0e24433e178']) then
+    raise exception 'rollback 0274: workflow_quote_steps() is neither 0274''s body nor 0187''s (md5 %): a later file changed it; take that file out first', h;
+  end if;
+  select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)');
+  if h is null or h <> all (array['cf5e20876893a9631e7963e1a6e4a465', 'b0a9e7fbe96d4ce89ad98698e75ff001']) then
+    raise exception 'rollback 0274: start_workflow_run() is neither 0274''s body nor 0226''s (md5 %): a later file changed it; take that file out first', h;
+  end if;
+  -- BR-S6P-04: check-then-act without a lock let a create in flight commit a 0274-shaped hold after this file. create_creative_job
+  -- writes its account row (credit_account_lock's insert) before it quotes and its reservation after: SHARE on both tables waits
+  -- for every create already past that point (or gives up at lock_timeout, changing nothing) and makes the next one wait for this
+  -- commit, when it quotes on the restored bodies.
+  lock table public.credit_accounts in share mode;
+  lock table public.credit_reservations in share mode;
   select string_agg(j.id::text || ' (' || j.status || ', ' || r.amount || ' held)', ', ' order by j.created_at) into held
     from public.creative_jobs j
     join public.credit_reservations r on r.job_id = j.credit_ref
@@ -46,14 +81,14 @@ begin
   end if;
 end $$;
 
--- creative_price: 0228's body, verbatim (0228_music_per_request_price.sql, section 3), only where 0274's is live.
+-- creative_price: 0265's body, verbatim (0265_preview_price_by_image_size.sql), only where 0274's is live.
 do $cp$
 begin
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
-       where p.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) <> '585c4a6ad777b9103bf80ea53997b5f8' then
+       where p.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) <> '31b728b0f6714044bc5f5808bcdbb929' then
     return;
   end if;
-  execute replace($cp0228$create or replace function public.creative_price(
+  execute replace($cp0265$create or replace function public.creative_price(
   p_org uuid, p_capability text, p_model text, p_params jsonb
 ) returns jsonb
   language plpgsql stable security definer set search_path = public, pg_temp as $$
@@ -243,7 +278,7 @@ begin
   -- A negative prompt only for a model whose adapter puts it in the vendor's request: the registry's takes_negative_prompt, which the
   -- sync copies into spec and modules/model_registry.py checks against the adapter. No statement = does not take one. Blank text is no
   -- negative prompt: only white space, every character Python's str.strip() removes (the worker's test), counts as blank.
-  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0228_BACKSLASH@@t@@0228_BACKSLASH@@n@@0228_BACKSLASH@@u000b@@0228_BACKSLASH@@f@@0228_BACKSLASH@@r@@0228_BACKSLASH@@u001c-@@0228_BACKSLASH@@u001f @@0228_BACKSLASH@@u0085@@0228_BACKSLASH@@u00a0@@0228_BACKSLASH@@u1680@@0228_BACKSLASH@@u2000-@@0228_BACKSLASH@@u200a@@0228_BACKSLASH@@u2028@@0228_BACKSLASH@@u2029@@0228_BACKSLASH@@u202f@@0228_BACKSLASH@@u205f@@0228_BACKSLASH@@u3000]'
+  if coalesce(p_params ->> 'negative_prompt', '') ~ '[^@@0265_BACKSLASH@@t@@0265_BACKSLASH@@n@@0265_BACKSLASH@@u000b@@0265_BACKSLASH@@f@@0265_BACKSLASH@@r@@0265_BACKSLASH@@u001c-@@0265_BACKSLASH@@u001f @@0265_BACKSLASH@@u0085@@0265_BACKSLASH@@u00a0@@0265_BACKSLASH@@u1680@@0265_BACKSLASH@@u2000-@@0265_BACKSLASH@@u200a@@0265_BACKSLASH@@u2028@@0265_BACKSLASH@@u2029@@0265_BACKSLASH@@u202f@@0265_BACKSLASH@@u205f@@0265_BACKSLASH@@u3000]'
      and coalesce(m_spec -> 'takes_negative_prompt', 'false'::jsonb) <> 'true'::jsonb then
     perform public.creative_refuse('negative_prompt_not_supported',
       format('%s does not take a negative prompt; remove it or choose a model that does', mdl), 'NS400');
@@ -255,7 +290,7 @@ begin
               then (m_spec -> 'limits' ->> 'max_prompt_chars')::numeric end;
   if lim > 0 and jsonb_typeof(p_params -> 'prompt') = 'string' then
     units := 2 * char_length(p_params ->> 'prompt')
-             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0228_BACKSLASH@@U00010000-@@0228_BACKSLASH@@U0010FFFF]', '', 'g'));
+             - char_length(regexp_replace(p_params ->> 'prompt', '[@@0265_BACKSLASH@@U00010000-@@0265_BACKSLASH@@U0010FFFF]', '', 'g'));
     if units > lim then
       perform public.creative_refuse('prompt_too_long',
         format('%s character%s over this model''s limit of %s; shorten the prompt', units - lim,
@@ -397,6 +432,10 @@ begin
   -- 0153: a model priced by quality states one figure per tier (pricing.variants.prices), and the figure is tier's: the tier the
   -- quality settings above settled on (the request's, else medium when it names none), the one the quote names, the job carries and
   -- the worker sends. A tier without its own figure is unpriced: never another tier's figure, never provider_usd_per_unit.
+  -- 0265: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
+  -- figure is vsize's: the size the request named (0208 above refuses a quote of such a model that names none, or one it does not
+  -- list), the one the quote names, the job carries and the worker sends as imageSize. A size without its own figure is unpriced:
+  -- never another size's figure, never the largest size's, never provider_usd_per_unit.
   if preview and m_unit is not null and rate.unit is null
      and jsonb_typeof(m_spec -> 'pricing') = 'object' then
     vusd := case
@@ -405,6 +444,8 @@ begin
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vres
               when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'quality' and tier is not null
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> tier
+              when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'image_size' and vsize is not null
+                then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vsize
             end;
     -- A figure that is not a JSON number is never cast: the CASE decides the order, not an `and`.
     vcost := case when jsonb_typeof(vusd) = 'number' then (vusd #>> '{}')::numeric end;
@@ -493,7 +534,7 @@ begin
     -- 0139: a preview says so, and the Studio shows it as the operator's record, never as a price on sale.
     || case when preview then jsonb_build_object('preview', true) else '{}'::jsonb end;
 end
-$$$cp0228$, '@@0228_BACKSLASH@@', chr(92));
+$$$cp0265$, '@@0265_BACKSLASH@@', chr(92));
 end
 $cp$;
 
@@ -704,6 +745,406 @@ $$;
 revoke all on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) from public, anon, authenticated, service_role;
 grant execute on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) to authenticated;
 
+-- notify_creative_job_ended: 0064's body, verbatim (0064_notifications.sql).
+create or replace function public.notify_creative_job_ended() returns trigger
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+begin
+  begin
+    if new.kind = 'ingest' or new.requested_by is null then
+      return new;
+    end if;
+    if new.status = 'completed' then
+      perform public.notification_emit(new.org_id, new.requested_by, 'creative_job_completed', new.id::text,
+        jsonb_strip_nulls(jsonb_build_object(
+          'job_id', new.id,
+          'capability', new.capability,
+          'credits_charged', case when new.payer = 'credits' then new.charged_credits end)));
+    elsif new.status in ('failed', 'expired') then
+      perform public.notification_emit(new.org_id, new.requested_by, 'creative_job_failed', new.id::text,
+        jsonb_strip_nulls(jsonb_build_object(
+          'job_id', new.id,
+          'capability', new.capability,
+          'code', new.error_code,
+          'credits_returned', case when new.payer = 'credits' and new.credit_ref is not null
+                                   then new.quoted_credits end)));
+    end if;
+  exception when others then
+    raise warning 'notify_creative_job_ended: % (%)', sqlerrm, sqlstate;
+  end;
+  return new;
+end
+$$;
+
+revoke all on function public.notify_creative_job_ended() from public, anon, authenticated, service_role;
+
+-- operator_margin_report: 0063's body, verbatim (0063_margin_report.sql).
+create or replace function public.operator_margin_report(p_from date default null, p_to date default null)
+  returns table (
+    day                    date,
+    model                  text,
+    capability             text,
+    jobs_completed         bigint,
+    jobs_released          bigint,
+    jobs_internal          bigint,
+    credits_sold           numeric,
+    credits_released       numeric,
+    credits_paid           numeric,
+    credits_free           numeric,
+    credits_unvalued       numeric,
+    revenue_usd            numeric,
+    provider_usd           numeric,
+    provider_usd_released  numeric,
+    jobs_uncosted          bigint,
+    jobs_released_uncosted bigint,
+    margin_usd             numeric,
+    margin_pct             numeric,
+    flags                  text[]
+  )
+  language plpgsql stable security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+  d_to   date := coalesce(p_to, (now() at time zone 'utc')::date);
+  d_from date := coalesce(p_from, coalesce(p_to, (now() at time zone 'utc')::date) - 29);
+begin
+  -- First, before any read: this function sees every organization's money.
+  if not public.is_platform_admin() then
+    raise exception 'platform admin only' using errcode = '42501';
+  end if;
+  if d_from > d_to or d_to - d_from > 365 then
+    raise exception 'the report covers at most 366 days, from before to' using errcode = '22023';
+  end if;
+
+  return query
+  with jobs as (
+    select j.id, j.org_id, j.capability as cap,
+           coalesce(j.routed_model, j.requested_model) as mdl,
+           (coalesce(j.finished_at, j.created_at) at time zone 'utc')::date as dy,
+           j.status, j.payer, j.credit_ref, j.quoted_credits,
+           coalesce(j.charged_credits, 0) as charged,
+           j.submit_started_at,
+           (j.org_id = public.default_org_id()) as internal
+      from public.creative_jobs j
+     where j.status in ('completed', 'failed', 'cancelled', 'expired')
+       and (coalesce(j.finished_at, j.created_at) at time zone 'utc')::date between d_from and d_to
+  ),
+  cost as (
+    select c.job_id,
+           count(*) as n,
+           count(*) filter (where c.usd_estimate is null) as unpriced,
+           sum(c.usd_estimate) as usd
+      from public.creative_job_costs c
+      join jobs on jobs.id = c.job_id
+     group by c.job_id
+  ),
+  -- One USD payment per Paddle transaction: the processed event when a retry
+  -- left a duplicate beside it.
+  paid as (
+    select distinct on (e.transaction_id) e.transaction_id, e.credits, e.amount_minor
+      from public.payment_events e
+     where e.provider = 'paddle' and e.event_type = 'transaction.completed'
+       and e.status in ('processed', 'duplicate')
+       and e.transaction_id is not null
+       and e.credits > 0 and e.amount_minor > 0 and e.currency = 'USD'
+     order by e.transaction_id, (e.status = 'processed') desc, e.received_at
+  ),
+  -- What one credit of a lot was bought for. NULL = not knowable.
+  lot_value as (
+    select l.id as lot_id, l.source,
+           case when l.source in ('pack', 'subscription')
+                     and p.transaction_id is not null
+                     and abs(l.amount - p.credits) < 0.005
+                     and not exists (select 1 from public.credit_refunds r
+                                      where r.purchase_external_id = l.external_id)
+                then p.amount_minor / 100.0 / p.credits end as usd_per_credit
+      from public.credit_lots l
+      left join paid p on p.transaction_id = l.external_id
+  ),
+  spend as (
+    select m.job_id as credit_ref,
+           sum(-m.remaining_delta) as spent,
+           sum(-m.remaining_delta) filter (where v.usd_per_credit is not null) as paid_credits,
+           sum(-m.remaining_delta * v.usd_per_credit) as paid_usd,
+           sum(-m.remaining_delta) filter (where v.source = 'grant') as free_credits
+      from public.credit_lot_moves m
+      join lot_value v on v.lot_id = m.lot_id
+     where m.kind = 'spend'
+       and m.job_id in (select jobs.credit_ref from jobs where jobs.credit_ref is not null)
+     group by m.job_id
+  ),
+  per_job as (
+    select jobs.*,
+           (jobs.status = 'completed' and not jobs.internal) as is_sold,
+           (jobs.status <> 'completed' and not jobs.internal) as is_released,
+           (jobs.status = 'completed' and not jobs.internal and jobs.payer = 'api_balance') as is_api,
+           (coalesce(cost.unpriced, 0) = 0
+            and (coalesce(cost.n, 0) > 0 or jobs.submit_started_at is null)) as costed,
+           coalesce(cost.usd, 0) as cost_usd,
+           case when jobs.status = 'completed' and not jobs.internal and jobs.payer = 'credits'
+                then jobs.charged else 0 end as sold,
+           coalesce(spend.paid_credits, 0) as paid_credits,
+           coalesce(spend.paid_usd, 0) as paid_usd,
+           coalesce(spend.free_credits, 0) as free_credits,
+           greatest(case when jobs.status = 'completed' and not jobs.internal and jobs.payer = 'credits'
+                         then jobs.charged else 0 end
+                    - coalesce(spend.paid_credits, 0) - coalesce(spend.free_credits, 0), 0) as unvalued
+      from jobs
+      left join cost on cost.job_id = jobs.id
+      left join spend on spend.credit_ref = jobs.credit_ref
+  ),
+  agg as (
+    select pj.dy, pj.mdl, pj.cap,
+           count(*) filter (where pj.is_sold) as jobs_completed,
+           count(*) filter (where pj.is_released) as jobs_released,
+           count(*) filter (where pj.internal) as jobs_internal,
+           count(*) filter (where pj.is_api) as jobs_api,
+           coalesce(sum(pj.sold), 0) as credits_sold,
+           coalesce(sum(pj.quoted_credits) filter (where pj.is_released and pj.payer = 'credits'), 0) as credits_released,
+           coalesce(sum(pj.paid_credits) filter (where pj.is_sold), 0) as credits_paid,
+           coalesce(sum(pj.free_credits) filter (where pj.is_sold), 0) as credits_free,
+           coalesce(sum(pj.unvalued) filter (where pj.is_sold), 0) as credits_unvalued,
+           coalesce(sum(pj.paid_usd) filter (where pj.is_sold), 0) as paid_usd,
+           coalesce(sum(pj.cost_usd) filter (where pj.is_sold), 0) as cost_sold,
+           coalesce(sum(pj.cost_usd) filter (where pj.is_released), 0) as cost_released,
+           count(*) filter (where pj.is_sold and not pj.costed) as uncosted,
+           count(*) filter (where pj.is_released and not pj.costed) as released_uncosted
+      from per_job pj
+     group by pj.dy, pj.mdl, pj.cap
+  ),
+  calc as (
+    select a.*,
+           case when a.jobs_api > 0 or a.credits_unvalued > 0.005 then null else a.paid_usd end as rev,
+           case when a.uncosted > 0 then null else a.cost_sold end as prov,
+           case when a.released_uncosted > 0 then null else a.cost_released end as prov_rel
+      from agg a
+  )
+  select c.dy, c.mdl, c.cap,
+         c.jobs_completed, c.jobs_released, c.jobs_internal,
+         c.credits_sold, c.credits_released, c.credits_paid, c.credits_free, c.credits_unvalued,
+         c.rev, c.prov, c.prov_rel,
+         c.uncosted, c.released_uncosted,
+         case when c.rev is null or c.prov is null then null else c.rev - c.prov end,
+         case when c.rev is null or c.prov is null or c.rev <= 0 then null
+              else round((c.rev - c.prov) / c.rev * 100, 2) end,
+         array_remove(array[
+           case when c.jobs_released > 0 then 'released_jobs' end,
+           case when c.uncosted > 0 or c.released_uncosted > 0 then 'unpriced_cost' end,
+           case when c.credits_unvalued > 0.005 then 'unvalued_credits' end,
+           case when c.jobs_api > 0 then 'api_balance_jobs' end,
+           case when c.credits_free > 0 then 'free_credits' end,
+           case when c.jobs_internal > 0 then 'internal_jobs' end
+         ], null)
+    from calc c
+   order by c.dy desc, c.mdl, c.cap;
+end
+$$;
+
+revoke all on function public.operator_margin_report(date, date) from public, anon, authenticated, service_role;
+grant execute on function public.operator_margin_report(date, date) to authenticated;
+
+-- workflow_quote_steps: 0187's body, verbatim (0187_rights_acknowledgement_inputs.sql).
+create or replace function public.workflow_quote_steps(p_wf public.workflows, p_values jsonb)
+  returns jsonb
+  language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  st      record;
+  params  jsonb;
+  stand   text;
+  q       jsonb;
+  steps_  jsonb := '[]'::jsonb;
+  total   numeric := 0;
+  bad     integer[] := '{}';
+  chained boolean;
+  acc     public.credit_accounts;
+begin
+  for st in select v, ord from jsonb_array_elements(p_wf.steps) with ordinality as t(v, ord) loop
+    chained := exists (select 1 from jsonb_each(st.v -> 'params') e
+                        where jsonb_typeof(e.value) = 'object' and e.value ? '$step');
+    stand := null;
+    if chained then
+      select a.id::text into stand
+        from public.media_assets a
+       where a.org_id = p_wf.org_id and a.kind = 'image'
+         and a.deleted_at is null and a.purged_at is null
+         and public.creative_picture_problem(p_wf.org_id, a.id, 'source_asset_id') is null
+       order by a.created_at desc, a.id
+       limit 1;
+    end if;
+    params := public.workflow_fill_params(st.v -> 'params', p_values, stand);
+    begin
+      if chained and stand is null then
+        raise exception 'source_unavailable' using errcode = 'NS400';
+      end if;
+      -- 0174: a step whose model makes the person confirm their rights to its input cannot run in a workflow: an input an
+      -- earlier step makes does not exist yet, and a later step may run in another member's session. Refused before any
+      -- hold, at the quote and at the start (start_workflow_run); such a model is used from the Studio.
+      if cardinality(public.rights_acknowledgement_required(st.v ->> 'model')) > 0
+         and jsonb_typeof(st.v -> 'params') = 'object'
+         and (st.v -> 'params') ?| array['source_asset_id', 'end_asset_id'] then
+        raise exception 'acknowledgement_required' using errcode = 'NS400';
+      end if;
+      -- 0187: the same for a step whose params name no file but still send the person's pictures (a style kit, an @character in
+      -- its prompt): refused here, before any hold, and not at that step's own create_creative_job after earlier steps were paid
+      -- for, in whichever member's session advances the run.
+      if cardinality(public.rights_acknowledgement_required(st.v ->> 'model')) > 0
+         and cardinality(public.rights_acknowledgement_subjects(p_wf.org_id, params)) > 0 then
+        raise exception 'acknowledgement_required' using errcode = 'NS400';
+      end if;
+      q := public.creative_price(p_wf.org_id, st.v ->> 'capability', st.v ->> 'model', params);
+      steps_ := steps_ || jsonb_build_array(jsonb_build_object(
+        'step_index', st.ord - 1, 'capability', st.v ->> 'capability', 'model', st.v ->> 'model',
+        'priced', true, 'credits', (q ->> 'credits')::numeric, 'unit', q ->> 'unit',
+        'quantity', (q ->> 'quantity')::numeric, 'chained', chained));
+      total := total + (q ->> 'credits')::numeric;
+    exception when others then
+      -- Never a zero: the step is unpriced and carries the database's own
+      -- machine word (unpriced, model_not_sellable, source_unavailable, …).
+      steps_ := steps_ || jsonb_build_array(jsonb_build_object(
+        'step_index', st.ord - 1, 'capability', st.v ->> 'capability', 'model', st.v ->> 'model',
+        'priced', false, 'credits', null,
+        'reason', case when sqlerrm ~ '^[a-z0-9_]{1,64}$' then sqlerrm else 'unpriced' end,
+        'chained', chained));
+      bad := bad || (st.ord - 1)::integer;
+    end;
+  end loop;
+  select * into acc from public.credit_accounts where org_id = p_wf.org_id;
+  return jsonb_build_object(
+    'workflow_id', p_wf.id, 'version', p_wf.version, 'steps', steps_,
+    'priced', cardinality(bad) = 0,
+    'total', case when cardinality(bad) = 0 then total end,
+    'unpriced_steps', to_jsonb(bad),
+    'exempt', public.credits_exempt(p_wf.org_id),
+    'available', case when public.credits_exempt(p_wf.org_id) then null
+                      else coalesce(acc.balance - acc.reserved, 0) end);
+end
+$$;
+
+revoke all on function public.workflow_quote_steps(public.workflows, jsonb) from public, anon, authenticated, service_role;
+
+-- start_workflow_run: 0226's body, verbatim (0226_org_spender_everywhere.sql).
+create or replace function public.start_workflow_run(
+  p_run uuid,
+  p_workflow uuid,
+  p_version integer,
+  p_inputs jsonb default '{}'::jsonb,
+  p_max_credits numeric default null
+) returns jsonb
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  uid     uuid := auth.uid();
+  w       public.workflows;
+  prior   public.workflow_runs;
+  vals    jsonb;
+  hash_   text;
+  q       jsonb;
+  total   numeric;
+  acc     public.credit_accounts;
+  st      record;
+begin
+  if uid is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_run is null then
+    perform public.creative_refuse('invalid_params', 'a run id is required');
+  end if;
+  select * into w from public.workflows where id = p_workflow;
+  if not found or w.archived_at is not null or not public.is_org_member(w.org_id) then
+    raise exception 'not_found' using errcode = 'P0002';
+  end if;
+  if not public.is_org_member(w.org_id, 'editor') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  -- The operator's organization is paid by the platform: only a platform admin
+  -- spends there (create_creative_job asks the same of every step).
+  if public.credits_exempt(w.org_id) and not public.is_platform_admin() then
+    raise exception 'forbidden' using errcode = '42501',
+      detail = 'runs in the operator''s organization are started by a platform admin';
+  end if;
+  -- 0226 (the owner's decision, 22 Nov; 0215's is_org_spender): spending an organization's credits takes a seat in it. 0043's
+  -- accessible_org_ids makes a platform owner or admin an admin of every organization; that stays read-only support access. In the
+  -- exempt organization the credits are the platform's own, so its platform owner or admin may, as before. Before the account is locked, a replay answered or a run written.
+  if not public.is_org_spender(w.org_id, 'editor') then
+    perform public.creative_refuse('not_a_member', 'you are not an owner, admin or editor member of this workspace; ask the workspace''s owner to add you as a member', 'NS400');
+  end if;
+  if p_max_credits is null or p_max_credits < 0 then
+    perform public.creative_refuse('confirm_price', 'the confirmed total is required');
+  end if;
+
+  -- The account first: every create (and reserve) for this organization queues
+  -- behind it, so a replay of the same run finds the first one's committed rows.
+  perform public.credit_account_lock(w.org_id);
+
+  hash_ := md5(jsonb_build_object('workflow', p_workflow, 'inputs', coalesce(p_inputs, '{}'::jsonb),
+                                  'max', round(p_max_credits, 2)::text)::text);
+  select * into prior from public.workflow_runs where id = p_run;
+  if found then
+    -- The same id under another organization, another workflow, other inputs or
+    -- another confirmed total is a different request: refused without saying
+    -- anything about what it collided with.
+    if prior.org_id <> w.org_id or prior.request_hash is distinct from hash_ then
+      perform public.creative_refuse('idempotency_conflict',
+        'this run id was used for a different request', 'NS409');
+    end if;
+    perform public.workflow_advance_locked(prior.id);
+    return public.workflow_run_json(prior.id) || jsonb_build_object('replay', true);
+  end if;
+
+  if p_version is distinct from w.version then
+    perform public.creative_refuse('workflow_changed',
+      format('the workflow is now version %s, not %s', w.version, p_version), 'NS409');
+  end if;
+
+  vals := public.workflow_bind_inputs(w, p_inputs);
+  q := public.workflow_quote_steps(w, vals);
+  -- 0192: every step's adult problem before step 1 is held (rule 6, as film_adult_refusals for a film): a person who said they are
+  -- under 18 starts nothing (adult_only_service); a step whose model's vendor terms are 18+ needs an adult answer
+  -- (adult_attestation_required, the model named). The later steps ask again when they are made, as the confirmer.
+  for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
+    perform public.adult_attestation_gate(uid, st.v ->> 'model');
+  end loop;
+  -- 0174: named, before the generic 'unpriced': which steps need the Studio's acknowledgement (workflow_quote_steps).
+  if exists (select 1 from jsonb_array_elements(q -> 'steps') e where e.value ->> 'reason' = 'acknowledgement_required') then
+    perform public.creative_refuse('acknowledgement_required',
+      format('step(s) %s use a model that asks you to confirm your rights to its input; make them in the Studio',
+             (select string_agg(((e.value ->> 'step_index')::integer + 1)::text, ', ') from jsonb_array_elements(q -> 'steps') e
+               where e.value ->> 'reason' = 'acknowledgement_required')));
+  end if;
+  if not (q ->> 'priced')::boolean then
+    perform public.creative_refuse('unpriced',
+      format('step(s) %s cannot be priced, so the workflow has no price',
+             (select string_agg((u.x::integer + 1)::text, ', ') from jsonb_array_elements_text(q -> 'unpriced_steps') u(x))));
+  end if;
+  total := (q ->> 'total')::numeric;
+  if round(p_max_credits, 2) <> round(total, 2) then
+    perform public.creative_refuse('price_changed',
+      format('price=%s confirmed=%s', total, round(p_max_credits, 2)), 'NS409');
+  end if;
+  if not public.credits_exempt(w.org_id) then
+    select * into acc from public.credit_accounts where org_id = w.org_id;
+    if coalesce(acc.balance - acc.reserved, 0) < total then
+      perform public.creative_refuse('insufficient_credits',
+        format('available=%s needed=%s', coalesce(acc.balance - acc.reserved, 0), total), 'NS402');
+    end if;
+  end if;
+
+  insert into public.workflow_runs
+    (id, org_id, workflow_id, workflow_name, workflow_version, inputs, max_credits, request_hash, started_by)
+  values
+    (p_run, w.org_id, w.id, w.name, w.version, vals, round(total, 2), hash_, uid);
+  for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
+    insert into public.workflow_run_steps (run_id, step_index, org_id, capability, model, params, quoted_credits)
+    values (p_run, st.ord - 1, w.org_id, st.v ->> 'capability', st.v ->> 'model',
+            public.workflow_fill_params(st.v -> 'params', vals),
+            (q -> 'steps' -> (st.ord - 1)::integer ->> 'credits')::numeric);
+  end loop;
+
+  perform public.workflow_advance_locked(p_run, true);
+  return public.workflow_run_json(p_run) || jsonb_build_object('replay', false);
+end
+$$;
+
+revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) from public, anon, authenticated, service_role;
+grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
+
 -- The price 0274 wrote, and the entitlement it opened.
 do $$
 declare
@@ -723,18 +1164,34 @@ end $$;
 do $$
 begin
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
-       where p.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) is distinct from '1a684c0853ea1851223265336c09cc85' then
-    raise exception 'rollback 0274 end state: creative_price() is not 0228''s body';
+       where p.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) is distinct from '41f905d22c0af2b950ad856f8d8d4a7e' then
+    raise exception 'rollback 0274 end state: creative_price() is not 0265''s body';
   end if;
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
        where p.oid = 'public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)'::regprocedure) is distinct from 'bb7c09fade56559b257d0ddb606d043d' then
     raise exception 'rollback 0274 end state: create_creative_job() is not 0231''s body';
   end if;
+  if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
+       where p.oid = 'public.notify_creative_job_ended()'::regprocedure) is distinct from 'b9a8aabe9371f4653ce50ddcd6feb9bf' then
+    raise exception 'rollback 0274 end state: notify_creative_job_ended() is not 0064''s body';
+  end if;
+  if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
+       where p.oid = 'public.operator_margin_report(date, date)'::regprocedure) is distinct from '9d8f1d6c20f5144d9cbbaa2089100a8b' then
+    raise exception 'rollback 0274 end state: operator_margin_report() is not 0063''s body';
+  end if;
+  if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
+       where p.oid = 'public.workflow_quote_steps(public.workflows, jsonb)'::regprocedure) is distinct from '5e9f15bb2e1019568f9cc0e24433e178' then
+    raise exception 'rollback 0274 end state: workflow_quote_steps() is not 0187''s body';
+  end if;
+  if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
+       where p.oid = 'public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'::regprocedure) is distinct from 'b0a9e7fbe96d4ce89ad98698e75ff001' then
+    raise exception 'rollback 0274 end state: start_workflow_run() is not 0226''s body';
+  end if;
   if has_function_privilege('authenticated', 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE')
      or not has_function_privilege('authenticated', 'public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', 'EXECUTE')
      or has_function_privilege('anon', 'public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', 'EXECUTE') then
-    raise exception 'rollback 0274 end state: the grants are not 0228''s and 0231''s';
+    raise exception 'rollback 0274 end state: the grants are not 0265''s and 0231''s';
   end if;
   if exists (select 1 from public.model_registry where id = 'google-lyria-3.5' and coalesce(entitlement, 'any') = 'any') then
     raise exception 'rollback 0274 end state: google-lyria-3.5 is still open to every plan';

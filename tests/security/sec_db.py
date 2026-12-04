@@ -981,7 +981,7 @@ CREATIVE_PRICE_0228 = "33bb0ea77aedd1ffc3df339034adc6d3"
 CREATIVE_PARAMS_PROBLEM_0228 = "0570bb5a1f749b7e3d556c87443bf17b"
 #: 0274's creative_price (0228's with the music exemption), white space folded: a later body on 0228's, so the has_0159 / has_0208 /
 #: has_0218 lists name it too.
-CREATIVE_PRICE_0274 = "836bb0c310a702aa67ee1d5b5ec6c676"
+CREATIVE_PRICE_0274 = "bd0fe49f1fadb4c0bf6736495568a5fe"
 
 
 def rollback_0228_body() -> str:
@@ -2009,7 +2009,15 @@ MIGRATION_0274 = MIGRATIONS / "0274_music_price_exempt_from_minimum.sql"
 ROLLBACK_0274 = REPO / "docs" / "sql" / "rollback_0274_music_price_exempt_from_minimum.sql"
 #: 0230's fingerprint (comments cut, white space folded) of the two bodies 0274 replaces, before and after.
 CREATIVE_PRICE_CUT_0228 = "1a684c0853ea1851223265336c09cc85"
-CREATIVE_PRICE_CUT_0274 = "585c4a6ad777b9103bf80ea53997b5f8"
+CREATIVE_PRICE_CUT_0265 = "41f905d22c0af2b950ad856f8d8d4a7e"
+CREATIVE_PRICE_CUT_0274 = "31b728b0f6714044bc5f5808bcdbb929"
+#: The four bodies 0274 also replaces (Lens M1, BR-S6P-01..03), before and after: comment-cut fingerprints.
+BODIES_0274 = {
+    "public.notify_creative_job_ended()": ("b9a8aabe9371f4653ce50ddcd6feb9bf", "f525a46443a469e3c9a1449f500296c9"),
+    "public.operator_margin_report(date, date)": ("9d8f1d6c20f5144d9cbbaa2089100a8b", "0ca53ced104d96cc1f791e1e8d6b6371"),
+    "public.workflow_quote_steps(public.workflows, jsonb)": ("5e9f15bb2e1019568f9cc0e24433e178", "b5e27fd54f9f06c3a089437489deb704"),
+    "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": ("b0a9e7fbe96d4ce89ad98698e75ff001", "cf5e20876893a9631e7963e1a6e4a465"),
+}
 CREATE_CREATIVE_JOB_CUT_0231 = "bb7c09fade56559b257d0ddb606d043d"
 CREATE_CREATIVE_JOB_CUT_0274 = "a965207a7bf3b1c7402cfbfe208d346c"
 #: The same two bodies white space folded only (how 0228 and 0231 pin their own): 0274's create_creative_job.
@@ -2021,7 +2029,8 @@ _CREATE_CREATIVE_JOB_SIG = "public.create_creative_job(uuid, text, text, jsonb, 
 def has_0274(conn_or_session) -> bool:
     """Either body is 0274's (its rollback asks for both to be 0274's or the earlier file's)."""
     return (cut_md5(conn_or_session, _CREATIVE_PRICE_SIG) == CREATIVE_PRICE_CUT_0274
-            or cut_md5(conn_or_session, _CREATE_CREATIVE_JOB_SIG) == CREATE_CREATIVE_JOB_CUT_0274)
+            or cut_md5(conn_or_session, _CREATE_CREATIVE_JOB_SIG) == CREATE_CREATIVE_JOB_CUT_0274
+            or any(cut_md5(conn_or_session, sig) == now for sig, (_was, now) in BODIES_0274.items()))
 
 
 def rollback_0274_body() -> str:
@@ -2042,7 +2051,7 @@ def rollback_0274_if_on() -> str:
 
 
 def take_off_0274(conn_or_session) -> None:
-    """0274 out (0228's creative_price and 0231's create_creative_job back, its price row gone, the premium entitlement back) before
+    """0274 out (0265's creative_price, 0231's create_creative_job and four more bodies back, its price row gone, the premium entitlement back) before
     anything replays or rolls back 0228 or 0231: their guards and rollbacks refuse 0274's bodies. Harmless where 0274 is not on.
     Its rollback refuses while a music job holds credits; a lab that leaves one open must settle it first."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
@@ -2051,11 +2060,13 @@ def take_off_0274(conn_or_session) -> None:
 
 
 def put_back_0274(conn_or_session) -> None:
-    """0274 again, only where 0228's creative_price and 0231's create_creative_job are live (its guard refuses any other body) and
+    """0274 again, only where 0265's creative_price, 0231's create_creative_job and the four earlier bodies of BODIES_0274 are live
+    (its guard refuses any other body) and
     0267 is on (its guard asks sellable_models to know music)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    if (cut_md5(conn, _CREATIVE_PRICE_SIG) == CREATIVE_PRICE_CUT_0228
+    if (cut_md5(conn, _CREATIVE_PRICE_SIG) == CREATIVE_PRICE_CUT_0265
             and cut_md5(conn, _CREATE_CREATIVE_JOB_SIG) == CREATE_CREATIVE_JOB_CUT_0231
+            and all(cut_md5(conn, sig) == was for sig, (was, _now) in BODIES_0274.items())
             and cut_md5(conn, "public.sellable_models(text, text)") == SELLABLE_MODELS_0267):
         conn.execute(MIGRATION_0274.read_text(encoding="utf-8"))
 
