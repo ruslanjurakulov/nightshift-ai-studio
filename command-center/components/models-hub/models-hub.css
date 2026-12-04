@@ -47,7 +47,8 @@
   background: var(--color-bg);
   color: var(--color-muted);
 }
-.mh-search:focus-within { outline: 2px solid var(--ds-focus); outline-offset: 1px; }
+/* The keyboard ring is the app's width (globals.css :focus-visible, primitives.css): 3px outside a 2px gap, read against the page. */
+.mh-search:focus-within { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .mh-search input {
   flex: 1;
   min-width: 0;
@@ -57,7 +58,9 @@
   font-size: 1rem;
   outline: none;
 }
-.mh-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+/* One select a line on a phone: three side by side cut "All capabilities" to a few letters at 360 px. */
+.mh-selects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
+@media (min-width: 480px) { .mh-selects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .mh-selects select {
   width: 100%;
   min-height: 44px;
@@ -108,7 +111,7 @@
   text-decoration: none;
 }
 .mh-row:hover { border-color: var(--ds-border-strong, var(--color-muted)); }
-.mh-row:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+.mh-row:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .mh-row[aria-current="true"] { border-color: var(--ds-select); box-shadow: inset 3px 0 0 var(--ds-select); background: var(--ds-select-soft); }
 .mh-row-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
 .mh-row-name { font-weight: 600; overflow-wrap: anywhere; }
@@ -202,7 +205,10 @@
 .mh-sec-body p { margin: 0; }
 .mh-sec-body p.mh-muted { font-size: 0.875rem; line-height: 1.45; }
 /* A lamp's words and a flag's words wrap rather than run out of their card. */
-.mh-root .ns-lamp-row { white-space: normal; min-width: 0; }
+.mh-root .ns-lamp-row { white-space: normal; min-width: 0; align-items: flex-start; }
+/* A label on two lines hangs beside its lamp (the lamp on the first line), never wraps back under it. */
+.mh-root .ns-lamp-row .ns-lamp { margin-top: 0.45em; }
+.mh-root .ns-lamp-row .ns-lamp-label { min-width: 0; }
 .mh-attention .ns-chip { height: auto; min-height: 1.75rem; white-space: normal; text-align: left; }
 .mh-attention .ns-chip .truncate { overflow: visible; white-space: normal; text-overflow: clip; }
 .mh-sub { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
@@ -218,7 +224,20 @@
 .mh-def dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .mh-reasons { margin: 0; padding-left: 1.1rem; }
 
-.mh-table-wrap { overflow-x: auto; }
+/*
+ * The price table scrolls in its own box (a tab stop, .scroll-focus) rather than breaking a unit id letter by letter. The edge
+ * that still has columns behind it carries a soft shadow (the `local` layers cover it once that edge is reached), so a cut-off
+ * table says it scrolls. Needs a solid ground: the section's panel.
+ */
+.mh-table-wrap {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--workspace-panel, var(--color-panel)) 30%, transparent) left center / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--workspace-panel, var(--color-panel)) 30%, transparent) right center / 2rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.22), transparent) left center / 0.75rem 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.22), transparent) right center / 0.75rem 100% no-repeat scroll;
+}
+.mh-table .mh-mono { overflow-wrap: normal; word-break: normal; white-space: nowrap; }
 .mh-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .mh-table th, .mh-table td { padding: 0.45rem 0.5rem; border-top: 1px solid var(--color-border); text-align: left; vertical-align: top; font-weight: 400; }
 .mh-table thead th { border-top: 0; font-size: 0.75rem; font-weight: 600; color: var(--color-muted); }
@@ -233,12 +252,26 @@
 
 .mh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .mh-refresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
-.mh-enter summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 0.9rem; font-weight: 500; }
+.mh-enter summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; font-weight: 500; list-style: none; }
+/* display:flex drops the browser's own disclosure triangle: draw one, turned down while open, so it reads as something that opens. */
+.mh-enter summary::-webkit-details-marker { display: none; }
+.mh-enter summary::before {
+  content: "";
+  flex-shrink: 0;
+  border-block: 0.3rem solid transparent;
+  border-left: 0.4rem solid currentColor;
+  transition: transform 0.15s ease;
+}
+.mh-enter[open] summary::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .mh-enter summary::before { transition: none; } }
 
 .mh-probes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
 .mh-probes li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; font-size: 0.875rem; }
 
+/* The counts go four across only when their card is wide enough: the failures card is half width from 1280 px. */
+.mh-sec-body { container-type: inline-size; }
 .mh-counts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+@container (min-width: 34rem) { .mh-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mh-counts div { padding: 0.6rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--ds-r-key, 0.6rem); }
 .mh-counts dt { font-size: 0.75rem; color: var(--color-muted); }
 .mh-counts dd { margin: 0.15rem 0 0; font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-fg); }
@@ -251,11 +284,11 @@
   .mh-root[data-selected] .mh-list,
   .mh-root:not([data-selected]) .mh-detail { display: flex; }
   .mh-back { display: none; }
-  .mh-list { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; }
+  /* The padding keeps a row's focus ring (3px past a 2px gap) inside the scrolling list, which would otherwise clip it. */
+  .mh-list { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; padding: 5px; }
   .mh-selects { grid-template-columns: minmax(0, 1fr); }
   .mh-row-meta, .mh-row-sub .mh-caps { display: none; }
   .mh-def { grid-template-columns: 11rem minmax(0, 1fr); gap: 1rem; }
-  .mh-counts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* 1280: the list shows the figures too. */
