@@ -81,13 +81,19 @@
 @media (max-width: 639.98px) {
   [data-operator-topbar] { padding: 8px 12px; }
 
+  /* One row on a phone (docs/design/owner-mobile): the mark, the workspace switcher taking what is left and
+     truncating, then the three 44px actions. A second row pushed the page down by a whole header. */
   .operator-topbar-row {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr) auto;
     gap: 8px;
   }
 
-  .operator-topbar-context + .operator-topbar-actions { grid-column: 1 / -1; }
+  .operator-topbar-actions {
+    grid-column: 3;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
 
   .operator-topbar-brand > a,
   .operator-topbar-search,
@@ -108,7 +114,11 @@
   }
   .operator-topbar-context [data-context-switcher] > span[aria-hidden] { width: 8px; height: 8px; }
   .operator-topbar-context [data-context-switcher] > svg { width: 16px; height: 16px; }
-  .operator-topbar-context [data-context-switcher] > span > span { white-space: normal; }
+  .operator-topbar-context [data-context-switcher] > span > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .operator-topbar-context-sheet { animation-name: scrim-in; }
 
   .operator-topbar-notifications .g5-notif-item {
