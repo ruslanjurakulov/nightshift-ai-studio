@@ -2877,7 +2877,7 @@ export const uz: Dictionary = {
   },
   inbox: {
     title: "Kiruvchi xabarlar",
-    subtitle: "Shu kanal videolariga yozilgan izohlar. Kanal ohangida javob qoralamasini soʻrang, uni oʻzgartiring va tasdiqlang. Aynan shu matnni tasdiqlamaguningizcha hech narsa eʼlon qilinmaydi.",
+    subtitle: "Shu kanal videolaridagi izohlar. Kanal ohangida javob qoralamasini soʻrang va tahrirlang. Javob eʼlon qilinishi uchun uning aynan shu matnini tasdiqlang.",
     unpriced: "Javob qoralamalarining narxi hali belgilanmagan, shuning uchun qoralama soʻrash oʻchirilgan.",
     readOnly: "Siz kiruvchi xabarlarni oʻqiy olasiz. Javob soʻrash, tahrirlash va tasdiqlash uchun bu kanalni tahrirlash huquqi kerak.",
     filtersLabel: "Koʻrsatish",
