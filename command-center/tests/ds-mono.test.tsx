@@ -12,7 +12,7 @@
  *   timeline, owner analytics, the customer Home, the chat);
  * - a navigation glyph without a filled weight, or with a name of its own that a screen reader would read twice.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
@@ -166,28 +166,271 @@ describe("the public site keeps its look", () => {
   });
 });
 
-describe("nothing lime, blue or violet behind the login", () => {
-  // The files the skin's remap does not reach: they set their own names on their own elements.
-  const APP_ONLY = [
-    "components/studio-canvas/studio-canvas.css",
-    "components/studio-timeline/studio-timeline.css",
-    "components/owner-console/owner-dashboard.css",
-    "components/owner-console/owner-console.css",
-    "app/(app)/[channel]/owner-analytics/owner-analytics.css",
-    "components/owner-analytics/Charts.tsx",
-    "components/customer/customer.css",
-    "components/studio/studio-explore.css",
-    "components/chat/chat-shell.css",
-    "components/brain/nightshift-ai-panel.css",
-    "components/brain/brain-dashboard.css",
-  ];
-  it.each(APP_ONLY)("%s", (f) => {
-    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(src.match(LIME)?.[0]).toBeUndefined();
-    expect(src.match(BLUE)?.[0]).toBeUndefined();
-    expect(src.match(VIOLET)?.[0]).toBeUndefined();
+/* ── Every stylesheet behind the login, by saturation ─────────────────────────────────────────────────────────────────────
+   A list of named files was the guard before, and it missed what it did not name (films, the Agent Builder, the live timeline,
+   the orange edge print). This walks the import graph instead: from every page and layout behind the login (app/(app),
+   app/owner, app/agent-builder, and the root layout they all sit in) to every stylesheet they load, and from every other page
+   (the public site, /login, /welcome, the /atelier prototypes) to theirs. A stylesheet only the second set reaches keeps its
+   colours (the public site is unchanged by the owner's decision); every other one under app/ and components/ is scanned. */
+const CODE_EXT = [".tsx", ".ts", ".mjs", ".js", ".css"];
+function resolveImport(from: string, spec: string): string | null {
+  let base: string;
+  if (spec.startsWith("@/")) base = path.join(root, spec.slice(2));
+  else if (spec.startsWith(".")) base = path.resolve(path.dirname(from), spec);
+  else return null;
+  if (existsSync(base) && statSync(base).isFile()) return base;
+  for (const e of CODE_EXT) if (existsSync(base + e)) return base + e;
+  for (const e of CODE_EXT) if (existsSync(path.join(base, "index" + e))) return path.join(base, "index" + e);
+  return null;
+}
+const ENTRY = /^(page|layout|not-found|error|global-error|loading|template)\.tsx$/;
+const APP_DIRS = ["(app)", "owner", "agent-builder"];
+function entries(dir: string, appSide: boolean, top = true): string[] {
+  const out: string[] = [];
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) {
+      if (top && d.name === "api") continue;
+      if (top && APP_DIRS.includes(d.name) !== appSide) continue;
+      out.push(...entries(p, appSide, false));
+    } else if (top ? (!appSide && ENTRY.test(d.name)) : ENTRY.test(d.name)) out.push(p);
+  }
+  return out;
+}
+function reach(start: string[]): Set<string> {
+  const seen = new Set<string>();
+  const stack = [...start];
+  while (stack.length) {
+    const f = stack.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    if (f.endsWith(".css")) continue;
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(/(?:import|export)\s[^'"]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)) {
+      const r = resolveImport(f, m[1] ?? m[2] ?? m[3]);
+      if (r) stack.push(r);
+    }
+  }
+  return new Set([...seen].map((f) => path.relative(root, f)));
+}
+const appSide = reach([...entries(path.join(root, "app"), true), path.join(root, "app/layout.tsx")]);
+const otherSide = reach(entries(path.join(root, "app"), false));
+/** Stylesheets only a public page (or an /atelier prototype) loads: they keep their look. */
+const PUBLIC_ONLY = new Set([...otherSide].filter((f) => f.endsWith(".css") && !appSide.has(f)));
+/** The root's token files: their literals ARE the public palette, remapped under the skin (tokens.css); checked token by token below. */
+const ROOT_TOKENS = ["app/globals.css", "app/tokens.css", "app/glass.css", "app/fonts.css"];
+function cssUnder(dir: string): string[] {
+  const out: string[] = [];
+  for (const d of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) out.push(...cssUnder(p));
+    else if (d.name.endsWith(".css")) out.push(p);
+  }
+  return out;
+}
+const SCANNED = ["app/(app)", "app/owner", "app/agent-builder", "components"]
+  .flatMap(cssUnder)
+  .filter((f) => !PUBLIC_ONLY.has(f) && !ROOT_TOKENS.includes(f))
+  .sort();
+
+type Hsl = { s: number; l: number; rgb: Rgb };
+function hsl(rgb: Rgb): Hsl {
+  const [r, g, b] = rgb.map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  return { s: d === 0 ? 0 : (d / (1 - Math.abs(2 * l - 1))) * 100, l: l * 100, rgb };
+}
+const LITERAL = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)[^)]*\)|hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%[^)]*\)/gi;
+function literals(src: string): { text: string; c: Hsl; line: number }[] {
+  const out: { text: string; c: Hsl; line: number }[] = [];
+  const clean = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+  clean.split("\n").forEach((ln, i) => {
+    for (const m of ln.matchAll(LITERAL)) {
+      let c: Hsl;
+      if (m[1]) {
+        let h = m[1];
+        if (h.length <= 4) h = [...h.slice(0, 3)].map((x) => x + x).join("");
+        c = hsl([0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)) as Rgb);
+      } else if (m[2]) c = hsl([Number(m[2]), Number(m[3]), Number(m[4])]);
+      else c = { s: Number(m[6]), l: Number(m[7]), rgb: [-1, -1, -1] };
+      out.push({ text: m[0], c, line: i + 1 });
+    }
+  });
+  return out;
+}
+const saturated = (c: Hsl) => c.s > 25 && c.l > 15 && c.l < 90;
+/**
+ * The allow-list of status values: the mono layer's own success, warning and danger in both themes (read from tokens.css, so
+ * the list cannot drift from the tokens). A literal of one of these (any alpha) states a state, which the brief allows with
+ * words; owner-analytics.css's hub is dark in both themes and spells the dark values out. Nothing else is allowed: no
+ * illustration or sample-art stylesheet is reached behind the login today, so that list is empty on purpose.
+ */
+const STATUS_RGB = new Set(
+  [light, dark].flatMap((t) => ["--ds-success", "--ds-warning", "--ds-danger", "--ds-danger-solid", "--ds-danger-solid-hover"].map((k) => seen(t[k], [0, 0, 0]).join(","))),
+);
+
+describe("nothing saturated behind the login", () => {
+  it("derives the public side from the import graph, not from a list", () => {
+    // Sanity: the walk found the public site's sheets and kept the app's shared ones (the root layout, the app shell) scanned.
+    expect(PUBLIC_ONLY.has("components/site/site.css")).toBe(true);
+    expect(PUBLIC_ONLY.has("components/landing/home/home.css")).toBe(true);
+    expect(PUBLIC_ONLY.has("components/concepts/concepts.css")).toBe(true);
+    for (const f of ["components/films/films.css", "components/agent-builder/agent-builder.module.css", "app/(app)/app-redesign.css", "components/studio/desk.css", "components/create/flow.css"]) {
+      expect(SCANNED, f).toContain(f);
+    }
+    expect(SCANNED.length).toBeGreaterThan(40);
   });
 
+  it.each(SCANNED)("%s: no colour literal with saturation > 25% and lightness 15-90%, except a status value", (f) => {
+    const src = read(f);
+    // A sheet the public site loads as well (the media card, the welcome room) may keep a public colour on a rule only if the
+    // same sheet gives that selector its mono value under .ds-skin.
+    const shared = otherSide.has(f);
+    const clean = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    const rules = [...clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      from: clean.slice(0, m.index).split("\n").length + m[1].split("\n").length - 1,
+      to: clean.slice(0, m.index! + m[0].length).split("\n").length,
+      parts: m[1].trim().split(",").map((x) => x.trim().replace(/\s+/g, " ")),
+    }));
+    const skinned = new Set(rules.flatMap((r) => r.parts).filter((x) => x.startsWith(".ds-skin ")).map((x) => x.slice(9)));
+    const bad = literals(src)
+      .filter(({ c }) => saturated(c) && !STATUS_RGB.has(c.rgb.join(",")))
+      .filter(({ line }) => {
+        if (!shared) return true;
+        const rule = rules.find((r) => r.from <= line && line <= r.to);
+        return !rule || !rule.parts.every((x) => skinned.has(x));
+      })
+      .map(({ text, line }) => `${f}:${line} ${text}`);
+    expect(bad).toEqual([]);
+  });
+
+  it("no saturated root token reaches a page behind the login without a mono value under the skin", () => {
+    // A token the root declares in a colour (globals.css --ns-edge-print #ffa940 was one) and a sheet behind the login reads:
+    // the skin must declare it again, or the colour shows (orange tile headers in the Library).
+    const skinDeclared = new Set<string>();
+    const colourful = new Map<string, string>();
+    for (const f of ["app/globals.css", "app/tokens.css", "app/glass.css"]) {
+      const src = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        for (const d of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+          if (/ds-skin/.test(m[1])) skinDeclared.add(d[1]);
+          else if (literals(d[2]).some(({ c }) => saturated(c))) colourful.set(d[1], `${f}: ${d[2].trim()}`);
+        }
+      }
+    }
+    const readers = [...SCANNED, ...[...appSide].filter((f) => f.endsWith(".tsx")), "app/globals.css", "app/glass.css"];
+    const leaks: string[] = [];
+    for (const [name, where] of colourful) {
+      if (skinDeclared.has(name)) continue;
+      const by = readers.filter((f) => new RegExp(`var\\(${name}[,)]`).test(read(f).replace(/\/\*[\s\S]*?\*\//g, "")));
+      if (by.length) leaks.push(`${name} (${where}) read by ${by.join(", ")}`);
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it("no stylesheet repaints the palette from :root.ds-skin:has(...) (a page's own palette reaching every dialog)", () => {
+    const all = ["app", "components"].flatMap(cssUnder);
+    expect(all.filter((f) => /:root\.ds-skin:has\(/.test(read(f)))).toEqual([]);
+  });
+
+  it("the Library's edge print is grey on the film, which is black in both themes", () => {
+    const s = tokens.indexOf(":root.ds-skin.ds-skin,");
+    const remap = tokens.slice(s, tokens.indexOf("\n}", s));
+    expect(remap).toContain("--ns-edge-print: #aeaeb2;");
+    expect(remap).toContain("--ns-film: #000000;");
+    expect(ratio(seen("#aeaeb2", [0, 0, 0]), [0, 0, 0])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+/* No washes: a gradient behind the login is a grid line (hard stops) or a film's sprocket holes, never a glow or a sheen. */
+describe("flat surfaces where the brief found washes", () => {
+  const FLAT = [
+    "components/films/films.css",
+    "components/brain/brain-dashboard.css",
+    "components/owner-console/owner-dashboard.css",
+    "components/agent-builder/agent-builder.module.css",
+  ];
+  it.each(FLAT)("%s", (f) => {
+    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
+    const grads = [...src.matchAll(/[\w-]*gradient\([^;]*/g)].map((m) => m[0]);
+    const notTool = grads.filter((g) => !g.startsWith("repeating-linear-gradient(") && !g.startsWith("radial-gradient(circle at 50% 50%, rgb(255 255 255"));
+    expect(notTool).toEqual([]);
+    expect(src).not.toMatch(/drop-shadow\(0 0 \d/);
+    // A glow is a zero-offset shadow with a blur ("0 0 8px colour"); a ring is "0 0 0 1px" and stays.
+    expect(src).not.toMatch(/box-shadow:[^;}]*(?<![\dx] )\b0 0 [1-9]\d*px/);
+  });
+
+  it("films: working and waiting-for-a-person lamps differ by shape (a filled dot that breathes, a ring), not by hue", () => {
+    const css = read("components/films/films.css");
+    expect(css).toMatch(/\.fs-lamp\[data-s="work"\] \{ background: var\(--fs-work\);[^}]*animation: fs-breathe/);
+    expect(css).toMatch(/\.fs-lamp\[data-s="human"\] \{ background: transparent; box-shadow: inset 0 0 0 2px var\(--fs-amber\); \}/);
+    expect(css).not.toMatch(/\.fs-holo \{[^}]*gradient/);
+  });
+
+  it("the page ground has no grid, no wash and the desk no lit edge under the skin; the Studio canvas keeps its dot grid", () => {
+    const s = tokens.indexOf(":root.ds-skin.ds-skin,");
+    const remap = tokens.slice(s, tokens.indexOf("\n}", s));
+    for (const k of ["--ns-grid", "--grid-line", "--glass-gloss", "--glass-rim-hi", "--glass-rim-lo"]) expect(remap, k).toMatch(new RegExp(`${k}: transparent;`));
+    expect(remap).toContain("--glass-blur: 0px;");
+    expect(remap).toContain("--glass-edge-hi: var(--ds-border);");
+    const redesign = read("app/(app)/app-redesign.css");
+    expect(redesign).toContain(".ds-skin .app-shell main::before { content: none; }");
+    expect(redesign).toContain(":root.ds-skin .ns-desk::before { content: none; }");
+    expect(read("app/(app)/app-pages-g5.css")).toContain(".ds-skin .g5-welcome::before { background: none; }");
+    expect(read("app/(app)/app-glass.css")).toMatch(/:is\(\.btn-primary[^)]*\):where\(\.ds-skin \*\) \{\n  --g-gloss: transparent;\n  --g-rim-hi: transparent;/);
+    expect(read("components/studio-canvas/studio-canvas.css")).toMatch(/background-image: radial-gradient\(circle, var\(--dot\) 1\.2px, transparent 1\.6px\);/);
+  });
+
+  it("the empty Studio draws no glow and the busy board no wash", () => {
+    const canvas = read("components/studio-canvas/StudioCanvas.tsx");
+    expect(canvas).not.toMatch(/<AnimatedGradient/);
+    const css = read("components/studio-canvas/studio-canvas.css");
+    expect(css).not.toMatch(/\.cv-empty-glow|\.cv-stage::after/);
+    expect(css).not.toMatch(/machine's blue|glows violet/);
+  });
+});
+
+/* Charts: series and plot parts are the card's ink mixed into the card's surface, so they turn over with the theme. */
+describe("chart greys on their card, in both themes", () => {
+  const mixOf = (css: string, prefix: string) => [...css.matchAll(new RegExp(`${prefix}(\\d): ([^;]+);`, "g"))]
+    .map(([, n, v]) => [Number(n), v.trim()] as const).sort((x, y) => x[0] - y[0])
+    .map(([, v]) => (/^var\(/.test(v) ? 100 : Number(/(\d+)%/.exec(v)![1])));
+  const mix = (ink: Rgb, card: Rgb, p: number) => ink.map((v, k) => (v * p) / 100 + card[k] * (1 - p / 100)) as Rgb;
+  const THEMES: [string, Rgb, Rgb][] = [
+    ["dark card", [255, 255, 255], [28, 28, 30]],
+    ["paper card", [0, 0, 0], [255, 255, 255]],
+  ];
+
+  it("one ramp for the hub's series, the owner console's trend cards and its plot parts", async () => {
+    const { SERIES_MIX } = await import("@/components/owner-analytics/Charts");
+    expect(mixOf(read("app/(app)/[channel]/owner-analytics/owner-analytics.css"), "--oa-series-")).toEqual(SERIES_MIX);
+    const oc = read("components/owner-console/owner-console.css");
+    const at = oc.indexOf(".oc-revenue-chart {");
+    expect(mixOf(oc.slice(at, oc.indexOf("}", at)), "--oa-series-")).toEqual(SERIES_MIX);
+    expect(mixOf(oc, "--oc-plot-")).toEqual(SERIES_MIX);
+    expect(SERIES_MIX).toHaveLength(6);
+  });
+
+  it.each(THEMES)("%s: every step >= 3:1 on the card (WCAG 1.4.11), neighbours (and the wrap) >= 1.5:1", async (_n, ink, card) => {
+    const { SERIES_MIX } = await import("@/components/owner-analytics/Charts");
+    const shades = SERIES_MIX.map((p) => mix(ink, card, p));
+    for (const [i, c] of shades.entries()) expect(ratio(c, card), `step ${i + 1}`).toBeGreaterThanOrEqual(3);
+    for (let i = 0; i < shades.length; i++) {
+      const next = shades[(i + 1) % shades.length];
+      expect(ratio(shades[i], next), `steps ${i + 1}/${((i + 1) % shades.length) + 1}`).toBeGreaterThanOrEqual(1.5);
+    }
+  });
+
+  it("the fallback (a card that themes nothing) mixes the tokens too, never a fixed grey", async () => {
+    const { seriesColor } = await import("@/components/owner-analytics/Charts");
+    expect(seriesColor(0)).toBe("var(--oa-series-1, var(--oa-ink, var(--ds-text)))");
+    expect(seriesColor(1)).toBe("var(--oa-series-2, color-mix(in srgb, var(--oa-ink, var(--ds-text)) 46%, var(--oa-surface, var(--ds-surface-1))))");
+    // Code only (comments may quote the old values): no fixed colour, so nothing in a chart is white on a white card.
+    const code = read("components/owner-analytics/Charts.tsx").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(code).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+  });
+});
+
+describe("the skin's remap", () => {
   it("the skin's remap paints no coloured glow, sheen or atmosphere", () => {
     const s = tokens.indexOf(":root.ds-skin.ds-skin,");
     const remap = tokens.slice(s, tokens.indexOf("\n}", s));
@@ -309,5 +552,33 @@ describe("the chat's greeting and send key", () => {
     expect(css).not.toMatch(/background-clip: text/);
     expect(css).toMatch(/\.chat-glow-idle,\n\.chat-glow-think \{ background: none; \}/);
     expect(css).not.toMatch(/#5eead4|#8ab4ff|#c4b5fd/);
+  });
+});
+
+describe("the smaller mono findings", () => {
+  it("the app layout does not render the night footage under the skin (hidden by CSS, a phone still downloaded it)", () => {
+    expect(read("app/(app)/layout.tsx")).toContain("{!skinOnFor(headerStore) && <NeuralBackdrop dim />}");
+  });
+
+  it("targets behind the login are 44px: rail rows, back/close keys, the top bars' icon keys, the canvas keys", () => {
+    const redesign = read("app/(app)/app-redesign.css");
+    expect(redesign).toContain(".ds-skin .side-link { min-height: 2.75rem; }");
+    expect(redesign).toContain(".ds-skin :is(.sheet-close, .nav-back) { width: 2.75rem; height: 2.75rem; }");
+    expect(redesign).toContain(".ds-skin :is(.cv-appbar-tools, .shell-topbar) .btn-sky.pill { min-height: 2.75rem; min-width: 2.75rem; }");
+    const canvas = read("components/studio-canvas/studio-canvas.css");
+    expect(canvas).toMatch(/\.cv-kbtn \{[^}]*height: 44px;/);
+    expect(canvas).toContain(".cv-chip-link { flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }");
+  });
+
+  it("the account sheet focuses its heading on open, not the whole sheet", () => {
+    const src = read("components/account/AccountMenu.tsx");
+    expect(src).toContain("(heading ?? panel)?.focus();");
+    expect(src).toMatch(/<h2 id=\{titleId\} ref=\{headingRef\} tabIndex=\{-1\}/);
+  });
+
+  it("Uzbek names itself with the okina (U+02BB), never a straight apostrophe", async () => {
+    const { LOCALES } = await import("@/lib/i18n/core");
+    expect(LOCALES.find((l) => l.code === "uz")?.label).toBe("Oʻzbek");
+    for (const d of [en, ru, uz]) expect(JSON.stringify(d)).not.toMatch(/O'zbek/);
   });
 });
