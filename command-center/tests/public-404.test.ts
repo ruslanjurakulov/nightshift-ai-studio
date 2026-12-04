@@ -59,7 +59,7 @@ describe("isUnknownRootPath", () => {
     }
   });
 
-  // Migration 0217 reserves the public site's language prefixes, so they are no longer "unknown": signed out, /ru is
+  // Migration 0279 reserves the public site's language prefixes, so they are no longer "unknown": signed out, /ru is
   // sent to the sign-in page rather than the 404. That is right only once /ru is a public page (PR #910, per-language
   // URLs), which turns this into a pass; this branch must merge after or together with it, and then this case changes.
   it.each(["/ru", "/uz", "/en"])("treats %s as a reserved page, which today sends a signed-out visitor to sign in", (p) => {

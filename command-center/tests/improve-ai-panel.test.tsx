@@ -148,7 +148,7 @@ describe("the library viewer shows exactly one 'Improve with AI'", () => {
 describe("the tool list fits the file", () => {
   it.each([
     ["image", ["upscale", "remove_bg", "edit", "i2v"]],
-    ["video", ["video_upscale", "captions", "dub", "voice_change"]],
+    ["video", ["video_upscale", "video_edit", "captions", "dub", "voice_change"]],
     ["audio", ["voice_change", "dub"]],
   ] as const)("a %s offers %j, as radios in one group", (kind, expected) => {
     mount(<ImproveWithAi assetId={FILE} kind={kind} available={null} models={null} orgId={ORG} />);
@@ -255,13 +255,17 @@ describe("what should change", () => {
     expect(send(dialog).tagName).toBe("A");
   });
 
-  it("is optional where words help (upscale), and off where the tool takes none (cut out): nothing is carried", () => {
+  it("is optional where words help (animate), and off where the tool takes none (upscale, cut out): nothing is carried", () => {
     mount(<ImproveWithAi assetId={FILE} kind="image" available={null} models={MODELS} />);
     const dialog = openPanel();
+    // Upscale (the default) takes no words: its one model refuses them, so the box does not invite any.
+    expect(words(dialog).disabled).toBe(true);
+    expect(query(dialog).has("prompt")).toBe(false);
+    pick(dialog, "i2v");
     expect(words(dialog).required).toBe(false);
     expect(send(dialog).tagName).toBe("A");
-    fireEvent.change(words(dialog), { target: { value: "keep the small text crisp" } });
-    expect(query(dialog).get("prompt")).toBe("keep the small text crisp");
+    fireEvent.change(words(dialog), { target: { value: "a slow push-in" } });
+    expect(query(dialog).get("prompt")).toBe("a slow push-in");
     pick(dialog, "remove_bg");
     expect(words(dialog).disabled).toBe(true);
     expect(query(dialog).has("prompt")).toBe(false);
@@ -322,7 +326,8 @@ describe("a side panel on a wide screen, a sheet on a phone, in three languages"
     mount(<ImproveWithAi assetId={FILE} kind="image" name="Cover" available={null} models={MODELS} />);
     const dialog = openPanel();
     expect(dialog.dataset.placement).toBe("side");
-    expect(within(dialog).getByRole("dialog", { name: tx.title })).toBeTruthy();
+    // The test id sits on the dialog itself since LibraryDialog moved onto the shared Sheet (Radix): it is the named dialog.
+    expect(screen.getByRole("dialog", { name: tx.title })).toBe(dialog);
     expect(within(dialog).getByText(fmt(tp.lead, { name: "Cover" }))).toBeTruthy();
     expect(document.activeElement).toBe(dialog.querySelector('[data-tool="upscale"] input'));
     expect(screen.getByTestId("improve-with-ai").getAttribute("aria-expanded")).toBe("true");

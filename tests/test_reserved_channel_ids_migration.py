@@ -1,12 +1,12 @@
-"""Migration 0217 (a channel id may not be a page of the site's own), read as text.
+"""Migration 0279 (a channel id may not be a page of the site's own), read as text.
 
 The behaviour (create_channel refuses 'ru', 'RU' and 'privacy' by name, a direct insert or rename violates the CHECK, a
 member's ordinary edit still passes, an existing reserved row is named and the constraint left out, the rollback and the
-replay) is attacked in a real database by tests/security/test_sec_reserved_channel_ids_0217.py. The app list and the SQL
+replay) is attacked in a real database by tests/security/test_sec_reserved_channel_ids_0279.py. The app list and the SQL
 list are held equal by command-center/tests/reserved-channel-ids.test.ts. This file pins what must hold on every laptop:
 
 * create_channel is 0114's body with only the refusal added, before anything is looked up or written (house rule: never
-  drop an earlier check), and nothing between 0114 and 0217 redefined it;
+  drop an earlier check), and nothing between 0114 and 0279 redefined it;
 * the rollback holds 0114's body byte for byte;
 * the helper's grants are the ones the CHECK needs (the writer's role runs it) and no more.
 """
@@ -17,9 +17,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 MIGRATIONS = REPO / "supabase" / "migrations"
-SQL = (MIGRATIONS / "0217_reserved_channel_ids.sql").read_text(encoding="utf-8")
+SQL = (MIGRATIONS / "0279_reserved_channel_ids.sql").read_text(encoding="utf-8")
 M114 = (MIGRATIONS / "0114_ai_disclosure_admin_lock.sql").read_text(encoding="utf-8")
-ROLLBACK = (REPO / "docs" / "sql" / "rollback_0217_reserved_channel_ids.sql").read_text(encoding="utf-8")
+ROLLBACK = (REPO / "docs" / "sql" / "rollback_0279_reserved_channel_ids.sql").read_text(encoding="utf-8")
 
 
 def code(text):
@@ -42,8 +42,8 @@ CODE = code(SQL)
 class BuiltOn0114(unittest.TestCase):
     def test_it_defines_one_helper_and_replaces_only_create_channel(self):
         self.assertEqual(sorted(NEW), ["create_channel", "is_reserved_channel_id"])
-        for f in sorted(MIGRATIONS.glob("*.sql")):   # 0114's body is the latest one 0217 builds on
-            if "0114" < f.name[:4] < "0217":
+        for f in sorted(MIGRATIONS.glob("*.sql")):   # 0114's body is the latest one 0279 builds on
+            if "0114" < f.name[:4] < "0279":
                 self.assertNotIn("create_channel", bodies(f.read_text(encoding="utf-8")), f.name)
 
     def test_create_channel_keeps_every_line_of_0114_and_adds_only_the_refusal(self):
@@ -86,7 +86,7 @@ class BuiltOn0114(unittest.TestCase):
         self.assertLess(i_scan, i_return)
         self.assertLess(i_return, i_add)
         self.assertLess(i_add, i_validate)
-        self.assertIn("raise warning '0217 did NOT add the constraint", CODE)
+        self.assertIn("raise warning '0279 did NOT add the constraint", CODE)
         self.assertIn("conname = 'channels_channel_id_not_reserved') then", CODE)   # idempotent: added once
 
     def test_it_rewrites_no_row(self):
@@ -100,7 +100,7 @@ class BuiltOn0114(unittest.TestCase):
     def test_it_stops_loudly_when_what_it_builds_on_is_missing(self):
         self.assertIn("to_regprocedure('public.channel_label_lowering(jsonb)') is null", CODE)
         self.assertIn("to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)') is null", CODE)
-        self.assertLess(CODE.index("0217 needs 0114_ai_disclosure_admin_lock.sql"), CODE.index("create or replace function"))
+        self.assertLess(CODE.index("0279 needs 0114_ai_disclosure_admin_lock.sql"), CODE.index("create or replace function"))
 
 
 class LocksAndTransaction(unittest.TestCase):
@@ -123,7 +123,7 @@ class ALaterListMustRecheckTheRows(unittest.TestCase):
 
     def test_every_later_redefinition_rescans_and_revalidates(self):
         for f in sorted(MIGRATIONS.glob("*.sql")):
-            if f.name[:4] <= "0217":
+            if f.name[:4] <= "0279":
                 continue
             text = code(f.read_text(encoding="utf-8"))
             if not self.DEFINES.search(text):
@@ -133,7 +133,7 @@ class ALaterListMustRecheckTheRows(unittest.TestCase):
             self.assertRegex(low, r"where\s+public\.is_reserved_channel_id\(channel_id\)", f.name)
             self.assertRegex(low, r"validate\s+constraint\s+channels_channel_id_not_reserved", f.name)
 
-    def test_the_markers_are_the_ones_0217_itself_carries(self):
+    def test_the_markers_are_the_ones_0279_itself_carries(self):
         low = CODE.lower()
         self.assertTrue(self.DEFINES.search(CODE))
         self.assertIn("lock table public.channels", low)

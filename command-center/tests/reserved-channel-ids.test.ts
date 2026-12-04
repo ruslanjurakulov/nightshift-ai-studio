@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { isValidChannelId } from "@/lib/channels";
 import { RESERVED_ROOT_SEGMENTS } from "@/lib/public-paths";
 
-// The app refuses a channel id that is a page of the site (isValidChannelId), and since migration 0217 the database
+// The app refuses a channel id that is a page of the site (isValidChannelId), and since migration 0279 the database
 // does too (is_reserved_channel_id, behind a CHECK on channels.channel_id and create_channel). Two lists that drift
 // apart mean either a channel the app lets someone name and the database then refuses with a raw error, or a channel
 // the database accepts (the API, the service role) whose every screen a page of the site shadows. This holds them equal.
@@ -52,8 +52,8 @@ function sqlWords(sql: string): string[] {
 }
 
 describe("reserved channel ids: the app and the database agree", () => {
-  it("0217 is where the function is first defined", () => {
-    expect(definitions()[0]?.file).toBe("0217_reserved_channel_ids.sql");
+  it("0279 is where the function is first defined", () => {
+    expect(definitions()[0]?.file).toBe("0279_reserved_channel_ids.sql");
   });
 
   it("every definition of the function is one this test can read", () => {

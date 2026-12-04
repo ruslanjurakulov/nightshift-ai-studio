@@ -24,7 +24,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/alpha${p}` }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useRouter: () => ({ refresh() {} }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useSearchParams: () => new URLSearchParams(window.location.search), useRouter: () => ({ refresh() {} }) }));
 
 const { LiveView } = await import("../components/studio-live/LiveView");
 
@@ -72,8 +72,8 @@ describe("states", () => {
     render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     expect(screen.getByTestId("live-loading").textContent).toBe(c.loading);
     await screen.findByTestId("live-list");
-    expect(node(`scene:${S1}:keyframe`).getAttribute("data-status")).toBe("working");
-    expect(node(`scene:${S1}:clip`).getAttribute("data-status")).toBe("waiting");
+    expect(node(`scene#1:keyframe`).getAttribute("data-status")).toBe("working");
+    expect(node(`scene#1:clip`).getAttribute("data-status")).toBe("waiting");
     expect(node("final").getAttribute("data-status")).toBe("waiting");
     expect(calls[0].url).toBe(`/api/films/${FILM}/live`);
   });
@@ -98,6 +98,20 @@ describe("states", () => {
     }
   });
 
+  it.each(["removed", "closed"])("drops the prior Film board and title when the live target is %s", async (next) => {
+    const project = { kind: "film" as const, id: FILM };
+    answer = live({ film: filmJson({ status: "running", title: "Previous project" }, [sceneJson(S1, 0)]), segments: [], takes: [] });
+    const page = render(<LiveView filmStudio target={project} />);
+    await screen.findByTestId("live-list");
+    const count = calls.length;
+    page.rerender(<LiveView filmStudio={next !== "closed"} target={next === "removed" ? null : project} />);
+    expect(screen.getByTestId(next === "removed" ? "live-notfound" : "live-closed")).toBeTruthy();
+    expect(screen.queryByTestId("live-list")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Previous project" })).toBeNull();
+    expect(screen.getByTestId("live-back")).toBeTruthy();
+    expect(calls.length).toBe(count);
+  });
+
   it("projects switched off: nothing is read", () => {
     answer = live({});
     render(<LiveView filmStudio={false} target={{ kind: "film", id: FILM }} />);
@@ -107,6 +121,35 @@ describe("states", () => {
 });
 
 describe("details", () => {
+  it("compares a completed scene's saved picture and clip, keeping the selected player mounted", async () => {
+    const pic = "a1000000-0000-4000-8000-0000000000a1";
+    answer = url => {
+      if (url === `/api/media/${pic}`) return { status: 200, body: { asset: { kind: "image" }, urls: { thumb: "/picture.webp" } } };
+      if (url === `/api/media/${MP4}`) return { status: 200, body: { asset: { kind: "video" }, urls: { proxy: "/clip.mp4" } } };
+      return { status: 200, body: {
+        film: film("running", { shot_count: 1, current_version: 1, takes: [
+          { id: "k1", kind: "keyframe", status: "completed", version: 1, shot_index: 0, attempt: 1, result_asset_id: pic },
+          { id: "c1", kind: "clip", status: "completed", version: 1, shot_index: 1, attempt: 1, result_asset_id: MP4 },
+        ] }), segments: [seg()], takes: [],
+      } };
+    };
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+    await screen.findByTestId("live-list");
+    fireEvent.click(node("scene#1:clip"));
+    const details = screen.getByTestId("live-details");
+    const compare = within(details).getByRole("button", { name: c.compareScene });
+    await waitFor(() => expect(details.querySelector("video")?.getAttribute("src")).toBe("/clip.mp4"));
+    const player = details.querySelector("video");
+    expect(details.querySelector("img")).toBeNull();
+    fireEvent.click(compare);
+    await waitFor(() => expect(details.querySelector("img")?.getAttribute("src")).toBe("/picture.webp"));
+    expect(details.querySelector("video")).toBe(player);
+    fireEvent.click(compare);
+    expect(details.querySelector("img")).toBeNull();
+    expect(details.querySelector("video")).toBe(player);
+    expect(calls.every(call => call.method === "GET")).toBe(true);
+  });
+
   it("a failed step shows its reason and remedy, and its credits as stored", async () => {
     answer = live({
       film: film("running", { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] }),
@@ -115,7 +158,7 @@ describe("details", () => {
     });
     render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await screen.findByTestId("live-list");
-    fireEvent.click(node(`scene:${S1}:clip`));
+    fireEvent.click(node(`scene#1:clip`));
     const d = screen.getByTestId("live-details");
     expect(within(d).getByTestId("live-failure").textContent).toContain("provider_timeout");
     expect(within(d).getByTestId("live-failure").textContent).toContain(c.remedyGeneric);
@@ -133,6 +176,48 @@ describe("details", () => {
     expect(within(fin).getByTestId("live-open-timeline").getAttribute("href")).toBe(`/alpha/studio?view=timeline&film=${FILM}`);
   });
 
+  it("the final video says what its file recorded about its sound, and why it is unknown when it is (rule 5)", async () => {
+    const done = [seg({ status: "settled", assembly_status: "completed", assembly_asset_id: MP4 })];
+    const sound = {
+      mix_format: 2, status: "mastered", clip_stem_shots: 1,
+      master_loudness: { mode: "dynamic", status: "dynamic (linear not possible)", measured: { I: -18.2, TP: null, LRA: 14, thresh: -29 } },
+      scenes: [{ scene: 1, role: "muted", source: "chosen", clip_sound: ["muted"], sound_paid: [true], file_sound: [true] }],
+    };
+    const open = async (master: unknown) => {
+      cleanup();
+      answer = live({ film: film("ready"), segments: done, takes: [], master });
+      render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+      await screen.findByTestId("live-list");
+      fireEvent.click(node("final"));
+      return screen.getByTestId("live-final-sound");
+    };
+    const box = await open({ asset_id: MP4, mix_format: 2, sound });
+    expect(box.getAttribute("data-state")).toBe("ready");
+    expect(within(box).getByTestId("live-final-loudness").textContent).toBe(c.sound.dynamic);
+    const measured = within(box).getByTestId("live-final-measured");
+    // Each number keeps its unit (a no-break space, an abbreviation with its title); a missing one is the phrase alone.
+    expect(measured.textContent).toBe("Measured before levelling: -18.2\u00a0LUFS, true peak not recorded, range 14\u00a0LU.");
+    expect(measured.textContent).not.toContain("not recorded dBTP");
+    expect(measured.querySelector("abbr")?.getAttribute("title")).toBe(c.sound.unitTitles.lufs);
+    expect(within(box).getByTestId("live-final-paid").textContent).toBe(c.sound.paidUnused.replace("{n}", "1"));
+    for (const [master, cause, text] of [
+      [null, "read_failed", c.sound.unknownReadFailed],
+      [{ asset_id: MP4, mix_format: null, sound: null }, "made_before", c.sound.unknownMadeBefore],
+      [{ asset_id: MP4, mix_format: 2, sound: null }, "no_record", c.sound.unknownNoRecord],
+    ] as const) {
+      const b = await open(master);
+      expect([b.getAttribute("data-state"), b.getAttribute("data-cause")]).toEqual(["unknown", cause]);
+      expect(b.textContent).toContain(text);
+      expect(b.textContent).not.toContain(c.sound.linear);
+    }
+  });
+
+  it("the sound copy never says publish, and calls clips clips (Pixel M2, M3)", () => {
+    const all = JSON.stringify(c.sound).toLowerCase();
+    expect(all).not.toContain("publish");
+    expect(all).not.toContain("shot");
+  });
+
   it("a done picture shows in the details (an image has a thumbnail and no play link); Escape closes and focus returns to the step", async () => {
     const PIC = "a1000000-0000-4000-8000-0000000000a1";
     answer = (url) =>
@@ -148,17 +233,17 @@ describe("details", () => {
           };
     render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await screen.findByTestId("live-list");
-    const card = node(`scene:${S1}:keyframe`);
+    const card = node(`scene#1:keyframe`);
     fireEvent.click(card);
     const d = screen.getByTestId("live-details");
     await waitFor(() => expect(d.querySelector("img")?.getAttribute("src")).toBe("https://cdn.test/pic.webp"));
     fireEvent.keyDown(within(d).getByRole("button", { name: c.close }), { key: "Escape" });
     expect(screen.queryByTestId("live-details")).toBeNull();
-    expect(document.activeElement).toBe(node(`scene:${S1}:keyframe`));
+    expect(document.activeElement).toBe(node(`scene#1:keyframe`));
     // Opened again and then another card clicked: focus is on that card, outside the panel, and Escape still closes it.
-    fireEvent.click(node(`scene:${S1}:keyframe`));
-    fireEvent.click(node(`scene:${S1}:clip`));
-    node(`scene:${S1}:clip`).focus();
+    fireEvent.click(node(`scene#1:keyframe`));
+    fireEvent.click(node(`scene#1:clip`));
+    node(`scene#1:clip`).focus();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByTestId("live-details")).toBeNull();
   });
@@ -169,8 +254,8 @@ describe("details", () => {
     const list = await screen.findByTestId("live-list");
     const ids = [...list.querySelectorAll("[data-testid^='live-node-']")].map((e) => e.getAttribute("data-testid")!.slice("live-node-".length));
     const at = (id: string) => ids.indexOf(id);
-    expect(at(`scene:${S1}:keyframe`)).toBeLessThan(at(`scene:${S1}:clip`));
-    expect(at(`scene:${S1}:clip`)).toBeLessThan(at(`scene:${S2}:keyframe`));
+    expect(at(`scene#1:keyframe`)).toBeLessThan(at(`scene#1:clip`));
+    expect(at(`scene#1:clip`)).toBeLessThan(at(`scene#2:keyframe`));
   });
 
   it("an expired session's sign-in returns to this plan; a plan not found leaves a way back to the Studio", async () => {
@@ -313,7 +398,7 @@ describe("Activity, across readings and plans (Lens)", () => {
   const W = { window: { since: "2026-11-21T10:00:00Z", now: "2026-11-21T10:05:00Z" }, workflow: null, hold: null };
   const ev = (event: string, ts: string) => ({ ts, event, status: "ok", agent: null });
 
-  it("a different plan never shows the previous plan's lines", async () => {
+  it("a different film starts with its own activity and a closed inspector, even with identical scene positions", async () => {
     const F2 = "0f000000-0000-4000-8000-0000000000f2";
     answer = (url) => {
       const fj = film("running") as Record<string, unknown>;
@@ -322,8 +407,12 @@ describe("Activity, across readings and plans (Lens)", () => {
     };
     const { rerender } = render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     await waitFor(() => expect(screen.getAllByTestId("live-activity-item").map((li) => li.getAttribute("data-word"))).toEqual(["started"]));
+    fireEvent.click(node("scene#1:clip"));
+    expect(screen.getByTestId("live-details")).toBeTruthy();
     rerender(<LiveView filmStudio target={{ kind: "film", id: F2 }} />);
     await waitFor(() => expect(screen.getAllByTestId("live-activity-item").map((li) => li.getAttribute("data-word"))).toEqual(["assembly_completed"]));
+    expect(screen.queryByTestId("live-details")).toBeNull();
+    expect(node("scene#1:clip").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("a run's event that syncs late with an earlier time takes its place, and no line shows twice", async () => {
@@ -405,6 +494,26 @@ describe("polling", () => {
 });
 
 describe("the board", () => {
+  it("browses from a picture to the next scene's clip when that scene continues from the previous picture", async () => {
+    answer = live({
+      film: filmJson({ status: "running" }, [sceneJson(S2, 1, { first_frame: "previous" }), sceneJson(S1, 0)]),
+      segments: [seg()], takes: [],
+    });
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+    await screen.findByTestId("live-list");
+    const opener = node("scene#1:keyframe");
+    fireEvent.click(opener);
+    const inspector = within(screen.getByTestId("live-details"));
+    const timelineLink = () => inspector.getByRole("link", { name: c.openSceneTimeline }).getAttribute("href");
+    expect(timelineLink()).toBe(`/alpha/studio?view=timeline&film=${FILM}&scene=${S1}`);
+    fireEvent.click(inspector.getByRole("button", { name: c.sceneNav.next }));
+    expect(timelineLink()).toBe(`/alpha/studio?view=timeline&film=${FILM}&scene=${S2}`);
+    expect(inspector.getByRole("heading").textContent).toBe("Scene 2 · clip");
+    fireEvent.click(inspector.getByRole("button", { name: c.close }));
+    expect(document.activeElement).toBe(opener);
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("at desktop width the same steps are a read-only board: no step can be dragged or wired", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -424,8 +533,8 @@ describe("before Create", () => {
     answer = live({});
     render(<LiveView filmStudio target={null} brief={coerceBrief({ idea: "x", scenes: [{ id: S1, n: 1, visual_prompt: "A dune" }], price: { state: "priced", nodes: { [S1]: 12 } } })} />);
     expect(screen.getByTestId("live-draft-note").textContent).toBe(c.draftNote);
-    expect(node(`scene:${S1}:clip`).getAttribute("data-status")).toBe("draft");
-    expect(node(`scene:${S1}:clip`).textContent).toContain("12 credits");
+    expect(node(`scene#1:clip`).getAttribute("data-status")).toBe("draft");
+    expect(node(`scene#1:clip`).textContent).toContain("12 credits");
     expect(calls).toEqual([]);
   });
 });
@@ -440,7 +549,7 @@ describe("a Nightshift AI conversation (?brain=)", () => {
     let brief = brainBrief();
     answer = (url) => (url.includes("/api/brain/session/") ? { status: 200, body: { brief, card: null, updated_at: "2026-11-21T00:00:00Z" } } : { status: 404, body: {} });
     render(<LiveView filmStudio target={null} brain={SESSION} />);
-    await waitFor(() => expect(node(`scene:${S1}:clip`).getAttribute("data-status")).toBe("draft"));
+    await waitFor(() => expect(node(`scene#1:clip`).getAttribute("data-status")).toBe("draft"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Desert sword");
     brief = brainBrief({ voice: { mode: "off" } });
     act(() => {
@@ -454,14 +563,19 @@ describe("a Nightshift AI conversation (?brain=)", () => {
     expect(calls.every((x) => x.method === "GET" && x.url === `/api/brain/session/${SESSION}`)).toBe(true);
   });
 
-  it("after Create the view follows the handoff: the film is read live, in place", async () => {
+  it("after Create the view follows the same conversation's handoff with its inspected scene still open", async () => {
+    let brief = brainBrief();
     answer = (url) =>
       url.includes("/api/brain/session/")
-        ? { status: 200, body: { brief: brainBrief({ status: "created", handoff: { kind: "film", film_id: FILM } }) } }
+        ? { status: 200, body: { brief } }
         : { status: 200, body: { film: film("running"), segments: [seg()], takes: [] } };
     render(<LiveView filmStudio target={null} brain={SESSION} />);
+    fireEvent.click(await screen.findByTestId("live-node-scene#1:clip"));
+    brief = brainBrief({ status: "created", handoff: { kind: "film", film_id: FILM } });
+    act(() => { window.dispatchEvent(new CustomEvent("nightshift:brain-brief", { detail: { session_id: SESSION } })); });
     await waitFor(() => expect(calls.some((x) => x.url === `/api/films/${FILM}/live`)).toBe(true));
-    await waitFor(() => expect(node(`scene:${S1}:clip`).getAttribute("data-status")).not.toBe("draft"));
+    await waitFor(() => expect(node(`scene#1:clip`).getAttribute("data-status")).not.toBe("draft"));
+    expect(within(screen.getByTestId("live-details")).getByRole("heading").textContent).toBe("Scene 1 · clip");
     expect(calls.every((x) => x.method === "GET")).toBe(true);
   });
 
@@ -480,6 +594,6 @@ describe("a Nightshift AI conversation (?brain=)", () => {
     expect(alert.textContent).toContain(c.briefReadFailed);
     answer = () => ({ status: 200, body: { brief: brainBrief() } });
     fireEvent.click(within(alert).getByRole("button", { name: c.retry }));
-    await waitFor(() => expect(node(`scene:${S1}:clip`).getAttribute("data-status")).toBe("draft"));
+    await waitFor(() => expect(node(`scene#1:clip`).getAttribute("data-status")).toBe("draft"));
   });
 });

@@ -3,8 +3,8 @@
  * Studio → Projects on screen (components/films). What would break without these: an empty list that says nothing or offers nothing;
  * a viewer offered "New project" or editable fields; a double press that makes two drafts, or a retry that makes a second one; a stale
  * save that overwrites silently instead of saying "someone else changed this project"; a rate-limited save that loses the work or
- * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a price, a number or an
- * enabled Start on the dock while pricing is not live; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
+ * keeps hammering; autosave that fires on every keystroke (240 saves an hour is the database's ceiling); a storyboard that cannot open its
+ * saved project in Live or Timeline; the AI writer offered as if it existed; and the keyboard path (arrows, reorder,
  * add, undo, the palette) not working.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -192,23 +192,39 @@ describe("the list", () => {
 });
 
 describe("the canvas", () => {
-  it("the dock: Start is off with its reason, and there is no number or price on it (pricing is not live)", () => {
-    canvas();
-    const start = screen.getAllByTestId("fs-start")[0] as HTMLButtonElement;
-    expect(start.disabled).toBe(true);
-    const why = document.getElementById(start.getAttribute("aria-describedby")!);
-    expect(why?.textContent).toBe(t.dock.notLive);
-    const dock = screen.getByTestId("fs-dock");
-    const quoteSide = dock.querySelector(".fs-dock-quote")!;
-    expect(quoteSide.textContent).not.toMatch(/\d/);
-    expect(dock.textContent).not.toMatch(/cr\b|credit|\$/i);
+  it.each(["draft", "running", "ready", "failed"] as const)("opens the saved %s project in its own Live view or Timeline", (status) => {
+    canvas(view({ status }), false);
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const [label, mode] of [["Live progress", "live"], ["Open timeline", "timeline"]]) {
+      const link = links.getByRole("link", { name: label });
+      expect(link.getAttribute("href")).toBe(`/alpha/studio?view=${mode}&film=${FILM}`);
+      expect(link.getAttribute("target")).toBeNull();
+    }
+    if (status !== "draft") {
+      expect(screen.queryByText("Storyboard: you are here")).toBeNull();
+      expect(screen.getByTestId("fs-project-status").textContent).toBe(t.status[status]);
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
-  it("the AI writer is off with its reason; the storyboard is written by hand", () => {
+  it("keeps the storyboard open when opening a saved view with unsaved edits", () => {
+    canvas();
+    fireEvent.change(screen.getByLabelText(t.scene.title), { target: { value: "Unfinished scene" } });
+    const links = within(screen.getByRole("navigation", { name: "Project views" }));
+    for (const link of links.getAllByRole("link")) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(document.getElementById(link.getAttribute("aria-describedby")!)?.textContent).toContain("new tab");
+    }
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("the AI writer is off over a project that has scenes, with its reason, and asks the server nothing", () => {
     canvas();
     const ai = screen.getByTestId("fs-ai") as HTMLButtonElement;
-    expect(ai.disabled).toBe(true);
-    expect(document.getElementById(ai.getAttribute("aria-describedby")!)?.textContent).toBe(t.canvas.aiWriteReason);
+    // Off as aria-disabled (never `disabled`: focus is kept), described by its reason first.
+    expect(ai.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(ai.getAttribute("aria-describedby")!.split(" ")[0])?.textContent).toBe(t.canvas.ai.hasScenes);
+    expect(calls.some((c) => c.url.includes("/api/brain/film"))).toBe(false);
   });
 
   it("an empty storyboard says so and adds a first scene", () => {
@@ -245,7 +261,8 @@ describe("the canvas", () => {
     expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: t.canvas.reload }));
     await waitFor(() => expect(screen.queryByTestId("fs-conflict")).toBeNull());
-    expect(calls.at(-1)).toMatchObject({ method: "GET", url: `/api/films/${FILM}` });
+    // The latest project read is the reload (an emptied project may also ask the AI writer's /api/brain/film afterwards).
+    expect(calls.filter((c) => c.url.startsWith("/api/films")).at(-1)).toMatchObject({ method: "GET", url: `/api/films/${FILM}` });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Their title");
   });
 

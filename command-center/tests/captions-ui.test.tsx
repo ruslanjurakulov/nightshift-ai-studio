@@ -628,6 +628,36 @@ describe("the other languages", () => {
 });
 
 describe("inside the editor", () => {
+  it("finds later captions and visits the first visible frame without changing the cut", async () => {
+    const { TimelineEditor } = await import("@/components/editor/TimelineEditor");
+    const { newDocForAsset } = await import("@/lib/editor");
+    const doc = newDocForAsset(asset(A, { durationS: 15 }))!;
+    const cues = Array.from({ length: 43 }, (_, i) => ({
+      id: `cap${i + 1}`, start_s: i / 4 + 0.011, end_s: i / 4 + 0.211,
+      text: i >= 41 ? "Gʻoya  shu yerda" : `Line ${i + 1}`,
+    }));
+    routes.push(noTracks, noJobs);
+    render(<I18nProvider locale="en">
+      <TimelineEditor projectId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" title="Trip" rev={1}
+        doc={{ ...doc, fps: 30, captions: { cues } }} exports={[]} assets={{ [A]: asset(A, { durationS: 15 }) }} videos={[]} orgId={ORG} />
+    </I18nProvider>);
+    const search = screen.getByRole("searchbox", { name: tc.searchCues });
+    expect(screen.queryByRole("textbox", { name: "Caption 43" })).toBeNull();
+    fireEvent.change(search, { target: { value: "G'OYA SHU" } });
+    const results = within(screen.getByRole("list", { name: tc.searchCues })).getAllByRole("button");
+    expect(results).toHaveLength(2);
+    expect(results[1].textContent).toContain("00:00:10:16");
+    fireEvent.click(results[1]);
+    const head = screen.getByRole<HTMLInputElement>("slider", { name: t.editor.playhead });
+    expect(Number(head.value)).toBeCloseTo(10 + 16 / 30);
+    expect(document.activeElement).toBe(head);
+    expect(screen.queryByText(t.editor.unsaved)).toBeNull();
+    expect(calls("POST", "/api/creative/jobs")).toHaveLength(0);
+    fireEvent.change(search, { target: { value: "missing phrase" } });
+    expect(screen.queryByRole("list", { name: tc.searchCues })).toBeNull();
+    expect(screen.getByText(fmt(tc.searchMatches, { n: 0 }))).toBeTruthy();
+  });
+
   it("shows the project's captions on the preview and in the panel, and the unsaved mark follows an edit", async () => {
     const { TimelineEditor } = await import("@/components/editor/TimelineEditor");
     const { newDocForAsset } = await import("@/lib/editor");
