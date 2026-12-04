@@ -9,15 +9,15 @@ yet. Claims about existing code cite `origin/main` as of 27 Nov. The vendor fact
 
 - **Bugun qahramonlar filmda gapira olmaydi.**
   - Brain dialog satrlarini sahna tasviri (prompt) ichiga yozib yuboradi; ular hech qayerda saqlanmaydi.
-  - Qahramonda ovoz yo‘q.
-  - Yig‘ishda klipning o‘z ovozi tushirib qoldiriladi (`-an`).
+  - Qahramonda ovoz yoʻq.
+  - Yigʻishda klipning oʻz ovozi tushirib qoldiriladi (`-an`).
 - **Reja:**
-  - har bir qahramonga akkaunt ro‘yxatidan ovoz tanlanadi;
+  - har bir qahramonga akkaunt roʻyxatidan ovoz tanlanadi;
   - har bir sahna dialogi ElevenLabs Text to Dialogue bilan bitta faylga aylanadi;
-  - Kling shu sahna klipiga lab-sinxni qo‘yadi;
-  - hammasi Start’dan oldin narxlanadi.
-- **Cheklov:** Kling bitta vazifada faqat bitta yuzni gapirtiradi. Shuning uchun bitta sahnada bitta gapiruvchi bo‘ladi: suhbat "kadr / qarshi kadr" usulida, sahnama-sahna olinadi.
-- **Sinov (probe) xarajati:** taxminan $1.10. Bunga qo‘shimcha ElevenLabs Scale ($299/oy) va Kling paketi kerak; Kling paketining narxi rasmiy sahifada ko‘rinmaydi.
+  - Kling shu sahna klipiga lab-sinxni qoʻyadi;
+  - hammasi Startʼdan oldin narxlanadi.
+- **Cheklov:** Kling bitta vazifada faqat bitta yuzni gapirtiradi. Shuning uchun bitta sahnada bitta gapiruvchi boʻladi: suhbat "kadr / qarshi kadr" usulida, sahnama-sahna olinadi.
+- **Sinov (probe):** besh bosqich pullik vendor chaqiruvi (§4 jadvali). Bundan tashqari ElevenLabs Scale tarifi va Kling paketi kerak; ularning narxi vendorlarning rasmiy sahifasida, egasi sotib olishdan oldin oʻzi tekshiradi.
 
 ## 0. What main does today (the evidence)
 
@@ -32,7 +32,8 @@ yet. Claims about existing code cite `origin/main` as of 27 Nov. The vendor fact
 
 The last row is good news for lip-sync: a lip-synced clip is already muted in the cut, as agreed in `S6_GAPS.md` §4. It also
 means that today's `clip_audio` speech, where the video model speaks the lines, probably never reaches the film. **S4 is asked to
-confirm this.** It is a separate finding, not fixed here.
+confirm this.** It is a separate finding, not fixed here. **Since fixed on main by #973** (S2: a film keeps its clips' own
+sound, one premixed stem, gate 0236), so the last row describes main as of 27 Nov only.
 
 ## 1. Data: migration 0216 (S6, additive)
 
@@ -181,17 +182,18 @@ confirm this.** It is a separate finding, not fixed here.
 
 **Probes** (paid; the owner's decision; vendor usage only):
 
-| # | What it proves | Cost (USD) |
+| # | What it proves | Paid call |
 | :-- | :-- | :-- |
-| D1 | Text to Dialogue v3/v4, three scenes (uz, ru, en), 2 voices, about 1,000 characters: `voice_segments` cover every line | about $0.08 |
-| D2 | How dialogue is billed (subscription usage before and after D1) | $0 |
-| L1–L3 | Kling lip-sync on one 6 s clip with uz, ru and en audio | about $0.44 |
-| L4 | Last-frame difference and output length of a lip-synced clip compared with its source | $0 (reuses L1) |
-| L5 | A two-face clip: what `face_data` returns, and choosing the speaker by `face_id` | about $0.15 |
-| L6 | A 30 s scene: how a partial 5 s block is billed | about $0.43 |
-| H1 | H3 with `generate_audio: false` is silent | one H3 clip |
+| D1 | Text to Dialogue v3/v4, three scenes (uz, ru, en), 2 voices, about 1,000 characters: `voice_segments` cover every line | yes |
+| D2 | How dialogue is billed (subscription usage before and after D1) | no |
+| L1–L3 | Kling lip-sync on one 6 s clip with uz, ru and en audio | yes |
+| L4 | Last-frame difference and output length of a lip-synced clip compared with its source | no (reuses L1) |
+| L5 | A two-face clip: what `face_data` returns, and choosing the speaker by `face_id` | yes |
+| L6 | A 30 s scene: how a partial 5 s block is billed | yes |
+| H1 | H3 with `generate_audio: false` is silent | yes (one H3 clip) |
 
-That is about **$1.10** of vendor usage, before anything is sold. Uzbek and Russian quality is the owner's listening verdict,
+All of it is vendor usage before anything is sold; the owner reads the current rates on the vendors' official pricing pages
+before approving. Uzbek and Russian quality is the owner's listening verdict,
 never a number we infer.
 
 ## 5. Risks
@@ -199,8 +201,8 @@ never a number we infer.
 - **One face per Kling task.** v1 allows one speaker per lip-synced scene and refuses `lipsync_one_speaker` at the quote.
   - The Brain plans a conversation as shot / reverse shot.
   - A two-shot with two speakers would need two chained tasks on one video, which is unverified and not offered.
-  - sync.so can target several speakers in one clip (`segments`), but it costs 3–9 times more a second and its terms forbid
-    competing use (§6). It would be a separate choice a person makes, never a fallback.
+  - Other lip-sync vendors were not evaluated for several speakers in one clip (§6). Any of them would be a separate choice a
+    person makes, never a fallback.
 - **Uzbek and Russian lip-sync quality is unmeasured.** The models stay unconfirmed until L1–L2 and the owner's listening test.
 - **The 32 sound-clip limit** (`film_timeline.py:142`) holds only with one premixed dialogue stem.
 - **Clip models that speak.**
@@ -216,15 +218,11 @@ never a number we infer.
 
 - **Kling, one face per task.** Still one person per task: "Currently only supports one person lip-sync". Since 09/15/2025 a clip
   may show several people, and `face_id` picks the speaker (https://kling.ai/document-api/updates/api.md).
-- **Kling price.** Unchanged:
-
-  | Item | Price |
-  | :-- | :-- |
-  | Lip Sync | 0.5 Units ($0.07) /5s |
-  | Face Recognition | 0.05 Units ($0.007) /call |
-
-  - The lip-sync price is in the 720p column, and **the 1080p price is unverified**.
-  - The avatar's $0.056/s and $0.112/s are its 720p and 1080p prices.
+- **Kling price.** Unchanged since 22 Nov; amounts on the vendor's official pricing page
+  (https://kling.ai/document-api/pricing/base/video.md, read 2026-11-27), checked by the owner before buying:
+  - lip sync is billed per 5 s block, face recognition per call;
+  - the lip-sync price is in the 720p column, and **the 1080p price is unverified**;
+  - the avatar's two per-second rates are its 720p and 1080p prices.
   - How a partial block is billed is not stated.
   - The output reports `final_unit_deduction`; record it as the charge actually made.
 - **Kling callbacks** (https://kling.ai/document-api/api/get-started/callbacks.md):
@@ -237,19 +235,8 @@ never a number we infer.
   - §3.3, §8.2.3 and §10.3: providing the service to others needs Kling's written consent;
   - §3.5: competing derivative products are forbidden;
   - §6.4: commercial use of the output is not restricted.
-- **sync.so.**
-  - Several speakers in one clip are supported through `segments[]`, each with its own audio and its own target face.
-  - Prices: lipsync-2 is $0.05/s on Creator ($19/month) and $0.04/s on Scale ($249/month); lipsync-2-pro is $0.083/s and
-    $0.067/s; sync-3 is $0.133/s and $0.107/s.
-  - Terms (June 2024): "competes with Sync Labs" and a not-a-competitor warranty, so written confirmation is needed.
-- **HeyGen.** Multi-speaker lip-sync is not documented, its prices did not render, and its terms forbid authorizing third parties
-  and competing products. **Hedra**: unverified.
-- **Cost of a 10 s, two-speaker scene:**
-
-  | Option | Cost |
-  | :-- | :-- |
-  | Kling, two 5 s shots | $0.154 |
-  | sync.so lipsync-2, segments | $0.40–0.50 |
+- **Other lip-sync vendors** were not evaluated. Any of them needs its own terms check and written confirmation before
+  customer use.
 
 ## 6a. LTX (Lightricks): a possible path that avoids Kling (noted, not built)
 
@@ -277,13 +264,8 @@ since 16 Nov. So, from the official docs, read 2026-11-27:
   - The prompting guide speaks of "dialogue that must stay lip-synced in one framing"
     ([guide](https://docs.ltx.io/api-documentation/implementation-guides/prompting-guide.md)).
   - No page says "lip-sync" as a feature, or how many faces it handles. **Unverified until a probe.**
-- **Price**, "based on the duration of the input audio", per second ([pricing](https://docs.ltx.io/pricing.md)):
-
-  | Model | 720p | 1080p |
-  | :-- | --: | --: |
-  | `ltx-2-3-pro` | $0.06 | $0.10 |
-  | `ltx-2-5-fast` | $0.09 | $0.13 |
-  | `ltx-2-5-pro` | $0.12 | $0.17 |
+- **Price**, "based on the duration of the input audio": billed per second, at a rate per model and resolution. Amounts: on
+  the vendor's official [pricing](https://docs.ltx.io/pricing.md) page (read 2026-11-27); the owner checks them before buying.
 
 - **What it would change.** A talking scene would be **one take**: the scene's keyframe plus its dialogue file, through
   audio-to-video, made **instead of** a clip followed by a lip-sync.
@@ -302,6 +284,8 @@ since 16 Nov. So, from the official docs, read 2026-11-27:
   (`a2v`) on the same `dialogue` take.
 
 ## 6b. Issue for S4: a clip's own sound never reaches the master
+
+**Status:** fixed on main by #973 (migration 0236, `docs/studio/S2_CLIP_AUDIO.md`). Kept below as the 27 Nov finding.
 
 - **What happens.** `modules/render_backend.py:768`, the `KIND_VIDEO` branch of the segment encoder, builds every picture segment
   with `-an`. The film's sound tracks are built only from the narration and the music (`modules/film_timeline.py:470-572`).
@@ -324,7 +308,7 @@ since 16 Nov. So, from the official docs, read 2026-11-27:
   - **What it does:**
     - vocals and lyrics;
     - 3 s to 5 min according to the docs (the marketing page says 10 min, so this needs a probe);
-    - $0.150 a minute, on paid plans only.
+    - billed per minute, on paid plans only (rate on the vendor's official pricing page).
   - **Languages:** Russian and Uzbek are **not named**.
   - **Terms:**
     - Exhibit 3 §1 still forbids making the Music API available to third parties "Unless you are an Authorized Reseller", which
@@ -334,8 +318,8 @@ since 16 Nov. So, from the official docs, read 2026-11-27:
     - Scale is limited to companies of fewer than 10 employees.
   - **Verdict:** not for customers without ElevenLabs' written answer.
 - **Google Lyria 3.5** (Gemini API, paid tier).
-  - **What it does:** vocals and timed lyrics, in "the language of your prompt" (ru/uz not listed). $0.08 a song; Lyria 3 Clip is
-    $0.04 for 30 s.
+  - **What it does:** vocals and timed lyrics, in "the language of your prompt" (ru/uz not listed). Billed per song (Lyria 3 Clip
+    per 30 s clip); amounts on Google's official pricing page.
   - **Conditions:**
     - only in available regions: Uzbekistan yes, **Russia no**;
     - 18+ only;
@@ -344,5 +328,4 @@ since 16 Nov. So, from the official docs, read 2026-11-27:
   - **Verdict:** the only option that could be offered to customers today, within those limits and after a probe.
 - **Not available:**
   - MiniMax Music: closed to new users since 2026-08-20;
-  - Suno: no official API;
-  - Stable Audio: no intelligible vocals.
+  - the other music vendors checked had no official API or no intelligible vocals.
