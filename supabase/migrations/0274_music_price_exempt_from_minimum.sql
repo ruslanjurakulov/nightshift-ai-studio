@@ -1,6 +1,6 @@
 -- 0274_music_price_exempt_from_minimum.sql — music is sold at its own price (the owner's option B: exempt from job_minimum), held
--- at that price raised to job_minimum, and Lyria 3.5 is priced at 24 credits a track and open to every plan (no entitlement). Stream S6; number
--- assigned by Atlas. Stacked on 0267 (music in the job-path lists), which must be live first.
+-- at that price raised to job_minimum, and Lyria 3.5 is priced at 24 credits a track and open to every plan (no entitlement).
+-- Stream S6; number assigned by Atlas. Stacked on 0267 (music in the job-path lists), which must be live first.
 --
 -- *** LIVE ON APPLY. *** It changes NO quote, hold or charge of any capability but music. It replaces two functions with marked 0274
 --   hunks, writes one credit_prices row and one model_registry value; no grant changes.
@@ -24,8 +24,8 @@
 --   1. creative_price: 0228's body, three marked hunks (a variable, the minimum, the answer). For cap = 'music' the price is NOT
 --      raised to job_minimum; the quote names the minimum it applied as 0 and carries `hold` = greatest(price,
 --      credits_round_up(job_minimum)). Every other capability is raised exactly as before and its quote carries no `hold` key.
---   2. create_creative_job: 0231's body, one marked hunk. The hold is greatest(price, q.hold): the price for every quote without a
---      hold, and for music the price raised to job_minimum. quoted_credits stays the price (writing the hold there would charge
+--   2. create_creative_job: 0231's body, two marked hunks (a variable, the hold). The hold is greatest(price, q.hold): the price
+--      for every quote without a hold, and for music the price raised to job_minimum. quoted_credits stays the price (writing the hold there would charge
 --      it). routed_credits, the max_credits check and the job log keep reading the price.
 --   3. credit_prices: model_google_lyria_3_5_request = 8 credits per unit with margin 2.0, sold at 8 x (1 + 2.0) = 24 credits a track
 --      (creative_price's own arithmetic). Inserted, or updated where a row exists (a NOTICE names what it was, in credits).
@@ -48,7 +48,8 @@
 --   A replay of 0274 is a no-op. A replay of 0228 or 0231 refuses while 0274 is on (their guards); a replay of an older file that
 --   replaces either without a guard puts an older body back: apply the chain after it again, ending with 0228, 0231 and 0274.
 -- ORDER. Apply after 0267 (and so after 0228, 0230, 0231, 0238 and every file through 0261). The guard refuses where sellable_models
---   does not know music yet (0267 not applied): the price would put a model on sale that the Studio's list cannot show.
+--   does not know music yet (0267 not applied): a priced music model would be sold by exact jobs while the model list and the
+--   router raise 22023 for it.
 -- No backslash anywhere in this file (0219's header): creative_price's body carries 0218's prompt regexes, written as
 --   @@0274_BACKSLASH@@ and put back with chr(92) (0224's and 0228's technique); the end state checks the md5 of what results.
 -- Rollback: docs/sql/rollback_0274_music_price_exempt_from_minimum.sql (owner-applied; refuses while a music job holds credits, else
