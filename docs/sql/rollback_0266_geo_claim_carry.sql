@@ -18,12 +18,18 @@
 
 begin;
 set local lock_timeout = '5s';
+select set_config('nightshift.rollback_0266', txid_current()::text, true);
 
 do $$
 declare
   r record;
   h text;
 begin
+  -- One transaction: the mark above holds only inside the transaction that set it, so a rollback run statement by statement (a
+  -- dropped begin, autocommit) refuses here, before it puts back one body and leaves the rest (BR-0266R2-1, the apply's twin).
+  if current_setting('nightshift.rollback_0266', true) is distinct from txid_current()::text then
+    raise exception 'run rollback 0266 as one transaction (the Supabase SQL editor, or psql --single-transaction -v ON_ERROR_STOP=1)';
+  end if;
   for r in select * from (values
       ('public.start_film(uuid, text, text)', 'c74f5b0b9801a28bd12880daf9aee0a2', '4aa8012b7eca6329a0030396bcce92c6', '0215'),
       ('public.start_film_resume(uuid, text, text)', '192f2cb98924afcc3e99eed13b9536a8', '4c8892ce1e05a8a547697138c603c118', '0215'),

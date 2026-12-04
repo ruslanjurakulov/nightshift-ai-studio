@@ -104,10 +104,12 @@
 --
 -- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1), AS postgres
 --   (the owner of every function and table here; the end state refuses any other owner). Applied statement by statement, the
---   first check refuses (SET LOCAL holds only inside one transaction). No begin/commit in the file: the lab and the apply tools
---   run it inside a transaction of their own.
+--   first check refuses: it asks for a mark this file sets for its own transaction id just above it, which an autocommit apply has
+--   already lost when the check runs (BR-0266R2-1: a check of lock_timeout alone was passed by a session that already had 5s).
+--   No begin/commit in the file: the lab and the apply tools run it inside a transaction of their own.
 
 set local lock_timeout = '5s';
+select set_config('nightshift.apply_0266', txid_current()::text, true);
 
 do $$
 declare
@@ -115,9 +117,10 @@ declare
   h text;
   miss text;
 begin
-  -- One transaction (the SQL editor, apply_migration, psql --single-transaction): SET LOCAL above holds only inside one, and a file
-  -- applied statement by statement could leave half of it.
-  if current_setting('lock_timeout') <> '5s' then
+  -- One transaction (the SQL editor, apply_migration, psql --single-transaction): the mark above holds only inside the transaction
+  -- that set it, and a file applied statement by statement could leave half of it. Keyed by txid_current(), not by lock_timeout's
+  -- value, which a session, a role or PGOPTIONS may already hold (BR-0266R2-1).
+  if current_setting('nightshift.apply_0266', true) is distinct from txid_current()::text then
     raise exception 'apply 0266 as one transaction (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1)';
   end if;
   if to_regprocedure('public.geo_claim_country()') is null or to_regprocedure('public.creative_jobs_geo_gate()') is null
@@ -143,7 +146,7 @@ begin
   if h is distinct from '6cb8abcd7ab3dff8fb2a4ce33afa58d6' then
     raise exception '0266 found a geo_claim_country() that is not 0208''s body (md5 %): read it first', h;
   end if;
-  -- The five bodies this file replaces: the earlier one, or this file's own (a replay). Each is asked on its own, so a database on
+  -- The six bodies this file replaces: the earlier one, or this file's own (a replay). Each is asked on its own, so a database on
   -- which one earlier file was replayed takes this file again.
   for r in select * from (values
       ('public.start_film(uuid, text, text)', '4aa8012b7eca6329a0030396bcce92c6', 'c74f5b0b9801a28bd12880daf9aee0a2', '0215'),
@@ -157,13 +160,20 @@ begin
       raise exception '0266 found % with a body that is neither %''s nor 0266''s (md5 %): read the live body first', r.sig, r.src, h;
     end if;
   end loop;
-  -- A table of this name that is not this file's is not taken over (BR0244-4): its columns, its constraints by name and type (the
-  -- two unique keys, the two foreign keys with ON DELETE CASCADE, the one-start and country checks), and no policy.
+  -- A table of this name that is not this file's is not taken over (BR0244-4): a plain table, its columns with their types and
+  -- NOT NULL, its constraints by name and type (the two unique keys, the two foreign keys with ON DELETE CASCADE, the one-start and
+  -- country checks), no rule, no trigger but this file's own, and no policy (BR-0266R2-2: names alone kept a lookalike's rules).
   if to_regclass('public.creative_geo_carry') is not null then
-    if (select array_agg(attname::text order by attnum) from pg_attribute
+    if (select relkind from pg_class where oid = to_regclass('public.creative_geo_carry')) <> 'r'
+       or (select array_agg(format('%s %s %s', attname, format_type(atttypid, atttypmod), attnotnull::text) order by attnum) from pg_attribute
          where attrelid = to_regclass('public.creative_geo_carry') and attnum > 0 and not attisdropped)
-       is distinct from array['id', 'film_segment_id', 'workflow_run_id', 'country', 'recorded_at', 'recorded_by'] then
-      raise exception '0266 found a table public.creative_geo_carry that is not this file''s (its columns): read it first';
+       is distinct from array['id bigint true', 'film_segment_id uuid false', 'workflow_run_id uuid false', 'country text true', 'recorded_at timestamp with time zone true', 'recorded_by uuid true'] then
+      raise exception '0266 found a table public.creative_geo_carry that is not this file''s (its kind or its columns): read it first';
+    end if;
+    if exists (select 1 from pg_rewrite w where w.ev_class = 'public.creative_geo_carry'::regclass)
+       or exists (select 1 from pg_trigger t where t.tgrelid = 'public.creative_geo_carry'::regclass and not t.tgisinternal
+                     and t.tgname <> 'creative_geo_carry_frozen') then
+      raise exception '0266 found a table public.creative_geo_carry with a rule or a trigger this file never makes: read it first';
     end if;
   select string_agg(w.name, ', ' order by w.name) into miss
     from (values
@@ -187,11 +197,19 @@ begin
       raise exception '0266 found a table public.creative_geo_carry with a policy, which this file never makes: read it first';
     end if;
   end if;
+  -- The marks table likewise (BR-0266R2-2): a plain table with this file's typed columns and its one check, and no rule (a DO
+  -- INSTEAD on delete kept a mark past its insert), no trigger and no policy.
   if to_regclass('public.creative_geo_carry_marks') is not null
-     and ((select array_agg(attname::text order by attnum) from pg_attribute
-            where attrelid = to_regclass('public.creative_geo_carry_marks') and attnum > 0 and not attisdropped)
-          is distinct from array['txid', 'film_take_id', 'workflow_run_id', 'step_index']
-          or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))) then
+     and ((select relkind from pg_class where oid = to_regclass('public.creative_geo_carry_marks')) <> 'r'
+       or (select array_agg(format('%s %s %s', attname, format_type(atttypid, atttypmod), attnotnull::text) order by attnum) from pg_attribute
+         where attrelid = to_regclass('public.creative_geo_carry_marks') and attnum > 0 and not attisdropped)
+       is distinct from array['txid bigint true', 'film_take_id uuid false', 'workflow_run_id uuid false', 'step_index integer false']
+       or not exists (select 1 from pg_constraint k where k.conrelid = to_regclass('public.creative_geo_carry_marks')
+                         and k.conname = 'creative_geo_carry_marks_one' and k.contype = 'c'
+                         and pg_get_constraintdef(k.oid) = 'CHECK (((num_nonnulls(film_take_id, workflow_run_id) = 1) AND ((workflow_run_id IS NULL) = (step_index IS NULL))))')
+       or exists (select 1 from pg_rewrite w where w.ev_class = to_regclass('public.creative_geo_carry_marks'))
+       or exists (select 1 from pg_trigger t where t.tgrelid = to_regclass('public.creative_geo_carry_marks') and not t.tgisinternal)
+       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))) then
     raise exception '0266 found a table public.creative_geo_carry_marks that is not this file''s: read it first';
   end if;
 end $$;
@@ -1625,6 +1643,28 @@ begin
         and (w.def is null or pg_get_constraintdef(k.oid) = w.def));
   if miss is not null then
     raise exception '0266 end state: creative_geo_carry lacks this file''s constraint(s) %', miss;
+  end if;
+  -- BR-0266R2-2: what a lookalike could keep through `create table if not exists`, asked of both tables once more at the end.
+  if (select relkind from pg_class where oid = to_regclass('public.creative_geo_carry')) <> 'r'
+     or (select array_agg(format('%s %s %s', attname, format_type(atttypid, atttypmod), attnotnull::text) order by attnum) from pg_attribute
+         where attrelid = to_regclass('public.creative_geo_carry') and attnum > 0 and not attisdropped)
+       is distinct from array['id bigint true', 'film_segment_id uuid false', 'workflow_run_id uuid false', 'country text true', 'recorded_at timestamp with time zone true', 'recorded_by uuid true']
+     or exists (select 1 from pg_rewrite w where w.ev_class = 'public.creative_geo_carry'::regclass)
+     or exists (select 1 from pg_trigger t where t.tgrelid = 'public.creative_geo_carry'::regclass and not t.tgisinternal
+                   and t.tgname <> 'creative_geo_carry_frozen') then
+    raise exception '0266 end state: creative_geo_carry is not this file''s table (its kind, columns, a rule or a trigger)';
+  end if;
+  if (select relkind from pg_class where oid = to_regclass('public.creative_geo_carry_marks')) <> 'r'
+       or (select array_agg(format('%s %s %s', attname, format_type(atttypid, atttypmod), attnotnull::text) order by attnum) from pg_attribute
+         where attrelid = to_regclass('public.creative_geo_carry_marks') and attnum > 0 and not attisdropped)
+       is distinct from array['txid bigint true', 'film_take_id uuid false', 'workflow_run_id uuid false', 'step_index integer false']
+       or not exists (select 1 from pg_constraint k where k.conrelid = to_regclass('public.creative_geo_carry_marks')
+                         and k.conname = 'creative_geo_carry_marks_one' and k.contype = 'c'
+                         and pg_get_constraintdef(k.oid) = 'CHECK (((num_nonnulls(film_take_id, workflow_run_id) = 1) AND ((workflow_run_id IS NULL) = (step_index IS NULL))))')
+       or exists (select 1 from pg_rewrite w where w.ev_class = to_regclass('public.creative_geo_carry_marks'))
+       or exists (select 1 from pg_trigger t where t.tgrelid = to_regclass('public.creative_geo_carry_marks') and not t.tgisinternal)
+       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks')) then
+    raise exception '0266 end state: creative_geo_carry_marks is not this file''s table (its kind, columns, check, a rule, a trigger or a policy)';
   end if;
   -- Dynamic, because cron.job is not there to be planned against where pg_cron is not installed. Never silent live: present, the job
   -- must be this file's, once.

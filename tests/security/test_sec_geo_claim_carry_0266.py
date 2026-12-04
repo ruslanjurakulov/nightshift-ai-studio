@@ -824,8 +824,23 @@ def test_drift_guard_names_a_missing_constraint_of_creative_geo_carry(db, drop):
 
 
 def test_applied_statement_by_statement_it_refuses_first():
-    """DB-review M1: SET LOCAL holds only inside one transaction; the first check names the remedy."""
+    """DB-review M1, BR-0266R2-1: the file marks its own transaction id first and its first check asks for that mark, so an apply
+    that is not one transaction is refused before anything is created (whatever lock_timeout the session already had)."""
     text = MIGRATION.read_text(encoding="utf-8")
-    assert text.index("set local lock_timeout = '5s';") < text.index("current_setting('lock_timeout') <> '5s'") \
+    assert text.index("set local lock_timeout = '5s';") \
+        < text.index("select set_config('nightshift.apply_0266', txid_current()::text, true);") \
+        < text.index("if current_setting('nightshift.apply_0266', true) is distinct from txid_current()::text then") \
         < text.index("create table if not exists")
+    assert "current_setting('lock_timeout')" not in text, "lock_timeout's value is not a one-transaction check (BR-0266R2-1)"
     assert "apply 0266 as one transaction" in text
+
+
+def test_the_rollback_run_statement_by_statement_refuses_first():
+    """The rollback's twin of the guard above: its first check asks for the mark it set for its own transaction id, before it puts
+    back any body (a rollback that stopped halfway leaves a mix the next apply refuses)."""
+    text = ROLLBACK.read_text(encoding="utf-8")
+    assert text.index("set local lock_timeout = '5s';") \
+        < text.index("select set_config('nightshift.rollback_0266', txid_current()::text, true);") \
+        < text.index("if current_setting('nightshift.rollback_0266', true) is distinct from txid_current()::text then") \
+        < text.index("create or replace function")
+    assert "run rollback 0266 as one transaction" in text

@@ -1704,7 +1704,7 @@ def _cut_md5(conn, sig):
 
 
 def has_0266(conn_or_session) -> bool:
-    """Any of the five bodies is 0266's, or its table is there. Not all: a replay of 0198, 0073 or 0208 silently puts one body back and
+    """Any of the six bodies is 0266's, or its table is there. Not all: a replay of 0198, 0073 or 0208 silently puts one body back and
     leaves the rest, which still has to come off before an earlier rollback runs."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if conn.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]:
@@ -1752,7 +1752,7 @@ def take_off_0266(conn_or_session) -> None:
 
 
 def put_back_0266(conn_or_session) -> None:
-    """0266 again, when its guard would take it and it is not wholly on: each of the five bodies 0266's or the earlier one, 0231's
+    """0266 again, when its guard would take it and it is not wholly on: each of the six bodies 0266's or the earlier one, 0231's
     step key in place. A mix (0230 put back under 0266's film bodies by put_back_0208) is completed the same way."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     live = [(_cut_md5(conn, sig), was, now_) for sig, was, now_ in BODIES_0266]
