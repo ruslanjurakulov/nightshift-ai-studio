@@ -197,12 +197,13 @@ describe("command palette", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(screen.getByRole("option", { selected: true })).toBe(second);
     fireEvent.mouseOver(first);
-    const move = (pointerType: string, movementX: number) => fireEvent(first,
-      Object.assign(new Event("pointermove", { bubbles: true }), { pointerType, movementX, movementY: 0 }));
-    move("mouse", 0);
-    move("touch", 1);
+    const move = (pointerType: string, clientX: number) => fireEvent(first,
+      Object.assign(new Event("pointermove", { bubbles: true }), { pointerType, clientX, clientY: 20 }));
+    move("mouse", 10);
+    move("mouse", 10);
+    move("touch", 11);
     expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
-    move("mouse", 1);
+    move("mouse", 11);
     expect(input.getAttribute("aria-activedescendant")).toBe(first.id);
   });
 
