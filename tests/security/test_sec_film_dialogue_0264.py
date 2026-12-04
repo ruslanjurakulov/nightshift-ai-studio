@@ -484,7 +484,15 @@ def test_the_rollback_refuses_while_a_scene_holds_lines_unless_told_to_discard_t
     with psycopg.connect(db.dsn, autocommit=False) as c:
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
-        assert "hold a sound role or spoken lines" in str(e.value) and "rollback_0264_discard_sound" in str(e.value)
+        assert "hold a sound role or spoken lines" in str(e.value)
+        assert "set local nightshift.rollback_0264_discard_sound = 'on' first" in str(e.value), e.value
+        assert "rollback_0264_discard_snapshots" in str(e.value), e.value
+        c.rollback()
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        # The snapshots' flag alone does not discard the lines (Lens L3, Breach).
+        with pytest.raises(psycopg.Error) as e:
+            c.execute("set local nightshift.rollback_0264_discard_snapshots = 'on';\n" + text)
+        assert "hold a sound role or spoken lines" in str(e.value), e.value
         c.rollback()
     assert stored(db, fid) == ("dialogue", [UZ])
 

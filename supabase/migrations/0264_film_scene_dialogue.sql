@@ -154,7 +154,7 @@
 -- REPLACES (md5 of prosrc with every run of white space read as one space):
 --   film_save_scenes   0239 4115ba8800b1b1a702585267d27af17c -> 0264 420d937da2cb58700bfafb4e76394a12
 --   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0264 0a290ff6a655cbd2a930257027926892
---   film_take_job      0198 8a28484a7992a4aa2195d78878f3b399 -> 0264 85b35773aa4b8ea44d459870ab30ce2a
+--   film_take_job      0198 8a28484a7992a4aa2195d78878f3b399 -> 0264 0ed3dd0349a56bb0cd585e53c3e3953a
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, all true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
@@ -207,7 +207,7 @@ begin
   end if;
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
    where x.oid = to_regprocedure('public.film_take_job(uuid, text)');
-  if h is null or h <> all (array['8a28484a7992a4aa2195d78878f3b399', '85b35773aa4b8ea44d459870ab30ce2a']) then
+  if h is null or h <> all (array['8a28484a7992a4aa2195d78878f3b399', '0ed3dd0349a56bb0cd585e53c3e3953a']) then
     raise exception '0264 found a film_take_job() that is neither 0198''s body nor 0264''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -1397,8 +1397,8 @@ begin
    where id = t.id
   returning * into t;
   -- 0264: a spoken scene's clip is sent its lines with the visual prompt (the worker's film_orchestrator.clip_prompt), so the  -- 0264
-  -- take records that prompt, not the visual prompt alone (rule 5: the record says what was sent).  -- 0264
-  if t.kind in ('clip', 'extend') and sc.sound_role = 'dialogue' then  -- 0264
+  -- clip records that prompt, not the visual prompt alone (rule 5); a clip only, as the worker (it refuses a spoken extend).  -- 0264
+  if t.kind = 'clip' and sc.sound_role = 'dialogue' then  -- 0264
     update public.film_takes set prompt_final = left(public.film_clip_prompt(sc.visual_prompt, sc.dialogue), 8000)  -- 0264
      where id = t.id returning * into t;  -- 0264
   end if;  -- 0264
@@ -1431,7 +1431,7 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_take_job(uuid, text)'::regprocedure;
-  if got <> '85b35773aa4b8ea44d459870ab30ce2a' then
+  if got <> '0ed3dd0349a56bb0cd585e53c3e3953a' then
     raise exception '0264 end state: film_take_job does not hold this file''s body (md5 %)', got;
   end if;
   if not has_function_privilege('service_role', 'public.film_take_job(uuid, text)', 'EXECUTE')
@@ -1509,7 +1509,7 @@ end $$;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.film_price(public.films)'::regprocedure) = '0a290ff6a655cbd2a930257027926892' as film_price_is_0264s,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.film_take_job(uuid, text)'::regprocedure) = '85b35773aa4b8ea44d459870ab30ce2a' as film_take_job_is_0264s,
+--     where oid = 'public.film_take_job(uuid, text)'::regprocedure) = '0ed3dd0349a56bb0cd585e53c3e3953a' as film_take_job_is_0264s,
 --   exists (select 1 from pg_trigger where tgrelid = 'public.films'::regclass and tgname = 'films_ref_snapshot') as snapshot_trigger_on,
 --   not has_column_privilege('authenticated', 'public.films', 'ref_snapshot', 'SELECT') as snapshot_not_member_readable,
 --   (select count(*) from public.film_scenes where sound_role is not null or dialogue is not null) = 0 as no_scene_has_a_role_yet,

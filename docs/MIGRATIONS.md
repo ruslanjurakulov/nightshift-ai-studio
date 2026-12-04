@@ -3658,7 +3658,7 @@ which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 a
   (`films_ref_snapshot`, calling `film_ref_snapshot`) when a film moves to `queued`: `start_film` and `start_film_resume` (0215)
   both take the hold and then queue the film in the same transaction, right after `film_price` counted the pictures, so neither
   start body is replaced. `film_take_job` is replaced on 0198's body (`8a28484a7992a4aa2195d78878f3b399` ->
-  `85b35773aa4b8ea44d459870ab30ce2a`) with marked hunks: a key frame's references are the snapshot's (still asked to be live
+  `0ed3dd0349a56bb0cd585e53c3e3953a`) with marked hunks: a key frame's references are the snapshot's (still asked to be live
   and at most 16; recorded on the take as sent), a snapshot without the take's scene refuses `input_missing` ("once the film has
   stopped, start it again or resume it": nobody can pause a running film; the refused take stops it, back to draft when nothing
   was made yet, paused otherwise), both answers carry `style_refs`, and a spoken scene's clip records `film_clip_prompt(visual, lines)` as
@@ -3697,8 +3697,9 @@ which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 a
   `film_prompt_problem` dropped, so a composed prompt over the limit is again refused only by the worker after the hold;
   `films.ref_snapshot`, its trigger and `film_ref_snapshot` dropped, so a running film's takes read the pictures live again;
   refuses while a scene
-  holds a role or lines, or a film under way (queued, running, draining, paused or assembling) holds its `ref_snapshot`, unless
-  `nightshift.rollback_0264_discard_sound = 'on'`; check that no film segment is open (queued, running or paused) before using the
+  holds a role or lines unless `nightshift.rollback_0264_discard_sound = 'on'`, and while a film under way (queued, running,
+  draining, paused or assembling) holds its `ref_snapshot` unless, separately, `nightshift.rollback_0264_discard_snapshots = 'on'`
+  (each refusal names both flags); check that no film segment is open (queued, running or paused) before using the
   discard flag).
 - **Database character type**: `film_dialogue`'s speaker class is `[[:alpha:]]`, which reads letters by the database's
   `LC_CTYPE`. Under `C` no letter outside ASCII is one, so every Cyrillic, Uzbek-apostrophe, accented or Han name would be refused.

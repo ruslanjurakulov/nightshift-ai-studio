@@ -33,7 +33,7 @@ from test_sec_films_money import SCENES, SETTINGS, Db, a, b, db, no_live_segment
 
 TAKE_SIG = "public.film_take_job(uuid, text)"
 TAKE_0198 = "8a28484a7992a4aa2195d78878f3b399"
-TAKE_0264 = "85b35773aa4b8ea44d459870ab30ce2a"
+TAKE_0264 = "0ed3dd0349a56bb0cd585e53c3e3953a"
 HELPERS = ("public.film_ref_snapshot(public.films)", "public.films_ref_snapshot()",
            "public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)",
            "public.film_dialogue(jsonb, text)", "public.film_dialogue_prompt(jsonb)", "public.film_clip_prompt(text, jsonb)",
@@ -221,10 +221,23 @@ def test_the_rollback_refuses_while_a_film_under_way_holds_its_start_pictures_un
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
         assert "1 film(s) under way were started with recorded reference pictures" in str(e.value), e.value
+        # Each refusal names both flags, and says which one is its own.
+        assert "set local nightshift.rollback_0264_discard_snapshots = 'on' first" in str(e.value), e.value
         assert "rollback_0264_discard_sound" in str(e.value)
         c.execute("rollback to savepoint s")
         assert _md5(c, TAKE_SIG) == TAKE_0264
-        # Told to discard: it goes through.
+        # The spoken-lines flag alone does not discard the snapshots (Lens L3, Breach): its own flag is needed.
+        with pytest.raises(psycopg.Error) as e:
+            c.execute("set local nightshift.rollback_0264_discard_sound = 'on';\n" + text)
+        assert "1 film(s) under way were started with recorded reference pictures" in str(e.value), e.value
+        c.execute("rollback to savepoint s")
+        # Told to discard the snapshots (and nothing about lines: this module has no spoken scene): it goes through.
+        c.execute("set local nightshift.rollback_0264_discard_snapshots = 'on';\n" + text)
+        assert _md5(c, TAKE_SIG) == TAKE_0198
+        c.rollback()
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute("update public.films set ref_snapshot = null where id <> %s", [fid])
+        # And the lab's take-off, which sets both flags.
         c.execute(sec_db.rollback_0264_body())
         assert _md5(c, TAKE_SIG) == TAKE_0198
         c.rollback()

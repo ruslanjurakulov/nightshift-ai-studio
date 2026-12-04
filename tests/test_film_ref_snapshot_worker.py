@@ -10,7 +10,9 @@ snapshot itself and film_take_job's film references) is pinned in tests/security
 
 from __future__ import annotations
 
+import re
 import unittest
+from pathlib import Path
 
 from modules import creative_style as cs
 from modules import film_orchestrator as fo
@@ -105,6 +107,30 @@ class Restrict(unittest.TestCase):
                 cs.restrict(inputs, bad, prompt="@hero")
 
 
+class TheKitGoneSentenceIsTheDatabases(unittest.TestCase):
+    """creative_style.kit_gone recognises a deleted kit by creative_style_problem's exact sentence (0048). A later migration that
+    rewords it would silently lose the named refusal and its remedy (the worker would fall back to the generic sentence): fail here."""
+
+    def _latest(self, name):
+        migrations = sorted((Path(__file__).resolve().parent.parent / "supabase" / "migrations").glob("*.sql"))
+        bodies = []
+        for p in migrations:
+            text = p.read_text(encoding="utf-8")
+            for m in re.finditer(rf"create or replace function public\.{name}\(.*?\n\$\$;", text, re.S | re.I):
+                bodies.append((p.name, m.group(0)))
+        self.assertTrue(bodies, name)
+        return bodies[-1]
+
+    def test_the_latest_creative_style_problem_still_says_no_such_kit(self):
+        where, body = self._latest("creative_style_problem")
+        self.assertIn("'" + cs.NO_SUCH_KIT + "'", body, f"{where} rewords the sentence creative_style.kit_gone matches")
+
+    def test_the_latest_creative_job_style_still_answers_creative_style_problems_sentence(self):
+        where, body = self._latest("creative_job_style")
+        self.assertIn("problem := public.creative_style_problem(", body, where)
+        self.assertIn("jsonb_build_object('ok', false, 'problem', problem)", body, where)
+
+
 class FilmTakeUsesTheSnapshot(unittest.TestCase):
     """The real FilmOrchestrator._inputs -> CreativeWorker._style path (kr.FilmKeyframeReferences' harness), with film_take_job's answer."""
 
@@ -180,6 +206,20 @@ class FilmTakeUsesTheSnapshot(unittest.TestCase):
                 tj.update(tj_extra)
                 out = orch._inputs(req, tj, adapter, self.root / "work")
                 self.assertEqual(out.style["references"], 3)
+
+    def test_a_started_films_take_without_its_stored_prompt_fails_rather_than_reading_the_lines(self):
+        # Before: the worker fell back to the request's prompt, which a spoken clip's lines are added to (with_dialogue): an @name
+        # only spoken in a line would be checked against the snapshot as if the scene showed it.
+        orch, adapter, _ = self.orchestrator(answer(characters=[char(HERO, "hero", "red scarf", [R[3]])]))
+        tj, req = self.take(0, {"prompt": "@hero at the door\nHero says in English: 'Call @mira.'"})
+        tj["style_refs"] = {"kit": None, "characters": {HERO: snap("hero", "red scarf", [R[3]])}}
+        for params in ({}, {"prompt": None}, None):
+            with self.subTest(params=params):
+                tj["params"] = params
+                with self.assertRaises(fo._TakeFailed) as cm:
+                    orch._inputs(req, tj, adapter, self.root / "work")
+                self.assertEqual(cm.exception.code, "bad_request")
+                self.assertIn("the take's prompt as the database stored it could not be read", cm.exception.message)
 
     def test_an_unreadable_snapshot_fails_the_take_before_the_paid_call(self):
         orch, adapter, _ = self.orchestrator(answer(kit_=kit(description="warm")))

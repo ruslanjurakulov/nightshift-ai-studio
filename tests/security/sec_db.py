@@ -1943,7 +1943,8 @@ ROLLBACK_0264 = REPO / "docs" / "sql" / "rollback_0264_film_scene_dialogue.sql"
 FILM_SAVE_SCENES_0264 = "420d937da2cb58700bfafb4e76394a12"
 FILM_PRICE_0264 = "0a290ff6a655cbd2a930257027926892"
 #: The rollback's own switch, for a lab whose scenes it may empty (the rollback refuses while a scene holds a sound role or lines).
-_DISCARD_0264 = "set local nightshift.rollback_0264_discard_sound = 'on';"
+_DISCARD_0264 = ("set local nightshift.rollback_0264_discard_sound = 'on'; "
+                 "set local nightshift.rollback_0264_discard_snapshots = 'on';")
 
 
 def has_0264(conn_or_session) -> bool:

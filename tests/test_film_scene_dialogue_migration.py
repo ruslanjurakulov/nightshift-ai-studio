@@ -127,10 +127,14 @@ class FilmSceneDialogueMigration(unittest.TestCase):
         self.assertEqual(restored.replace("narr,\n", "narr);\n"), theirs)
         self.assertEqual(re.search(take, ROLLBACK, re.S).group(1), theirs)
         self.assertEqual(ours.count("'style_refs', f.ref_snapshot -> 'style'"), 2)
+        # Lens L2: the spoken prompt is recorded for a clip only, as the worker sends it (film_orchestrator.with_dialogue refuses a
+        # spoken scene's extend before the paid call, so an extend never sends the lines and must not record them).
+        self.assertIn("if t.kind = 'clip' and sc.sound_role = 'dialogue' then  -- 0264", ours)
+        self.assertNotIn("t.kind in ('clip', 'extend') and sc.sound_role", ours)
         for what in ("before update of status on public.films for each row",
                      "when (new.status = 'queued' and old.status is distinct from 'queued')",
                      "add column if not exists ref_snapshot jsonb;", "revoke all (ref_snapshot) on public.films from public, anon, authenticated;",
-                     "'8a28484a7992a4aa2195d78878f3b399', '85b35773aa4b8ea44d459870ab30ce2a'"):
+                     "'8a28484a7992a4aa2195d78878f3b399', '0ed3dd0349a56bb0cd585e53c3e3953a'"):
             self.assertIn(what, MIGRATION)
         for what in ("drop trigger if exists films_ref_snapshot on public.films;", "alter table public.films drop column if exists ref_snapshot;",
                      "drop function if exists public.film_ref_snapshot(public.films);"):

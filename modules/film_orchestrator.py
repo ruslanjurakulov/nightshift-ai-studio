@@ -1016,10 +1016,15 @@ class FilmOrchestrator:
                 # style_refs, films.ref_snapshot): a picture added after Start does not change a running film. A film queued before
                 # 0264 has none (style_refs null, or no key from a database without 0264) and reads them live, as it always did: that
                 # fallback is about the film's history, not a quieter way to send something else. The @names are the visual
-                # prompt's (film_take_job's params), never a spoken clip's lines, as creative_job_style and the snapshot read them.
+                # prompt's (film_take_job's params), never a spoken clip's lines, as creative_job_style and the snapshot read them:
+                # without that prompt the take fails here, never checked against the request's prompt that carries the lines.
+                stored = (tj.get("params") or {}).get("prompt") if isinstance(tj.get("params") or {}, Mapping) else None
+                if tj.get("style_refs") is not None and not isinstance(stored, str):
+                    raise _TakeFailed("bad_request", "the take's prompt as the database stored it could not be read, so its @names "
+                                                     "cannot be checked against the pictures the film was started with; nothing "
+                                                     "was sent and this take is not charged")
                 request = helper._style(replace(request, job_id=request.job_id), adapter, reserved_slots=len(refs),
-                                        snapshot=tj.get("style_refs"),
-                                        stored_prompt=(tj.get("params") or {}).get("prompt"))
+                                        snapshot=tj.get("style_refs"), stored_prompt=stored)
             except cw._Refused as r:
                 raise _TakeFailed("bad_request", r.message) from None
         if refs:
