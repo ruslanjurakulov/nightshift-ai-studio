@@ -207,6 +207,20 @@ def credit_unit_for(model_id: str, unit: str, variant: Optional[str] = None) -> 
     return base if variant is None else base + "_" + re.sub(r"[^a-z0-9]", "_", variant.lower())
 
 
+#: The characters MiniMax's adapter removes before it asks whether words were sent (modules/capabilities/minimax.py): zero-width space,
+#: non-joiner and joiner, word joiner, and the byte-order mark. 0272's quote removes the same ones (as chr() codes, no backslash).
+_ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
+
+
+#: A voice of the account, as ElevenLabs names it (CLAUDE.md "Known ceilings"; modules/capabilities/audio.py VOICE_ID).
+ACCOUNT_VOICE_ID = re.compile(r"[A-Za-z0-9]{20}")
+
+
+def is_blank(text: Optional[str]) -> bool:
+    """No words: only white space (every character str.strip() removes) and zero-width characters. The adapters' own test."""
+    return not _ZERO_WIDTH.sub("", text or "").strip()
+
+
 def prompt_units(text: str) -> int:
     """Prompt length in UTF-16 code units — what the strictest vendor
     (Runway) counts, and never fewer than Python's code points."""
@@ -267,6 +281,25 @@ class ModelEntry:
     quality_tier: int
     speed_tier: int
     raw: Mapping
+    #: 0272 (docs/studio/S9_PARAM_PARITY.md): rules an adapter applied before the vendor call that the registry did not state, so the
+    #: quote sold a job the worker then refused. Each is stated here as data, and the quote and the Studio form read the same field.
+    #: Lengths per capability (limits.durations_s_by_capability; Luma's i2v: 5 s only), narrowing durations_s.
+    durations_s_by_capability: Mapping[str, Tuple[int, ...]] = None  # type: ignore[assignment]
+    #: Lengths per resolution (limits.durations_s_by_resolution; LTX Fast: 12-20 s only at 720p and 1080p), narrowing durations_s.
+    durations_s_by_resolution: Mapping[str, Tuple[int, ...]] = None  # type: ignore[assignment]
+    #: An i2v job needs a last picture as well as the first (inputs.end_frame_required; Pikaframes).
+    end_frame_required: bool = False
+    #: The capabilities the adapter refuses without words (inputs.prompt_required).
+    prompt_required: Tuple[str, ...] = ()
+    #: The capabilities the adapter refuses without a voice of the account (inputs.voice_required; ElevenLabs speech).
+    voice_required: Tuple[str, ...] = ()
+
+    def __post_init__(self):
+        # Defaults for entries built by hand (tests): no narrowing, the same as an absent key.
+        if self.durations_s_by_capability is None:
+            object.__setattr__(self, "durations_s_by_capability", {})
+        if self.durations_s_by_resolution is None:
+            object.__setattr__(self, "durations_s_by_resolution", {})
 
     @property
     def variants_by(self) -> Optional[str]:
@@ -303,7 +336,24 @@ class ModelEntry:
         return self.vendor_model_by_capability.get(capability) or self.vendor_model
 
     def aspects_for(self, capability: str) -> Tuple[str, ...]:
-        return tuple(self.aspect_ratios_by_capability.get(capability) or self.aspect_ratios)
+        # An explicit empty list (0272) is "no shape": the clip keeps the picture's own. Only an ABSENT key falls back to
+        # aspect_ratios; before 0272 every listed key was non-empty (the schema's minItems), so those read as before.
+        if capability in self.aspect_ratios_by_capability:
+            return tuple(self.aspect_ratios_by_capability[capability])
+        return tuple(self.aspect_ratios)
+
+    def keeps_picture_shape(self, capability: str) -> bool:
+        """The registry says this capability takes no shape at all (an explicit empty list, 0272)."""
+        return capability in self.aspect_ratios_by_capability and not self.aspect_ratios_by_capability[capability]
+
+    def durations_for(self, capability: str, resolution: Optional[str] = None) -> Tuple[int, ...]:
+        """The clip lengths sold for this capability at this resolution (none named = default_resolution, the one the job runs at
+        and the database stores on it). The same reading as 0272's quote and lib/creative/studio.ts durationsFor."""
+        out = tuple(self.durations_s_by_capability.get(capability, self.durations_s))
+        at = resolution or self.default_resolution
+        if at in self.durations_s_by_resolution:
+            out = tuple(d for d in out if d in self.durations_s_by_resolution[at])
+        return out
 
     def problems(self, request: CapabilityRequest) -> List[str]:
         """Capability detection: why this model cannot serve ``request``. Pure.
@@ -322,7 +372,9 @@ class ModelEntry:
         if (request.negative_prompt or "").strip() and not self.takes_negative_prompt:
             out.append(f"{self.id} does not take a negative prompt; remove it or choose a model that does")
         aspects = self.aspects_for(cap)
-        if request.aspect_ratio and request.aspect_ratio not in aspects:
+        if request.aspect_ratio and self.keeps_picture_shape(cap):
+            out.append(f"{self.id} keeps the picture's own shape for {cap}; remove the shape")
+        elif request.aspect_ratio and request.aspect_ratio not in aspects:
             out.append(f"aspect ratio {request.aspect_ratio} is not offered for {cap} by {self.id}")
         if request.resolution and request.resolution not in self.resolutions:
             out.append(f"resolution {request.resolution} is not offered by {self.id}")
@@ -335,6 +387,21 @@ class ModelEntry:
                 out.append(f"quality {request.quality} is not offered by {self.id}")
         if request.duration_s is not None and request.duration_s not in self.durations_s:
             out.append(f"duration {request.duration_s}s is not offered by {self.id}")
+        elif request.duration_s is not None and request.duration_s not in self.durations_s_by_capability.get(cap, self.durations_s):
+            # The quote's two sentences (0272), word for word: the capability's lengths, then the resolution's.
+            listed = ", ".join(str(d) for d in self.durations_s_by_capability[cap])
+            out.append(f"{self.id} makes {cap} clips of {listed} seconds only; choose one of those lengths")
+        elif request.duration_s is not None and request.duration_s not in self.durations_for(cap, request.resolution):
+            at = request.resolution or self.default_resolution
+            listed = ", ".join(str(d) for d in self.durations_s_by_resolution[at])
+            out.append(f"{self.id} makes clips of {listed} seconds only at {at}; choose one of those lengths, or another resolution")
+        # 0272: the words the adapter needs, by its own blank test (white space and zero-width characters are no words).
+        if cap in self.prompt_required and is_blank(request.prompt):
+            out.append(f"{self.id} needs words for {cap}; describe the motion or the shot")
+        if cap in self.voice_required and not ACCOUNT_VOICE_ID.fullmatch(request.voice_id or ""):
+            out.append(f"{self.id} speaks in a voice of the account: name voice_id (20 letters and digits, from the voice list)")
+        if cap == I2V and self.end_frame_required and not request.end_image:
+            out.append(f"{self.id} needs a last picture as well as the first; add an end frame")
         if request.audio and not self.audio_out:
             out.append(f"{self.id} does not generate audio")
         if cap in IMAGE_INPUT and not request.input_images:
@@ -451,6 +518,11 @@ def _entry(m: Mapping) -> ModelEntry:
         takes_negative_prompt=m.get("takes_negative_prompt") is True,
         max_negative_prompt_chars=m["limits"].get("max_negative_prompt_chars"),
         quality_tier=int(m["quality_tier"]), speed_tier=int(m["speed_tier"]), raw=m,
+        durations_s_by_capability={k: tuple(v) for k, v in (m["limits"].get("durations_s_by_capability") or {}).items()},
+        durations_s_by_resolution={k: tuple(v) for k, v in (m["limits"].get("durations_s_by_resolution") or {}).items()},
+        end_frame_required=m["inputs"].get("end_frame_required") is True,
+        prompt_required=tuple(m["inputs"].get("prompt_required") or ()),
+        voice_required=tuple(m["inputs"].get("voice_required") or ()),
     )
 
 
@@ -494,6 +566,21 @@ def _cross_errors(models: Sequence[Mapping]) -> List[str]:
                 errors.append(_err(mid, f"{key} names a capability the model does not list"))
         if any(a not in m["aspect_ratios"] for v in (m.get("aspect_ratios_by_capability") or {}).values() for a in v):
             errors.append(_err(mid, "aspect_ratios_by_capability must narrow aspect_ratios"))
+        # 0272: an empty list means "no shape: the clip keeps the picture's own", which only an animated picture has. On any other
+        # capability it would be a list someone forgot to fill, and the quote would refuse every shape.
+        if any(not v and c != I2V for c, v in (m.get("aspect_ratios_by_capability") or {}).items()):
+            errors.append(_err(mid, "an empty aspect_ratios_by_capability list (no shape) is for i2v only"))
+        # 0272: the per-capability and per-resolution lengths narrow durations_s, so the quote's older check (0159) stays true.
+        by_cap = m["limits"].get("durations_s_by_capability") or {}
+        if any(c not in caps for c in by_cap):
+            errors.append(_err(mid, "limits.durations_s_by_capability names a capability the model does not list"))
+        by_res = m["limits"].get("durations_s_by_resolution") or {}
+        if any(r not in m["resolutions"] for r in by_res):
+            errors.append(_err(mid, "limits.durations_s_by_resolution names a resolution the model does not list"))
+        if any(d not in m["durations_s"] for v in (*by_cap.values(), *by_res.values()) for d in v):
+            errors.append(_err(mid, "limits.durations_s_by_capability / _by_resolution must narrow durations_s"))
+        if m["inputs"].get("end_frame_required") and not m.get("end_frame"):
+            errors.append(_err(mid, "inputs.end_frame_required needs end_frame"))
         # inputs.prompt_required is what the Studio reads to ask for words before a press: it may only name the model's own
         # capabilities, and it must name every one its adapter refuses without words (a job with none used to fail after
         # the press with a vague "settings were not accepted").
@@ -504,6 +591,13 @@ def _cross_errors(models: Sequence[Mapping]) -> List[str]:
             needed = [c for c in caps if c in getattr(cls, "prompt_required_capabilities", ())]
             if any(c not in words for c in needed):
                 errors.append(_err(mid, f"adapter {m['adapter']} needs words for {needed}: list them in inputs.prompt_required"))
+        # 0272: inputs.voice_required, the same agreement for a voice of the account (the quote refuses a job without one).
+        voices = list(m["inputs"].get("voice_required") or [])
+        if any(c not in caps for c in voices):
+            errors.append(_err(mid, "inputs.voice_required names a capability the model does not list"))
+        if cls is not None and sorted(voices) != sorted(c for c in caps if c in getattr(cls, "voice_required_capabilities", ())):
+            errors.append(_err(mid, f"inputs.voice_required must be what adapter {m['adapter']} refuses without a voice: "
+                                    f"{[c for c in caps if c in getattr(cls, 'voice_required_capabilities', ())]}"))
         # inputs.ref_capabilities is the adapter's reference_capabilities as the database sees them: film_price (0235) refuses a key
         # frame with references unless it lists t2i, because the adapter refuses references on any other capability at submit, after
         # the film's hold (a priced film that cannot be made). Stated on every image model, and never other than the adapter's.

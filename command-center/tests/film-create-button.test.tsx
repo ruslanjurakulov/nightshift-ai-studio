@@ -571,6 +571,9 @@ function wordsTheStartCanAnswer(): string[] {
   words.add("voice_language_unknown");
   // 0215 (not on main yet): a platform admin who is not a member of the workspace cannot spend its credits.
   words.add("not_a_member");
+  // 0272 inserts its creative_price refusals by text into the live body (no `create or replace function` for this reader to find):
+  // prompt_required is the one new word among them (the others answer invalid_params).
+  words.add("prompt_required");
   return [...words].sort();
 }
 

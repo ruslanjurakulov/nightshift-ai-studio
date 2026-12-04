@@ -3599,3 +3599,60 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## The quote refuses what the worker would refuse before the vendor call (0272)
+
+0272 (`0272_param_parity.sql`, stream S9) is **live on apply**. It writes no row, grants nothing and prices nothing differently. It
+only refuses more requests, at the quote, before anything is held.
+
+- **What it does.** It inserts one marked hunk into `creative_price`, right before 0155's shape check. The hunk reads six registry
+  fields from the model's synced `spec`, and refuses a request that breaks one of them, with a sentence that names the fix:
+  - `aspect_ratios_by_capability.<cap> = []` (an explicit empty list: the clip keeps the picture's own shape) refuses any shape;
+  - `limits.durations_s_by_capability` and `limits.durations_s_by_resolution` refuse a length the model does not make for that
+    tool, or at that resolution (none named = `default_resolution`, the one the job is stored with);
+  - `inputs.end_frame_required` refuses an i2v without `end_asset_id`;
+  - `inputs.voice_required` refuses a job without a voice of the account (20 letters and digits);
+  - `inputs.prompt_required` refuses blank words (white space and zero-width characters only) with the word `prompt_required`.
+    The web route answers it 422, as it already did for minimax-h3, and the API and MCP answer `invalid_params` with the detail.
+    Film shows it on the scene's line.
+  Every other refusal answers `invalid_params`. A spec without these fields is quoted exactly as before. `creative_params_problem`
+  is not touched.
+- **Why.** docs/studio/S9_PARAM_PARITY.md measured 109 requests (now 233 on the wider grid) that the quote accepted and the worker
+  then refused (`bad_request`, charged 0) after the person pressed Create. Two of them were live failures on minimax-h3, which is on
+  sale. Each was a rule an adapter applied in code that the registry did not state. The registry now states each one, and the
+  worker (`ModelEntry.problems`), the quote and the Studio form read the same field.
+- **Order (enforced).** Apply after 0228. 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272 does not
+  read. Then run the registry `--sync` (`python tools/probe_models.py --sync`), which writes the new fields into `spec`. The guard
+  reads 0248's fold (comments stripped, then white space folded), and accepts only:
+  - base A, 0228's `creative_price`: `1a684c0853ea1851223265336c09cc85` (raw `md5(prosrc)` `aee9d80290ab44eeda846912307c6c0b`, the
+    live body on 2026-12-04), which becomes `8d91114006869da1186185dff517dd4f`;
+  - base B, 0228 plus 0265 (#988, "operator preview priced by picture size"): `41f905d22c0af2b950ad856f8d8d4a7e`, which becomes
+    `0bdb994f7c7e46780dc5fb145a306324`;
+  - its own result on a replay, which then changes nothing.
+
+  On any other body it refuses and prints the md5. **0265 goes first.** Its own guard reads 0228's exact body, so 0265 refuses once
+  0272 is on. If 0272 is already live when 0265 arrives, apply this rollback, then 0265, then 0272 again.
+- **Sync and migration, in either order.** Neither order is a silent fallback or a charged failure:
+  - **Sync first, 0272 later.** The Studio form reads the new fields at once (`sellable_models` projects `inputs` and `limits` whole).
+    It stops offering a Luma picture animation longer than 5 s and LTX Fast's 12 to 20 s at 1440p and 4k. It asks for Pikaframes'
+    last picture and for words on LTX before it shows a price. wan-2.7 is no longer offered for image-to-video: its row loses `i2v`,
+    so the quote answers `model_not_sellable` for it. Until 0272 is applied, a request that does not come through the form (MCP,
+    `/v1/creative`, Film, a workflow) is quoted as today. The worker then refuses it before the vendor call with the same sentence,
+    and the job is charged 0 and its hold released. That is today's behaviour, not a new one.
+  - **0272 first, sync later.** The hunk finds none of the fields in the live `spec`, so every quote is what it was. Once the sync
+    runs, the quote refuses each case before the hold.
+- **Rollback.** `docs/sql/rollback_0272_param_parity.sql` (owner-applied, one transaction, backslash-free). It works on whichever
+  base 0272 was applied to: it removes exactly the inserted text and checks that what remains is base A or base B. On any other body
+  it changes nothing and raises a notice. After it, the quote is 0228's (or 0265's) again. The cases above are quoted and held, and
+  then refused by the worker with nothing charged. The form keeps reading the fields.
+- **Without the rollback.** The hunk stays, and it refuses only what the synced `spec` states. A sync of a registry without these
+  fields (a reverted code deploy) makes it inert. Nothing else depends on it.
+- **Lab.**
+  - `tests/security/test_sec_param_parity.py` holds the quote and the worker to each other across the whole registry (3796 cases on
+    2026-12-04). It also covers apply, replay, a drift refusal and the rollback, byte for byte.
+  - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 chain: `take_off_0228` takes 0272 off first,
+    `rollback_0228_body` starts with 0272's rollback, and `put_back_0228` puts 0272 back last. 0272 is last in `ON_0156`, `ON_0139`
+    and `ON_0124`.
+  - Static: `tests/test_param_parity_migration.py` rebuilds 0228's body from its own file, inserts the hunk and checks both md5s.
+    `tests/test_param_parity_registry.py` pins the worker's reading.
+- **Verify** (the SQL editor): the query at the end of the file. Every column should read true.

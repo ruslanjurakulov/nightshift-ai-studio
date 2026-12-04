@@ -342,6 +342,8 @@ export interface StudioModel {
   speedTier?: number | null;
   /** 0052: the model can end an animated picture on a chosen one (spec.end_frame). */
   endFrame?: boolean;
+  /** 0272: an animation needs the last picture too (spec.inputs.end_frame_required, Pikaframes): the panel asks for it before a price. */
+  endFrameRequired?: boolean;
   /** Registry requires_adult (projected by sellable_models): sold only to a person with an adult attestation (0192). */
   adultOnly?: boolean;
   /** Registry inputs.prompt_required: the tools this model needs words for even where the kind's words are optional (MiniMax H3's i2v). */
@@ -405,6 +407,13 @@ export interface StudioModel {
   shapesByCapability?: Partial<Record<string, string[]>>;
   /** The clip lengths the spec lists (spec.durations_s), shortest first. Absent = not read (VIDEO_DURATIONS is offered). */
   durations?: number[];
+  /**
+   * 0272: the lengths for one tool (spec.limits.durations_s_by_capability: Luma animates a picture into 5 s clips only) and at one
+   * resolution (spec.limits.durations_s_by_resolution: LTX Fast makes 12-20 s only at 720p and 1080p), each narrowing `durations`.
+   * The quote refuses any other length, so the panel offers exactly these (modelDurations).
+   */
+  durationsByCapability?: Partial<Record<string, number[]>>;
+  durationsByResolution?: Partial<Record<string, number[]>>;
   /** The resolutions the spec lists, as listed (spec.resolutions), and the one a job runs at when it names none. */
   resolutions?: string[];
   defaultResolution?: string | null;
@@ -461,14 +470,31 @@ export function entitlementReason(entitlement: string | null | undefined, detail
 }
 
 /**
- * The shapes a model lists for a tool, exactly as 0155's quote reads them: aspect_ratios_by_capability[cap] when it names some,
- * else aspect_ratios. [] = the model makes its own shape (none may be sent). null = the spec was not read.
+ * The shapes a model lists for a tool, exactly as the quote reads them: aspect_ratios_by_capability[cap] when the key is there (0272:
+ * an EMPTY list is "no shape, the picture keeps its own", and any shape is refused), else aspect_ratios. [] = the model makes its own
+ * shape (none may be sent). null = the spec was not read.
  */
 export function modelShapes(m: Pick<StudioModel, "aspectRatios" | "shapesByCapability"> | null | undefined, cap: string): string[] | null {
   if (!m) return null;
   const narrowed = m.shapesByCapability?.[cap];
-  if (narrowed && narrowed.length) return orderShapes(narrowed);
+  if (narrowed) return orderShapes(narrowed);
   return m.aspectRatios ? orderShapes(m.aspectRatios) : null;
+}
+
+/**
+ * The clip lengths a model makes for a tool at a resolution, exactly as the quote reads them (0159, 0272): durations_s, narrowed by
+ * the tool's list and by the resolution's (none named = the model's pinned default, the one the job runs at). null = not read.
+ */
+export function modelDurations(
+  m: Pick<StudioModel, "durations" | "durationsByCapability" | "durationsByResolution" | "defaultResolution"> | null | undefined,
+  cap?: string,
+  resolution?: string | null,
+): number[] | null {
+  if (!m?.durations) return null;
+  const forCap = (cap && m.durationsByCapability?.[cap]) || m.durations;
+  const at = resolution || m.defaultResolution || null;
+  const forRes = at ? m.durationsByResolution?.[at] : undefined;
+  return orderSeconds(forCap.filter((d) => m.durations!.includes(d) && (!forRes || forRes.includes(d))));
 }
 
 /**
@@ -485,14 +511,21 @@ export function shapesFor(
   return orderShapes(available.flatMap((m) => modelShapes(m, cap) ?? [...ASPECT_RATIOS]));
 }
 
-/** The clip lengths offered, chosen the same way as the shapes (VIDEO_DURATIONS when a spec was not read). */
+type DurationSpec = Pick<StudioModel, "durations" | "durationsByCapability" | "durationsByResolution" | "defaultResolution">;
+
+/**
+ * The clip lengths offered, chosen the same way as the shapes (VIDEO_DURATIONS when a spec was not read): the picked model's own for
+ * this tool at this resolution (modelDurations); Auto, every length some model of this kind makes for the tool at its own default.
+ */
 export function durationsFor(
-  available: readonly Pick<StudioModel, "durations">[],
-  current: Pick<StudioModel, "durations"> | null,
+  available: readonly DurationSpec[],
+  current: DurationSpec | null,
   routed: boolean,
+  cap?: string,
+  resolution?: string | null,
 ): number[] {
-  if (!routed) return orderSeconds(current?.durations ?? VIDEO_DURATIONS);
-  return orderSeconds(available.flatMap((m) => m.durations ?? VIDEO_DURATIONS));
+  if (!routed) return modelDurations(current, cap, resolution) ?? orderSeconds(VIDEO_DURATIONS);
+  return orderSeconds(available.flatMap((m) => modelDurations(m, cap) ?? [...VIDEO_DURATIONS]));
 }
 
 /**
@@ -529,8 +562,8 @@ export function modelSettings(
     out.aspect_ratio = list === null ? (m.fixedShape ? null : aspect) : list.length ? snapShape(aspect, list) : null;
   }
   if (cap === "t2v" || cap === "i2v") {
-    out.duration_s = snapSeconds(seconds, m.durations ?? []);
     out.resolution = resolution && resolution !== m.defaultResolution && resolutionsFor(m, false).includes(resolution) ? resolution : null;
+    out.duration_s = snapSeconds(seconds, modelDurations(m, cap, out.resolution as string | null) ?? []);
   }
   return out;
 }
@@ -649,6 +682,9 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     | "speedTier"
     | "entitlement"
     | "endFrame"
+    | "endFrameRequired"
+    | "durationsByCapability"
+    | "durationsByResolution"
     | "upscaleTargets"
     | "maxSourceSeconds"
     | "qualities"
@@ -702,7 +738,8 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     if (byCap && typeof byCap === "object" && !Array.isArray(byCap)) {
       for (const [cap, list] of Object.entries(byCap as Record<string, unknown>)) {
         const l = strList(list);
-        if (l && l.length) narrowed[cap] = orderShapes(l);
+        // 0272: an empty list is kept: it says "no shape" for that tool, which is not the same as no list at all.
+        if (l) narrowed[cap] = orderShapes(l);
       }
     }
     const seconds = Array.isArray(spec.durations_s) ? orderSeconds(spec.durations_s.filter((x): x is number => typeof x === "number")) : null;
@@ -712,6 +749,18 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     // The tools this model needs words for even where the kind takes none (registry inputs.prompt_required), as the spec states it.
     const inputs = spec.inputs && typeof spec.inputs === "object" && !Array.isArray(spec.inputs) ? (spec.inputs as Record<string, unknown>) : {};
     const wordsFor = Array.isArray(inputs.prompt_required) ? inputs.prompt_required.filter(isStudioCapability) : [];
+    // 0272: the lengths per tool and per resolution, as the spec states them (sellable_models projects limits whole).
+    const secondsMap = (v: unknown): Partial<Record<string, number[]>> => {
+      const out: Partial<Record<string, number[]>> = {};
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        for (const [k, list] of Object.entries(v as Record<string, unknown>)) {
+          if (Array.isArray(list)) out[k] = orderSeconds(list.filter((x): x is number => typeof x === "number"));
+        }
+      }
+      return out;
+    };
+    const byCapSeconds = secondsMap(limits.durations_s_by_capability);
+    const byResSeconds = secondsMap(limits.durations_s_by_resolution);
     // Only what the spec states: a model that says nothing about the video
     // tools carries nothing for them (absent reads as "no").
     marks.set(row.id, {
@@ -722,6 +771,9 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
       speedTier: tier(spec.speed_tier),
       entitlement: typeof row.entitlement === "string" && row.entitlement ? row.entitlement : null,
       ...(spec.end_frame === true ? { endFrame: true } : {}),
+      ...(spec.end_frame === true && inputs.end_frame_required === true ? { endFrameRequired: true } : {}),
+      ...(Object.keys(byCapSeconds).length ? { durationsByCapability: byCapSeconds } : {}),
+      ...(Object.keys(byResSeconds).length ? { durationsByResolution: byResSeconds } : {}),
       ...(spec.requires_adult === true ? { adultOnly: true } : {}),
       ...(wordsFor.length ? { wordsRequired: wordsFor } : {}),
       ...(targets.length ? { upscaleTargets: targets } : {}),
@@ -968,10 +1020,18 @@ function baseParams(form: StudioForm): StudioParams<string | number> {
 }
 
 /**
+ * No words: white space and zero-width characters only, the adapters' own test (modules/model_registry.is_blank) and 0272's quote.
+ * JavaScript's trim() keeps zero-width characters and U+001C-U+001F / U+0085, which Python's strip() and the quote count as no words.
+ */
+export function isBlankWords(text: string): boolean {
+  return text.replace(/[\u001c-\u001f\u0085\u200b-\u200d\u2060\ufeff]/g, "").trim() === "";
+}
+
+/**
  * Enough to ask for a price: the picture or recording when the tool needs
  * one, the voice / language a voice tool needs, the words when they are required.
  */
-export function canQuote(form: StudioForm, model?: Pick<StudioModel, "wordsRequired"> | null): boolean {
+export function canQuote(form: StudioForm, model?: Pick<StudioModel, "wordsRequired" | "endFrameRequired"> | null): boolean {
   return blockedReason(form, true, model) === null;
 }
 
@@ -994,12 +1054,13 @@ export type BlockedReason =
   | "need_object"
   | "need_voice"
   | "need_language"
-  | "need_words";
+  | "need_words"
+  | "need_end_frame";
 
 export function blockedReason(
   form: StudioForm,
   hasModel: boolean,
-  model?: Pick<StudioModel, "wordsRequired"> | null,
+  model?: Pick<StudioModel, "wordsRequired" | "endFrameRequired"> | null,
 ): BlockedReason | null {
   if (!hasModel) return "no_model";
   if (needsSource(form.capability) && !isUuid(form.sourceId)) return "need_picture";
@@ -1011,7 +1072,9 @@ export function blockedReason(
   if (form.capability === "erase" && !oneLine(form.prompt, PROMPT_MAX)) return "need_object";
   if (form.capability === "voice_change" && !isVoiceId(form.voiceId)) return "need_voice";
   if (form.capability === "dub" && !isDubLanguage(form.targetLanguage)) return "need_language";
-  if (promptRule(form.capability, model) === "required" && !form.prompt.trim()) return "need_words";
+  if (promptRule(form.capability, model) === "required" && isBlankWords(form.prompt)) return "need_words";
+  // 0272: a model that makes a clip between two pictures (Pikaframes) is not priced without the last one.
+  if (form.capability === "i2v" && model?.endFrameRequired && !isUuid(form.endFrameId)) return "need_end_frame";
   // Speech: the words first, then the voice that speaks them.
   if (form.capability === "tts" && !isVoiceId(form.voiceId)) return "need_voice";
   return null;

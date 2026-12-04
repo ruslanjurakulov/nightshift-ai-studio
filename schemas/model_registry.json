@@ -5239,6 +5239,7 @@
         "3:4",
         "9:16"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "768p",
         "2k"
@@ -5340,6 +5341,7 @@
         "3:4",
         "9:16"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "768p"
@@ -5440,6 +5442,7 @@
         "3:4",
         "9:16"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "768p"
@@ -5540,6 +5543,7 @@
         "3:4",
         "9:16"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "768p"
@@ -6106,7 +6110,8 @@
       "api_exposure": "web_only",
       "limits": {
         "max_prompt_chars": 2000,
-        "max_concurrent_per_org": 1
+        "max_concurrent_per_org": 1,
+        "durations_s_by_capability": {"i2v": [5]}
       },
       "quality_tier": 5,
       "speed_tier": 3,
@@ -6398,6 +6403,7 @@
         "9:16",
         "21:9"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "720p",
@@ -6474,12 +6480,8 @@
       "adapter": "video.wan",
       "takes_negative_prompt": true,
       "vendor_model": "wan2.7-t2v",
-      "vendor_model_by_capability": {
-        "i2v": "wan2.7-i2v"
-      },
       "capabilities": [
-        "t2v",
-        "i2v"
+        "t2v"
       ],
       "output": "video",
       "inputs": {
@@ -6508,7 +6510,7 @@
         "checked_at": "2026-09-30",
         "source": "vendor_sdk",
         "evidence": "dashscope 1.27.7 (vendor SDK): video-synthesis path, resolution/ratio parameters, recommended models wan2.7-t2v, wan2.7-i2v",
-        "note": "i2v sends input.media[first_frame] (search extract); set WAN_WORKSPACE_ID for the workspace host"
+        "note": "i2v is not offered: Wan takes the first frame only as an https URL and the worker hands over a local file, so every such job would fail. It returns when the adapter uploads the picture. Set WAN_WORKSPACE_ID for the workspace host."
       },
       "pricing": {
         "unit": "second",
@@ -6658,6 +6660,7 @@
         "9:21",
         "21:9"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "720p",
@@ -7073,6 +7076,7 @@
         "21:9",
         "5:2"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "720p",
@@ -7164,6 +7168,7 @@
         "21:9",
         "5:2"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "480p",
         "720p",
@@ -7415,7 +7420,8 @@
       ],
       "output": "audio",
       "inputs": {
-        "image_refs_max": 0
+        "image_refs_max": 0,
+        "voice_required": ["tts"]
       },
       "aspect_ratios": [],
       "resolutions": [],
@@ -7475,7 +7481,8 @@
       ],
       "output": "audio",
       "inputs": {
-        "image_refs_max": 0
+        "image_refs_max": 0,
+        "voice_required": ["tts"]
       },
       "aspect_ratios": [],
       "resolutions": [],
@@ -7534,7 +7541,8 @@
       ],
       "output": "audio",
       "inputs": {
-        "image_refs_max": 0
+        "image_refs_max": 0,
+        "voice_required": ["tts"]
       },
       "aspect_ratios": [],
       "resolutions": [],
@@ -7591,7 +7599,8 @@
       ],
       "output": "audio",
       "inputs": {
-        "image_refs_max": 0
+        "image_refs_max": 0,
+        "voice_required": ["tts"]
       },
       "aspect_ratios": [],
       "resolutions": [],
@@ -8053,7 +8062,8 @@
       ],
       "output": "video",
       "inputs": {
-        "image_refs_max": 1
+        "image_refs_max": 1,
+        "prompt_required": ["t2v", "i2v"]
       },
       "aspect_ratios": [
         "16:9",
@@ -8139,7 +8149,8 @@
       ],
       "output": "video",
       "inputs": {
-        "image_refs_max": 1
+        "image_refs_max": 1,
+        "prompt_required": ["t2v", "i2v"]
       },
       "aspect_ratios": [
         "16:9",
@@ -8206,7 +8217,8 @@
       "api_exposure": "web_only",
       "limits": {
         "max_prompt_chars": 2000,
-        "max_concurrent_per_org": 1
+        "max_concurrent_per_org": 1,
+        "durations_s_by_resolution": {"1440p": [6, 8, 10], "4k": [6, 8, 10]}
       },
       "quality_tier": 3,
       "speed_tier": 5,
@@ -8230,7 +8242,8 @@
       ],
       "output": "video",
       "inputs": {
-        "image_refs_max": 1
+        "image_refs_max": 1,
+        "prompt_required": ["t2v", "i2v"]
       },
       "aspect_ratios": [
         "16:9",
@@ -8313,7 +8326,8 @@
       ],
       "output": "video",
       "inputs": {
-        "image_refs_max": 1
+        "image_refs_max": 1,
+        "prompt_required": ["t2v", "i2v"]
       },
       "aspect_ratios": [
         "16:9",
@@ -8377,7 +8391,8 @@
       "api_exposure": "web_only",
       "limits": {
         "max_prompt_chars": 2000,
-        "max_concurrent_per_org": 1
+        "max_concurrent_per_org": 1,
+        "durations_s_by_resolution": {"1440p": [6, 8, 10], "4k": [6, 8, 10]}
       },
       "quality_tier": 2,
       "speed_tier": 5,
@@ -9248,6 +9263,7 @@
         "4:3",
         "1:1"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "540p",
         "720p",
@@ -9350,6 +9366,7 @@
         "4:3",
         "1:1"
       ],
+      "aspect_ratios_by_capability": {"i2v": []},
       "resolutions": [
         "540p",
         "720p",
@@ -9712,7 +9729,8 @@
       ],
       "output": "video",
       "inputs": {
-        "image_refs_max": 1
+        "image_refs_max": 1,
+        "end_frame_required": true
       },
       "aspect_ratios": [],
       "resolutions": [

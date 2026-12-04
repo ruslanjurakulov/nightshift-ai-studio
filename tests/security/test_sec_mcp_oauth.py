@@ -1265,7 +1265,8 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         # 0235's film_price, and 0239 on 0236's: off before them, on again after them.
         with psycopg.connect(db.dsn) as connection:
             sec_db.take_off_0259_params(connection)
-        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
+        # 0272 inserts a hunk into 0228's creative_price, and 0228's rollback refuses that body: off first, on again last.
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0272, sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
                                     sec_db.ROLLBACK_0215, sec_db.ROLLBACK_0208, sec_db.ROLLBACK_0198, sec_db.ROLLBACK_0196,
                                     sec_db.ROLLBACK_0192])
     sec_db.apply_files(db.dsn, [path, path])
@@ -1298,7 +1299,8 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         sec_db.apply_files(db.dsn, [sec_db.MIGRATIONS / "0094_extra_credits_toggle.sql", sec_db.MIGRATION_0192,
                                     sec_db.MIGRATION_0196, sec_db.MIGRATION_0198, sec_db.MIGRATION_0208,
                                     sec_db.MIGRATION_0215, sec_db.MIGRATION_0218, sec_db.MIGRATION_0219, sec_db.MIGRATION_0224, sec_db.MIGRATION_0228,
-                                    sec_db.MIGRATION_0226, sec_db.MIGRATION_0231, sec_db.MIGRATION_0235, sec_db.MIGRATION_0236, sec_db.MIGRATION_0239, sec_db.MIGRATION_0259, sec_db.MIGRATION_0260])
+                                    sec_db.MIGRATION_0226, sec_db.MIGRATION_0231, sec_db.MIGRATION_0235, sec_db.MIGRATION_0236, sec_db.MIGRATION_0239, sec_db.MIGRATION_0259, sec_db.MIGRATION_0260,
+                                    sec_db.MIGRATION_0272])
         assert db.su("select to_regprocedure('public.film_adult_refusals(uuid, uuid)') is not null")[0][0] is True
 
 

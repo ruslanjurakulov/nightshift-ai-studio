@@ -452,13 +452,15 @@ export function GeneratePanel({
   // A model whose spec lists no aspect ratio makes its own shape: no shape is offered or sent for it (Auto: not known, as above).
   const shapeless = !routed && textShape && (ownShapes ? ownShapes.length === 0 : current?.fixedShape === true);
   const effectiveAspect = snapShape(aspect, shapeList);
-  const lengths = clip ? durationsFor(pool, current, routed) : [];
-  const effectiveSeconds = snapSeconds(duration, lengths);
   // A resolution only on a hand-picked model whose price follows it; the default stands for "send none".
   const resolutions = clip ? resolutionsFor(current, routed) : [];
   const defaultRes = current?.defaultResolution ?? null;
   const shownRes = resolution && resolutions.includes(resolution) ? resolution : defaultRes;
   const effectiveRes = resolutions.length > 0 && shownRes && shownRes !== defaultRes ? shownRes : null;
+  // The lengths this model makes for this tool at the resolution shown (0272: Luma animates a picture into 5 s only; LTX Fast makes
+  // 12-20 s only at 720p and 1080p): the quote refuses any other, so none other is offered.
+  const lengths = clip ? durationsFor(pool, current, routed, capability, shownRes) : [];
+  const effectiveSeconds = snapSeconds(duration, lengths);
   // A model whose spec lists no clip length at all cannot be sold a clip (0159 refuses every length): no price is asked for a
   // stand-in length, the reason is named instead.
   const noLength = clip && !routed && !!current && Array.isArray(current.durations) && current.durations.length === 0;
@@ -1345,12 +1347,14 @@ export function GeneratePanel({
       </div>
     ) : null;
 
+  // 0272: a model that makes a clip between two pictures (Pikaframes) needs the last one: the picker is open and has no "remove".
+  const endNeeded = takesEnd && current?.endFrameRequired === true;
   const endFrameBlock = takesEnd ? (
     <div className="flex flex-col gap-2" data-testid="gen-end-frame">
       <span className="studio-label">
-        {t.gen.endFrameLabel} · {t.gen.optional}
+        {t.gen.endFrameLabel} · {endNeeded ? t.gen.endFrameNeeded : t.gen.optional}
       </span>
-      {endFrameId || endOpen ? (
+      {endFrameId || endOpen || endNeeded ? (
         <>
           <SourcePicker
             orgId={orgId}
@@ -1363,24 +1367,28 @@ export function GeneratePanel({
             }}
             libraryHref={path("/library")}
           />
-          <button
-            type="button"
-            onClick={() => {
-              setEndFrameId(null);
-              setEndOpen(false);
-              edited();
-            }}
-            className="btn-quiet w-fit text-xs"
-          >
-            {t.gen.endFrameRemove}
-          </button>
+          {endNeeded ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                setEndFrameId(null);
+                setEndOpen(false);
+                edited();
+              }}
+              className="btn-quiet w-fit text-xs"
+            >
+              {t.gen.endFrameRemove}
+            </button>
+          )}
         </>
       ) : (
         <button type="button" onClick={() => setEndOpen(true)} className="studio-chip w-fit">
           {t.gen.endFrameAdd}
         </button>
       )}
-      <span className="text-xs text-[var(--color-muted)]">{t.gen.endFrameNote}</span>
+      <span className="text-xs text-[var(--color-muted)]">
+        {endNeeded && current ? fmt(t.gen.endFrameRequiredNote, { model: current.displayName }) : t.gen.endFrameNote}
+      </span>
     </div>
   ) : null;
 

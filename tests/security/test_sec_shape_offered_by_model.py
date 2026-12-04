@@ -132,10 +132,14 @@ def test_a_capability_narrowing_wins_for_its_capability_only(conn, sc):
         who, org = _customer(conn, sc)
         # t2i has no narrowing (edit's 1:1 narrows edit only): the model's whole list
         assert _quote(conn, who, org, NARROWED, _params(aspect_ratio="16:9"))[0] == "ok"
-        # an empty narrowing reads as none, as the worker's `by_cap.get(cap) or aspect_ratios` does
+        # 0272: an explicit empty narrowing is "no shape" (the picture keeps its own), as the worker's ModelEntry.aspects_for now
+        # reads it: refused by name, before 0155's CASE could read it as "use aspect_ratios". (The registry allows it on i2v only.)
         conn.execute("update public.model_registry set spec = jsonb_set(spec, '{aspect_ratios_by_capability}', %s::jsonb) where id = %s",
                      [json.dumps({"t2i": []}), NARROWED])
-        assert _quote(conn, who, org, NARROWED, _params(aspect_ratio="9:16"))[0] == "ok"
+        assert _detail(conn, who, "select public.quote_creative_job(%s, 't2i', %s, %s::jsonb)",
+                       [org, NARROWED, json.dumps(_params(aspect_ratio="9:16"))]) == (
+            "NS400", "invalid_params", f"{NARROWED} keeps the picture's own shape for t2i; remove the shape")
+        assert _quote(conn, who, org, NARROWED, _params())[0] == "ok", "no shape named: quoted"
         conn.execute("update public.model_registry set spec = jsonb_set(spec, '{aspect_ratios_by_capability}', %s::jsonb) where id = %s",
                      [json.dumps({"t2i": ["1:1"]}), NARROWED])
         assert _refused_for_shape(conn, who, org, NARROWED, "16:9")

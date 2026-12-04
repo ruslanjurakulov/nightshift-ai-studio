@@ -214,6 +214,7 @@ export const studioTimelineEn = {
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
       prompt_too_long: "A scene's description is longer than its model takes. Shorten it in the project or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
+      prompt_required: "A scene's model needs a description of the motion. Write one in the project or choose another model.",
       seed_not_supported: "A seed cannot be used yet. Remove it from the project.",
       reference_missing: "A reference picture or character was removed. Choose another or remove it in the project.",
       asset_not_usable: "A picture this project uses can no longer be used. Choose another in the project.",

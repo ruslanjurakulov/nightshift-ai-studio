@@ -82,6 +82,9 @@ def db():
     d = Db(sec_db.build(admin, name))
     with psycopg.connect(d.dsn) as c:
         sec_db.take_off_0259_params(c)
+        # 0272 (parameter parity) sits on 0228's creative_price, and 0228's replay and rollback refuse its body: this lab attacks 0228
+        # alone (0272 has its own, test_sec_param_parity.py).
+        sec_db.take_off_0272(c)
     d.su("insert into auth.users (id, email) values (%s,'a@x.io')", [U_A])
     d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0228')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@x.io','owner')", [ORG, U_A])
@@ -117,6 +120,9 @@ def bare():
     d = Db(sec_db.build(admin, name))
     with psycopg.connect(d.dsn) as c:
         sec_db.take_off_0259_params(c)
+        # 0272 (parameter parity) sits on 0228's creative_price, and 0228's replay and rollback refuse its body: this lab attacks 0228
+        # alone (0272 has its own, test_sec_param_parity.py).
+        sec_db.take_off_0272(c)
     try:
         yield d
     finally:
@@ -234,13 +240,13 @@ def test_rollback_and_replay(bare):
         assert c.execute(check).fetchone()[0] == 0
         c.execute(sec_db.rollback_0228_body())                           # twice: harmless
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0218, sec_db.CREATIVE_PRICE_0224)
-        sec_db.put_back_0228(c)
-        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
+        sec_db.put_back_0228(c)                                          # 0228, and 0272 on it (the lab's chain)
+        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0272)
         assert c.execute(check).fetchone()[0] > 0
-        sec_db.take_off_0218(c)                                          # the chain: 0228, 0224, then 0218 come off
+        sec_db.take_off_0218(c)                                          # the chain: 0272, 0228, 0224, then 0218 come off
         assert md5(c, CP) == sec_db.CREATIVE_PRICE_0208
-        sec_db.put_back_0218(c)                                          # and back on, 0228 last
-        assert md5(c, CP) == sec_db.CREATIVE_PRICE_0228
+        sec_db.put_back_0218(c)                                          # and back on, 0228 and then 0272 last
+        assert md5(c, CP) == sec_db.CREATIVE_PRICE_0272
         c.rollback()
 
 

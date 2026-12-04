@@ -403,6 +403,9 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   prompt_too_long: { status: 400, code: "prompt_too_long" },
   negative_prompt_not_supported: { status: 400, code: "negative_prompt_not_supported" },
   seed_not_supported: { status: 400, code: "seed_not_supported" },
+  // 0272: the model needs words for this tool (registry inputs.prompt_required), refused by the quote itself now, on every path. The
+  // same answer the web route gives before it asks the database (route-around promptRequiredRefusal).
+  prompt_required: { status: 422, code: "prompt_required" },
   not_a_member: { status: 403, code: "not_a_member" },
 };
 const NS409: Partial<Record<string, CreativeError>> = {

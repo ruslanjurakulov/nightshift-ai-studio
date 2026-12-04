@@ -1,0 +1,143 @@
+"""Migration 0272 (parameter parity) without a database: what the file is allowed to be.
+
+What would break without each pin:
+  * the end-state md5: 0228's creative_price is rebuilt here from 0228's own text, 0272's hunk is inserted at its anchor, and the fold
+    0272's guard uses (0248's: comments stripped, then white space folded) must give exactly the md5s the file accepts. A hunk edited
+    without updating the guard would make the live apply refuse; a guard edited without the hunk would accept a body nobody reviewed;
+  * the live md5 of main's creative_price (Atlas measured it on the live project, 2026-12-04) is 0228's body: the base 0272 names;
+  * no backslash anywhere in the migration or the rollback (the live apply path rewrites escapes: 0219's header);
+  * the rollback carries the SAME hunk text (it removes it by text), checks the base md5s, and leaves any other body alone;
+  * the file inserts one hunk into creative_price and touches nothing else (no creative_params_problem, no table, no grant);
+  * the registry states every rule the hunk reads, so a model on sale is refused before the hold, not after it.
+The database half (apply, replay, drift, rollback, and the parity of 3800+ cases) is tests/security/test_sec_param_parity.py.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+MIG = REPO / "supabase" / "migrations"
+FILE = MIG / "0272_param_parity.sql"
+ROLLBACK = REPO / "docs" / "sql" / "rollback_0272_param_parity.sql"
+TEXT = FILE.read_text(encoding="utf-8")
+RB = ROLLBACK.read_text(encoding="utf-8")
+
+ANCHOR = "  -- 0155: nor any shape the model does not list for this capability:"
+MARKER = "-- 0272 (parameter parity"
+#: (base, folded md5 before, folded md5 after). Base B is 0228 + 0265 (#988), measured in the security lab on 2026-12-04.
+BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "8d91114006869da1186185dff517dd4f"),
+         ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "0bdb994f7c7e46780dc5fb145a306324"))
+#: Atlas's live reading of main's creative_price, 2026-12-04: folded and raw md5(prosrc).
+LIVE = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")
+
+
+def fold(body: str) -> str:
+    """0248's fold: '[-][-][^\\n\\r]*' removed, then '[[:space:]]+' (ASCII white space in Postgres) to one space."""
+    return hashlib.md5(re.sub(r"[ \t\n\r\f\v]+", " ", re.sub(r"--[^\n\r]*", "", body)).encode()).hexdigest()
+
+
+def body_0228() -> str:
+    """creative_price's prosrc as 0228 writes it: the text inside its dollar quote, with 0218's regexes put back with a backslash."""
+    t = (MIG / "0228_music_per_request_price.sql").read_text(encoding="utf-8")
+    inner = t[t.index("execute replace($cp0228$") + len("execute replace($cp0228$"):t.index("$cp0228$, '@@0228_BACKSLASH@@'")]
+    return inner[inner.index("as $$") + 5:inner.rindex("$$")].replace("@@0228_BACKSLASH@@", chr(92))
+
+
+def hunk(text: str) -> str:
+    return text[text.index("$hunk$") + len("$hunk$"):text.rindex("$hunk$")]
+
+
+def code(text: str) -> str:
+    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("--"))
+
+
+class ParamParityMigration(unittest.TestCase):
+    def test_main_live_creative_price_is_0228s_body(self):
+        body = body_0228()
+        self.assertEqual((fold(body), hashlib.md5(body.encode()).hexdigest()), LIVE)
+
+    def test_the_hunk_at_the_anchor_gives_exactly_the_end_state_md5_on_0228s_body(self):
+        body = body_0228()
+        self.assertEqual(body.count(ANCHOR), 1, "the anchor is one line of 0155's, kept by 0228 (and by 0265)")
+        self.assertEqual(fold(body.replace(ANCHOR, hunk(TEXT) + ANCHOR)), BASES[0][2])
+
+    def test_the_guard_and_the_end_state_name_both_bases_and_nothing_else(self):
+        guard = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 found", TEXT)
+        self.assertIsNotNone(guard)
+        self.assertEqual(sorted(re.findall(r"'([0-9a-f]{32})'", guard.group(1))), sorted(h for _, b, a in BASES for h in (b, a)))
+        end = re.search(r"if h <> all \(array\[([^\]]*)\]\) then\s+raise exception '0272 end state", TEXT)
+        self.assertIsNotNone(end)
+        self.assertEqual(sorted(re.findall(r"'([0-9a-f]{32})'", end.group(1))), sorted(a for _, _, a in BASES))
+        # The guard and the end state read 0248's fold, the one Atlas checks live.
+        self.assertEqual(TEXT.count("regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
+                                    "'[[:space:]]+', ' ', 'g')"), 2)
+
+    def test_no_backslash_anywhere(self):
+        self.assertNotIn(chr(92), TEXT)
+        self.assertNotIn(chr(92), RB)
+
+    def test_it_inserts_one_marked_hunk_into_creative_price_and_touches_nothing_else(self):
+        c = code(TEXT).lower()
+        self.assertEqual(TEXT.count(MARKER), 3, "the hunk, the replay check and the Verify block")
+        self.assertEqual(hunk(TEXT).count(MARKER), 1)
+        self.assertIn("execute replace(body, anchor, hunk || anchor)", TEXT)
+        self.assertIn("if strpos(body, '-- 0272 (parameter parity') > 0 then", TEXT)
+        self.assertNotIn("creative_params_problem", c)
+        for word in ("create table", "alter table", "drop ", "grant ", "insert into", "update public.", "delete from", "create policy"):
+            self.assertNotIn(word, c, word)
+        self.assertEqual(re.findall(r"create or replace function", c), [])
+        self.assertIn("set local lock_timeout", c)
+        self.assertIn("revoke all on function public.creative_price(uuid, text, text, jsonb) from public, anon, authenticated, service_role", c)
+
+    def test_the_hunk_refuses_with_the_fix_named_and_reads_only_registry_fields(self):
+        h = hunk(TEXT)
+        for field in ("'aspect_ratios_by_capability' -> cap = '[]'::jsonb", "'limits' -> 'durations_s_by_capability'",
+                      "'limits' -> 'durations_s_by_resolution'", "'inputs' -> 'end_frame_required'", "'inputs' -> 'voice_required'",
+                      "'inputs' -> 'prompt_required'"):
+            self.assertIn(field, h)
+        for fix in ("remove the shape", "choose one of those lengths", "add an end frame", "name voice_id", "describe the motion or the shot"):
+            self.assertIn(fix, h)
+        self.assertIn("perform public.creative_refuse('prompt_required',", h)
+        # The blank test is the adapters': the zero-width characters MiniMax strips, built with chr(), not a backslash escape.
+        for piece in ("chr(8192) || '-' || chr(8205)", "chr(8288)", "chr(65279)"):
+            self.assertIn(piece, h)
+
+    def test_the_rollback_removes_the_same_hunk_and_checks_the_base(self):
+        self.assertEqual(hunk(RB), hunk(TEXT))
+        self.assertIn("execute replace(body, hunk, '')", RB)
+        for _, before, after in BASES:
+            self.assertIn(before, RB)
+            self.assertIn(after, RB)
+        self.assertIn("nothing changed", RB)
+        self.assertIn("raise notice", RB)
+
+    def test_the_registry_states_each_rule_on_the_models_measured(self):
+        models = {m["id"]: m for m in json.loads((REPO / "schemas" / "model_registry.json").read_text(encoding="utf-8"))["models"]}
+        for mid in ("minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite", "minimax-h3-max", "happyhorse-1.1", "vidu-q3-pro",
+                    "vidu-q3-turbo", "grok-imagine-video-1.5", "grok-imagine-video-1.5-lite", "seedance-2.5"):
+            self.assertEqual(models[mid]["aspect_ratios_by_capability"], {"i2v": []}, mid)       # G2
+        for mid in ("ltx-2.5-pro", "ltx-2.5-fast", "ltx-2.3-pro", "ltx-2.3-fast"):
+            self.assertEqual(models[mid]["inputs"]["prompt_required"], ["t2v", "i2v"], mid)    # G3
+        self.assertEqual(models["luma-ray-3.2"]["limits"]["durations_s_by_capability"], {"i2v": [5]})  # G4
+        self.assertIs(models["pika-pikaframes"]["inputs"]["end_frame_required"], True)          # G5
+        self.assertNotIn("i2v", models["wan-2.7"]["capabilities"])                               # G6
+        self.assertLessEqual(len(models["wan-2.7"]["api_documented"]["note"]), 300)
+        for mid in ("ltx-2.5-fast", "ltx-2.3-fast"):                                             # G7
+            self.assertEqual(models[mid]["limits"]["durations_s_by_resolution"], {"1440p": [6, 8, 10], "4k": [6, 8, 10]}, mid)
+        for mid in ("elevenlabs-v4", "elevenlabs-v3", "elevenlabs-multilingual-v2", "elevenlabs-flash-v2.5"):
+            self.assertEqual(models[mid]["inputs"]["voice_required"], ["tts"], mid)            # G8
+
+    def test_the_lab_puts_0272_back_last_after_0228(self):
+        sec = (REPO / "tests" / "security" / "sec_db.py").read_text(encoding="utf-8")
+        self.assertIn('MIGRATION_0272 = MIGRATIONS / "0272_param_parity.sql"', sec)
+        self.assertIn("take_off_0272(conn)", sec)
+        self.assertIn("put_back_0272(conn)", sec)
+
+
+if __name__ == "__main__":
+    unittest.main()

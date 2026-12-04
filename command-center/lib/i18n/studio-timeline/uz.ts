@@ -233,6 +233,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
       scene_too_long_for_model: "Sahna modeli yarata oladiganidan uzunroq. Uni qisqartiring yoki boshqa model tanlang.",
       prompt_too_long: "Sahna tavsifi uning modeli qabul qiladiganidan uzunroq. Uni loyihada qisqartiring yoki boshqa model tanlang.",
       negative_prompt_not_supported: "Sahnada uning modeli qabul qilmaydigan «nimadan qochish» matni bor. Uni olib tashlang yoki boshqa model tanlang.",
+      prompt_required: "Sahna modeliga harakat tavsifi kerak. Uni loyihada yozing yoki boshqa model tanlang.",
       seed_not_supported: "Seed hozircha ishlatib boʻlmaydi. Uni loyihadan olib tashlang.",
       reference_missing: "Namuna rasm yoki personaj oʻchirildi. Loyihada boshqasini tanlang yoki uni olib tashlang.",
       asset_not_usable: "Bu loyihadagi rasmdan endi foydalanib boʻlmaydi. Loyihada boshqasini tanlang.",

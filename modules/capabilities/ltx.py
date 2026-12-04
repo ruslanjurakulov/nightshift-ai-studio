@@ -116,6 +116,9 @@ class LtxVideoAdapter(SafeResultMixin, HttpAdapter):
     capabilities = (T2V, I2V)
     audio_capabilities = (T2V, I2V)          # ``generate_audio`` (default true on the vendor's side)
     resolution_capabilities = (T2V, I2V)     # always sent
+    #: _spec_problems refuses an empty prompt on both. The registry states it (inputs.prompt_required) so the quote refuses it first
+    #: (0272) and the Studio asks for words; modules/model_registry.py holds the two to each other.
+    prompt_required_capabilities = (T2V, I2V)
     result_hosts = RESULT_HOSTS
     #: vendor model -> sizes and the durations each resolution allows at 24 fps.
     SPECS = {

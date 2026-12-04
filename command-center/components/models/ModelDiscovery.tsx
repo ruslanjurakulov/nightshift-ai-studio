@@ -608,6 +608,8 @@ function ModelDetail({
   if (s.aspectRatios.length) settings.push([c.setShapes, vals(s.aspectRatios)]);
   for (const [cap, list] of Object.entries(s.aspectRatiosByCapability)) {
     if (list && list.length) settings.push([fmt(c.setShapesFor, { task: c.tasks[taskFor(cap as RegistryCapability, "all")] }), vals(list)]);
+    // 0272: an empty list is "no shape" for that tool (the clip keeps the picture's own), said rather than left out.
+    else if (list) settings.push([fmt(c.setShapesFor, { task: c.tasks[taskFor(cap as RegistryCapability, "all")] }), c.shapeOfPicture]);
   }
   if (s.imageSizes.length) settings.push([c.setSizes, vals(s.imageSizes)]);
   if (s.qualities.length) settings.push([c.setQuality, vals(s.qualities.map((q) => (q in c.quality ? c.quality[q as keyof Copy["quality"]] : q)))]);
