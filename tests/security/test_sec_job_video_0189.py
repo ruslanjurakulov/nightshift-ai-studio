@@ -1,8 +1,10 @@
-"""Migrations 0189 and 0255: get_job_status names the exact primary video, and list_videos lists newest first.
+"""Migrations 0189 and 0270: get_job_status names the exact primary video, and list_videos lists newest first.
 
 Attacks and failure modes pinned here:
   * a browser cannot set render_jobs.result_slug (it would point a job at a video it did not make), and the worker writes it once;
-  * a job names only a video of ITS OWN channel: a slug that exists in another organization's channel is never answered;
+  * a job names only a video of ITS OWN channel: an id the worker recorded that belongs to another organization's channel is
+    never answered (0270), and a browser cannot record one at all;
+  * a job names only the long video its own run acknowledged: never its Short, never an earlier run of the same topic (0270);
   * no slug recorded = NULL (never a guess from the newest video);
   * a held run (no published_at) is listed by when it was held, newest first, not by its id after every upload;
   * the helpers are not callable by any API role.
@@ -85,6 +87,46 @@ def test_reused_held_row_expires_the_previous_jobs_link(db, conn):
         assert answers(conn, second, token) == (held_id, held_id)
 
 
+def test_an_id_from_another_organizations_channel_is_never_answered(db, conn):
+    token = connect(db)["at"]
+    with as_superuser(conn, commit=False) as su:
+        su.rows("insert into public.videos (video_id, channel_id, slug, published_at, video_format) "
+                "values ('yt-in-b', 'chan-b', 'the-lost-colony', '2026-11-20', 'long')")
+        job = paid_job(conn, su)
+        finish(su, job, "yt-in-b")
+        assert answers(conn, job, token) == (None, None)
+
+
+def test_a_browser_cannot_record_the_primary_video(conn):
+    with as_superuser(conn, commit=False):
+        for cols in ({"result_video_id": "yt-someone-elses"}, {"result_held_at": "2026-11-20T10:00:00Z"}):
+            with kept(conn, CUSTOMER) as s:
+                out = queue(s, CHAN, {"duration": 30}, **cols)
+            assert not out.ok and out.sqlstate == "42501", out
+
+
+@pytest.mark.parametrize("change", [
+    # Another worker (the job was re-queued and re-claimed) cannot attach its receipt to this attempt.
+    "status='succeeded', worker_id='render-2'",
+    # Only a finishing success records a video: a failed job made none.
+    "status='failed'",
+    # A held id without the time that names its hold, and an upload id with one, are both refused.
+    "status='succeeded', result_held_at=null, video='run-0123456789abcdef0123'",
+    "status='succeeded', result_held_at='2026-11-20T10:00:00Z'",
+])
+def test_the_guard_refuses_any_other_write(conn, change):
+    with as_superuser(conn, commit=False) as su:
+        job = paid_job(conn, su)
+        assert su.run("update public.render_jobs set status='running', worker_id='render-1' where id=%s", [job]).ok
+        video = "yt-x"
+        if ", video=" in change:
+            change, video = change.split(", video=")
+            video = video.strip("'")
+        out = su.run(f"update public.render_jobs set result_slug='the-lost-colony', result_video_id=%s, {change} "
+                     "where id=%s", [video, job])
+        assert not out.ok and out.sqlstate == "42501", out
+
+
 @pytest.mark.parametrize("status", ["succeeded", "failed"])
 def test_slug_only_jobs_do_not_claim_a_matching_upload(db, conn, status):
     token = connect(db)["at"]
@@ -97,7 +139,7 @@ def test_slug_only_jobs_do_not_claim_a_matching_upload(db, conn, status):
 
 
 def test_the_final_receipt_can_be_retried_and_survives_migration_replay(conn):
-    migration = Path(__file__).resolve().parents[2] / "supabase/migrations/0255_render_job_primary_video.sql"
+    migration = Path(__file__).resolve().parents[2] / "supabase/migrations/0270_render_job_primary_video.sql"
     with as_superuser(conn, commit=False) as su:
         job = paid_job(conn, su)
         finish(su, job, "yt-original")
@@ -130,3 +172,17 @@ def test_held_runs_are_listed_newest_first_not_by_id(conn):
 def test_the_helpers_are_internal(conn, fn, role):
     with as_superuser(conn, commit=False) as su:
         assert su.value("select has_function_privilege(%s, %s, 'EXECUTE')", [role, fn]) is False
+
+
+def test_the_0270_rollback_gives_0189s_reader_back_and_0270_applies_again(conn):
+    repo = Path(__file__).resolve().parents[2]
+    rollback = (repo / "docs/sql/rollback_0270_render_job_primary_video.sql").read_text(encoding="utf-8")
+    migration = (repo / "supabase/migrations/0270_render_job_primary_video.sql").read_text(encoding="utf-8")
+    fingerprint = ("select md5(regexp_replace(prosrc, '\\s+', ' ', 'g')) from pg_proc "
+                   "where oid = 'public.render_job_video_id(public.render_jobs)'::regprocedure")
+    with as_superuser(conn, commit=False) as su:
+        su.conn.execute("\n".join(ln for ln in rollback.splitlines() if ln.strip() not in ("begin;", "commit;")))
+        assert su.value(fingerprint) == "09646e55258e153d277f40e7bf03f1c3"
+        assert su.value("select count(*) from pg_trigger where tgname = 'render_jobs_primary_result_guard'") == 0
+        su.conn.execute(migration)
+        assert su.value(fingerprint) == "a7dacbe13554039513d5cc3eca3e4058"

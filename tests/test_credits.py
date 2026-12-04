@@ -478,9 +478,9 @@ class WorkerCredits(unittest.TestCase):
         fake.capture = lambda ref, amount: order.append("capture") or amount
         real_finish = FakeQueue.finish
 
-        def finish(self_q, job_id, worker_id, status, error):
+        def finish(self_q, job_id, worker_id, status, error, **kw):
             order.append("finish")
-            return real_finish(self_q, job_id, worker_id, status, error)
+            return real_finish(self_q, job_id, worker_id, status, error, **kw)
         with mock.patch.object(FakeQueue, "finish", finish):
             self.run_one(job(), fake, [entry("tts_characters", 5000)])
         self.assertEqual(order, ["capture", "finish"])
@@ -492,9 +492,9 @@ class WorkerCredits(unittest.TestCase):
         fake.release = lambda ref: order.append("release") or 40.0
         real_finish = FakeQueue.finish
 
-        def finish(self_q, job_id, worker_id, status, error):
+        def finish(self_q, job_id, worker_id, status, error, **kw):
             order.append("finish")
-            return real_finish(self_q, job_id, worker_id, status, error)
+            return real_finish(self_q, job_id, worker_id, status, error, **kw)
         with mock.patch.object(FakeQueue, "finish", finish):
             self.run_one(job(), fake)
         self.assertEqual(order, ["release", "finish"])
@@ -626,9 +626,9 @@ class WorkerCredits(unittest.TestCase):
                 fake.release = lambda ref: order.append("release") or 40.0
                 real_finish = FakeQueue.finish
 
-                def finish(self_q, job_id, worker_id, status, error):
+                def finish(self_q, job_id, worker_id, status, error, **kw):
                     order.append("finish")
-                    return real_finish(self_q, job_id, worker_id, status, error)
+                    return real_finish(self_q, job_id, worker_id, status, error, **kw)
                 with mock.patch.object(FakeQueue, "finish", finish):
                     self.run_one(job(), fake, **kw)
                 self.assertEqual(order, ["release", "finish"])

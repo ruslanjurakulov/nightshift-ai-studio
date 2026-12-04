@@ -344,19 +344,18 @@ class QueueClient:
             logger.warning("job %s: update failed (%s)", job_id, type(e).__name__)
             return None
         if r.status_code >= 300:
-            # A new worker can be deployed ahead of its migration. A missing
-            # receipt column is a definite rejection: finish without an ID.
-            if r.status_code == 400 and "result_video_id" in values:
-                try:
-                    problem = r.json()
-                except ValueError:
-                    problem = {}
-                if isinstance(problem, dict) and problem.get("code") == "PGRST204" and any(
-                    f"'{col}'" in str(problem.get("message", "")) for col in ("result_held_at", "result_video_id", "result_slug")
-                ):
-                    logger.warning("job %s: primary result columns unavailable; finishing without a video ID", job_id)
-                    terminal = {k: v for k, v in values.items() if not k.startswith("result_")}
-                    return self._patch_mine(job_id, worker_id, terminal)
+            # The result columns are bookkeeping; the terminal status is not. A finish that carries them can be refused
+            # for a reason that has nothing to do with the job: a worker deployed ahead of 0270 (PGRST204, no such
+            # column), or a guard trigger (0189 result_slug written once, 0270 write-once receipt). Left as a failed
+            # update, the job would stay "running" after its credits were captured, be re-queued, and refuse the same
+            # write again on every attempt. So shed the identity and finish: the job reads video_id NULL, "not known".
+            if 400 <= r.status_code < 500:
+                shed = (("result_video_id", "result_held_at") if any(k in values for k in ("result_video_id", "result_held_at"))
+                        else ("result_slug",) if "result_slug" in values else ())
+                if shed:
+                    logger.warning("job %s: the update with %s was refused (HTTP %s); finishing without it",
+                                   job_id, "/".join(shed), r.status_code)
+                    return self._patch_mine(job_id, worker_id, {k: v for k, v in values.items() if k not in shed})
             logger.warning("job %s: update failed: HTTP %s", job_id, r.status_code)
             return None
         return bool(r.json())
@@ -1075,18 +1074,26 @@ class Worker:
         try:
             receipt = json.loads(self._result_path(job["id"]).read_text(encoding="utf-8"))
             slug, video_id, held_at = receipt.get("slug"), receipt.get("video_id"), receipt.get("held_at")
-            if not (isinstance(slug, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}", slug)
-                    and isinstance(video_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", video_id)):
+            if not (isinstance(slug, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,199}", slug)):
                 return None
             # An older worker may have recorded a different slug before it
             # lost this job. Its write-once slug cannot identify this attempt.
             if job.get("result_slug") not in (None, slug):
                 return None
+            # A run that rendered but acknowledged no primary video (its held row could not be written, Supabase off)
+            # still reports its slug, as 0189 did: the Studio's run page (lib/server/run-video.ts) finds the video by it.
+            if not (isinstance(video_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", video_id)):
+                return {"result_slug": slug}
             if re.fullmatch(r"run-[0-9a-f]{20}", video_id):
-                if not isinstance(held_at, str) or datetime.fromisoformat(held_at).tzinfo is None:
-                    return None
+                # A held id is reused by every run of the topic: only its exact held_at names this run's hold.
+                try:
+                    zoned = isinstance(held_at, str) and datetime.fromisoformat(held_at).tzinfo is not None
+                except ValueError:
+                    zoned = False
+                if not zoned:
+                    return {"result_slug": slug}
             elif held_at is not None:
-                return None
+                return {"result_slug": slug}
             return {"result_slug": slug, "result_video_id": video_id, "result_held_at": held_at}
         except (OSError, ValueError, AttributeError):
             return None

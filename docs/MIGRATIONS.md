@@ -2113,18 +2113,6 @@ confirmation (email of 2026-11-17/18), which covers the web studio and our MCP c
 - **Undo.** `docs/sql/rollback_0189_job_video_and_list_order.sql` (owner-applied): the three earlier bodies back verbatim; the
   `result_slug` column and its values stay.
 
-### Exact primary video identity (0255)
-
-Apply `0255_render_job_primary_video.sql` after 0189. The REST and MCP job status readers share
-`render_job_video_id`. The worker now records the primary upload ID, or the acknowledged held ID and
-its exact `held_at`, when it marks a daily render successful. The video ID appears after the matching
-long video is visible in the same channel. Overwriting or promoting a held row makes its old link
-expire. Historical jobs with only a topic slug return `null`.
-
-Deploying the migration first allows existing workers to finish normally. A new worker running
-ahead of the migration still finishes the job and records no link when the result columns are absent.
-The SQL change can stay in place if the worker is rolled back.
-
 ## The probe log names a refused plan (0190)
 
 0190 (`0190_probe_error_plan_required.sql`) is **live on apply**: it replaces ONE check constraint, `model_probe_runs_error_code_check`
@@ -3611,3 +3599,23 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## 0270 — A job names the exact primary video its run made (BR-LIVE-05)
+
+`0270_render_job_primary_video.sql` needs 0003, 0016 and 0189. It refuses to apply over a `render_job_video_id` body that is
+neither 0189's nor its own.
+
+- **Why.** 0189 resolved a job's video by channel and topic slug. A slug names a topic, not a run: a second job of the same topic
+  named the first job's upload, and a run's own Short could be named instead of its long video (`api_get_job`, `oauth_get_job`,
+  MCP `get_job_status`).
+- **Change.** Two columns on `render_jobs`: `result_video_id` (the upload id, or the held row's `run-` id) and `result_held_at`
+  (the held row's exact `held_at`, held ids only). The queue worker writes them once, in the same update that marks the job
+  succeeded; a trigger refuses every other write, including any from a browser. `render_job_video_id` now answers only that exact
+  row, in the job's own channel, long format, no parent; an upload only when the row is an upload, a hold only at that `held_at`.
+- **What reads null.** A job still running or failed; a job finished before 0270 (slug only); an upload the mirror has not
+  written yet (the id appears once it does); a held row that was held again or promoted since (it is no longer this run's cut).
+- **Not changed.** Who may see a job or a video, every price, hold and capture, every publish and privacy rule.
+- **Rollout.** Apply 0270 before deploying the worker. A worker ahead of it still finishes its jobs: when the update with the
+  result columns is refused, it finishes the job without them (no video id). The SQL can stay if the worker is rolled back.
+- **Undo.** `docs/sql/rollback_0270_render_job_primary_video.sql` (owner-applied): 0189's `render_job_video_id` back verbatim and
+  the write guard dropped; both columns and their values stay.
