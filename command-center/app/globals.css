@@ -1919,6 +1919,11 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   outline-offset: 2px;
   border-radius: var(--ds-r-chip);
 }
+/* Focused AND chosen: the select glow would fill the 2px gap between the key and the ring (in dark: ring, 1px gap, the glow's
+   1px spread, the edge, read as one lime band). While the ring is drawn, the mark is the key's own edge alone. */
+.ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible { box-shadow: none; }
+.ns-chip[data-radio][data-on="true"]:has(:focus-visible) { box-shadow: none; }
+.ns-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible { box-shadow: inset 0 0 0 1px var(--ds-focus); }
 /* The Studio's segment keys are 40px targets on a mouse too (Pixel audit, 2026-11-13: 36px), 44px under a finger (below); a chip already is (--ns-chip-h). */
 .studio-seg > button { min-height: 40px; }
 /* A setting with more values than fit as keys (a model with 16 lengths): the same frame, one select. */
@@ -2476,6 +2481,9 @@ html:has(.lp-root) { scroll-behavior: smooth; }
 .ns-chip[data-plain="true"][data-tone="lit"]:hover { color: var(--ds-focus); border-color: var(--ds-focus); }
 .ns-chip[data-tone="warn"],
 .ns-chip[data-plain="true"][data-tone="warn"]:hover { color: var(--ds-warning); border-color: var(--ds-warning); }
+/* status: a good state that nobody chose (approved, ready, a bonus): the success colour, never the selection lime. */
+.ns-chip[data-tone="status"],
+.ns-chip[data-plain="true"][data-tone="status"]:hover { color: var(--ds-success); border-color: var(--ds-success); }
 .ns-chip[data-tone] > .ns-chip-count { color: inherit; }
 
 /* Panel: three roles — flat (a hairline rack face), sunken (a well for a
@@ -2522,6 +2530,22 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   .studio-seg > button,
   .studio-seg-select > select { min-height: 44px; }
 }
+/* A phone: the large switch's keys in Russian or Uzbek are wider than the screen (357px of keys in a 258px groove at 390px,
+   2026-11-28), and a key that overflows its groove cannot be read or reached. The groove scrolls sideways instead, without a
+   visible bar; the keys keep their width. It clips, so it leaves room for the focus ring: 6px of padding holds the 3px ring
+   2px off a key, and scroll-padding keeps that room when arrow keys scroll a key into view. */
+@media (max-width: 40rem) {
+  .ns-seg {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 6px;
+    scroll-padding-inline: 6px;
+  }
+  .ns-seg::-webkit-scrollbar { display: none; }
+  .ns-seg > button { flex: none; }
+}
 
 /* A chip that is a radio's label (the editor's speed, transition and caption
    position choices): the same key and pilot lamp as a toggle chip, lit when its
@@ -2566,8 +2590,9 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ds-focus) 25%, transparent);
 }
 /* The radio inside is what takes focus: the label draws the same ring as a focused chip (it was a 2px blue one,
-   which read as "the machine" and was thinner than every other ring in the app). */
-.ns-chip[data-radio]:focus-within { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
+   which read as "the machine" and was thinner than every other ring in the app). Only for keyboard focus: :focus-within
+   also matched a mouse click, which then looked focused. */
+.ns-chip[data-radio]:has(:focus-visible) { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .ns-chip[data-radio][data-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 @media (pointer: coarse), (max-width: 40rem) {
   .ns-chip[data-radio] { min-height: 44px; }

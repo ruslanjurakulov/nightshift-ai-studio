@@ -26,8 +26,12 @@ export function Chip({
   pressed?: boolean;
   /** A readout, not a key: drawn as a chip but not a button (a count of what is attached). */
   plain?: boolean;
-  /** `lit`: the current or chosen one (the lime selection mark). `warn`: needs attention (the warning colour). Words still say what it is. */
-  tone?: "lit" | "warn";
+  /**
+   * `lit`: the current or chosen one (the lime selection mark), and only that. `warn`: needs attention (the warning colour).
+   * `status`: a good state that is not a choice (approved, ready, a bonus): the success colour, so lime keeps meaning "a person
+   * chose this". Words still say what it is.
+   */
+  tone?: "lit" | "warn" | "status";
   /** A real count beside the name (references attached, results in a filter). */
   count?: number | null;
   icon?: ReactNode;

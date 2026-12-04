@@ -180,9 +180,9 @@ main:has([data-studio-canvas]) {
 @media (max-width: 1023px) {
   .cv-root:not(.is-flow) { height: calc(100dvh - var(--cv-top, 60px) - 72px - env(safe-area-inset-bottom)); }
 }
-:is(.cv-root, .cv-tok) :focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+:is(.cv-root, .cv-tok) :focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 /* The palette input drops its own ring so the row needs a visible focus boundary. */
-.cv-pi:has(input:focus-visible) { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+.cv-pi:has(input:focus-visible) { outline: 3px solid var(--ds-focus); outline-offset: -3px; }
 .cv-pi input:focus-visible { outline: none; }
 .cv-tok { font-size: 14px; line-height: 1.45; color: var(--text); }
 .cv-root kbd,
@@ -354,6 +354,9 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 }
 .cv-seg a[aria-current="page"],
 .cv-seg button[aria-pressed="true"] { color: var(--text); background: var(--console); box-shadow: var(--lift-1); }
+/* The mode a person chose (select / hand) carries the lime mark as the key's own inner edge; a link to the current page is a
+   place, not a choice, and keeps the raised plate alone. */
+.cv-seg button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--ds-focus), var(--lift-1); }
 .cv-seg button[aria-disabled="true"] { color: var(--faint); cursor: not-allowed; }
 .cv-seg button:disabled { color: var(--faint); cursor: not-allowed; }
 .cv-search { min-width: 0; }
@@ -376,7 +379,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   white-space: nowrap;
 }
 .cv-kbtn:hover:not(:disabled) { background: var(--key-hi); }
-.cv-kbtn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--ds-focus) 40%, transparent); background: var(--ds-select-soft); color: var(--ds-focus); }
+/* The pressed edge is the full lime: at 40% it measured 1.88:1 on white, under the 3:1 a control's mark needs. */
+.cv-kbtn[aria-pressed="true"] { border-color: var(--ds-focus); background: var(--ds-select-soft); color: var(--ds-focus); }
 .cv-kbtn.is-icon { width: 40px; padding: 0; }
 .cv-kbtn.is-primary { color: #fff; border-color: transparent; background: var(--grad); }
 /* A key that cannot be pressed looks it: grey, not a paler violet. */
@@ -441,7 +445,9 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-lamp.is-run { background: var(--run); box-shadow: 0 0 10px var(--run-glow); }
 .cv-lamp.is-live { animation: cv-breathe 1.6s ease-in-out infinite alternate; }
 .cv-lamp.is-fail { background: var(--tally); }
-.cv-lamp.is-warn { background: transparent; border: 2px solid var(--amber); }
+/* --amber is the canvas's lime (line 32), the selection's colour: a warning, a step that needs a person, and a drag in progress
+   take their own colours, so lime on the canvas only ever means "a person chose this". */
+.cv-lamp.is-warn { background: transparent; border: 2px solid var(--ds-warning); }
 .cv-lamp.is-idle { background: transparent; border: 2px solid var(--lamp-off); }
 @keyframes cv-breathe { from { opacity: 0.55; } to { opacity: 1; } }
 
@@ -516,7 +522,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   pointer-events: none;
 }
 @keyframes cv-flow { to { stroke-dashoffset: -18; } }
-.cv-ghost { fill: none; stroke: var(--amber); stroke-width: 2px; stroke-dasharray: 4 6; }
+.cv-ghost { fill: none; stroke: var(--run); stroke-width: 2px; stroke-dasharray: 4 6; }
 
 /* ── nodes ────────────────────────────────────────────────────────────────── */
 .cv-node {
@@ -536,14 +542,14 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-node.s-working,
 .cv-node.s-queued { box-shadow: 0 0 0 1px var(--violet-light), 0 26px 50px -16px var(--violet-light), var(--lift-2); }
 .cv-node.s-failed { border-color: color-mix(in srgb, var(--tally) 60%, transparent); }
-.cv-node.s-needs { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.cv-node.s-needs { border-color: color-mix(in srgb, var(--ds-warning) 70%, transparent); }
 .cv-node.s-closed { opacity: 0.78; }
 /* Selected: a person's mark, the app's one selection lime (--ds-focus, app/tokens.css; SYSTEM.md §4): the card's own edge,
    a soft band and the select glow. The focus ring is drawn outside it with a gap, so the two differ by shape. */
 .cv-node.is-sel { border-color: var(--ds-focus); box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--ds-glow-select), var(--lift-2); }
 .cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), 0 26px 50px -16px var(--violet-light); }
-.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--amber), var(--lift-3); }
-.cv-node.is-drop { border-color: var(--amber); outline: 2px dashed var(--amber); outline-offset: 4px; }
+.cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--run), var(--lift-3); }
+.cv-node.is-drop { border-color: var(--run); outline: 2px dashed var(--run); outline-offset: 4px; }
 /* The title bar is the handle. */
 .cv-nh { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 12px 8px; cursor: grab; }
 .cv-node.is-dragging .cv-nh { cursor: grabbing; }
@@ -636,7 +642,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-port.t-audio::before { width: 14px; height: 13px; box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .cv-port:hover::before { outline: 2px solid var(--pc); outline-offset: 3px; }
 .react-flow__handle.cv-port.connectingto::before,
-.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--amber); outline-offset: 4px; }
+.react-flow__handle.cv-port.valid::before { outline: 2px solid var(--run); outline-offset: 4px; }
 .cv-port > span { pointer-events: none; }
 
 /* ── minimap: glass, in a corner Fit keeps clear, collapsible ─────────────── */
@@ -702,7 +708,7 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-deck::-webkit-scrollbar { display: none; }
 .cv-deck .cv-kbtn:not(.is-primary) { border-color: transparent; background: transparent; }
 .cv-deck .cv-kbtn:not(.is-primary):hover:not(:disabled) { background: var(--key); }
-.cv-deck .cv-kbtn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--ds-focus) 40%, transparent); background: var(--ds-select-soft); }
+.cv-deck .cv-kbtn[aria-pressed="true"] { border-color: var(--ds-focus); background: var(--ds-select-soft); }
 .cv-deck .cv-kbtn:disabled { background: transparent; }
 .cv-deck .cv-seg { height: 40px; padding: 2px; border-color: transparent; background: var(--key); }
 .cv-deck .cv-seg button { min-height: 34px; width: 36px; padding: 0; justify-content: center; }
@@ -1542,10 +1548,12 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 }
 .cv-master.is-made .cv-master-btn { border: 1px solid color-mix(in srgb, var(--go) 60%, var(--rule)); border-left: 2px solid var(--go); background: color-mix(in srgb, var(--go) 10%, var(--key)); }
 .cv-master.s-fail .cv-master-btn { border: 1px solid var(--tally); background: color-mix(in srgb, var(--tally) 10%, transparent); }
-/* Selected: the key's own inner edge and the select glow; the outline 2px outside is the keyboard's (below). Both lime, so
-   they differ by shape, and a made master keeps its green edge under the mark. */
-.cv-master.is-sel .cv-master-btn { box-shadow: inset 0 0 0 2px var(--ds-focus), var(--ds-glow-select); }
-.cv-master-btn:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+/* Selected: the key's own inner edge, on an overlay: the arrival glow (.is-new, cv-master-in) animates the key's box-shadow and
+   used to wipe the mark for 1.2s. The outline 2px outside is the keyboard's (below), with a clean gap: both lime, so they differ
+   by shape, and a made master keeps its green edge under the mark. */
+.cv-master.is-sel .cv-master-btn { position: relative; }
+.cv-master.is-sel .cv-master-btn::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
+.cv-master-btn:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .cv-master-art { flex: none; width: 56px; height: 32px; overflow: hidden; border-radius: 5px; background: var(--film); }
 .cv-master-art img { width: 100%; height: 100%; object-fit: cover; }
 .cv-master-txt { display: grid; gap: 2px; min-width: 0; line-height: 1.25; }
@@ -1553,11 +1561,13 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-master-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; color: var(--dim); font-size: 13px; }
 .cv-master-st { overflow-wrap: anywhere; }
 .cv-master-act { min-width: 0; font-size: 13px; }
-/* Selected: the pill's own inner edge in lime, a soft band and the glow outside. Not an outline, and not a ring flush with the
-   edge: the focus ring is a 2px outline 2px off the pill, and a flush 2px ring ran straight into it (measured: one 4px band
-   when a selected pill was focused). Inside, the two stay apart. The border is the pill's status, so it is left alone. */
-.cv-pill.is-sel { box-shadow: inset 0 0 0 2px var(--ds-focus), 0 0 0 4px var(--ds-select-soft), var(--ds-glow-select); z-index: 2; }
-.cv-pill:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: 2px; }
+/* Selected: the pill's own inner edge in lime, on an overlay above the picture (.cv-pill-art sits 1px over the left edge and
+   covered an inset shadow there) and out of reach of the arrival glow (.is-new animates the pill's box-shadow). Outside, only a
+   soft glow, and none while the keyboard's ring is drawn, so the ring keeps a clean 2px gap. The border is the pill's status. */
+.cv-pill.is-sel { box-shadow: 0 0 16px -6px var(--ds-focus); z-index: 2; }
+.cv-pill.is-sel::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
+.cv-pill.is-sel:focus-visible { box-shadow: none; }
+.cv-pill:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 2px; }
 .cv-pill-art { flex: none; align-self: stretch; width: 64px; margin: 3px 0 3px -1px; overflow: hidden; border-radius: 5px; background: var(--film); }
 .cv-pill-art img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .cv-pill-ic { flex: none; width: 15px; height: 15px; margin-left: 4px; opacity: 0.85; }
@@ -1619,6 +1629,8 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) {
   .cv-fly { display: none; }
   .cv-pill.is-working::after { animation: none; }
+  /* The arrival glow is motion too: the pill simply appears. */
+  .cv-pill.is-new { animation: none; }
 }
 /* A laptop beside the Nightshift AI panel: the heads narrow first. */
 @container (max-width: 720px) {

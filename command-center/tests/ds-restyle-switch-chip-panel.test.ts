@@ -1,6 +1,10 @@
+// @vitest-environment jsdom
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Chip } from "@/components/ui/Chip";
 
 /**
  * The shared switch, chip and panel (components/ui/SegmentedSwitch, Chip, Panel) drawn from the --ds-* tokens
@@ -11,6 +15,12 @@ import { describe, expect, it } from "vitest";
  *   selection colour was meant to move);
  * - a selected key that looks like a focused one (both are lime, so they must differ by shape);
  * - a chip or segment key that shrinks below a thumb on a phone.
+ *
+ * tests/fixtures/studio-composer-rules.json (re-included in the root .gitignore) was generated once: every .studio-chip /
+ * .studio-seg rule of the four stylesheets below, read from origin/main at 4f1e2a709 with `rules()` from this file, keyed
+ * "<file> [<at-rule> ]<selector>", with ONE change applied in rules whose selector has [aria-pressed="true"]:
+ * var(--ns-amber) / var(--ns-amber-ink) -> var(--ds-focus), var(--ns-select) -> var(--ds-select-soft). To regenerate: check that
+ * commit's files out, run the same walk over them, apply that swap, JSON.stringify(…, null, 1).
  */
 
 const ROOT = process.cwd();
@@ -138,7 +148,9 @@ describe("selection and focus are both lime, so they differ by shape", () => {
     // Focus draws no edge or glow of its own, so it can never be read as "chosen".
     expect(focus!.decls.join("; ")).not.toMatch(/box-shadow|border-color|background/);
 
-    const radioFocus = all.find((r) => r.sels.includes(".ns-chip[data-radio]:focus-within"))!;
+    // Keyboard focus only: :focus-within also matched a mouse click on the radio.
+    expect(all.some((r) => r.sels.includes(".ns-chip[data-radio]:focus-within"))).toBe(false);
+    const radioFocus = all.find((r) => r.sels.includes(".ns-chip[data-radio]:has(:focus-visible)"))!;
     expect(radioFocus.decls).toEqual(["outline: 3px solid var(--ds-focus)", "outline-offset: 2px"]);
   });
 
@@ -228,10 +240,6 @@ describe("one selection colour across the app: lime, never amber", () => {
     // The composer's segment key in globals.css: every app page overrides it (app-redesign.css, app-glass.css: the lime line),
     // and the composer fixture above pins it as it was.
     '.studio-seg > button[aria-pressed="true"]': "overridden in the app, pinned",
-    // The design system's own switch (tokens.css) is the primary blue by its spec; it is not one of the amber states.
-    '.ds-toggle[aria-checked="true"]': "the ds switch's spec",
-    // A selected card that is also being made: the selection is the lime inner edge, the blue band is the job running.
-    ".lv-card.is-selected.is-working": "machine state beside the lime mark",
   };
 
   const seen = new Set<string>();
@@ -269,10 +277,14 @@ describe("one selection colour across the app: lime, never amber", () => {
       ["components/studio-canvas/studio-canvas.css", ".cv-node.is-sel"],
       ["components/studio-canvas/studio-canvas.css", ".cv-fcard.is-sel"],
       ["components/studio-canvas/studio-canvas.css", ".cv-pill.is-sel"],
-      ["components/studio-canvas/studio-canvas.css", ".cv-master.is-sel .cv-master-btn"],
+      ["components/studio-canvas/studio-canvas.css", ".cv-master.is-sel .cv-master-btn::after"],
+      ["components/studio-canvas/studio-canvas.css", ".cv-pill.is-sel::before"],
+      ["components/studio-canvas/studio-canvas.css", '.cv-seg button[aria-pressed="true"]'],
+      ["components/films/films.css", '.fs-pic[aria-pressed="true"]::after'],
+      ["app/tokens.css", '.ds-toggle[aria-checked="true"]'],
       ["components/studio-canvas/studio-canvas.css", '.cv-kbtn[aria-pressed="true"]'],
-      ["components/studio-timeline/studio-timeline.css", ".tl-clip.is-sel"],
-      ["components/studio-live/studio-live.css", ".lv-card.is-selected"],
+      ["components/studio-timeline/studio-timeline.css", ".tl-root .tl-lane .tl-clip.is-sel"],
+      ["components/studio-live/studio-live.css", ".lv-card.is-selected::before"],
       ["components/studio/desk.css", '.desk-strip-frame[aria-pressed="true"]'],
       ["components/studio/desk.css", '.desk-tool[aria-selected="true"]'],
       ["components/studio/studio-home.css", '.sc-pill[aria-pressed="true"]'],
@@ -317,11 +329,12 @@ describe("one selection colour across the app: lime, never amber", () => {
     expect(out).toEqual([]);
     // Where the focus ring sits 2px off the element, a 2px lime ring flush with the edge runs straight into it (one 4px band on a
     // focused, selected pill, measured in Chromium): those selections are drawn inside the element.
+    // Those marks sit on an overlay (a pseudo-element above the picture, out of reach of state rules and arrival animations).
     const first = (f: string, sel: string) => rules(read(f)).find((r) => r.sels.includes(sel))!.decls.find((d) => d.startsWith("box-shadow:"))!;
-    expect(first("components/studio-canvas/studio-canvas.css", ".cv-pill.is-sel")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
-    expect(first("components/studio-timeline/studio-timeline.css", ".tl-clip.is-sel")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--sel\)/);
-    expect(first("components/studio-canvas/studio-canvas.css", ".cv-master.is-sel .cv-master-btn")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
-    expect(first("components/studio-live/studio-live.css", ".lv-card.is-selected")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
+    expect(first("components/studio-canvas/studio-canvas.css", ".cv-pill.is-sel::before")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
+    expect(first("components/studio-canvas/studio-canvas.css", ".cv-master.is-sel .cv-master-btn::after")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
+    expect(first("components/studio-live/studio-live.css", ".lv-card.is-selected::before")).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\)/);
+    expect(first("components/films/films.css", '.fs-pic[aria-pressed="true"]::after')).toMatch(/^box-shadow: inset 0 0 0 2px var\(--ds-focus\), inset 0 0 0 4px var\(--ds-on-select\)/);
   });
 
   it("the lime reads as text and takes its own ink: light #406a00, dark #c8ff2e, the same as --ds-select", () => {
@@ -331,5 +344,174 @@ describe("one selection colour across the app: lime, never amber", () => {
     expect(focus).toEqual(["#406a00", "#c8ff2e", "#c8ff2e"]);
     // --ds-select is held to 4.5:1 as text on all four grounds (ds-tokens.test.tsx); the lit chip's words are --ds-focus.
     expect(focus).toEqual(select);
+  });
+});
+
+/**
+ * The cascade, for real: which rule wins a property on an element (or its ::before / ::after), by specificity and then order.
+ * jsdom matches the selectors; the specificity is counted here (ids; classes, attributes and pseudo-classes, with :not/:is/:has
+ * taking their argument's and :where nothing; elements). Enough for these stylesheets, and it catches a state rule that
+ * out-ranks the selection, which reading "the first box-shadow" cannot.
+ */
+function specificity(sel: string): [number, number, number] {
+  let s = sel.replace(/::?(before|after)\b/g, "");
+  let a = 0, b = 0, c = 0;
+  s = s.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, "");
+  const inner: string[] = [];
+  s = s.replace(/:(?:not|is|has)\(((?:[^()]|\([^()]*\))*)\)/g, (_m, arg: string) => {
+    inner.push(arg);
+    return "";
+  });
+  for (const arg of inner) {
+    const best = arg.split(/,(?![^(]*\))/).map((x) => specificity(x.trim())).sort((x, y) => y[0] - x[0] || y[1] - x[1] || y[2] - x[2])[0];
+    a += best[0]; b += best[1]; c += best[2];
+  }
+  a += (s.match(/#[\w-]+/g) ?? []).length;
+  b += (s.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) ?? []).length;
+  c += (s.replace(/\[[^\]]+\]/g, "").match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+  return [a, b, c];
+}
+function winner(files: string[], html: string, target: string, pseudo: "" | "::before" | "::after", prop: string) {
+  document.body.innerHTML = html;
+  const el = document.querySelector(target)!;
+  let best: { spec: [number, number, number]; order: number; decl: string; sel: string } | null = null;
+  let order = 0;
+  for (const f of files) {
+    for (const r of rules(read(f))) {
+      if (r.at.startsWith("@media") || r.at.startsWith("@supports") || r.at.startsWith("@container")) continue;
+      for (const sel of r.sels) {
+        order++;
+        const p = (sel.match(/::?(before|after)$/) ?? [""])[0].replace(/^:(?!:)/, "::");
+        if (p !== pseudo) continue;
+        const bare = sel.replace(/::?(before|after)$/, "").replace(/:(hover|focus-visible|focus|active)\b/g, "§");
+        if (bare.includes("§")) continue;
+        let ok = false;
+        try {
+          ok = el.matches(bare);
+        } catch {
+          ok = false;
+        }
+        if (!ok) continue;
+        const decl = [...r.decls].reverse().find((d) => d.startsWith(`${prop}:`));
+        if (!decl) continue;
+        const spec = specificity(sel);
+        const beats = !best || spec[0] - best.spec[0] || spec[1] - best.spec[1] || spec[2] - best.spec[2] || 1;
+        if (!best || (typeof beats === "number" && beats > 0)) best = { spec, order, decl, sel };
+      }
+    }
+  }
+  return best;
+}
+
+describe("the timeline's selected clip shows its mark in every state, bright on the navy clip", () => {
+  const FILES = ["components/studio-canvas/studio-canvas.css", "components/studio-timeline/studio-timeline.css"];
+  const clip = (cls: string) =>
+    `<div class="cv-root tl-root"><div class="tl-lane"><div id="c" class="tl-clip ${cls}"><div class="tl-thumbs"></div><span class="tl-lb">x</span></div></div></div>`;
+
+  it.each(["is-v1 is-sel", "is-v1 is-short is-sel", "is-v1 is-draft is-sel", "is-v1 is-draft is-short is-sel", "is-c1 is-sel", "is-a1 is-sel"])(
+    "a %s clip: the winning ::after paints the two-tone edge",
+    (cls) => {
+      const w = winner(FILES, clip(cls), "#c", "::after", "box-shadow");
+      expect(w, cls).not.toBeNull();
+      expect(w!.decl).toBe("box-shadow: inset 0 0 0 2px var(--tl-mark), inset 0 0 0 3px var(--tl-mark-ink)");
+      const z = winner(FILES, clip(cls), "#c", "::after", "z-index")!;
+      // Above the thumbnails (no z-index, painted in order) and the label (z-index 2).
+      expect(parseInt(z.decl.split(":")[1])).toBeGreaterThan(2);
+    },
+  );
+
+  it("an unselected short clip still has no mark (the overlay is the selection's only)", () => {
+    expect(winner(FILES, clip("is-v1 is-short"), "#c", "::after", "box-shadow")).toBeNull();
+  });
+
+  it("the edge is the bright lime in both themes (the clips are navy in both), with its dark ink inside", () => {
+    const css = read("components/studio-timeline/studio-timeline.css");
+    expect([...css.matchAll(/--tl-mark:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#c8ff2e"]);
+    expect([...css.matchAll(/--tl-mark-ink:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#0a1200"]);
+    // The V1 clip's top: rgb(47 139 255 / 0.35) over the film #03050b, about #123460. #406a00 (light --sel) was 2.0:1 there.
+    const lum = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (x: string, y: string) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+    expect(ratio("#c8ff2e", "#123460")).toBeGreaterThan(3);
+    expect(ratio("#406a00", "#123460")).toBeLessThan(3);
+  });
+});
+
+describe("focus and selection keep a clean gap", () => {
+  const G = read("app/globals.css");
+  const GL = read("app/(app)/app-glass.css");
+  const has = (css: string, sel: string, decl: string) => rules(css).some((r) => r.sels.includes(sel) && r.decls.includes(decl));
+
+  it("a focused, chosen key drops the select glow while the ring is drawn", () => {
+    expect(has(G, '.ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible', "box-shadow: none")).toBe(true);
+    expect(has(G, '.ns-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible', "box-shadow: inset 0 0 0 1px var(--ds-focus)")).toBe(true);
+    expect(has(GL, ':where(body:has(.app-shell)) .ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible', "box-shadow: var(--g-ring)")).toBe(true);
+    expect(GL).toMatch(/\.ns-seg\[data-indicator\]:has\(> button:is\(\[aria-pressed="true"\], \[aria-checked="true"\], \[aria-selected="true"\]\):focus-visible\)::before \{\s*box-shadow: inset 0 1px 0 var\(--glass-rim-hi\), inset 0 0 0 1px var\(--ds-focus\);/);
+    expect(has(read("components/studio-canvas/studio-canvas.css"), ".cv-pill.is-sel:focus-visible", "box-shadow: none")).toBe(true);
+    expect(has(read("components/studio-timeline/studio-timeline.css"), ".tl-root .tl-lane .tl-clip.is-sel:focus-visible", "box-shadow: none")).toBe(true);
+  });
+
+  it("a pressed chip keeps its glass rim at rest", () => {
+    expect(has(GL, ':where(body:has(.app-shell)) .ns-chip[aria-pressed="true"]', "box-shadow: var(--g-ring), var(--g-shadow)")).toBe(true);
+  });
+
+  it("the film, canvas, timeline and live-board rings are 3px, and the explore pause key's is the app's lime", () => {
+    const ring = (f: string, sel: string) => rules(read(f)).find((r) => r.sels.includes(sel))!.decls.find((d) => d.startsWith("outline:"));
+    expect(ring("components/films/films.css", ".fs-root *:focus-visible")).toBe("outline: 3px solid var(--ns-focus)");
+    expect(ring("components/studio-canvas/studio-canvas.css", ":is(.cv-root, .cv-tok) :focus-visible")).toBe("outline: 3px solid var(--ds-focus)");
+    expect(ring("components/studio-canvas/studio-canvas.css", ".cv-pill:focus-visible")).toBe("outline: 3px solid var(--ds-focus)");
+    expect(ring("components/studio-timeline/studio-timeline.css", ".tl-clip:focus-visible")).toBe("outline: 3px solid var(--focus)");
+    expect(ring("components/studio-live/studio-live.css", ".lv-card:focus-visible")).toBe("outline: 3px solid var(--focus)");
+    expect(ring("components/studio/studio-explore.css", ".sx .nx-clip-pause:focus-visible")).toBe("outline: 3px solid var(--ds-focus)");
+  });
+});
+
+describe("lime on the canvas means only 'chosen'", () => {
+  const C = read("components/studio-canvas/studio-canvas.css");
+  it("a warning, a step that needs a person and a drag no longer read the canvas's lime --amber", () => {
+    for (const sel of [".cv-lamp.is-warn", ".cv-node.s-needs", ".cv-node.is-dragging", ".cv-node.is-drop", ".cv-ghost", ".react-flow__handle.cv-port.valid::before"]) {
+      const decls = rules(C).filter((r) => r.sels.includes(sel)).flatMap((r) => r.decls);
+      expect(decls.length, sel).toBeGreaterThan(0);
+      expect(decls.join("; "), sel).not.toMatch(/--amber/);
+    }
+    expect(rules(C).find((r) => r.sels.includes(".cv-lamp.is-warn"))!.decls.join("; ")).toMatch(/--ds-warning/);
+    expect(rules(C).find((r) => r.sels.includes(".cv-node.s-needs"))!.decls.join("; ")).toMatch(/--ds-warning/);
+  });
+  it("the pressed canvas key's edge is the full lime (40% was 1.88:1 on white)", () => {
+    expect(rules(C).find((r) => r.sels.includes('.cv-kbtn[aria-pressed="true"]'))!.decls).toContain("border-color: var(--ds-focus)");
+  });
+  it("the arrival glow respects reduced motion", () => {
+    expect(rules(C).some((r) => r.at === "@media (prefers-reduced-motion: reduce)" && r.sels.includes(".cv-pill.is-new") && r.decls.includes("animation: none"))).toBe(true);
+  });
+});
+
+describe("Chip tones: lit is a choice, status is a state", () => {
+  it("renders the new tone as data-tone, a plain readout and a key alike (the API only grew)", () => {
+    expect(renderToStaticMarkup(createElement(Chip, { plain: true, tone: "status", children: "Approved" }))).toContain('data-tone="status"');
+    expect(renderToStaticMarkup(createElement(Chip, { tone: "status", children: "Ready" }))).toMatch(/<button[^>]*data-tone="status"/);
+    expect(renderToStaticMarkup(createElement(Chip, { pressed: true, tone: "lit", children: "16:9" }))).toMatch(/aria-pressed="true"[^>]*data-tone="lit"/);
+  });
+  it("styles status in the success colour, never lime", () => {
+    const G = read("app/globals.css");
+    expect(G).toMatch(/\.ns-chip\[data-tone="status"\],[^{]*\{ color: var\(--ds-success\); border-color: var\(--ds-success\); \}/);
+    expect(read("app/(app)/app-glass.css")).toMatch(/\.ns-chip\[data-tone="status"\] \{ --g-edge-hi: var\(--ds-success\); --g-edge-lo: var\(--ds-success\); \}/);
+  });
+  it("the statuses and badges that are not choices no longer say lit", () => {
+    expect(read("components/series/SeriesPlanView.tsx")).toMatch(/ready: "status",\s*storyboard: "status",\s*video: "status",/);
+    expect(read("components/credits/DodoBuyCredits.tsx")).not.toMatch(/tone="lit"/);
+    expect(read("components/ads/AdsWorkspace.tsx")).toMatch(/concept\.status === "approved" \? "status"/);
+    expect(read("components/usage/UsageView.tsx")).not.toMatch(/tone="lit"/);
+  });
+});
+
+describe("a phone: the switch scrolls instead of overflowing its groove", () => {
+  it("scrolls sideways at <= 40rem, keys keep their width, and room is left for the focus ring", () => {
+    const r = rules(read("app/globals.css")).filter((x) => x.at === "@media (max-width: 40rem)");
+    const d = (sel: string) => r.filter((x) => x.sels.includes(sel)).flatMap((x) => x.decls);
+    expect(d(".ns-seg")).toEqual(expect.arrayContaining(["overflow-x: auto", "scrollbar-width: none", "padding: 6px", "scroll-padding-inline: 6px", "max-width: 100%"]));
+    expect(d(".ns-seg > button")).toContain("flex: none");
+    expect(d(".ns-seg::-webkit-scrollbar")).toContain("display: none");
   });
 });

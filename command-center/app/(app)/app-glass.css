@@ -259,12 +259,18 @@
   background-clip: padding-box;
   border-color: var(--g-edge);
 }
-/* The shared chip's selection also glows (--ds-glow-select): its edge is the mark, the 3px focus ring sits outside it. */
+/* The shared chip's selection also glows (--ds-glow-select): its edge is the mark, the 3px focus ring sits outside it. The
+   box-shadow is restated so a pressed chip keeps its glass rim at rest, as on hover (globals.css's glow-only rule out-ranked
+   the recipe's). */
 :where(body:has(.app-shell)) .ns-chip[aria-pressed="true"],
 :where(body:has(.app-shell)) .ns-chip[role="radio"][aria-checked="true"],
-:where(body:has(.app-shell)) .ns-chip[data-radio][data-on="true"] { --g-shadow: var(--ds-glow-select); }
+:where(body:has(.app-shell)) .ns-chip[data-radio][data-on="true"] { --g-shadow: var(--ds-glow-select); box-shadow: var(--g-ring), var(--g-shadow); }
+/* Focused and chosen: no glow and no drop shadow while the ring is drawn, so a clean 2px of page sits between the edge and the ring. */
+:where(body:has(.app-shell)) .ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible,
+:where(body:has(.app-shell)) .ns-chip[data-radio][data-on="true"]:has(:focus-visible) { --g-shadow: 0 0 #0000; box-shadow: var(--g-ring); }
 :where(body:has(.app-shell)) .ns-chip[data-tone="lit"] { --g-edge-hi: var(--ds-focus); --g-edge-lo: var(--ds-focus); }
 :where(body:has(.app-shell)) .ns-chip[data-tone="warn"] { --g-edge-hi: var(--ds-warning); --g-edge-lo: var(--ds-warning); }
+:where(body:has(.app-shell)) .ns-chip[data-tone="status"] { --g-edge-hi: var(--ds-success); --g-edge-lo: var(--ds-success); }
 :where(body:has(.app-shell)) .ns-chip[data-tone] { border-color: var(--g-edge); }
 /* A chip that is a readout, not a key: the glass without the hover. */
 :where(body:has(.app-shell)) .ns-chip[data-plain="true"],
@@ -585,6 +591,11 @@
 :where(body:has(.app-shell)) .ns-seg[data-indicator] > button[aria-selected="true"] {
   background: transparent;
   box-shadow: none;
+}
+/* Focused and chosen: the plate drops its glow and drop shadow while the ring is drawn around its key, leaving a clean 2px gap. */
+:where(body:has(.app-shell)) .ns-seg:not([data-indicator]) > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible,
+:where(body:has(.app-shell)) .ns-seg[data-indicator]:has(> button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible)::before {
+  box-shadow: inset 0 1px 0 var(--glass-rim-hi), inset 0 0 0 1px var(--ds-focus);
 }
 :where(body:has(.app-shell)) .ns-seg[data-indicator]::before {
   content: "";

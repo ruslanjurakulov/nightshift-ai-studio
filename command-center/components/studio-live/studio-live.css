@@ -19,7 +19,7 @@
   border: 1px solid var(--rule); border-radius: 12px; background: var(--key); color: var(--text);
   transition: border-color 280ms ease, box-shadow 280ms ease, background-color 280ms ease, transform 280ms ease;
 }
-.lv-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lv-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .lv-card:hover { border-color: var(--rule-strong, var(--rule)); background: var(--key-hi, var(--key)); }
 /* xyflow gives a node that is neither draggable nor selectable pointer-events:none: the card (a button) takes the click itself (S4 HIGH 1). */
 .lv-board .lv-card { pointer-events: all; cursor: pointer; }
@@ -43,11 +43,12 @@
 .lv-card.is-draft { border-style: dashed; color: var(--dim);
   background: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--rule) 55%, transparent) 7px 8px), var(--key); }
 .lv-price { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
-/* Selected is a person's mark: the app's selection lime, not the machine's blue, drawn as the card's own inner edge. The
-   outline belongs to the keyboard's ring (2px outside, above): both are lime, so they differ by shape, and a focused,
-   selected card shows both. Inset, so a done or failed card keeps its status edge; a working one keeps its band. */
-.lv-card.is-selected { box-shadow: inset 0 0 0 2px var(--ds-focus); }
-.lv-card.is-selected.is-working { box-shadow: inset 0 0 0 2px var(--ds-focus), 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent), 0 0 18px -6px var(--run-glow); }
+/* Selected is a person's mark: the app's selection lime, not the machine's blue, drawn as the card's own inner edge on an
+   overlay. The card's box-shadow belongs to its states (the working band, the "just lit" pulse, which animates it and wiped an
+   inset mark for 0.9s); the outline belongs to the keyboard's ring (2px outside, above): both are lime, so they differ by
+   shape, and a focused, selected card shows both. A done or failed card keeps its status edge under the mark. */
+.lv-card.is-selected { position: relative; }
+.lv-card.is-selected::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--ds-focus); pointer-events: none; }
 
 .lv-board .react-flow__edge-path { stroke: var(--rule-strong, var(--rule)); stroke-width: 1.5; transition: stroke 280ms ease; }
 .lv-board .lv-edge.is-none .react-flow__edge-path { stroke-dasharray: 2 6; opacity: 0.45; }

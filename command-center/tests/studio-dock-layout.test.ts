@@ -77,7 +77,8 @@ describe("the canvas's docks never cover what is not theirs", () => {
         expect(declaration, match[1]).toContain("var(--ds-focus)");
       }
     }
-    expect(block(":is(.cv-root, .cv-tok) :focus-visible")).toContain("outline: 2px solid var(--ds-focus)");
+    // 3px, the system's ring width (it was 2px here, thinner than every other ring in the app).
+    expect(block(":is(.cv-root, .cv-tok) :focus-visible")).toContain("outline: 3px solid var(--ds-focus)");
     const panel = readCss("components/brain/nightshift-ai-panel.css");
     expect(panel).toMatch(/\.ns-ai-dock :is\(\.chat-shell, \.chat-frame\) \{\s*--chat-focus: var\(--ds-focus\);/);
     expect(panel).toMatch(/\.chat-meter-link:focus-visible \{ outline: 2px solid var\(--chat-focus\)/);

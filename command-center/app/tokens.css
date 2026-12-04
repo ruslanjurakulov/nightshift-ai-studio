@@ -665,8 +665,10 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); min-height: 96
   box-shadow: var(--ds-elev-1);
   transition: transform var(--ds-dur-panel) var(--ds-ease-out), background-color var(--ds-dur-panel) var(--ds-ease-out);
 }
-.ds-toggle[aria-checked="true"] { background: var(--ds-accent-solid); border-color: var(--ds-accent-solid); }
-.ds-toggle[aria-checked="true"]::after { transform: translateX(18px); background: var(--ds-on-accent); }
+/* On is a person's choice: the selection lime, the one "on" colour of every switch in the app (SYSTEM.md §4), with the thumb in
+   the ink made for it. It was the primary blue, which belongs to the one primary key in view. */
+.ds-toggle[aria-checked="true"] { background: var(--ds-focus); border-color: var(--ds-focus); }
+.ds-toggle[aria-checked="true"]::after { transform: translateX(18px); background: var(--ds-on-select); }
 .ds-toggle:disabled,
 .ds-toggle[aria-disabled="true"] { cursor: not-allowed; opacity: 0.5; }
 /* A switch is small; on a touch screen its hit area grows to 44 without changing how it looks. */
