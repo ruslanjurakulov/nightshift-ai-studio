@@ -822,6 +822,15 @@ option {
    the button clears that as well. */
 @media (max-width: 1023px) {
   .scroll-top[data-dock="true"] { bottom: calc(env(safe-area-inset-bottom) + 4.75rem); }
+  /* Use the reserved footer space on reading pages, clear of inputs and actions as the reader scrolls. */
+  .app-shell:not(:has([data-studio-canvas], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"] {
+    position: absolute;
+  }
+  .app-shell:not(:has([data-studio-canvas], .studio-dock, .sh-composer[data-sticky])) .scroll-top[data-dock="true"][data-deep="true"] {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
   .app-shell:has(.studio-dock:not([data-at-top="true"])) .scroll-top[data-dock="true"] { bottom: calc(env(safe-area-inset-bottom) + 11rem); }
   /* /create's composer is pinned above the bar for the whole page and is taller than any spot the button could take:
      the button steps away there (the page's top is one swipe up, and the chips sit right under it). */

@@ -163,6 +163,7 @@ describe("back to top steps out of the way", () => {
     const { btn, scrollTo } = setup();
     scrollTo(3000);
     expect(btn.dataset.hidden).toBe("true");
+    expect(btn.dataset.deep).toBe("true"); // The phone footer is reachable while scrolling down.
     // hidden is visual only: still reachable by keyboard and not aria-hidden
     expect(btn.tabIndex).toBe(0);
     expect(btn.hasAttribute("aria-hidden")).toBe(false);
@@ -180,6 +181,7 @@ describe("back to top steps out of the way", () => {
     scrollTo(900);
     scrollTo(700);
     expect(btn.dataset.hidden).toBe("true");
+    expect(btn.dataset.deep).toBeUndefined();
     vi.unstubAllGlobals();
   });
 
