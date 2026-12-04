@@ -359,6 +359,10 @@ describe("credits page: clear, honest, terms before buying", () => {
     expect(has(html, en.creditsPage.txn.capture.generation)).toBe(true);
     expect(has(html, en.creditsPage.txn.reserve.video)).toBe(true);
     expect(has(html, en.creditsPage.txn.purchase)).toBe(true);
+    expect(html).toContain('data-activity-balance="true">75</dd>');
+    expect(html).toContain('data-activity-held="true">5</dd>');
+    expect(html).not.toContain("Paddle txn_1");
+    expect(html).not.toContain("cj:1");
     // no payment provider named, no raw ledger note, no operator switch for a customer
     // The payment company is named once, in the legal Merchant-of-Record line, and nowhere else.
     expect(html.match(/Merchant of Record/g)?.length).toBe(1);
