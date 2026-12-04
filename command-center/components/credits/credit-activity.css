@@ -1,0 +1,59 @@
+.credit-activity {
+  container: credit-activity / inline-size;
+  min-inline-size: 0;
+}
+
+.credit-activity-list {
+  display: grid;
+}
+
+.credit-activity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: .75rem 1.5rem;
+  padding-block: .875rem;
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.credit-activity-row:first-child {
+  border-top: 0;
+}
+
+.credit-activity-description {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+}
+
+.credit-activity-row dt {
+  color: var(--color-muted);
+  font-size: .75rem;
+}
+
+.credit-activity-row dd {
+  margin: .125rem 0 0;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.credit-activity-values {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .625rem .875rem;
+}
+
+@container credit-activity (max-width: 38rem) {
+  .credit-activity-list {
+    gap: .75rem;
+  }
+
+  .credit-activity-row,
+  .credit-activity-row:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    padding: .75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-panel);
+  }
+}

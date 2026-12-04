@@ -137,7 +137,8 @@ export default async function CreditsPage() {
   // and no figure, purchase flow or "no prices" line may stand in for it.
   const account = acct.account;
   const balanceUnknown = acct.failed || account === null;
-  const ledgerFailed = readFailed(txns);
+  const activity = coerceTransactions(txns.data);
+  const ledgerFailed = readFailed(txns) || !Array.isArray(txns.data) || activity.length !== txns.data.length;
   const user = userRes.data.user;
   // PAYMENTS_PROVIDER (lib/payments.ts): `paddle` (empty, the default) reads exactly what it always read; `dodo` sells
   // the same packs and plans through Dodo's checkout instead, and Paddle's checkout is not offered at all.
@@ -253,14 +254,7 @@ export default async function CreditsPage() {
         </Suspense>
       )}
 
-      {ledgerFailed ? (
-        <div className="panel p-5 sm:p-6">
-          <h2 className="t-section">{t.credits.ledgerTitle}</h2>
-          <ErrorState compact retryFocusId="main" />
-        </div>
-      ) : (
-        <CreditActivity rows={coerceTransactions(txns.data)} showRefs={platformAdmin} />
-      )}
+      <CreditActivity rows={ledgerFailed ? null : activity} showRefs={platformAdmin} />
 
       {!exempt && lotsRead.state !== "unsupported" && <CreditLots read={lotsRead} />}
 
