@@ -57,7 +57,7 @@ What it decides
   ``dialogue``, ``ambience`` or ``muted`` (``SOUND_ROLES``): the scene's ``sound_role`` when the plan or a
   person set one, otherwise ``ambience`` when a shown take was bought with the priced sound option
   (``params.audio`` true: kling-v3, seedance-1.5-pro; 0171 copies ``clip_params.audio`` into the take), and
-  ``muted`` for everything else. The chosen role is stored by migration 0241 (``film_scenes.sound_role``, with a
+  ``muted`` for everything else. The chosen role is stored by migration 0264 (``film_scenes.sound_role``, with a
   ``dialogue`` scene's spoken lines in ``film_scenes.dialogue``, written only through ``save_film``), and a row
   must agree with itself: a ``dialogue`` scene without lines, or lines on another role, is ``invalid_scene``.
   Only a saved ``dialogue`` scene is speech for the duck; a default never is. So a film made
@@ -237,6 +237,9 @@ class Cut:
     srt: Optional[str]              # the sidecar, when captions_mode is sidecar or both
     #: The clip-sound stem and the ducks around it (None: the film plays no shot's own sound). Part of the hash.
     sound: Optional[dict] = None
+    #: Cues on the film clock, including a sidecar-only cut, and dialogue regions before the mix merges them.
+    caption_cues: Tuple[dict, ...] = ()
+    dialogue_regions: Tuple[dict, ...] = ()
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -394,8 +397,8 @@ def _lip_synced(asset: Mapping) -> bool:
 
 
 def dialogue_lines(scene: Mapping) -> int:
-    """How many spoken lines the scene's saved row carries (0241 ``film_scenes.dialogue``; 0 for none or for a value that is not a
-    list, which 0241's check never stores)."""
+    """How many spoken lines the scene's saved row carries (0264 ``film_scenes.dialogue``; 0 for none or for a value that is not a
+    list, which 0264's check never stores)."""
     d = scene.get("dialogue")
     if isinstance(d, str):
         try:
@@ -409,7 +412,7 @@ def _scene_role(scene: Mapping, takes: Sequence[Mapping], n: int) -> Tuple[str, 
     """The scene's sound role and where it came from (``chosen`` or ``default``)."""
     role = scene.get("sound_role")
     lines = dialogue_lines(scene)
-    # 0241 stores lines exactly on a dialogue scene (film_scenes_sound_check); a row that disagrees was not written by it, and the
+    # 0264 stores lines exactly on a dialogue scene (film_scenes_sound_check); a row that disagrees was not written by it, and the
     # music would duck under speech that is not there, or not under speech that is.
     if (role == "dialogue") != (lines > 0):
         raise FilmTimelineRefused("invalid_scene", f"{_scene_label(n)}: " + (
@@ -525,6 +528,7 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
     v_clips: List[dict] = []
     stem: List[dict] = []                       # the shown shots whose own sound goes into the clip stem
     dialogue_ms: List[Tuple[int, int]] = []     # the speech regions of the dialogue scenes that play
+    dialogue_regions: List[dict] = []
     scene_plans: List[dict] = []
     starts: List[int] = []
     cursor = 0
@@ -620,11 +624,14 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
                                "file_sound": asset.get("has_audio") if isinstance(asset.get("has_audio"), bool) else None})
             start += length
         if speaks:
-            # Only a scene saved as dialogue (0241's sound_role and its lines) speaks: never a default. Its lines fall inside the
-            # scene, clear of its lead and tail, as a narration segment does; the saved lines carry no times of their own (0241 stores
+            # Only a scene saved as dialogue (0264's sound_role and its lines) speaks: never a default. Its lines fall inside the
+            # scene, clear of its lead and tail, as a narration segment does; the saved lines carry no times of their own (0264 stores
             # what is said, not when), so the region is the scene's span less NARRATION_LEAD_S / NARRATION_TAIL_S until S6's
             # lines[].start_s/end_s narrow it.
-            dialogue_ms.append((cursor + _ms(NARRATION_LEAD_S), cursor + slot - _ms(NARRATION_TAIL_S)))
+            first = cursor + _ms(NARRATION_LEAD_S)
+            last = cursor + slot - _ms(NARRATION_TAIL_S)
+            dialogue_ms.append((first, last))
+            dialogue_regions.append({"scene_id": _id(sc.get("id")), "start_s": _s(first), "end_s": _s(last)})
         shown = {id(u[0]) for u in used}
         scene_plans.append({"scene_id": _id(sc.get("id")), "number": n, "start_s": _s(cursor),
                             "end_s": _s(cursor + slot), "transition_in": tr, "shots": shot_plans,
@@ -831,7 +838,8 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
                      "sidecar": wants and mode in ("sidecar", "both"), **({"layout": layout} if wants else {})},
     }
     srt = srt_text(film_cues) if wants and mode in ("sidecar", "both") else None
-    return Cut(doc=doc, sha256=cut_hash(doc, sound), length_s=_s(cursor), plan=plan, srt=srt, sound=sound)
+    return Cut(doc=doc, sha256=cut_hash(doc, sound), length_s=_s(cursor), plan=plan, srt=srt, sound=sound,
+               caption_cues=tuple(film_cues), dialogue_regions=tuple(dialogue_regions))
 
 
 __all__ = ["CAPTION_MODES", "CHAIN_SKIP_S", "CLIP_SOUND_IN_CUT", "CLIP_SOUND_STATUSES", "CROSSFADE_S", "Cut", "DIP_S", "FORMAT_VERSION",

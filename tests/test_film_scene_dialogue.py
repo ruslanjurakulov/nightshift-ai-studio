@@ -1,12 +1,12 @@
-"""In-clip dialogue (migration 0241, modules/film_orchestrator.py, modules/film_timeline.py): a dialogue scene's lines reach its CLIP
+"""In-clip dialogue (migration 0264, modules/film_orchestrator.py, modules/film_timeline.py): a dialogue scene's lines reach its CLIP
 prompt and nothing else, the clip is asked for its sound, and the cut treats the scene as speech because the saved row says so.
 
 What would break if these failed: an image model told 'says: "..."' draws the words into the key frame (S1's reason for
 CLIP_PROMPT_SAVED = false); a dialogue scene's clip made without its lines, or silent on a single-price model whose sound the worker
-switched off (rule 4); the quote counting a prompt the worker never sends (0241's film_clip_prompt and the worker's clip_prompt
+switched off (rule 4); the quote counting a prompt the worker never sends (0264's film_clip_prompt and the worker's clip_prompt
 disagreeing), so a prompt over the model's limit is held for and then refused; the music not ducking under in-clip speech, or ducking
 under a default role nobody chose (rule 5); a column that lands while the worker's scene read does not select it (Lens I3). The
-database side (validation, grants, the quote's refusals, replay, rollback) is pinned in tests/security/test_sec_film_dialogue_0241.py.
+database side (validation, grants, the quote's refusals, replay, rollback) is pinned in tests/security/test_sec_film_dialogue_0264.py.
 No provider is called."""
 
 import re
@@ -22,7 +22,7 @@ from tests.test_film_orchestrator import SA, SB, FakeAdapter, FakeDb, Harness
 from tests.test_film_timeline import Film, a_track, refused
 
 ROOT = Path(__file__).resolve().parent.parent
-MIGRATION = (ROOT / "supabase" / "migrations" / "0241_film_scene_dialogue.sql").read_text(encoding="utf-8")
+MIGRATION = (ROOT / "supabase" / "migrations" / "0264_film_scene_dialogue.sql").read_text(encoding="utf-8")
 
 UZ = {"speaker": "Aziz", "line": "Dada, qachon kelasizʼ Oʻgʻlim kutyapti.", "lang": "uz"}
 RU = {"speaker": "Отец", "line": "Скоро, сынок. «Скоро».", "lang": "ru"}
@@ -46,7 +46,7 @@ class ClipPrompt(unittest.TestCase):
         self.assertEqual(fo.clip_prompt("   ", [UZ]), said(UZ))
 
     def test_the_worker_writes_exactly_what_the_quote_counts(self):
-        # 0241's end state asserts film_clip_prompt on this very sample; the lab pins the two on the whole matrix.
+        # 0264's end state asserts film_clip_prompt on this very sample; the lab pins the two on the whole matrix.
         sample = [{"speaker": "Aziz", "line": "Salom, dada!", "lang": "uz"}, {"speaker": "Dad", "line": "Hi.", "lang": "en"}]
         sql = 'A kitchen at dawn.\' || chr(10) || \'Aziz says in Uzbek: "Salom, dada!" Dad says in English: "Hi."'
         self.assertIn(sql, MIGRATION)
@@ -90,7 +90,7 @@ class PerModelFamily(unittest.TestCase):
                 self.assertIn(said(UZ), cap.prompt)
 
     def test_the_lines_cap_is_half_the_smallest_prompt_limit_of_a_model_that_makes_sound(self):
-        # 0241's 1000 is derived from the registry, not chosen: if a speaking i2v model with a smaller prompt limit is added, the cap
+        # 0264's 1000 is derived from the registry, not chosen: if a speaking i2v model with a smaller prompt limit is added, the cap
         # must come down with it (the quote still counts the composed prompt against the chosen model: 0218's prompt_too_long).
         import json
         reg = json.loads((ROOT / "schemas" / "model_registry.json").read_text(encoding="utf-8"))
@@ -235,10 +235,10 @@ class DuckFromTheSavedRow(unittest.TestCase):
 
 
 class TheI3PinNowBites(unittest.TestCase):
-    """#973's RolesAreDefaultsToday compares the migrations' added film_scenes columns with FilmRest.scenes' select; with 0241 the set
+    """#973's RolesAreDefaultsToday compares the migrations' added film_scenes columns with FilmRest.scenes' select; with 0264 the set
     is no longer empty, so the pin is live, and the read names both."""
 
-    def test_0241_adds_both_columns_and_the_worker_selects_both(self):
+    def test_0264_adds_both_columns_and_the_worker_selects_both(self):
         added = set(re.findall(r"(?is)alter table\s+(?:only\s+)?public\.film_scenes\s+add column (?:if not exists )?"
                                r"(sound_role|dialogue)\b", MIGRATION))
         self.assertEqual(added, {"sound_role", "dialogue"})

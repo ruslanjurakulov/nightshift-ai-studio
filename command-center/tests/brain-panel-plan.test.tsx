@@ -118,9 +118,9 @@ describe("Nightshift AI panel: writing the storyboard", () => {
     expect(document.querySelector('[data-model="keyframe"]')).toBeNull();
   });
 
-  it("keeps every remedy key clear of the canvas's phone dock", () => {
+  it("keeps the standalone chat remedy keys clear of the phone's tab bar", () => {
     const css = readFileSync(join(__dirname, "../components/brain/nightshift-ai-panel.css"), "utf8");
-    expect(css).toMatch(/@media \(max-width: 40rem\) \{[^}]*\.ns-ai-dock \{ margin-bottom: calc\(env\(safe-area-inset-bottom\) \+ 172px\); \}/);
+    expect(css).toMatch(/@media \(max-width: 40rem\) \{[^}]*\.ns-ai-dock \{ margin-bottom: calc\(env\(safe-area-inset-bottom\) \+ 88px\); \}/);
   });
 });
 
@@ -313,12 +313,12 @@ describe("Nightshift AI panel: the plan's lease (0211), followed across tabs and
     expect(screen.queryByText(en.history.noAnswer)).toBeNull();
   });
 
-  it("+ New takes ?brain= off through the router (the canvas follows), never a history.replaceState it cannot see", async () => {
-    window.history.replaceState(null, "", `/chronos/studio?brain=${S1}`);
+  it("New chat clears the old conversation and prompt while staying in Nightshift AI", async () => {
+    window.history.replaceState(null, "", `/chronos/studio?brain=${S1}&prompt=old`);
     mountProposal();
     await screen.findByText("Alpha");
     fireEvent.click(screen.getAllByRole("button", { name: en.shell.newChat })[0]);
-    expect(replace).toHaveBeenCalledWith("/chronos/studio", { scroll: false });
+    expect(replace).toHaveBeenCalledWith("/chronos/studio?ai=new", { scroll: false });
     window.history.replaceState(null, "", "/");
   });
 });
@@ -469,10 +469,34 @@ describe("Nightshift AI panel: a film with no model set is fixed in its project 
     await act(async () => fireEvent.click(screen.getByRole("button", { name: en.chooseThisNamed.replace("{title}", "Alpha") })));
     const k = dictionaries.en.studioTimeline.create;
     const fix = await screen.findByRole("link", { name: k.openToFix });
-    expect(fix.getAttribute("href")).toBe("/chronos/create/projects/film-9");
+    expect(fix.getAttribute("href")).toBe("/chronos/create/projects/film-9?panel=models");
     expect(fix.hasAttribute("data-primary")).toBe(true);
     expect(screen.getByRole("button", { name: k.checkAgain })).toBeTruthy();
     expect(document.querySelector('[data-testid="ns-ai-open-project"]')).toBeNull();
     expect(screen.queryByRole("link", { name: en.openProject })).toBeNull();
+  });
+});
+
+describe("Nightshift AI panel: what it tells the canvas (S3, Atlas 28 Nov)", () => {
+  it('a first send that makes no session ends as {session_id: null, phase: "end", reason: "failed"}, never as "planning" forever', async () => {
+    stub(false);
+    holdTurn = false;
+    turnReply = { status: 502, body: { error: "unavailable" } };
+    const seen: unknown[] = [];
+    const on = (e: Event) => seen.push((e as CustomEvent).detail);
+    window.addEventListener("nightshift:brain-activity", on);
+    try {
+      render(<I18nProvider locale="en"><NightshiftAiPanel channelId="c1" channelSlug="chronos" fresh /></I18nProvider>);
+      const input = () => document.getElementById("ns-ai-input") as HTMLTextAreaElement | null;
+      await waitFor(() => expect(input()?.disabled).toBe(false));
+      const box = input()!;
+      fireEvent.change(box, { target: { value: "A girl and a kite" } });
+      await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await waitFor(() => expect(seen).toContainEqual({ session_id: null, phase: "end", reason: "failed" }));
+      expect(seen[0]).toEqual({ session_id: null, phase: "thinking" });
+    } finally {
+      window.removeEventListener("nightshift:brain-activity", on);
+    }
   });
 });

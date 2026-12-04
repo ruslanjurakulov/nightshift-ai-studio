@@ -419,6 +419,8 @@ handoff are dim stations on the track. Nothing on these screens spends, starts o
 
 ## Assembly (P4a: `modules/film_timeline.py`)
 
+Studio can open a completed Film with an assembly snapshot as an independent Editor project. The project starts with the chosen shots, trims, transitions, captions and sound. [Film-to-Editor handoff](studio/FILM_EDITOR_HANDOFF.md)
+
 `build_cut(film, scenes, takes, assets, narration, captions)` returns the editor's timeline document, its sha256 (the same
 input always gives the same hash), a plan of what it decided, and the `.srt` sidecar. It is pure: P4b reads the rows and
 renders the document through `timeline_render`, exactly as an editor export does.

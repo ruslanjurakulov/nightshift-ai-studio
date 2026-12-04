@@ -1,4 +1,4 @@
-"""0241 (a film scene's own sound and its spoken lines): film_scenes.sound_role and film_scenes.dialogue, written only through
+"""0264 (a film scene's own sound and its spoken lines): film_scenes.sound_role and film_scenes.dialogue, written only through
 save_film, quoted only where the film can keep them.
 
 What would break without each guard: a line holding a hidden instruction, a line break or a quote that ends the quoted line reaching a
@@ -9,7 +9,7 @@ that sells its sound apart without that option, or while the cut drops clip soun
 sold where the worker asks for no sound (refused clip_without_sound after the spend, rule 6); a muted scene that buys sound; a prompt
 the quote never counted (the lines) over the model's limit, held for and then refused by the worker; the quote and the worker writing
 the lines differently; a film that sets neither key priced to another quote_id; a replay, a drift guard or a rollback that is not what
-the header says, or the lab's take-off helpers leaving 0239's replay to refuse 0241's body.
+the header says, or the lab's take-off helpers leaving 0239's replay to refuse 0264's body.
 
 Runs in its own scratch database (it commits), on test_sec_films_money's registry plus four clip models: one priced by its sound (as
 kling-v3), one that speaks inside one price (as Veo or LTX), the same with a small prompt limit, and test_sec_films_money's silent one.
@@ -28,8 +28,8 @@ import pytest
 import sec_db
 from test_sec_films_money import ASSEMBLY_RATE, JOB_MINIMUM, MODELS, SETTINGS, Db, err, refused
 
-MIGRATION = sec_db.MIGRATION_0241
-ROLLBACK = sec_db.ROLLBACK_0241
+MIGRATION = sec_db.MIGRATION_0264
+ROLLBACK = sec_db.ROLLBACK_0264
 
 SOUND = ("vid-sound", "acme", "video.acme", ["t2v", "i2v"], "model_vid_sound_second",
          {"durations_s": [5, 10], "audio_out": True,
@@ -91,7 +91,7 @@ def kept(db, on: bool):
 
 @pytest.fixture(autouse=True)
 def switch(db):
-    kept(db, True)  # the state 0241 is written for: the S2 worker is deployed; tests that need it off say so
+    kept(db, True)  # the state 0264 is written for: the S2 worker is deployed; tests that need it off say so
     yield
     kept(db, False)
 
@@ -421,7 +421,7 @@ def test_a_film_that_sets_neither_key_keeps_its_quote_id(db, a):
     q = "select (public.film_price(f) ->> 'quote_id') from public.films f where f.id = %s"
     with psycopg.connect(db.dsn, autocommit=False) as c:
         ours = c.execute(q, [fid]).fetchone()[0]
-        sec_db.take_off_0241(c)
+        sec_db.take_off_0264(c)
         assert c.execute(q, [fid]).fetchone()[0] == ours
         c.rollback()
     assert ours
@@ -452,7 +452,7 @@ def test_a_replay_changes_nothing_and_keeps_the_lines(db, a):
     save(db, a, fid, spoken([UZ, RU]))
     db.su(MIGRATION.read_text(encoding="utf-8"))
     with psycopg.connect(db.dsn) as c:
-        assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0241, sec_db.FILM_PRICE_0241)
+        assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0264, sec_db.FILM_PRICE_0264)
     assert stored(db, fid) == ("dialogue", [UZ, RU])
 
 
@@ -484,66 +484,66 @@ def test_the_rollback_refuses_while_a_scene_holds_lines_unless_told_to_discard_t
     with psycopg.connect(db.dsn, autocommit=False) as c:
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
-        assert "hold a sound role or spoken lines" in str(e.value) and "rollback_0241_discard_sound" in str(e.value)
+        assert "hold a sound role or spoken lines" in str(e.value) and "rollback_0264_discard_sound" in str(e.value)
         c.rollback()
     assert stored(db, fid) == ("dialogue", [UZ])
 
 
-def test_the_rollback_puts_0239s_bodies_back_drops_everything_and_0241_applies_again(db, a):
+def test_the_rollback_puts_0239s_bodies_back_drops_everything_and_0264_applies_again(db, a):
     fid = film(db, a)
     save(db, a, fid, spoken())
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        sec_db.take_off_0241(c)
+        sec_db.take_off_0264(c)
         assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0239, sec_db.FILM_PRICE_0239)
         assert c.execute("select count(*) from information_schema.columns where table_schema = 'public' "
                          "and table_name = 'film_scenes' and column_name in ('sound_role', 'dialogue')").fetchone()[0] == 0
         for sig in ("public.film_dialogue(jsonb, text)", "public.film_dialogue_prompt(jsonb)", "public.film_clip_prompt(text, jsonb)",
                     "public.film_sound_problem(text, jsonb, jsonb, text, text)"):
             assert c.execute("select to_regprocedure(%s)", [sig]).fetchone()[0] is None, sig
-        # 0239's own replay accepts what came back (the take-off left nothing of 0241's in its way).
+        # 0239's own replay accepts what came back (the take-off left nothing of 0264's in its way).
         c.execute(sec_db.MIGRATION_0239.read_text(encoding="utf-8"))
-        sec_db.put_back_0241(c)
-        assert sec_db.has_0241(c)
-        assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0241, sec_db.FILM_PRICE_0241)
+        sec_db.put_back_0264(c)
+        assert sec_db.has_0264(c)
+        assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0264, sec_db.FILM_PRICE_0264)
         assert c.execute("select sound_role, dialogue from public.film_scenes where film_id = %s and position = 0",
                          [fid]).fetchone() == (None, None)
         c.rollback()
     assert stored(db, fid) == ("dialogue", [UZ])
 
 
-def test_0239s_0236s_and_0218s_take_offs_take_0241_off_first_and_their_put_backs_put_it_back(db):
+def test_0239s_0236s_and_0218s_take_offs_take_0264_off_first_and_their_put_backs_put_it_back(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         sec_db.take_off_0239(c)
-        assert not sec_db.has_0241(c) and not sec_db.has_0239(c) and sec_db.has_0236(c)
+        assert not sec_db.has_0264(c) and not sec_db.has_0239(c) and sec_db.has_0236(c)
         sec_db.put_back_0239(c)
-        assert sec_db.has_0241(c)
+        assert sec_db.has_0264(c)
         sec_db.take_off_0235(c)
-        assert not sec_db.has_0241(c) and not sec_db.has_0236(c)
+        assert not sec_db.has_0264(c) and not sec_db.has_0236(c)
         sec_db.put_back_0235(c)
-        assert sec_db.has_0241(c)
+        assert sec_db.has_0264(c)
         sec_db.take_off_0236(c)
-        assert not sec_db.has_0241(c) and not sec_db.has_0236(c)
+        assert not sec_db.has_0264(c) and not sec_db.has_0236(c)
         sec_db.put_back_0236(c)
-        assert sec_db.has_0241(c)
+        assert sec_db.has_0264(c)
         sec_db.take_off_0218(c)
-        assert not sec_db.has_0241(c) and not sec_db.has_0218(c)
+        assert not sec_db.has_0264(c) and not sec_db.has_0218(c)
         sec_db.put_back_0218(c)
-        assert sec_db.has_0241(c) and sec_db.has_0236(c)
+        assert sec_db.has_0264(c) and sec_db.has_0236(c)
         sec_db.take_off_0215(c)
-        assert not sec_db.has_0241(c)
+        assert not sec_db.has_0264(c)
         sec_db.put_back_0215(c)
-        assert sec_db.has_0241(c)
+        assert sec_db.has_0264(c)
         c.rollback()
 
 
-def test_the_rollback_if_on_text_takes_0241_off_where_it_is_on_and_nothing_where_it_is_not(db):
+def test_the_rollback_if_on_text_takes_0264_off_where_it_is_on_and_nothing_where_it_is_not(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        c.execute(sec_db.rollback_0241_if_on())
-        assert not sec_db.has_0241(c) and _md5(c, PRICE_SIG) == sec_db.FILM_PRICE_0239
-        c.execute(sec_db.rollback_0241_if_on())   # off already: nothing happens
-        c.execute(sec_db.put_back_0241(c) or "select 1")
-        assert sec_db.has_0241(c)
-        c.execute(sec_db.rollback_0239_if_on())   # 0239's text starts with 0241's
+        c.execute(sec_db.rollback_0264_if_on())
+        assert not sec_db.has_0264(c) and _md5(c, PRICE_SIG) == sec_db.FILM_PRICE_0239
+        c.execute(sec_db.rollback_0264_if_on())   # off already: nothing happens
+        c.execute(sec_db.put_back_0264(c) or "select 1")
+        assert sec_db.has_0264(c)
+        c.execute(sec_db.rollback_0239_if_on())   # 0239's text starts with 0264's
         assert _md5(c, PRICE_SIG) == sec_db.FILM_PRICE_0236
         c.rollback()
 
@@ -572,10 +572,10 @@ def test_the_files_hold_no_backslash_and_mark_their_hunks(db):
     for path in (MIGRATION, ROLLBACK):
         assert "\\" not in path.read_text(encoding="utf-8"), path.name
     body = MIGRATION.read_text(encoding="utf-8")
-    assert body.count("  -- 0241\n") == 29      # film_save_scenes' 23 hunk lines and film_price's 6, each marked
+    assert body.count("  -- 0264\n") == 29      # film_save_scenes' 23 hunk lines and film_price's 6, each marked
 
 
-# ── Breach on 0241 (BR-0241-01, BR-0241-02) and rule 6, fixed ─────────────────────────────────────────────────────────────────
+# ── Breach on 0264 (BR-0241-01, BR-0241-02) and rule 6, fixed ─────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("speaker", ["Aziz says in German", "Aziz SAYS in", "Aziz: Salom", "O'Brien", "Aziz «the boy»",
                                      "Aziz (6)", "Aziz/Dad", "Aziz＂", "Aziz“", "Aziz`", "Aziz："])

@@ -1,4 +1,4 @@
-"""Breach on 0241 (in-clip dialogue per scene, PR #997): attacks on the lines, the quote and the worker, in the scratch lab only.
+"""Breach on 0264 (in-clip dialogue per scene, PR #997): attacks on the lines, the quote and the worker, in the scratch lab only.
 
 Every test here is an attack. The ones named ``..._is_refused`` / ``..._never_...`` that fail today are open holes (BR-0241-0x below),
 kept failing until fixed; the rest pin a guard that held so a later change cannot quietly drop it.
@@ -8,7 +8,7 @@ kept failing until fixed; the rest pin a guard that held so a later change canno
   BR-0241-02 (low, validation): the speaker is free text, so it can carry the prompt's own '<x> says in <Lang>: ' construction and make
     the clip prompt name a language outside uz / ru / en (or a second line) that no lang value says.
 
-Runs on test_sec_film_dialogue_0241's scratch database and models (its fixtures are reused, its tests are not collected here).
+Runs on test_sec_film_dialogue_0264's scratch database and models (its fixtures are reused, its tests are not collected here).
 """
 
 from __future__ import annotations
@@ -20,14 +20,14 @@ import unicodedata
 import psycopg
 import pytest
 
-from test_sec_film_dialogue_0241 import (  # noqa: F401  (fixtures: db, a, switch)
+from test_sec_film_dialogue_0264 import (  # noqa: F401  (fixtures: db, a, switch)
     RU, UZ, a, clip_lines, db, film, save, scene_ids, spoken, stored, switch,
 )
 from test_sec_films_money import err
 
 
 def _worker_request(take_params: dict, model: str, scene: dict, kind: str = "clip"):
-    """What the film worker hands the real adapter for this take (the two 0241 steps, in _make's order)."""
+    """What the film worker hands the real adapter for this take (the two 0264 steps, in _make's order)."""
     from modules import creative_adapters as ca
     from modules import creative_worker as cw
     from modules import film_orchestrator as fo
@@ -186,7 +186,7 @@ def test_another_organisation_can_neither_write_nor_quote_anyones_lines(db, a):
 
 def test_create_film_draft_takes_no_scene_and_no_line(db, a):
     with pytest.raises(psycopg.Error):
-        db.one("authenticated", a.editor, "select public.create_film_draft(%s::uuid, null, 'topic', 'x', %s::jsonb, 'k-0241-draft')",
+        db.one("authenticated", a.editor, "select public.create_film_draft(%s::uuid, null, 'topic', 'x', %s::jsonb, 'k-0264-draft')",
                [a.org, json.dumps({"sound_role": "dialogue", "dialogue": [UZ]})])
 
 

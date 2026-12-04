@@ -1,4 +1,4 @@
--- rollback_0241_film_scene_dialogue.sql — takes migration 0241 (a film scene's own sound and its spoken lines) out again.
+-- rollback_0264_film_scene_dialogue.sql — takes migration 0264 (a film scene's own sound and its spoken lines) out again.
 -- OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent.
 --
 -- WHAT COMES BACK: 0239's film_save_scenes, verbatim (md5 4115ba8800b1b1a702585267d27af17c, white space folded): sound_role and dialogue are unknown
@@ -6,18 +6,18 @@
 --   visual prompt alone again.
 -- WHAT GOES: film_scenes.sound_role and film_scenes.dialogue (their values with them), film_scenes_sound_check, and the helpers
 --   film_dialogue, film_dialogue_prompt, film_clip_prompt and film_sound_problem.
--- WHAT IT DOES: 0. REFUSES (changes nothing) if film_save_scenes is neither 0241's body nor 0239's, or film_price neither 0241's nor
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if film_save_scenes is neither 0264's body nor 0239's, or film_price neither 0264's nor
 --   0239's (a later file changed it: take that out first); and while any scene holds a sound role or lines, unless this is set first,
 --   in the same transaction, by someone who means to throw them away:
---     set local nightshift.rollback_0241_discard_sound = 'on';
+--     set local nightshift.rollback_0264_discard_sound = 'on';
 --   1. Puts 0239's two bodies back. 2. Drops the helpers, the constraint and the columns. 3. Asserts the end state.
 -- BEFORE USING THE DISCARD FLAG, check that no film segment is open (queued, running or paused): a running worker reads the lines this
 --   deletes, and a paused film keeps them for its resume. Expected 0:
 --     select (select count(*) from public.film_segments where status in ('queued', 'running', 'draining'))
 --          + (select count(*) from public.films where status in ('queued', 'running', 'draining', 'paused', 'assembling'));
--- A worker running modules/film_orchestrator.py from 0241's pull request reads both columns (FilmRest.scenes): roll that worker back
+-- A worker running modules/film_orchestrator.py from 0264's pull request reads both columns (FilmRest.scenes): roll that worker back
 --   too, or its scene read is refused by PostgREST (an unknown column) and no film take begins.
--- No backslash anywhere in this file (0219's header): 0239's film_price's one backslash is written @@0241_BACKSLASH@@ and put back with chr(92).
+-- No backslash anywhere in this file (0219's header): 0239's film_price's one backslash is written @@0264_BACKSLASH@@ and put back with chr(92).
 
 begin;
 set local lock_timeout = '5s';
@@ -28,20 +28,20 @@ declare
 begin
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.film_save_scenes(public.films, jsonb)');
-  if h is null or h <> all (array['50942d89b6c407fc7438fe158cdd8115', '4115ba8800b1b1a702585267d27af17c']) then
-    raise exception 'rollback 0241: film_save_scenes is neither 0241''s body nor 0239''s (md5 %): read it first', h;
+  if h is null or h <> all (array['420d937da2cb58700bfafb4e76394a12', '4115ba8800b1b1a702585267d27af17c']) then
+    raise exception 'rollback 0264: film_save_scenes is neither 0264''s body nor 0239''s (md5 %): read it first', h;
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.film_price(public.films)');
-  if h is null or h <> all (array['3607297484f191d45ff9a1f63a11c5b5', '02016cc4a695a54c5693a5066247269b']) then
-    raise exception 'rollback 0241: film_price is neither 0241''s body nor 0239''s (md5 %): read it first', h;
+  if h is null or h <> all (array['0d61d8b71e3efd13b99ad2fa20cdbc0b', '02016cc4a695a54c5693a5066247269b']) then
+    raise exception 'rollback 0264: film_price is neither 0264''s body nor 0239''s (md5 %): read it first', h;
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
                 and c.column_name = 'dialogue')
-     and coalesce(current_setting('nightshift.rollback_0241_discard_sound', true), '') <> 'on' then
+     and coalesce(current_setting('nightshift.rollback_0264_discard_sound', true), '') <> 'on' then
     execute 'select count(*) from public.film_scenes where sound_role is not null or dialogue is not null' into h;
     if h::integer > 0 then
-      raise exception 'rollback 0241: % scene(s) hold a sound role or spoken lines, which this would delete: set local nightshift.rollback_0241_discard_sound = ''on'' first if you mean to', h;
+      raise exception 'rollback 0264: % scene(s) hold a sound role or spoken lines, which this would delete: set local nightshift.rollback_0264_discard_sound = ''on'' first if you mean to', h;
     end if;
   end if;
 end $$;
@@ -273,7 +273,7 @@ revoke all on function public.film_save_scenes(public.films, jsonb) from public,
 -- 0239's film_price.
 do $fp$
 begin
-  execute replace($fp0241$create or replace function public.film_price(p_film public.films) returns jsonb
+  execute replace($fp0264$create or replace function public.film_price(p_film public.films) returns jsonb
   language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   f        public.films := p_film;
@@ -485,7 +485,7 @@ begin
     select min(x::numeric) filter (where x::numeric >= target), max(x::numeric) into dur, longest
       from jsonb_array_elements_text(case when jsonb_typeof(spec -> 'durations_s') = 'array' then spec -> 'durations_s'
                                           else '[]'::jsonb end) x
-     where x ~ '^[0-9]{1,3}(@@0241_BACKSLASH@@.[0-9]+)?$';
+     where x ~ '^[0-9]{1,3}(@@0264_BACKSLASH@@.[0-9]+)?$';
     for i in 1 .. sc.shot_count loop
       ln := jsonb_build_object('line', case when i = 1 then 'clip' else 'extend' end, 'scene_id', sc.id, 'position', sc.position,
                                'shot_index', i, 'model', cmodel, 'capability', 'i2v');
@@ -626,7 +626,7 @@ begin
     'lines', lines, 'scenes', scenes_, 'refusals', refusals,
     'planned_seconds', seconds, 'assembly_minutes', minutes);
 end
-$$$fp0241$, '@@0241_BACKSLASH@@', chr(92));
+$$$fp0264$, '@@0264_BACKSLASH@@', chr(92));
 end
 $fp$;
 revoke all on function public.film_price(public.films) from public, anon, authenticated, service_role;
@@ -646,29 +646,29 @@ begin
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_save_scenes(public.films, jsonb)'::regprocedure;
   if got <> '4115ba8800b1b1a702585267d27af17c' then
-    raise exception 'rollback 0241 end state: film_save_scenes is not 0239''s body (md5 %)', got;
+    raise exception 'rollback 0264 end state: film_save_scenes is not 0239''s body (md5 %)', got;
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_price(public.films)'::regprocedure;
   if got <> '02016cc4a695a54c5693a5066247269b' then
-    raise exception 'rollback 0241 end state: film_price is not 0239''s body (md5 %)', got;
+    raise exception 'rollback 0264 end state: film_price is not 0239''s body (md5 %)', got;
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
                 and c.column_name in ('sound_role', 'dialogue')) then
-    raise exception 'rollback 0241 end state: film_scenes.sound_role or dialogue is still there';
+    raise exception 'rollback 0264 end state: film_scenes.sound_role or dialogue is still there';
   end if;
   if to_regprocedure('public.film_dialogue(jsonb, text)') is not null
      or to_regprocedure('public.film_sound_problem(text, jsonb, jsonb, text, text)') is not null
      or to_regprocedure('public.film_clip_prompt(text, jsonb)') is not null
      or to_regprocedure('public.film_dialogue_prompt(jsonb)') is not null then
-    raise exception 'rollback 0241 end state: a 0241 helper is still there';
+    raise exception 'rollback 0264 end state: a 0264 helper is still there';
   end if;
   if has_function_privilege('anon', 'public.film_price(public.films)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.film_price(public.films)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.film_price(public.films)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.film_save_scenes(public.films, jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.film_save_scenes(public.films, jsonb)', 'EXECUTE') then
-    raise exception 'rollback 0241 end state: film_price or film_save_scenes is executable by an API role';
+    raise exception 'rollback 0264 end state: film_price or film_save_scenes is executable by an API role';
   end if;
 end $$;
 

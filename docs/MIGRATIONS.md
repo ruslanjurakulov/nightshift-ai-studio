@@ -3514,24 +3514,111 @@ It replaces neither `start_film` nor `film_take_job`.
 - **Tests.** `tests/test_film_keyframe_refs_quote_migration.py`, `tests/test_film_keyframe_refs_worker.py`,
   `tests/security/test_sec_film_keyframe_refs_quote_0239.py`, `tests/security/test_sec_breach_0235_refs_take.py`.
 
-## A film scene's own sound and its spoken lines (0241)
+## A running take's vendor percent and status word, and the assembly's measured percent (0246)
 
-0241 (`0241_film_scene_dialogue.sql`) gives in-clip dialogue a saved home. **Order: 0235 -> 0236 -> 0239 -> 0240 -> 0241.** It is
+- **Why.** The live view showed a running take as "running" from its first poll to its last. Runway answers a progress
+  fraction (0..1, `docs.dev.runwayml.com/api`, read 2026-11-28) and every adapter parses its vendor's status word; both were
+  dropped in `modules/creative_adapters.py`. The assembly's ffmpeg was never asked how far it was.
+- **Columns.** `film_takes.progress` (a percent 0..100), `vendor_state` (one short lowercase word), `progress_at`;
+  `film_segments.assembly_progress` (0..100), `assembly_progress_at`. NULL is "not known", never 0. CHECKs hold the rule.
+- **Writers.** `film_take_progress(take, worker, progress, word)` and `film_segment_assembly_progress(segment, worker,
+  progress)`: SECURITY DEFINER, service_role only, and they write only for the worker that holds the segment (0171's
+  `film_heartbeat_segment` rule) while the take, or the assembly, runs; anything else answers false. A figure outside 0..100
+  (or NaN) is stored as NULL, never clamped; a word that is not `^[a-z][a-z0-9_]{0,31}$` is NULL (no prompt, error, task id or
+  money can pass). The take writer locks the film, the segment (asking for the worker again) and then the take, film_lock_take's
+  order, and never waits on the take while holding the other two, so a lease taken over while a write waited is seen (Breach
+  B-0246-1); the assembly writer is a single-table UPDATE whose worker_id Postgres re-checks after a wait. The worker writes a take at most once per 15 s (a new status word at once), the assembly once per 10 s
+  and a whole point (`TAKE_PROGRESS_SECONDS`, `ASSEMBLY_PROGRESS_SECONDS`, with the reasons beside them).
+- **The assembly's percent** is measured: each segment's seconds count when its ffmpeg finished, then the final pass's
+  `out_time_us` from ffmpeg's own `-progress` report, over twice the timeline's seconds (`render_backend.RenderProgress`).
+  A figure of 100 or more is not reported until the final ffmpeg has exited 0; then 100 is (B-RP-1 and B-RP-2: a bounded digit
+  run, and no report on the render's thread from a watcher still blocked).
+- **Readers.** Members read the five columns through RLS (column grants to `authenticated`); `/api/films/[id]/live` returns
+  them with the person's own session, and the shape before 0246 when it is not applied. Only a running take's or
+  assembly's figures are returned: the columns keep their last value after it ends (a completed take's 45, a failed
+  assembly's 100), and the route answers null for those (rule 5).
+- **Lab.** `tests/security/test_sec_take_progress_0246_0248.py`. Unit: `tests/test_take_progress.py`.
+- **Requires** 0171. Replaces no body. **Undo.** `docs/sql/rollback_0246_film_take_progress.sql`.
+
+## How long a take of a model usually takes here (0248)
+
+- **What.** `film_take_typical_seconds(film)`, Atlas's rule (#985), per model and capability of the film's own takes (keyframe
+  t2i, clip and extend i2v, narration tts), from completed takes of the last 90 days with a real duration (`started_at` ..
+  `finished_at`, under 6 hours; failed takes left out):
+  1. `basis: 'yours'`: the film organization's last 20 hold 3 or more. Its median in whole seconds, and n.
+  2. `basis: 'nightshift'`: otherwise, the operator organization's own median (the organization the credits exempt,
+     `credits_exempt`, as 0171's `start_film`), when it holds 3 or more. Whole seconds only: no n, no id. No customer's takes
+     are ever in another customer's answer: a median over customers' organizations, even one vote each behind a floor of
+     five, can be steered by whoever makes enough organizations (Breach B-0248-1, -2, -3).
+  3. `basis: null`: neither, and no duration: the live view shows elapsed time only.
+- **Who.** SECURITY DEFINER, executable by `authenticated` only; it answers only a member of the film's organization, and
+  anyone else gets not_found, with no figure of any kind. Only the film's own model and capability pairs are answered.
+- **Copy** for S5: `studioLive.typicalYours` "usually ~{n} s" and `studioLive.typicalNightshift` "usually ~{n} s on Nightshift"
+  (en / ru / uz).
+- **Lab.** `tests/security/test_sec_take_progress_0246_0248.py` (yours with n of 3; the operator's 3 takes give nightshift, 2
+  give nothing, 100 customer organizations give nothing and never move the operator's figure; whole seconds; not_found for a
+  non-member) and `tests/security/test_sec_take_typical_0248_breach.py` (Breach's three holes, now pins).
+- **Requires** 0166, 0171, 0043 and 0020. **Undo.** `docs/sql/rollback_0248_film_take_typical_seconds.sql`.
+
+## 0247 — Private Film Studio change hints
+
+Apply in one transaction after 0198. When Supabase's Realtime schema, `topic()` and `send()` are present, 0247 installs
+the `film:<uuid>` receive-only topic and the film, take and segment change triggers. The topic requires a viewer of the
+film's enabled workspace. The database emits an empty private `film_changed` message for visible updates. Supabase's
+authorization probes run under the joining role. The browser refreshes the ordinary authenticated `/live` route after
+a message and reconciles every 30 seconds. Without Realtime, it polls every 6 seconds.
+
+When the schema is absent at application time, 0247 leaves the topic lookup inactive. Reapply the file after Realtime is
+available. The disposable PostgreSQL test uses the Supabase `messages`/`topic()`/`send()` contract. Exercise the hosted
+private WebSocket deployment separately before rollout. Supabase checks topic access at join and reauthentication.
+Every reread applies Film Studio authorization again, and the application leaves the topic after a denied read.
+Run the 0247 rollback first if removing 0198 or an earlier Film Studio migration.
+See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [the rollback](sql/rollback_0247_film_realtime.sql).
+
+## 0257 — Open a completed Film cut in Editor
+
+Apply in one transaction after 0054, 0171 and 0198. The assembly worker records a validated cut and its completed master in one transaction on the segment lease. The stored source includes the canonical cut and sound plan, scene, shot and take identity, captions and media references. Legacy assembly completion continues to work and leaves no editable source. A source is eligible when the exact current segment has settled with the recorded master and the Film is ready.
+
+The Film route scopes the request to the active workspace. The database requires the workspace's Film switch and editor membership. Import rechecks all original media, the master and the VTT, and creates one Editor project per cut through the existing project quota and validation. Request keys replay that project. Saving or importing a cut leaves the Film and its credit ledger unchanged. The Editor can still read the source identity and play the approved master after editing its own copy.
+
+Only imported projects may carry the Film mix, and their revisions keep its supported format. The export queue stamps authorization from the private import link. Older queued jobs have the authorization off by default.
+
+Rollback disables the handoff and retains the private snapshot and request tables, all Editor projects, and the authorization already recorded on queued export revisions. Reapply 0257 to restore the existing project links and guards. Run the [rollback](sql/rollback_0257_film_editor_handoff.sql) before removing 0198 or an earlier Film migration. [Film to Editor contract](studio/FILM_EDITOR_HANDOFF.md)
+
+## 0258 — Film Studio for future workspaces
+
+Apply [0258](../supabase/migrations/0258_film_new_org_rollout.sql) in one SQL Editor transaction after 0198. Installation leaves automatic enrolment off. With it enabled, workspace creation adds the Film setting in the same transaction as signup. The setting also applies to workspaces created by a trusted database insert. Existing workspace rows keep their settings and the migration performs no backfill.
+
+Activate future-workspace enrolment through the SQL Editor with the audited setter.
+
+```sql
+select public.set_film_studio_new_orgs_enabled(true);
+select film_studio_enabled, new_orgs_enabled from public.film_studio_settings where id;
+```
+
+Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
+
+To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## A film scene's own sound and its spoken lines (0264)
+
+0264 (`0264_film_scene_dialogue.sql`; filed under the draft number 0241, now 0264, so its Breach ids stay BR-0241-01/02) gives
+in-clip dialogue a saved home. **Order: 0235 -> 0236 -> 0239 -> 0264.** It is
 written on 0239's `film_price` and `film_save_scenes` (PR #981, carrying #970 and #973) and needs 0236's `clip_sound_kept` switch: it
-refuses to apply without them. 0240 (#978) touches no film function.
+refuses to apply without them. Main's 0246-0261 touch neither body it replaces.
 
 - **Columns** on `film_scenes`, both nullable (every existing scene keeps the default role): `sound_role` text, `dialogue` |
   `ambience` | `muted`; `dialogue` jsonb, 1 to 6 lines `{speaker, line, lang}` with `lang` `uz` | `ru` | `en`, present exactly when
   `sound_role = 'dialogue'` (`film_scenes_sound_check`). `lang` is explicit per line: the film's language is its narration's, and a
   character may speak another. No API role reads or writes either column (members read 0166's column list only).
-- **`film_save_scenes`** replaced on 0239's body (`4115ba8800b1b1a702585267d27af17c` -> `50942d89b6c407fc7438fe158cdd8115`) with
-  three hunks marked `-- 0241`: the keys are known, `film_dialogue` parses the lines (known keys only, never echoed; speaker ≤ 80
+- **`film_save_scenes`** replaced on 0239's body (`4115ba8800b1b1a702585267d27af17c` -> `420d937da2cb58700bfafb4e76394a12`) with
+  three hunks marked `-- 0264`: the keys are known, `film_dialogue` parses the lines (known keys only, never echoed; speaker ≤ 80
   and line ≤ 300 characters, S1's caps; no line break, control or invisible character, unusual or repeated space, or ASCII double
   quote: refused, not cleaned; ≤ 1000 characters as the clip prompt writes them, half of 2000, the smallest prompt limit of an i2v
   model that makes sound; every check also reads the NFKC form, BR-0241-01; the speaker is a name: letters, marks, digits, spaces,
   hyphens, periods and ʻ ʼ ’, no colon, not "says in", BR-0241-02), and the merged scene must agree (lines only on a dialogue scene, a dialogue scene has lines and is one
   shot). `save_film` is inherited.
-- **`film_price`** replaced on 0239's body (`02016cc4a695a54c5693a5066247269b` -> `3607297484f191d45ff9a1f63a11c5b5`) with two
+- **`film_price`** replaced on 0239's body (`02016cc4a695a54c5693a5066247269b` -> `0d61d8b71e3efd13b99ad2fa20cdbc0b`) with two
   hunks: `film_sound_problem` refuses a dialogue or ambience scene while `clip_sound_kept` is off (`clip_sound_not_kept`), a
   dialogue scene on a model that makes no sound or that sells its sound apart without the scene's sound option
   (`dialogue_needs_sound`), ambience whose sound is not bought (`ambience_not_kept`), and a muted scene that buys sound
@@ -3546,8 +3633,8 @@ refuses to apply without them. 0240 (#978) touches no film function.
   `film_orchestrator.py` is deployed (0236's worker does not read the lines).
 - **Overlap**: a later change to 0239's `film_price` or `film_save_scenes` means rebasing these hunks (guard, end state, rollback,
   lab).
-- **Lab**: `tests/security/test_sec_film_dialogue_0241.py`; `sec_db.take_off_0241` / `put_back_0241` ride on `take_off_0239` /
-  `put_back_0239` / `rollback_0239_if_on`, and 0241 follows 0239 in the `ON_*` lists.
-- Rollback: `docs/sql/rollback_0241_film_scene_dialogue.sql` (0239's two bodies back byte for byte; refuses while a scene
-  holds a role or lines unless `nightshift.rollback_0241_discard_sound = 'on'`; check that no film segment is open (queued, running
+- **Lab**: `tests/security/test_sec_film_dialogue_0264.py`; `sec_db.take_off_0264` / `put_back_0264` ride on `take_off_0239` /
+  `put_back_0239` / `rollback_0239_if_on`, and 0264 follows 0239 in the `ON_*` lists.
+- Rollback: `docs/sql/rollback_0264_film_scene_dialogue.sql` (0239's two bodies back byte for byte; refuses while a scene
+  holds a role or lines unless `nightshift.rollback_0264_discard_sound = 'on'`; check that no film segment is open (queued, running
   or paused) before using the discard flag).

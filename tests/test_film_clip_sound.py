@@ -57,7 +57,7 @@ def bought(f: Film, scenes=None, has_audio=True) -> Film:
     return f
 
 
-#: A saved dialogue scene carries its lines (0241: film_scenes.dialogue exactly when sound_role is dialogue).
+#: A saved dialogue scene carries its lines (0264: film_scenes.dialogue exactly when sound_role is dialogue).
 LINES = [{"speaker": "Aziz", "line": "Dada, qachon kelasiz?", "lang": "uz"}]
 
 
@@ -830,7 +830,7 @@ class NoUnusedSound(unittest.TestCase):
             self.assertIs(out.params.get("audio"), False, model)
 
     def test_a_dialogue_scene_asks_for_the_sound_explicitly(self):
-        # Never left to the vendor's default (0241): a dialogue scene's clip must carry its lines' sound.
+        # Never left to the vendor's default (0264): a dialogue scene's clip must carry its lines' sound.
         for model in ("ltx-2.5-pro", "seedance-2.0", "vidu-q3-pro", "grok-imagine-video-1.5"):
             out = fo.without_unused_sound(self.request(model), ca.resolve(model, env={}), {"sound_role": "dialogue"})
             self.assertIs(out.params.get("audio"), True, model)

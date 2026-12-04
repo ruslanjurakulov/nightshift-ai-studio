@@ -1,14 +1,14 @@
--- 0241_film_scene_dialogue.sql — a film scene's own sound and its spoken lines get a saved home: film_scenes.sound_role and
+-- 0264_film_scene_dialogue.sql — a film scene's own sound and its spoken lines get a saved home: film_scenes.sound_role and
 -- film_scenes.dialogue, written only through save_film (film_save_scenes), and quoted only where the film can keep them.
 --
 -- *** LIVE ON APPLY. *** It adds two nullable columns and one check constraint to film_scenes (every existing row reads null: the
 -- default role), adds four internal helpers, and replaces TWO functions that exist there: film_save_scenes (0239's body plus three
 -- marked hunks) and film_price (0239's body plus two marked hunks). It writes no row and grants nothing.
 --
--- ORDER: 0235 -> 0236 -> 0239 -> 0240 -> 0241. This file is written on 0239's film_price and film_save_scenes (PR #981, branch
--- claude/nsai-s2-keyframe-refs-quote, which carries 0235 (#970) and 0236 (#973); none merged when this was written) and needs 0236's
--- film_studio_settings.clip_sound_kept switch: it refuses to apply without them. 0240 (#978) touches no film function and applies
--- before this file.
+-- ORDER: 0235 -> 0236 -> 0239 -> 0264. This file is written on 0239's film_price and film_save_scenes (PR #981, which carries 0235
+-- (#970) and 0236 (#973); all three are live) and needs 0236's film_studio_settings.clip_sound_kept switch: it refuses to apply
+-- without them. It was filed under the draft number 0241 (the Breach ids BR-0241-01/02 keep that number) and renumbered 0264 by the
+-- coordinator; main's 0246-0261 touch neither body it replaces and apply before it.
 --
 -- EVIDENCE (the code, 2026-11-28).
 --   * modules/film_timeline.py (0236's worker) gives every scene a sound role, dialogue / ambience / muted, and reads it from the
@@ -47,12 +47,12 @@
 --                                         pins the two equal).
 --   film_clip_prompt(text, jsonb)         NEW, a spoken scene's clip prompt: the visual prompt, a line break, then the lines.
 --   film_sound_problem(text, jsonb, jsonb, text, text)  NEW, what film_price refuses about a scene's chosen role (below).
---   film_save_scenes         REPLACED on 0239's body (4115ba8800b1b1a702585267d27af17c; 0166's, then 0235's, then 0239's key-frame hunk) with three hunks, every line marked `-- 0241`:
+--   film_save_scenes         REPLACED on 0239's body (4115ba8800b1b1a702585267d27af17c; 0166's, then 0235's, then 0239's key-frame hunk) with three hunks, every line marked `-- 0264`:
 --                            the two keys are known; sound_role and dialogue are parsed, and the merged scene is checked (lines only on a
 --                            dialogue scene; a dialogue scene has lines; a dialogue scene is ONE shot, because its lines go into that
 --                            shot's clip prompt and an extend would be made without them or speak them again); both columns are then
 --                            written. Every refusal is creative_refuse('invalid_params', ...) with the fix in its sentence, as 0166's and 0239's are.
---   film_price               REPLACED on 0239's body (02016cc4a695a54c5693a5066247269b; 0218's, 0235's, 0236's, 0239's) with two hunks, every line marked `-- 0241`:
+--   film_price               REPLACED on 0239's body (02016cc4a695a54c5693a5066247269b; 0218's, 0235's, 0236's, 0239's) with two hunks, every line marked `-- 0264`:
 --                            (1) right after 0236's hunk, a scene whose sound_role is set gets film_sound_problem's refusal on each of its
 --                            clip lines, carried exactly as a model problem is (priced false, total NULL), a model problem or 0236's
 --                            refusal on the same scene named first:
@@ -95,14 +95,14 @@
 --   would be made without them). Until then a dialogue or ambience scene is refused clip_sound_not_kept.
 -- OVERLAP. 0235, 0236 and 0239 each replace film_price in that order, and 0235 and 0239 film_save_scenes; this file is last. A file
 --   that changes either body before this one merges means rebasing these hunks onto it: the drift guard, end state and rollback name
---   the base md5, and the lab's take_off_0239 takes 0241 off first.
+--   the base md5, and the lab's take_off_0239 takes 0264 off first.
 -- NO BACKSLASH anywhere in this file (0219's header: the live apply path once rewrote backslash escapes in SQL text). White space is
---   folded with [[:space:]]+; film_price's one backslash (0218's clip-length pattern) is written @@0241_BACKSLASH@@ and put back with
+--   folded with [[:space:]]+; film_price's one backslash (0218's clip-length pattern) is written @@0264_BACKSLASH@@ and put back with
 --   chr(92) before the body is executed, so the body that reaches the database is byte for byte the one hashed below; a line break is
 --   chr(10).
 -- REPLACES (md5 of prosrc with every run of white space read as one space):
---   film_save_scenes   0239 4115ba8800b1b1a702585267d27af17c -> 0241 50942d89b6c407fc7438fe158cdd8115
---   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0241 3607297484f191d45ff9a1f63a11c5b5
+--   film_save_scenes   0239 4115ba8800b1b1a702585267d27af17c -> 0264 420d937da2cb58700bfafb4e76394a12
+--   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0264 0d61d8b71e3efd13b99ad2fa20cdbc0b
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, all true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
@@ -114,13 +114,13 @@
 --
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1): `set local lock_timeout`
 -- assumes it, and the last block asserts the end state. Idempotent: a replay finds this file's bodies and columns, and writes the same.
--- Rollback: docs/sql/rollback_0241_film_scene_dialogue.sql (owner-applied; refuses while any scene holds a sound role or lines unless
+-- Rollback: docs/sql/rollback_0264_film_scene_dialogue.sql (owner-applied; refuses while any scene holds a sound role or lines unless
 -- told to discard them; puts 0239's two bodies back byte for byte, drops the helpers, the constraint and the columns). Check that no
 -- film segment is open (queued, running or paused) before using the discard flag: a running worker reads the lines it would delete.
 --   select (select count(*) from public.film_segments where status in ('queued', 'running', 'draining'))
 --        + (select count(*) from public.films where status in ('queued', 'running', 'draining', 'paused', 'assembling'));  -- expected 0
 --   (a segment is queued, running or draining; a paused film keeps its lines for its resume).
--- Docs: docs/MIGRATIONS.md, "A film scene's own sound and its spoken lines (0241)".
+-- Docs: docs/MIGRATIONS.md, "A film scene's own sound and its spoken lines (0264)".
 
 set local lock_timeout = '5s';
 
@@ -130,23 +130,23 @@ declare
 begin
   if to_regclass('public.film_scenes') is null or to_regprocedure('public.film_clean_text(text, boolean)') is null
      or to_regprocedure('public.creative_refuse(text, text, text)') is null then
-    raise exception '0241 needs 0166_films_core.sql: apply it first';
+    raise exception '0264 needs 0166_films_core.sql: apply it first';
   end if;
   if not exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_studio_settings'
                     and c.column_name = 'clip_sound_kept') then
-    raise exception '0241 needs 0236_film_clip_sound_gate.sql (PR #973, the clip sound switch): apply it first';
+    raise exception '0264 needs 0236_film_clip_sound_gate.sql (PR #973, the clip sound switch): apply it first';
   end if;
   -- The bodies this file replaces must be 0239's, or this file's own (a replay). Anything else was changed since, and replacing it
   -- would silently undo that change (the 0064/0103 lesson); 0236's or 0235's body means 0239 is not applied yet (see ORDER).
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
    where x.oid = to_regprocedure('public.film_save_scenes(public.films, jsonb)');
-  if h is null or h <> all (array['4115ba8800b1b1a702585267d27af17c', '50942d89b6c407fc7438fe158cdd8115']) then
-    raise exception '0241 found a film_save_scenes() that is neither 0239''s body nor 0241''s (md5 %): apply 0239_film_keyframe_refs_quote.sql first, or read the live body', h;
+  if h is null or h <> all (array['4115ba8800b1b1a702585267d27af17c', '420d937da2cb58700bfafb4e76394a12']) then
+    raise exception '0264 found a film_save_scenes() that is neither 0239''s body nor 0264''s (md5 %): apply 0239_film_keyframe_refs_quote.sql first, or read the live body', h;
   end if;
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
    where x.oid = to_regprocedure('public.film_price(public.films)');
-  if h is null or h <> all (array['02016cc4a695a54c5693a5066247269b', '3607297484f191d45ff9a1f63a11c5b5']) then
-    raise exception '0241 found a film_price() that is neither 0239''s body nor 0241''s (md5 %): apply 0239_film_keyframe_refs_quote.sql first, or read the live body', h;
+  if h is null or h <> all (array['02016cc4a695a54c5693a5066247269b', '0d61d8b71e3efd13b99ad2fa20cdbc0b']) then
+    raise exception '0264 found a film_price() that is neither 0239''s body nor 0264''s (md5 %): apply 0239_film_keyframe_refs_quote.sql first, or read the live body', h;
   end if;
 end $$;
 
@@ -166,9 +166,9 @@ alter table public.film_scenes add constraint film_scenes_sound_check
          and ((dialogue is not null) = (sound_role is not distinct from 'dialogue')));
 
 comment on column public.film_scenes.sound_role is
-  'Migration 0241 (S2): the scene''s own sound, dialogue | ambience | muted; null = the default (modules/film_timeline.py: ambience when a take bought the priced sound, else muted). Written only by film_save_scenes.';
+  'Migration 0264 (S2): the scene''s own sound, dialogue | ambience | muted; null = the default (modules/film_timeline.py: ambience when a take bought the priced sound, else muted). Written only by film_save_scenes.';
 comment on column public.film_scenes.dialogue is
-  'Migration 0241 (S2): the lines spoken in the scene''s clip, [{speaker, line, lang}], lang uz | ru | en; only on a dialogue scene. They reach the clip prompt only (modules/film_orchestrator.py), never a key frame. Written only by film_save_scenes.';
+  'Migration 0264 (S2): the lines spoken in the scene''s clip, [{speaker, line, lang}], lang uz | ru | en; only on a dialogue scene. They reach the clip prompt only (modules/film_orchestrator.py), never a key frame. Written only by film_save_scenes.';
 
 -- 0166's grants, said again for the new columns: the trusted backend reads whole rows; no API role writes a film_scenes column, and a
 -- member reads only 0166's list (these two are not on it).
@@ -331,7 +331,7 @@ revoke all on function public.film_dialogue(jsonb, text) from public, anon, auth
 revoke all on function public.film_sound_problem(text, jsonb, jsonb, text, text) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 3. film_save_scenes: 0239's body plus the three hunks marked -- 0241
+-- 3. film_save_scenes: 0239's body plus the three hunks marked -- 0264
 -- ───────────────────────────────────────────────────────────────────────────
 create or replace function public.film_save_scenes(p_film public.films, p_scenes jsonb) returns integer
   language plpgsql volatile security definer set search_path = public, pg_temp as $$
@@ -363,7 +363,7 @@ begin
       perform public.creative_refuse('invalid_params', format('%s must be an object', label));
     end if;
     for k in select jsonb_object_keys(r.v) loop
-      continue when k in ('sound_role', 'dialogue');  -- 0241
+      continue when k in ('sound_role', 'dialogue');  -- 0264
       if k not in ('id', 'title', 'narration', 'visual_prompt', 'negative_prompt', 'planned_seconds', 'shot_count',
                    'first_frame', 'first_frame_asset_id', 'last_frame', 'last_frame_asset_id', 'keyframe_model', 'clip_model',
                    'clip_params', 'transition_in', 'refs') then
@@ -531,26 +531,26 @@ begin
       end if;
     end if;
 
-    -- 0241: the scene's own sound and its spoken lines (S2, docs/studio/S2_CLIP_AUDIO.md section 7); this is their only writer.
-    if r.v ? 'sound_role' then  -- 0241
-      x := r.v -> 'sound_role';  -- 0241
-      if jsonb_typeof(x) <> 'null' and (jsonb_typeof(x) <> 'string' or (x #>> '{}') not in ('dialogue', 'ambience', 'muted')) then  -- 0241
-        perform public.creative_refuse('invalid_params', format('%s: sound_role must be dialogue, ambience, muted, or null for the default', label));  -- 0241
-      end if;  -- 0241
-      sc.sound_role := x #>> '{}';  -- 0241
-    end if;  -- 0241
-    if r.v ? 'dialogue' then  -- 0241
-      sc.dialogue := public.film_dialogue(r.v -> 'dialogue', label);  -- 0241
-    end if;  -- 0241
-    if sc.dialogue is not null and sc.sound_role is distinct from 'dialogue' then  -- 0241
-      perform public.creative_refuse('invalid_params', format('%s: spoken lines are kept only on a scene whose sound_role is dialogue; set sound_role to dialogue, or send dialogue null to remove the lines', label));  -- 0241
-    end if;  -- 0241
-    if sc.sound_role = 'dialogue' and sc.dialogue is null then  -- 0241
-      perform public.creative_refuse('invalid_params', format('%s: a dialogue scene needs its lines; send dialogue with 1 to 6 lines, or set sound_role to ambience, muted or null', label));  -- 0241
-    end if;  -- 0241
-    if sc.sound_role = 'dialogue' and sc.shot_count <> 1 then  -- 0241
-      perform public.creative_refuse('invalid_params', format('%s: a spoken scene is one shot (its lines go into that shot''s clip prompt); set shot_count to 1, or split the scene into one scene a shot', label));  -- 0241
-    end if;  -- 0241
+    -- 0264: the scene's own sound and its spoken lines (S2, docs/studio/S2_CLIP_AUDIO.md section 7); this is their only writer.
+    if r.v ? 'sound_role' then  -- 0264
+      x := r.v -> 'sound_role';  -- 0264
+      if jsonb_typeof(x) <> 'null' and (jsonb_typeof(x) <> 'string' or (x #>> '{}') not in ('dialogue', 'ambience', 'muted')) then  -- 0264
+        perform public.creative_refuse('invalid_params', format('%s: sound_role must be dialogue, ambience, muted, or null for the default', label));  -- 0264
+      end if;  -- 0264
+      sc.sound_role := x #>> '{}';  -- 0264
+    end if;  -- 0264
+    if r.v ? 'dialogue' then  -- 0264
+      sc.dialogue := public.film_dialogue(r.v -> 'dialogue', label);  -- 0264
+    end if;  -- 0264
+    if sc.dialogue is not null and sc.sound_role is distinct from 'dialogue' then  -- 0264
+      perform public.creative_refuse('invalid_params', format('%s: spoken lines are kept only on a scene whose sound_role is dialogue; set sound_role to dialogue, or send dialogue null to remove the lines', label));  -- 0264
+    end if;  -- 0264
+    if sc.sound_role = 'dialogue' and sc.dialogue is null then  -- 0264
+      perform public.creative_refuse('invalid_params', format('%s: a dialogue scene needs its lines; send dialogue with 1 to 6 lines, or set sound_role to ambience, muted or null', label));  -- 0264
+    end if;  -- 0264
+    if sc.sound_role = 'dialogue' and sc.shot_count <> 1 then  -- 0264
+      perform public.creative_refuse('invalid_params', format('%s: a spoken scene is one shot (its lines go into that shot''s clip prompt); set shot_count to 1, or split the scene into one scene a shot', label));  -- 0264
+    end if;  -- 0264
     if is_new then
       insert into public.film_scenes (id, film_id, org_id, position, title, narration, visual_prompt, negative_prompt,
                                       planned_seconds, shot_count, first_frame, first_frame_asset_id, last_frame,
@@ -567,9 +567,9 @@ begin
              clip_params = sc.clip_params, transition_in = sc.transition_in, updated_at = now()
        where id = sc.id;
     end if;
-    if r.v ? 'sound_role' or r.v ? 'dialogue' then  -- 0241
-      update public.film_scenes set sound_role = sc.sound_role, dialogue = sc.dialogue where id = sc.id;  -- 0241
-    end if;  -- 0241
+    if r.v ? 'sound_role' or r.v ? 'dialogue' then  -- 0264
+      update public.film_scenes set sound_role = sc.sound_role, dialogue = sc.dialogue where id = sc.id;  -- 0264
+    end if;  -- 0264
     if r.v ? 'refs' then
       perform public.film_save_refs(p_film, sc.id, r.v -> 'refs', (lim ->> 'max_scene_refs')::integer, label || ' ref');
     end if;
@@ -581,13 +581,13 @@ $$;
 revoke all on function public.film_save_scenes(public.films, jsonb) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 4. film_price: 0239's body plus the two hunks marked -- 0241
+-- 4. film_price: 0239's body plus the two hunks marked -- 0264
 -- ───────────────────────────────────────────────────────────────────────────
--- Built as text with its one backslash written @@0241_BACKSLASH@@ and put back with chr(92) (see the header), then executed; the end
+-- Built as text with its one backslash written @@0264_BACKSLASH@@ and put back with chr(92) (see the header), then executed; the end
 -- state below checks the md5 of the body that results.
 do $fp$
 begin
-  execute replace($fp0241$create or replace function public.film_price(p_film public.films) returns jsonb
+  execute replace($fp0264$create or replace function public.film_price(p_film public.films) returns jsonb
   language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
   f        public.films := p_film;
@@ -795,15 +795,15 @@ begin
       bad := jsonb_build_object('priced', false, 'reason', 'clip_sound_not_kept',  -- 0236
                                 'detail', format('%s: clip sound is not yet kept in the final film; turn the scene''s sound option off', label));  -- 0236
     end if;  -- 0236
-    -- 0241: a scene's own sound role (S2) is sold only where the film can keep it; the sentence names the fix (film_sound_problem).
-    if bad is null and cmodel is not null and sc.sound_role is not null then  -- 0241
-      bad := public.film_sound_problem(sc.sound_role, sc.clip_params, spec, cmodel, label);  -- 0241
-    end if;  -- 0241
+    -- 0264: a scene's own sound role (S2) is sold only where the film can keep it; the sentence names the fix (film_sound_problem).
+    if bad is null and cmodel is not null and sc.sound_role is not null then  -- 0264
+      bad := public.film_sound_problem(sc.sound_role, sc.clip_params, spec, cmodel, label);  -- 0264
+    end if;  -- 0264
     target := ceil(sc.planned_seconds::numeric / sc.shot_count);
     select min(x::numeric) filter (where x::numeric >= target), max(x::numeric) into dur, longest
       from jsonb_array_elements_text(case when jsonb_typeof(spec -> 'durations_s') = 'array' then spec -> 'durations_s'
                                           else '[]'::jsonb end) x
-     where x ~ '^[0-9]{1,3}(@@0241_BACKSLASH@@.[0-9]+)?$';
+     where x ~ '^[0-9]{1,3}(@@0264_BACKSLASH@@.[0-9]+)?$';
     for i in 1 .. sc.shot_count loop
       ln := jsonb_build_object('line', case when i = 1 then 'clip' else 'extend' end, 'scene_id', sc.id, 'position', sc.position,
                                'shot_index', i, 'model', cmodel, 'capability', 'i2v');
@@ -832,10 +832,10 @@ begin
                   || case when btrim(sc.visual_prompt) <> '' then jsonb_build_object('prompt', sc.visual_prompt) else '{}'::jsonb end
                   || case when btrim(sc.negative_prompt) <> '' then jsonb_build_object('negative_prompt', sc.negative_prompt)
                           else '{}'::jsonb end;
-        -- 0241: a spoken scene's clip prompt carries its lines (film_clip_prompt), so the model's own limit is asked about those words.
-        if sc.sound_role = 'dialogue' then  -- 0241
-          params := params || jsonb_build_object('prompt', public.film_clip_prompt(sc.visual_prompt, sc.dialogue));  -- 0241
-        end if;  -- 0241
+        -- 0264: a spoken scene's clip prompt carries its lines (film_clip_prompt), so the model's own limit is asked about those words.
+        if sc.sound_role = 'dialogue' then  -- 0264
+          params := params || jsonb_build_object('prompt', public.film_clip_prompt(sc.visual_prompt, sc.dialogue));  -- 0264
+        end if;  -- 0264
         q := public.film_try_price(f.org_id, 'i2v', cmodel, params);
         -- The variant creative_price settled on (the model's pinned resolution, silent or with sound) is part of what was priced.
         ln := ln || jsonb_build_object('duration_s', dur,
@@ -948,7 +948,7 @@ begin
     'lines', lines, 'scenes', scenes_, 'refusals', refusals,
     'planned_seconds', seconds, 'assembly_minutes', minutes);
 end
-$$$fp0241$, '@@0241_BACKSLASH@@', chr(92));
+$$$fp0264$, '@@0264_BACKSLASH@@', chr(92));
 end
 $fp$;
 revoke all on function public.film_price(public.films) from public, anon, authenticated, service_role;
@@ -964,19 +964,19 @@ declare
 begin
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_save_scenes(public.films, jsonb)'::regprocedure;
-  if got <> '50942d89b6c407fc7438fe158cdd8115' then
-    raise exception '0241 end state: film_save_scenes does not hold this file''s body (md5 %)', got;
+  if got <> '420d937da2cb58700bfafb4e76394a12' then
+    raise exception '0264 end state: film_save_scenes does not hold this file''s body (md5 %)', got;
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_price(public.films)'::regprocedure;
-  if got <> '3607297484f191d45ff9a1f63a11c5b5' then
-    raise exception '0241 end state: film_price does not hold this file''s body (md5 %)', got;
+  if got <> '0d61d8b71e3efd13b99ad2fa20cdbc0b' then
+    raise exception '0264 end state: film_price does not hold this file''s body (md5 %)', got;
   end if;
   foreach fn in array array['public.film_save_scenes(public.films, jsonb)', 'public.film_price(public.films)',
                             'public.film_sound_problem(text, jsonb, jsonb, text, text)'] loop
     if not exists (select 1 from pg_proc p where p.oid = fn::regprocedure and p.prosecdef
                       and p.proconfig @> array['search_path=public, pg_temp']) then
-      raise exception '0241 end state: % is not security definer with a pinned search_path', fn;
+      raise exception '0264 end state: % is not security definer with a pinned search_path', fn;
     end if;
   end loop;
   foreach fn in array array['public.film_save_scenes(public.films, jsonb)', 'public.film_price(public.films)',
@@ -984,34 +984,34 @@ begin
                             'public.film_dialogue_prompt(jsonb)', 'public.film_clip_prompt(text, jsonb)'] loop
     foreach r in array array['anon', 'authenticated', 'service_role'] loop
       if has_function_privilege(r, fn, 'EXECUTE') then
-        raise exception '0241 end state: % is executable by %', fn, r;
+        raise exception '0264 end state: % is executable by %', fn, r;
       end if;
     end loop;
     if exists (select 1 from pg_proc p where p.oid = fn::regprocedure
                   and (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0))) then
-      raise exception '0241 end state: % is executable by PUBLIC', fn;
+      raise exception '0264 end state: % is executable by PUBLIC', fn;
     end if;
   end loop;
   foreach r in array array['anon', 'authenticated'] loop
     if has_column_privilege(r, 'public.film_scenes', 'sound_role', 'SELECT') or has_column_privilege(r, 'public.film_scenes', 'sound_role', 'UPDATE')
        or has_column_privilege(r, 'public.film_scenes', 'sound_role', 'INSERT') or has_column_privilege(r, 'public.film_scenes', 'dialogue', 'SELECT')
        or has_column_privilege(r, 'public.film_scenes', 'dialogue', 'UPDATE') or has_column_privilege(r, 'public.film_scenes', 'dialogue', 'INSERT') then
-      raise exception '0241 end state: % can read or write film_scenes.sound_role or dialogue', r;
+      raise exception '0264 end state: % can read or write film_scenes.sound_role or dialogue', r;
     end if;
   end loop;
   if (select count(*) from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
         and ((c.column_name = 'sound_role' and c.data_type = 'text') or (c.column_name = 'dialogue' and c.data_type = 'jsonb'))
         and c.is_nullable = 'YES' and c.column_default is null) <> 2 then
-    raise exception '0241 end state: film_scenes.sound_role (text) and dialogue (jsonb) are not both nullable with no default';
+    raise exception '0264 end state: film_scenes.sound_role (text) and dialogue (jsonb) are not both nullable with no default';
   end if;
   if not exists (select 1 from pg_constraint c where c.conrelid = 'public.film_scenes'::regclass and c.conname = 'film_scenes_sound_check'
                     and c.contype = 'c' and c.convalidated) then
-    raise exception '0241 end state: film_scenes_sound_check is missing';
+    raise exception '0264 end state: film_scenes_sound_check is missing';
   end if;
   if public.film_clip_prompt('A kitchen at dawn.', '[{"speaker": "Aziz", "line": "Salom, dada!", "lang": "uz"}, {"speaker": "Dad", "line": "Hi.", "lang": "en"}]'::jsonb)
      <> 'A kitchen at dawn.' || chr(10) || 'Aziz says in Uzbek: "Salom, dada!" Dad says in English: "Hi."'
      or public.film_clip_prompt('A kitchen at dawn.', null) <> 'A kitchen at dawn.' then
-    raise exception '0241 end state: film_clip_prompt does not write the lines as modules/film_orchestrator.py does';
+    raise exception '0264 end state: film_clip_prompt does not write the lines as modules/film_orchestrator.py does';
   end if;
 end $$;
 
@@ -1020,9 +1020,9 @@ end $$;
 -- ───────────────────────────────────────────────────────────────────────────
 -- select
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.film_save_scenes(public.films, jsonb)'::regprocedure) = '50942d89b6c407fc7438fe158cdd8115' as save_scenes_is_0241s,
+--     where oid = 'public.film_save_scenes(public.films, jsonb)'::regprocedure) = '420d937da2cb58700bfafb4e76394a12' as save_scenes_is_0264s,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.film_price(public.films)'::regprocedure) = '3607297484f191d45ff9a1f63a11c5b5' as film_price_is_0241s,
+--     where oid = 'public.film_price(public.films)'::regprocedure) = '0d61d8b71e3efd13b99ad2fa20cdbc0b' as film_price_is_0264s,
 --   (select count(*) from public.film_scenes where sound_role is not null or dialogue is not null) = 0 as no_scene_has_a_role_yet,
 --   not has_column_privilege('authenticated', 'public.film_scenes', 'dialogue', 'SELECT')
 --     and not has_column_privilege('authenticated', 'public.film_scenes', 'dialogue', 'UPDATE')
