@@ -154,7 +154,7 @@ class _ElevenLabs(HttpAdapter):
         It carries ElevenLabs' own closed code for a voice that is gone, the code the vendor's 404 would have named, so the
         film worker's film_error_code reads it as voice_not_found (pick another voice) rather than a plain bad request
         ("edit the scene"), which would send the person to fix the wrong thing (rule 6)."""
-        reason = voice_retirement.refusal(voice_id)
+        reason = voice_retirement.refusal(voice_id, where=voice_retirement.CREATIVE_VOICE)
         if not reason:
             return None
         self.last_vendor_code = "voice_not_found"
@@ -177,9 +177,9 @@ class ElevenLabsTTSAdapter(_ElevenLabs):
 
     def problems(self, request: CapabilityRequest, entry) -> List[str]:
         out = super().problems(request, entry)
-        retired = voice_retirement.refusal(request.voice_id)
-        if retired:
-            out.append(retired)
+        # A retired Default voice is NOT listed here: the creative worker raises any problem as a plain bad_request
+        # before submit runs, which the film worker reads as "edit the scene". submit's _retired refuses it, still
+        # before any vendor call, with the code that reads as voice_not_found (pick another voice).
         if not VOICE_ID.fullmatch(request.voice_id or ""):
             out.append("a voice_id from the account's voice list is required")
         # Uzbek text on a model that does not speak Uzbek: refused before the vendor call,
@@ -301,9 +301,9 @@ class ElevenLabsVoiceChangerAdapter(_ElevenLabs):
 
     def problems(self, request: CapabilityRequest, entry) -> List[str]:
         out = super().problems(request, entry)
-        retired = voice_retirement.refusal(request.voice_id)
-        if retired:
-            out.append(retired)
+        # A retired Default voice is NOT listed here: the creative worker raises any problem as a plain bad_request
+        # before submit runs, which the film worker reads as "edit the scene". submit's _retired refuses it, still
+        # before any vendor call, with the code that reads as voice_not_found (pick another voice).
         if not VOICE_ID.fullmatch(request.voice_id or ""):
             out.append("a voice_id from the account's voice list is required")
         out.extend(_one_recording(request, VOICE_CHANGE_SUFFIXES))

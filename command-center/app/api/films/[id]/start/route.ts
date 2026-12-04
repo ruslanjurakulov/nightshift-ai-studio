@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 import { FILM_CREATE_RATE } from "@/lib/server/web-rate";
-import { NO_STORE, filmFail, filmGateFor, filmRate, filmRefusal, readFilmBody } from "@/lib/server/films";
+import { NO_STORE, filmFail, filmGateFor, filmRate, filmRefusal, filmVoiceRetiredNow, readFilmBody } from "@/lib/server/films";
 import { IDEM_RE, parseFilmId } from "@/lib/films";
 
 export const runtime = "nodejs";
@@ -44,6 +44,11 @@ export const POST = requireSameOrigin(async function POST(request: Request, { pa
   }
   const limited = await filmRate(gate.userId, FILM_CREATE_RATE);
   if (limited) return limited;
+  // Before start_film holds anything: a speaker ElevenLabs retired would be refused at the first spoken take, after the hold. Answered
+  // as the start's own `ok: false` row, so the Timeline names it and sends the person to the film's settings.
+  if (await filmVoiceRetiredNow(gate.supabase, filmId)) {
+    return NextResponse.json({ start: { ok: false, reason: "voice_retired" } }, { headers: NO_STORE });
+  }
   const { data, error } = await gate.supabase.rpc("start_film", { p_film: filmId, p_quote_id: b.quote_id, p_idempotency_key: b.idem });
   if (error) {
     // Two of start_film's raised refusals are states the Timeline must name (the switch is off; the film already started), not

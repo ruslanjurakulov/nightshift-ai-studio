@@ -276,6 +276,10 @@ class RegistryAdapter:
                     "bad_request",
                     f"this job carries no {' or '.join(missing)} for {self.entry.id}, so it cannot be billed as quoted; "
                     "nothing was charged — start it again")
+        # The ElevenLabs adapters keep the vendor's code from their last refusal and the film worker reads it after ANY
+        # failure; one reused across jobs must not hand job A's voice_not_found to job B's refusal below.
+        if hasattr(self.adapter, "last_vendor_code"):
+            self.adapter.last_vendor_code = ""
         problems = self.adapter.problems(req, self.entry)
         if problems:
             raise CreativeAdapterError("bad_request", "; ".join(problems)[:500])

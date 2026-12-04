@@ -229,6 +229,7 @@ export const studioTimelineEn = {
     },
     // Start-specific words for every refusal the start and quote paths can answer that startFailed does not already say.
     errors: {
+      voice_retired: "This project's speaker was an ElevenLabs Default voice, retired on 31 Dec 2026. Choose another speaker in the project's settings, then ask for the price again. Nothing was held, and no voice is swapped in.",
       not_a_member: "Only members of this workspace can start a paid project. Ask the workspace's owner to add you as a member.",
       rate_limited: "Too many starts in a short time. Wait, then try again. Nothing was held.",
       rate_limit_unavailable: "The server could not check its limits just now. Try again in a moment. Nothing was held.",

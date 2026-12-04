@@ -39,8 +39,8 @@ export const filmStudioUz: FilmStudioDictionary = {
     pickSpeaker: "Tanlangan bayon modelini saqlash uchun suxandon ovozini tanlang.",
     chooseSpeaker: "Suxandon ovozini tanlang",
     speakerLeavingTag: "2026-yil 31-dekabrgacha",
-    speakerLeaving: "{name} — standart ovoz, provayder uni 2026-yil 31-dekabrdan keyin oʻchiradi. Undan oldin boshqa suxandon ovozini tanlang; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
-    speakerRetired: "{name} — standart ovoz edi, provayder uni 2026-yil 31-dekabrda oʻchirdi. Boshqa suxandon ovozini tanlamaguningizcha ovozli sahnalar yaratilmaydi; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
+    speakerLeaving: "{name} — ElevenLabs standart (Default) ovozi, 2026-yil 31-dekabrdan keyin ishlamay qoladi. Undan oldin boshqa suxandon ovozini tanlang; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
+    speakerRetired: "{name} — ElevenLabs standart (Default) ovozi edi, 2026-yil 31-dekabrda oʻchirildi. Boshqa suxandon ovozini tanlamaguningizcha ovozli sahnalar yaratilmaydi; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
     locks: {
       first_purchase: "Kredit xarid qilish kerak",
       not_on_sale: "Bu tarifda mavjud emas",
@@ -407,6 +407,7 @@ export const filmStudioUz: FilmStudioDictionary = {
     reference_missing: "Narx hisoblangandan keyin namuna rasm yoki personaj oʻchirildi. Boshqasini tanlang yoki uni olib tashlang, soʻng narxni qayta soʻrang.",
     voice_language_unsupported: "Ovoz modeli bu loyiha tilida gapirmaydi. Shu til koʻrsatilgan ovoz modelini tanlang; oʻzbek tili uchun Eleven v3 ni tanlang.",
     voice_language_unknown: "Bu ovoz modelining tillari nomaʼlum. Loyiha tili koʻrsatilgan ovoz modelini tanlang.",
+    voice_retired: "Bu loyiha suxandoni ElevenLabs standart (Default) ovozi edi, 2026-yil 31-dekabrda oʻchirildi. Loyiha sozlamalarida boshqa suxandon ovozini tanlang; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
     film_changed: "Siz loyihani ochganingizdan keyin uni boshqa kimdir oʻzgartirdi. Hech narsa ustidan yozilmadi.",
     film_not_editable: "Bu loyihani endi oʻzgartirib boʻlmaydi.",
     idempotency_conflict: "Bu soʻrov boshqa loyiha uchun ishlatilgan. Formani yoping va qaytadan boshlang.",

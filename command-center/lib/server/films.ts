@@ -12,6 +12,7 @@ import {
   FILM_LIST_LIMIT,
   coerceFilmList,
   coerceFilmView,
+  filmVoiceRetired,
   mapFilmDbError,
   parseFilmId,
   type FilmError,
@@ -176,6 +177,23 @@ export async function filmStudioOpenFor(id: unknown, mode: FilmStudioMode = film
   if (mode !== "on") return filmStudioOpen(mode);
   if (!(await currentOrgFilmOn())) return false;
   return filmOrgOnFor(await createClient(), id);
+}
+
+/**
+ * True when the film's speaker is an ElevenLabs Default voice past its retirement, read as the signed-in member (0166 grants `voice`).
+ * Asked before quote_film and start_film so a film is not held for narration its adapter refuses. Only a positive reading refuses: a
+ * film this member cannot read, or a failed read, goes on to the database function, which is the judge of the film and the caller's
+ * rights; the TTS adapter still refuses the voice before any vendor call, and a held take is refunded. A direct start_film call
+ * skips this route: the SQL check is a later migration's.
+ */
+export async function filmVoiceRetiredNow(supabase: Client, filmId: string, now: Date = new Date()): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.from("films").select("voice").eq("id", filmId).maybeSingle();
+    if (error || !data) return false;
+    return filmVoiceRetired((data as { voice?: unknown }).voice, now);
+  } catch {
+    return false;
+  }
 }
 
 export function filmFail(error: FilmError, status: number, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {

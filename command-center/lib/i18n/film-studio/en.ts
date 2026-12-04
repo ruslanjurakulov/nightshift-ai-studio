@@ -43,8 +43,8 @@ export const filmStudioEn = {
     pickSpeaker: "Choose a speaker to save this narration model.",
     chooseSpeaker: "Choose a speaker",
     speakerLeavingTag: "leaving 31 Dec 2026",
-    speakerLeaving: "{name} is a default voice that its provider retires after 31 Dec 2026. Choose another speaker before then; none is swapped in for you.",
-    speakerRetired: "{name} was a default voice and its provider retired it on 31 Dec 2026. Spoken scenes stop until you choose another speaker; none is swapped in for you.",
+    speakerLeaving: "{name} is an ElevenLabs Default voice and stops working after 31 Dec 2026. Choose another speaker before then; none is swapped in for you.",
+    speakerRetired: "{name} was an ElevenLabs Default voice, retired on 31 Dec 2026. Spoken scenes stop until you choose another speaker; none is swapped in for you.",
     locks: {
       first_purchase: "Requires a credit purchase",
       not_on_sale: "Unavailable on this plan",
@@ -411,6 +411,7 @@ export const filmStudioEn = {
     reference_missing: "A reference picture or character was removed after the price was set. Choose another or remove it, then ask for the price again.",
     voice_language_unsupported: "The voice model does not speak this project's language. Choose a voice model that lists it; for Uzbek, choose Eleven v3.",
     voice_language_unknown: "This voice model's languages are not known. Choose a voice model that lists the project's language.",
+    voice_retired: "This project's speaker was an ElevenLabs Default voice, retired on 31 Dec 2026. Choose another speaker in the project's settings; none is swapped in for you.",
     film_changed: "Someone else changed this project after you opened it. Nothing was overwritten.",
     film_not_editable: "This project can no longer be changed.",
     idempotency_conflict: "This request was already used for another project. Close the form and start again.",

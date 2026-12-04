@@ -110,7 +110,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     );
 
   const fixLink = (word: string) => (
-    <Link key="fix" href={modelSettingsHref && ["model_not_set", "voice_not_set", "channel_voice_not_priced", ...VOICE_LANGUAGE_WORDS].includes(word) ? modelSettingsHref : (fixHref ?? "")} className={keyClass("primary")} data-primary>
+    <Link key="fix" href={modelSettingsHref && ["model_not_set", "voice_not_set", "voice_retired", "channel_voice_not_priced", ...VOICE_LANGUAGE_WORDS].includes(word) ? modelSettingsHref : (fixHref ?? "")} className={keyClass("primary")} data-primary>
       {k.openToFix}
     </Link>
   );

@@ -246,6 +246,7 @@ export const studioTimelineUz: StudioTimelineDictionary = {
       other: "Bu loyiha qatorini baholab boʻlmadi.",
     },
     errors: {
+      voice_retired: "Bu loyiha suxandoni ElevenLabs standart (Default) ovozi edi, 2026-yil 31-dekabrda oʻchirildi. Loyiha sozlamalarida boshqa suxandon ovozini tanlang va narxni qayta soʻrang. Hech narsa ushlab qolinmadi, oʻrniga boshqa ovoz qoʻyilmaydi.",
       not_a_member: "Pullik loyihani faqat shu ish maydoni aʼzolari boshlay oladi. Ish maydoni egasidan sizni aʼzo sifatida qoʻshishini soʻrang.",
       rate_limited: "Qisqa vaqtda juda koʻp boshlash. Kutib, qayta urinib koʻring. Hech narsa band qilinmadi.",
       rate_limit_unavailable: "Server hozir limitlarni tekshira olmadi. Birozdan soʻng urinib koʻring. Hech narsa band qilinmadi.",

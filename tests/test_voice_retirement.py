@@ -142,6 +142,14 @@ class ThePreflight(unittest.TestCase):
         self.assertIn(GEORGE, get.call_args.args[0])
 
     @patch("modules.audio_mixer.requests.get")
+    def test_a_quote_voice_that_is_the_narrator_warns_once(self, get):
+        get.return_value = MagicMock(status_code=200, json=lambda: {"voice_id": GEORGE, "subscription": {}})
+        with patch("modules.audio_mixer._verify_characters_left"), \
+                self.assertLogs("modules.audio_mixer", level=logging.WARNING) as logs:
+            verify_voice(channel(narrator=GEORGE, secondary=GEORGE), today=BEFORE)
+        self.assertEqual(len([r for r in logs.output if "Default voice" in r]), 1, logs.output)
+
+    @patch("modules.audio_mixer.requests.get")
     def test_an_unaffected_voice_neither_warns_nor_stops(self, get):
         get.return_value = MagicMock(status_code=200, json=lambda: {"voice_id": ADAM})
         with patch("modules.audio_mixer._verify_characters_left"), \
@@ -168,42 +176,58 @@ class TheFilmNarrationAdapter(unittest.TestCase):
         from modules.capabilities.base import CapabilityRequest
         return CapabilityRequest("tts", "Hello", voice_id=voice, text_language="en")
 
-    def test_problems_names_the_retirement_before_the_vendor_call(self):
-        with patch("modules.voice_retirement.utc_today", return_value=AFTER):
-            problems = self.adapter.problems(self.request(GEORGE), self.entry)
-        self.assertTrue(any("No voice is substituted" in p for p in problems), problems)
+    def wrapped(self):
+        from modules.creative_adapters import RegistryAdapter
+        return RegistryAdapter(self.entry, self.adapter, sync_store={})
 
-    def test_submit_refuses_as_a_bad_request_without_calling_the_vendor(self):
-        from modules.capabilities.base import E_BAD_REQUEST, AdapterError
-        with patch("modules.voice_retirement.utc_today", return_value=AFTER), \
-                self.assertRaises(AdapterError) as caught:
-            self.adapter.submit(self.request(GEORGE), "eleven_v3")
-        self.assertEqual(caught.exception.code, E_BAD_REQUEST)
-        self.assertIn("George", str(caught.exception))
+    def job(self, voice, language=None, model="elevenlabs-v3"):
+        from modules.creative_worker import GenerationRequest
+        params = {"prompt": "Hello", "voice_id": voice}
+        if language:
+            params["language"] = language
+        return GenerationRequest("j1", "o1", "tts", model, params)
 
-    def test_the_film_worker_reads_it_as_voice_not_found_not_as_edit_the_scene(self):
-        """film_error_code maps a plain bad_request to "edit the scene"; a retired voice is the person's voice to
-        change, so the refusal carries ElevenLabs' closed code for a voice that is gone."""
-        from types import SimpleNamespace
+    def film_code(self, err, wrapper):
         from modules import creative_worker as cw
-        from modules.capabilities.base import AdapterError
         from modules.film_orchestrator import _vendor_code, film_error_code
+        return film_error_code(cw.error_code_of(err), vendor_code=_vendor_code(wrapper),
+                               http_status=getattr(err, "http_status", None), capability="tts")
+
+    def test_the_worker_path_refuses_it_before_the_vendor_and_the_film_reads_voice_not_found(self):
+        """Through RegistryAdapter.submit, as the creative and film workers call it. A retirement listed in problems()
+        would be raised there as a plain bad_request, which film_error_code reads as "edit the scene"; it must reach the
+        adapter's own refusal, which carries the code for "pick another voice"."""
+        from modules.capabilities.base import E_BAD_REQUEST, AdapterError
+        ra = self.wrapped()
         with patch("modules.voice_retirement.utc_today", return_value=AFTER), \
                 self.assertRaises(AdapterError) as caught:
-            self.adapter.submit(self.request(GEORGE), "eleven_v3")
+            ra.submit(self.job(GEORGE))
         e = caught.exception
+        self.assertEqual(e.code, E_BAD_REQUEST)
         self.assertTrue(e.not_accepted)
-        wrapped = SimpleNamespace(adapter=self.adapter)  # the worker's view: a creative adapter around this one
-        self.assertEqual(film_error_code(cw.error_code_of(e), vendor_code=_vendor_code(wrapped),
-                                         http_status=getattr(e, "http_status", None), capability="tts"),
-                         "voice_not_found")
+        self.assertIn("George", str(e))
+        self.assertIn("No voice is substituted", str(e))
+        # A film's speaker is changed in the film's settings; Agents → Voice is the channel's, the wrong place to send them.
+        self.assertIn("the film's settings", str(e))
+        self.assertNotIn("Agents", str(e))
+        self.assertEqual(self.film_code(e, ra), "voice_not_found")
+
+    def test_a_stale_voice_not_found_does_not_leak_into_the_next_jobs_refusal(self):
+        """The worker reuses an adapter. Job B refused in problems() (before the adapter's submit resets anything) must
+        not read as job A's voice_not_found."""
+        from modules.creative_adapters import CreativeAdapterError
+        ra = self.wrapped()
+        self.adapter.last_vendor_code = "voice_not_found"   # what job A's refusal left behind
+        with patch("modules.voice_retirement.utc_today", return_value=AFTER), \
+                self.assertRaises(CreativeAdapterError) as caught:
+            ra.submit(self.job("not-a-voice"))
+        self.assertEqual(caught.exception.code, "bad_request")
+        self.assertEqual(self.adapter.last_vendor_code, "")
+        self.assertNotEqual(self.film_code(caught.exception, ra), "voice_not_found")
 
     def test_a_later_refusal_on_the_same_adapter_does_not_inherit_voice_not_found(self):
-        """The worker reuses an adapter; a language refusal after a retired-voice one must read as itself."""
-        from types import SimpleNamespace
-        from modules import creative_worker as cw
+        """Adapter-level: a language refusal after a retired-voice one reads as itself."""
         from modules.capabilities.base import AdapterError, CapabilityRequest
-        from modules.film_orchestrator import _vendor_code, film_error_code
         with patch("modules.voice_retirement.utc_today", return_value=AFTER):
             with self.assertRaises(AdapterError):
                 self.adapter.submit(self.request(GEORGE), "eleven_v3")
@@ -213,9 +237,6 @@ class TheFilmNarrationAdapter(unittest.TestCase):
                 self.adapter.submit(uzbek, "eleven_multilingual_v2")
         self.assertIn("Uzbek", str(caught.exception))
         self.assertEqual(self.adapter.last_vendor_code, "")
-        code = film_error_code(cw.error_code_of(caught.exception), vendor_code=_vendor_code(SimpleNamespace(adapter=self.adapter)),
-                               http_status=getattr(caught.exception, "http_status", None), capability="tts")
-        self.assertNotEqual(code, "voice_not_found")
 
     def test_before_the_date_the_adapter_does_not_refuse_it(self):
         with patch("modules.voice_retirement.utc_today", return_value=BEFORE):
@@ -247,20 +268,45 @@ class TheVoiceChanger(unittest.TestCase):
         from modules.capabilities.base import CapabilityRequest
         return CapabilityRequest("voice_change", "", voice_id=voice, input_media=[str(self.source)])
 
-    def test_problems_and_submit_refuse_a_retired_voice_without_calling_the_vendor(self):
+    def test_the_worker_path_refuses_a_retired_voice_without_calling_the_vendor(self):
         from modules.capabilities.base import E_BAD_REQUEST, AdapterError
-        with patch("modules.voice_retirement.utc_today", return_value=AFTER):
-            problems = self.adapter.problems(self.request(GEORGE), self.entry)
-            self.assertTrue(any("No voice is substituted" in p for p in problems), problems)
-            with self.assertRaises(AdapterError) as caught:
-                self.adapter.submit(self.request(GEORGE), "eleven_multilingual_sts_v2")
+        from modules.creative_adapters import RegistryAdapter
+        from modules.creative_worker import GenerationRequest
+        ra = RegistryAdapter(self.entry, self.adapter, sync_store={})
+        job = GenerationRequest("j1", "o1", "voice_change", "elevenlabs-voice-changer", {"voice_id": GEORGE},
+                                input_files=(self.source,), quantity=5)
+        with patch("modules.voice_retirement.utc_today", return_value=AFTER), \
+                self.assertRaises(AdapterError) as caught:
+            ra.submit(job)
         self.assertEqual(caught.exception.code, E_BAD_REQUEST)
+        self.assertIn("George", str(caught.exception))
         self.assertEqual(self.adapter.last_vendor_code, "voice_not_found")
 
     def test_before_the_date_it_is_not_refused(self):
         with patch("modules.voice_retirement.utc_today", return_value=BEFORE):
             problems = self.adapter.problems(self.request(GEORGE), self.entry)
         self.assertFalse(any("Default voice" in p for p in problems), problems)
+
+
+class TheModelProbe(unittest.TestCase):
+    def test_a_voice_tools_probe_refuses_a_retired_voice_before_its_paid_speech(self):
+        """The voice changer's probe first buys speech from TTS; with a retired voice that is money spent on a refusal."""
+        import tempfile
+        from modules import model_registry as reg
+        from tools import probe_models
+
+        class NoHttp:
+            def request(self, *a, **k):
+                raise AssertionError("the vendor was called")
+            get = post = request
+
+        entry = reg.load()["elevenlabs-voice-changer"]
+        with tempfile.TemporaryDirectory() as d, patch("modules.voice_retirement.utc_today", return_value=AFTER), \
+                patch.object(probe_models, "probe_speech", side_effect=AssertionError("paid speech was made")):
+            res = probe_models.run_probe(entry, env={"ELEVENLABS_API_KEY": "k"}, voice_id=GEORGE, workdir=Path(d),
+                                         session=NoHttp())
+        self.assertEqual((res.ok, res.code), (False, "bad_request"))
+        self.assertIn("George", res.message)
 
 
 class SynthesisWithoutPreflight(unittest.TestCase):

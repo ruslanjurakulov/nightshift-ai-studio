@@ -1,7 +1,7 @@
 """ElevenLabs voices that stop working on a known date, and the refusal a run gives for one.
 
 ElevenLabs: "Default voices will expire on December 31, 2026, and they will no
-longer be accessible after this date" (DEFAULT_VOICES_URL, re-read 2026-11-22).
+longer be accessible after this date" (DEFAULT_VOICES_URL, re-read 2026-11-14).
 Without this table a channel narrated by one would die on 1 January at the
 voice check with a bare vendor 404, which names the symptom; this names the
 voice, the date and the remedy (rule 6).
@@ -75,18 +75,25 @@ def days_left(voice_id, today: Optional[date] = None) -> Optional[int]:
     return max(0, (gone - (today or utc_today())).days)
 
 
-def refusal(voice_id, today: Optional[date] = None) -> Optional[str]:
+#: Where a channel's narrator and quote voice are changed: the run's preflight and synthesis.
+CHANNEL_VOICE = "in the Command Center (Agents → Voice)"
+#: Where a voice the creative worker speaks in was chosen: a film's speaker is in the film's own settings, never Agents → Voice,
+#: and the adapter cannot tell a film's take from a Studio voice job, so it names both.
+CREATIVE_VOICE = "where it was chosen (a film's speaker in the film's settings, a Studio voice in the tool's voice list)"
+
+
+def refusal(voice_id, today: Optional[date] = None, where: str = CHANNEL_VOICE) -> Optional[str]:
     """Why a run must not use this voice today, or None when it may.
 
-    The suggested replacement is named so the person knows what to listen to; it
-    is not picked for them, and it may not be in their account's list."""
+    ``where`` names the place the person changes it: sending a film's owner to Agents → Voice sends
+    them to fix the wrong thing (rule 6). The suggested replacement is named so the person knows what
+    to listen to; it is not picked for them, and it may not be in their account's list."""
     gone = retired_on(voice_id)
     if gone is None or (today or utc_today()) < gone:
         return None
     old, suggested, _ = DEFAULT_VOICES[_key(voice_id)]
     return (
         f"The voice {old} ({_key(voice_id)}) was an ElevenLabs Default voice, retired on 31 Dec 2026, "
-        "and no longer works. Pick a voice from the account's own list in the Command Center "
-        f"(Agents → Voice). ElevenLabs suggests {suggested} as a replacement; listen to it before "
-        "choosing it. No voice is substituted."
+        f"and no longer works. Pick a voice from the account's own list {where}. "
+        f"ElevenLabs suggests {suggested} as a replacement; listen to it before choosing it. No voice is substituted."
     )

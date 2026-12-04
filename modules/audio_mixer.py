@@ -187,7 +187,8 @@ def _verify_voice_not_retired(narrator: str, secondary: str, today=None) -> None
     script was paid for; that window is one night, and the alternative, refusing a
     voice that still works, would stop runs on its last day."""
     for slot, vid in (("narrator", narrator), ("quote voice", secondary)):
-        if not vid or vid == NARRATOR:
+        # The quote voice set to the narrator's own id is one voice: one warning, not two.
+        if not vid or vid == NARRATOR or (slot == "quote voice" and vid == narrator):
             continue
         reason = voice_retirement.refusal(vid, today)
         if reason:
