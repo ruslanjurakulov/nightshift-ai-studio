@@ -143,7 +143,7 @@ export default async function OwnerAnalyticsUsers({ searchParams }: { searchPara
             <DataTable table={cohortTable(d, people, cohortAct, cohortRead.fromMonth, p, present)} id="oa-users-cohorts" emptyText={d.noData} unknownText={d.notRead} />
           </>
         ) : (
-          <p className="oa-note">{d.readFailed}</p>
+          <p className="oa-note">{d.cohortReadFailed}</p>
         )}
       </section>
 
