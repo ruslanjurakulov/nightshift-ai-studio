@@ -1,8 +1,10 @@
 "use client";
 
+import { isResearchStarter, RESEARCH_STARTER_PARAM } from "@/lib/brain/research-starter";
+import { clearResearchDraft, readResearchDraft, readResearchSend, researchSendId, saveResearchDraft, type ResearchDraftScope } from "@/lib/brain/research-draft";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { Pencil, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { takeLandingIdea } from "@/lib/brain/handoff";
@@ -12,14 +14,24 @@ import { CONTACT_HREF, LEGAL } from "@/lib/legal";
 import { formatCredits } from "@/lib/credits";
 import { ChatShell, type ChatTurn } from "@/components/chat/ChatShell";
 import { ChatHistoryFrame, type ChatHistorySource, type HistoryResult } from "@/components/chat/ChatHistory";
+import { channelPath } from "@/lib/channels";
+import { RESEARCH_CARD_IDS, RESEARCH_CONVERSATION_PARAM } from "@/lib/research";
+import { ResearchSourcesList } from "@/components/brain/ResearchSourcesList";
+import { readResearchContext, type ResearchContext } from "@/lib/brain/research-context";
 import { StateBlock } from "@/components/states/StateBlock";
 // S2's Create (#905): the quote, the person's confirmation and the start route, with every refusal's remedy. Not redone here.
 import { FilmCreateButton } from "@/components/studio-timeline/FilmCreateButton";
 import { RefSheetsPanel } from "@/components/brain/RefSheetsPanel";
+import { ScenarioChoice, type ScenarioOption } from "./ScenarioChoice";
+import { StudioScenarioContext } from "@/components/studio-live/scenario-offer";
+import { StudioReviewRegistration } from "@/components/studio-live/price-review";
+import { StudioAiCollapseButton } from "@/components/brain/StudioAiDock";
 import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
+import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
+import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
 
 /**
@@ -33,7 +45,8 @@ import "./nightshift-ai-panel.css";
  * choose a scenario; the one that spends is the existing one:
  *   - long: a LINK to the Run now form, prefilled — that form's own priced button holds and starts (CLAUDE.md rule 3);
  *   - short: S2's FilmCreateButton (#905), given the draft and quote_film's answer: it asks the person to confirm that number and
- *     starts the film through the film route; this panel only records the handoff once it went through and opens the live view.
+ *     starts the film through the film route; this panel only records the handoff once it went through, and the board beside it
+ *     turns to the film in place (`nightshift:brain-handoff` and `&film=` in the URL; no reload).
  * Every price shown is the server's; with none, no number is shown (rule 5). Every BRIEF change is announced to the canvas (S6b) with
  * the browser event `nightshift:brain-brief`.
  *
@@ -44,7 +57,7 @@ import "./nightshift-ai-panel.css";
 
 /** `reserved` / `reserved_until` (0232): turns held by storyboards being written and when the last hold ends; held is not used. */
 type Plan = { used: number | null; limit: number | null; trial_left: number | null; max_input_chars: number; reserved?: number; reserved_until?: string | null };
-type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string };
+type Msg = { key: string; role: "user" | "assistant"; content: string; scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext };
 type State =
   | { state: "loading" }
   | { state: "hidden" }
@@ -69,6 +82,21 @@ const gateRemedy = (e: unknown): GateRemedy | null => {
 type Problem = { text: string; retry: (() => void) | null; code?: string; action?: { href: string; label: string } | null;
                  /** The press's own words when they are not "Try again" ("Check again": nothing is re-sent but a question). */
                  retryLabel?: string } | null;
+/** A streamed press so far: the last real phase, the plan's size once begun, and every part of every window that passed its checks. */
+type LivePlan = { phase: BrainPhase | null; chapters: number; windows: number; byWindow: ReadonlyMap<number, StreamWindowPart[]> };
+const NO_LIVE: LivePlan = { phase: null, chapters: 0, windows: 0, byWindow: new Map() };
+/** The chapters whose every part has arrived, in story order: a chapter split across two windows is written once both are. */
+function writtenChapters(l: LivePlan): { n: number; title: string; scenes: StreamWindowPart["scenes"] }[] {
+  const by = new Map<number, StreamWindowPart[]>();
+  for (const parts of l.byWindow.values()) {
+    for (const p of parts) by.set(p.chapter_n, [...(by.get(p.chapter_n) ?? []), p]);
+  }
+  return [...by.entries()].sort(([a], [b]) => a - b).flatMap(([n, parts]) => {
+    const ordered = parts.sort((a, b) => a.part - b.part);
+    if (ordered.some((p, i) => p.parts !== ordered.length || p.part !== i + 1)) return [];
+    return [{ n, title: ordered[0].title, scenes: ordered.flatMap((p) => p.scenes) }];
+  });
+}
 /** The server's choice of models for the draft (app/api/brain/turn `models`), by name; a role with none on sale is null. */
 type FilmModels = { clip: { id: string; name: string } | null; keyframe: { id: string; name: string } | null };
 function readModels(v: unknown): FilmModels | null {
@@ -96,7 +124,7 @@ function readLease(v: unknown): PlanLease | null {
            index: typeof o.scenario_index === "number" ? o.scenario_index : null, proposal: typeof o.proposal_id === "number" ? o.proposal_id : null };
 }
 /** The history route's answer, with whether the same request could go differently a moment later (a 503, a dropped connection). */
-type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; message: string; retry: boolean };
+type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; notEnabled?: boolean; message: string; retry: boolean };
 /** Refusals a Retry cannot change: the same press would meet the same answer. */
 const NO_RETRY = [
   "chat_daily_cap", "chat_plan_required", "message_too_long", "session_closed", "short_not_available", "channel_required", "nothing_to_choose",
@@ -126,6 +154,14 @@ const pressId = () => `p${Date.now().toString(36)}${Math.random().toString(36).s
  * press, which would take the turns again. The route's own limit (maxDuration 300 s) bounds the wait.
  */
 const PLAN_WAIT_MS = 310_000;
+// A first turn can take up to the turn route's 300-second budget.
+const RESEARCH_WATCH_MS = 300_000;
+const RESEARCH_CHECK_MS = 5_000;
+type ResearchAttemptRead = HistoryRead<Record<string, unknown>>;
+type ResearchRecovery = {
+  attempt: NonNullable<ReturnType<typeof readResearchSend>>;
+  resend?: () => void;
+};
 type PendingPlan = { rid: string; index: number; title: string; at: number };
 const planKey = (sid: string) => `nightshift-ai-plan:${sid}`;
 function pendingPlan(sid: string): PendingPlan | null {
@@ -147,7 +183,7 @@ function keepPlan(sid: string, p: PendingPlan | null) {
 const HISTORY_ROUTE = "/api/brain/history";
 const INPUT_ID = "ns-ai-input";
 
-type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string } | null };
+type StoredMessage = { id: number; role: "user" | "assistant"; content: string; payload?: { scenarios?: Scenario[]; factsState?: string; researchContext?: ResearchContext } | null };
 type PairedTurn = { key: string; q: string; a: string; msg: Msg | null };
 
 /**
@@ -192,20 +228,27 @@ export function pairTurns(messages: Msg[], noAnswer: string): PairedTurn[] {
   return out;
 }
 
-export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, fresh = false, takeIdea = false }: {
+export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null, initialSession, initialPrompt, researchDraftScope = null, researchPreview, fresh = false, takeIdea = false }: {
   channelId: string | null;
   channelSlug: string;
   /** The first name the greeting uses (lib/owner-console/greeting.ts firstNameOf); none: a plain hello, never an address. */
   greetingName?: string | null;
   initialSession?: string | null;
   initialPrompt?: string | null;
+  researchDraftScope?: ResearchDraftScope | null;
+  researchPreview?: ReactNode;
   fresh?: boolean;
   takeIdea?: boolean;
 }) {
   const { t, fmt, locale } = useI18n();
   const c = t.aiChat;
+  const setOffer = useContext(StudioScenarioContext)?.setOffer;
   const [load, setLoad] = useState<State>({ state: "loading" });
   const [session, setSessionState] = useState<string | null>(null);
+  const registerReview = useContext(StudioReviewRegistration);
+  const reportReview = useCallback((element: HTMLElement | null, priced: boolean) => {
+    registerReview?.(element && session ? { sessionId: session, element, priced } : null);
+  }, [session, registerReview]);
   // A mirror of `session` for the closures a Retry keeps: one made before a Start returned its id must still continue that chat.
   const sessionRef = useRef<string | null>(null);
   const setSession = useCallback((sid: string | null) => {
@@ -243,6 +286,26 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   // The models the server chose for the draft (the choose answer), named on the card; null = not chosen yet on this screen.
   const [models, setModels] = useState<FilmModels | null>(null);
   const [prefill, setPrefill] = useState<string | null>(initialPrompt ?? null);
+  const [activeResearchDraft, setActiveResearchDraft] = useState(researchDraftScope);
+  const [watchedFirstSend, setWatchedFirstSend] = useState<ResearchRecovery | null>(null);
+  const [composerVersion, setComposerVersion] = useState(0);
+  const [consumedDraft, setConsumedDraft] = useState<string | null>(null);
+  const researchDraft = useMemo(() => activeResearchDraft ? {
+    read: () => readResearchDraft(activeResearchDraft),
+    write: (text: string) => saveResearchDraft(activeResearchDraft, text),
+  } : null, [activeResearchDraft]);
+
+  const leaveResearchDraft = useCallback((options: { sent?: string; discard?: boolean } = {}) => {
+    if (!activeResearchDraft) return;
+    // Opening recovered history can remount the composer before the storage-backed field has rendered.
+    const followUp = options.sent !== undefined ? readResearchDraft(activeResearchDraft) : null;
+    if (options.discard || options.sent !== undefined) clearResearchDraft(activeResearchDraft);
+    if (options.sent !== undefined) setConsumedDraft(options.sent);
+    else setComposerVersion((version) => version + 1);
+    setActiveResearchDraft(null);
+    setWatchedFirstSend(null);
+    setPrefill(followUp?.trim() !== options.sent ? followUp : null);
+  }, [activeResearchDraft]);
   const [busy, setBusy] = useState(false);
   /** The words in flight, or the ones whose turn failed: drawn as the person's bubble under the thread until answered. */
   const [asking, setAsking] = useState<string | null>(null);
@@ -252,6 +315,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const [planning, setPlanning] = useState(false);
   /** The plan being waited on is another tab's (0211's plan_running), said in its own words rather than "writing". */
   const [planOther, setPlanOther] = useState(false);
+  /** What a streamed press has delivered so far (LIVE_CREATION_PLAN §3.5): real phases and checked windows only, dropped at `end`. */
+  const [live, setLiveState] = useState<LivePlan | null>(null);
+  const liveRef = useRef<LivePlan | null>(null);
+  /** The stream was cut and the plan is followed through its lease: the last live view stays, with words that say so. */
+  const [streamCut, setStreamCut] = useState(false);
+  const setLive = useCallback((l: LivePlan | null) => {
+    liveRef.current = l;
+    setLiveState(l);
+  }, []);
   /** Aborted when the panel unmounts: a wait started by a press (choose) stops with it, never polls a closed panel (Lens M2). */
   const life = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -259,13 +331,43 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     life.current = ctl;
     return () => ctl.abort();
   }, []);
+  useEffect(() => () => clearBrainActivity(), []);
+  // A URL handover can start before the scoped history read returns the next session.
+  const selectedSession = useRef({ id: initialSession ?? null, fresh });
+  if (selectedSession.current.id !== (initialSession ?? null) || selectedSession.current.fresh !== fresh) {
+    selectedSession.current = { id: initialSession ?? null, fresh };
+  }
   const [lease, setLease] = useState<PlanLease | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [opening, setOpening] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const openingRequest = useRef<symbol | null>(null);
+  // Opening another chat invalidates any older background response, even if the new read has already finished.
+  const historyReadVersion = useRef(0);
+  const beginOpen = useCallback((silent = false) => {
+    const request = Symbol();
+    const scope = selectedSession.current;
+    const signal = life.current?.signal;
+    historyReadVersion.current++;
+    openingRequest.current = request;
+    if (!silent) setOpening(true);
+    return {
+      current: () => openingRequest.current === request && selectedSession.current === scope && !signal?.aborted,
+      finish: () => {
+        if (openingRequest.current !== request) return;
+        openingRequest.current = null;
+        if (!silent && !signal?.aborted) setOpening(false);
+      },
+    };
+  }, []);
   // A ref, not state: two presses before the re-render must not both pass (each would be a turn on the meter).
   const inFlight = useRef(false);
-  /** The film whose start this conversation already recorded (the handoff): a replayed start, or a second one, records nothing. */
-  const handedOff = useRef<string | null>(null);
+  /** A replayed start records each film once, including a confirmation that arrives after switching conversations. */
+  const handedOff = useRef(new Set<string>());
+  /** The film started from this page, in place: its Create stays on screen with its note after the conversation closes. */
+  const [startedHere, setStartedHere] = useState<string | null>(null);
+  /** A started film this conversation could not record (the handoff POST failed): said, with a retry, never swallowed (Lens M4). */
+  const [handoffFailed, setHandoffFailed] = useState<string | null>(null);
   const keySeq = useRef(0);
   const localKey = (p: string) => `${p}${Date.now().toString(36)}-${++keySeq.current}`;
   // The shell's ids are numbers, stable per message: a thumb given to one answer stays on that answer, never on the next chat's.
@@ -279,27 +381,39 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     return id;
   };
 
-  const announce = useCallback((sid: string, b: Brief | null) => {
+  const announce = useCallback((sid: string, b: Brief | null, submittedText?: string) => {
     if (typeof window === "undefined") return;
-    window.dispatchEvent(new CustomEvent("nightshift:brain-brief", { detail: { session_id: sid, updated_at: new Date().toISOString() } }));
+    dispatchBrainCanvas({ kind: "brief", detail: { session_id: sid, updated_at: new Date().toISOString() } });
     const u = new URL(window.location.href);
-    if (u.searchParams.get("brain") !== sid) {
+    const newSession = u.searchParams.get("brain") !== sid;
+    if (newSession || u.searchParams.has("ai")) {
       u.searchParams.set("brain", sid);
+      if (newSession) u.searchParams.delete("film");
+      u.searchParams.delete("ai");
+      if (isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM))) {
+        u.searchParams.delete(RESEARCH_STARTER_PARAM);
+        setPrefill(null);
+        leaveResearchDraft({ sent: submittedText });
+      }
       window.history.replaceState(null, "", u.toString());
     }
     if (b) setBrief(b);
-  }, []);
+  }, [leaveResearchDraft]);
 
   // A ref: the router's identity is not a reason to read the conversation again.
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
-  // Set when the panel itself took a gone conversation off the URL: the page comes back without ?brain=, which is no reason to
+  // Set when the panel itself took a gone conversation off the URL: the page comes back into the fresh AI view, with no reason to
   // read again (that would open the latest conversation in place of the new chat the person was left with).
   const dropped = useRef(false);
 
   /** Back to a new chat, the state only (the URL is the caller's). */
   const clear = useCallback(() => {
+    historyReadVersion.current++;
+    setWatchedFirstSend(null);
+    setRestoreFailed(false);
+    setOffer?.(null);
     setSession(null);
     setMessages([]);
     setCard(null);
@@ -307,12 +421,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     setChanging(null);
     setBrief(null);
     setFilm(null);
+    setStartedHere(null);
+    setHandoffFailed(null);
     setModels(null);
     setLease(null);
     setStep("asking");
     setProblem(null);
     setAsking(null);
-  }, [setSession]);
+    setLive(null);
+    setStreamCut(false);
+  }, [setLive, setOffer, setSession]);
 
   /** A conversation that is not this person's here (gone): never continued, and taken off the URL. The canvas draws ?brain= from the
    *  page (LiveView), so it is a router replace, not history.replaceState: otherwise the canvas would keep drawing a conversation the
@@ -324,6 +442,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       const u = new URL(window.location.href);
       if (u.searchParams.get("brain") !== sid) return;
       u.searchParams.delete("brain");
+      u.searchParams.delete("film");
+      const view = u.searchParams.get("view");
+      if (view !== "live" && view !== "timeline") u.searchParams.set("ai", "new");
       // Only a page that was drawn with ?brain= comes back with different props; otherwise there is no re-read to skip.
       if (initialSession) dropped.current = true;
       routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
@@ -338,16 +459,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const historyCall = useCallback(
     // `failed` is what a passing failure is called: opening one chat, or (the list's own words) loading the chats.
-    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed): Promise<HistoryRead<T>> => {
+    async <T,>(url: string, read: (b: Record<string, unknown>) => T, failed: string = c.history.failed, signal?: AbortSignal): Promise<HistoryRead<T>> => {
       try {
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetch(url, { cache: "no-store", signal });
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (res.ok && body) return { ok: true, value: read(body) };
         const err = typeof body?.error === "string" ? body.error : "";
         if (err === "gone") return { ok: false, gone: true, message: c.history.gone, retry: false };
         // A refusal that the same request would meet again is said without "try again", and offers no Retry.
         if (res.status === 401) return { ok: false, message: c.errors.session_ended, retry: false };
-        if (err === "not_enabled") return { ok: false, message: c.errors.not_enabled, retry: false };
+        if (err === "not_enabled") return { ok: false, notEnabled: true, message: c.errors.not_enabled, retry: false };
         if (res.status === 403) return { ok: false, message: c.history.forbidden, retry: false };
         if (res.status === 400) return { ok: false, message: c.history.badRequest, retry: false };
         if (res.status === 404) return { ok: false, message: c.history.notHere, retry: false };
@@ -361,13 +482,17 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One of this person's conversations here, through the scoped history route; switching to another clears the last one's film. */
   const loadSession = useCallback(
-    async (sid: string): Promise<HistoryRead<null>> => {
+    async (sid: string, current: () => boolean = () => true): Promise<HistoryRead<{ hasAnswer: boolean }>> => {
       const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`), (b) => b);
+      if (!current()) return { ok: false, message: c.history.busy, retry: false };
       if (!r.ok) return r;
+      setRestoreFailed(false);
       const d = r.value as { session?: { step?: string }; card?: BrainCard | null; brief?: Brief | null; messages?: StoredMessage[]; plan?: unknown };
       if (sessionRef.current !== sid) {
         setFilm(null);
         setModels(null);
+        setLive(null);
+        setStreamCut(false);
       }
       // The plan's lease as the database keeps it (0211): what the wait below follows, across tabs and refreshes (Lens M1).
       setLease(readLease(d.plan));
@@ -378,46 +503,188 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setChanging(null);
       setBrief(d.brief && d.brief.version === 1 ? d.brief : null);
       setMessages((d.messages ?? []).map((m) => ({
-        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState,
+        key: `m${m.id}`, role: m.role, content: m.content, scenarios: m.payload?.scenarios, factsState: m.payload?.factsState, researchContext: m.payload?.researchContext,
       })));
-      return { ok: true, value: null };
+      return { ok: true, value: { hasAnswer: (d.messages ?? []).some((m) => m.role === "assistant") } };
     },
-    [historyCall, historyUrl, setSession],
+    [c.history.busy, historyCall, historyUrl, setLive, setSession],
   );
 
-  /** Retry of a conversation that could not be read: the same scoped read, in the turn's lock so it cannot race a message. */
-  const reopen = useRef<(sid: string) => Promise<void>>(async () => {});
-  reopen.current = async (sid: string) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
+  /** Retry under the same history guard as a first open. */
+  const reopen = useRef<(sid: string, submittedResearch?: string) => Promise<void>>(async () => {});
+  const awaitResearchAnswer = (sid: string, submitted: string) => {
+    setAsking(null);
+    setRestoreFailed(true);
+    setProblem({ text: c.researchAnswerPending, retryLabel: c.checkAgain, retry: () => void reopen.current(sid, submitted) });
+  };
+  reopen.current = async (sid: string, submittedResearch?: string) => {
+    if (inFlight.current || openingRequest.current) return;
+    const restore = beginOpen();
     setProblem(null);
     try {
-      const r = await loadSession(sid);
+      const r = await loadSession(sid, restore.current);
+      if (!restore.current()) return;
       if (r.ok) {
-        // The words a duplicate press left on screen are in the conversation now.
+        if (submittedResearch !== undefined) {
+          if (!r.value.hasAnswer) return awaitResearchAnswer(sid, submittedResearch);
+          announce(sid, null, submittedResearch);
+        }
         setAsking(null);
         return;
       }
       if (r.gone) {
+        setRestoreFailed(false);
         forget(sid);
         setReloadKey((k) => k + 1);
       }
-      setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      setProblem({ text: r.message, retryLabel: submittedResearch !== undefined ? c.checkAgain : undefined,
+        retry: r.retry ? () => void reopen.current(sid, submittedResearch) : null });
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      restore.finish();
     }
   };
 
+  // Refreshing or losing a reply never retries a write. Discover an accepted first send through scoped history.
+  const readFirstSend = useCallback((requestId: string, signal?: AbortSignal) =>
+    historyCall(historyUrl(`attempt=${encodeURIComponent(requestId)}`), (body) => body, c.history.failed, signal),
+  [historyCall, historyUrl, c.history.failed]);
+  const recoverFirstSend = useRef<(current: () => boolean, recovery?: ResearchRecovery, known?: ResearchAttemptRead) => Promise<void>>(async () => {});
+  async function checkFirstSend(recovery?: ResearchRecovery, known?: ResearchAttemptRead) {
+    if (inFlight.current || openingRequest.current) return;
+    // A periodic read proving the answer is still pending should leave the composer and focus alone.
+    const restore = beginOpen(known?.ok === true && known.value.state === "pending");
+    try {
+      await recoverFirstSend.current(restore.current, recovery, known);
+    } finally {
+      restore.finish();
+    }
+  }
+  const checkFirstSendRef = useRef(checkFirstSend);
+  checkFirstSendRef.current = checkFirstSend;
+  recoverFirstSend.current = async (current, recovery, known) => {
+    if (!activeResearchDraft) return;
+    const attempt = recovery?.attempt ?? readResearchSend(activeResearchDraft);
+    if (!attempt) return;
+    const request = recovery ?? { attempt };
+    const retry = () => void checkFirstSend(request);
+    const watch = () => setWatchedFirstSend((previous) => previous?.attempt.requestId === attempt.requestId ? previous : request);
+    const showPending = () => {
+      watch();
+      setRestoreFailed(true);
+      setProblem((previous) => previous?.code === "research_pending"
+        ? previous : { text: c.researchAnswerPending, code: "research_pending", retryLabel: c.checkAgain, retry });
+    };
+    const r = known ?? await readFirstSend(attempt.requestId);
+    if (!current()) return;
+    // Before 0261, keep the explicit same-ID retry. When the read actually failed, retry the read first.
+    if ((r.ok && r.value.state === "not_found") || (!r.ok && r.notEnabled)) {
+      setWatchedFirstSend(null);
+      setProblem(recovery?.resend ? { text: c.errors.unavailable, retry: recovery.resend } : null);
+      setRestoreFailed(false);
+      return;
+    }
+    if (!r.ok) {
+      setRestoreFailed(true);
+      if (r.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem((previous) => r.retry && previous?.code === "research_pending" ? previous : {
+        text: r.message, code: r.retry ? "research_unconfirmed" : undefined, retryLabel: c.checkAgain, retry: r.retry ? retry : null,
+      });
+      return;
+    }
+    const { state, session: sid } = r.value;
+    if ((state !== "pending" && state !== "answered" && state !== "unanswered")
+      || typeof sid !== "string" || !UUID_RE.test(sid)) return;
+    if (state === "pending") {
+      showPending();
+      return;
+    }
+    const chat = await loadSession(sid, current);
+    if (!current()) return;
+    if (!chat.ok) {
+      setRestoreFailed(true);
+      if (chat.retry) watch();
+      else setWatchedFirstSend(null);
+      setProblem({ text: chat.message, retryLabel: c.checkAgain, retry: chat.retry ? retry : null });
+      return;
+    }
+    if (state === "answered" && !chat.value.hasAnswer) {
+      showPending();
+      return;
+    }
+    announce(sid, null, attempt.text);
+    setReloadKey((key) => key + 1);
+    setAsking(null);
+    setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
+  };
+
+  useEffect(() => {
+    if (!watchedFirstSend) return;
+    const recovery = watchedFirstSend;
+    const { requestId } = recovery.attempt;
+    const controller = new AbortController();
+    const scope = selectedSession.current;
+    const until = Date.now() + RESEARCH_WATCH_MS;
+    const canWatch = () => !controller.signal.aborted && selectedSession.current === scope && Date.now() < until
+      && document.visibilityState !== "hidden" && navigator.onLine !== false;
+    let timer: ReturnType<typeof setTimeout>;
+    let checking = false;
+
+    function expire() {
+      controller.abort();
+      clearTimeout(timer);
+      setWatchedFirstSend((current) => current === recovery ? null : current);
+    }
+
+    function schedule() {
+      if (canWatch()) timer = setTimeout(() => void check(), RESEARCH_CHECK_MS);
+    }
+
+    async function check() {
+      if (checking) return;
+      clearTimeout(timer);
+      if (!canWatch()) return;
+      if (inFlight.current || openingRequest.current) return schedule();
+      checking = true;
+      try {
+        const version = historyReadVersion.current;
+        const result = await readFirstSend(requestId, controller.signal);
+        if (!canWatch() || historyReadVersion.current !== version) return;
+        if (result.ok || !result.retry) {
+          await checkFirstSendRef.current(recovery, result);
+        }
+      } finally {
+        checking = false;
+        schedule();
+      }
+    }
+
+    // Wake immediately on reconnect or return to this tab, rather than running intervals in the background.
+    const resume = () => void check();
+    const expiry = setTimeout(expire, RESEARCH_WATCH_MS);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    schedule();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      clearTimeout(expiry);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [readFirstSend, watchedFirstSend]);
+
   const read = useCallback(async () => {
+    const restore = beginOpen();
     setLoad({ state: "loading" });
     try {
       const res = await fetch(`/api/brain${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`, { cache: "no-store" });
+      if (!restore.current()) return;
       if (res.status === 404) return setLoad({ state: "hidden" });
       // An expired sign-in is said as such, with the way back; a Retry would only meet the same 401.
       if (res.status === 401) return setLoad({ state: "session_ended" });
       const d = await res.json().catch(() => ({}));
+      if (!restore.current()) return;
       if (res.status === 503 && d.error === "not_enabled") return setLoad({ state: "not_enabled" });
       if (!res.ok) return setLoad({ state: "failed" });
       // GET /api/brain's `gate` (#898): read-only, the same check a turn runs. Only a verdict in the gate's own vocabulary is taken;
@@ -427,29 +694,38 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setLoad({ state: "ready", plan: d.plan, model: d.model, canEdit: d.canEdit === true, canRun: d.canRun === true, gate });
       setCapped(d.plan?.limit !== null && typeof d.plan?.used === "number" && d.plan.used >= d.plan.limit);
       const sid = initialSession || (fresh ? null : d.session?.id) || null;
-      if (!sid) return;
-      const r = await loadSession(sid);
-      if (r.ok) return;
+      if (!sid || sessionRef.current !== sid) clear();
+      if (!sid) {
+        if (fresh) await recoverFirstSend.current(restore.current);
+        return;
+      }
+      const r = await loadSession(sid, restore.current);
+      if (!restore.current() || r.ok) return;
       // A link to a conversation that is not this person's here (another workspace or channel) opens nothing: a new chat.
       if (r.gone) forget(sid);
-      // One that could not be read is said, with a Retry when another try could go differently: never a silent empty chat.
-      else setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      else {
+        setRestoreFailed(true);
+        setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+      }
     } catch {
-      setLoad({ state: "failed" });
+      if (restore.current()) setLoad({ state: "failed" });
+    } finally {
+      restore.finish();
     }
-  }, [channelId, initialSession, fresh, loadSession, forget]);
+  }, [channelId, initialSession, fresh, loadSession, forget, beginOpen, clear]);
 
-  // The props the last read ran with: the panel's own removal of a gone ?brain= (forget) is skipped once, any other change reads.
-  const readWith = useRef<{ initialSession: string | null } | null>(null);
+  // The panel writes its own session URL after a turn. Reading that same chat again remounts the composer through the loading state.
+  const readWith = useRef<{ initialSession: string | null; channelId: string | null } | null>(null);
   useEffect(() => {
     const prev = readWith.current;
-    readWith.current = { initialSession: initialSession ?? null };
+    readWith.current = { initialSession: initialSession ?? null, channelId };
+    if (prev?.channelId === channelId && initialSession && prev.initialSession !== initialSession && initialSession === sessionRef.current) return;
     if (dropped.current && prev?.initialSession && !initialSession) {
       dropped.current = false;
       return;
     }
     void read();
-  }, [read, initialSession]);
+  }, [read, initialSession, channelId]);
 
   // The landing page's idea: put in the box once, for the person to send (or not). Nothing is sent on their behalf.
   useEffect(() => {
@@ -464,7 +740,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (idea) setPrefill(idea);
     const u = new URL(window.location.href);
     u.searchParams.delete("idea");
-    u.searchParams.delete("ai");
     window.history.replaceState(null, "", u.toString());
   }, [takeIdea]);
 
@@ -589,7 +864,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     <div className={bare ? "ns-ai-problem ns-ai-problem--bare" : "ns-ai-problem"} role="alert" data-problem={p.code || undefined}>
       <p className="m-0 flex items-start gap-2">
         <TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" />
-        <span>{p.text}</span>
+        <span>{watchedFirstSend && p.code === "research_pending" ? c.researchWatching
+          : watchedFirstSend && p.code === "research_unconfirmed" ? c.researchCheckingOnReconnect : p.text}</span>
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">
@@ -605,9 +881,48 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     </div>
   );
 
-  const post = async (body: Record<string, unknown>) => {
-    const res = await fetch("/api/brain/turn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const d = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  /** A press may finish after Next replaces this conversation or this workspace. Keep its events on the original board. */
+  const pressScope = () => {
+    const signal = life.current?.signal;
+    const selected = selectedSession.current;
+    return (sid: string | null) => !!signal && !signal.aborted && sessionRef.current === sid && selectedSession.current === selected;
+  };
+
+  /** Relay verified windows to the board alongside the panel. Provisional text never becomes a saved brief or quote. */
+  const relay = (e: BrainStreamEvent, sid: string | null) => {
+    const cur = liveRef.current ?? NO_LIVE;
+    let next: LivePlan;
+    if (e.type === "phase") next = { ...cur, phase: e.phase };
+    else if (e.type === "plan.begun") next = { ...NO_LIVE, phase: "planning", chapters: e.chapters, windows: e.windows };
+    else if (e.type === "plan.window" || (e.type === "retract" && e.what === "plan.window")) {
+      const byWindow = new Map(cur.byWindow);
+      if (e.type === "plan.window") byWindow.set(e.index, e.parts);
+      else if (e.index === null) byWindow.clear();
+      else byWindow.delete(e.index);
+      next = { ...cur, byWindow };
+    } else return;
+    setLive(next);
+    // The button already announces thinking/planning on both JSON and stream. The stream supplies measured progress from here on.
+    if (!sid || !next.phase || next.phase === "thinking" || (next.phase === "planning" && e.type === "phase")) return;
+    const chapters = writtenChapters(next);
+    const preview = chapters.flatMap((chapter) => chapter.scenes.map(({ title, seconds, visual_prompt, character_ids, location_id, prop_ids }) =>
+      ({ title, seconds, visual_prompt, character_ids, location_id, prop_ids })));
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: next.phase,
+      ...(next.windows ? { plan: { windows: next.byWindow.size, of: next.windows, chapters_written: chapters.length, chapters: next.chapters } } : {}),
+      ...(preview.length ? { preview } : {}) } });
+  };
+
+  const post = async (body: Record<string, unknown>, current: (sid: string | null) => boolean, sid: string | null) => {
+    // Every press asks for the stream; a server with it off answers today's JSON. A handoff only records the confirmed start.
+    const raw = await fetch("/api/brain/turn", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(body.action === "handoff" ? body : { ...body, stream: true }) });
+    const a = await readBrainAnswer(raw, (e) => {
+      if (current(sid)) relay(e, sid);
+    });
+    const res = { ok: a.ok, status: a.status };
+    const d = a.body;
+    // A confirmed film still records its originating chat after navigation. Only its acknowledgement is used there.
+    if (!current(sid)) return body.action === "handoff" ? { res, d } : null;
     if (d.quota && typeof d.quota === "object") {
       const q = d.quota as { used: number; limit: number | null; trial_left?: number | null; reserved?: unknown };
       // A turn's own answer says what is held now (0232); without it, what the panel last read stays.
@@ -626,18 +941,54 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One turn. `label` is the person's words for it (their message, the option they picked); it stays on screen if the turn fails. */
   const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
-    if (inFlight.current) return false;
+    if (inFlight.current || openingRequest.current || restoreFailed) return false;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
     setAsking(label || null);
+    // Whether this press opened with a null "thinking": only that one may be closed by a null "end" (#989's rule).
+    let finishedSession = sessionRef.current;
+    const openedNull = finishedSession === null;
+    const current = pressScope();
+    const researchStart = openedNull && activeResearchDraft && body.action === "start" && typeof body.request_id === "string"
+      ? { text: label, requestId: body.request_id } : null;
+    // Use the request already in memory here, including when the browser has blocked sessionStorage.
+    const recoverInterruptedStart = async () => {
+      if (!researchStart || !current(finishedSession)) return false;
+      const restore = beginOpen();
+      try {
+        await recoverFirstSend.current(restore.current, { attempt: researchStart, resend: () => void run(label, body) });
+        if (restore.current()) finishedSession = sessionRef.current;
+      } finally {
+        restore.finish();
+      }
+      return false;
+    };
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: finishedSession, phase: "thinking" } });
     try {
-      const { res, d } = await post(body);
-      const sid = (d.session as { id?: string } | undefined)?.id ?? sessionRef.current;
+      const answer = await post(body, current, finishedSession);
+      if (!answer) return false;
+      const { res, d } = answer;
+      const sid = (d.session as { id?: string } | undefined)?.id ?? finishedSession;
+      // A truncated success or an unstructured gateway error did not tell us whether the server took the turn.
+      if (researchStart && !sid && (res.ok || (res.status >= 500 && typeof d.error !== "string"))) {
+        return await recoverInterruptedStart();
+      }
       if (res.status === 409 && d.error === "duplicate_request") {
         // That press already went through (a network retry): show what the server has, add nothing.
-        const r = sid ? await loadSession(sid) : null;
+        const prior = finishedSession;
+        const r = sid ? await loadSession(sid, () => current(prior)) : null;
+        if (r?.ok) finishedSession = sid;
+        if (!current(finishedSession)) return false;
+        if (researchStart && sid && r?.ok && !r.value.hasAnswer) {
+          awaitResearchAnswer(sid, label);
+          return false;
+        }
+        if (researchStart && !sid) {
+          return await recoverInterruptedStart();
+        }
         if (!sid || !r || r.ok) {
+          if (sid) announce(sid, null, label);
           setAsking(null);
           return true;
         }
@@ -647,13 +998,16 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           forget(sid);
           setReloadKey((k) => k + 1);
         }
-        setProblem({ text: r.message, retry: r.retry ? () => void reopen.current(sid) : null });
+        if (researchStart && r.retry) setRestoreFailed(true);
+        setProblem({ text: r.message, retryLabel: researchStart ? c.checkAgain : undefined,
+          retry: r.retry ? () => void reopen.current(sid, researchStart ? label : undefined) : null });
         return false;
       }
       // A chat the server just created is listed straight away.
       const isNew = !!sid && sid !== sessionRef.current;
       if (isNew) {
         setSession(sid);
+        finishedSession = sid;
         setReloadKey((k) => k + 1);
       }
       if (!res.ok) {
@@ -686,20 +1040,25 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         setMessages((m) => [
           ...m,
           ...(label ? [{ key: localKey("u"), role: "user" as const, content: label }] : []),
-          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string },
+          { key: localKey("a"), role: "assistant" as const, content: String(d.reply ?? ""), scenarios: (d.scenarios as Scenario[]) ?? [], factsState: d.factsState as string, researchContext: readResearchContext(d.researchContext) },
         ]);
-        announce(sid, (d.brief as Brief) ?? null);
-      } else if (sid) announce(sid, null);
+        announce(sid, (d.brief as Brief) ?? null, label);
+      } else if (sid) announce(sid, null, label);
       setAsking(null);
       return true;
     } catch {
-      setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
+      if (researchStart) return await recoverInterruptedStart();
+      if (current(finishedSession)) setProblem({ text: c.errors.unavailable, retry: () => void run(label, body) });
       return false;
     } finally {
       inFlight.current = false;
       setBusy(false);
-      // A card's option that was pressed is gone with the card: focus goes back to the box, not to <body> (Pixel P5).
-      setTimeout(refocus, 0);
+      if (current(finishedSession)) {
+        setLive(null);
+        if (finishedSession) dispatchBrainCanvas({ kind: "activity", detail: { session_id: finishedSession, phase: "end" } });
+        else if (openedNull) dispatchBrainCanvas({ kind: "activity", detail: { session_id: null, phase: "end", reason: "failed" } });
+        setTimeout(refocus, 0);
+      }
     }
   };
 
@@ -728,7 +1087,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (changing) closeChange(false);
     // While a question card is open the box is its "own answer" (the card's options are buttons above it).
     if (card && step === "asking" && session) return answer(null, words);
-    const request_id = pressId();
+    const request_id = activeResearchDraft && !session ? researchSendId(activeResearchDraft, words, pressId) : pressId();
     return run(words, session ? { action: "turn", session, text: words, request_id } : { action: "start", channel: channelId, prompt: words, request_id });
   };
   /**
@@ -738,20 +1097,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
    */
   const waitForPlan = async (sid: string, w: { title: string; index: number; until: number; other?: boolean }, signal: AbortSignal) => {
     if (inFlight.current) return;
+    const current = pressScope();
     inFlight.current = true;
     setBusy(true);
     setPlanning(true);
     setPlanOther(!!w.other);
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: "planning" } });
     setProblem(null);
     setAsking(w.title);
     let failed: string | null = null;
     try {
       while (Date.now() < w.until) {
         await new Promise((r) => setTimeout(r, 5_000));
-        if (signal.aborted || sessionRef.current !== sid) return;
+        if (signal.aborted || !current(sid)) return;
         const r = await historyCall(historyUrl(`session=${encodeURIComponent(sid)}`),
           (b) => b as { session?: { step?: string }; brief?: Brief | null; plan?: PlanLease | null });
-        if (signal.aborted) return;
+        if (signal.aborted || !current(sid)) return;
         const lease = r.ok ? readLease(r.value.plan) : null;
         const b = r.ok ? r.value.brief : null;
         if (lease?.state === "failed") {
@@ -761,11 +1122,12 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         if (lease?.state === "done" || (r.ok && r.value.session?.step === "ready" && b?.version === 1 && b.title === w.title && b.scenes?.length)) {
           keepPlan(sid, null);
           setAsking(null);
-          await loadSession(sid);
+          const opened = await loadSession(sid, () => !signal.aborted && current(sid));
+          if (opened.ok && current(sid)) announce(sid, null);
           return;
         }
       }
-      if (signal.aborted) return;
+      if (signal.aborted || !current(sid)) return;
       // Failed, or the route's time is over and nothing was stored: a new press is safe now.
       keepPlan(sid, null);
       const reason = failed ?? "expired";
@@ -773,14 +1135,18 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
                    retry: NO_RETRY_REASONS.has(reason) ? null : () => void chooseRef.current(w.index) });
     } finally {
       inFlight.current = false;
+      if (current(sid)) dispatchBrainCanvas({ kind: "activity", detail: { session_id: sid, phase: "end" } });
       if (!signal.aborted) {
+        // The followed plan is over (read again, or failed): the view kept from a cut stream goes with it.
+        setLive(null);
+        setStreamCut(false);
         setPlanning(false);
         setBusy(false);
       }
     }
   };
   const waitRef = useRef(waitForPlan);
-  const chooseRef = useRef<(index: number, rid?: string) => Promise<void>>(async () => {});
+  const chooseRef = useRef<(index: number, rid?: string, expected?: { sessionId: string; messageKey: string }) => Promise<void>>(async () => {});
   // A plan to follow on this conversation: this tab's own press (sessionStorage), or the database's lease (another tab, a refresh).
   useEffect(() => {
     waitRef.current = waitForPlan;
@@ -812,14 +1178,20 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   }, [session, lease]);
 
   // `rid` is kept only when the last press's answer never arrived (the network): the server answers its repeat as a duplicate.
-  const choose = async (index: number, rid: string = pressId()) => {
-    if (!session || inFlight.current) return;
+  const choose = async (index: number, rid: string = pressId(), expected?: { sessionId: string; messageKey: string }) => {
+    const current = pressScope();
+    if (!session || inFlight.current || openingRequest.current || !current(session)) return;
+    if (expected && (expected.sessionId !== session || expected.messageKey !== lastAssistant?.key || step !== "proposing" || disabled)) return;
+    const outline = lastAssistant?.scenarios?.[index];
+    if (expected && !outline) return;
     inFlight.current = true;
     setBusy(true);
     setProblem(null);
-    const outline = [...messages].reverse().find((m) => m.role === "assistant")?.scenarios?.[index];
+    setLive(null);
+    setStreamCut(false);
     // Only a short outline with no storyboard yet is written now (lib/server/brain/plan.ts); anything else answers at once.
     const writes = brief?.kind !== "long" && !!outline && !outline.scenes?.length;
+    dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: writes ? "planning" : "thinking", action: "choose" } });
     if (writes && outline) {
       setPlanning(true);
       // The server stores this choice as the person's message: it is drawn as theirs while the storyboard is written.
@@ -828,7 +1200,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
     let waiting: { title: string; index: number; until: number; other?: boolean } | null = null;
     try {
-      const { res, d } = await post({ action: "choose", session, index, request_id: rid });
+      const answer = await post({ action: "choose", session, index, request_id: rid }, current, session);
+      if (!answer) return;
+      const { res, d } = answer;
       // Another copy of this choice is being written (this press again, another tab: 0211's plan_running): wait for it, spend
       // nothing more.
       if (res.status === 409 && (d.error === "duplicate_request" || d.error === "plan_running")) {
@@ -836,7 +1210,10 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         const p = pendingPlan(session);
         waiting = Number.isFinite(until) ? { title: outline?.title ?? "", index, until, other: d.error === "plan_running" }
           : p ? { title: p.title, index: p.index, until: p.at + PLAN_WAIT_MS } : null;
-        if (!waiting) await loadSession(session);
+        if (!waiting) {
+          const opened = await loadSession(session, () => current(session));
+          if (opened.ok && current(session)) announce(session, null);
+        }
         return;
       }
       keepPlan(session, null);
@@ -857,40 +1234,102 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setFilm(d.film ? { id: (d.film as { id: string }).id, quote: coerceQuote(d.film_quote), index } : null);
       setModels(readModels(d.models));
       announce(session, d.brief as Brief);
-    } catch {
-      setProblem({ text: c.errors.unavailable, retry: () => void choose(index, rid) });
+    } catch (e) {
+      // The stream was cut before its `end` (a proxy, a phone that slept): the plan goes on on the server (§3.2), so this tab
+      // follows it the way a refresh does, through 0211's lease, instead of saying it failed or pressing again.
+      if (!current(session)) return;
+      const p = e instanceof BrainStreamCut ? pendingPlan(session) : null;
+      if (p) {
+        waiting = { title: p.title, index: p.index, until: p.at + PLAN_WAIT_MS };
+        setStreamCut(true);
+      } else setProblem({ text: c.errors.unavailable, retry: () => void choose(index, rid) });
     } finally {
       inFlight.current = false;
+      // A cut stream keeps its last view while the plan is followed (Pixel): what was shown is still true, only the socket went.
       setPlanning(false);
       setBusy(false);
-      setTimeout(refocus, 0);
-      if (waiting && life.current) void waitForPlan(session, waiting, life.current.signal);
+      if (current(session)) {
+        const cut = !!waiting && liveRef.current !== null;
+        if (!cut) setLive(null);
+        dispatchBrainCanvas({ kind: "activity", detail: { session_id: session, phase: "end" } });
+        setTimeout(refocus, 0);
+        if (waiting && life.current) void waitForPlan(session, waiting, life.current.signal);
+      }
     }
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     chooseRef.current = choose;
   });
   /** A start went through (S2's button): the conversation records which film it became, once, and the live view opens. A replay
    *  (this press already counted) is the same start: recorded once all the same. */
+  /** The server's record of the handoff. Recorded: the conversation closes, as a reload of it would show. Not recorded: said. */
+  const recordHandoff = async (filmId: string, sid: string, current = pressScope()) => {
+    if (handedOff.current.has(filmId)) return;
+    handedOff.current.add(filmId);
+    if (current(sid)) setHandoffFailed(null);
+    const ok = await post({ action: "handoff", session: sid, handoff: { kind: "film", film_id: filmId } }, current, sid)
+      .then((r) => r?.res.ok ?? false, () => false);
+    if (!ok) handedOff.current.delete(filmId);
+    if (!current(sid)) return;
+    if (ok) setStep("created");
+    else setHandoffFailed(filmId);
+  };
+  const filmScope = pressScope();
   const filmStarted = async (filmId: string) => {
-    if (session && handedOff.current !== filmId) {
-      handedOff.current = filmId;
-      await post({ action: "handoff", session, handoff: { kind: "film", film_id: filmId } }).catch(() => undefined);
+    if (!filmScope(session)) {
+      if (session) await recordHandoff(filmId, session, filmScope);
+      return;
     }
-    window.location.assign(liveHref(filmId));
+    // Without a conversation the board beside the panel has nothing to follow: the live page, as before.
+    if (!session) return window.location.assign(liveHref(filmId));
+    // In place, not a reload (measured: 0.35 s of no page, then a page without this panel): the board hears the film now, and the
+    // URL keeps it for a refresh; the server's handoff below stays the truth.
+    dispatchBrainCanvas({ kind: "handoff", detail: { session_id: session, film_id: filmId } });
+    setStartedHere(filmId);
+    const u = new URL(window.location.href);
+    if (u.searchParams.get("film") !== filmId || u.searchParams.get("brain") !== session) {
+      u.searchParams.set("brain", session);
+      u.searchParams.set("film", filmId);
+      window.history.replaceState(null, "", u.toString());
+    }
+    await recordHandoff(filmId, session, filmScope);
   };
   const liveHref = (filmId: string) => `/${encodeURIComponent(channelSlug)}/studio?view=live&film=${encodeURIComponent(filmId)}`;
   /** The film's project editor (/{channel}/create/projects/{id}), where a model is set or a storyboard edited: S2's Create links
    *  there for every refusal the person fixes in the project (fixHref), and plan_superseded opens it. */
   const editorHref = (filmId: string) => `/${encodeURIComponent(channelSlug)}/create/projects/${encodeURIComponent(filmId)}`;
   const newChat = () => {
+    if (openingRequest.current || inFlight.current) return;
     clear();
+    dispatchBrainCanvas({ kind: "reset", detail: null });
     if (typeof window === "undefined") return;
     const u = new URL(window.location.href);
-    if (!u.searchParams.has("brain")) return;
-    // The same path as forget(): the canvas draws ?brain= from the page's props, so a history.replaceState left it drawing the old
-    // conversation beside the new chat (#900's leftover). A replace, so Back does not return to it; the re-read it causes is skipped.
+    const previous = u.href;
+    const wasFresh = u.searchParams.get("ai") === "new" && !u.searchParams.has("brain") && !u.searchParams.has("film");
+    const researchEntry = isResearchStarter(u.searchParams.get(RESEARCH_STARTER_PARAM));
+    if (researchEntry) {
+      leaveResearchDraft({ discard: true });
+      u.searchParams.delete(RESEARCH_STARTER_PARAM);
+    }
+    // A failed history load may have left text the person can only recover by starting fresh.
+    if (!restoreFailed && (!activeResearchDraft || !researchEntry)) {
+      setPrefill(null);
+      setComposerVersion((version) => version + 1);
+    }
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.getElementById(INPUT_ID)?.focus();
+    });
+    u.searchParams.delete("film");
+    // Refresh the server props so the plan drops the old conversation too.
     u.searchParams.delete("brain");
+    u.searchParams.delete("prompt");
+    u.searchParams.delete("idea");
+    u.searchParams.set("ai", "new");
+    if (u.href === previous) return;
+    if (wasFresh) {
+      window.history.replaceState(null, "", u.toString());
+      return;
+    }
     if (initialSession) dropped.current = true;
     routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
   };
@@ -917,19 +1356,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   async function openSession(id: string): Promise<HistoryResult<null>> {
     // An answer on its way belongs to the chat on screen: the pick is refused and said, never taken as opened.
-    if (inFlight.current) return { ok: false, message: c.history.busy };
-    setOpening(true);
-    const r = await loadSession(id);
-    setOpening(false);
-    if (!r.ok) {
-      // The chat on screen is no longer this person's here: the next message must not try to continue it.
-      if (r.gone) forget(id);
-      return r;
+    if (inFlight.current || openingRequest.current) return { ok: false, message: c.history.busy };
+    const read = beginOpen();
+    try {
+      const r = await loadSession(id, read.current);
+      if (!read.current()) return { ok: false, message: c.history.busy };
+      if (!r.ok) {
+        if (r.gone) forget(id);
+        return r;
+      }
+      setProblem(null);
+      setAsking(null);
+      announce(id, null);
+      return { ok: true, value: null };
+    } finally {
+      read.finish();
     }
-    setProblem(null);
-    setAsking(null);
-    announce(id, null);
-    return r;
   }
 
   // On a phone the canvas's dock and the keyboard cover the bottom of the screen: the box and Send are brought into view when the
@@ -954,8 +1396,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   };
   useEffect(() => () => watch.current?.(), []);
 
-  if (load.state === "hidden") return null;
-  const lengthLabel = (s: number) => (s >= 60 ? fmt(c.minutes, { n: Math.round((s / 60) * 10) / 10 }) : fmt(c.seconds, { n: s }));
+  const lengthLabel = useCallback((s: number) =>
+    s >= 60 ? fmt(c.minutes, { n: Math.round((s / 60) * 10) / 10 }) : fmt(c.seconds, { n: s }), [c.minutes, c.seconds, fmt]);
   const ready = load.state === "ready";
   // No Brain on this plan: the lifetime trial while it lasts, then the upgrade.
   const trial = ready && load.plan.limit === null && (load.plan.trial_left ?? 0) > 0 ? load.plan.trial_left : null;
@@ -967,17 +1409,58 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const down = ready && load.model !== "available";
   const viewer = ready && !load.canEdit;
   const closed = step === "created";
+  // Started here, in place: the Create and its "being made beside this chat" note stay; nothing in it can be pressed again.
+  const createdHere = closed && !!film && startedHere === film.id;
   // The box cannot be used at all: the status above it says why and what to do.
   // The model's gate said before any press that this person cannot use it (#898 GET /api/brain `gate`): the box, the card's answers
   // and choosing are closed up front, with the remedy, instead of a press that could only be refused.
   const gated = ready ? load.gate : null;
   const blocked = !ready || capped || noBrain || down || viewer || closed || !!gated;
-  const disabled = busy || blocked;
+  const disabled = busy || blocked || opening;
   const plansHref = `/${encodeURIComponent(channelSlug)}/credits#plans`;
   const maxChars = ready ? load.plan.max_input_chars : 2000;
 
+  const plan = ready ? load.plan : null;
+  const heldRaw = Math.max(0, plan?.reserved ?? 0);
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
+  const outlines = lastAssistant?.scenarios;
+  const options = useMemo(() => outlines?.map((s): ScenarioOption => {
+    const len = lengthLabel(s.target_seconds);
+    const characters = s.characters?.length ?? 0;
+    const facts = s.scenes?.length
+      ? fmt(c.scenarioFacts, { len, scenes: s.scenes.length, characters })
+      : fmt(c.outlineFacts, { len, chapters: s.chapters?.length ?? 0, characters });
+    const turns = s.plan_turns;
+    let cost: ScenarioOption["cost"] = null;
+    if (turns && plan) {
+      const { about, at_most } = turns;
+      const { limit, used, trial_left } = plan;
+      const text = limit !== null && used !== null
+        ? fmt(c.planCost, { about, at_most, limit, left: pluralText(c.messagesLeft, Math.max(0, limit - used - heldRaw), locale) })
+        : limit === null && trial_left !== null
+          ? fmt(c.planCostTrial, { about, at_most, left: Math.max(0, trial_left - heldRaw) })
+          : fmt(c.planCostPlain, { about, at_most });
+      cost = { text, messages: about };
+    }
+    return { title: s.title, idea: s.idea, conflict: s.story?.conflict, facts, cost };
+  }), [c, fmt, heldRaw, lengthLabel, locale, outlines, plan]);
+  const messageKey = lastAssistant?.key;
+  const hasOffer = ready && step === "proposing" && !!options?.length;
+  useLayoutEffect(() => {
+    if (!setOffer) return;
+    if (hasOffer && session && messageKey && options) {
+      setOffer({
+        sessionId: session, messageKey, options, disabled,
+        choose: (index) => void chooseRef.current(index, undefined, { sessionId: session, messageKey }),
+      });
+      return () => setOffer(null);
+    }
+  }, [disabled, hasOffer, messageKey, options, session, setOffer]);
+
+  if (load.state === "hidden") return null;
+
   const status: ReactNode = (() => {
-    if (load.state === "loading") return <p role="status" aria-busy="true">{c.loading}</p>;
+    if (load.state === "loading" || opening) return <p role="status" aria-busy="true">{c.loading}</p>;
     if (load.state === "failed")
       return (
         <div role="alert" className="flex flex-wrap items-center gap-2">
@@ -1026,7 +1509,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   })();
 
   // What storyboards being written hold (0232), shown as held, never as used; never more than what was left to hold.
-  const heldRaw = ready ? Math.max(0, load.plan.reserved ?? 0) : 0;
   const held = ready && load.plan.limit !== null && load.plan.used !== null ? Math.min(heldRaw, Math.max(0, load.plan.limit - load.plan.used)) : heldRaw;
   const heldUntil = ready ? clockOf(load.plan.reserved_until) : null;
   const meter: ReactNode = ready && ((load.plan.limit !== null && load.plan.used !== null) || trial !== null) ? (
@@ -1044,7 +1526,6 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   ) : null;
 
   const paired = pairTurns(messages, c.history.noAnswer);
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant") ?? null;
   // The newest ANSWER's outlines, even with the person's choice stored after it (the plan step's first turn): a failed plan must
   // still offer them again, after a reload too.
   const isLast = (m: Msg | null) => !!m && m === lastAssistant;
@@ -1096,71 +1577,119 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           {card.slot === "target_seconds" && brief?.kind === "short" && <p className="text-xs text-[var(--color-muted)]">{c.shortMinNote}</p>}
         </fieldset>
       )}
-      {step === "ready" && brief && (
+      {(step === "ready" || createdHere) && brief && (
         <ReadyBlock brief={brief} film={film} models={models} channelSlug={channelSlug} lengthLabel={lengthLabel} canRun={ready && load.canRun}
-          fixHref={film ? editorHref(film.id) : undefined} onWordless={busy ? undefined : () => void send(c.wordlessAskText)}
-          sheets={brief.kind === "short" && film && session && (brief.characters?.length ?? 0) > 0 ? (
+          fixHref={film ? editorHref(film.id) : undefined} onWordless={busy || createdHere ? undefined : () => void send(c.wordlessAskText)}
+          sheets={!createdHere && brief.kind === "short" && film && session && (brief.characters?.length ?? 0) > 0 ? (
             // Character sheets (lib/brain/ref-sheets): their own route and their own confirm; attaching them re-prices the film,
             // and the Create below is remounted with that quote.
             <RefSheetsPanel key={`${session}:${film.id}:${charactersKey(brief)}`} brief={brief} sessionId={session} filmId={film.id} channelSlug={channelSlug}
               onFilmQuote={(q, version) => setFilm((f) => (f && f.id === film.id ? { ...f, quote: coerceQuote(q), version } : f))} />
           ) : null}
           create={brief.kind === "short" && film ? (
-            // No `requote`: S2's own requoteFilm prices the film's CURRENT version and writes nothing (Lens H1). No
-            // `onChooseAnother`: choosing again here would draft the same models again (Lens M1); S2 offers support instead.
-            <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
-              progressHref={liveHref(film.id)} fixHref={editorHref(film.id)} />
+            // Requote the saved film; use its own model picker when the earlier choice is unavailable.
+            <>
+              <FilmCreateButton key={`${film.id}:${film.version ?? 0}`} filmId={film.id} quote={film.quote} onStarted={() => void filmStarted(film.id)}
+                progressHref={liveHref(film.id)} inPlace={!!session} fixHref={editorHref(film.id)} modelSettingsHref={editorHref(film.id) + "?panel=models"} onReviewTarget={registerReview ? reportReview : undefined} />
+              {handoffFailed === film.id && session ? (
+                <p role="alert" className="text-sm" data-testid="brain-handoff-failed">
+                  {c.handoffFailed}{" "}
+                  <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => void recordHandoff(film.id, session)}>
+                    {c.handoffRetry}
+                  </button>
+                </p>
+              ) : null}
+            </>
           ) : null} />
       )}
     </>
   );
   // The chips of what was guessed stay under the newest answer until a plan is chosen, with or without a card.
-  const hasTail = (card && step === "asking") || (step === "ready" && brief) || (inferred.length > 0 && step !== "ready" && step !== "created");
+  const hasTail = (card && step === "asking") || ((step === "ready" || createdHere) && brief) || (inferred.length > 0 && step !== "ready" && step !== "created");
 
   const turns: ChatTurn[] = paired.map((p, i) => {
     const m = p.msg;
     const last = i === paired.length - 1;
-    const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (m.scenarios ?? []) : [];
+    const scenarios = m && isLast(m) && (step === "proposing" || rechoose) ? (options ?? []) : [];
     const facts = m && m.scenarios?.length ? (m.factsState === "none" ? c.factsNone : m.factsState === "unknown" ? c.factsUnknown : null) : null;
-    const extra = facts || scenarios.length > 0 || (last && hasTail) ? (
+    const research = m?.researchContext;
+    const extra = facts || research || scenarios.length > 0 || (last && hasTail) ? (
       <>
-        {facts && <p className="chat-note">{facts}</p>}
-        {scenarios.map((s, k) => (
-          <article key={k} className="studio-field flex flex-col gap-1 p-3">
-            <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.title}</h3>
-            <p className="text-sm">{s.idea}</p>
-            {s.story?.conflict && <p className="text-xs text-[var(--color-muted)]">{s.story.conflict}</p>}
-            <p className="text-xs text-[var(--color-muted)]">
-              {s.scenes?.length
-                ? fmt(c.scenarioFacts, { len: lengthLabel(s.target_seconds), scenes: s.scenes.length, characters: s.characters?.length ?? 0 })
-                : fmt(c.outlineFacts, { len: lengthLabel(s.target_seconds), chapters: s.chapters?.length ?? 0, characters: s.characters?.length ?? 0 })}
-            </p>
-            {/* What choosing it costs in today's messages, said before the press (the server's count, "about": a chapter asked again
-                is one more). No count, no line: never a guessed number. */}
-            {s.plan_turns && ready && (
-              <p className="text-xs text-[var(--color-muted)]" data-plan-turns={s.plan_turns.about}>
-                {load.plan.limit !== null && load.plan.used !== null
-                  ? fmt(c.planCost, { about: s.plan_turns.about, at_most: s.plan_turns.at_most, limit: load.plan.limit,
-                                      left: pluralText(c.messagesLeft, Math.max(0, load.plan.limit - load.plan.used - heldRaw), locale) })
-                  : load.plan.limit === null && load.plan.trial_left !== null
-                    ? fmt(c.planCostTrial, { about: s.plan_turns.about, at_most: s.plan_turns.at_most, left: Math.max(0, load.plan.trial_left - heldRaw) })
-                    // What is left today could not be read: the cost alone, never a "left" made up.
-                    : fmt(c.planCostPlain, { about: s.plan_turns.about, at_most: s.plan_turns.at_most })}
-              </p>
-            )}
-            <button type="button" className="btn-quiet mt-1 min-h-11 px-4 text-sm" disabled={disabled} aria-label={fmt(c.chooseThisNamed, { title: s.title })} onClick={() => void choose(k)}>{c.chooseThis}</button>
-          </article>
-        ))}
+        {facts && !research && <p className="chat-note">{facts}</p>}
+        {research && (
+          <details className="chat-note">
+            <summary className="cursor-pointer min-h-11 content-center">{c.researchContext.title}</summary>
+            <ResearchSourcesList context={research} labels={c.researchContext} locale={locale} renderLink={channelId && session ? (kind) => (
+              <a
+                href={channelPath(channelSlug, `/research?${RESEARCH_CONVERSATION_PARAM}=${encodeURIComponent(session)}#${RESEARCH_CARD_IDS[kind]}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="chat-meter-link"
+              >
+                {c.researchContext.openCurrent}<span className="sr-only"> {fmt(c.researchContext.openCurrentContext, { category: c.researchContext[kind] })}</span>
+              </a>
+            ) : undefined} />
+          </details>
+        )}
+        {scenarios.length > 0 && (
+          <div className="ns-ai-proposals grid gap-2">
+            {scenarios.map((option, k) => (
+              <ScenarioChoice key={k} option={option} disabled={disabled} onChoose={() => void choose(k)} />
+            ))}
+          </div>
+        )}
         {last && hasTail && tail}
       </>
     ) : undefined;
     return { id: idFor(p.key), q: p.q, a: p.a, extra };
   });
 
+  /** The storyboard as the stream delivered it: the real chapter count, and each chapter's checked scenes once all its parts
+   *  arrived, labelled "Written" (never a model's raw text, §3.5). Nothing here is chosen or priced: that is `end`'s. */
+  /** The one line the planning status region says: swapped in place, so a screen reader hears each change once (Pixel). */
+  const planLine = (): string => {
+    if (planOther) return c.errors.plan_running;
+    if (streamCut) return c.planConnectionLost;
+    const l = live;
+    if (!l) return c.planWriting;
+    const done = writtenChapters(l).length;
+    return l.phase === "pricing" ? c.planPricing
+      : l.phase === "saving" ? c.planSaving
+      : l.chapters > 0 && done >= l.chapters ? fmt(c.planAllWritten, { total: l.chapters })
+      : l.chapters > 0 ? fmt(c.planProgress, { n: done, total: l.chapters })
+      : c.planWriting;
+  };
+  const livePlan = (l: LivePlan) => {
+    const done = writtenChapters(l);
+    if (!done.length) return null;
+    return (
+      <div className="flex flex-col gap-2" data-live-plan="">
+        {done.map((ch) => (
+          <section key={ch.n} className="flex min-w-0 flex-col gap-1" aria-label={fmt(c.planChapter, { n: ch.n, title: ch.title })}>
+            <p className="min-w-0 text-xs [overflow-wrap:anywhere]">
+              <span className="font-semibold uppercase tracking-wide text-[var(--color-muted)]">{c.planWritten}</span>{" "}
+              {fmt(c.planChapter, { n: ch.n, title: ch.title })}
+            </p>
+            <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs">
+              {ch.scenes.map((s, i) => (
+                <li key={i}>
+                  {s.title && <span className="font-medium">{s.title}: </span>}
+                  <span className="line-clamp-2 font-mono text-[var(--color-muted)] [overflow-wrap:anywhere]" title={s.visual_prompt}>{s.visual_prompt}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    );
+  };
+
   const notice: ReactNode = problem || planning || (hasTail && turns.length === 0) ? (
     <>
       {hasTail && turns.length === 0 && tail}
-      {planning && <p className="chat-note" role="status">{planOther ? c.errors.plan_running : c.planWriting}</p>}
+      {/* The chapters first, the one status line under them: the count stays in view under the list at 360 px (Pixel). */}
+      {planning && !planOther && live && livePlan(live)}
+      {planning && <p className="chat-note" role="status">{planLine()}</p>}
       {/* After a press: the same block as before one (gateBlock). No ProviderUnavailable: its words name a provider and offer
           another model. */}
       {problem && gateRemedy(problem.code) && gateBlock(gateRemedy(problem.code)!, String(problem.code), problem.retry)}
@@ -1170,7 +1699,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   const chat = (lead?: ReactNode) => (
     <ChatShell
+      key={composerVersion}
       lead={lead}
+      headerAction={<StudioAiCollapseButton />}
       contained
       titleAs="h2"
       labels={{
@@ -1203,9 +1734,21 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       onSend={send}
       onNewChat={newChat}
       disabled={blocked}
-      status={status}
+      switchingSession={opening}
+      sendBlocked={restoreFailed}
+      status={activeResearchDraft && !viewer && researchPreview ? <>{status}{researchPreview}</> : status}
       meter={meter}
       prefill={prefill}
+      draft={researchDraft}
+      consumedDraft={consumedDraft}
+      starters={!opening && !session ? {
+        label: c.shell.starters,
+        items: [
+          { title: c.shell.productDemo, starter: c.shell.productBrief },
+          t.home.formats.explainer,
+          t.home.formats.story,
+        ],
+      } : undefined}
     />
   );
 

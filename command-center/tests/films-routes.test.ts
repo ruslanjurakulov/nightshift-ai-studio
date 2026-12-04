@@ -364,6 +364,19 @@ describe("save", () => {
 });
 
 describe("read and archive", () => {
+  it.each([
+    { data: `film:${FILM}`, error: null, advertised: true },
+    { data: `film:${OTHER}`, error: null, advertised: false },
+    { data: null, error: null, advertised: false },
+    { data: null, error: { code: "PGRST202" }, advertised: false },
+  ])("the live read advertises only the matching authorized Realtime topic ($advertised)", async ({ data, error, advertised }) => {
+    h.rpc.mockImplementation(async (name: string) => name === "film_realtime_topic" ? { data, error } : { data: filmJson(), error: null });
+    const response = await live.GET(req(`/api/films/${FILM}/live`), params(FILM));
+    expect(response.status).toBe(200);
+    expect((await response.json()).realtime_topic).toBe(advertised ? `film:${FILM}` : undefined);
+    expect(h.rpc).toHaveBeenCalledWith("film_realtime_topic", { p_film: FILM });
+  });
+
   it("another workspace's project reads exactly like a missing one", async () => {
     h.rpc.mockResolvedValueOnce({ data: null, error: { code: "P0002", message: "not_found" } });
     const r = await one.GET(req(`/api/films/${FILM}`), params(FILM));
@@ -392,6 +405,12 @@ describe("read and archive", () => {
     expect(r.status).toBe(200);
     expect(q.eq).toHaveBeenCalledWith("org_id", ORG);
     expect(q.eq).toHaveBeenCalledWith("status", "archived");
+    expect(q.limit).toHaveBeenLastCalledWith(100);
+    r = await list.GET(req("/api/films?scope=all&org_id=another-org"));
+    expect(r.status).toBe(200);
+    expect(q.limit).toHaveBeenLastCalledWith(500);
+    expect(q.eq).toHaveBeenLastCalledWith("org_id", ORG);
+    expect(q.neq).toHaveBeenLastCalledWith("status", "archived");
     q.limit.mockResolvedValue({ data: null, error: { code: "XX000", message: "boom" } });
     r = await list.GET(req("/api/films"));
     expect(r.status).toBe(502);
