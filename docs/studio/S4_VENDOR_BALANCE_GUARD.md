@@ -71,9 +71,15 @@ Each patched function gets one hunk placed by an anchor line, so 0273 applies on
 - **The channel pipeline (BR-L-235, Lens H2).** This covers `approve_storyboard`, `request_scene_regenerate`,
   `request_repurpose`, `start_series_episode`, the agent run, `api_create_video` and `oauth_create_video`. Their holds are
   render_jobs holds, and `main.py` picks the vendor at run time. Follow-up: `modules/model_switch.check`, using
-  `provider_balance_state` with the service key.
+  `provider_balance_state` with the service key, planned as migration 0285, which reads the channel's configured voice
+  provider (`agent_config->>'tts_provider'`, 0005). No effect today: the only floor switched on is Runway, and the
+  channel pipeline never calls Runway. **Do not switch on the ElevenLabs floor before 0285 ships**, or the Studio would
+  refuse ElevenLabs while channel runs still spend first and fail late at the audio stage (rule 6).
 - **Lens M3, to confirm with the owner:** whether the keys that write `provider_balances` (GitHub Actions secrets) are the same
   vendor accounts the workers spend from. The guard reads one account and the workers spend from whatever their own keys name.
+  For Runway the repository already says yes: the balance sync and the deployed worker read the same secret
+  (`.github/workflows/provider_balances.yml`, `.github/workflows/deploy_web.yml`), and `modules/provider_balance.py` and
+  `modules/capabilities/video.py` look the key up in the same order. What remains is a hand edit of the server's env file.
 - **Character swap.** Its vendors (Kling, ByteDance) have no balance API, so the guard would always read `unchecked`.
 - **Follow-ups**, recorded in docs/security/LEDGER.md:
   - BR-L-224: the same lock for 0124's own gate.
