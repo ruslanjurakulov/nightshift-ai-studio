@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useDayTime } from "@/components/usage/useDay";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits, movesBalance, type CreditTransaction } from "@/lib/credits";
 import type { TxnLabel } from "@/lib/account";
@@ -24,7 +25,7 @@ export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
   const list = useRef<HTMLUListElement>(null);
   const nextItem = useRef<number | null>(null);
   const listId = useId();
-  const date = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const dayTime = useDayTime();
   const label = (key: TxnLabel): string => {
     const [head, purpose] = key.split(".") as [string, string | undefined];
     if (purpose && (head === "reserve" || head === "capture")) return (cp.txn[head] as Record<string, string>)[purpose];
@@ -63,14 +64,13 @@ export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
             {rows.slice(0, shown).map((row) => {
               const moves = movesBalance(row.kind);
               const positive = moves && row.amount > 0;
-              const created = new Date(row.createdAt);
 
               return (
                 <li key={row.id} className="credit-record-row" data-transaction-id={row.id}>
                   <div className="credit-record-summary">
                     <h3 className="text-sm font-semibold" tabIndex={-1}>{label(row.label)}</h3>
-                    {Number.isFinite(created.getTime()) ? (
-                      <time className="text-xs text-[var(--color-muted)]" dateTime={row.createdAt}>{date.format(created)}</time>
+                    {Number.isFinite(Date.parse(row.createdAt)) ? (
+                      <time className="text-xs text-[var(--color-muted)]" dateTime={row.createdAt}>{dayTime(row.createdAt)}</time>
                     ) : (
                       <span className="text-xs text-[var(--color-muted)]">{t.status.unknown}</span>
                     )}

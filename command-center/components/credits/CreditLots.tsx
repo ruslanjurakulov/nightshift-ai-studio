@@ -1,5 +1,6 @@
 "use client";
 
+import { useDay } from "@/components/usage/useDay";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits } from "@/lib/credits";
 import type { CreditLot } from "@/lib/plans";
@@ -12,7 +13,7 @@ import "./credit-records.css";
 export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { state: "unsupported" }> }) {
   const { t, locale } = useI18n();
   const p = t.plans;
-  const date = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" });
+  const day = useDay();
 
   return (
     <section className="panel credit-records flex flex-col gap-3 p-5 sm:p-6" aria-labelledby="lots-title">
@@ -41,7 +42,7 @@ export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { st
                           {lot.expiresAt ? (
                             <>
                               {lot.expired && <span className="credit-lot-expired">{p.expired} · </span>}
-                              <time dateTime={lot.expiresAt}>{date.format(new Date(lot.expiresAt))}</time>
+                              <time dateTime={lot.expiresAt}>{day(lot.expiresAt)}</time>
                             </>
                           ) : p.never}
                         </dd>
