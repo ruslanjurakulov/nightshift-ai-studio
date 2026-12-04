@@ -49,10 +49,11 @@ export interface ConfirmOptions {
   /** Shown as a toast once `run` has succeeded (so the result is seen after the sheet closes). */
   successMessage?: string;
   /**
-   * The way out of a failure that only another page can fix (a refusal for a stale second factor needs a fresh sign-in):
-   * given the failure `run` returned, a link shown under it, or null for none. A failure without one keeps today's sheet.
+   * The way out of a failure that only another step can fix (a refusal for a stale second factor needs signing out and in again
+   * with the code: a plain link to the sign-in page would bounce a signed-in person straight back): given the failure `run`
+   * returned, a button shown under it, or null for none. A failure without one keeps today's sheet.
    */
-  failureAction?: (failure: string) => { href: string; label: string } | null;
+  failureAction?: (failure: string) => { label: string; onSelect: () => void } | null;
 }
 
 /**
@@ -270,9 +271,13 @@ export function ConfirmDialog({
           {failure}
         </p>
         {failure && failureLink && (
-          <a href={failureLink.href} className="tap-link mt-2 inline-flex min-h-11 items-center text-sm font-medium underline">
+          <button
+            type="button"
+            onClick={failureLink.onSelect}
+            className="tap-link mt-2 inline-flex min-h-11 items-center text-sm font-medium underline"
+          >
             {failureLink.label}
-          </a>
+          </button>
         )}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:ml-auto sm:flex sm:justify-end">
           <button

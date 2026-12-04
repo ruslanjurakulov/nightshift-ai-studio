@@ -14,6 +14,7 @@ import { DATED_PRICE_SQLSTATE, priceBigChange, ratioText, REASON_MAX } from "@/l
 import { ownerFailureText } from "@/lib/owner-rpc-text";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { useSignOut } from "@/components/account/AccountParts";
 import { relativeTime } from "@/lib/format";
 import {
   SPECIAL_UNITS,
@@ -85,6 +86,7 @@ export function CreditPricesEditor({
   const [reason, setReason] = useState("");
   const { confirm, dialog } = useConfirm();
   const toast = useToast();
+  const signOut = useSignOut(() => `${window.location.pathname}${window.location.search}#credit-prices`);
   const formRef = useRef<HTMLDivElement>(null);
   const rateRef = useRef<HTMLInputElement>(null);
 
@@ -104,11 +106,14 @@ export function CreditPricesEditor({
     return !e && data === false ? t.ownerRpc.err.mfa_required : t.ownerTruth.forbidden;
   }
 
-  /** The way out of the one refusal a page of its own fixes: sign in again with the code, and come back to this list. */
+  /**
+   * The way out of the one refusal only a fresh sign-in fixes. A signed-in person sent to /login is bounced to "/", and /login/verify
+   * lets any aal2 session through (a stale one too, which admin_aal_ok() still refuses): sign out first, then sign in with the code
+   * and come back to this list.
+   */
   function signInAgain(failure: string) {
     if (failure !== t.ownerRpc.err.mfa_required) return null;
-    const back = `${window.location.pathname}${window.location.search}#credit-prices`;
-    return { href: `/login?next=${encodeURIComponent(back)}`, label: t.ownerTruth.signInAgain };
+    return { label: t.ownerTruth.signInAgain, onSelect: () => void signOut() };
   }
 
   async function save() {

@@ -707,23 +707,35 @@ POLICY_EXEMPT = {
 }
 _EXEMPT_ORG_SPEND = ("residual (BR-S-026): an administrator spending in a credits-exempt workspace; is_platform_admin() only lets the "
                      "spend through there, the spend itself is held and charged like any other")
+# Keyed by full signature (regprocedure), so an overload under an exempt name is a new function to review, not hidden by the name.
 FUNCTION_EXEMPT = {
-    **{name: _EXEMPT_ORG_SPEND for name in (
-        "advance_workflow_run", "create_creative_job", "quote_film", "quote_film_resume", "request_brand_scan",
-        "request_character_swap", "request_editor_export", "request_reply_draft", "rerun_film_assembly", "start_film",
-        "start_film_resume", "start_series_episode", "start_workflow_run")},
-    "ai_chat_set_limits": "residual (BR-S-026): the owner AI's caps (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_model": "residual (BR-S-026): the owner AI's model (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_pilot": "residual (BR-S-026): the owner AI's pilot switch (0199), behind owner_analytics_is_owner()",
-    "ai_chat_set_plan_cap": "residual (BR-S-026): the owner AI's per-plan caps (0199), behind owner_analytics_is_owner()",
-    "set_inbox_org_share": "residual (BR-S-026): the comment inbox's quota share",
-    "set_inbox_quota_ceiling": "residual (BR-S-026): the comment inbox's quota ceiling",
-    "create_channel": "not money: is_platform_admin() only lets the operator keep a label-lowering channel config",
-    "store_operator_channel_token": "not money: the operator's own YouTube token, sealed server-side",
-    "save_agent_workflow_draft": "not money: 0234 keeps Agent Builder drafts operator-only",
-    "delete_agent_workflow_draft": "not money: 0234 keeps Agent Builder drafts operator-only",
-    "public_site_stats": "a read: the operator may see unpublished counts",
-    "enable_admin_mfa": "the gate's own switch: it asks admin_mfa_state(true), a stricter test than admin_aal_ok()",
+    **{sig: _EXEMPT_ORG_SPEND for sig in (
+        "advance_workflow_run(uuid)",
+        "create_creative_job(uuid,text,text,jsonb,text,text,numeric)",
+        "quote_film(uuid,integer)",
+        "quote_film_resume(uuid,integer)",
+        "request_brand_scan(uuid,text,text,numeric)",
+        "request_character_swap(uuid,uuid,uuid,uuid[],text,text,text,uuid,numeric,text)",
+        "request_editor_export(uuid,integer,text,numeric)",
+        "request_reply_draft(uuid,numeric,text)",
+        "rerun_film_assembly(uuid,text,text)",
+        "start_film(uuid,text,text)",
+        "start_film_resume(uuid,text,text)",
+        "start_series_episode(uuid,numeric,text,boolean)",
+        "start_workflow_run(uuid,uuid,integer,jsonb,numeric)",
+    )},
+    "ai_chat_set_limits(integer,integer,integer,integer)": "residual (BR-S-026): the owner AI's caps (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_model(text)": "residual (BR-S-026): the owner AI's model (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_pilot(uuid,boolean)": "residual (BR-S-026): the owner AI's pilot switch (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_plan_cap(text,integer)": "residual (BR-S-026): the owner AI's per-plan caps (0199), behind owner_analytics_is_owner()",
+    "set_inbox_org_share(integer)": "residual (BR-S-026): the comment inbox's quota share",
+    "set_inbox_quota_ceiling(integer)": "residual (BR-S-026): the comment inbox's quota ceiling",
+    "create_channel(text,uuid,text,text,jsonb,jsonb,jsonb,boolean)": "not money: is_platform_admin() only lets the operator keep a label-lowering channel config",
+    "store_operator_channel_token(text,text,jsonb)": "not money: the operator's own YouTube token, sealed server-side",
+    "save_agent_workflow_draft(uuid,integer,jsonb)": "not money: 0234 keeps Agent Builder drafts operator-only",
+    "delete_agent_workflow_draft(uuid)": "not money: 0234 keeps Agent Builder drafts operator-only",
+    "public_site_stats()": "a read: the operator may see unpublished counts",
+    "enable_admin_mfa()": "the gate's own switch: it asks admin_mfa_state(true), a stricter test than admin_aal_ok()",
 }
 
 
@@ -745,12 +757,12 @@ def test_every_platform_admin_only_finance_write_asks_the_second_factor(conn):
                      "and cmd in ('ALL', 'SELECT') and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'admin_aal_ok'") == []
 
         ungated = {r[0] for r in t.sup(
-            "select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.provolatile = 'v' "
+            "select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.provolatile = 'v' "
             "and has_function_privilege('authenticated', p.oid, 'EXECUTE') "
             "and p.prosrc ~ 'is_platform_admin|platform_role|owner_analytics_is_owner' and p.prosrc !~ 'admin_aal_ok|owner_guard'")}
         assert sorted(ungated - set(FUNCTION_EXEMPT)) == [], "admin-only functions that never ask the second factor: review them"
         assert sorted(set(FUNCTION_EXEMPT) - ungated) == [], "an exemption names a function that now asks the gate or is gone"
-        assert not (ungated & GATED_FUNCTIONS)
+        assert not {u for u in ungated if u.split("(")[0] in GATED_FUNCTIONS}
 
 
 def test_the_owner_function_family_only_reads_with_the_gate_off(conn, sc):

@@ -72,8 +72,12 @@ export function useAccountSummary(active: boolean): { data: AccountSummary | nul
   return { data, state };
 }
 
-/** Sign out of this browser, then to the sign-in page. One implementation for the panel and Settings. */
-export function useSignOut(): () => Promise<void> {
+/**
+ * Sign out of this browser, then to the sign-in page. One implementation for the panel and Settings. `next`, read at the moment
+ * of signing out, is where sign-in returns to (a refusal for a stale second factor: sign in again with the code and land back on
+ * the same list). It is a hook option, not a call argument, because several callers hand the function straight to onClick.
+ */
+export function useSignOut(next?: () => string): () => Promise<void> {
   const router = useRouter();
   const toast = useToast();
   // Optional context: a few callers render this hook outside the app's provider, and the sentence below is only for the
@@ -99,7 +103,7 @@ export function useSignOut(): () => Promise<void> {
       toast.error(message);
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    router.push("/login");
+    router.push(next ? `/login?next=${encodeURIComponent(next())}` : "/login");
     router.refresh();
   };
 }

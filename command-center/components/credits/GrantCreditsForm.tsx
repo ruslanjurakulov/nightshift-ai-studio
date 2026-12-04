@@ -12,6 +12,7 @@ import { creditUnit, formatCredits, parseGrantAmount } from "@/lib/credits";
 import { DEFAULT_CREDITS_PER_USD, creditsToUsd, grantTier, typedFigure } from "@/lib/confirm-tier";
 import { formatUsdAmount } from "@/lib/number-format";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
+import { useSignOut } from "@/components/account/AccountParts";
 
 /**
  * Grant credits to the current organization — platform owner/admin only.
@@ -42,6 +43,7 @@ export function GrantCreditsForm({
   const { t, locale } = useI18n();
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
+  const signOut = useSignOut(() => `${window.location.pathname}${window.location.search}`);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,14 +77,10 @@ export function GrantCreditsForm({
       ],
       typeToConfirm: tier === 3 ? typedFigure(credits) : undefined,
       successMessage: fmt(t.ownerSafety.grantDone, { credits: shown, unit, org: orgName }),
-      // A refusal for a stale second factor is fixed only by signing in again with the code: offer that page, and come back here.
+      // A refusal for a stale second factor is fixed only by signing out and in again with the code (a signed-in person sent to
+      // /login is bounced, and /login/verify passes any aal2 session); sign-in then comes back here.
       failureAction: (failure) =>
-        failure === t.ownerRpc.err.mfa_required
-          ? {
-              href: `/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`,
-              label: t.ownerTruth.signInAgain,
-            }
-          : null,
+        failure === t.ownerRpc.err.mfa_required ? { label: t.ownerTruth.signInAgain, onSelect: () => void signOut() } : null,
       run: async () => {
         const { error, status } = await supabase.rpc("grant_credits", {
           p_org: orgId,

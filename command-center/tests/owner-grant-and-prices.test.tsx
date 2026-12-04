@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   upsert: vi.fn(),
   del: vi.fn(),
   reread: vi.fn(),
+  signOut: vi.fn(),
   refresh: vi.fn(),
   toast: vi.fn(),
 }));
@@ -26,6 +27,12 @@ vi.mock("@/lib/i18n/context", async () => {
   return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
+// The way out of a second-factor refusal: sign out, then sign in again and come back. Recorded with where it would return.
+vi.mock("@/components/account/AccountParts", () => ({
+  useSignOut: (next?: () => string) => async () => {
+    h.signOut(next ? next() : undefined);
+  },
+}));
 vi.mock("@/components/feedback/ToastProvider", () => ({
   useToast: () => ({ success: h.toast, error: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
@@ -46,6 +53,7 @@ beforeEach(() => {
   // The re-read after a zero-row delete: by default the price is still there (so the zero rows were a refusal).
   h.reread.mockReset().mockResolvedValue({ data: { unit: "custom_thing" }, error: null });
   h.refresh.mockReset();
+  h.signOut.mockReset();
   h.toast.mockReset();
 });
 afterEach(cleanup);
@@ -138,7 +146,7 @@ describe("GrantCreditsForm", () => {
     const alert = within(sheet()).getByRole("alert").textContent;
     expect(alert).not.toBe(en.ownerRpc.err.mfa_required);
     expect(alert).toContain(en.ownerTruth.forbidden);
-    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: en.ownerTruth.signInAgain })).toBeNull();
   });
 
   it("a grant refused for the second factor offers 'Sign in again' back to this page", async () => {
@@ -148,9 +156,11 @@ describe("GrantCreditsForm", () => {
     type(en.credits.grantAmount, "10");
     await tap(screen.getByRole("button", { name: en.credits.grant }));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.grantConfirm }));
-    expect(within(sheet()).getByRole("link", { name: en.ownerTruth.signInAgain }).getAttribute("href")).toBe(
-      `/login?next=${encodeURIComponent("/acme/credits")}`,
-    );
+    // Signed out first: a signed-in person sent to /login is bounced to "/", and /login/verify passes a stale aal2 session.
+    expect(h.signOut).not.toHaveBeenCalled();
+    await tap(within(sheet()).getByRole("button", { name: en.ownerTruth.signInAgain }));
+    expect(h.signOut).toHaveBeenCalledTimes(1);
+    expect(h.signOut).toHaveBeenCalledWith("/acme/credits");
   });
 
   it("a large grant must be typed back before the key works", async () => {
@@ -277,7 +287,7 @@ describe("CreditPricesEditor", () => {
     await tap(removeKey("custom_thing"));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
-    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: en.ownerTruth.signInAgain })).toBeNull();
   });
 
   it("a delete refused with 42501 by a fresh session is 'not allowed', with no sign-in link", async () => {
@@ -287,7 +297,7 @@ describe("CreditPricesEditor", () => {
     await tap(removeKey("custom_thing"));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
-    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: en.ownerTruth.signInAgain })).toBeNull();
     expect(h.refresh).not.toHaveBeenCalled();
   });
 
@@ -298,9 +308,10 @@ describe("CreditPricesEditor", () => {
     show();
     await tap(removeKey("custom_thing"));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
-    const link = within(sheet()).getByRole("link", { name: en.ownerTruth.signInAgain });
-    expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/acme/credits?tab=prices#credit-prices")}`);
-    expect(link.getAttribute("href")).not.toContain("/login/verify");
+    expect(h.signOut).not.toHaveBeenCalled();
+    await tap(within(sheet()).getByRole("button", { name: en.ownerTruth.signInAgain }));
+    expect(h.signOut).toHaveBeenCalledTimes(1);
+    expect(h.signOut).toHaveBeenCalledWith("/acme/credits?tab=prices#credit-prices");
   });
 
   it.each([
