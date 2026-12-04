@@ -911,8 +911,10 @@ def md5_of(c, sig):
 
 def is_0226s(c, sig, now_) -> bool:
     """0226's body, or, where a later file sits on it, that file's: 0232 (one plan per film) for two chat bodies, 0231 (cancel audit)
-    for create_creative_job and cancel_workflow_run. The lab applies every file."""
-    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_))
+    for create_creative_job and cancel_workflow_run, and 0274 (music exempt from job_minimum) for create_creative_job on 0231's.
+    The lab applies every file."""
+    on_0274 = sec_db.CREATE_CREATIVE_JOB_0274 if sig.startswith("public.create_creative_job(") else None
+    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_), on_0274)
 
 
 def _bodies() -> dict:

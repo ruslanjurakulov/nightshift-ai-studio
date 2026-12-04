@@ -1925,6 +1925,8 @@ CREATIVE_PRICE_CUT_0228 = "1a684c0853ea1851223265336c09cc85"
 CREATIVE_PRICE_CUT_0274 = "585c4a6ad777b9103bf80ea53997b5f8"
 CREATE_CREATIVE_JOB_CUT_0231 = "bb7c09fade56559b257d0ddb606d043d"
 CREATE_CREATIVE_JOB_CUT_0274 = "a965207a7bf3b1c7402cfbfe208d346c"
+#: The same two bodies white space folded only (how 0228 and 0231 pin their own): 0274's create_creative_job.
+CREATE_CREATIVE_JOB_0274 = "82e7be2c705d4e42ee411474a71080c9"
 _CREATIVE_PRICE_SIG = "public.creative_price(uuid, text, text, jsonb)"
 _CREATE_CREATIVE_JOB_SIG = "public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)"
 
