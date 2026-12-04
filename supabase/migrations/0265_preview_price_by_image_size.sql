@@ -36,9 +36,10 @@
 -- REPLACES (md5 drift guard, white space folded; this file accepts ONLY this body, or its own on a replay):
 --   creative_price (0228)   before 33bb0ea77aedd1ffc3df339034adc6d3, after 8d0957652bcf8df30fdbb2b7cb81b271
 --   So 0265 applies only after 0228 (which needs 0224, on 0218): on any other body it refuses, by name.
--- NUMBER. 0265 (assigned by Atlas for stream S10). Written as 0243; renumbered after main reached 0261 (0262 is reserved by other
---   work). Needs 0139, 0208, 0224 and 0228. None of main's 0235 to 0261 replaces creative_price (0259 and 0260 hunk into
---   creative_params_problem only), so the body it sits on is still 0228's. It touches nothing of 0238's or of any later file.
+-- NUMBER. 0265 (assigned by Atlas for stream S10). Written as 0243; renumbered after main reached 0261 (0262 is main's
+--   enable_pg_cron). Needs 0139, 0208, 0224 and 0228. None of main's 0235 to 0262, nor 0277 (film_check_model only), replaces
+--   creative_price (0259 and 0260 hunk into creative_params_problem only), so the body it sits on is still 0228's. It touches
+--   nothing of 0238's, 0262's or 0277's.
 -- Backslash-free: the body of creative_price carries 0218's prompt regexes, written as @@0265_BACKSLASH@@ and put back with chr(92)
 --   (0224's and 0228's technique), so the live apply path cannot rewrite them; the end state checks the md5 of what results.
 -- LOCKS AND GRANTS: unchanged. creative_price takes no lock (it is stable) and stays revoked from every API role.
