@@ -7,11 +7,14 @@ import type { ReactNode } from "react";
 
 const push = vi.fn();
 let pathname = "/chronos/command-center";
+let search = "";
 let operatorNow = true;
+let platformOwner = false;
+let ownerFrame = false;
 
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useSearchParams: () => new URLSearchParams(""),
+  useSearchParams: () => new URLSearchParams(search),
   useRouter: () => ({ push, refresh: vi.fn(), back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -29,6 +32,10 @@ vi.mock("@/components/navigation/NavigationProvider", () => ({
   useNavigation: () => ({ canGoBack: () => false, goBack: vi.fn(), channelName: () => null, showChannel: false }),
 }));
 vi.mock("@/lib/auth/org-roles", () => ({ isOperator: async () => operatorNow }));
+vi.mock("@/lib/server/owner-view", () => ({
+  isPlatformOwner: async () => platformOwner,
+  viewingAsOperator: async () => ownerFrame,
+}));
 vi.mock("@/lib/i18n/server", async () => {
   const { dictionaries } = await import("@/lib/i18n");
   return { getDictionary: async () => ({ locale: "en", t: dictionaries.en }) };
@@ -41,10 +48,12 @@ import { dictionaries, type Locale } from "@/lib/i18n";
 
 const LOCALES: Locale[] = ["en", "ru", "uz"];
 import { SideNav } from "@/components/SideNav";
+import { ShellProvider } from "@/components/shell/ShellContext";
 import { Header } from "@/components/Header";
 import { OwnerGlance } from "@/components/dashboard/OwnerGlance";
 import {
   ALL_SECTIONS,
+  NO_NAV_FEATURES,
   OPERATOR_TABS,
   isOperatorOnlySection,
   navGroupsFor,
@@ -71,7 +80,10 @@ const CHANNELS = [
 
 beforeEach(() => {
   operatorNow = true;
+  platformOwner = false;
+  ownerFrame = false;
   pathname = "/chronos/command-center";
+  search = "";
   push.mockClear();
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
 });
@@ -113,6 +125,23 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     render(withI18n(<SideNav operator />));
     const more = screen.getByRole("link", { name: en.ownerShell.tabMore });
     expect(more.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("offers separate Studio and AI destinations on the operator's phone", () => {
+    pathname = "/chronos/studio";
+    search = "ai=new";
+    render(withI18n(
+      <ShellProvider operator features={{ ...NO_NAV_FEATURES, aiChat: true }}>
+        <Header operator />
+        <SideNav operator />
+      </ShellProvider>
+    ));
+    const nav = within(screen.getByRole("navigation", { name: en.ownerShell.tabsLabel }));
+    const ai = nav.getByRole("link", { name: en.studioCanvas.rail.nightshiftAi });
+    expect(ai.getAttribute("href")).toBe("/chronos/studio?ai=new");
+    expect(ai.getAttribute("aria-current")).toBe("page");
+    expect(nav.getByRole("link", { name: en.ownerShell.tabStudio }).getAttribute("aria-current")).toBeNull();
+    expect(document.getElementById("studio-bar-slot")?.dataset.label).toBe(en.nav.nightshiftAi);
   });
 
   it("operatorTabCurrent maps sections to tabs", () => {
@@ -160,6 +189,21 @@ describe("the owner's phone navigation is visible, not a drawer", () => {
     const listed = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     for (const h of railHrefs) expect(listed, h).toContain(h);
     expect(screen.getByRole("heading", { level: 1, name: en.nav.allSections })).toBeTruthy();
+  });
+
+  it("the sections page links platform reports directly from Owner Command and keeps channel-specific tools scoped", async () => {
+    const { default: AllSectionsPage } = await import("../app/(app)/[channel]/sections/page");
+    platformOwner = true;
+    ownerFrame = true;
+    render(await AllSectionsPage());
+    expect(screen.getByRole("link", { name: en.nav.customers }).getAttribute("href")).toBe("/owner/users/tools/customers");
+    expect(screen.getByRole("link", { name: en.nav.research }).getAttribute("href")).toBe("/chronos/research");
+    expect(screen.getByRole("link", { name: en.nav.billing }).getAttribute("href")).toBe("/chronos/billing");
+
+    cleanup();
+    ownerFrame = false;
+    render(await AllSectionsPage());
+    expect(screen.getByRole("link", { name: en.nav.customers }).getAttribute("href")).toBe("/chronos/customers");
   });
 
   it("SideNav has no hamburger icon, drawer or Menu button left for the owner", () => {
