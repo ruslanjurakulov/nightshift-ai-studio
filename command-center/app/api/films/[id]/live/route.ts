@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FILM_CAPTION_COLUMNS, namesFilmCaptions } from "@/lib/media";
 import { NO_STORE, filmFail, filmGateFor, readFilm, type FilmGate } from "@/lib/server/films";
 
 export const runtime = "nodejs";
@@ -89,8 +90,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
 
   // The finished file's own record of its sound (S2: modules/film_assembly.py sound_record, on the master's provenance), for the
-  // final video's panel. Only those two keys are read. A read that fails is null: the view says the record could not be read.
-  let master: { asset_id: string; mix_format: unknown; sound: unknown } | null = null;
+  // final video's panel, and whether it names its own captions file (S4 G3: only a flag goes out, never the file's id). A read that
+  // fails is null: the view says the record could not be read.
+  let master: { asset_id: string; mix_format: unknown; sound: unknown; has_captions?: true } | null = null;
   const newest = (segments ?? []).find((s) => typeof (s as { assembly_asset_id?: unknown }).assembly_asset_id === "string") as
     | { assembly_asset_id: string }
     | undefined;
@@ -98,12 +100,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     try {
       const m = await gate.supabase
         .from("media_assets")
-        .select("id,mix_format:provenance->mix_format,sound:provenance->sound")
+        .select(`id,kind,source,mix_format:provenance->mix_format,sound:provenance->sound,${FILM_CAPTION_COLUMNS}`)
         .eq("id", newest.assembly_asset_id)
         .maybeSingle();
       if (!m.error && m.data) {
-        const d = m.data as { mix_format?: unknown; sound?: unknown };
-        master = { asset_id: newest.assembly_asset_id, mix_format: d.mix_format ?? null, sound: d.sound ?? null };
+        const d = m.data as unknown as Record<string, unknown>;
+        master = {
+          asset_id: newest.assembly_asset_id,
+          mix_format: d.mix_format ?? null,
+          sound: d.sound ?? null,
+          ...(namesFilmCaptions(d) ? { has_captions: true as const } : {}),
+        };
       }
     } catch {
       master = null;
