@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { fmt } from "../lib/i18n";
 import { en } from "../lib/i18n/en";
 import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
@@ -29,6 +30,7 @@ vi.mock("@/components/feedback/ToastProvider", () => ({
 }));
 
 import { BillingBoard, type ProviderView } from "../components/billing/BillingBoard";
+import { ProvidersBoard } from "../components/providers/ProvidersBoard";
 import { PayPanel } from "../components/billing/TopupControls";
 import { SendTestAlert } from "../components/alerts/SendTestAlert";
 import { SessionEndedBar } from "../components/shell/SessionEndedBar";
@@ -110,11 +112,39 @@ describe("Billing: refresh balances", () => {
   });
 });
 
+describe("Provider actions", () => {
+  it.each(["en", "ru", "uz"] as const)("identifies the provider and operation in %s", async (locale) => {
+    h.locale = locale;
+    const t = { en, ru, uz }[locale];
+    const rows = ["North", "South"].map((name) => ({ ...provider, id: name, name }));
+    const { unmount } = render(<BillingBoard providers={rows} runway={null} githubConfigured />);
+
+    for (const row of rows) {
+      const price = fmt(t.billing.price, { unit: row.unitLabel });
+      expect(screen.getByRole("button", { name: `${t.billing.save} ${price} ${row.name}` }).textContent).toBe(t.billing.save);
+    }
+    const pay = (name: string) => screen.getByRole("button", { name: `${t.billing.pay} ${name}` });
+    await tap(pay("South"));
+    expect(pay("South").getAttribute("aria-expanded")).toBe("true");
+    expect(pay("North").getAttribute("aria-expanded")).toBe("false");
+    unmount();
+
+    const items = rows.map(({ id, name }) => ({
+      id, name, category: "voice" as const, secretName: id, consoleUrl: "https://example.test", live: true,
+    }));
+    render(<ProvidersBoard groups={[{ category: "voice", items }]} configured={[items[1].secretName]} githubConfigured />);
+    expect(screen.getByRole("button", { name: `${t.providers.save} North` }).textContent).toBe(t.providers.save);
+    expect(screen.getByRole("button", { name: `${t.providers.replace} South` }).textContent).toBe(t.providers.replace);
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("Billing: save a provider price", () => {
   it.each(FAILURES)("$name does not say saved and does not refresh the page", async ({ reply, text }) => {
     h.fetch.mockImplementation(async () => reply());
     render(<BillingBoard providers={[provider]} runway={null} githubConfigured />);
-    await tap(screen.getByRole("button", { name: en.billing.save }));
+    const price = fmt(en.billing.price, { unit: provider.unitLabel });
+    await tap(screen.getByRole("button", { name: `${en.billing.save} ${price} ${provider.name}` }));
     expect(screen.queryByText(en.billing.saved)).toBeNull();
     expect(h.refresh).not.toHaveBeenCalled();
     expect(screen.getByRole("alert").textContent).toBe(text(en));

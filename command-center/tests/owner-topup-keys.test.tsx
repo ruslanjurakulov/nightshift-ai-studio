@@ -161,7 +161,7 @@ describe("ProvidersBoard (replace a key)", () => {
     show(["ELEVENLABS_API_KEY"]);
     const secret = "sk_live_abcd1234wxyz";
     fireEvent.change(field(), { target: { value: secret } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     expect(sheet().textContent).toContain("Replace the key of ElevenLabs?");
     expect(sheet().textContent).toContain(en.ownerSafety.keyWillReplace);
     // never the key, a prefix, a suffix or a masked fragment of it
@@ -172,11 +172,11 @@ describe("ProvidersBoard (replace a key)", () => {
   it("Cancel sends nothing and leaves the pasted key in the field", async () => {
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ux.confirmCancel }));
     expect(secretsCalls()).toHaveLength(0);
     expect((field() as HTMLInputElement).value).toBe("sk_live_abcd1234wxyz");
-    expect(screen.getByRole("button", { name: en.providers.replace }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }).hasAttribute("disabled")).toBe(false);
   });
 
   it("a double tap on the confirm key sends once and clears the field", async () => {
@@ -184,7 +184,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockImplementation(() => new Promise((r) => (finish = r)));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     const key = within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm });
     fireEvent.click(key);
     fireEvent.click(key);
@@ -198,7 +198,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockResolvedValueOnce(jsonRes({ error: "github_unauthorized" }, 500));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm }));
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.providers.unauthorized);
     expect((field() as HTMLInputElement).value).toBe("sk_live_abcd1234wxyz");
@@ -208,7 +208,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockResolvedValueOnce(jsonRes({ error: "bad_value", name: "ELEVENLABS_API_KEY", reason: "sk_live_abcd1234wxyz" }, 500));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm }));
     const text = within(sheet()).getByRole("alert").textContent ?? "";
     expect(text).toContain("ELEVENLABS_API_KEY");
@@ -218,7 +218,7 @@ describe("ProvidersBoard (replace a key)", () => {
   it("a first key needs no sheet", async () => {
     show([]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.save }));
+    await tap(screen.getByRole("button", { name: `${en.providers.save} ${def.name}` }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(secretsCalls()).toHaveLength(1);
   });
@@ -226,7 +226,7 @@ describe("ProvidersBoard (replace a key)", () => {
   it("a key with a space or too short is refused before any sheet", async () => {
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "abc def" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText(en.ownerSafety.keyInvalid)).toBeTruthy();
     // the refusal does not echo any part, or the length, of what was typed
