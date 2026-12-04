@@ -354,7 +354,7 @@ class Lab:
         """The orchestrator's own call into the real assembly with fixture render, probe and transcription."""
         self.assembled.append((seg["id"], worker_id))
 
-        def transcribe(path, language):
+        def transcribe(path, language, mime=None):
             return [{"start": 0.30, "end": 1.2, "word": "It begins."},
                     {"start": 10.30, "end": 11.2, "word": "It ends."}]
 
@@ -501,7 +501,7 @@ def test_an_assembled_film_exports_a_saved_edit_as_a_separate_private_video(lab,
     media = fo.Media(store, lab.media_root, tools)
 
     def assemble(seg, **kw):
-        def transcribe(path, language):
+        def transcribe(path, language, mime=None):
             return [{"start": 0.3, "end": 1.2, "word": "It begins."}, {"start": 10.3, "end": 11.2, "word": "It ends."}]
 
         return fa.assemble_segment(seg, deps=fa.Deps(env={fa.ENABLE_ENV: "on"}, transcribe=transcribe), **kw)

@@ -625,43 +625,38 @@ What we must **not** say or show:
 
 ---
 
-## 9. Competitors and voice rivals
+## 9. Studios and voice rivals
 
-Read 2026-11-14 with curl or Playwright, no sign-up, no key. Copies are under
-`/tmp/research/competitors/` (not committed). Five claims were re-checked against the saved pages:
-Azure `uz-UZ-MadinaNeural`, Krea "Defaults to eleven_multilingual_v2", Gemini "Northern Uzbek", the
-OpenAI TTS shutdown date and Runway's "1 credit/50 chars". Version names newer than our own knowledge
-(Gemini 3.8, Sonic 3.6) are reported as the pages state them. DuckDuckGo rate-limited the search
-after one query, so URLs came from sitemaps and page links.
+Read 2026-11-14 with curl or Playwright, with no sign-up and no key. The saved pages are kept outside the
+repository. Studios are anonymised (Leader letters, as in `docs/design/S5_BENCHMARK.md`), because the
+repository is public; their prices are left out. Five claims were re-checked against the saved pages: Azure
+`uz-UZ-MadinaNeural`, Leader B's default TTS model, Gemini "Northern Uzbek", the OpenAI TTS shutdown date, and
+Leader C's per-character credit price. Version names newer than our own knowledge (Gemini 3.8, Sonic 3.6) are
+reported as the pages state them.
 
 ### 9.1 How the studios use voice
 
-| Studio | Voice provider(s) | Voice features | Voice pricing to users | Uzbek listed? |
+| Studio | Voice provider(s) | Voice features | How voice is charged | Uzbek listed? |
 | :-- | :-- | :-- | :-- | :-- |
-| Higgsfield | **ElevenLabs** v3, v4, v4 Turbo; Seed Audio 1.0 (the default), Qwen Audio 3.0, MiniMax Speech 2.8 HD, Seed Speech (higgsfield.ai/audio) | TTS, "Pick or clone a voice", Voice Change, Translate; Seed Audio "Multi-speaker scenes"; lip sync through Kling, Sync and "Lipsync Studio" (higgsfield.ai/pricing) | credits; the cost per voice is **unverified** | unverified |
-| Krea | **ElevenLabs**: TTS "Defaults to eleven_multilingual_v2", with eleven_v4 and v4 Turbo; Seed Audio (api.krea.ai/openapi.json). The pricing page source names elevenlabs-dialogue-v3, -dubbing, -voice-design and -voice-changer (krea.ai/pricing) | TTS, dialogue, dubbing, voice design, voice changer, lip sync | monthly plans in compute units (krea.ai/pricing); the cost per voice is unverified | unverified. Its **default model has no Uzbek** [E1] |
-| buzzy.now | no voice tool found; only video models with "native audio" (buzzy.now/models) | — | — | unverified |
-| Runway | **ElevenLabs** (eleven_v4, v3, multilingual_v2, dubbing, STS, isolation) and Seed Audio (docs.dev.runwayml.com/guides/models) | TTS, custom voices, dubbing, STS | app and API both price TTS per character (runwayml.com/pricing) | unverified |
-| HeyGen | ElevenLabs (elevenlabs.io/blog/how-heygen-uses-elevenlabs…, 2025-04-24) plus its own "HeyGen Voice 1" | TTS, clone, dubbing, translation into "175+ languages and dialects", lip sync | Creator $29/mo "up to 10 hours of text to speech" (heygen.com/pricing) | not named: unverified |
-| Hedra | ElevenLabs partnership (elevenlabs.io/blog/hedra, 2024-07-04) | character video with voice, lip sync | the current pricing page shows only GPU compute | unverified |
-| CapCut | its own; no provider named | "200+ AI voices", voice clone (capcut.com/tools/text-to-speech) | advertised as free | not in the list on that page |
-| InVideo | **ElevenLabs**: "29 languages on Eleven Multilingual v2", plus ElevenLabs Music (invideo.io/ai-models/elevenlabs) | TTS, cloning, voice design | credits | unverified (a 29-language model) |
-| Pictory | **ElevenLabs**: "Multilingual hyper-realistic AI voices from ElevenLabs" (pictory.ai/pricing) | "170+ AI voices in 29+ languages" | plans $25–$199 | not listed |
-| Synthesia | **ElevenLabs**: "voiceovers powered by ElevenLabs" (elevenlabs.io/blog, 2025-05-16) | TTS, cloning, dubbing, lip sync, 140+ languages | dubbing "80 credits with lip-sync, 40 without" per minute (synthesia.io/pricing) | **yes**, "Uzbek" in the language list (synthesia.io/features/languages) |
-| Descript | its own, since 2018 (descript.com/ai-voices) | AI speech, clones, dubbing "30+ languages" | AI credits 400/800/1,500 a month | unverified |
+| Leader A | **ElevenLabs** (v3, v4, v4 Turbo), with ByteDance Seed Audio as the default and other TTS models beside it | TTS, pick or clone a voice, voice change, translate, multi-speaker scenes, lip sync | credits; the cost per voice is **unverified** | unverified |
+| Leader B | **ElevenLabs**: TTS defaults to `eleven_multilingual_v2`, with v4 and v4 Turbo; also Seed Audio. Dialogue, dubbing, voice design and voice changer are ElevenLabs models too | TTS, dialogue, dubbing, voice design, voice changer, lip sync | monthly plans in compute units; the cost per voice is unverified | unverified. Its **default model has no Uzbek** [E1] |
+| Leader D | no voice tool found; only video models with native audio | — | — | unverified |
+| Leader C | **ElevenLabs** (v4, v3, multilingual_v2, dubbing, STS, isolation) and Seed Audio | TTS, custom voices, dubbing, STS | TTS priced per character, in the app and the API | unverified |
+| Leader J | an ElevenLabs partnership | character video with voice, lip sync | its pricing page shows only GPU compute | unverified |
+| Leaders K–P (six more video and avatar studios) | ElevenLabs in four of them; two use their own voices | TTS, cloning, dubbing, translation, lip sync | plans and credits | one lists Uzbek; the others do not, or it is unverified |
 
 What this tells us:
-- **ElevenLabs is the common voice layer** of the video studios (Runway, Krea, Higgsfield, InVideo,
-  Pictory, Synthesia, HeyGen). Voice is not where any of them is different, so it is not where we
-  will be different either. What we can do differently is **language honesty and timing**: Krea
-  defaults to a model with no Uzbek, and InVideo and Pictory advertise a 29-language model. A picker
-  that disables voices for Oʻzbekcha (benchmark item 24) is a real gap in the market, not decoration.
-- The second layer that keeps appearing beside ElevenLabs is **ByteDance Seed Audio** (Higgsfield's
-  default, Krea, Runway). We have not evaluated it. Runway's API sells v4 below
-  ElevenLabs' own list price, so Runway has a volume deal or a promotional rate. The
-  repo's `prices_2026_10_01.sql` notes a promotional rate: the same figure.
-- Nobody we read shows a **per-line voice price before generating**. Runway's per-character credit price is
-  the closest. Our quote-before-start rule is ahead of them.
+- **ElevenLabs is the common voice layer** of the video studios: eight of the eleven use it. Voice is not
+  where any of them is different, so it is not where we will be different either. What we can do differently
+  is **language honesty and timing**: Leader B defaults to a model with no Uzbek, and two others advertise a
+  29-language model. A picker that disables voices for Oʻzbekcha (benchmark item 24) is a real gap in the
+  market, not decoration.
+- The second layer that keeps appearing beside ElevenLabs is **ByteDance Seed Audio** (Leader A's default,
+  Leader B, Leader C). We have not evaluated it. Leader C's API sells ElevenLabs v4 below ElevenLabs' own list
+  price, so it has a volume deal or a promotional rate. The repo's `prices_2026_10_01.sql` notes a
+  promotional rate: the same figure.
+- Nobody we read shows a **per-line voice price before generating**. Leader C's per-character credit price
+  is the closest. Our quote-before-start rule is ahead of them.
 
 ### 9.2 Voice rivals
 

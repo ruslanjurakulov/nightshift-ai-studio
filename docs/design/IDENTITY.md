@@ -150,17 +150,17 @@ emoji section markers; glassmorphism blobs; sparkle icons for AI.
 
 | Reference pattern | Ours | Where |
 | :-- | :-- | :-- |
-| Krea model sheet: speed/quality marks + price per model | `ModelSheet` rows: `TierMarks` as meter ladders, price as `Timecode` | Studio |
-| Krea node strip: steps with per-step price | `StepCard` list in a row (`layout="row"`) with step price + running total | style guide; storyboard/video next |
-| Krea before/after slider | `BeforeAfter` inside a `Frame` | Studio feed |
-| Krea styles/moodboards as chips | `Chip` with pilot lamp (`studio-chip`/`ns-chip`), `ChipRow` | Studio style row |
-| Krea enhance with a fidelity slider | `Meter`-styled range (next: `upscale` factor) | to adopt |
-| Krea model catalog cards | `ContactSheet` of `Frame`s with an edge print | to adopt (models page) |
-| Higgsfield mode switcher in the header | `SegmentedSwitch` (radiogroup, arrow keys) | style guide; Studio header next |
-| Higgsfield reference drop zone with count | `Panel tone="sunken"` + `Chip` count (`count` prop) | to adopt (ReferencePicker) |
-| Higgsfield chips row under the prompt | `.studio-seg` / `ChipRow` under the prompt | Studio composer |
-| Higgsfield one big Generate with price, old price struck | `PriceButton` (`credits`, `was`) | Studio composer |
-| Higgsfield preset gallery with "for whom" line | `TileGrid` + `Frame` caption | to adopt (PresetGallery) |
-| Higgsfield phone tab bar with centre create | `.ns-tabbar` with the lit `.ns-tab-create` key | customer shell |
-| MagicLight step cards with a total at each step | `StepCard` (`price`, `total`) | to adopt (storyboard review) |
+| Leader B model sheet: speed/quality marks + price per model | `ModelSheet` rows: `TierMarks` as meter ladders, price as `Timecode` | Studio |
+| Leader B node strip: steps with per-step price | `StepCard` list in a row (`layout="row"`) with step price + running total | style guide; storyboard/video next |
+| Leader B before/after slider | `BeforeAfter` inside a `Frame` | Studio feed |
+| Leader B styles/moodboards as chips | `Chip` with pilot lamp (`studio-chip`/`ns-chip`), `ChipRow` | Studio style row |
+| Leader B enhance with a fidelity slider | `Meter`-styled range (next: `upscale` factor) | to adopt |
+| Leader B model catalog cards | `ContactSheet` of `Frame`s with an edge print | to adopt (models page) |
+| Leader A mode switcher in the header | `SegmentedSwitch` (radiogroup, arrow keys) | style guide; Studio header next |
+| Leader A reference drop zone with count | `Panel tone="sunken"` + `Chip` count (`count` prop) | to adopt (ReferencePicker) |
+| Leader A chips row under the prompt | `.studio-seg` / `ChipRow` under the prompt | Studio composer |
+| Leader A one big Generate with price, old price struck | `PriceButton` (`credits`, `was`) | Studio composer |
+| Leader A preset gallery with "for whom" line | `TileGrid` + `Frame` caption | to adopt (PresetGallery) |
+| Leader A phone tab bar with centre create | `.ns-tabbar` with the lit `.ns-tab-create` key | customer shell |
+| Another product's step cards with a total at each step | `StepCard` (`price`, `total`) | to adopt (storyboard review) |
 | Credit counter in the header that opens balance (never a payment offer) | `CreditMenu` key with `Meter` | customer shell |

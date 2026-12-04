@@ -107,7 +107,7 @@ class KreaImageAdapter(SafeResultMixin, HttpAdapter):
         "krea-3:regional": {"regional": True, "edit_only": True},
     }
     SIZES = ("1K", "2K")
-    #: The size that is priced by the registry's base figure (the registry offers only this one today).
+    #: The one size the registry offers today (its only priced figure). Not a default: a request names its size or is refused.
     BASE_SIZE = "1K"
     MAX_REFS = 1
     MAX_NEGATIVE_CHARS = 1024
@@ -117,9 +117,9 @@ class KreaImageAdapter(SafeResultMixin, HttpAdapter):
         if spec is None:
             return [f"{vendor_model!r} is not a Krea 3 model this adapter knows"]
         out: List[str] = []
-        if request.image_size is not None and request.image_size not in self.SIZES:
-            out.append(f"image size {request.image_size} is not offered by {vendor_model} (1K or 2K): the price "
-                       f"depends on it")
+        if request.image_size not in self.SIZES:
+            out.append(f"image size {request.image_size or '(none)'} is not offered by {vendor_model} (1K or 2K): the "
+                       f"price depends on it, so it is never defaulted")
         if request.aspect_ratio is not None and request.aspect_ratio not in self.ASPECTS:
             out.append(f"aspect ratio {request.aspect_ratio} is not offered by {vendor_model}")
         if request.quality is not None:
@@ -158,10 +158,9 @@ class KreaImageAdapter(SafeResultMixin, HttpAdapter):
             # Nothing has been sent: this is a refusal, not a lost answer.
             raise AdapterError(E_BAD_REQUEST, "; ".join(bad), not_accepted=True)
         spec = self.SPECS[vendor_model]
-        # Always explicit, never the vendor's omitted-means-1K: a job carries no image size today (the bridge
-        # passes none, and the quote prices the base unit, which is the 1K figure), so 1K is what was priced.
-        body: dict = {"prompt": request.prompt.strip(), "thinking_mode": "fast",
-                      "resolution": request.image_size or self.BASE_SIZE}
+        # Always explicit, never the vendor's omitted-means-1K, and never a default of ours: the job's size is the one the
+        # database priced (0208), and a request without one was refused above.
+        body: dict = {"prompt": request.prompt.strip(), "thinking_mode": "fast", "resolution": request.image_size}
         if request.aspect_ratio:
             body["aspect_ratio"] = request.aspect_ratio
         if request.negative_prompt:

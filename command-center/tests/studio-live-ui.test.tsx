@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { coerceBrief } from "../lib/studio/liveGraph";
+import { en } from "../lib/i18n/en";
 import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
 
 vi.mock("@/lib/i18n/context", async () => {
@@ -174,6 +175,88 @@ describe("details", () => {
     fireEvent.click(node("final"));
     const fin = screen.getByTestId("live-final");
     expect(within(fin).getByTestId("live-open-timeline").getAttribute("href")).toBe(`/alpha/studio?view=timeline&film=${FILM}`);
+  });
+
+  it("the final card offers the film's subtitles (S4 G3) only for a master that names its own captions file", async () => {
+    const done = [seg({ status: "settled", assembly_status: "completed", assembly_asset_id: MP4 })];
+    const open = async (master: unknown) => {
+      cleanup();
+      answer = live({ film: film("ready"), segments: done, takes: [], master });
+      render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+      await screen.findByTestId("live-list");
+      fireEvent.click(node("final"));
+      return screen.getByTestId("live-final").querySelector<HTMLButtonElement>("[data-download=captions]");
+    };
+    const key = await open({ asset_id: MP4, mix_format: 2, sound: null, has_captions: true });
+    expect(key?.textContent).toContain("Subtitles (SRT)");
+    expect(await open({ asset_id: MP4, mix_format: 2, sound: null })).toBeNull();
+    expect(await open({ asset_id: "a0000000-0000-4000-8000-000000000000", has_captions: true })).toBeNull();
+    // The master's record could not be read: whether it has subtitles is unknown, so none are claimed.
+    expect(await open(null)).toBeNull();
+    // Only the literal flag counts.
+    expect(await open({ asset_id: MP4, has_captions: "yes" })).toBeNull();
+  });
+
+  it("the final card's subtitles: a check, then the SRT; a damaged file and a film without one are sentences with no retry", async () => {
+    const done = [seg({ status: "settled", assembly_status: "completed", assembly_asset_id: MP4 })];
+    const dl = `/api/library/${MP4}/download?variant=captions`;
+    let captions: () => Promise<Response> = async () => new Response("1", { status: 206 });
+    let release: () => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ method: init?.method ?? "GET", url });
+        if (url === dl) return captions();
+        return new Response(JSON.stringify({ film: film("ready"), segments: done, takes: [], master: { asset_id: MP4, has_captions: true } }), { status: 200 });
+      }),
+    );
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.getAttribute("href") ?? "");
+    });
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+    await screen.findByTestId("live-list");
+    fireEvent.click(node("final"));
+    const fin = screen.getByTestId("live-final");
+    const key = fin.querySelector<HTMLButtonElement>("[data-download=captions]")!;
+
+    // Loading: while the one-byte check runs the keys say so and a second press starts nothing.
+    captions = () => new Promise<Response>((r) => (release = () => r(new Response("1", { status: 206 }))));
+    fireEvent.click(key);
+    await waitFor(() => expect(key.getAttribute("aria-busy")).toBe("true"));
+    expect(fin.querySelector("[data-download=original]")!.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(key);
+    release();
+    await waitFor(() => expect(saved).toEqual([dl]));
+    expect(calls.filter((x) => x.url === dl)).toHaveLength(1);
+    // The unpinned address: a film master has no export to pin to.
+    expect(calls.find((x) => x.url === dl)!.method).toBe("GET");
+
+    const refuse = async (status: number, error: string) => {
+      captions = async () => new Response(JSON.stringify({ error }), { status });
+      fireEvent.click(key);
+      const word = error === "read_failed" ? "server" : error;
+      return waitFor(() => {
+        const el = fin.querySelector<HTMLElement>(`[data-download-error=${word}]`);
+        if (!el) throw new Error(`no ${word} yet`);
+        return el;
+      });
+    };
+    // A damaged file stays damaged: its own sentence, and no "Try again".
+    let box = await refuse(502, "captions_unreadable");
+    expect(box.textContent).toContain(en.assetDownload.errors.captions_unreadable);
+    expect(within(fin).queryByRole("button", { name: en.assetDownload.retry })).toBeNull();
+    // A film without a captions file of its own: the film's sentence, not the export's, and no retry.
+    box = await refuse(404, "no_captions");
+    await waitFor(() => expect(box.textContent).toContain(en.assetDownload.noFilmCaptions));
+    expect(box.textContent).not.toContain(en.assetDownload.errors.no_captions);
+    expect(within(fin).queryByRole("button", { name: en.assetDownload.retry })).toBeNull();
+    // A read that failed may work again: the error offers "Try again".
+    box = await refuse(502, "read_failed");
+    await waitFor(() => expect(box.textContent).toContain(en.assetDownload.errors.server));
+    expect(within(fin).getByRole("button", { name: en.assetDownload.retry })).toBeTruthy();
+    expect(saved).toEqual([dl]);
+    expect(calls.every((x) => x.method === "GET")).toBe(true);
   });
 
   it("the final video says what its file recorded about its sound, and why it is unknown when it is (rule 5)", async () => {

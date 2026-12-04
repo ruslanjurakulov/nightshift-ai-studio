@@ -13,6 +13,7 @@ import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
 import { ContactSheet, Frame } from "@/components/ui/ContactSheet";
 import { StepCard, StepList } from "@/components/ui/StepCard";
 import { Button, IconButton, Toggle } from "@/components/ds/Button";
+import { LiveSpecimen } from "@/components/live/LiveSpecimen";
 
 /** The colour roles shown as swatches, in the order IDENTITY.md §2 lists them. */
 export const SWATCHES = [
@@ -86,6 +87,9 @@ function Specimen({ theme }: { theme: "dark" | "light" }) {
       <Ruler />
       <DsControls />
       <DsScale />
+      <Block title={t.liveNodes.specimen.title}>
+        <LiveSpecimen />
+      </Block>
     </section>
   );
 }
@@ -203,7 +207,7 @@ function Shape() {
           <span className="text-xs text-[var(--ns-text-dim)]">tone=&quot;sunken&quot;</span>
         </Panel>
         <Panel tone="lifted" as="div" eyebrow={t.design.lifted}>
-          <span className="text-xs text-[var(--ns-text-dim)]">--ns-lift</span>
+          <span className="text-xs text-[var(--ns-text-dim)]">--ds-elev-2</span>
         </Panel>
       </div>
     </Block>
