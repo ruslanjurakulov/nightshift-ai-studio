@@ -2,13 +2,14 @@
 
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
-import { useId, useOptimistic, useState, useTransition } from "react";
+import { useId, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
+import { formatDay } from "@/lib/date-format";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -16,6 +17,7 @@ import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { Chip } from "@/components/ui/Chip";
 import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
+import { HubLink } from "@/components/models-hub/HubLink";
 import {
   AVAILABILITIES,
   availabilityBlocker,
@@ -40,6 +42,7 @@ export function ModelAvailabilityBoard({
   prices,
   terms,
   platformOwner,
+  hubLinks = false,
 }: {
   models: AdminModel[];
   /** Newest probe per model; null when the probe log could not be read. */
@@ -48,6 +51,8 @@ export function ModelAvailabilityBoard({
   prices: Record<string, number> | null;
   terms: Record<string, ModelTermsAcceptance> | "not_enabled" | "failed";
   platformOwner: boolean;
+  /** The platform owner (owner_analytics_is_owner): each card links to its model in the Owner Console's Models hub. */
+  hubLinks?: boolean;
 }) {
   const { t } = useI18n();
   const onSale = models.filter((m) => isOnSale(m.availability)).length;
@@ -67,6 +72,7 @@ export function ModelAvailabilityBoard({
               prices={prices}
               acceptance={typeof terms !== "string" && Object.hasOwn(terms, m.id) ? terms[m.id] : null}
               canManageTerms={platformOwner && typeof terms !== "string"}
+              hubLink={hubLinks}
             />
           ))}
         </div>
@@ -77,26 +83,14 @@ export function ModelAvailabilityBoard({
 
 const TONE: Record<Availability, "ok" | "run" | "idle" | "fail"> = { ga: "ok", beta: "run", hidden: "idle", disabled: "fail" };
 
-function ModelCard({
-  model,
-  probe,
-  probesRead,
-  prices,
-  acceptance,
-  canManageTerms,
-}: {
-  model: AdminModel;
-  probe: ProbeSummary | null;
-  probesRead: boolean;
-  prices: Record<string, number> | null;
-  acceptance: ModelTermsAcceptance | null;
-  canManageTerms: boolean;
-}) {
-  const { t, locale } = useI18n();
+/**
+ * One model's availability change, as the board and the Owner Console's Models hub both make it: the blocker first (the same
+ * three CHECKs 0035 enforces), then ONE call to /api/models/availability, then a refresh. Shared so the two screens cannot drift.
+ */
+export function useAvailabilityChange(model: AdminModel) {
+  const { t } = useI18n();
   const router = useRouter();
   const toast = useToast();
-  const path = useChannelPath();
-  const warnId = useId();
   const [availability, setOptimisticAvailability] = useOptimistic(model.availability);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,16 +111,21 @@ function ModelCard({
     return t.models.err_failed;
   };
 
+  // `busy` is state: two presses in one tick both read it false. The ref is set synchronously, so a double press sends one write.
+  const inFlight = useRef(false);
+
   async function change(to: Availability) {
-    if (busy || refreshing || to === availability) return;
+    if (inFlight.current || busy || refreshing || to === availability) return;
     const blocker = availabilityBlocker(model, to);
     if (blocker) {
       setError(errorText(blocker));
       return;
     }
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     const out = await postOperator("/api/models/availability", { id: model.id, availability: to });
+    inFlight.current = false;
     setBusy(false);
     if (!out.ok) {
       // A session that ended, a missing second step or no connection say so; the route's own refusals keep their words.
@@ -144,6 +143,59 @@ function ModelCard({
       router.refresh();
     });
   }
+
+  return { availability, busy, refreshing, error, change, label, refresh };
+}
+
+/** The four-way availability switch with its busy legend and error line; beta and GA stay disabled while a blocker stands. */
+export function AvailabilityField({ model, change }: { model: AdminModel; change: ReturnType<typeof useAvailabilityChange> }) {
+  const { t } = useI18n();
+  const { availability, busy, refreshing, error, label } = change;
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2" disabled={busy || refreshing}>
+        <legend className="g2-label mb-2">{busy || refreshing ? t.models.saving : t.models.availability}</legend>
+        <SegmentedSwitch
+          label={t.models.availability}
+          size="lg"
+          className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          value={availability}
+          onChange={(a) => void change.change(a)}
+          options={AVAILABILITIES.map((a) => ({ value: a, label: label(a), disabled: a !== availability && availabilityBlocker(model, a) !== null }))}
+        />
+      </fieldset>
+
+      {error && (
+        <p className="g2-fail" aria-live="polite">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ModelCard({
+  model,
+  probe,
+  probesRead,
+  prices,
+  acceptance,
+  canManageTerms,
+  hubLink,
+}: {
+  model: AdminModel;
+  probe: ProbeSummary | null;
+  probesRead: boolean;
+  prices: Record<string, number> | null;
+  acceptance: ModelTermsAcceptance | null;
+  canManageTerms: boolean;
+  hubLink: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const path = useChannelPath();
+  const warnId = useId();
+  const availabilityChange = useAvailabilityChange(model);
+  const { availability, busy, refreshing, label, refresh } = availabilityChange;
 
   const price = model.creditUnit && prices ? prices[model.creditUnit] : undefined;
   const warnings: string[] = [];
@@ -248,23 +300,8 @@ function ModelCard({
           />
         )}
 
-        <fieldset className="flex flex-col gap-2" disabled={busy || refreshing}>
-          <legend className="g2-label mb-2">{busy || refreshing ? t.models.saving : t.models.availability}</legend>
-          <SegmentedSwitch
-            label={t.models.availability}
-            size="lg"
-            className="w-full [&>button]:flex-1 [&>button]:justify-center"
-            value={availability}
-            onChange={(a) => void change(a)}
-            options={AVAILABILITIES.map((a) => ({ value: a, label: label(a), disabled: a !== availability && availabilityBlocker(model, a) !== null }))}
-          />
-        </fieldset>
-
-        {error && (
-          <p className="g2-fail" aria-live="polite">
-            {error}
-          </p>
-        )}
+        <AvailabilityField model={model} change={availabilityChange} />
+        {hubLink && <HubLink label={t.modelsHub.links.model} model={model.id} />}
       </div>
     </article>
   );
@@ -286,7 +323,7 @@ function requirementCopy(gate: string, copy: Dictionary["models"]["terms"]["requ
   };
 }
 
-function ModelTerms({
+export function ModelTerms({
   model,
   acceptance,
   canManage,
@@ -336,7 +373,8 @@ function ModelTerms({
         <p className={gate ? "g2-note" : "g2-ok"}>
           {fmt(gate ? c.previousAcceptance : acceptance.acceptedByYou ? c.acceptedByYou : c.accepted, {
             gate: requirementCopy(acceptance.gate, c.requirements).label,
-            date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(acceptance.acceptedAt)),
+            // By table (lib/date-format.ts): Chromium has no Uzbek dates and printed "2026 M10 24" where the server wrote "24-okt, 2026".
+            date: formatDay(new Date(acceptance.acceptedAt), locale, "UTC"),
           })}
         </p>
       )}

@@ -43,7 +43,7 @@ export type LandingFormat = { id: string; job: string; title: string; body: stri
 
 /**
  * The model samples (lib/site/showcase.ts): real generations from the operator's Studio, laid out media first, as the AI studios'
- * explore grids are (Kling, Higgsfield, Krea: the picture fills the card, tight gutters, no text under it).
+ * explore grids are (as the leading studios do: the picture fills the card, tight gutters, no text under it).
  *
  * Owner decision 22 Nov: no model name on public cards; it travels only in the Studio link. At rest a card is its picture or
  * clip and one small AI mark (components/site/media-card.css). On hover (a fine pointer), keyboard focus or a first tap on a phone

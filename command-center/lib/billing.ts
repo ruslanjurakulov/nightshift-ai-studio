@@ -566,7 +566,8 @@ export interface LedgerInputs {
 }
 
 export type Remaining =
-  | { kind: "reported"; amount: number; unit: string; checkedAt: string; usd: number | null }
+  // `source`: whose reading it is, the provider's API or the owner typing one in (0012's check); null when the row said neither.
+  | { kind: "reported"; amount: number; unit: string; checkedAt: string; usd: number | null; source?: "api" | "manual" | null }
   | { kind: "estimate"; usd: number; credits: number | null }
   | { kind: "unknown"; why: "unread" | "no_topup" | "negative" | UsedUnknownWhy };
 
@@ -778,6 +779,7 @@ export function providerLedger(x: LedgerInputs): ProviderLedger {
       amount: snapLeft,
       unit: snap.unit,
       checkedAt: snap.checked_at,
+      source: snap.source === "api" || snap.source === "manual" ? snap.source : null,
       usd: snap.unit === "usd" ? snapLeft : snap.unit === "credits" && p.creditUsd ? snapLeft * p.creditUsd : null,
     };
   } else if (bought.state === "ok" && used.usd !== null) {
