@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Wait until Tests (tests.yml) and Frontend (frontend.yml) have succeeded for THIS commit; fail otherwise.
+"""Wait until Tests (tests.yml), Frontend (frontend.yml) and Security lab (security.yml) have succeeded for THIS commit;
+fail otherwise.
 
 Why it exists: deploy_web.yml used to deploy on every push to main at once, beside the test suites rather than after
 them, and #1064 reached the server with failing unit tests. The deploy job now `needs:` the job that runs this, so
-the server only ever receives a commit whose own Tests and Frontend runs concluded `success`.
+the server only ever receives a commit whose own Tests, Frontend and Security lab runs concluded `success`. Security lab
+joined after #1267: it ran on main only when supabase/ or tests/security/ changed, so a commit whose RLS lab was red
+still deployed.
 
 What counts. Only main: the gate refuses to run unless $GITHUB_REF is refs/heads/main, and for each workflow it counts only
 the runs whose head_sha is exactly $GITHUB_SHA, whose head_branch is main and whose event is push or workflow_dispatch
@@ -16,7 +19,7 @@ qualifying run's verdict is the verdict:
   anything else (failure, cancelled, timed_out, skipped, ...) -> red, the deploy does not run
   no qualifying run               -> wait a few minutes (a run can be registered after this job starts), then red:
                                      "did not run" is never read as "passed" (CLAUDE.md rule 5).
-Both suites run on every push to main (their path filters apply to pull requests only), so on a push a missing
+All three run on every push to main (their path filters apply to pull requests only), so on a push a missing
 run is a real gap, not a filter. When the Actions API itself keeps failing until the wait limit, the error says so
 (the API, not the suite), because the remedy differs: re-run later, not "fix the suite".
 
@@ -31,12 +34,13 @@ import time
 import urllib.error
 import urllib.request
 
-REQUIRED = (("tests.yml", "Tests"), ("frontend.yml", "Frontend"))
+REQUIRED = (("tests.yml", "Tests"), ("frontend.yml", "Frontend"), ("security.yml", "Security lab"))
 MAIN_REF = "refs/heads/main"
 MAIN_BRANCH = "main"
 #: The events whose run tested this commit on main itself. pull_request runs test a merge ref and belong to a branch.
 MAIN_EVENTS = ("push", "workflow_dispatch")
-#: tests.yml may run 40 minutes and frontend.yml 35 (their timeout-minutes), after a runner queue: 55 outwaits both, and
+#: tests.yml may run 40 minutes, frontend.yml 35 and security.yml 30 (their timeout-minutes), after a runner queue: 55
+#: outwaits all three, and
 #: deploy_web.yml's ci-green job (65) outwaits this, so the gate's own message is what a slow day ends with.
 DEFAULT_WAIT_MINUTES = 55
 
@@ -138,12 +142,15 @@ def main(fetch=fetch_runs, sleep=time.sleep, clock=time.monotonic):
         missing = [n for n, (s, _) in results.items() if s == "missing"]
         if missing and clock() >= missing_until:
             for name in missing:
-                print(f"::error::{name} has no run on main for {sha} ({results[name][1]}). Run it on this commit (Actions -> "
-                      f"{name} -> Run workflow, on main), then re-run this deploy. Nothing was deployed.")
+                # A manual run of a workflow always tests main's newest commit, never an older one: for a commit main has
+                # moved past, "run it on this commit" can never be satisfied, so the remedy is the newer commit's deploy.
+                print(f"::error::{name} has no run on main for {sha} ({results[name][1]}). If {sha} is still main's newest "
+                      f"commit, run {name} on main (Actions -> {name} -> Run workflow), then re-run this deploy; if main has "
+                      "moved on, deploy main's newest commit instead. Nothing was deployed.")
             summary([f"Deploy web: **not deployed** — {n} did not run for `{sha}`." for n in missing])
             return 1
         if all(s == "green" for s, _ in results.values()):
-            print(f"Tests and Frontend passed for {sha}: deploying.")
+            print(f"{', '.join(n for _, n in REQUIRED)} passed for {sha}: deploying.")
             return 0
         if clock() >= deadline:
             lines = []

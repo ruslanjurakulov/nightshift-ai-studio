@@ -169,6 +169,30 @@ export interface MediaAsset {
   createdAt: string | null;
   /** The folder it is in (migration 0049); null = in no folder; absent = folders not read. */
   folderId?: string | null;
+  /** A film master that names its own captions file (S4 G3); absent when it names none or that was not read. */
+  filmCaptions?: true;
+}
+
+/**
+ * The two provenance keys that tell a screen a film master names its own captions file: film_assembly writes that file's id into
+ * the master as `captions_asset_id`. Read beside the columns below, never inside them, so no other reader of a row changes.
+ */
+export const FILM_CAPTION_COLUMNS = "film_tool:provenance->>tool,film_caption:provenance->>captions_asset_id";
+
+/**
+ * Whether a row read with FILM_CAPTION_COLUMNS is a film master that names a captions file. Only a hint for showing the key: the
+ * download route checks the captions row itself against the master (lib/libraryDownload isFilmCaptionsOf) before it reads a byte,
+ * and a hint that does not hold is a "no subtitles" sentence there, never another file.
+ */
+export function namesFilmCaptions(row: Record<string, unknown>): boolean {
+  const cap = parseMediaId(row.film_caption);
+  return (
+    row.kind === "video" &&
+    row.source === "generated" &&
+    row.film_tool === "film_assembly" &&
+    cap !== null &&
+    cap !== parseMediaId(row.id)
+  );
 }
 
 export const MEDIA_ASSET_COLUMNS =
@@ -241,6 +265,7 @@ export function coerceAssets(data: unknown): MediaAsset[] {
       version: num(r.version) ?? 1,
       createdAt: str(r.created_at),
       ...("folder_id" in r ? { folderId: parseMediaId(r.folder_id) } : {}),
+      ...(namesFilmCaptions(r) ? { filmCaptions: true as const } : {}),
     });
   }
   return out;
