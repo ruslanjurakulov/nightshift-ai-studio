@@ -3599,3 +3599,18 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. The notes above that say pg_cron is not installed on
+the live project describe the state before 27 Nov.
