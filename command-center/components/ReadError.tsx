@@ -5,12 +5,26 @@ import { useRouter } from "next/navigation";
 import { usePublicI18n } from "@/lib/i18n/public-context";
 import { StateBlock } from "@/components/states/StateBlock";
 
-const SLOW_RETRY_MS = 8_000;
+export const SLOW_RETRY_MS = 8_000;
 const RELOAD_FOCUS_KEY = "nightshiftReadRetryReload";
 const RELOAD_FOCUS_EXPIRY_MS = 5 * 60_000;
 
+export function reloadPageWithFocus(focusId?: string) {
+  if (focusId) {
+    window.history.replaceState({
+      ...window.history.state,
+      [RELOAD_FOCUS_KEY]: {
+        href: window.location.href,
+        expiresAt: Date.now() + RELOAD_FOCUS_EXPIRY_MS,
+        focusId,
+      },
+    }, "");
+  }
+  window.location.reload();
+}
+
 /** Restore the keyboard position after a user chooses the full-page fallback. */
-export function RestoreReadReloadFocus() {
+export function RestoreReadReloadFocus({ fallbackFocusId }: { fallbackFocusId?: string }) {
   useEffect(() => {
     const saved = window.history.state?.[RELOAD_FOCUS_KEY];
     if (!saved) return;
@@ -18,14 +32,15 @@ export function RestoreReadReloadFocus() {
     delete state[RELOAD_FOCUS_KEY];
     window.history.replaceState(state, "");
     if (saved.href !== window.location.href || saved.expiresAt < Date.now()) return;
-    const heading = document.getElementById(saved.focusId);
+    const heading = document.getElementById(saved.focusId)
+      ?? (fallbackFocusId ? document.getElementById(fallbackFocusId) : null);
     if (heading && document.activeElement === document.body) {
       heading.focus({ preventScroll: true });
       requestAnimationFrame(() => {
         if (heading === document.activeElement) heading.scrollIntoView({ block: "center", behavior: "instant" });
       });
     }
-  }, []);
+  }, [fallbackFocusId]);
   return null;
 }
 
@@ -58,19 +73,7 @@ export function ErrorState({
   const reloadAfterStall = reloadIfStalled ? {
     label: t.common.retryReloadPage,
     message: reloadWarning ?? t.common.retryReloadDelayed,
-    onReload: (focused: boolean) => {
-      if (focused && retryFocusId) {
-        window.history.replaceState({
-          ...window.history.state,
-          [RELOAD_FOCUS_KEY]: {
-            href: window.location.href,
-            expiresAt: Date.now() + RELOAD_FOCUS_EXPIRY_MS,
-            focusId: retryFocusId,
-          },
-        }, "");
-      }
-      window.location.reload();
-    },
+    onReload: (focused: boolean) => reloadPageWithFocus(focused ? retryFocusId : undefined),
   } : undefined;
 
   return (
