@@ -246,12 +246,16 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(wf("security.yml")["name"], "Security lab")
         self.assertEqual(gate.REQUIRED, (("tests.yml", "Tests"), ("frontend.yml", "Frontend"), ("security.yml", "Security lab")))
 
-    def test_tests_never_cancels_a_main_run(self):
+    def test_no_required_suite_ever_cancels_a_main_run(self):
         # A cancelled run is a red gate: superseding main commits would stop every deploy but the newest.
-        conc = wf("tests.yml").get("concurrency")
-        if conc is not None:
-            self.assertIsInstance(conc, dict)
-            self.assertIn(conc.get("cancel-in-progress", False), (False, "${{ github.ref != 'refs/heads/main' }}"))
+        for name, _ in gate.REQUIRED:
+            with self.subTest(name):
+                doc = wf(name)
+                for conc in [doc.get("concurrency"), *(j.get("concurrency") for j in doc["jobs"].values())]:
+                    if conc is None:
+                        continue
+                    self.assertIsInstance(conc, dict)
+                    self.assertIn(conc.get("cancel-in-progress", False), (False, "${{ github.ref != 'refs/heads/main' }}"))
 
     def test_the_gate_outwaits_the_suites_own_limits(self):
         tests_limit = max(j.get("timeout-minutes", 360) for j in wf("tests.yml")["jobs"].values())

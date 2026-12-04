@@ -39,7 +39,8 @@ MAIN_REF = "refs/heads/main"
 MAIN_BRANCH = "main"
 #: The events whose run tested this commit on main itself. pull_request runs test a merge ref and belong to a branch.
 MAIN_EVENTS = ("push", "workflow_dispatch")
-#: tests.yml may run 40 minutes and frontend.yml 35 (their timeout-minutes), after a runner queue: 55 outwaits both, and
+#: tests.yml may run 40 minutes, frontend.yml 35 and security.yml 30 (their timeout-minutes), after a runner queue: 55
+#: outwaits all three, and
 #: deploy_web.yml's ci-green job (65) outwaits this, so the gate's own message is what a slow day ends with.
 DEFAULT_WAIT_MINUTES = 55
 
