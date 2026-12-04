@@ -20,6 +20,7 @@ import {
   type Platform,
 } from "@/lib/account";
 import { clearAllDrafts } from "@/lib/create-draft";
+import { clearAllResearchDrafts } from "@/lib/brain/research-draft";
 import { signOutThisBrowser } from "@/lib/sign-out";
 import { discardPendingAtSignOut } from "@/lib/site/pending-attachment";
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -88,6 +89,7 @@ export function useSignOut(): () => Promise<void> {
     }
     // The create form's unfinished draft is this person's; it goes with the session.
     clearAllDrafts();
+    clearAllResearchDrafts();
     clearAllCreateAttempts();
     clearAllEditorDrafts();
     // So is a file kept from the home page for the Studio (lib/site/pending-attachment.ts): never left for whoever signs in next.

@@ -20,8 +20,10 @@ from __future__ import annotations
 import base64
 import io
 import re
+import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -301,6 +303,76 @@ class GrokVideoSubmitTests(VendorCase):
         self.assertEqual(cm.exception.code, E_NOT_CONFIGURED)
         self.assertTrue(cm.exception.not_accepted)
         self.assertEqual(self.vendor.requests, [])
+
+
+class GrokClipEditTests(VendorCase):
+    def setUp(self):
+        super().setUp()
+        self.entry = reg.get("grok-imagine-video-edit")
+        self.adapter = build_adapter(self.entry.adapter, env=self.env, session=self.vendor.session())
+        self.adapter.result_hosts = ("localhost",)
+        self.adapter.result_ports = (None, 443, self.vendor.port)
+
+    def test_only_the_priced_segment_is_submitted_and_the_result_can_be_retrieved(self):
+        from tools.probe_models import probe_video
+
+        source = probe_video(self.tmp / "original.mp4")
+        bounds = [500, 1250]
+        job = cw.GenerationRequest(JOB, ORG, "video_edit", self.entry.id,
+                                   {"prompt": "Warm the light", "source_range_ms": bounds}, quantity=1)
+        segment, duration = cw._cut_video_source(source, job, {"source_range_ms": bounds, "duration_s": 2,
+                                                              "mime": "video/mp4"})
+        job = replace(job, input_files=(segment,), source_duration_s=duration)
+        output = segment.read_bytes()
+        self.assertNotEqual(output, source.read_bytes())
+        self.vendor.on("POST", "/v1/videos/edits", Resp(200, {"request_id": "edit-1"}))
+        self.vendor.on("GET", VIDEOS + "edit-1", Resp(200, {"status": "done", "video": {
+            "url": self.vendor.base_url + "/edited.mp4", "respect_moderation": True}}))
+        self.vendor.on("GET", "/edited.mp4", Resp(200, raw=output))
+        bridge = ca.RegistryAdapter(self.entry, self.adapter, sync_store={})
+        task = bridge.submit(job)
+        result = bridge.poll(task, job, self.tmp / "result")
+        self.assertEqual(result.files[0].read_bytes(), output)
+        (sent,) = self.vendor.seen("POST", "")
+        body = sent.json()
+        self.assertEqual(sent.path, "/v1/videos/edits")
+        self.assertEqual(body.pop("video"), {"url": "data:video/mp4;base64," + b64(output)})
+        body.pop("user", None)
+        self.assertEqual(body, {"model": "grok-imagine-video", "prompt": "Warm the light"})
+
+    def test_invalid_media_or_format_overrides_do_not_submit(self):
+        clip = self.tmp / "unreadable.mp4"
+        clip.write_bytes(b"invalid source")
+        request = CapabilityRequest(capability="video_edit", prompt="Warm the light", input_media=(str(clip),))
+        for overrides in ({}, {"input_media": ()}, {"input_media": ("https://example.invalid/video.mp4",)},
+                          {"resolution": "1080p"}, {"audio": False}, {"negative_prompt": "add snow"}):
+            with self.subTest(overrides=overrides), self.assertRaises(AdapterError) as err:
+                self.adapter.submit(replace(request, **overrides), self.entry.vendor_model)
+            self.assertEqual(err.exception.code, E_BAD_REQUEST)
+            self.assertTrue(err.exception.not_accepted)
+        self.assertEqual(self.vendor.seen("POST", ""), [])
+
+    def test_real_mp4_longer_than_the_quoted_limit_is_refused_locally(self):
+        from tools.probe_models import probe_video
+        from modules.render_backend import resolve_ffmpeg
+
+        short = probe_video(self.tmp / "short.mp4")
+        long = self.tmp / "long.mp4"
+        subprocess.run([resolve_ffmpeg(), "-v", "error", "-stream_loop", "4", "-i", str(short),
+                        "-t", "9", "-c", "copy", str(long)], check=True, timeout=30)
+        request = CapabilityRequest(capability="video_edit", prompt="Cool the light", input_media=(str(long),))
+        with self.assertRaises(AdapterError) as err:
+            self.adapter.submit(request, self.entry.vendor_model)
+        self.assertTrue(err.exception.not_accepted)
+        self.assertIn("8 seconds", err.exception.message)
+        self.assertEqual(self.vendor.seen("POST", ""), [])
+
+    def test_documented_rate_does_not_enable_sale(self):
+        row, = reg.sync_rows([self.entry])
+        self.assertEqual(row["spec"]["terms_gate"], "terms_review_required")
+        self.assertFalse(self.entry.raw["pricing"]["confirmed"])
+        self.assertEqual(self.entry.raw["pricing"]["provider_usd_per_unit"], 0.05)
+        self.assertEqual(self.entry.raw["limits"]["max_source_seconds"], self.adapter.MAX_SECONDS)
 
 
 class GrokVideoLostAnswerTests(VendorCase):

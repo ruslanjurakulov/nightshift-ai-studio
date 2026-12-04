@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import type { SentenceProposal } from "@/lib/editorSentencePlan";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { SoundWave } from "./SoundWave";
 import { Timecode } from "@/components/ui/Timecode";
+import { Flag } from "lucide-react";
+import { markerTimecode } from "@/components/timeline/TimelineMarkers";
 import { snapTargets, snapTrimValue } from "@/lib/editor-timeline-view";
 import type { TimelineView } from "./useTimelineView";
+import type { usePlayheadScrub } from "./usePlayheadScrub";
 import type { ShapeLayer } from "@/lib/editorShapes";
 import type { Marks } from "@/lib/editorRange";
 import type { EditTool } from "./EditCore";
@@ -111,9 +115,14 @@ export function TimelineStrip({
   beats = [],
   tool = "trim",
   marks,
+  proposal,
+  referenceLane,
+  markerTimes = [],
+  onSeekMarker,
   onToolEdit,
   onToolEditEnd,
   onCloseGap,
+  rulerScrub,
 }: {
   clips: readonly VideoClip[];
   texts: readonly TextClip[];
@@ -145,12 +154,17 @@ export function TimelineStrip({
   tool?: EditTool;
   /** The in / out marks, drawn over the lanes (editor state, never saved). */
   marks?: Marks;
+  proposal?: SentenceProposal | null;
+  referenceLane?: ReactNode;
+  markerTimes?: readonly number[];
+  onSeekMarker?: (seconds: number) => void;
   /** A roll, slip or slide gesture: `commit` false while dragging (the editor keeps one undo step for it). */
   onToolEdit?: (op: ToolOp, commit: boolean) => void;
   /** A roll, slip or slide drag ended. */
   onToolEditEnd?: () => void;
   /** Close the gap before clip `id` (a ripple delete of the black a lift left). */
   onCloseGap?: (id: string) => void;
+  rulerScrub?: ReturnType<typeof usePlayheadScrub>;
 }) {
   const { t } = useI18n();
   const te = t.editor;
@@ -232,7 +246,7 @@ export function TimelineStrip({
       speed: c.speed,
       // The clip's end is what moves on the timeline for either handle (the in handle shrinks the clip from its end side); clips after this one ripple, so they are no target.
       baseTime: clipEnd(c),
-      targets: snapTargets({ clips, texts, sounds, playhead, skipClipsAfter: c.id, beats }),
+      targets: snapTargets({ clips, texts, sounds, playhead, skipClipsAfter: c.id, beats, markers: markerTimes }),
       touch: e.pointerType === "touch",
     };
   }
@@ -311,22 +325,73 @@ export function TimelineStrip({
         className="ns-lanes-root relative flex flex-col gap-1.5"
         style={{ minWidth: `max(${(view?.zoom ?? 1) * 100}%, ${clips.length * 122}px)` }}
       >
+        {referenceLane}
+        {proposal && onSeekMarker && (
+          <div role="group" aria-label={te.core.sentencePlan.pending} data-edit-proposals="">
+            {([["cut", proposal.cutEnd], ["sound", proposal.soundEnd]] as const).map(([kind, end]) => {
+              if (end === null) return null;
+              const label = `${kind === "cut" ? te.core.sentencePlan.cut : te.core.sentencePlan.audio} · ${formatTime(proposal.start)} – ${formatTime(end)}`;
+              return <div key={kind} className="relative h-11">
+                <span aria-hidden className="pointer-events-none absolute inset-y-1 rounded border border-dashed border-current bg-[var(--color-accent-soft)] opacity-70"
+                  style={{ left: pct(proposal.start), width: pct(end - proposal.start) }} />
+                <button type="button" aria-label={label} title={label}
+                  className="absolute inset-y-0 min-w-11 overflow-hidden truncate px-1 text-left text-xs"
+                  style={{ left: `min(${pct(proposal.start)}, calc(100% - 44px))`, width: pct(end - proposal.start) }}
+                  onClick={() => onSeekMarker(proposal.start)}>{label}</button>
+              </div>;
+            })}
+          </div>
+        )}
+        {onSeekMarker && markerTimes.length > 0 && (
+          <div className="editor-marker-lane" role="group" aria-label={t.studioTimeline.toolMarker}>
+            {markerTimes.map(seconds => {
+              const frameNumber = Math.round(seconds * fps);
+              const label = `${t.studioTimeline.toolMarker} · ${markerTimecode(frameNumber, fps)}`;
+              return (
+                <button key={frameNumber} type="button" data-testid="timeline-marker-pin" className="editor-marker-pin"
+                  style={{ left: `clamp(0px, calc(${pct(seconds)} - var(--pin-w) / 2), calc(100% - var(--pin-w)))` }}
+                  aria-label={label} title={label} onClick={() => onSeekMarker(seconds)}>
+                  <Flag aria-hidden className="size-3.5" />
+                </button>
+              );
+            })}
+          </div>
+        )}
         {ticks && (
           // Seconds ticks under which the lanes sit: the same scale as the clips below.
           <div
-            aria-hidden
             className="ns-ruler"
-            style={{ height: 24, "--ruler-major": `${(ticks.step / span) * 100}%`, "--ruler-div": ticks.div } as CSSProperties}
+            style={{ height: "var(--ns-lane-h)", "--ruler-major": `${(ticks.step / span) * 100}%`, "--ruler-div": ticks.div } as CSSProperties}
           >
-            {ticks.marks.map((m) => (
+            {ticks.marks.map((m, index) => (
               <span
                 key={m}
+                aria-hidden
                 className="absolute top-0 whitespace-nowrap pl-1 text-xs leading-[12px] text-[var(--color-muted)]"
-                style={{ left: pct(m) }}
+                style={{
+                  left: pct(m),
+                  // Keep the last timecode legible at the right edge without adding time beyond the cut.
+                  transform: index === ticks.marks.length - 1
+                    ? `translateX(min(0px, calc(${width * (1 - m / span)}px - 100%)))`
+                    : undefined,
+                }}
               >
                 <Timecode value={m} format="duration" />
               </span>
             ))}
+            {rulerScrub && (
+              <input
+                type="range"
+                min={0}
+                max={total}
+                step={frame}
+                value={Math.min(playhead, total)}
+                aria-label={te.core.seekRuler}
+                aria-valuetext={fmt(te.timeOf, { now: formatTime(playhead), total: formatTime(total) })}
+                className="ns-ruler-seek"
+                {...rulerScrub}
+              />
+            )}
           </div>
         )}
         <div
@@ -368,6 +433,7 @@ export function TimelineStrip({
             const len = clipLength(c);
             const on = selected?.kind === "clip" && selected.id === c.id;
             const name = assets[c.asset_id]?.name ?? te.untitledVideo;
+            const thumb = assets[c.asset_id]?.thumbUrl;
             const src = assets[c.asset_id]?.durationS ?? undefined;
             const x = crossfadeOf(c);
             const label = fmt(te.clipLabel, {
@@ -385,6 +451,7 @@ export function TimelineStrip({
                 <button
                   type="button"
                   onClick={() => onSelect({ kind: "clip", id: c.id })}
+                  data-editor-selected-clip={on ? "" : undefined}
                   aria-pressed={on}
                   aria-label={
                     x > 0
@@ -397,6 +464,10 @@ export function TimelineStrip({
                       : "border-[var(--color-border)] bg-[var(--color-panel-2)] text-[var(--color-muted)]"
                   }`}
                 >
+                  {thumb && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={thumb} alt="" draggable={false} loading="lazy" className="editor-clip-thumb" />
+                  )}
                   {x > 0 ? (
                     // The cross-fade: the part of this clip that overlaps
                     // the end of the one before it.
@@ -406,9 +477,9 @@ export function TimelineStrip({
                       style={{ width: `${(x / len) * 100}%` }}
                     />
                   ) : null}
-                  <span className="truncate">{name}</span>
+                  <span className="relative max-w-full truncate">{name}</span>
                   {c.speed !== 1 ? (
-                    <span className="font-semibold text-[var(--color-primary)]">
+                    <span className="relative font-semibold text-[var(--color-primary)]">
                       {fmt(te.speedValue, { x: c.speed })}
                     </span>
                   ) : null}
