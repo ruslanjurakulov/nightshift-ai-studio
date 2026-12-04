@@ -328,6 +328,42 @@ describe("the canvas", () => {
     expect(calls).toEqual([]);
   });
 
+  it("while the archive runs, Archive keeps focus (aria-disabled and aria-busy, not disabled) and a second press sends nothing", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let posts = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "POST") {
+          posts += 1;
+          await held;
+          return new Response(JSON.stringify({ film: filmJson({ status: "archived", archived_at: "2026-11-14T10:00:00Z" }) }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ film: filmJson() }), { status: 200 });
+      }),
+    );
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const confirm = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+    const yes = confirm.getByRole("button", { name: t.canvas.archiveYes });
+    yes.focus();
+    fireEvent.click(yes);
+    await waitFor(() => expect(yes.getAttribute("aria-busy")).toBe("true"));
+    expect(yes.getAttribute("aria-disabled")).toBe("true");
+    expect((yes as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(yes);
+    fireEvent.click(yes);
+    fireEvent.click(confirm.getByRole("button", { name: t.canvas.archiveNo }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(posts).toBe(1);
+
+    release();
+    await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    expect(posts).toBe(1);
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
+  });
+
   it("an archive refused because someone else already archived it leaves focus on the archived notice, not the page body", async () => {
     const archived = { status: "archived", archived_at: "2026-11-14T10:00:00Z" };
     answer = (url, method) =>

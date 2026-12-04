@@ -102,7 +102,8 @@ export function CanvasView({
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
   const archiveOpener = useRef<HTMLButtonElement | null>(null);
-  // Set by a successful archive: the Archive button and the confirmation are gone, so the archived notice takes focus.
+  // Armed by an archive attempt. If the project then shows archived (this archive, or a refusal whose reload finds someone
+  // else archived it), the Archive button and the confirmation are gone: the archived notice takes the dropped focus.
   const focusArchived = useRef(false);
 
   function askArchive(opener: HTMLButtonElement | null) {
@@ -472,8 +473,16 @@ export function CanvasView({
                   aria-labelledby={`${ids}-arch`}
                   aria-describedby={`${ids}-arch-b`}
                   // Escape is "keep it", the same as the safe button; not while the archive request is in flight (its
-                  // buttons are disabled then too), so the question cannot vanish under an answer already given.
+                  // buttons are disabled then too), so the question cannot vanish under an answer already given. Tab stays on
+                  // the two answers: walking on into the storyboard would leave a question waiting behind the reader.
                   onKeyDown={(e) => {
+                    if (e.key === "Tab") {
+                      const answers = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+                      const at = answers.indexOf(document.activeElement as HTMLButtonElement);
+                      e.preventDefault();
+                      answers[(at + (e.shiftKey ? -1 : 1) + answers.length) % answers.length]?.focus();
+                      return;
+                    }
                     if (e.key !== "Escape" || p.archiving) return;
                     e.preventDefault();
                     keepProject();
@@ -486,21 +495,24 @@ export function CanvasView({
                     {t.canvas.archiveBody} {dirty ? t.canvas.archiveDirty : ""}
                   </p>
                   <div className="fs-row">
-                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={keepProject} disabled={p.archiving} autoFocus>
+                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => !p.archiving && keepProject()} aria-disabled={p.archiving || undefined} autoFocus>
                       {t.canvas.archiveNo}
                     </button>
                     <button
                       type="button"
                       className="btn-primary min-h-11 px-4 text-sm"
                       onClick={async () => {
+                        if (p.archiving) return;
+                        focusArchived.current = true;
                         const ok = await p.archive();
                         setArchiveAsk(false);
                         // A refused archive leaves the project editable and its Archive button in place: focus goes back
                         // there instead of to the page body with the removed confirmation.
                         if (!ok) archiveOpener.current?.focus({ preventScroll: true });
-                        else focusArchived.current = true;
                       }}
-                      disabled={p.archiving}
+                      // aria-disabled, not disabled: a disabled button drops its focus to the page body while the request runs.
+                      aria-disabled={p.archiving || undefined}
+                      aria-busy={p.archiving || undefined}
                     >
                       {p.archiving ? t.canvas.archiving : t.canvas.archiveYes}
                     </button>
@@ -711,10 +723,11 @@ function Notices({
           data-testid="fs-archived"
           tabIndex={-1}
           ref={(el) => {
-            if (el && focusArchived.current) {
-              focusArchived.current = false;
-              el.focus({ preventScroll: true });
-            }
+            if (!el || !focusArchived.current) return;
+            focusArchived.current = false;
+            // Only focus that was dropped: a reader who already moved on elsewhere keeps their place.
+            const a = document.activeElement;
+            if (!a || a === document.body) el.focus({ preventScroll: true });
           }}
         >
           <span className="fs-lamp" data-s="human" aria-hidden="true" />
