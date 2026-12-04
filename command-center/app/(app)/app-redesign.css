@@ -278,8 +278,9 @@ body .app-shell.atmos {
 .ns-step[data-state="current"] { border-color: var(--ns-act); background: var(--ns-act-soft); }
 
 /* ── Sidebar: full, or a slim rail of icons ────────────────────────────────── */
-.shell-sidebar { width: 256px; } /* the wordmark lockup is 31px high, 183px wide, beside the 44px toggle */
-.shell-sidebar[data-collapsed="true"] { width: 72px; }
+/* The wordmark lockup is 31px high and 183px wide beside the 44px toggle. */
+.shell-sidebar { --sidebar-width: 256px; width: var(--sidebar-width); }
+.shell-sidebar[data-collapsed="true"] { --sidebar-width: 72px; }
 @media (prefers-reduced-motion: no-preference) {
   .shell-sidebar { transition: width var(--ns-dur-2) var(--ns-ease); }
 }
@@ -317,6 +318,42 @@ body .app-shell.atmos {
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] { justify-content: center; padding: 6px; gap: 0; }
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] > span:last-child { display: none; }
 .shell-sidebar[data-collapsed="true"] .shell-sidebar-head + nav { padding-inline: 12px; }
+
+/* Keep the customer account dialog above the app header. */
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar:has([data-shell-usercard][aria-expanded="true"]) {
+  z-index: 40;
+}
+
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+  /* Leave room above the launcher, whose two text lines grow with the root font. */
+  max-block-size: min(calc(100dvh - 96px - var(--ns-shell-h, 4rem)), calc(100dvh - 5.5rem));
+  overscroll-behavior-y: contain;
+}
+
+@media (max-height: 440px) {
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar-nav {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+    /* The menu sits beside the rail so it stays visible as either region scrolls. */
+    position: fixed;
+    inset-block: auto 12px;
+    inset-inline-start: calc(var(--sidebar-width) + 8px);
+    max-block-size: calc(100dvh - 24px);
+    margin: 0;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar[data-collapsed="true"] > :has([data-shell-usercard]) {
+    padding-inline: 12px;
+  }
+}
 
 /* The rail's tooltip: shown on hover and on keyboard focus, beside the row (fixed, so the nav's scrolling cannot clip it). */
 .shell-tip {
