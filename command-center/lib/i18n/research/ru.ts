@@ -90,6 +90,7 @@ export const researchRu: ResearchDictionary = {
     lost: "Отписались",
     latest: "Последние загрузки",
     latestHint: "Ваши собственные загрузки, включая приватные и доступные по ссылке. Здесь их видит только ваша команда.",
+    visibility: "Доступ к видео",
     privacy: { public: "Публичное", unlisted: "По ссылке", private: "Приватное", unknown: "Доступ не сообщён" },
   },
   video: {

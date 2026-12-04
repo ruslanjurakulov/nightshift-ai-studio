@@ -302,11 +302,11 @@ const ARIA_DISABLED = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50
 
 function StatGrid({ items }: { items: { label: string; value: ReactNode }[] }) {
   return (
-    <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
       {items.map((it) => (
         <div key={it.label} className="min-w-0">
-          <dt className="text-xs text-[var(--color-muted)]">{it.label}</dt>
-          <dd className="m-0 text-lg font-semibold">{it.value}</dd>
+          <dt className="text-xs text-[var(--color-muted)] [overflow-wrap:anywhere]">{it.label}</dt>
+          <dd className="m-0 text-base font-semibold [overflow-wrap:anywhere]">{it.value}</dd>
         </div>
       ))}
     </dl>
@@ -342,12 +342,17 @@ function VideoList({ ctx, videos, own = false }: { ctx: Ctx; videos: VideoStats[
             >
               {v.title ?? v.videoId}
             </a>
-            <dl className="m-0 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-muted)]">
+            <dl className="m-0 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-muted)] [&>div]:max-w-full [&>div]:flex-wrap [&>div>dd]:[overflow-wrap:anywhere]">
               <div className="flex gap-1"><dt>{r.video.published}</dt><dd className="m-0">{day ? formatDay(day, ctx.locale, "UTC") : r.notReported}</dd></div>
               <div className="flex gap-1"><dt>{r.video.views}</dt><dd className="m-0"><Count ctx={ctx} value={v.viewCount} /></dd></div>
               <div className="flex gap-1"><dt>{r.video.likes}</dt><dd className="m-0"><Count ctx={ctx} value={v.likeCount} /></dd></div>
               <div className="flex gap-1"><dt>{r.video.comments}</dt><dd className="m-0"><Count ctx={ctx} value={v.commentCount} /></dd></div>
-              {own && <div><dd className="m-0" data-testid="research-privacy">{r.own.privacy[v.privacyStatus ?? "unknown"]}</dd></div>}
+              {own && (
+                <div>
+                  <dt className="sr-only">{r.own.visibility}</dt>
+                  <dd className="m-0" data-testid="research-privacy">{r.own.privacy[v.privacyStatus ?? "unknown"]}</dd>
+                </div>
+              )}
             </dl>
           </li>
         );
