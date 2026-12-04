@@ -143,7 +143,7 @@ describe("Brain channel monitoring", () => {
 
     act(() => vi.advanceTimersByTime(330_000));
     expect(router.refresh).not.toHaveBeenCalled();
-    expect(screen.queryByText("Still waiting. Check again later.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check request status" })).toBeNull();
 
     act(() => {
       visibility.mockReturnValue("visible");
@@ -171,10 +171,41 @@ describe("Brain channel monitoring", () => {
 
     act(() => vi.advanceTimersByTime(315_000));
     expect(router.refresh).toHaveBeenCalledTimes(20);
-    expect(screen.getByText("Still waiting. Check again later.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check request status" })).toBeTruthy();
 
     act(() => vi.advanceTimersByTime(60_000));
     expect(router.refresh).toHaveBeenCalledTimes(20);
+  });
+
+  it.each(["ok", "refreshing"] as const)("uses the same button for a read-only status check when the last read is %s", async (status) => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const send = vi.fn(async () => Response.json({ status: "queued" }));
+    vi.stubGlobal("fetch", send);
+    const view = render(dashboard(coerceChannel("science", snapshot, null)));
+    const original = refreshButton();
+    original.focus();
+    await act(async () => { fireEvent.click(original); });
+    view.rerender(dashboard(coerceChannel("science", { ...snapshot, status }, null)));
+
+    act(() => vi.advanceTimersByTime(315_000));
+    const check = screen.getByRole("button", { name: "Check request status" });
+    expect(check).toBe(original);
+    expect(check).toBe(document.activeElement);
+    expect(check.getAttribute("aria-disabled")).toBe("false");
+    const reads = router.refresh.mock.calls.length;
+
+    await act(async () => { fireEvent.click(check); });
+    expect(router.refresh).toHaveBeenCalledTimes(reads + 1);
+    expect(send).toHaveBeenCalledOnce();
+    expect(check).toBe(document.activeElement);
+    expect(screen.queryByRole("button", { name: "Ask for fresh numbers" })).toBeNull();
+
+    view.rerender(dashboard(coerceChannel("science", {
+      ...snapshot, last_request: { status: "failed", finished_at: "2026-12-01T12:02:00Z" },
+    }, null)));
+    expect(refreshButton()).toBe(original);
+    expect(original.getAttribute("aria-disabled")).toBe("false");
   });
 
   it("unlocks within the same visit at the retry time returned by the server", async () => {
