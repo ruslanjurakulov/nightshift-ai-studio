@@ -162,18 +162,61 @@ describe("Add to my styles", () => {
     expect(screen.getByText(ru.styleLibrary.added)).toBeTruthy();
   });
 
-  it("adds once however many times it is pressed while the request is in flight", async () => {
+  it("keeps focus through a failed add, allows one retry, and moves focus to Use after success", async () => {
     let release: (r: Response) => void = () => {};
     respond = () => new Promise<Response>((res) => (release = res));
     render(ui());
     fireEvent.click(tile("Linocut"));
     const add = screen.getByRole("button", { name: ts.add });
+    add.focus();
     fireEvent.click(add);
     fireEvent.click(add);
-    fireEvent.click(add);
+    expect(add.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(add);
     expect(calls).toHaveLength(1);
-    await act(async () => release(new Response(JSON.stringify({ id: KIT, created: true }), { status: 201 })));
-    expect(calls).toHaveLength(1);
+    await act(async () => release(await json(503, { error: "not_available" })));
+    expect(screen.getByRole("alert").textContent).toBe(ts.errors.not_available);
+    expect(document.activeElement).toBe(add);
+    expect(add.getAttribute("aria-busy")).toBeNull();
+
+    respond = () => json(201, { id: KIT, created: true });
+    fireEvent.click(add);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: ts.useInStudio })));
+    expect(screen.getByText(ts.justAdded)).toBeTruthy();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("respects focus on Close when an add finishes in the background", async () => {
+    let release: (r: Response) => void = () => {};
+    respond = () => new Promise<Response>((res) => (release = res));
+    render(ui());
+    fireEvent.click(tile("Linocut"));
+    const add = screen.getByRole("button", { name: ts.add });
+    add.focus();
+    fireEvent.click(add);
+    const close = screen.getByRole("button", { name: ts.close });
+    close.focus();
+    await act(async () => release(await json(201, { id: KIT, created: true })));
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("restores the tile after Escape during an add and clears old feedback on reopen", async () => {
+    let release: (r: Response) => void = () => {};
+    respond = () => new Promise<Response>((res) => (release = res));
+    render(ui());
+    const opener = tile("Linocut");
+    opener.focus();
+    fireEvent.click(opener);
+    const add = screen.getByRole("button", { name: ts.add });
+    add.focus();
+    fireEvent.click(add);
+    fireEvent.keyDown(add, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    await act(async () => release(await json(503, { error: "not_available" })));
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: ts.add }).disabled).toBe(false);
   });
 
   it("never posts for a style that is already in the workspace; the tile says so", () => {
@@ -208,16 +251,18 @@ describe("Add to my styles", () => {
     expect(screen.getByRole("button", { name: ts.add })).toBeTruthy();
   });
 
-  it("is disabled, with the reason shown, when there is no workspace or 0065 is not applied; browsing still works", () => {
+  it("shows why add and use are unavailable while keeping the catalogue browseable", () => {
     for (const [addState, note] of [
       ["no-org", ts.noOrg],
       ["not-enabled", ts.notEnabled],
       ["read-failed", ts.readFailed],
+      ["read-only", ts.errors.forbidden],
     ] as const) {
       cleanup();
       render(ui({ addState, orgId: addState === "no-org" ? null : ORG }));
       expect(screen.getByText(note)).toBeTruthy();
       fireEvent.click(tile("Linocut"));
+      expect(within(screen.getByRole("dialog")).getByText(note)).toBeTruthy();
       expect((screen.getByRole("button", { name: ts.add }) as HTMLButtonElement).disabled).toBe(true);
       expect((screen.getByRole("button", { name: ts.useInStudio }) as HTMLButtonElement).disabled).toBe(true);
     }
@@ -237,8 +282,8 @@ describe("Use in Studio", () => {
     expect(calls.some((c) => /\/api\/creative|quote|jobs|render|publish|credits/.test(c.url))).toBe(false);
   });
 
-  it("goes straight to the Studio when the style is already in the workspace, with no request at all", async () => {
-    render(ui({ initialAdded: { "linocut-print": KIT } }));
+  it.each(["ready", "read-only"] as const)("lets a %s member use a style already in the workspace, with no write", async (addState) => {
+    render(ui({ addState, initialAdded: { "linocut-print": KIT } }));
     fireEvent.click(tile("Linocut"));
     fireEvent.click(screen.getByRole("button", { name: ts.useInStudio }));
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith(`/chronos/create?tool=t2i&style=${KIT}`));
@@ -249,8 +294,12 @@ describe("Use in Studio", () => {
     respond = () => json(403, { error: "forbidden" });
     render(ui());
     fireEvent.click(tile("Linocut"));
-    fireEvent.click(screen.getByRole("button", { name: ts.useInStudio }));
+    const use = screen.getByRole("button", { name: ts.useInStudio });
+    use.focus();
+    fireEvent.click(use);
+    expect(document.activeElement).toBe(use);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(ts.errors.forbidden));
+    expect(document.activeElement).toBe(use);
     expect(nav.push).not.toHaveBeenCalled();
   });
 });

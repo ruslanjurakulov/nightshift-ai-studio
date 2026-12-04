@@ -12,7 +12,7 @@ import { StyleTile } from "@/components/styles/StyleTile";
 import { StyleDetailSheet, type SheetBusy } from "@/components/styles/StyleDetailSheet";
 
 /** Whether this page can add styles to the open workspace, and if not, why. */
-export type AddState = "ready" | "no-org" | "not-enabled" | "read-failed";
+export type AddState = "ready" | "read-only" | "no-org" | "not-enabled" | "read-failed";
 
 /**
  * The Style Library page: a searchable, tag-filterable grid of hand-written art
@@ -147,8 +147,13 @@ export function StyleLibrary({
     }
   }
 
-  const stateNote =
-    addState === "no-org" ? ts.noOrg : addState === "not-enabled" ? ts.notEnabled : addState === "read-failed" ? ts.readFailed : null;
+  const stateNote = {
+    ready: null,
+    "read-only": ts.errors.forbidden,
+    "no-org": ts.noOrg,
+    "not-enabled": ts.notEnabled,
+    "read-failed": ts.readFailed,
+  }[addState];
 
   return (
     <div className="g2-style-library flex flex-col gap-8">
@@ -254,6 +259,7 @@ export function StyleLibrary({
           style={open}
           added={Boolean(added[open.id])}
           canAdd={canAdd}
+          unavailableReason={stateNote}
           busy={busy}
           notice={notice}
           error={error}
