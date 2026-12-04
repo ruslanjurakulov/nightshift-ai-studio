@@ -333,6 +333,7 @@ def test_no_api_role_and_no_public_grant_reaches_the_replaced_functions(db):
 def test_0228_refuses_a_tampered_body_and_writes_nothing(db):
     mig = sec_db.MIGRATION_0228.read_text(encoding="utf-8")
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0259_params(c)
         src = c.execute(f"select pg_get_functiondef('{CP}'::regprocedure)").fetchone()[0]
         # A tamper that would sell every quote for one unit, on 0228's own body: the replay must not accept it as its own.
         # (The line as 0228 writes it since BR-0228-01/02 scoped it to music; a replace that finds nothing would test nothing.)

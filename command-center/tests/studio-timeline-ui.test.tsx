@@ -6,7 +6,7 @@
  * "not enough credits" without the way to add them; and Space playing the film while a person types in the Library search.
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { studioTimelineEn as c } from "../lib/i18n/studio-timeline/en";
 import { FILM, S1, S2, filmJson, sceneJson } from "./films-fixtures";
@@ -33,7 +33,7 @@ vi.mock("@/components/studio-canvas/StudioCanvas", () => ({
 }));
 
 const { StudioTimeline } = await import("../components/studio-timeline/StudioTimeline");
-const { useMediaUrls, MEDIA_RETRY_WINDOW_MS } = await import("../components/studio-timeline/useTimelineData");
+const { useMediaUrls, usePeaks, MEDIA_RETRY_WINDOW_MS } = await import("../components/studio-timeline/useTimelineData");
 
 type Answer = { status: number; body: unknown };
 let calls: { method: string; url: string; body: Record<string, unknown> | undefined }[] = [];
@@ -107,6 +107,153 @@ describe("honest states", () => {
     answer = () => ({ status: 200, body: { film: film() } });
     fireEvent.click(screen.getByRole("button", { name: c.retry }));
     await screen.findByTestId("lanes");
+  });
+
+  it("offers a Retry when the selected project never responds", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let sent = 0;
+      let available = false;
+      vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+        if (url !== `/api/films/${FILM}`) return Promise.resolve(new Response(null, { status: 404 }));
+        sent += 1;
+        if (available) return Promise.resolve(Response.json({ film: film() }));
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }));
+      render(<StudioTimeline filmStudio filmId={FILM} />);
+      await act(async () => vi.advanceTimersByTimeAsync(15_000));
+      expect(sent).toBe(1);
+      expect(screen.getByTestId("timeline-error")).toBeTruthy();
+      available = true;
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: c.retry })));
+      expect(sent).toBe(2);
+      expect(screen.getByTestId("lanes")).toBeTruthy();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("scene navigation", () => {
+  it("reveals an offscreen selection from the desktop library and follows the transport back to start", async () => {
+    await open();
+    const lanes = screen.getByTestId("lanes");
+    Object.defineProperty(lanes, "clientWidth", { value: 80 });
+    const library = screen.getByRole("complementary", { name: c.tabLibrary });
+    fireEvent.click(within(library).getByRole("button", { name: /Light/ }));
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(lanes.scrollLeft).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: c.start })[0]);
+    expect(lanes.scrollLeft).toBe(0);
+  });
+
+  it("opens the selected scene from a timeline tap and keyboard activation", async () => {
+    await open();
+    const second = screen.getByTestId(`clip-v1:${S2}`);
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(within(screen.getByTestId("viewer-meta")).getByRole("link").getAttribute("href")).toContain(`scene=${S2}`);
+    fireEvent.keyDown(screen.getByTestId(`clip-v1:${S1}`), { key: "Enter" });
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:00:00");
+  });
+
+  it("keeps the playhead within the project when a refresh shortens it", async () => {
+    let shorter = false;
+    answer = () => ({ status: 200, body: { film: shorter
+      ? filmJson({ version: 4 }, [sceneJson(S1, 0, { planned_seconds: 5 })])
+      : film() } });
+    await open();
+    const ruler = screen.getByTestId("ruler");
+    fireEvent.keyDown(ruler, { key: "End" });
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:16:00");
+    shorter = true;
+    const hidden = Object.getOwnPropertyDescriptor(document, "hidden");
+    try {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(screen.queryByTestId(`clip-v1:${S2}`)).toBeNull());
+      expect(ruler.getAttribute("aria-valuemax")).toBe("5");
+      expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:05:00");
+    } finally {
+      if (hidden) Object.defineProperty(document, "hidden", hidden);
+      else Reflect.deleteProperty(document, "hidden");
+    }
+  });
+
+  it("opens a linked scene once, respects later manual picks, and ignores IDs from other films", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(80);
+    const timeline = (scene: string) => <StudioTimeline filmStudio filmId={FILM} initialSceneId={scene} />;
+    const { rerender } = render(timeline(S2));
+    const currentLiveLink = () => within(screen.getByTestId("viewer-meta")).getByRole("link").getAttribute("href");
+    const lanes = await screen.findByTestId("lanes");
+    expect(currentLiveLink()).toBe(`/alpha/studio?view=live&film=${FILM}&scene=${S2}`);
+    expect(lanes.scrollLeft).toBeGreaterThan(0);
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    const library = screen.getByRole("complementary", { name: c.tabLibrary });
+    fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+    expect(currentLiveLink()).toBe(`/alpha/studio?view=live&film=${FILM}&scene=${S1}`);
+    rerender(timeline(S2));
+    expect(screen.getByTestId(`clip-v1:${S1}`).getAttribute("aria-pressed")).toBe("true");
+    rerender(timeline(crypto.randomUUID()));
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:00:00");
+    rerender(timeline(S2));
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:08:00");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("updates a manual choice only in the active film URL", async () => {
+    const original = window.location.href;
+    try {
+      history.replaceState(null, "", `/alpha/studio?view=timeline&film=${FILM}&scene=${S2}`);
+      const length = history.length;
+      render(<StudioTimeline filmStudio filmId={FILM} initialSceneId={S2} />);
+      const library = await screen.findByRole("complementary", { name: c.tabLibrary });
+      fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S1);
+      expect(history.length).toBe(length);
+      history.replaceState(null, "", `/alpha/studio?view=timeline&film=${S1}&scene=${S2}`);
+      fireEvent.click(within(library).getByRole("button", { name: /Stadium/ }));
+      expect(new URL(location.href).searchParams.get("scene")).toBe(S2);
+    } finally {
+      history.replaceState(null, "", original);
+    }
+  });
+
+  it("finds and selects a scene by number in the mobile sheet, restores focus and marks the current scene", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    await open();
+    const trigger = await screen.findByRole("button", { name: new RegExp(c.jumpToScene) });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", { name: c.jumpToScene });
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: /Stadium/ })));
+    const search = within(dialog).getByRole("searchbox", { name: c.findScene });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    expect(within(dialog).getByText(c.noMatches)).toBeTruthy();
+    fireEvent.change(search, { target: { value: "2" } });
+    expect(within(dialog).queryByRole("button", { name: /Stadium/ })).toBeNull();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: /Light/ }));
+    search.focus();
+    fireEvent.keyDown(search, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(trigger.textContent).toContain("02");
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: c.jumpToScene });
+    await waitFor(() => expect(document.activeElement).toBe(within(reopened).getByRole("button", { name: /Light/ })));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 });
 
@@ -326,6 +473,54 @@ describe("Assemble", () => {
 });
 
 describe("keyboard", () => {
+  function seek(code: string) {
+    fireEvent.click(screen.getByRole("button", { name: /^Go to timecode,/ }));
+    const field = screen.getByRole("textbox", { name: "Go to timecode" });
+    fireEvent.change(field, { target: { value: code } });
+    fireEvent.keyDown(field, { key: "Enter" });
+  }
+
+  it("precise seek moves the paused video itself one frame at a time and reveals an offscreen frame", async () => {
+    const asset = "a1000000-0000-4000-8000-000000000077";
+    const film = filmJson({}, [sceneJson(S1, 0, { current_version: 1, takes: [
+      { id: "take", kind: "clip", status: "completed", shot_index: 1, version: 1, attempt: 1, result_asset_id: asset },
+    ] })]);
+    answer = (url) => url.startsWith("/api/films/") ? { status: 200, body: { film } }
+      : { status: 200, body: { asset: { kind: "video", durationS: 8 }, urls: { proxy: "/fixture/shot.mp4" }, served: true } };
+    await open();
+    const player = screen.getByTestId("viewer").querySelector("video")!;
+    await waitFor(() => expect(player.src).toContain("shot.mp4"));
+    const scroll = screen.getByTestId("lanes");
+    Object.defineProperty(scroll, "clientWidth", { value: 60 });
+    fireEvent.click(screen.getAllByTestId("play")[0]);
+    seek("00:00:04:01");
+    const first = player.currentTime;
+    seek("00:00:04:02");
+    expect(player.currentTime - first).toBeCloseTo(1 / 25, 6);
+    expect(screen.getByTestId("ruler").getAttribute("aria-valuetext")).toBe("00:00:04:02");
+    expect(scroll.scrollLeft).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("play").every((control) => control.getAttribute("aria-pressed") === "false")).toBe(true);
+  });
+
+  it("marks a frame with M and revisits it from the personal marker list without changing the film", async () => {
+    const userId = "61000000-0000-4000-8000-000000000001";
+    render(<StudioTimeline filmStudio filmId={FILM} userId={userId} />);
+    const ruler = await screen.findByTestId("ruler");
+    seek("00:00:01:12");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Go to timecode,/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "m" });
+    expect(ruler.querySelector('[data-personal-marker="37"]')).toBeTruthy();
+    expect(ruler.querySelector(".tl-marker.is-in")).toBeNull();
+    seek("00:00:05:00");
+    ruler.focus();
+    fireEvent.keyDown(ruler, { key: "m" });
+    expect(ruler.querySelector('[data-personal-marker="125"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Markers" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Jump to marker at 00:00:01:12/i }));
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:01:12");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
   it("Space plays on the page, but not while typing in the Library search or with focus in the inspector", async () => {
     await open();
     const play = () => screen.getAllByTestId("play")[0];
@@ -348,9 +543,13 @@ describe("reorder", () => {
     answer = (url, method) => (method === "PATCH" ? { status: 200, body: { film: film() } } : { status: 200, body: { film: film() } });
     await open();
     const block = screen.getByTestId(`clip-v1:${S1}`);
+    const ruler = screen.getByTestId("ruler");
+    fireEvent.keyDown(ruler, { key: "End" });
     fireEvent.pointerDown(block, { clientX: 10, pointerId: 1 });
     fireEvent.pointerMove(block, { clientX: 400, pointerId: 1 });
     fireEvent.pointerUp(block, { clientX: 400, pointerId: 1 });
+    fireEvent.click(block, { detail: 1 });
+    expect(ruler.getAttribute("aria-valuetext")).toBe("00:00:16:00");
     await waitFor(() => expect(calls.some((x) => x.method === "PATCH")).toBe(true));
     const patch = calls.find((x) => x.method === "PATCH")!;
     expect(patch.body?.version).toBe(3);
@@ -369,6 +568,8 @@ describe("Lens round 2", () => {
     fireEvent.pointerUp(block, { clientX: 400, pointerId: 1, pointerType: "touch" });
     await new Promise((r) => setTimeout(r, 50));
     expect(calls.some((x) => x.method === "PATCH")).toBe(false);
+    expect(block.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(block);
     fireEvent.click(screen.getByTestId("move-later"));
     await waitFor(() => expect(calls.some((x) => x.method === "PATCH")).toBe(true));
     const ids = (calls.find((x) => x.method === "PATCH")!.body?.patch as { scenes: { id: string }[] }).scenes.map((x) => x.id);
@@ -420,6 +621,95 @@ describe("Lens round 2", () => {
     await waitFor(() => expect(document.body.textContent).toContain(c.levelSaveFailed));
   });
 
+  it("opens mobile Audio from the timeline and saves levels after the sheet closes", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const withMusic = (saved = false) => filmJson({
+      music_asset_id: MUSIC, music_gain_db: saved ? -8 : -14, duck_db: saved ? -12 : -9, version: saved ? 4 : 3,
+    }, [sceneJson(S1, 0)]);
+    answer = (url, method) => url.startsWith("/api/media/")
+      ? { status: 404, body: {} }
+      : { status: 200, body: { film: withMusic(method === "PATCH") } };
+    await open();
+    const trigger = await screen.findByRole("button", { name: c.tabAudio });
+    fireEvent.click(trigger);
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    const level = within(sheet).getByRole("slider", { name: c.level });
+    const duck = within(sheet).getByRole("slider", { name: c.duck });
+    fireEvent.change(level, { target: { value: "-8" } });
+    fireEvent.change(duck, { target: { value: "-12" } });
+    fireEvent.keyDown(duck, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { version: 3, patch: { music_gain_db: -8, duck_db: -12 } },
+    ]));
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole("dialog", { name: c.tabAudio });
+    await waitFor(() => {
+      const gain = within(reopened).getByRole<HTMLInputElement>("slider", { name: c.level });
+      expect(gain.value).toBe("-8");
+      expect(gain.disabled).toBe(false);
+      expect(within(reopened).getByRole<HTMLInputElement>("slider", { name: c.duck }).value).toBe("-12");
+    });
+  });
+
+  it("keeps the saved value when the mobile audio response does not confirm the change", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const project = filmJson({ music_asset_id: MUSIC, music_gain_db: -14, duck_db: -9 }, [sceneJson(S1, 0)]);
+    answer = (url) => url.startsWith("/api/media/") ? { status: 404, body: {} } : { status: 200, body: { film: project } };
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: c.tabAudio }));
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    const level = within(sheet).getByRole<HTMLInputElement>("slider", { name: c.level });
+    fireEvent.change(level, { target: { value: "-8" } });
+    expect(within(sheet).getByText(c.levelSaving)).toBeTruthy();
+    await within(sheet).findByText(c.levelSaveFailed);
+    expect(level.value).toBe("-14");
+    expect(level.disabled).toBe(false);
+  });
+
+  it("names the missing music on mobile without offering a level slider", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: c.tabAudio }));
+    const sheet = await screen.findByRole("dialog", { name: c.tabAudio });
+    expect(within(sheet).getByText(c.noMusic)).toBeTruthy();
+    expect(within(sheet).queryByRole("slider")).toBeNull();
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+
+  it("saves both music controls together when leaving the Audio tab", async () => {
+    const MUSIC = "0c000000-0000-4000-8000-0000000000d1";
+    const withMusic = (saved = false) => filmJson({
+      music_asset_id: MUSIC,
+      music_gain_db: saved ? -8 : -14,
+      duck_db: saved ? -12 : -9,
+      version: saved ? 4 : 3,
+    }, [sceneJson(S1, 0)]);
+    answer = (url, method) => url.startsWith("/api/media/")
+      ? { status: 404, body: {} }
+      : { status: 200, body: { film: withMusic(method === "PATCH") } };
+    await open();
+    fireEvent.pointerDown(screen.getByTestId(`clip-a2:${MUSIC}`), { clientX: 0, pointerId: 1 });
+    const slider = (id: string) => screen.getByTestId(id).querySelector("input")!;
+    const inspector = within(screen.getByTestId("inspector"));
+    fireEvent.change(slider("music-level"), { target: { value: "-8" } });
+    fireEvent.change(slider("duck-level"), { target: { value: "-12" } });
+    fireEvent.click(inspector.getByRole("tab", { name: c.tabVideo }));
+    expect(screen.queryByTestId("music-level")).toBeNull();
+    await waitFor(() => expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { version: 3, patch: { music_gain_db: -8, duck_db: -12 } },
+    ]));
+    fireEvent.click(inspector.getByRole("tab", { name: c.tabAudio }));
+    await waitFor(() => {
+      expect(slider("music-level").value).toBe("-8");
+      expect(slider("duck-level").value).toBe("-12");
+      expect(slider("duck-level").disabled).toBe(false);
+    });
+  });
+
   it("a project that is not there (404) says so and offers the picker, not a Retry that cannot work", async () => {
     answer = () => ({ status: 404, body: { error: "not_found" } });
     render(<StudioTimeline filmStudio filmId={FILM} />);
@@ -449,7 +739,9 @@ describe("Lens round 3", () => {
     };
     const view = render(<StudioTimeline filmStudio filmId={FILM} />);
     await waitFor(() => expect(calls.some((x) => x.url === `/api/films/${FILM}`)).toBe(true));
+    const oldRead = vi.mocked(fetch).mock.calls.find(([url]) => url === `/api/films/${FILM}`)?.[1]?.signal;
     view.rerender(<StudioTimeline filmStudio filmId={OTHER} />);
+    expect(oldRead?.aborted).toBe(true);
     await screen.findByTestId("lanes");
     // The old project's answer, version 9, lands now: it must not replace the new project nor raise its version guard.
     await act(async () => releaseOld({ status: 200, body: { film: filmJson({ version: 9, title: "Old" }, [sceneJson(S1, 0)]) } }));
@@ -484,6 +776,50 @@ describe("media links (Lens N2)", () => {
   const ID = "0c000000-0000-4000-8000-0000000000e1";
   const ok = () => ({ status: 200, body: { asset: { kind: "video", durationS: 8 }, urls: { proxy: "/api/media/file/x" }, served: true } });
 
+  it.each(["/poster.webp?exp=9999999999", "/poster.webp?exp=1"])("keeps a playable video when its poster fails (%s)", async (poster) => {
+    const CLIP = "0c000000-0000-4000-8000-0000000000ef";
+    const shot = filmJson({}, [sceneJson(S1, 0, {
+      current_version: 1,
+      takes: [{ id: "0c000000-0000-4000-8000-0000000000ea", scene_id: S1, version: 1, shot_index: 1, kind: "clip", status: "completed", duration_s: 5, result_asset_id: CLIP }],
+    })]);
+    let reads = 0;
+    answer = (url) => url.endsWith(CLIP)
+      ? (++reads === 1
+        ? { status: 200, body: { asset: { kind: "video", durationS: 5 }, urls: { proxy: "/fixture/shot.mp4", thumb: poster }, served: true } }
+        : { status: 503, body: {} })
+      : { status: 200, body: { film: shot } };
+    const { container } = render(<StudioTimeline filmStudio filmId={FILM} />);
+    const video = () => container.querySelector<HTMLVideoElement>(".tl-video");
+    await waitFor(() => expect(video()?.getAttribute("src")).toBe("/fixture/shot.mp4"));
+    const image = container.querySelector<HTMLImageElement>(".tl-liblist img");
+    expect(image?.getAttribute("src")).toBe(poster);
+    await act(async () => fireEvent.error(image!));
+    expect(video()?.hidden).toBe(false);
+    expect(video()?.getAttribute("src")).toBe("/fixture/shot.mp4");
+    expect(container.querySelector(".tl-liblist img")).toBeNull();
+    expect(reads).toBe(poster.endsWith("=1") ? 2 : 1);
+  });
+
+  it("shares a pending renewal when the same media error fires in several views", async () => {
+    answer = () => ok();
+    const { result } = renderHook(() => useMediaUrls([ID]));
+    await waitFor(() => expect(result.current.urls.get(ID)?.play).toBe("/api/media/file/x"));
+    let respond!: (res: { status: number; body: unknown }) => void;
+    const renewal = new Promise<{ status: number; body: unknown }>((resolve) => { respond = resolve; });
+    answer = () => renewal;
+    const previous = calls.length;
+    act(() => {
+      for (let i = 0; i < 4; i++) result.current.refresh(ID);
+    });
+    expect(calls.slice(previous).map(({ url }) => url)).toEqual([`/api/media/${ID}`]);
+    expect(result.current.urls.get(ID)?.failed).toBeFalsy();
+    await act(async () => respond({
+      ...ok(),
+      body: { ...ok().body, urls: { proxy: "/api/media/file/renewed" } },
+    }));
+    expect(result.current.urls.get(ID)?.play).toBe("/api/media/file/renewed");
+  });
+
   it("errors in quick succession mark the clip failed after the retries; ordinary expiries ten minutes apart never do", async () => {
     answer = () => ok();
     let now = 1_000_000;
@@ -493,7 +829,7 @@ describe("media links (Lens N2)", () => {
     // Three expiries, each ten minutes after the last: every one fetches fresh links, none marks the clip failed.
     for (let i = 0; i < 3; i++) {
       now += 10 * 60_000;
-      act(() => result.current.refresh(ID));
+      await act(async () => result.current.refresh(ID));
       await waitFor(() => expect(calls.filter((x) => x.url === `/api/media/${ID}`)).toHaveLength(2 + i));
     }
     expect(result.current.urls.get(ID)?.failed).toBeFalsy();
@@ -501,11 +837,34 @@ describe("media links (Lens N2)", () => {
     const before = calls.length;
     for (let i = 0; i < 4; i++) {
       now += i === 0 ? 10 * 60_000 : 1000;
-      act(() => result.current.refresh(ID));
+      await act(async () => result.current.refresh(ID));
     }
     await waitFor(() => expect(result.current.urls.get(ID)?.failed).toBe(true));
     expect(calls.length - before).toBe(2);
     expect(MEDIA_RETRY_WINDOW_MS).toBeLessThan(10 * 60_000);
+  });
+});
+
+describe("audio waveforms", () => {
+  it("draws from a renewed link after a failed read and reuses the decoded result on later renewals", async () => {
+    const read = vi.fn(async (url: string) => new Response(new Uint8Array(4), { status: url === "/expired.wav" ? 403 : 200 }));
+    const decode = vi.fn(async () => ({ getChannelData: () => new Float32Array([0.25, -1, 0.5, 0.75]) }));
+    vi.stubGlobal("fetch", read);
+    vi.stubGlobal("AudioContext", class {
+      decodeAudioData = decode;
+      close = async () => {};
+    });
+    const { result, rerender } = renderHook(({ url }) => usePeaks("audio-id", url, 5, 2), {
+      initialProps: { url: "/expired.wav" },
+    });
+    await act(async () => {});
+    expect(result.current.state).toBe("none");
+    rerender({ url: "/renewed.wav" });
+    await waitFor(() => expect(result.current).toEqual({ state: "ready", peaks: [1, 0.75] }));
+    rerender({ url: "/renewed-again.wav" });
+    expect(result.current.state).toBe("ready");
+    expect(read.mock.calls.map(([url]) => url)).toEqual(["/expired.wav", "/renewed.wav"]);
+    expect(decode).toHaveBeenCalledOnce();
   });
 });
 
@@ -575,5 +934,59 @@ describe("the first frame (CI flakes on #824)", () => {
     const play = host.querySelector('[data-testid="play"]') as HTMLElement;
     // Without the fix the window listener was added by a passive effect that had not run yet, so the key went nowhere.
     expect(play.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("scene plan review", () => {
+  it("finds narration, previews one field and saves only that field and ordered IDs", async () => {
+    await open();
+    const query = screen.getByRole("searchbox", { name: c.search });
+    fireEvent.change(query, { target: { value: "WORDS." } });
+    fireEvent.keyDown(query, { key: "Enter" });
+    expect(screen.getByTestId(`clip-v1:${S2}`).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(c.sceneEdit.narration), { target: { value: "New line." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    expect(within(dialog).getByText("Words.")).toBeTruthy();
+    expect(within(dialog).getByText("New line.")).toBeTruthy();
+    expect(within(dialog).getByText(c.sceneEdit.price)).toBeTruthy();
+    expect(calls.filter(x => x.method !== "GET")).toHaveLength(0);
+    answer = () => ({ status: 200, body: { film: filmJson({ version: 4 }, [film().scenes[0], { ...film().scenes[1], narration: "New line." }]) } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.save }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter(x => x.method !== "GET")).toEqual([{ method: "PATCH", url: `/api/films/${FILM}`, body: {
+      version: 3, patch: { scenes: [{ id: S1 }, { id: S2, narration: "New line." }] },
+    }}]);
+    expect(screen.getByTestId(`clip-c1:${S2}`).textContent).toContain("New line.");
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const again = screen.getByRole("dialog");
+    fireEvent.click(within(again).getByRole("button", { name: c.sceneEdit.restore }));
+    expect(calls.filter(x => x.method === "PATCH")).toHaveLength(1);
+    answer = () => ({ status: 200, body: { film: filmJson({ version: 5 }, film().scenes) } });
+    fireEvent.click(within(again).getByRole("button", { name: c.sceneEdit.save }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls.filter(x => x.method === "PATCH").at(-1)?.body).toEqual({
+      version: 4, patch: { scenes: [{ id: S1 }, { id: S2, narration: "Words." }] },
+    });
+  });
+
+  it("keeps typed text across a conflict, adopts untouched server fields and requires a new review", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: c.sceneEdit.open }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(c.sceneEdit.visual), { target: { value: "New camera angle" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    const latest = filmJson({ version: 4 }, [{ ...film().scenes[0], narration: "Other edit", visual_prompt: "Other angle" }, film().scenes[1]]);
+    answer = (_, method) => method === "PATCH" ? { status: 409, body: { error: "film_changed" } } : { status: 200, body: { film: latest } };
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.save }));
+    await within(dialog).findByText(c.sceneEdit.conflict);
+    await waitFor(() => expect(calls.filter(x => x.url.endsWith(FILM) && x.method === "GET").length).toBeGreaterThan(1));
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.latest }));
+    await waitFor(() => expect((within(dialog).getByLabelText(c.sceneEdit.narration) as HTMLTextAreaElement).value).toBe("Other edit"));
+    expect((within(dialog).getByLabelText(c.sceneEdit.visual) as HTMLTextAreaElement).value).toBe("New camera angle");
+    fireEvent.click(within(dialog).getByRole("button", { name: c.sceneEdit.review }));
+    expect(within(dialog).getByText("Other angle")).toBeTruthy();
+    expect(calls.filter(x => x.method === "PATCH")).toHaveLength(1);
   });
 });

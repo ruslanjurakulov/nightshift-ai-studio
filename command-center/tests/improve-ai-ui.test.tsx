@@ -39,7 +39,7 @@ import { MediaViewer } from "@/components/media/MediaViewer";
 import { MediaLibrary } from "@/components/media/MediaLibrary";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
 import { JobFeed } from "@/components/studio/JobFeed";
-import { newDocForAsset, type EditorAsset } from "@/lib/editor";
+import { newDocForAsset, addClip, toDoc, toModel, type EditorAsset } from "@/lib/editor";
 import type { LibraryAsset, MediaLibraryData } from "@/lib/media";
 
 const tx = en.improveAi;
@@ -112,7 +112,7 @@ describe("the menu per file type", () => {
   it("a video from the library: upscale video, captions (through the editor), dub, change voice", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={null} orgId={ORG} />);
     const dialog = openMenu();
-    expect(tools(dialog)).toEqual(["video_upscale", "captions", "dub", "voice_change"]);
+    expect(tools(dialog)).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${FILE}`);
     pick(dialog, "captions");
     expect(within(dialog).getByTestId("improve-captions").tagName).toBe("BUTTON");
@@ -127,7 +127,7 @@ describe("the menu per file type", () => {
 
   it("captions are left out where there is no way to make them (no organization, not in the editor)", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={null} />);
-    expect(tools(openMenu())).toEqual(["video_upscale", "dub", "voice_change"]);
+    expect(tools(openMenu())).toEqual(["video_upscale", "video_edit", "dub", "voice_change"]);
   });
 
   it("carries the editor project into every Studio link", () => {
@@ -161,11 +161,11 @@ describe("a tool that is not sold here", () => {
   it("nothing sold at all: every row is the honest state, none is a dead link", () => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={[]} orgId={ORG} />);
     const dialog = openMenu();
-    expect(rows(dialog)).toHaveLength(4);
+    expect(rows(dialog)).toHaveLength(5);
     expect(dialog.querySelectorAll("a")).toHaveLength(0);
     expect(dialog.querySelectorAll("input[type=radio]:not(:disabled)")).toHaveLength(0);
     expect((within(dialog).getByTestId("improve-send") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(dialog).getAllByText(tx.unavailable)).toHaveLength(4);
+    expect(within(dialog).getAllByText(tx.unavailable)).toHaveLength(5);
   });
 
   it("an unreadable answer is not shown as 'not sold': the tools are still offered", () => {
@@ -270,7 +270,7 @@ describe("the library viewer", () => {
   const viewer = (kind: LibraryAsset["kind"], aiTools: readonly string[] | null = null, onClose = vi.fn()) =>
     mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} deleting={false} orgId={ORG} aiTools={aiTools} />);
 
-  it.each([["image", 4], ["video", 4], ["audio", 2]] as const)("a %s offers its tools", (kind, n) => {
+  it.each([["image", 4], ["video", 5], ["audio", 2]] as const)("a %s offers its tools", (kind, n) => {
     viewer(kind);
     expect(rows(openMenu())).toHaveLength(n);
   });
@@ -403,8 +403,23 @@ describe("the editor", () => {
   it("a selected clip offers its tools, linked with the project so the result can come back", () => {
     editor({ aiTools: null });
     const dialog = openMenu();
-    expect(tools(dialog)).toEqual(["video_upscale", "captions", "dub", "voice_change"]);
-    expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${CLIP.id}&project=${P1}`);
+    expect(tools(dialog)).toEqual(["video_upscale", "video_edit", "captions", "dub", "voice_change"]);
+    expect(sendHref(dialog)).toBe(`/chronos/create?tool=video_upscale&source=${CLIP.id}&project=${P1}&clip=c1%3A0%3A10`);
+  });
+
+  it("opens color controls for the selected clip when no video edit model is available", async () => {
+    const doc = toDoc(addClip(toModel(newDocForAsset(CLIP)!), CLIP));
+    editor({ aiTools: [], doc });
+    const timeline = screen.getByRole("list", { name: en.editor.clipsTrack });
+    const cuts = within(timeline).getAllByRole("button", { name: new RegExp(CLIP.name!) });
+    fireEvent.click(cuts[cuts.length - 1]!);
+    expect(document.querySelectorAll('[data-editor-inspector-section="picture"]')).toHaveLength(1);
+    const dialog = openMenu();
+    fireEvent.click(within(dialog).getByRole("button", { name: tx.localColor }));
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-editor-inspector-section")).toBe("picture"));
+    expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes("/creative/jobs") && init?.method === "POST")).toBe(false);
   });
 
   it("the clip's Captions entry scrolls to the Captions panel", async () => {
@@ -418,14 +433,106 @@ describe("the editor", () => {
     await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 
-  it("a picture overlay offers the picture tools (no captions)", () => {
+  it("keeps an unsaved overlay and the tool selection through a failed save and retry", async () => {
     editor({ aiTools: ["upscale", "remove_bg"] });
     fireEvent.click(screen.getByRole("button", { name: en.editor.overlay.add }));
     fireEvent.click(screen.getByRole("button", { name: /logo\.png/ }));
     const dialog = openMenu();
     expect(tools(dialog)).toEqual(["upscale", "remove_bg", "edit", "i2v"]);
     expect(rows(dialog)[2]!.dataset.state).toBe("unavailable");
+    let attempts = 0;
+    extra = (url, init) => {
+      if (url === `/api/editor/projects/${P1}` && init?.method === "PUT") {
+        attempts++;
+        return attempts === 1 ? json({ error: "not_available" }, 503) : json({ rev: 2 });
+      }
+    };
+    expect(within(dialog).queryByTestId("improve-send")).toBeNull();
+    fireEvent.click(within(dialog).getByTestId("improve-save"));
+    await within(dialog).findByText(en.editor.errors.not_available);
+    expect(within(dialog).queryByTestId("improve-send")).toBeNull();
+    fireEvent.click(within(dialog).getByTestId("improve-save"));
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByTestId("improve-send")));
+    expect(attempts).toBe(2);
     expect(sendHref(dialog)).toBe(`/chronos/create?tool=upscale&source=${LOGO.id}&project=${P1}`);
+  });
+
+  it("compares the same position in both takes and returns to the timeline frame without applying", async () => {
+    const model = toModel(newDocForAsset(CLIP)!);
+    const target = model.clips[0]!;
+    Object.assign(target, { in_s: 5, out_s: 7, speed: 2 });
+    editor({ doc: toDoc(model), videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: target.id, source: CLIP.id, inS: 5, outS: 7, offsetMs: 250 } });
+    fireEvent.click(within(screen.getByTestId("offer-add")).getByRole("button", { name: "Compare result with original cut" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    function loadedPlayer() {
+      const player = sheet.getByLabelText<HTMLVideoElement>("Source preview");
+      Object.defineProperty(player, "readyState", { configurable: true, value: 2 });
+      fireEvent.loadedMetadata(player);
+      return player;
+    }
+    const take = loadedPlayer();
+    expect(take.currentTime).toBe(0.5);
+    fireEvent.click(sheet.getByRole("button", { name: "Next frame" }));
+    expect(take.currentTime).toBeCloseTo(2 * (Math.floor(0.25 * model.fps) + 1) / model.fps);
+    // Switch before the browser emits its next timeupdate event.
+    take.currentTime = 0.875;
+    fireEvent.click(sheet.getByRole("button", { name: "Original" }));
+    const original = loadedPlayer();
+    expect(original.currentTime).toBe(5.875);
+    fireEvent.click(sheet.getByRole("button", { name: "Return to timeline playhead" }));
+    expect(original.currentTime).toBe(5.5);
+    fireEvent.click(sheet.getByRole("button", { name: "Alternative" }));
+    const preview = loadedPlayer();
+    expect(preview.currentTime).toBe(0.5);
+    // A native scrub immediately before the click may not have fired its timeupdate yet.
+    preview.currentTime = 0.875;
+    fireEvent.click(sheet.getByRole("button", { name: "Go to this frame on the timeline" }));
+    const playhead = screen.getByRole<HTMLInputElement>("slider", { name: en.editor.playhead });
+    await waitFor(() => expect(document.activeElement).toBe(playhead));
+    expect(Number(playhead.value)).toBeCloseTo(Math.floor(0.875 / 2 * model.fps) / model.fps);
+    expect(screen.getAllByRole<HTMLButtonElement>("button", { name: en.editor.undo })[0]?.disabled).toBe(true);
+    expect(spendingCalls().filter(([, request]) => request?.method === "POST")).toEqual([]);
+  });
+
+  it("compares a returned take with its own cut even after selecting a different clip", async () => {
+    const model = addClip(toModel(newDocForAsset(CLIP)!), CLIP);
+    const target = model.clips[1]!;
+    Object.assign(target, { in_s: 5, out_s: 7 });
+    editor({ doc: toDoc(model), videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: target.id, source: CLIP.id, inS: 5, outS: 7 } });
+    const tracks = screen.getByRole("list", { name: en.editor.clipsTrack });
+    const cuts = within(tracks).getAllByRole("button", { name: /beach.mp4/ });
+    fireEvent.click(cuts[0]!);
+    const banner = screen.getByTestId("offer-add");
+    fireEvent.click(within(banner).getByRole("button", { name: "Compare result with original cut" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByRole("combobox")).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: /Apply to this clip/ }));
+    expect(within(tracks).getAllByRole("button", { name: /beach.mp4/ })).toHaveLength(1);
+    expect(within(tracks).getByRole("button", { name: /second.mp4/ }).getAttribute("aria-label")).toContain("2");
+    expect(within(banner).getByText(tx.offerReplaced)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: en.editor.undo }));
+    expect(within(banner).getByRole("button", { name: "Compare result with original cut" })).toBeTruthy();
+  });
+
+  it("keeps a stale result in the library and offers adding a separate clip", () => {
+    editor({ videos: [CLIP, CLIP2], offerAssetId: CLIP2.id, segmentResult: true,
+      returnTarget: { id: "c1", source: CLIP.id, inS: 1, outS: 4 } });
+    const banner = screen.getByTestId("offer-add");
+    expect(within(banner).getByText(tx.staleResult)).toBeTruthy();
+    expect(within(banner).queryByRole("button", { name: /Compare/ })).toBeNull();
+    fireEvent.click(within(banner).getByRole("button", { name: tx.addSeparate }));
+    expect(screen.getByRole("heading", { name: fmt(en.editor.clipHeading, { n: 2 }) })).toBeTruthy();
+  });
+
+  it("offers a cut-specific replacement when another clip already uses the result", () => {
+    const model = addClip(toModel(newDocForAsset(CLIP)!), CLIP2);
+    editor({ doc: toDoc(model), assets: { [CLIP.id]: CLIP, [CLIP2.id]: CLIP2 }, videos: [CLIP, CLIP2],
+      offerAssetId: CLIP2.id, segmentResult: true, returnTarget: { id: "c1", source: CLIP.id, inS: 0, outS: 10 } });
+    const banner = screen.getByTestId("offer-add");
+    expect(within(banner).getByRole("button", { name: "Compare result with original cut" })).toBeTruthy();
+    expect(within(banner).queryByRole("button", { name: tx.addSeparate })).toBeNull();
   });
 
   it("without an organization there is no priced flow to open: no button", () => {
@@ -530,6 +637,38 @@ describe("the Studio result", () => {
     };
   });
 
+  it("keeps legacy results separate even if the selected source and interval match", async () => {
+    extra = url => url.startsWith("/api/creative/jobs") ? json({ jobs: [{ ...job, capability: "video_edit",
+      params: { source_asset_id: SRC, source_range_ms: [1000, 3000] } }] }) : undefined;
+    mount(<JobFeed orgId={ORG} project={P1} returnTarget={{ id: "c2", source: SRC, inS: 1, outS: 3 }} />);
+    const back = await screen.findByTestId("add-to-project");
+    const q = new URL(back.getAttribute("href")!, "https://studio.example").searchParams;
+    expect(q.get("segment")).toBe("1");
+    expect(q.has("clip")).toBe(false);
+  });
+
+  it.each([
+    [undefined, "c2", null], [P1, "c2", null], [SRC, "c3", null], [P1, "c3", "700"],
+  ] as const)("recovers the recorded project and clip from history (%s, %s)", async (project, clip, offset) => {
+    extra = url => url.startsWith("/api/creative/jobs") ? json({ jobs: [{ ...job, capability: "video_edit",
+      params: { source_asset_id: SRC, source_range_ms: [1000, 3000], editor_cut: `${P1}:c3` } }] }) : undefined;
+    mount(<JobFeed orgId={ORG} project={project} returnTarget={{ id: clip, source: SRC, inS: 1, outS: 3, offsetMs: 700 }} />);
+    const link = await screen.findByRole("link", { name: tx.reviewOriginalCut });
+    const url = new URL(link.getAttribute("href")!, "https://studio.example");
+    expect(url.pathname).toBe(`/chronos/editor/${P1}`);
+    expect(url.searchParams.get("clip")).toBe("c3:1:3");
+    expect(url.searchParams.get("offset")).toBe(offset);
+    expect(url.searchParams.get("segment")).toBe("1");
+  });
+
+  it.each([[SRC, true], [P1, false]] as const)("carries the clip back only for a result from its own source", async (source, matched) => {
+    mount(<JobFeed orgId={ORG} project={P1} returnTarget={{ id: "c2", source, inS: 1, outS: 3 }} />);
+    const back = await screen.findByTestId("add-to-project");
+    const url = new URL(back.getAttribute("href")!, "https://studio.example");
+    expect(url.searchParams.get("clip")).toBe(matched ? "c2:1:3" : null);
+    expect(url.searchParams.get("source")).toBe(matched ? SRC : null);
+  });
+
   it("a finished result links back to the project with 'Add to project'", async () => {
     mount(<JobFeed orgId={ORG} project={P1} />);
     const link = await screen.findByTestId("add-to-project");
@@ -550,7 +689,7 @@ describe("Russian and Uzbek", () => {
   it.each([["ru", ru], ["uz", uz]] as const)("the menu reads in %s", (locale, d) => {
     mount(<ImproveWithAi assetId={FILE} kind="video" name="Trip" available={[]} orgId={ORG} />, locale);
     const dialog = openMenu();
-    expect(within(dialog).getAllByText(d.improveAi.unavailable)).toHaveLength(4);
+    expect(within(dialog).getAllByText(d.improveAi.unavailable)).toHaveLength(5);
     expect(within(dialog).getByText(d.improveAi.tools.video_upscale.label)).toBeTruthy();
     expect(within(dialog).getByText(d.improveAi.tools.captions.label)).toBeTruthy();
     expect(d.improveAi.offerNoDuration.trim().length).toBeGreaterThan(0);

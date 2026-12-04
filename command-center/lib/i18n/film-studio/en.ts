@@ -6,8 +6,7 @@
  * Naming: one item is a "project". The Studio's own name is never written here: where a sentence needs it, it is filled from the
  * app's `nav.hub` key ({studio}), so renaming the Studio renames it everywhere at once.
  *
- * Honesty rules for this release (drafts only): nothing here may say or suggest that a project can be priced, started, shot or
- * published yet. Every such control says why it is off.
+ * The storyboard edits a draft. Its links open the saved film in Live or Timeline, where project state and pricing are read.
  */
 export const filmStudioEn = {
   section: "Projects",
@@ -20,6 +19,35 @@ export const filmStudioEn = {
   signIn: "Sign in again",
   notAvailable: "Projects are not set up on this server yet. Nothing was changed.",
   noOrg: "Open a workspace first: a project belongs to a workspace.",
+
+  models: {
+    heading: "Production models",
+    defaults: "Scenes use these image and clip models unless the scene has its own choice.",
+    keyframe: "Key frame model",
+    clip: "Clip model",
+    voiceModel: "Narration model",
+    unset: "None selected",
+    unavailable: "Saved model (currently unavailable)",
+    savedChoice: "Saved choice",
+    preview: "Operator preview",
+    loadFailed: "Could not load the model list. Reload the project to try again.",
+    noKeyframe: "No key frame model is available for this workspace.",
+    noClip: "No clip model is available for this workspace.",
+    noVoice: "No narration model is available here with confirmed support for {language}.",
+    channelVoice: "Channel voice",
+    channelHint: "The channel voice has no film price. Choose a narration model and speaker to price spoken scenes.",
+    speaker: "Speaker",
+    speakerName: "Speaker: {name}",
+    speakerSaved: "A speaker is saved for this project.",
+    changeSpeaker: "Change speaker",
+    pickSpeaker: "Choose a speaker to save this narration model.",
+    chooseSpeaker: "Choose a speaker",
+    locks: {
+      first_purchase: "Requires a credit purchase",
+      not_on_sale: "Unavailable on this plan",
+      adult_only: "Adult confirmation required",
+    },
+  },
 
   list: {
     heading: "Your {studio} projects",
@@ -100,7 +128,6 @@ export const filmStudioEn = {
     shoot: "Shoot",
     assemble: "Assemble",
     handoff: "Handoff",
-    later: "{station}: comes with a later release",
     done: "{station}: done",
     current: "{station}: you are here",
   },
@@ -334,11 +361,11 @@ export const filmStudioEn = {
   },
 
   dock: {
-    label: "Quote and start",
-    quote: "Quote",
-    start: "Start",
-    notLive: "Pricing for projects is not live yet, so nothing can start and nothing is charged.",
-    scenes: "{n} scenes · {planned} planned",
+    label: "Storyboard changes",
+    views: "Project views",
+    live: "Live progress",
+    timeline: "Open timeline",
+    savedView: "The saved project opens in a new tab while this storyboard has unsaved changes.",
   },
 
   timeline: {
