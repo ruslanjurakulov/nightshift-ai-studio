@@ -1,3 +1,24 @@
+[data-operator-topbar][data-operator-topbar-sticky] {
+  backdrop-filter: blur(var(--blur-md, 12px));
+}
+
+[data-operator-topbar]:not([data-operator-topbar-sticky]) { position: relative; }
+
+/* A flowing header can scroll away while the tray is open. Keep its dialogs
+   inside the viewport, with the blur off so the header is not their containing block. */
+[data-operator-topbar]:not([data-operator-topbar-sticky]):has(.g5-notif, .operator-topbar-account [role="dialog"]) { z-index: 45; }
+
+[data-operator-topbar]:not([data-operator-topbar-sticky]) :is(.operator-topbar-notifications, .operator-topbar-account) [role="dialog"] {
+  --operator-popup-top: max(8px, env(safe-area-inset-top));
+  position: fixed;
+  inset: var(--operator-popup-top) max(12px, env(safe-area-inset-right)) auto auto;
+  width: min(440px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+  max-height: calc(100dvh - var(--operator-popup-top) - max(8px, env(safe-area-inset-bottom)));
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 @media (max-width: 1279.98px) {
   .operator-topbar-actions {
     flex-wrap: wrap;
