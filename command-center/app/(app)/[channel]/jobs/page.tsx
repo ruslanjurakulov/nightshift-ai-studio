@@ -49,6 +49,11 @@ function jobStatusFrom(status: JobEvent["status"]): JobStatus {
 }
 
 function deriveJobs(events: JobEvent[]): DerivedJob[] {
+  // A full window may have cut off older events: a job whose earliest event is the window's oldest one may have
+  // started earlier, so a span measured from it would be a guess presented as a measurement.
+  const windowFull = events.length >= EVENT_LIMIT;
+  const windowTimes = events.map((e) => storedMs(e.ts)).filter((time) => time !== null);
+  const windowOldest = windowFull && windowTimes.length ? Math.min(...windowTimes) : null;
   // Group by job_id when present; otherwise treat a video's run as one job
   // keyed by video_id. Events with neither key aren't jobs (they're system
   // passes) and are left out here.
@@ -81,7 +86,8 @@ function deriveJobs(events: JobEvent[]): DerivedJob[] {
     // Duration: prefer an explicit duration_ms on the latest event; else the
     // wall-clock span of the job's events when it's finished.
     let durationMs = latest.duration_ms ?? null;
-    if (durationMs === null && (status === "COMPLETED" || status === "FAILED") && first !== null && last !== null && last > first) {
+    const startCutOff = windowOldest !== null && first !== null && first <= windowOldest;
+    if (durationMs === null && !startCutOff && (status === "COMPLETED" || status === "FAILED") && first !== null && last !== null && last > first) {
       durationMs = last - first;
     }
 

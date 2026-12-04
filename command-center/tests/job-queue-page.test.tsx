@@ -72,4 +72,25 @@ describe("job queue read states", () => {
     expect(row("unknown-example").getByText(en.status.unknown)).toBeTruthy();
     expect(row("finished-example").getAllByRole("cell")[5].textContent).toBe(en.common.dash);
   });
+  it("shows a dash for a job whose start may be cut off by the 500-event window", async () => {
+    const filler = Array.from({ length: 496 }, (_, i) => ({
+      job_id: `other-${i}`, ts: new Date(Date.parse("2026-12-01T11:00:00Z") + i * 1000).toISOString(), status: "running", event: "step",
+    })).reverse();
+    read.mockResolvedValue({
+      error: null,
+      data: [
+        { job_id: "cut-example", ts: "2026-12-01T12:30:00Z", status: "success", event: "finished" },
+        { job_id: "whole-example", ts: "2026-12-01T12:20:00Z", status: "success", event: "finished" },
+        { job_id: "whole-example", ts: "2026-12-01T12:10:00Z", status: "running", event: "started" },
+        ...filler,
+        // The oldest event the window holds: earlier events of this job may be past the limit.
+        { job_id: "cut-example", ts: "2026-12-01T10:00:00Z", status: "running", event: "step" },
+      ],
+    });
+    await open();
+    const table = screen.getByRole("table");
+    const row = (name: string) => within(within(table).getByRole("row", { name: new RegExp(name) }));
+    expect(row("cut-example").getAllByRole("cell")[5].textContent).toBe(en.common.dash);
+    expect(row("whole-example").getAllByRole("cell")[5].textContent).toBe("10m 0s");
+  });
 });
