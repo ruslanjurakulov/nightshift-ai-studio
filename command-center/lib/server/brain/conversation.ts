@@ -46,7 +46,7 @@ export async function conversationView(supabase: SupabaseClient, s: Conversation
     ok: true,
     body: {
       session: { id: s.id, channel_id: s.channel_id, step: s.step, slots, handoff: s.handoff, updated_at: s.updated_at },
-      // Without the character sheets: the canvas and the history never draw them (0249 lets them grow beside the BRIEF).
+      // Without the character sheets: the canvas and the history never draw them (0276 lets them grow beside the BRIEF).
       brief: briefForView(s.brief), card: s.card, updated_at: s.updated_at, messages,
       plan: await planState(supabase, s.id),
     },

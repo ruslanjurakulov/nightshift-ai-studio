@@ -187,13 +187,13 @@ quote when Make is pressed and sends its token; a quote that changes while the c
 While a picture is made it polls `GET …&states=1` (the job states only: no catalogue read, no quote) and reads the quote again only
 when a view's state changed.
 
-**Two writers.** With migration 0249 the sheets have one writer in the database: `saveSheets` calls `ai_chat_save_sheets` with its
+**Two writers.** With migration 0276 the sheets have one writer in the database: `saveSheets` calls `ai_chat_save_sheets` with its
 list and the list it started from, and the database merges them into the stored one under the conversation's row lock, view by view
 by the same rule as `mergeConcurrent` (a view this write changed is this write's; any other keeps the later attempt, then the further
 state, of the two), writing `ref_sheets` alone. The turn route writes the film link through the same function right after its
 BRIEF. Every other write of the BRIEF (0199's `ai_chat_save_brief` and `ai_chat_finish_turn`) keeps the stored `ref_sheets` and
-`film_link`, whatever its BRIEF carries, by 0249's trigger on `ai_chat_sessions`: a turn that read the sheets before an approval can
-no longer put the older list back. Before 0249 is applied (`PGRST202`), `saveSheets` re-reads the session right before 0199's write
+`film_link`, whatever its BRIEF carries, by 0276's trigger on `ai_chat_sessions`: a turn that read the sheets before an approval can
+no longer put the older list back. Before 0276 is applied (`PGRST202`), `saveSheets` re-reads the session right before 0199's write
 and merges there, and the turn route re-reads the stored sheets right before each of its writes (`carrySheets`, which stays for that
 case); the window between that re-read and the write remains on such a database.
 

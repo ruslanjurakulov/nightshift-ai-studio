@@ -1,10 +1,10 @@
 /**
  * How many bytes a BRIEF takes as the database measures it: octet_length(brief::text), jsonb's own text form ("key": value, items
- * joined by ", "), without ref_sheets and film_link, which 0249 counts apart (ai_chat_sessions_brief_0249). Pure.
+ * joined by ", "), without ref_sheets and film_link, which 0276 counts apart (ai_chat_sessions_brief_0276). Pure.
  *
  * Why the route measures at all: a turn's BRIEF over 0199's 262144 bytes used to fail inside ai_chat_finish_turn and roll the paid
  * call back to pending (Breach BR-SW-08). The route now ends such a turn as brief_too_large itself, with the tokens it was told, and
- * 0249's finish_turn does the same if a BRIEF ever reaches it over the limit. jsonb sorts keys, which does not change the length;
+ * 0276's finish_turn does the same if a BRIEF ever reaches it over the limit. jsonb sorts keys, which does not change the length;
  * strings are escaped as JSON.stringify escapes them; a safe integer prints alike, any other number is counted at its worst case.
  */
 export const BRIEF_MAX_BYTES = 262144;

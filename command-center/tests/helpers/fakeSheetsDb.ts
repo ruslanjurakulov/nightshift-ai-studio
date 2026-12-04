@@ -66,13 +66,13 @@ export function makeFake() {
     saveCount: 0,
     saved: [] as Row[],
     /**
-     * Migration 0249 applied: ai_chat_save_sheets merges under the row (the same rule as mergeConcurrent, as the SQL does) and a
+     * Migration 0276 applied: ai_chat_save_sheets merges under the row (the same rule as mergeConcurrent, as the SQL does) and a
      * whole-BRIEF save keeps the stored ref_sheets and film_link (its trigger). Off: the function is missing (PGRST202), #980's path.
      */
-    with0249: false,
-    /** Answers ai_chat_save_sheets with this error when set (a refusal of 0249's). */
+    with0276: false,
+    /** Answers ai_chat_save_sheets with this error when set (a refusal of 0276's). */
     sheetsError: null as { code?: string; message?: string; details?: string } | null,
-    /** A write another request lands right before this one's ai_chat_save_sheets takes the row (the race 0249 closes). */
+    /** A write another request lands right before this one's ai_chat_save_sheets takes the row (the race 0276 closes). */
     beforeSheetsWrite: null as null | (() => void),
     n: 0,
   };
@@ -136,8 +136,8 @@ export function makeFake() {
           state.saved.push(args.p_brief as Row);
           if (state.session) {
             let brief = args.p_brief as Row;
-            if (state.with0249) {
-              // 0249's trigger: the stored sheets and link stay, whatever this BRIEF carries.
+            if (state.with0276) {
+              // 0276's trigger: the stored sheets and link stay, whatever this BRIEF carries.
               const old = state.session.brief as Row;
               const rest = { ...brief };
               delete rest.ref_sheets;
@@ -149,7 +149,7 @@ export function makeFake() {
           return { data: null, error: null };
         }
         if (fn === "ai_chat_save_sheets") {
-          if (!state.with0249) return { data: null, error: { code: "PGRST202", message: "Could not find the function public.ai_chat_save_sheets" } };
+          if (!state.with0276) return { data: null, error: { code: "PGRST202", message: "Could not find the function public.ai_chat_save_sheets" } };
           state.saveCount += 1;
           if (state.failSaveAt.includes(state.saveCount)) return { data: null, error: { code: "XX000", message: "boom" } };
           if (state.sheetsError) return { data: null, error: state.sheetsError };

@@ -3600,9 +3600,9 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
-## One writer of a conversation's character sheets (0249, provisional)
+## One writer of a conversation's character sheets (0276, provisional)
 
-0249 (`0249_ai_chat_save_sheets.sql`) closes the window #980 (Lens M2) left open: the sheets route and the turn route both wrote
+0276 (`0276_ai_chat_save_sheets.sql`) closes the window #980 (Lens M2) left open: the sheets route and the turn route both wrote
 the WHOLE BRIEF through 0199's `ai_chat_save_brief` (and the chat's turn through `ai_chat_finish_turn`), each carrying the sheets it
 had read a moment before, so a write landing in between (an Approve, the job ids of pictures just paid for, a redo) was put back to
 the older list. A lost approval cannot be recovered.
@@ -3634,12 +3634,12 @@ the older list. A lost approval cannot be recovered.
   counts (DB L5).
 - **The sheets have their own size budget** (Breach BR-SW-08). 0199's CHECK counted the whole BRIEF against 262144 bytes; with the
   trigger putting the stored sheets back, a 75 KB turn plus 191 KB of accepted sheets broke it inside `ai_chat_finish_turn` (raw
-  23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0249 replaces
-  `ai_chat_sessions_brief_check` with `ai_chat_sessions_brief_0249`: the BRIEF without `ref_sheets` and `film_link` at most 262144
+  23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0276 replaces
+  `ai_chat_sessions_brief_check` with `ai_chat_sessions_brief_0276`: the BRIEF without `ref_sheets` and `film_link` at most 262144
   (exactly what 0199 promised every writer), `ref_sheets` at most 196608, `film_link` at most 8192. A turn is measured as before
-  0249 whatever sheets the row holds; the writer checks the merged sheets' budget by name (`sheets_too_large`); a BRIEF too large on
+  0276 whatever sheets the row holds; the writer checks the merged sheets' budget by name (`sheets_too_large`); a BRIEF too large on
   its own is refused by the trigger as `brief_too_large` (NS400, with the remedy) instead of a raw 23514, which is the turn's own
-  size and was refused before 0249 too. A row can hold up to about 467 KB. Not a table of its own: every read of
+  size and was refused before 0276 too. A row can hold up to about 467 KB. Not a table of its own: every read of
   `brief.ref_sheets` would have had to move at once, for the same guarantee. The guard refuses a hand-changed CHECK, and a
   conversation already over the new budget (by count, with the remedy) before the ALTER.
 - **A trigger for every other writer.** `ai_chat_sessions_keep_sheets` (BEFORE UPDATE OF brief): any write of the BRIEF keeps the
@@ -3655,34 +3655,34 @@ the older list. A lost approval cannot be recovered.
   workspace, at most 60 (`invalid_film_link`; the ids compared as uuids, so the primary keys answer under the row lock).
 - **Guard**: refuses to apply unless `ai_chat_save_brief` is 0199's body (md5 `16f6ce5d2815675860bbce0a1a1810ac`, whitespace runs
   folded with `[[:space:]]+`; 0226 did not change it). No body is replaced.
-- **The app** degrades honestly: before 0249 the function is missing (PGRST202 / 42883) and `saveSheets` falls back to #980's
+- **The app** degrades honestly: before 0276 the function is missing (PGRST202 / 42883) and `saveSheets` falls back to #980's
   re-read, merge and whole-BRIEF save; the turn route's BRIEF still carries the sheets and the link (`carrySheets`), which is what
-  keeps them on such a database (with 0249 the trigger overrules that carry, so it stays harmless). 0249's refusals reach the panel
+  keeps them on such a database (with 0276 the trigger overrules that carry, so it stays harmless). 0276's refusals reach the panel
   by name: shape refusals 422, `plan_not_ready` (with its step), `session_closed` and `film_conversation` 409.
 - **Locks**: the conversation's row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
 - **Publishing, privacy, credits**: untouched (CLAUDE.md rules 2 and 3).
 - **Replay.** Replays onto itself (create or replace; the trigger dropped and created). Re-running 0199 leaves it on. 0199's rollback
   drops the table and the trigger with it.
 - **Requires** 0018 (`is_org_member`), 0036 (`creative_refuse`), 0166 (`films`, `film_scenes`), 0199.
-- **Undo.** `docs/sql/rollback_0249_ai_chat_save_sheets.sql` (owner-applied): the trigger and the four functions dropped, 0199's
+- **Undo.** `docs/sql/rollback_0276_ai_chat_save_sheets.sql` (owner-applied): the trigger and the four functions dropped, 0199's
   `ai_chat_finish_turn` back verbatim with its grants, and 0199's CHECK back where every conversation fits it. Where one holds more
-  than 262144 bytes with its sheets, 0249's split CHECK stays and a NOTICE says how many (DB M2): fitting 0199's would mean deleting
+  than 262144 bytes with its sheets, 0276's split CHECK stays and a NOTICE says how many (DB M2): fitting 0199's would mean deleting
   approvals and paid job ids by hand, and 0199's functions work under the split CHECK unchanged (run the file again later to restore
   0199's). The call outcomes keep `brief_too_large`, and the calls ended that way keep it (rule 5; DB L3, Lens 8). The stored
   sheets stay in each BRIEF; the app goes back to #980's path at once (the race reopens).
 - **A turn too large to store keeps its paid call's record** (Atlas on BR-SW-08). 0199's `ai_chat_finish_turn`
-  (b0420b460b7717b7d084f7a9bdc3e809; neither 0226 nor 0232 replaced it) is replaced by 0199's text verbatim plus ONE marked 0249
-  hunk (ab9e0cf7f4ee370991fd208128019db5): a turn asked as `brief_too_large`, or arriving as `ok` with its own BRIEF (sheets not
+  (b0420b460b7717b7d084f7a9bdc3e809; neither 0226 nor 0232 replaced it) is replaced by 0199's text verbatim plus ONE marked 0276
+  hunk (3febe54caf51ac84e0bb0309645d4c08): a turn asked as `brief_too_large`, or arriving as `ok` with its own BRIEF (sheets not
   counted) over 262144 bytes, records the call `brief_too_large` with the tokens reported, writes no message and no BRIEF, and
   returns. A trigger cannot do this (it can only let the update through or raise, and a raise rolls the call back with it).
   `ai_chat_calls_outcome_check` gains `brief_too_large`, a paid outcome counted like the others. The turn route measures its BRIEF
   as jsonb does (`lib/brain/brief-size.ts`) and ends such a turn by name before writing anything, answering 422
-  `brief_too_large`; the panel says "shorten the story or split it into chapters" (en / ru / uz). Before 0249 the route ends it
+  `brief_too_large`; the panel says "shorten the story or split it into chapters" (en / ru / uz). Before 0276 the route ends it
   `output_too_long` instead (also paid). The choose path's whole-BRIEF save (no call) is refused `brief_too_large` by the trigger
-  and answered the same way. A turn whose `ok` the database refuses anyway (a database without 0249: the CHECK's 23514) is ended
+  and answered the same way. A turn whose `ok` the database refuses anyway (a database without 0276: the CHECK's 23514) is ended
   `output_too_long`, any other refusal `vendor_error`, with its tokens, and a fallback that fails is logged by its codes (Lens 1,
   Lens 6). The rollback puts 0199's body back verbatim and leaves every `brief_too_large` call as it is (never relabelled) and the
-  outcome list with it. Re-running 0199 puts its own `ai_chat_finish_turn` back: apply 0249 again.
+  outcome list with it. Re-running 0199 puts its own `ai_chat_finish_turn` back: apply 0276 again.
 - **Responses do not carry the sheets.** `/api/brain` (the latest conversation), `/api/brain/session/<id>` and
   `/api/brain/history?session=` send the BRIEF without `ref_sheets` and `film_link` (`briefForView`): none of those views draws
   them; the sheets panel reads `/api/brain/sheets`. The history list never read the BRIEF. Pinned: the history answer is the same
@@ -3690,9 +3690,9 @@ the older list. A lost approval cannot be recovered.
 - **The trigger does not re-validate the writer's own update** (optional defence considered): the flag is reachable only from
   `ai_chat_save_sheets`, which validates every sheet and the film link's workspace before setting it (BR-SW-01 pins that no
   API-callable function can set it), so a second check would only repeat the first.
-- **Tests.** `tests/test_ai_chat_save_sheets_migration.py`; Breach's `tests/security/test_sec_br_sw_0249.py` (BR-SW-01..08: the
+- **Tests.** `tests/test_ai_chat_save_sheets_migration.py`; Breach's `tests/security/test_sec_br_sw_0276.py` (BR-SW-01..08: the
   flag unreachable from the API, lock order, a step change read after the wait, the turn measured apart from the sheets);
-  `tests/security/test_sec_sheets_writer_0249.py` (a real PostgreSQL: two
+  `tests/security/test_sec_sheets_writer_0276.py` (a real PostgreSQL: two
   connections racing on the row in both orders and two tabs, the merge, the trigger under 0199's two writers and the owner, who
-  may, the closed and unready plans, every cap, the guard, replay, rollback; contract `tests/security/sec_sheets_writer_0249.py`);
-  `command-center/tests/brain-sheets-writer-0249.test.ts` and `brain-story-route.test.ts` (the app with and without 0249).
+  may, the closed and unready plans, every cap, the guard, replay, rollback; contract `tests/security/sec_sheets_writer_0276.py`);
+  `command-center/tests/brain-sheets-writer-0276.test.ts` and `brain-story-route.test.ts` (the app with and without 0276).

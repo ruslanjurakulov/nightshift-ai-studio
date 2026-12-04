@@ -1,7 +1,7 @@
--- 0249_ai_chat_save_sheets.sql — the character sheets of a Nightshift AI conversation get ONE writer in the database
+-- 0276_ai_chat_save_sheets.sql — the character sheets of a Nightshift AI conversation get ONE writer in the database
 -- (docs/studio/NIGHTSHIFT_AI.md "Character sheets"; the sheets route /api/brain/sheets and the chat's turn route /api/brain/turn).
 --
--- *** NOT APPLIED LIVE. *** Number 0249, assigned by the coordinator.
+-- *** NOT APPLIED LIVE. *** Number 0276, assigned by the coordinator.
 --
 -- EVIDENCE (#980, Lens M2; command-center/lib/server/brain/ref-sheets.ts saveSheets and app/api/brain/turn/route.ts carried):
 --   * Both routes write the WHOLE BRIEF through 0199's ai_chat_save_brief (and the turn route through ai_chat_finish_turn). Each
@@ -90,12 +90,12 @@
 --   BRIEF that fits on its own (75 KB) plus sheets the writer accepted (191 KB) broke that CHECK inside ai_chat_finish_turn: a raw
 --   23514, the turn rolled back, its vendor-paid call left pending, and every later turn of the conversation failing the same way.
 --   The fix gives the sheets their own budget instead of a share of the turn's: 0199's CHECK (ai_chat_sessions_brief_check) is
---   replaced by ai_chat_sessions_brief_0249, which counts the BRIEF WITHOUT ref_sheets and film_link against the same 262144 that
+--   replaced by ai_chat_sessions_brief_0276, which counts the BRIEF WITHOUT ref_sheets and film_link against the same 262144 that
 --   0199 promised every writer, ref_sheets against 196608 and film_link against 8192 (60 scenes of {brief, film} need under 5 KB).
---   A turn is then measured exactly as before 0249, whatever sheets the row holds, so a turn can no longer fail on sheets it did
+--   A turn is then measured exactly as before 0276, whatever sheets the row holds, so a turn can no longer fail on sheets it did
 --   not write, and the only writer that can grow the sheets checks their budget by name first. A BRIEF too large on its own is
 --   refused by the trigger as brief_too_large (the remedy said) rather than a raw 23514; that refusal is the turn's own size, which
---   0199 refused before 0249 too. Why not a table of its own for the sheets: it would leave every read of brief.ref_sheets (the
+--   0199 refused before 0276 too. Why not a table of its own for the sheets: it would leave every read of brief.ref_sheets (the
 --   app, the lab's pins) to change at once, for the same guarantee. A row can now hold up to about 467 KB (262144 + 196608 + 8192).
 --
 -- WHAT THE APP DOES (command-center/lib/server/brain/ref-sheets.ts saveSheets; app/api/brain/turn/route.ts): the sheets route
@@ -108,8 +108,8 @@
 -- GUARD (md5 of the body, whitespace runs read as one space): ai_chat_save_brief 16f6ce5d2815675860bbce0a1a1810ac (0199, which 0226
 --   did not change). This file was designed on that body (the author and editor rule mirrored above, and its write being the one
 --   the trigger overrules); any other body is refused ("changed by hand? compare with 0199 before applying").
---   ai_chat_finish_turn b0420b460b7717b7d084f7a9bdc3e809 (0199; neither 0226 nor 0232 replaced it) -> ab9e0cf7f4ee370991fd208128019db5
---   (0199's verbatim plus ONE marked 0249 hunk right after the call is found): a turn whose own BRIEF is over 262144 bytes, asked
+--   ai_chat_finish_turn b0420b460b7717b7d084f7a9bdc3e809 (0199; neither 0226 nor 0232 replaced it) -> 3febe54caf51ac84e0bb0309645d4c08
+--   (0199's verbatim plus ONE marked 0276 hunk right after the call is found): a turn whose own BRIEF is over 262144 bytes, asked
 --   as brief_too_large by the route or arriving as 'ok', records the call brief_too_large with its tokens, writes nothing to the
 --   conversation and returns, so the paid call is never left pending (Atlas on BR-SW-08). The trigger cannot do this: a trigger can
 --   only let the update through or raise, and a raise rolls the call record back with it. ai_chat_calls_outcome_check (0199's, or
@@ -130,9 +130,9 @@
 --   first with its rollback to remove its functions too.
 --
 -- REQUIRES 0199 (ai_chat_sessions, ai_chat_save_brief), 0018 (is_org_member), 0036 (creative_refuse), 0166 (films, film_scenes).
---   Undo: docs/sql/rollback_0249_ai_chat_save_sheets.sql (owner-applied): the trigger and the four functions dropped, 0199's
+--   Undo: docs/sql/rollback_0276_ai_chat_save_sheets.sql (owner-applied): the trigger and the four functions dropped, 0199's
 --   ai_chat_finish_turn back verbatim, and 0199's CHECK on brief back where every conversation fits it. Where one holds more than
---   262144 bytes with its sheets, 0249's split CHECK stays (a NOTICE says so; 0199's functions work under it) rather than any
+--   262144 bytes with its sheets, 0276's split CHECK stays (a NOTICE says so; 0199's functions work under it) rather than any
 --   approval or paid job id being deleted by hand (DB M2). The call outcomes keep 'brief_too_large', and the calls ended that way
 --   keep it (rule 5; DB L3). The sheets already stored stay in the BRIEF (they are the person's), and both routes go back to #980's
 --   behaviour at once.
@@ -146,49 +146,49 @@ declare
   h text;
 begin
   if to_regclass('public.ai_chat_sessions') is null then
-    raise exception '0249 needs 0199 (ai_chat_sessions): apply 0199_studio_ai_chat.sql first';
+    raise exception '0276 needs 0199 (ai_chat_sessions): apply 0199_studio_ai_chat.sql first';
   end if;
   -- The counts below and the ALTERs after them see the same rows (DB L5): no conversation is written in between.
   lock table public.ai_chat_sessions in share row exclusive mode;
   if to_regprocedure('public.is_org_member(uuid, text)') is null or to_regprocedure('public.creative_refuse(text, text, text)') is null then
-    raise exception '0249 needs is_org_member (0018) and creative_refuse (0036)';
+    raise exception '0276 needs is_org_member (0018) and creative_refuse (0036)';
   end if;
   if to_regclass('public.films') is null or to_regclass('public.film_scenes') is null then
-    raise exception '0249 needs 0166 (films, film_scenes): apply it first';
+    raise exception '0276 needs 0166 (films, film_scenes): apply it first';
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.ai_chat_save_brief(uuid, jsonb, text)');
   if h is null then
-    raise exception '0249 found no public.ai_chat_save_brief(uuid, jsonb, text): apply 0199 first';
+    raise exception '0276 found no public.ai_chat_save_brief(uuid, jsonb, text): apply 0199 first';
   end if;
   if h <> '16f6ce5d2815675860bbce0a1a1810ac' then
-    raise exception '0249 found public.ai_chat_save_brief with an unknown body (md5 %): changed by hand? compare with 0199 before applying', h;
+    raise exception '0276 found public.ai_chat_save_brief with an unknown body (md5 %): changed by hand? compare with 0199 before applying', h;
   end if;
   -- ai_chat_finish_turn: 0199's body (neither 0226 nor 0232 replaced it), or this file's own on a replay.
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.ai_chat_finish_turn(uuid, text, integer, integer, text, jsonb, jsonb, text, jsonb, jsonb)');
   if h is null then
-    raise exception '0249 found no public.ai_chat_finish_turn: apply 0199 first';
+    raise exception '0276 found no public.ai_chat_finish_turn: apply 0199 first';
   end if;
-  if h <> all (array['b0420b460b7717b7d084f7a9bdc3e809', 'ab9e0cf7f4ee370991fd208128019db5']) then
-    raise exception '0249 found public.ai_chat_finish_turn with an unknown body (md5 %): changed by hand? compare with 0199 before applying', h;
+  if h <> all (array['b0420b460b7717b7d084f7a9bdc3e809', '3febe54caf51ac84e0bb0309645d4c08']) then
+    raise exception '0276 found public.ai_chat_finish_turn with an unknown body (md5 %): changed by hand? compare with 0199 before applying', h;
   end if;
   select pg_get_constraintdef(c.oid) into h from pg_constraint c
    where c.conrelid = 'public.ai_chat_calls'::regclass and c.conname = 'ai_chat_calls_outcome_check';
   -- Exactly 0199's definition, or this file's (0199's plus brief_too_large) on a replay (DB L2: never a suffix match).
   if h is distinct from 'CHECK ((outcome = ANY (ARRAY[''pending''::text, ''ok''::text, ''vendor_error''::text, ''invalid_output''::text, ''not_configured''::text, ''not_sent''::text, ''vendor_refused''::text, ''refused''::text, ''output_too_long''::text])))'
      and h is distinct from 'CHECK ((outcome = ANY (ARRAY[''pending''::text, ''ok''::text, ''vendor_error''::text, ''invalid_output''::text, ''not_configured''::text, ''not_sent''::text, ''vendor_refused''::text, ''refused''::text, ''output_too_long''::text, ''brief_too_large''::text])))' then
-    raise exception '0249 found ai_chat_calls_outcome_check with an unknown definition (%): compare with 0199 before applying', h;
+    raise exception '0276 found ai_chat_calls_outcome_check with an unknown definition (%): compare with 0199 before applying', h;
   end if;
   -- The BRIEF's CHECK this file replaces: 0199's, or this file's own on a replay. Anything else was changed by hand.
   select pg_get_constraintdef(c.oid) into h from pg_constraint c
    where c.conrelid = 'public.ai_chat_sessions'::regclass and c.conname = 'ai_chat_sessions_brief_check';
   if h is not null and h <> 'CHECK (((jsonb_typeof(brief) = ''object''::text) AND (octet_length((brief)::text) <= 262144)))' then
-    raise exception '0249 found ai_chat_sessions_brief_check with an unknown definition (%): changed by hand? compare with 0199 before applying', h;
+    raise exception '0276 found ai_chat_sessions_brief_check with an unknown definition (%): changed by hand? compare with 0199 before applying', h;
   end if;
   if h is null and not exists (select 1 from pg_constraint c where c.conrelid = 'public.ai_chat_sessions'::regclass
-                                  and c.conname = 'ai_chat_sessions_brief_0249') then
-    raise exception '0249 found no CHECK on ai_chat_sessions.brief (neither 0199''s nor its own): compare with 0199 before applying';
+                                  and c.conname = 'ai_chat_sessions_brief_0276') then
+    raise exception '0276 found no CHECK on ai_chat_sessions.brief (neither 0199''s nor its own): compare with 0199 before applying';
   end if;
   -- A conversation the new CHECK would refuse (sheets over their own budget, written through 0199 before this file): said with the
   -- count and the remedy, before the ALTER would fail on a raw 23514.
@@ -196,7 +196,7 @@ begin
    where octet_length(coalesce(brief -> 'ref_sheets', '[]'::jsonb)::text) > 196608
       or octet_length(coalesce(brief -> 'film_link', 'null'::jsonb)::text) > 8192;
   if h <> '0' then
-    raise exception '0249: % conversation(s) hold more than 196608 bytes of ref_sheets or 8192 of film_link; trim those keys by hand, then apply this file', h;
+    raise exception '0276: % conversation(s) hold more than 196608 bytes of ref_sheets or 8192 of film_link; trim those keys by hand, then apply this file', h;
   end if;
 end $$;
 
@@ -204,9 +204,9 @@ end $$;
 -- The sheets get their own budget (SIZE in the header)
 -- ───────────────────────────────────────────────────────────────────────────
 
-alter table public.ai_chat_sessions drop constraint if exists ai_chat_sessions_brief_0249;
+alter table public.ai_chat_sessions drop constraint if exists ai_chat_sessions_brief_0276;
 alter table public.ai_chat_sessions drop constraint if exists ai_chat_sessions_brief_check;
-alter table public.ai_chat_sessions add constraint ai_chat_sessions_brief_0249 check (
+alter table public.ai_chat_sessions add constraint ai_chat_sessions_brief_0276 check (
   jsonb_typeof(brief) = 'object'
   and octet_length((brief - 'ref_sheets' - 'film_link')::text) <= 262144
   and octet_length(coalesce(brief -> 'ref_sheets', '[]'::jsonb)::text) <= 196608
@@ -533,11 +533,11 @@ begin
       v_out := jsonb_set(v_out, array[v_idx::text], jsonb_set(v_e, '{views}', v_views));
       v_b0 := null;
     end loop;
-    -- Refused, never cut: a sheet past the 40th may hold a paid job's id (both reviewers on 0249).
+    -- Refused, never cut: a sheet past the 40th may hold a paid job's id (both reviewers on 0276).
     if jsonb_array_length(v_out) > 40 then
       perform public.creative_refuse('too_many_sheets', 'the sheets stored and sent together are more than 40');
     end if;
-    -- The sheets' own budget (ai_chat_sessions_brief_0249): checked here by name, never left to the CHECK's raw 23514.
+    -- The sheets' own budget (ai_chat_sessions_brief_0276): checked here by name, never left to the CHECK's raw 23514.
     if octet_length(v_out::text) > 196608 then
       perform public.creative_refuse('sheets_too_large', 'the sheets stored and sent together are over 196608 bytes');
     end if;
@@ -565,7 +565,7 @@ alter table public.ai_chat_calls drop constraint if exists ai_chat_calls_outcome
 alter table public.ai_chat_calls add constraint ai_chat_calls_outcome_check
   check (outcome in ('pending', 'ok', 'vendor_error', 'invalid_output', 'not_configured', 'not_sent', 'vendor_refused', 'refused', 'output_too_long', 'brief_too_large'));
 
--- 0199's body verbatim, with one marked 0249 hunk right after the call is found (md5 guard above).
+-- 0199's body verbatim, with one marked 0276 hunk right after the call is found (md5 guard above).
 create or replace function public.ai_chat_finish_turn(p_call uuid, p_outcome text, p_tokens_in integer, p_tokens_out integer,
                                                      p_text text, p_payload jsonb, p_slots jsonb, p_step text,
                                                      p_brief jsonb, p_card jsonb) returns void
@@ -581,7 +581,7 @@ begin
   if not found or c.outcome <> 'pending' then
     perform public.creative_refuse('call_not_found', 'no such pending turn', 'NS404');
   end if;
-  -- 0249: a turn whose OWN BRIEF is over 0199's 262144 bytes (the character sheets counted apart, 0249's CHECK) ends as
+  -- 0276: a turn whose OWN BRIEF is over 0199's 262144 bytes (the character sheets counted apart, 0276's CHECK) ends as
   -- brief_too_large: the vendor's call is recorded with the tokens reported, nothing is written to the conversation, and nothing
   -- rolls back (the CHECK's raw 23514 here left the paid call pending, Breach BR-SW-08). The route asks for it by name; a BRIEF
   -- that reaches this over the limit as 'ok' is ended the same way.
@@ -680,7 +680,7 @@ revoke all on function public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb) fro
 grant execute on function public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb) to authenticated;
 
 comment on function public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb) is
-  'Migration 0249: the one writer of brief.ref_sheets and brief.film_link of a Nightshift AI conversation (its author, an editor, step ready), merged view by view under the row lock; every other key untouched.';
+  'Migration 0276: the one writer of brief.ref_sheets and brief.film_link of a Nightshift AI conversation (its author, an editor, step ready), merged view by view under the row lock; every other key untouched.';
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- End state
@@ -692,53 +692,53 @@ declare
 begin
   select f.prosecdef, f.proconfig into r from pg_proc f where f.oid = to_regprocedure('public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)');
   if not found or not r.prosecdef or not ('search_path=public, pg_temp' = any (r.proconfig)) then
-    raise exception '0249 end state: ai_chat_save_sheets is not security definer with a pinned search_path';
+    raise exception '0276 end state: ai_chat_save_sheets is not security definer with a pinned search_path';
   end if;
   if not has_function_privilege('authenticated', 'public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)', 'EXECUTE') then
-    raise exception '0249 end state: ai_chat_save_sheets is callable by the wrong role';
+    raise exception '0276 end state: ai_chat_save_sheets is callable by the wrong role';
   end if;
   if has_function_privilege('authenticated', 'public.ai_chat_sheet_problem(jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.ai_chat_sheet_problem(jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.ai_chat_sheet_problem(jsonb)', 'EXECUTE') then
-    raise exception '0249 end state: ai_chat_sheet_problem is callable by an API role';
+    raise exception '0276 end state: ai_chat_sheet_problem is callable by an API role';
   end if;
   if not exists (select 1 from pg_trigger t where t.tgrelid = 'public.ai_chat_sessions'::regclass
                     and t.tgname = 'ai_chat_sessions_keep_sheets' and t.tgenabled = 'O' and not t.tgisinternal
                     and t.tgfoid = 'public.ai_chat_sessions_keep_sheets()'::regprocedure) then
-    raise exception '0249 end state: the keep-sheets trigger is not on ai_chat_sessions';
+    raise exception '0276 end state: the keep-sheets trigger is not on ai_chat_sessions';
   end if;
   if has_function_privilege('authenticated', 'public.ai_chat_sheet_holds(jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.ai_chat_sheet_holds(jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.ai_chat_sheet_holds(jsonb)', 'EXECUTE') then
-    raise exception '0249 end state: ai_chat_sheet_holds is callable by an API role';
+    raise exception '0276 end state: ai_chat_sheet_holds is callable by an API role';
   end if;
   if has_function_privilege('authenticated', 'public.ai_chat_sheet_repair(jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.ai_chat_sheet_repair(jsonb)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.ai_chat_sheet_repair(jsonb)', 'EXECUTE') then
-    raise exception '0249 end state: ai_chat_sheet_repair is callable by an API role';
+    raise exception '0276 end state: ai_chat_sheet_repair is callable by an API role';
   end if;
   -- Column grants too: a column-level UPDATE on brief would pass has_table_privilege and still write it.
   if has_any_column_privilege('authenticated', 'public.ai_chat_sessions', 'UPDATE')
      or has_any_column_privilege('anon', 'public.ai_chat_sessions', 'UPDATE') then
-    raise exception '0249 end state: an API role can update a conversation directly';
+    raise exception '0276 end state: an API role can update a conversation directly';
   end if;
   if exists (select 1 from pg_constraint where conrelid = 'public.ai_chat_sessions'::regclass and conname = 'ai_chat_sessions_brief_check')
      or not exists (select 1 from pg_constraint where conrelid = 'public.ai_chat_sessions'::regclass
-                       and conname = 'ai_chat_sessions_brief_0249' and convalidated) then
-    raise exception '0249 end state: the BRIEF''s CHECK is not 0249''s (the sheets counted apart)';
+                       and conname = 'ai_chat_sessions_brief_0276' and convalidated) then
+    raise exception '0276 end state: the BRIEF''s CHECK is not 0276''s (the sheets counted apart)';
   end if;
   if (select md5(regexp_replace(p2.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p2
        where p2.oid = to_regprocedure('public.ai_chat_finish_turn(uuid, text, integer, integer, text, jsonb, jsonb, text, jsonb, jsonb)'))
-     is distinct from 'ab9e0cf7f4ee370991fd208128019db5'
+     is distinct from '3febe54caf51ac84e0bb0309645d4c08'
      or not has_function_privilege('authenticated', 'public.ai_chat_finish_turn(uuid, text, integer, integer, text, jsonb, jsonb, text, jsonb, jsonb)', 'EXECUTE')
      or has_function_privilege('anon', 'public.ai_chat_finish_turn(uuid, text, integer, integer, text, jsonb, jsonb, text, jsonb, jsonb)', 'EXECUTE') then
-    raise exception '0249 end state: ai_chat_finish_turn is not 0249''s body with 0199''s grants';
+    raise exception '0276 end state: ai_chat_finish_turn is not 0276''s body with 0199''s grants';
   end if;
   if (select md5(regexp_replace(p2.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p2
        where p2.oid = to_regprocedure('public.ai_chat_save_brief(uuid, jsonb, text)')) <> '16f6ce5d2815675860bbce0a1a1810ac' then
-    raise exception '0249 end state: ai_chat_save_brief is not 0199''s body';
+    raise exception '0276 end state: ai_chat_save_brief is not 0199''s body';
   end if;
 end $$;
 
@@ -750,4 +750,4 @@ notify pgrst, 'reload schema';
 --        has_function_privilege('authenticated', 'public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)', 'EXECUTE') as members_call,
 --        not has_function_privilege('anon', 'public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)', 'EXECUTE') as anon_closed,
 --        not has_function_privilege('authenticated', 'public.ai_chat_sheet_problem(jsonb)', 'EXECUTE') as helper_closed,
---        exists (select 1 from pg_constraint where conname = 'ai_chat_sessions_brief_0249') as sheets_counted_apart;
+--        exists (select 1 from pg_constraint where conname = 'ai_chat_sessions_brief_0276') as sheets_counted_apart;

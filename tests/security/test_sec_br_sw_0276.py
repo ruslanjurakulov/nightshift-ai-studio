@@ -1,4 +1,4 @@
-"""Breach on 0249 (ai_chat_save_sheets and the keep-sheets trigger): the attacks tried, each pinned as the behaviour that must hold.
+"""Breach on 0276 (ai_chat_save_sheets and the keep-sheets trigger): the attacks tried, each pinned as the behaviour that must hold.
 
 BR-SW-01 .. BR-SW-NN. A test here that fails is an open hole (never skipped).
 """
@@ -18,7 +18,7 @@ import sec_db
 import test_sec_series_tables as st
 from sec_db import as_superuser
 from sec_films_0166 import FILM
-from test_sec_sheets_writer_0249 import (BASE_BRIEF, BRIEF, SAVE, Committed, _as_alice, _waiting, as_, become, j, refused, sheet,
+from test_sec_sheets_writer_0276 import (BASE_BRIEF, BRIEF, SAVE, Committed, _as_alice, _waiting, as_, become, j, refused, sheet,
                                          stored, view, w)  # noqa: F401 - w is the fixture
 
 GUC = "nightshift.ai_chat_sheets"
@@ -189,7 +189,7 @@ def _full_sheets():
 
 
 def test_br_sw_08_a_turn_that_fits_0199s_cap_is_not_broken_by_the_sheets_the_trigger_puts_back(w):
-    """BR-SW-08 (closed by 0249's fix round: ai_chat_sessions_brief_0249 counts the sheets apart, so the turn is measured alone
+    """BR-SW-08 (closed by 0276's fix round: ai_chat_sessions_brief_0276 counts the sheets apart, so the turn is measured alone
     against 0199's 262144; the trigger names a BRIEF too large on its own brief_too_large). Before: the writer lets the sheets take up to 196608 bytes and checks the whole BRIEF only on its own writes. The
     trigger then adds those stored sheets to EVERY other BRIEF writer's BRIEF after that writer's own checks, so a turn whose BRIEF
     is only ~75 KB now exceeds the table's CHECK (octet_length(brief) <= 262144): ai_chat_save_brief and ai_chat_finish_turn fail

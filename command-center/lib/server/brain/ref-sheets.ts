@@ -252,11 +252,11 @@ export async function quoteSheets(c: SheetCtx, model: SheetModel, sheets: readon
   return { ok: true, total: out.reduce((a, b) => a + b.credits, 0), views: out.map((x) => ({ character_id: x.character_id, stage: x.stage, view: x.view, credits: x.credits })), waiting, token };
 }
 
-/** 0249's refusals of a list out of shape: an app bug, said by its name rather than as "unavailable". */
+/** 0276's refusals of a list out of shape: an app bug, said by its name rather than as "unavailable". */
 const SHEET_SHAPE = new Set(["too_many_sheets", "invalid_stored_sheets", "sheets_too_large", "too_many_views", "sheet_prompt_too_long", "invalid_sheet", "invalid_film_link", "brief_too_large"]);
 const notApplied = (e: { code?: string } | null) => e?.code === "PGRST202" || e?.code === "42883";
 
-/** A refusal of 0249's ai_chat_save_sheets, by name; anything else as 0199's refusals are read (dbRefusal). */
+/** A refusal of 0276's ai_chat_save_sheets, by name; anything else as 0199's refusals are read (dbRefusal). */
 export function sheetsRefusal(error: { code?: string; message?: string; details?: string }): Response {
   const code = error.message ?? "";
   if (code === "plan_not_ready") {
@@ -269,9 +269,9 @@ export function sheetsRefusal(error: { code?: string; message?: string; details?
 }
 
 /**
- * The BRIEF with its sheets. With 0249 the database writes them (ai_chat_save_sheets): under the conversation's row lock, view by
+ * The BRIEF with its sheets. With 0276 the database writes them (ai_chat_save_sheets): under the conversation's row lock, view by
  * view by the same rule as mergeConcurrent, only brief.ref_sheets, and every other BRIEF writer keeps them (its trigger), so a chat
- * turn's or another tab's write can no longer put an older list back. Before 0249 (the function missing: PGRST202 / 42883), #980's
+ * turn's or another tab's write can no longer put an older list back. Before 0276 (the function missing: PGRST202 / 42883), #980's
  * path: the session read again right before the write, merged here, and written whole through 0199; its window between the re-read
  * and the write remains on such a database.
  */
@@ -288,7 +288,7 @@ export async function saveSheets(c: SheetCtx, sheets: RefSheet[], base: readonly
   const refused = stepRefusal(fresh.step);
   if (refused) return { ok: false, res: refused };
   const merged = mergeConcurrent(readSheets(fresh.raw.ref_sheets), sheets, base);
-  // The same refusal 0249 makes: more than 40 sheets is said, never cut (a sheet past the 40th may hold a paid job's id).
+  // The same refusal 0276 makes: more than 40 sheets is said, never cut (a sheet past the 40th may hold a paid job's id).
   if (merged.length > SHEETS_MAX) return { ok: false, res: brainJson({ error: "too_many_sheets" }, 422) };
   const saved = (await c.supabase.rpc("ai_chat_save_brief", { p_session: c.session.id, p_brief: { ...fresh.raw, ref_sheets: merged }, p_step: "ready" })) as Rpc;
   if (saved.error) return { ok: false, res: dbRefusal(saved.error) ?? brainJson({ error: "unavailable" }, 503) };
@@ -480,8 +480,8 @@ export async function attachSheets(c: SheetCtx): Promise<Response> {
 }
 
 /**
- * The draft's film link, written by 0249's ai_chat_save_sheets alone (its trigger keeps the stored link from a whole-BRIEF write, so
- * the turn route's BRIEF cannot set it any more). Before 0249 the route's BRIEF already carried it through 0199, so a missing
+ * The draft's film link, written by 0276's ai_chat_save_sheets alone (its trigger keeps the stored link from a whole-BRIEF write, so
+ * the turn route's BRIEF cannot set it any more). Before 0276 the route's BRIEF already carried it through 0199, so a missing
  * function is that path, and nothing is left to do.
  */
 export async function saveFilmLink(supabase: SupabaseClient, sessionId: string, link: FilmLink): Promise<{ ok: true } | { ok: false; res: Response }> {
@@ -492,7 +492,7 @@ export async function saveFilmLink(supabase: SupabaseClient, sessionId: string, 
 
 /**
  * The ref_sheets and film_link stored on a conversation right now: a route that writes the BRIEF anew carries THESE (Lens M2). With
- * 0249 the database keeps the stored ones whatever the BRIEF carries (its trigger); the carry remains for a database without it.
+ * 0276 the database keeps the stored ones whatever the BRIEF carries (its trigger); the carry remains for a database without it.
  */
 export async function storedSheets(supabase: SupabaseClient, sessionId: string): Promise<unknown> {
   const r = await supabase.from("ai_chat_sessions").select("brief").eq("id", sessionId).maybeSingle();

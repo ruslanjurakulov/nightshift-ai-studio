@@ -1,4 +1,4 @@
-"""Breach, second round on 0249 (ai_chat_save_sheets, the keep-sheets trigger, finish_turn's brief_too_large hunk).
+"""Breach, second round on 0276 (ai_chat_save_sheets, the keep-sheets trigger, finish_turn's brief_too_large hunk).
 
 BRK-01 .. BRK-06. Each test is an attack an author, a stranger or a signed-out caller can make, pinned as the behaviour that must
 hold. A test here that fails is an open hole and stays failing (never skipped) until it is fixed:
@@ -21,7 +21,7 @@ import pytest
 
 import sec_db
 from sec_db import as_superuser
-from test_sec_sheets_writer_0249 import (BASE_BRIEF, BRIEF, SAVE, Committed, _race, as_, become, front, j,
+from test_sec_sheets_writer_0276 import (BASE_BRIEF, BRIEF, SAVE, Committed, _race, as_, become, front, j,
                                          refused, sheet, stored, view, w)  # noqa: F401 - w is the fixture
 
 FINISH = "select public.ai_chat_finish_turn(%s, %s, %s, %s, 'hi', null, '{}'::jsonb, 'ready', %s::jsonb, null)"
@@ -90,7 +90,7 @@ def _brief_of_db_size(su, mix: str, target: int, extra=None) -> dict:
 
 @pytest.mark.parametrize("mix", sorted(MIXES))
 def test_brk_01_brief_bytes_agrees_with_jsonb_on_a_multibyte_brief_at_the_limit(w, tmp_path, mix):
-    """The turn route ends a turn as brief_too_large on briefBytes > 262144, and 0249's finish_turn on octet_length(jsonb::text) >
+    """The turn route ends a turn as brief_too_large on briefBytes > 262144, and 0276's finish_turn on octet_length(jsonb::text) >
     262144. If they disagree, either the route refuses a turn the database would have stored, or it sends 'ok' for one the database
     then silently ends as brief_too_large while the route answers the reply as stored (rule 5: a turn shown that is not there). At
     exactly 262144 and 262145 bytes, mostly multibyte, with the sheets and link along (counted apart), both must say the same."""
@@ -120,7 +120,7 @@ def test_brk_02_sheets_of_an_earlier_plan_never_lock_the_conversation_out_of_sav
 
     Character ids and stage ids come from the model (logic.ts readCharacters: sid(o.id, ...)), so a person who asks for another
     proposal and chooses it gets a new cast with new keys. The app sends only the CURRENT plan's sheets (mergeSheets keeps plan
-    keys only, at most 40). 0249 keeps every stored sheet the caller did not send, and its trigger keeps them from save_brief and
+    keys only, at most 40). 0276 keeps every stored sheet the caller did not send, and its trigger keeps them from save_brief and
     finish_turn. Plan one saved 30 sheets; plan two has 15: the merge is 45 and is refused as too_many_sheets, and the same for
     every later save (phase 1 of makeSheets included: no picture can ever be made in this conversation again). There is no call in
     the API that removes a stored sheet, so there is no remedy the person can act on but to abandon the conversation."""
@@ -225,7 +225,7 @@ def test_brk_05_the_sheet_helpers_are_not_callable_by_a_member_or_anon(w, fn):
     assert not out.ok and out.sqlstate == "42501", (fn, out)
 
 def test_brk_05_a_hostile_stored_list_cannot_break_the_writer(w):
-    """A list written through 0199 before 0249 (or by hand) with numbers jsonb can hold but an integer cannot (1e400 attempts,
+    """A list written through 0199 before 0276 (or by hand) with numbers jsonb can hold but an integer cannot (1e400 attempts,
     fractional, negative), statuses of the wrong type and a views list of 50: the writer repairs it as readSheets does and writes,
     never a raw 22003 that would lock the author out of their sheets."""
     hostile = [{"character_id": "c1", "stage": None, "views": [

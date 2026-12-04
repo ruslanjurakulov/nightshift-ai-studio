@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FILM, SESSION, USER, makeFake, sellable } from "./helpers/fakeSheetsDb";
 
 /**
- * The sheets route's writes with and without migration 0249 (ai_chat_save_sheets), through fakes (no database, no spend; the merge
- * and the trigger themselves are pinned in the lab, tests/security/test_sec_sheets_writer_0249.py). What would break without these:
- * a sheets write still going through a whole BRIEF once 0249 is on (the race it closes reopens); an approval another tab saved
- * between this request's read and its write put back to "ready"; 0249's refusal of a list turned into "unavailable" or into a
- * hold; a database without 0249 left with no way to save a sheet at all.
+ * The sheets route's writes with and without migration 0276 (ai_chat_save_sheets), through fakes (no database, no spend; the merge
+ * and the trigger themselves are pinned in the lab, tests/security/test_sec_sheets_writer_0276.py). What would break without these:
+ * a sheets write still going through a whole BRIEF once 0276 is on (the race it closes reopens); an approval another tab saved
+ * between this request's read and its write put back to "ready"; 0276's refusal of a list turned into "unavailable" or into a
+ * hold; a database without 0276 left with no way to save a sheet at all.
  */
 
 vi.mock("server-only", () => ({}));
@@ -53,8 +53,8 @@ beforeEach(() => {
   fake = makeFake();
 });
 
-describe("with 0249 applied", () => {
-  beforeEach(() => { fake.state.with0249 = true; });
+describe("with 0276 applied", () => {
+  beforeEach(() => { fake.state.with0276 = true; });
 
   it("every sheets write is ai_chat_save_sheets with the base it started from, never a whole BRIEF", async () => {
     const r = await make();
@@ -100,7 +100,7 @@ describe("with 0249 applied", () => {
     expect((fake.state.session!.brief as { title: string }).title).toBe("Turned");
   });
 
-  it("a list 0249 refuses is said by name, and nothing is held", async () => {
+  it("a list 0276 refuses is said by name, and nothing is held", async () => {
     fake.state.sheetsError = { code: "NS400", message: "too_many_sheets", details: "at most 40 sheets" };
     const r = await make();
     expect(r.status).toBe(422);
@@ -108,7 +108,7 @@ describe("with 0249 applied", () => {
     expect(calls("create_creative_job")).toHaveLength(0);
   });
 
-  it("the plan's state is said as 0249 reads it under the lock: not ready (with its step), handed off, a project's own", async () => {
+  it("the plan's state is said as 0276 reads it under the lock: not ready (with its step), handed off, a project's own", async () => {
     await madeFronts();
     const approve = () => post({ action: "approve", character_id: "c2", stage: null, view: "front" });
     fake.state.sheetsError = { code: "NS409", message: "plan_not_ready", details: "proposing" };
@@ -125,8 +125,8 @@ describe("with 0249 applied", () => {
   });
 });
 
-describe("choose's two writes: the storyboard saved, its film link refused, then attach (Lens on 0249)", () => {
-  beforeEach(() => { fake.state.with0249 = true; });
+describe("choose's two writes: the storyboard saved, its film link refused, then attach (Lens on 0276)", () => {
+  beforeEach(() => { fake.state.with0276 = true; });
   const gemini = () => sellable("fake-gemini", { requires_adult: true, inputs: { image_refs_max: 14, ref_capabilities: ["t2i", "edit"] }, image_sizes: ["1K"] });
   async function readyToAttach() {
     fake.state.t2i = [gemini(), sellable("openai-gpt-image-2.6-sunburst")];
@@ -148,7 +148,7 @@ describe("choose's two writes: the storyboard saved, its film link refused, then
     const res = await GET(new Request(`http://x/api/brain/sheets?session=${SESSION}${film ? `&film=${FILM}` : ""}`));
     return { status: res.status, body: await res.json() };
   };
-  /** choose saved a new storyboard through ai_chat_save_brief (the trigger kept the stored link), then 0249 refused the new link. */
+  /** choose saved a new storyboard through ai_chat_save_brief (the trigger kept the stored link), then 0276 refused the new link. */
   const chooseWithLinkRefused = async (newScenes: Record<string, unknown>[]) => {
     const json = fake.state.film!.json as { scenes: Record<string, unknown>[] };
     json.scenes = newScenes;
@@ -184,7 +184,7 @@ describe("choose's two writes: the storyboard saved, its film link refused, then
   });
 });
 
-describe("without 0249 (the function missing)", () => {
+describe("without 0276 (the function missing)", () => {
   it("more than 40 sheets after the merge is refused by name, never cut", async () => {
     // 40 stored sheets of an earlier plan, each holding a picture: kept, so the current plan does not fit.
     const many = Array.from({ length: 40 }, (_, i) => ({ character_id: `x${i}`, stage: null, views: [{ view: "front", prompt: "p",
@@ -200,7 +200,7 @@ describe("without 0249 (the function missing)", () => {
   it("falls back to #980's path: the conversation read again, merged here, the whole BRIEF through 0199", async () => {
     const r = await make();
     expect(r.status).toBe(200);
-    // Each write asks 0249 first and is told it is not there (PGRST202), then saves as before.
+    // Each write asks 0276 first and is told it is not there (PGRST202), then saves as before.
     expect(calls("ai_chat_save_sheets")).toHaveLength(2);
     const briefs = calls("ai_chat_save_brief");
     expect(briefs).toHaveLength(2);
@@ -248,5 +248,35 @@ describe("the app's merge drops an earlier plan's unpaid sheets only to make roo
     expect(holdsPaid(sh("x", { job_id: "dddddddd-0000-4000-8000-000000000001" }))).toBe(true);
     expect(holdsPaid(sh("x", { key: `sheet:${"a".repeat(48)}` }))).toBe(true);
     expect(holdsPaid(sh("x", { status: "approved" }))).toBe(true);
+  });
+});
+
+describe("every refusal 0276 names reaches the person as words, in all three languages", () => {
+  // What would break without this: a code the writer raises falling through RefSheetsPanel's lookup to the generic "failed", so a
+  // conversation locked by 40 kept sheets reads as a passing error with no remedy (or a string missing in ru/uz shows English).
+  const codes = ["too_many_sheets", "sheets_too_large", "invalid_stored_sheets", "invalid_film_link"] as const;
+
+  it.each(codes)("%s has its own sheets copy in en, ru and uz", async (code) => {
+    const { aiChatEn } = await import("@/lib/i18n/ai-chat/en");
+    const { aiChatRu } = await import("@/lib/i18n/ai-chat/ru");
+    const { aiChatUz } = await import("@/lib/i18n/ai-chat/uz");
+    const texts = [aiChatEn, aiChatRu, aiChatUz].map((d) => (d.sheets.errors as Record<string, string>)[code]);
+    for (const [i, d] of [aiChatEn, aiChatRu, aiChatUz].entries()) {
+      expect(texts[i], code).toBeTruthy();
+      expect(texts[i]).not.toBe(d.sheets.errors.failed);
+    }
+    expect(new Set(texts).size).toBe(3);
+  });
+
+  it("the chat's own invalid_film_link (choose's second write) has copy in all three and the panel says it", async () => {
+    const { aiChatEn } = await import("@/lib/i18n/ai-chat/en");
+    const { aiChatRu } = await import("@/lib/i18n/ai-chat/ru");
+    const { aiChatUz } = await import("@/lib/i18n/ai-chat/uz");
+    const texts = [aiChatEn, aiChatRu, aiChatUz].map((d) => d.errors.invalid_film_link);
+    for (const t of texts) expect(t).toBeTruthy();
+    expect(new Set(texts).size).toBe(3);
+    const { readFileSync } = await import("node:fs");
+    const panel = readFileSync(new URL("../components/brain/NightshiftAiPanel.tsx", import.meta.url), "utf8");
+    expect(panel).toContain('if (e === "invalid_film_link") return c.errors.invalid_film_link;');
   });
 });

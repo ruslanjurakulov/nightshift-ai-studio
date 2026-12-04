@@ -265,9 +265,9 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     factsState: facts.state, factsSource: facts.source, researchContext,
     ...(answer.step === "proposing" ? { scenarios: answer.scenarios } : { lengthOutOfRange: answer.lengthOutOfRange }),
   };
-  // A BRIEF over the database's 262144 bytes (the character sheets counted apart, 0249) cannot be stored. The vendor was paid:
+  // A BRIEF over the database's 262144 bytes (the character sheets counted apart, 0276) cannot be stored. The vendor was paid:
   // the turn ends as brief_too_large with the tokens reported, nothing is written, and the person is told to shorten the story or
-  // split it into chapters (Atlas on BR-SW-08). Before 0249 that outcome does not exist: output_too_long, also a paid one.
+  // split it into chapters (Atlas on BR-SW-08). Before 0276 that outcome does not exist: output_too_long, also a paid one.
   if (briefBytes(brief) > BRIEF_MAX_BYTES) {
     const ended = await finish("brief_too_large", llm.tokensIn, llm.tokensOut);
     if (ended.error) await endPaid("output_too_long", ended.error, llm.tokensIn, llm.tokensOut);
@@ -280,13 +280,13 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   });
   if (done.error) {
     // The refused finish rolled back whole, so the vendor-paid call is still pending (Lens 1): ended here with its tokens, as the
-    // BRIEF's CHECK refusing it (23514, a database without 0249's measure) or anything else. Nothing of the turn was stored.
+    // BRIEF's CHECK refusing it (23514, a database without 0276's measure) or anything else. Nothing of the turn was stored.
     await endPaid(done.error.code === "23514" ? "output_too_long" : "vendor_error", done.error, llm.tokensIn, llm.tokensOut);
     if (done.error.code === "23514") return brainJson({ error: "brief_too_large", quota }, 422);
     return dbRefusal(done.error) ?? brainJson({ error: "unavailable" }, 503);
   }
   // A 200 here relies on briefBytes and the database's octet_length(brief::text) agreeing (Lens 5): were the database to end this
-  // call as brief_too_large on its own, nothing would say so to this route. tests/security/test_sec_breach_0249.py (BRK-01) and
+  // call as brief_too_large on its own, nothing would say so to this route. tests/security/test_sec_breach_0276.py (BRK-01) and
   // brief-size.test.ts pin that they agree, and briefBytes never counts low.
   return brainJson({
     // With the server's count of the messages planning each outline takes (computed, never stored: the payload above has none).
@@ -302,9 +302,9 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
 
 /**
  * The character sheets and the draft's film link as stored right now (lib/brain/ref-sheets carrySheets), for a write that replaces
- * the BRIEF: read again just before it (Lens M2), falling back to what this request read first when that read fails. With 0249 the
+ * the BRIEF: read again just before it (Lens M2), falling back to what this request read first when that read fails. With 0276 the
  * database keeps the stored ones whatever this carries (its trigger on ai_chat_sessions), which closes the window between this read
- * and the write; the carry stays for a database without 0249, where it is still the only thing that keeps them.
+ * and the write; the carry stays for a database without 0276, where it is still the only thing that keeps them.
  */
 async function carried(supabase: SupabaseClient, s: Session) {
   return carrySheets((await storedSheets(supabase, s.id)) ?? s.brief);
@@ -671,7 +671,7 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
     // The character sheets this conversation already made (lib/brain/ref-sheets) survive the storyboard being saved again.
     const stored = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...brief, ...(await carried(supabase, s)), ...(filmLink ? { film_link: filmLink } : {}) }, p_step: "ready" });
     if (stored.error) return dbRefusal(stored.error) ?? brainJson({ error: "unavailable" }, 503);
-    // With 0249 only its writer may set the link (the BRIEF's copy above is kept out by its trigger); without 0249 the BRIEF's copy
+    // With 0276 only its writer may set the link (the BRIEF's copy above is kept out by its trigger); without 0276 the BRIEF's copy
     // is the write and this is a no-op. A link that could not be stored is said, never left for attach to call "not this film".
     if (filmLink) {
       const linked = await saveFilmLink(supabase, s.id, filmLink);

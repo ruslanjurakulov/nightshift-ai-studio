@@ -314,7 +314,7 @@ export function refGate(modelId: string | null, onSaleT2i: readonly GateModel[],
 }
 
 /**
- * A stored BRIEF as a view that does not draw the sheets sends it to the browser: without ref_sheets and film_link. 0249 gives the
+ * A stored BRIEF as a view that does not draw the sheets sends it to the browser: without ref_sheets and film_link. 0276 gives the
  * sheets their own budget (up to 192 KB beside a 256 KB BRIEF); the canvas and the history never read them (the sheets panel reads
  * /api/brain/sheets), so they would only make every conversation's answer heavier.
  */
@@ -401,7 +401,7 @@ export function readSheetBrief(raw: unknown): SheetBrief {
 const STATUS_RANK: Record<ViewStatus, number> = { planned: 0, failed: 1, making: 2, ready: 3, approved: 4 };
 /**
  * A sheet that may hold something paid or decided: a picture (asset_id), a job (job_id), the key a job was or is being created with
- * (a create whose id was not saved yet is found by it), or the person's approval. Never dropped by a merge (0249's
+ * (a create whose id was not saved yet is found by it), or the person's approval. Never dropped by a merge (0276's
  * ai_chat_sheet_holds is the same rule).
  */
 export function holdsPaid(s: RefSheet): boolean {
@@ -422,7 +422,7 @@ export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSh
   // A stored sheet this write does not send is an earlier plan's (character and stage ids are the model's, so a re-chosen cast
   // has new keys). When the stored and the sent together would pass 40, the ones that hold nothing are dropped before counting,
   // or such leftovers would lock the conversation (BRK-02); one that holds a picture, a job or an approval is kept whatever it
-  // costs. 0249's writer does the same (it also counts the bytes).
+  // costs. 0276's writer does the same (it also counts the bytes).
   const union = new Set([...fresh.map(key), ...sent]);
   const kept = union.size > SHEETS_MAX ? fresh.filter((s) => sent.has(key(s)) || holdsPaid(s)) : fresh;
   const out = new Map<string, RefSheet>(kept.map((s) => [key(s), s]));
@@ -440,7 +440,7 @@ export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSh
     }).filter(Boolean) });
   }
   // Never cut to SHEETS_MAX here: a sheet past the 40th may hold a paid job's id. The writer refuses a longer list by name
-  // (too_many_sheets), as 0249 does.
+  // (too_many_sheets), as 0276 does.
   return [...out.values()];
 }
 

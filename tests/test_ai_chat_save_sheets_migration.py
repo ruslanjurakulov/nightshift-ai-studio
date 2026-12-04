@@ -1,6 +1,6 @@
-"""Migration 0249: the one writer of a Nightshift AI conversation's character sheets and film link. Static checks of the file, its
+"""Migration 0276: the one writer of a Nightshift AI conversation's character sheets and film link. Static checks of the file, its
 rollback and the Command Center that calls it; the live behaviour (the merge, the trigger, two connections at once, who may, the
-caps, guard, replay, rollback) is in tests/security/test_sec_sheets_writer_0249.py.
+caps, guard, replay, rollback) is in tests/security/test_sec_sheets_writer_0276.py.
 
 What would break without these: the writer growing a write of another BRIEF key, the step or the card (the point is that it writes
 two keys only); a grant to anon or the service role; the shape helper or the trigger function callable by an API role; 0199's body
@@ -15,8 +15,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-MIG = REPO / "supabase" / "migrations" / "0249_ai_chat_save_sheets.sql"
-ROLLBACK = REPO / "docs" / "sql" / "rollback_0249_ai_chat_save_sheets.sql"
+MIG = REPO / "supabase" / "migrations" / "0276_ai_chat_save_sheets.sql"
+ROLLBACK = REPO / "docs" / "sql" / "rollback_0276_ai_chat_save_sheets.sql"
 TEXT = MIG.read_text(encoding="utf-8")
 ROLLBACK_TEXT = ROLLBACK.read_text(encoding="utf-8")
 SIG = "public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)"
@@ -36,7 +36,7 @@ def body(name: str) -> str:
 
 class AiChatSaveSheetsMigration(unittest.TestCase):
     def test_one_file_holds_the_number(self):
-        self.assertEqual(len(list(MIG.parent.glob("0249_*.sql"))), 1)
+        self.assertEqual(len(list(MIG.parent.glob("0276_*.sql"))), 1)
 
     def test_the_writer_is_security_definer_with_a_pinned_path_and_takes_the_row_lock(self):
         sql = code(TEXT)
@@ -67,14 +67,14 @@ class AiChatSaveSheetsMigration(unittest.TestCase):
     def test_only_finish_turn_of_0199_is_replaced_and_the_guard_names_the_md5s(self):
         sql = code(TEXT)
         self.assertEqual(sql.count("create or replace function public.ai_chat_finish_turn("), 1)
-        for md5 in ("b0420b460b7717b7d084f7a9bdc3e809", "ab9e0cf7f4ee370991fd208128019db5"):
+        for md5 in ("b0420b460b7717b7d084f7a9bdc3e809", "3febe54caf51ac84e0bb0309645d4c08"):
             self.assertIn(md5, TEXT)
-            self.assertIn(md5, (REPO / "tests" / "security" / "sec_sheets_writer_0249.py").read_text(encoding="utf-8"))
+            self.assertIn(md5, (REPO / "tests" / "security" / "sec_sheets_writer_0276.py").read_text(encoding="utf-8"))
         self.assertIn("b0420b460b7717b7d084f7a9bdc3e809", ROLLBACK_TEXT)
         for fn in ("ai_chat_save_brief", "ai_chat_start", "ai_chat_reserve_turn", "ai_chat_record_handoff"):
             self.assertNotIn(f"function public.{fn}(", sql, fn)
         self.assertEqual(TEXT.count("16f6ce5d2815675860bbce0a1a1810ac"), 3)  # header, guard, end state
-        lab = (REPO / "tests" / "security" / "sec_sheets_writer_0249.py").read_text(encoding="utf-8")
+        lab = (REPO / "tests" / "security" / "sec_sheets_writer_0276.py").read_text(encoding="utf-8")
         self.assertIn('"16f6ce5d2815675860bbce0a1a1810ac"', lab)
 
     def test_the_trigger_keeps_the_stored_keys_unless_the_writer_named_the_row(self):
@@ -93,14 +93,14 @@ class AiChatSaveSheetsMigration(unittest.TestCase):
             self.assertIn(f"'{word}", TEXT, word)
 
     def test_it_has_an_end_state_check_a_verify_block_and_no_backslash(self):
-        self.assertIn("0249 end state:", TEXT)
+        self.assertIn("0276 end state:", TEXT)
         self.assertIn("-- Verify", TEXT)
         self.assertIn("APPLY AS ONE TRANSACTION", TEXT)
         self.assertIn("set local lock_timeout", code(TEXT))
         self.assertNotIn("\\", TEXT)
         self.assertNotIn("\\", ROLLBACK_TEXT)
 
-    def test_the_rollback_is_one_transaction_and_drops_only_what_0249_added(self):
+    def test_the_rollback_is_one_transaction_and_drops_only_what_0276_added(self):
         self.assertRegex(ROLLBACK_TEXT, r"(?m)^begin;$")
         self.assertEqual(len(re.findall(r"(?m)^commit;$", ROLLBACK_TEXT)), 1)
         sql = code(ROLLBACK_TEXT)
@@ -118,15 +118,26 @@ class AiChatSaveSheetsMigration(unittest.TestCase):
         old = (REPO / "supabase" / "migrations" / "0199_studio_ai_chat.sql").read_text(encoding="utf-8")
         i = old.index("create or replace function public.ai_chat_finish_turn(")
         self.assertIn(old[i:old.index("$$;", i) + 3], ROLLBACK_TEXT)
-        # The only ALTERs put 0199's CHECK back exactly in place of 0249's, and only where every conversation fits it (DB M2: else
-        # 0249's stays, with a NOTICE); the count and the swap are under one lock (DB L5).
+        # The only ALTERs put 0199's CHECK back exactly in place of 0276's, and only where every conversation fits it (DB M2: else
+        # 0276's stays, with a NOTICE); the count and the swap are under one lock (DB L5).
         self.assertEqual(re.findall(r"alter table public\.ai_chat_sessions ([^;]*);", sql), [
-            "drop constraint if exists ai_chat_sessions_brief_0249",
+            "drop constraint if exists ai_chat_sessions_brief_0276",
             "drop constraint if exists ai_chat_sessions_brief_check",
             "add constraint ai_chat_sessions_brief_check\n      check (jsonb_typeof(brief) = 'object' and octet_length(brief::text) <= 262144)"])
-        self.assertIn("raise notice 'rollback 0249: % conversation(s) hold more than 262144 bytes", sql)
+        self.assertIn("raise notice 'rollback 0276: % conversation(s) hold more than 262144 bytes", sql)
         self.assertLess(sql.index("lock table public.ai_chat_sessions in share row exclusive mode;"), sql.index("select count(*) into n"))
         self.assertNotIn("trim their ref_sheets by hand", sql)
+
+    def test_the_pre_apply_count_runs_under_the_table_lock_and_the_outcome_guard_is_exact(self):
+        # DB L5: without the lock first, a conversation written between the count and the ALTER fails the apply on a raw 23514.
+        # DB L2: a guard that matched the CHECK by its ending would take a hand-widened outcome list as 0199's.
+        sql = code(TEXT)
+        self.assertLess(sql.index("lock table public.ai_chat_sessions in share row exclusive mode;"),
+                        sql.index("select count(*)::text into h from public.ai_chat_sessions"))
+        guard = sql[sql.index("conname = 'ai_chat_calls_outcome_check'"):sql.index("ai_chat_calls_outcome_check with an unknown definition")]
+        self.assertEqual(guard.count("if h is distinct from 'check ((outcome = any (array["), 1)
+        self.assertEqual(guard.count("and h is distinct from 'check ((outcome = any (array["), 1)
+        self.assertNotRegex(guard, r"\b(like|ilike|similar to|right\(|position\(|strpos\()|~")
 
     def test_the_sheets_have_their_own_budget_and_the_turn_keeps_0199s(self):
         sql = code(TEXT)

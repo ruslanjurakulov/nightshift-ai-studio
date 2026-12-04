@@ -1,4 +1,4 @@
-"""Migration 0249: ai_chat_save_sheets is the one writer of a conversation's brief.ref_sheets and brief.film_link, under the row lock,
+"""Migration 0276: ai_chat_save_sheets is the one writer of a conversation's brief.ref_sheets and brief.film_link, under the row lock,
 and a trigger keeps them from every other BRIEF writer (0199's ai_chat_save_brief and ai_chat_finish_turn, and anything later).
 
 #980 (Lens M2) left a window: both the sheets route and the turn route re-read the stored sheets and wrote the WHOLE BRIEF through
@@ -28,13 +28,13 @@ import pytest
 from psycopg import sql
 
 import sec_db
-import sec_sheets_writer_0249 as writer
+import sec_sheets_writer_0276 as writer
 import test_sec_series_tables as st
 from sec_db import as_superuser, user
 from sec_films_0166 import FILM
 
-MIGRATION = sec_db.MIGRATION_0249
-ROLLBACK = sec_db.ROLLBACK_0249
+MIGRATION = sec_db.MIGRATION_0276
+ROLLBACK = sec_db.ROLLBACK_0276
 
 SAVE = "select public.ai_chat_save_sheets(%s, %s::jsonb, %s::jsonb, %s::jsonb)"
 BRIEF = "select public.ai_chat_save_brief(%s, %s::jsonb, 'ready')"
@@ -141,7 +141,7 @@ def w(conn, sc):
 
 
 def member(su, org, role):
-    who = user(f"sheets-{role}", f"sheets-{role}-{uuid.uuid4().hex[:6]}@sheets0249.lab")
+    who = user(f"sheets-{role}", f"sheets-{role}-{uuid.uuid4().hex[:6]}@sheets0276.lab")
     su.rows("insert into auth.users (id, email) values (%s, %s) returning 1", [who.uid, who.email])
     su.rows("insert into public.org_members (org_id, user_id, email, role) values (%s, %s, %s, %s) returning 1",
             [org, who.uid, who.email, role])
@@ -375,7 +375,7 @@ def test_one_bad_stored_view_drops_only_that_view_and_bad_fields_read_as_their_d
 
 
 def test_a_merge_past_forty_sheets_is_refused_never_cut(w):
-    """Both reviewers on 0249: 40 stored sheets holding pictures plus one new is refused by name; the 40 stay, none is dropped."""
+    """Both reviewers on 0276: 40 stored sheets holding pictures plus one new is refused by name; the 40 stay, none is dropped."""
     forty = [paid(f"c{i}") for i in range(40)]
     put_sheets(w.su, w.sid, forty)
     assert refused(w.su, w.alice, SAVE, [w.sid, j([sheet("c99")]), j([]), None]) == "too_many_sheets"
@@ -458,7 +458,7 @@ def test_the_brief_check_counts_the_sheets_apart_and_still_holds_the_turn_to_262
     defs = dict(w.su.rows("select conname, pg_get_constraintdef(oid) from pg_constraint "
                           "where conrelid = 'public.ai_chat_sessions'::regclass and contype = 'c'"))
     assert "ai_chat_sessions_brief_check" not in defs
-    d = defs["ai_chat_sessions_brief_0249"]
+    d = defs["ai_chat_sessions_brief_0276"]
     for part in ("262144", "196608", "8192", "'ref_sheets'", "'film_link'"):
         assert part in d, d
 
@@ -666,7 +666,7 @@ def md5_of(conn, sig):
 def test_the_guard_is_the_live_body(conn):
     for sig, _was, want in writer.GUARD:
         assert md5_of(conn, sig) == want, sig
-    assert sec_db.has_0249(conn)
+    assert sec_db.has_0276(conn)
 
 
 def test_the_guard_refuses_a_changed_save_brief(conn):
@@ -679,7 +679,7 @@ def test_the_guard_refuses_a_changed_save_brief(conn):
                           "language plpgsql volatile security definer set search_path = public, pg_temp as {}").format(sql.Literal(changed)))
         with pytest.raises(psycopg.Error) as e:
             c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert "0249 found public.ai_chat_save_brief with an unknown body" in str(e.value)
+        assert "0276 found public.ai_chat_save_brief with an unknown body" in str(e.value)
         c.rollback()
 
 
@@ -693,12 +693,12 @@ def test_the_file_replays_onto_itself(conn):
         c.rollback()
 
 
-def test_rerunning_0199_leaves_the_writer_and_the_trigger_on_and_0249_goes_back_on_top(conn):
+def test_rerunning_0199_leaves_the_writer_and_the_trigger_on_and_0276_goes_back_on_top(conn):
     """The REPLAY note, measured: 0199 applies silently, keeps the writer and the trigger, and puts its own finish_turn back; this
     file then applies again on top (its guard takes 0199's body)."""
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
         c.execute((sec_db.MIGRATIONS / "0199_studio_ai_chat.sql").read_text(encoding="utf-8"))
-        assert sec_db.has_0249(c)
+        assert sec_db.has_0276(c)
         assert c.execute("select count(*) from pg_trigger where tgname = 'ai_chat_sessions_keep_sheets'").fetchone()[0] == 1
         assert md5_of(c, writer.GUARD[1][0]) == writer.GUARD[1][1]
         c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -718,9 +718,9 @@ def test_finish_turn_is_0199s_body_with_exactly_one_marked_hunk(conn):
     b_new = body(new)
     ops = [o for o in difflib.SequenceMatcher(a=body(old), b=b_new, autojunk=False).get_opcodes() if o[0] != "equal"]
     assert len(ops) == 1 and ops[0][0] == "insert", ops          # one run of added lines, nothing changed or removed
-    # The run is the marked hunk (difflib may align it one line off around its closing `end if;`): from the 0249 comment to the
+    # The run is the marked hunk (difflib may align it one line off around its closing `end if;`): from the 0276 comment to the
     # `end if;` after its `return;`, and taking exactly it out gives 0199's body back.
-    start = next(i for i, ln in enumerate(b_new) if ln.strip().startswith("-- 0249"))
+    start = next(i for i, ln in enumerate(b_new) if ln.strip().startswith("-- 0276"))
     stop = next(i for i in range(start, len(b_new)) if b_new[i].strip() == "return;") + 2
     assert stop - start == ops[0][4] - ops[0][3]
     assert b_new[:start] + b_new[stop:] == body(old)
@@ -736,7 +736,7 @@ def test_the_rollback_removes_it_keeps_the_stored_sheets_and_0199_writes_as_befo
                   [json.dumps({**BASE_BRIEF, "ref_sheets": [sheet()]}), sid])
         c.execute("select set_config('nightshift.ai_chat_sheets', '', true)")
         c.execute(_rollback_body())
-        assert not sec_db.has_0249(c)
+        assert not sec_db.has_0276(c)
         assert c.execute("select count(*) from pg_trigger where tgname = 'ai_chat_sessions_keep_sheets'").fetchone()[0] == 0
         assert c.execute("select to_regprocedure('public.ai_chat_sheet_problem(jsonb)') is null").fetchone()[0]
         assert c.execute("select to_regprocedure('public.ai_chat_sheet_repair(jsonb)') is null").fetchone()[0]
@@ -749,19 +749,19 @@ def test_the_rollback_removes_it_keeps_the_stored_sheets_and_0199_writes_as_befo
                          "and conname = 'ai_chat_sessions_brief_check'").fetchone()[0] == \
             "CHECK (((jsonb_typeof(brief) = 'object'::text) AND (octet_length((brief)::text) <= 262144)))"
         assert c.execute("select brief -> 'ref_sheets' from public.ai_chat_sessions where id = %s", [sid]).fetchone()[0] == [sheet()]
-        # 0199's whole-BRIEF write is the only writer again: a BRIEF without sheets drops them (the race 0249 closed reopens).
+        # 0199's whole-BRIEF write is the only writer again: a BRIEF without sheets drops them (the race 0276 closed reopens).
         _as_alice(c, sc.alice.actor)
         c.execute(BRIEF, [sid, json.dumps(BASE_BRIEF)])
         c.execute("reset role")
         assert c.execute("select brief ? 'ref_sheets' from public.ai_chat_sessions where id = %s", [sid]).fetchone()[0] is False
         # And it applies again on top.
         c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert sec_db.has_0249(c)
+        assert sec_db.has_0276(c)
         c.rollback()
 
 
-def test_the_rollback_keeps_0249s_check_with_a_notice_while_a_conversation_holds_more_than_0199s(conn, sc):
-    """DB M2: never a hand trim (it would delete approvals and paid job ids). Everything else is restored; 0249's split CHECK stays,
+def test_the_rollback_keeps_0276s_check_with_a_notice_while_a_conversation_holds_more_than_0199s(conn, sc):
+    """DB M2: never a hand trim (it would delete approvals and paid job ids). Everything else is restored; 0276's split CHECK stays,
     the NOTICE says how many and why, the sheets stay whole, and 0199's finish_turn stores a turn under it."""
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
         notices = []
@@ -773,11 +773,11 @@ def test_the_rollback_keeps_0249s_check_with_a_notice_while_a_conversation_holds
                   [json.dumps({**BASE_BRIEF, "notes": "n" * 100000, "ref_sheets": full}), sid])
         c.execute("select set_config('nightshift.ai_chat_sheets', '', true)")
         c.execute(_rollback_body())
-        assert not sec_db.has_0249(c)
-        assert any("rollback 0249: 1 conversation(s) hold more than 262144 bytes" in (n or "") for n in notices), notices
+        assert not sec_db.has_0276(c)
+        assert any("rollback 0276: 1 conversation(s) hold more than 262144 bytes" in (n or "") for n in notices), notices
         cons = {r[0] for r in c.execute("select conname from pg_constraint where conrelid = 'public.ai_chat_sessions'::regclass "
                                         "and conname like 'ai_chat_sessions_brief%%'").fetchall()}
-        assert cons == {"ai_chat_sessions_brief_0249"}
+        assert cons == {"ai_chat_sessions_brief_0276"}
         assert md5_of(c, writer.GUARD[1][0]) == writer.GUARD[1][1]
         assert len(c.execute("select brief -> 'ref_sheets' from public.ai_chat_sessions where id = %s", [sid]).fetchone()[0]) == 40
         # 0199's own finish_turn stores a turn under the kept CHECK.
@@ -791,7 +791,7 @@ def test_the_rollback_keeps_0249s_check_with_a_notice_while_a_conversation_holds
         assert c.execute("select outcome from public.ai_chat_calls where id = %s", [call]).fetchone()[0] == "ok"
         # And it applies again on top of the kept CHECK.
         c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert sec_db.has_0249(c)
+        assert sec_db.has_0276(c)
         c.rollback()
 
 
