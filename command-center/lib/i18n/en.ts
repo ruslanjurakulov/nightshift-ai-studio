@@ -2772,6 +2772,7 @@ export const en = {
     targetDuration: "Target duration",
     schedule: "Schedule",
     scheduleHour: "Publish hour (UTC)",
+    scheduleHourInvalid: "Enter a whole hour from 0 to 23 or leave this field blank.",
     scheduleEnabled: "Scheduled",
     language: "Language",
     contentRules: "Content rules",

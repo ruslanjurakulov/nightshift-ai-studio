@@ -2752,6 +2752,7 @@ export const ru: Dictionary = {
     targetDuration: "Целевая длительность",
     schedule: "Расписание",
     scheduleHour: "Час публикации (UTC)",
+    scheduleHourInvalid: "Укажите целый час от 0 до 23 или оставьте поле пустым.",
     scheduleEnabled: "По расписанию",
     language: "Язык",
     contentRules: "Правила контента",
