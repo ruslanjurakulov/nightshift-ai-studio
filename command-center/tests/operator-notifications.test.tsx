@@ -122,4 +122,12 @@ describe("notifications panel", () => {
     expect(within(dialog).queryByText("fixture-video")).toBeNull();
     expect(within(dialog).getByText("undated-video")).toBeTruthy();
   });
+
+  it("says the unread count in the bell's name, since the badge is hidden from screen readers (Probe #1273)", async () => {
+    createDataClient.mockReturnValue(notificationClient(async (table) => ({
+      status: 200, error: null, data: table === "system_events" ? [published] : [],
+    })));
+    render(<I18nProvider locale="en"><NotificationsCenter scope={unscopedScope()} /></I18nProvider>);
+    await screen.findByRole("button", { name: dictionaries.en.notifications.bellUnread.replace("{n}", "1") });
+  });
 });

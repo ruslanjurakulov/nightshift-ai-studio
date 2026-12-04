@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { inSelection, orgWide, scopeQuery, type ChannelScope } from "@/lib/channels";
 import { buildNotifications, type Notification, type NotificationKind } from "@/lib/intelligence";
 import { useI18n } from "@/lib/i18n/context";
-import type { Dictionary } from "@/lib/i18n";
+import { fmt, type Dictionary } from "@/lib/i18n";
 import type { FeedbackSignalRow, SystemEventRow } from "@/lib/types";
 import { relativeTime, storedMs } from "@/lib/format";
 import { useOverlay } from "@/components/a11y/useOverlay";
@@ -212,7 +212,8 @@ function OperatorNotifications({ scopeKey }: { scopeKey: string }) {
         ref={buttonRef}
         type="button"
         onClick={toggle}
-        aria-label={countUnknown ? t.notifications.bellUnreadUnknown : t.ops.notifTitle}
+        // The badge is hidden from screen readers, so the name carries the count, as the customer bell's does (Probe #1273).
+        aria-label={countUnknown ? t.notifications.bellUnreadUnknown : unread > 0 ? fmt(t.notifications.bellUnread, { n: unread }) : t.ops.notifTitle}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
