@@ -123,10 +123,11 @@ describe("the customer's top-bar avatar (below lg; the bottom bar has no account
     expect(button().querySelector("img")).toBeNull();
   });
 
-  it("puts nothing of the e-mail in the bottom bar", () => {
+  it("keeps the e-mail and the avatar photo out of the bottom bar", () => {
     render(wrap(<SideNav email={EMAIL} avatarV={V} plan={null} />));
     expect(bar().innerHTML).not.toContain(EMAIL);
     expect(bar().innerHTML).not.toContain("ana.k");
+    expect(bar().querySelector("img")).toBeNull();
   });
 });
 
