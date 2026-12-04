@@ -190,11 +190,12 @@ describe("OC-1: an Owner Console page refuses a non-owner by itself, not only th
   // Next renders a segment's page without running the layout above it (a soft navigation whose router state tree already
   // holds /owner, or a forged Next-Router-State-Tree header), and even when the layout throws notFound() the page's own
   // RSC output is in the flight data. So the layout's 404 is not a lock on the page.
+  // The first test per page imports its module (a large tree); under a parallel full run that can pass the default 5 s.
   it.each(pages)("%s answers the 404 to a signed-in customer", async (file) => {
     asCustomer();
     s.cookie = "on";
     expect(await outcome(() => runOwnerPage(file))).toBe("404");
-  });
+  }, 60_000);
 
   it.each(pages)("%s answers the 404 to an admin who is not the platform owner", async (file) => {
     asAdmin();

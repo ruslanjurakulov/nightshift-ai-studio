@@ -343,10 +343,12 @@ const TABLES: Record<string, unknown> = {
 const client = () => supabaseStub((name) => (name in TABLES ? { data: TABLES[name], error: null } : EMPTY));
 
 describe("credits page: clear, honest, terms before buying", () => {
+  // The first import of the page module compiles its whole tree; under a parallel full run that alone can pass the default
+  // 5 s, so this test (the first to import it) gets room. The assertion is unchanged.
   it("names the document after the Credits page", async () => {
     const { generateMetadata } = await import("../app/(app)/[channel]/credits/page");
     expect((await generateMetadata()).title).toBe(`${en.credits.title} · ${en.brand.name}`);
-  });
+  }, 60_000);
 
   const load = async () => (await import("../app/(app)/[channel]/credits/page")).default() as Promise<ReactElement>;
   const has = (html: string, text: string) => html.includes(esc(text));
