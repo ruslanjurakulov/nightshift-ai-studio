@@ -129,12 +129,16 @@ describe("the Add credits sheet", () => {
     answer = () => new Promise<Response>((resolve) => (release = resolve));
     renderSheet();
     fireEvent.change(input(), { target: { value: "25.50" } });
+    submitKey().focus();
     await act(async () => {
       fireEvent.click(submitKey());
     });
     expect(fetchCalls).toEqual([{ url: "/api/billing/dodo/checkout", body: { kind: "amount", usd_cents: 2550, return_path: "/my-channel/credits" } }]);
     expect(submitKey().textContent).toContain(ac.processing);
-    expect(submitKey().disabled).toBe(true);
+    expect(submitKey().getAttribute("aria-disabled")).toBe("true");
+    expect(submitKey().getAttribute("aria-busy")).toBe("true");
+    expect(submitKey().disabled).toBe(false);
+    expect(document.activeElement).toBe(submitKey());
     // A second press while it is opening opens nothing more.
     await act(async () => {
       fireEvent.click(submitKey());
@@ -162,7 +166,10 @@ describe("the Add credits sheet", () => {
     await act(async () => {
       fireEvent.click(submitKey());
     });
-    expect(screen.getByText(t.creditsPage.loadFailed)).toBeTruthy();
+    const error = within(sheet()).getByRole("alert");
+    expect(error.textContent).toBe(t.creditsPage.loadFailed);
+    expect(submitKey().getAttribute("aria-describedby")).toBe(error.id);
+    expect(submitKey().getAttribute("aria-disabled")).toBeNull();
     expect(submitKey().disabled).toBe(false);
     expect(h.assigned).toEqual([]);
   });
