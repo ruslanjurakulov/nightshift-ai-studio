@@ -11,6 +11,7 @@ import type { Dictionary } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
 import { agentLabel } from "@/lib/agent-names";
 import { useChannelPath } from "@/lib/channels-client";
+import { ownerChannelHref } from "@/lib/owner-console/tool-routes";
 import { uploadedOnly } from "@/lib/heldVideos";
 import { useNavigation } from "@/components/navigation/NavigationProvider";
 import { sectionAllowed } from "@/lib/navigation";
@@ -78,7 +79,7 @@ function isTyping(el: EventTarget | null): boolean {
  * panel. Searches real videos and recent events (fetched lazily on open via the
  * authenticated browser client, so RLS applies). Mounted once in the app shell.
  */
-export function CommandPalette({ scope, operator = false }: { scope: ChannelScope; operator?: boolean }) {
+export function CommandPalette({ scope, operator = false, ownerCommand = false }: { scope: ChannelScope; operator?: boolean; ownerCommand?: boolean }) {
   // Only the places this viewer's rail offers; the layout would bounce the rest.
   const nav = useMemo(() => NAV.filter((n) => sectionAllowed(n.href.slice(1), operator)), [operator]);
   const router = useRouter();
@@ -86,6 +87,10 @@ export function CommandPalette({ scope, operator = false }: { scope: ChannelScop
   // Every href below is a section path. The channel comes from the URL you are
   // already on, so a jump never quietly changes which channel you are viewing.
   const path = useChannelPath();
+  const destination = useCallback((href: string) => {
+    const workspaceHref = path(href);
+    return ownerCommand ? ownerChannelHref(workspaceHref) : workspaceHref;
+  }, [ownerCommand, path]);
   const { canGoBack, goBack } = useNavigation();
   const [open, setOpen] = useState(false);
   const [help, setHelp] = useState(false);
@@ -173,7 +178,7 @@ export function CommandPalette({ scope, operator = false }: { scope: ChannelScop
         if (target) {
           e.preventDefault();
           // Out of (or into) the editor's project page by a full load (lib/editor-nav.ts).
-          navigate(path(target.href), router);
+          navigate(destination(target.href), router);
         }
         return;
       }
@@ -192,7 +197,7 @@ export function CommandPalette({ scope, operator = false }: { scope: ChannelScop
       window.removeEventListener("chronos:palette-open", onOpenEvent);
       if (gTimer) clearTimeout(gTimer);
     };
-  }, [loadData, nav, openPalette, path, router]);
+  }, [destination, loadData, nav, openPalette, router]);
 
   // Escape closes either dialog from anywhere inside it and hands focus back to
   // whatever opened it; the palette lands on its search field.
@@ -219,7 +224,7 @@ export function CommandPalette({ scope, operator = false }: { scope: ChannelScop
   function choose(item: Item) {
     setOpen(false);
     if (item.id === BACK_ID) goBack();
-    else navigate(path(item.href), router);
+    else navigate(destination(item.href), router);
   }
 
   function onListKey(e: React.KeyboardEvent) {
