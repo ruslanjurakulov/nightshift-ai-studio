@@ -2711,6 +2711,7 @@ export const uz: Dictionary = {
     targetDuration: "Maqsadli davomiylik",
     schedule: "Jadval",
     scheduleHour: "Chop etish soati (UTC)",
+    scheduleHourInvalid: "0 dan 23 gacha butun soat kiriting yoki maydonni boʻsh qoldiring.",
     scheduleEnabled: "Jadval boʻyicha",
     language: "Til",
     contentRules: "Kontent qoidalari",
