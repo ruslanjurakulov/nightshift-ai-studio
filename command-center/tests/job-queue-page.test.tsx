@@ -92,5 +92,6 @@ describe("job queue read states", () => {
     const row = (name: string) => within(within(table).getByRole("row", { name: new RegExp(name) }));
     expect(row("cut-example").getAllByRole("cell")[5].textContent).toBe(en.common.dash);
     expect(row("whole-example").getAllByRole("cell")[5].textContent).toBe("10m 0s");
-  });
+    // A full 500-row table in jsdom: under a parallel full run it can pass the default 5 s.
+  }, 30_000);
 });

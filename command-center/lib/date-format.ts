@@ -109,7 +109,7 @@ export function formatAgo(value: number, unit: AgoUnit, locale: string | undefin
 /** The "no value" word for a relative time that has no timestamp, in the app's language (the dictionary's common.na). */
 export function naWord(locale: string | undefined): string {
   const l = lang(locale);
-  return l === "ru" ? "Н/Д" : l === "uz" ? "Yoʻq" : "N/A";
+  return l === "ru" ? "Н/Д" : l === "uz" ? "Maʼlumot yoʻq" : "N/A";
 }
 
 /**
