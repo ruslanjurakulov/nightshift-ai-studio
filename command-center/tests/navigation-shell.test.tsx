@@ -361,6 +361,15 @@ describe("credit pill and menu", () => {
     expect(screen.queryByRole("button", { name: /credits menu/i })).toBeNull();
   });
 
+  it("names Usage in the top bar while it belongs to the Credits section", () => {
+    pathname = "/chronos/usage";
+    const { container } = render(withI18n(<Header operator={false} />));
+    const current = [...container.querySelectorAll("[data-customer-topbar] [aria-current=page]")];
+    expect(current.length).toBeGreaterThan(0);
+    expect(current.every(label => label.textContent === en.nav.usage)).toBe(true);
+    expect(sidebarCurrent("/usage")).toBe("credits");
+  });
+
   it("shows the formatted balance and opens a labelled popover with the balance and plan", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
     const pill = screen.getByRole("button", { name: /1,240 credits available/ });
@@ -381,7 +390,7 @@ describe("credit pill and menu", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.querySelectorAll("button, form, input, iframe, select, textarea")).toHaveLength(0);
     const hrefs = Array.from(dialog.querySelectorAll("a")).map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/chronos/credits", "/chronos/usage"]);
+    expect(hrefs).toEqual(["/chronos/credits#credits-page-title", "/chronos/usage#usage-page-title"]);
     expect(within(dialog).getByRole("link", { name: en.shell.addCredits })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: en.shell.usage })).toBeTruthy();
     // Nothing that could open a checkout is even imported.

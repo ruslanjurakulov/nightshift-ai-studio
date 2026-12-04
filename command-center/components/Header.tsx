@@ -5,7 +5,7 @@ import "./shell/studio-appbar.css";
 import "./shell/customer-topbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
-import { PROJECTS } from "@/lib/navigation";
+import { PROJECTS, titleKey } from "@/lib/navigation";
 
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
@@ -120,7 +120,8 @@ export function Header({
   }
 
   if (!operator) {
-    const hereLabel = here && here in t.nav ? t.nav[here as keyof typeof t.nav] : null;
+    const pageKey = here === "credits" && titleKey(pathname) === "usage" ? "usage" : here;
+    const hereLabel = pageKey && pageKey in t.nav ? t.nav[pageKey as keyof typeof t.nav] : null;
     const hasContextPicker = orgs.length >= 2 || channels.length >= 2;
     return (
       <header className="shell-topbar sticky top-0 z-30 px-4 py-2 lg:px-6" data-customer-topbar="">
