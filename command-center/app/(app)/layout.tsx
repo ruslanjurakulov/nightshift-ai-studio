@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { SideNav } from "@/components/SideNav";
 import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { NeuralBackdrop } from "@/components/NeuralBackdrop";
+import { skinOnFor } from "@/lib/skin";
 import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
 import { getChannelContext } from "@/lib/channels-server";
@@ -248,7 +249,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <ShellOffsets />
             {/* One delegated listener for every glass key's pointer highlight (app-glass.css). */}
             <GlassPointer />
-            <NeuralBackdrop dim />
+            {/* Mono behind the login (app/tokens.css): the ground is flat black, so the night footage is not rendered at all. Hiding it
+                with CSS (--backdrop-video-display) still let a phone download the video it never showed. */}
+            {!skinOnFor(headerStore) && <NeuralBackdrop dim />}
             {frame ? (
               <div className="relative z-10 flex min-h-svh flex-col">
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />

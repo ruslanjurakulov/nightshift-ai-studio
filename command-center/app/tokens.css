@@ -22,6 +22,10 @@
    The focus ring is lime, not blue: the primary key is blue, and a blue ring
    would read as "this is the primary" rather than "you are here" (the same
    reasoning as the app's amber ring in globals.css).
+
+   Behind the login these values are overridden by the "Mono" layer below
+   (owner, 4 Dec 2026): black, greys and white, no lime and no blue. What
+   remains here is what a page without the skin paints (/welcome).
    ------------------------------------------------------------------------- */
 
 /* Tailwind names for the same tokens: bg-ds-surface-1, text-ds-muted,
@@ -269,6 +273,166 @@
   --ds-glow-select: 0 0 0 1px rgb(200 255 46 / 0.5), 0 0 18px -2px rgb(200 255 46 / 0.45);
 }
 
+/* ── Mono: the signed-in app (owner, 4 Dec 2026) ─────────────────────────────
+   Behind the login the product is monochrome: a black ground, grey surfaces one step apart, white words, a white primary key
+   with black words, and colour only where it carries a meaning that a word beside it also says (success, warning, danger).
+   It replaces the navy/neon (blue "machine", lime "a person's mark") everywhere <html class="ds-skin"> is set — the signed-in
+   app and /owner, decided by the middleware (lib/skin.ts). The public site, /login and /welcome have no ds-skin, so they keep
+   the --ds-* values above (tests/public-site-look.test.tsx, tests/ds-mono.test.ts).
+
+   Why a layer over the values above, not new values in them: /welcome is public and paints with --ds-* (components/welcome);
+   changing the blocks above would restyle it. Same three theme selectors as above, each one class stronger, so every role is
+   declared for light, prefers-dark and an explicit dark choice (a role declared only under the media query would fall back to
+   light when a viewer picks dark by hand).
+
+   Selection is a grey capsule (white at 10% on dark, a grey fill on paper) with white words or a filled glyph; focus is a 3px
+   ring 2px outside the element (globals.css :focus-visible). Both are white on dark, so they differ by shape, never by hue.
+   The capsule alone is 1.2–1.4:1 on its ground, under WCAG 1.4.11's 3:1, so a chosen item also changes its words or glyph from
+   grey (#8e8e93, 4.3:1 on surface-2) to white (13.9:1): that change, not the fill, is the state a reader can see.
+
+   Contrast, computed (tests/ds-mono.test.ts):
+   dark  — --ds-text-2, rgb(235 235 245 / 0.6), composited: 6.36 on #000, 5.95 on #1c1c1e, 5.27 on #2c2c2e, 4.59 on #3a3a3c.
+           --ds-muted #98989d: 7.31 / 5.93 / 4.85 (3.95 on #3a3a3c, the pressed/tooltip step, where only --ds-text sits).
+           The brief's text-3 (white-grey at 0.30) is 2.3–2.5:1 and fails AA as words, so placeholders and captions use --ds-muted.
+           --ds-border-strong #7c7c80 (a field's or key's edge where the boundary matters): 5.05 / 4.09 / 3.35.
+           --ds-border is the decorative hairline (white at 0.10); it is never the only thing that shows a control.
+           --ds-danger #ff6961 as words 7.45 / 6.03 / 4.94; the destructive key #ff453a takes black words, 6.16.
+   light — --ds-text-2 #545458: 6.75 on #f2f2f7, 7.54 on #fff, 6.00 on #e5e5ea, 4.95 on #d1d1d6. The iOS value,
+           rgb(60 60 67 / 0.6), is 3.29 on #f2f2f7 and fails AA, so it is the opaque equivalent at about 0.85.
+           --ds-muted #636366: 5.37 / 5.99 / 4.77. --ds-border-strong #767680: 4.03 / 4.49 / 3.58. */
+:root.ds-skin,
+:root.ds-skin[data-theme="light"],
+.ds-skin [data-theme-scope="light"] {
+  --ds-bg: #f2f2f7;
+  --ds-surface-1: #ffffff;
+  --ds-surface-2: #e5e5ea;
+  --ds-surface-3: #d1d1d6;
+  --ds-border: rgb(0 0 0 / 0.1);
+  --ds-border-strong: #767680;
+  --ds-text: #000000;
+  --ds-text-2: #545458;
+  --ds-muted: #636366;
+  --ds-accent: #000000;
+  --ds-accent-hover: #3a3a3c;
+  --ds-accent-solid: #000000;
+  --ds-accent-solid-hover: #2c2c2e;
+  --ds-on-accent: #ffffff;
+  --ds-accent-soft: rgb(118 118 128 / 0.12);
+  --ds-select: #000000;
+  --ds-select-soft: rgb(118 118 128 / 0.16);
+  --ds-on-select: #ffffff;
+  --ds-success: #0a7346;
+  --ds-warning: #7e6100;
+  --ds-danger: #c0263a;
+  --ds-danger-solid: #c0263a;
+  --ds-danger-solid-hover: #a51f31;
+  --ds-on-danger: #ffffff;
+  --ds-danger-soft: rgb(192 38 58 / 0.1);
+  --ds-focus: #000000;
+  --ds-hover: rgb(0 0 0 / 0.05);
+  --ds-scrim: rgb(0 0 0 / 0.4);
+  --ds-veil-rgb: 242, 242, 247;
+  --ds-type-text: #636366;
+  --ds-type-image: #636366;
+  --ds-type-video: #636366;
+  --ds-type-audio: #636366;
+  /* The inactive navigation glyph (components/navigation/nav-glyph.css): 4.0:1 on #f2f2f7, 4.5:1 on #fff. */
+  --mono-glyph-off: #767680;
+  --ds-elev-1: 0 1px 2px rgb(0 0 0 / 0.05);
+  --ds-elev-2: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -12px rgb(0 0 0 / 0.12);
+  --ds-elev-3: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 48px -20px rgb(0 0 0 / 0.2);
+  /* No glow on either theme: a transparent zero shadow, so a rule that lists it beside another shadow stays valid. */
+  --ds-glow-accent: 0 0 0 0 transparent;
+  --ds-glow-select: 0 0 0 0 transparent;
+}
+@media (prefers-color-scheme: dark) {
+  :root.ds-skin:not([data-theme="light"]) {
+    --ds-bg: #000000;
+    --ds-surface-1: #1c1c1e;
+    --ds-surface-2: #2c2c2e;
+    --ds-surface-3: #3a3a3c;
+    --ds-border: rgb(255 255 255 / 0.1);
+    --ds-border-strong: #7c7c80;
+    --ds-text: #ffffff;
+    --ds-text-2: rgb(235 235 245 / 0.6);
+    --ds-muted: #98989d;
+    --ds-accent: #ffffff;
+    --ds-accent-hover: #e5e5ea;
+    --ds-accent-solid: #ffffff;
+    --ds-accent-solid-hover: #e5e5ea;
+    --ds-on-accent: #000000;
+    --ds-accent-soft: rgb(255 255 255 / 0.1);
+    --ds-select: #ffffff;
+    --ds-select-soft: rgb(255 255 255 / 0.1);
+    --ds-on-select: #000000;
+    --ds-success: #30d158;
+    --ds-warning: #ffd60a;
+    --ds-danger: #ff6961;
+    --ds-danger-solid: #ff453a;
+    --ds-danger-solid-hover: #ff6961;
+    --ds-on-danger: #000000;
+    --ds-danger-soft: rgb(255 69 58 / 0.14);
+    --ds-focus: #ffffff;
+    --ds-hover: rgb(255 255 255 / 0.06);
+    --ds-scrim: rgb(0 0 0 / 0.6);
+    --ds-veil-rgb: 0, 0, 0;
+    --ds-type-text: #aeaeb2;
+    --ds-type-image: #aeaeb2;
+    --ds-type-video: #aeaeb2;
+    --ds-type-audio: #aeaeb2;
+    --mono-glyph-off: #8e8e93;
+    --ds-elev-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3);
+    --ds-elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+    --ds-elev-3: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 48px -20px rgb(0 0 0 / 0.8);
+    --ds-glow-accent: 0 0 0 0 transparent;
+    --ds-glow-select: 0 0 0 0 transparent;
+  }
+}
+/* The Studio chat keeps a black ground even in the light app theme. */
+.ds-skin .ns-ai-dock,
+:root.ds-skin[data-theme="dark"],
+.ds-skin [data-theme-scope="dark"] {
+  --ds-bg: #000000;
+  --ds-surface-1: #1c1c1e;
+  --ds-surface-2: #2c2c2e;
+  --ds-surface-3: #3a3a3c;
+  --ds-border: rgb(255 255 255 / 0.1);
+  --ds-border-strong: #7c7c80;
+  --ds-text: #ffffff;
+  --ds-text-2: rgb(235 235 245 / 0.6);
+  --ds-muted: #98989d;
+  --ds-accent: #ffffff;
+  --ds-accent-hover: #e5e5ea;
+  --ds-accent-solid: #ffffff;
+  --ds-accent-solid-hover: #e5e5ea;
+  --ds-on-accent: #000000;
+  --ds-accent-soft: rgb(255 255 255 / 0.1);
+  --ds-select: #ffffff;
+  --ds-select-soft: rgb(255 255 255 / 0.1);
+  --ds-on-select: #000000;
+  --ds-success: #30d158;
+  --ds-warning: #ffd60a;
+  --ds-danger: #ff6961;
+  --ds-danger-solid: #ff453a;
+  --ds-danger-solid-hover: #ff6961;
+  --ds-on-danger: #000000;
+  --ds-danger-soft: rgb(255 69 58 / 0.14);
+  --ds-focus: #ffffff;
+  --ds-hover: rgb(255 255 255 / 0.06);
+  --ds-scrim: rgb(0 0 0 / 0.6);
+  --ds-veil-rgb: 0, 0, 0;
+  --ds-type-text: #aeaeb2;
+  --ds-type-image: #aeaeb2;
+  --ds-type-video: #aeaeb2;
+  --ds-type-audio: #aeaeb2;
+  --mono-glyph-off: #8e8e93;
+  --ds-elev-1: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3);
+  --ds-elev-2: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --ds-elev-3: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 0 0 1px rgb(255 255 255 / 0.1), 0 24px 48px -20px rgb(0 0 0 / 0.8);
+  --ds-glow-accent: 0 0 0 0 transparent;
+  --ds-glow-select: 0 0 0 0 transparent;
+}
+
 /* ── The skin: the whole product in the --ds look ────────────────────────────
    <html class="ds-skin"> (app/layout.tsx). Every screen still paints with the older names (--ns-*, --st-*, --color-*,
    --studio-*, --cta-*, the glass key); under the skin those names point at the --ds-* values, so sign-in, welcome, the app
@@ -299,12 +463,13 @@
   --ns-cta-price: var(--ds-on-accent);
   --ns-lit-hover: var(--ds-accent-solid-hover);
   --ns-lit-edge: var(--ds-accent-solid);
-  --ns-lit-glow: rgb(47 139 255 / 0.5);
+  --ns-lit-glow: transparent;
   --ns-act: var(--ds-accent);
   --ns-act-ink: var(--ds-accent);
   --ns-act-soft: var(--ds-accent-soft);
-  --ns-warm: var(--ds-select-soft);
-  --ns-cool: var(--ds-accent-soft);
+  /* The page's warm and cool corner washes (app-redesign.css): none in mono. */
+  --ns-warm: transparent;
+  --ns-cool: transparent;
   --ns-hover: var(--ds-hover);
   --ns-select: var(--ds-select-soft);
   --ns-scrim: var(--ds-scrim);
@@ -320,7 +485,7 @@
   --st-lit-hover: var(--ds-accent-solid-hover);
   --st-lit-fg: var(--ds-on-accent);
   --st-lit-edge: var(--ds-accent-solid);
-  --st-lit-glow: rgb(47 139 255 / 0.5);
+  --st-lit-glow: transparent;
   --st-act: var(--ds-accent);
   --st-act-ink: var(--ds-accent);
   --st-focus-gap: var(--ds-bg);
@@ -341,15 +506,31 @@
   --color-hover: var(--ds-hover);
   --color-active: var(--ds-select-soft);
   --color-accent-soft: var(--ds-accent-soft);
-  --glow-primary: rgb(47 139 255 / 0.22);
-  --atmos-1: rgb(47 139 255 / 0.08);
+  /* Mono: no coloured light behind the login. The atmosphere and glows go flat; the ground is the ground. */
+  --glow-primary: transparent;
+  --atmos-1: transparent;
+  --atmos-2: transparent;
+  /* The night footage behind the app (NeuralBackdrop): the ground is flat black in mono. */
+  --backdrop-video-display: none;
+  --backdrop-glow: none;
+  --cta-sheen: none;
+  --cta-glow: none;
+  --cta-glow-hover: none;
   --shadow-elevated: var(--ds-elev-3);
   --backdrop-base: var(--ds-bg);
   --veil-rgb: var(--ds-veil-rgb);
   --backdrop-dim: color-mix(in srgb, var(--ds-bg) 62%, transparent);
-  --ns-grid: color-mix(in srgb, var(--ds-text) 4.5%, transparent);
-  --grid-line: color-mix(in srgb, var(--ds-text) 3.5%, transparent);
+  /* The page ground's faint 48px grid (app-redesign.css main::before, .grid-bg): none in mono, the ground is the ground. The
+     Studio canvas keeps its own working dot grid (--dot, studio-canvas.css .cv-stage), which is a tool, not decoration. */
+  --ns-grid: transparent;
+  --grid-line: transparent;
   --ns-lamp-off: var(--ds-border-strong);
+  /* Film (a frame's rebate, the channel mark, a stage waiting for its picture) is black in both themes, so what is printed on
+     it is a fixed light grey, not a theme role: --ds-text-2 turns dark grey on paper and would vanish on the black. The edge
+     print was the old amber (#ffa940) and showed as orange tile headers in the Library. #aeaeb2 is 9.0:1 on #000. */
+  --ns-film: #000000;
+  --ns-on-film: #ffffff;
+  --ns-edge-print: #aeaeb2;
   --color-idle: var(--ds-muted);
   --shell-bg: var(--ds-surface-1);
   --shell-border: var(--ds-border);
@@ -360,25 +541,50 @@
   --studio-cta-bg: var(--ds-accent-solid);
   --studio-cta-fg: var(--ds-on-accent);
   --studio-dock-bg: color-mix(in srgb, var(--ds-surface-1) 94%, transparent);
-  /* The glass primary key (app/glass.css): the Studio canvas's own blue glass, white words >= 4.7:1. */
-  --glass-primary: rgb(26 95 208 / 0.95);
-  --glass-primary-fg: #ffffff;
-  --glass-primary-edge-hi: #57a2ff;
-  --glass-primary-edge-lo: #0d3f96;
-  --glass-primary-glow: 0 1px 2px rgb(13 63 150 / 0.3), 0 8px 20px -8px rgb(47 139 255 / 0.6);
-  --glass-sheen: rgb(47 139 255 / 0.07);
-  /* The public site's product stage, a dark box in either theme. */
-  --nx-stage: #0f1626;
-  --nx-stage-edge: rgb(80 140 220 / 0.18);
-  --nx-stage-text: #e6eefc;
-  --nx-stage-dim: #a9b8d4;
-  --nx-stage-act: #57a2ff;
-  --nx-stage-amber: #c8ff2e;
-  --nx-stage-go: #3dff8a;
+  /* The glass keys (app/glass.css): the primary is the white key with black words (black with white on paper), the
+     danger key the danger token; no tinted sheen and no coloured glow under the skin. */
+  --glass-primary: var(--ds-accent-solid);
+  --glass-primary-fg: var(--ds-on-accent);
+  --glass-primary-gloss: transparent;
+  --glass-primary-sheen: transparent;
+  --glass-primary-edge-hi: var(--ds-accent-solid);
+  --glass-primary-edge-lo: var(--ds-accent-solid);
+  --glass-primary-glow: var(--ds-elev-1);
+  --glass-danger: var(--ds-danger-solid);
+  --glass-danger-fg: var(--ds-on-danger);
+  --glass-danger-sheen: transparent;
+  --glass-danger-edge-hi: var(--ds-danger-solid);
+  --glass-danger-edge-lo: var(--ds-danger-solid);
+  --glass-danger-glow: var(--ds-elev-1);
+  --glass-sheen: transparent;
+  --glass-select: var(--ds-select-soft);
+  /* The quiet glass key (app/glass.css, app/(app)/app-glass.css) is a flat key in mono: surface-1 with the hairline, no
+     specular band, no two-tone rim, no frosted backdrop. A chip keeps its own >= 3:1 edge (app-glass.css .ns-chip). */
+  --glass-tint: var(--ds-surface-1);
+  --glass-tint-hover: var(--ds-surface-2);
+  --glass-tint-strong: var(--ds-surface-1);
+  --glass-solid: var(--ds-surface-1);
+  --glass-gloss: transparent;
+  --glass-rim-hi: transparent;
+  --glass-rim-lo: transparent;
+  --glass-edge-hi: var(--ds-border);
+  --glass-edge-lo: var(--ds-border);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-shadow: 0 0 0 0 transparent;
+  --glass-shadow-hover: 0 0 0 0 transparent;
+  /* The public site's product stage, where the app shows one: a dark box in either theme, in the app's grey. */
+  --nx-stage: #1c1c1e;
+  --nx-stage-edge: rgb(255 255 255 / 0.1);
+  --nx-stage-text: #ffffff;
+  --nx-stage-dim: rgb(235 235 245 / 0.6);
+  --nx-stage-act: #ffffff;
+  --nx-stage-amber: #ffffff;
+  --nx-stage-go: #30d158;
 }
-/* The sign-in aside's glow was amber; under the skin it is the electric blue. */
+/* The sign-in aside's glow: none behind the login (mono). /login itself has no skin and keeps its own. */
 .ds-skin .nx .st-auth-aside {
-  background-image: radial-gradient(80% 50% at 50% -10%, rgb(47 139 255 / 0.22), transparent 70%);
+  background-image: none;
 }
 /* Headings set in a display role take the display face under the skin; body text stays Onest. */
 .ds-skin :is(.t-hero, .st-h1, .nx-h1, .st-h2, .nx-h2, .g5-h) {
@@ -414,7 +620,7 @@
    <button class="ds-btn ds-btn--primary"> … or components/ds/Button.tsx.
    Variants: --primary (one per view), --secondary, --quiet, --danger; shape
    --icon; size --sm / --lg. States: hover, :active (press .97 over 120 ms),
-   :focus-visible (a 3px lime ring, 2px off the key), :disabled / [aria-disabled],
+   :focus-visible (a 3px --ds-focus ring, 2px off the key; white behind the login), :disabled / [aria-disabled],
    [aria-busy="true"] (spinner + the label kept for the reader). */
 .ds-btn {
   --_bg: transparent;
@@ -588,8 +794,8 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); min-height: 96
 
 /* ── Chips ───────────────────────────────────────────────────────────────────
    A filter or a choice: <button class="ds-chip" aria-pressed="true">. The
-   lime ring is "a person picked this" — the same lime as the Studio's
-   selection. data-type="text|image|video|audio" adds the type's dot. */
+   --ds-select edge over the soft fill is "a person picked this" — behind the
+   login a white edge on a grey capsule, with the words going from grey to white. data-type="text|image|video|audio" adds the type's dot. */
 .ds-chip {
   display: inline-flex;
   align-items: center;
@@ -665,8 +871,10 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); min-height: 96
   box-shadow: var(--ds-elev-1);
   transition: transform var(--ds-dur-panel) var(--ds-ease-out), background-color var(--ds-dur-panel) var(--ds-ease-out);
 }
-.ds-toggle[aria-checked="true"] { background: var(--ds-accent-solid); border-color: var(--ds-accent-solid); }
-.ds-toggle[aria-checked="true"]::after { transform: translateX(18px); background: var(--ds-on-accent); }
+/* On is a person's choice: the selection colour, the one "on" colour of every switch in the app (SYSTEM.md §4), with the thumb in
+   the ink made for it — behind the login a white track with a black thumb (black and white on paper), the iOS switch in mono. */
+.ds-toggle[aria-checked="true"] { background: var(--ds-focus); border-color: var(--ds-focus); }
+.ds-toggle[aria-checked="true"]::after { transform: translateX(18px); background: var(--ds-on-select); }
 .ds-toggle:disabled,
 .ds-toggle[aria-disabled="true"] { cursor: not-allowed; opacity: 0.5; }
 /* A switch is small; on a touch screen its hit area grows to 44 without changing how it looks. */
@@ -839,3 +1047,20 @@ textarea.ds-input { padding: var(--ds-space-3) var(--ds-space-4); min-height: 96
   to { opacity: 1; transform: none; }
 }
 }
+
+/* ── Mono components (behind the login) ─────────────────────────────────────
+   In the components layer like the keys themselves, so a Tailwind utility passed in className still wins. */
+@layer components {
+  /* An icon key is a 44px circle on surface-1, a hairline and a faint top highlight; its ~20px glyph is what identifies it
+     (white on #1c1c1e, 17:1), since a #1c1c1e disc on #000 is only 1.2:1. */
+  .ds-skin .ds-btn--icon { border-radius: 50%; }
+  .ds-skin .ds-btn--icon:is(.ds-btn--secondary, .ds-btn--quiet) {
+    --_bg: var(--ds-surface-1);
+    --_bg-hover: var(--ds-surface-2);
+    --_edge: var(--ds-border);
+    --_fg: var(--ds-text);
+    --_shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+}
+/* Unlayered, like the ring it corrects: the key's focus rule above rounds its ring to the key's 12px corners. */
+.ds-skin .ds-btn--icon:focus-visible { border-radius: 50%; }

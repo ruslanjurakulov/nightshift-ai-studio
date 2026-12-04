@@ -1,0 +1,21 @@
+/* The navigation glyphs (NavGlyph.tsx). Behind the login a section at rest is the regular weight in the inactive grey, the
+   current one the filled weight in the text colour: the weight and the grey-to-white step say "you are here" where the
+   capsule behind it (1.2-1.4:1) cannot carry the state alone (WCAG 1.4.11). --mono-glyph-off is set by the mono layer in
+   app/tokens.css: #8e8e93 on black (6.4:1, 4.3:1 on #2c2c2e), #767680 on paper (4.0:1 on #f2f2f7). */
+.nav-glyph { flex: none; }
+.ds-skin .nav-glyph[data-variant="regular"] { color: var(--mono-glyph-off, #8e8e93); }
+.ds-skin .nav-glyph[data-variant="filled"] { color: var(--ds-text); }
+@media (forced-colors: active) {
+  .ds-skin .nav-glyph { color: CanvasText; }
+}
+
+/* ── The bars and rails that show the glyphs, in mono ──────────────────────
+   The phone bar shows glyphs only (the names stay in the links for screen readers and voice control), centred in a 56px
+   key; the current one sits in the grey capsule (the shared plate, components/motion: the current tab's icon is always its
+   host, so no rule here paints a second capsule) and is the filled white weight. */
+.ds-skin .ns-tabbar { background: var(--ds-bg); border-top-color: var(--ds-border); }
+.ds-skin .ns-tab { justify-content: center; min-height: 3.5rem; padding-bottom: 0; }
+.ds-skin .ns-tab-icon { height: 2.5rem; width: 3.5rem; border-radius: 999px; }
+/* The rail's current section: the capsule alone, no coloured bar at its edge. */
+.ds-skin .side-link[data-active="true"] { background: var(--ds-select-soft); }
+.ds-skin .side-link[data-active="true"]::before { content: none; }

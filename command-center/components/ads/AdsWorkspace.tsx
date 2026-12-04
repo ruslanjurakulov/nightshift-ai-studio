@@ -523,7 +523,7 @@ function ConceptCard({
     <li>
       <article className="ads-concept" data-status={concept.status} aria-labelledby={headingId}>
         <div className="ads-meta">
-          <Chip plain tone={concept.status === "approved" ? "lit" : concept.status === "archived" ? "warn" : undefined}>
+          <Chip plain tone={concept.status === "approved" ? "status" : concept.status === "archived" ? "warn" : undefined}>
             {ta.status[concept.status]}
           </Chip>
           <Chip plain>{ta.kind[concept.kind]}</Chip>
