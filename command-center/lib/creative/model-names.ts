@@ -41,6 +41,7 @@ export const REGISTRY_NAMES: Readonly<Record<string, string>> = {
   "grok-imagine-image-2.0": "Grok Imagine Image 2.0",
   "grok-imagine-video-1.5": "Grok Imagine Video 1.5",
   "grok-imagine-video-1.5-lite": "Grok Imagine Video 1.5 Lite",
+  "grok-imagine-video-edit": "Grok Imagine Video Edit · MP4 · ≤720p",
   "grounded-image-1.0": "Grounded Image 1.0",
   "happyhorse-1.1": "HappyHorse 1.1",
   "ideogram-3": "Ideogram 3",

@@ -30,8 +30,10 @@ vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => null }));
 
+import { resetCreditsLive, seedCredits } from "@/lib/credits-live";
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries } from "@/lib/i18n";
+import { GenerateSection } from "@/components/studio/GenerateSection";
 import { GeneratePanel } from "@/components/studio/GeneratePanel";
 import {
   CREATIVE_CAPABILITIES,
@@ -146,12 +148,19 @@ const OTHER: StudioModel = { id: "up", displayName: "Upscaler", capabilities: ["
 
 let quotes: Array<Record<string, unknown>>;
 let creates: Array<Record<string, unknown>>;
+let truncateNextCreate: boolean;
+let replayJob: Record<string, unknown> | null;
+let readJob: Record<string, unknown> | null;
 beforeEach(() => {
   quotes = [];
+  replayJob = null;
+  readJob = null;
   creates = [];
+  truncateNextCreate = false;
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
+      if (url === `/api/media/${VID}`) return json({ asset: { kind: "video", durationS: 4 }, urls: { proxy: `/api/media/file/${VID}/proxy` } });
       if (url.startsWith("/api/media")) return json(libraryBody);
       if (url === "/api/creative/quote") {
         quotes.push(JSON.parse(String(init?.body)));
@@ -159,8 +168,13 @@ beforeEach(() => {
       }
       if (url === "/api/creative/jobs" && init?.method === "POST") {
         creates.push(JSON.parse(String(init.body)));
-        return json({ job: { id: "j1" } }, 201);
+        if (truncateNextCreate) {
+          truncateNextCreate = false;
+          return new Response("{", { status: 201 });
+        }
+        return replayJob ? json({ job: replayJob, replay: true }) : json({ job: { id: "j1" } }, 201);
       }
+      if (url === "/api/creative/jobs/j1" || url === `/api/creative/jobs/${PIC}`) return json({ job: readJob ?? replayJob });
       if (url.startsWith("/api/creative/jobs")) return json({ jobs: [] });
       if (url.startsWith("/api/style-kits")) return json({ error: "not_available" }, 503);
       return json({}, 404);
@@ -169,6 +183,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetCreditsLive();
   vi.unstubAllGlobals();
 });
 
@@ -366,8 +381,8 @@ describe("pinned to 0100", () => {
       expect(CAPABILITIES as readonly string[]).toContain(c);
       expect(REGISTRY_CAPABILITIES as readonly string[]).toContain(c);
     }
-    // No new param key: 0100 reuses prompt and aspect_ratio (the 18th, image_size, is 0208's: tests/test_geo_gate_image_size_migration.py).
-    expect(PARAM_KEYS.filter((k) => k !== "image_size")).toHaveLength(17);
+    // 0100 reuses the existing keys. Later migrations added image_size (0208), source_range_ms (0259) and editor_cut (0260).
+    expect(PARAM_KEYS.filter((k) => k !== "image_size" && k !== "source_range_ms" && k !== "editor_cut")).toHaveLength(17);
   });
 
   it("the price is the video's seconds from the database, never the params", () => {
@@ -460,6 +475,156 @@ const start = (capability: "video_edit" | "video_reframe" | "video_remove_bg", m
 });
 
 describe("the composer", () => {
+  it("previews the quoted cut and checks replacement videos against their whole length", async () => {
+    render(withI18n(<GeneratePanel orgId={ORG} models={[{ ...EDITOR, maxSourceSeconds: 8 }]}
+      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], prompt: "warm light" })} desk="enhance" />));
+    const preview = await screen.findByRole("button", { name: t.improveAi.previewCut });
+    fireEvent.click(preview);
+    const player = screen.getByLabelText(t.improveAi.previewCut, { selector: "video" });
+    expect(player.getAttribute("src")).toBe(`/api/media/file/${LONG}/original#t=6.5,9`);
+    fireEvent.error(player);
+    expect(screen.getByText(t.improveAi.previewFailed)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t.gen.sourceRetry }));
+    await screen.findByLabelText(t.improveAi.previewCut, { selector: "video" });
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    expect(screen.getByText(t.improveAi.changeCutSource)).toBeTruthy();
+    expect((screen.getByRole("radio", { name: /keynote.mov/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("radio", { name: /promo.mp4/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(creates).toHaveLength(0);
+  });
+
+  it("replays an interrupted success response for the same cut after reopening Studio", async () => {
+    const initial = start("video_edit", "v-edit", {
+      sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:scene3`, prompt: "Warm lighting",
+    });
+    const onCreated = vi.fn();
+    const panel = () => withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" onCreated={onCreated}
+      editorContext={{ project: ORG, target: { id: "scene3", source: LONG, inS: 6.5, outS: 9, offsetMs: 325 } }} />);
+    const retry = () => screen.findByRole("button", { name: "Retry edit · 7 credits" });
+    const mounted = render(panel());
+    truncateNextCreate = true;
+    fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+    await screen.findByText(t.improveAi.retryUnconfirmed);
+    expect((await retry()).textContent).toContain(t.improveAi.retryEdit);
+    expect(onCreated).not.toHaveBeenCalled();
+    mounted.unmount();
+    // The first request used the last available credits. The server returns its completed result.
+    seedCredits(ORG, { balance: 7, reserved: 7, available: 0 });
+    replayJob = { id: "j1", status: "completed", capability: "video_edit", params: creates[0].params, result_asset_ids: [VID] };
+    render(panel());
+    fireEvent.click(await retry());
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "j1" }));
+    const link = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
+    expect(screen.queryByRole("button", { name: "Generate · 7 credits" })).toBeNull();
+    const href = new URL(link.getAttribute("href")!, "https://localhost");
+    expect(href.pathname).toMatch(new RegExp(`/editor/${ORG}$`));
+    expect(Object.fromEntries(href.searchParams)).toEqual({ add: VID, clip: "scene3:6.5:9", source: LONG, offset: "325", segment: "1" });
+    expect(creates).toHaveLength(2);
+    expect(creates[0].idempotency_key).toBeTruthy();
+    expect(creates[1]).toEqual(creates[0]);
+  });
+
+  it.each([["queued", "scene3"], ["completed", "anotherCut"]])(
+    "acknowledges the existing %s job for %s without offering an unrelated result", async (status, clip) => {
+      const initial = start("video_edit", "v-edit", {
+        sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:scene3`, prompt: "Warm lighting",
+      });
+      replayJob = { id: "j1", capability: "video_edit", status, result_asset_ids: [VID],
+        params: { editor_cut: `${ORG}:${clip}`, source_asset_id: LONG, source_range_ms: [6500, 9000] } };
+      render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" />));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+      await screen.findByText(t.improveAi.editRecovered);
+      expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+    },
+  );
+
+  it.each([["j1", "completed"], ["j2", "completed"], ["j1", "failed"]])(
+    "tracks the acknowledged job when a status read returns %s / %s", async (id, status) => {
+      const params = { editor_cut: `${ORG}:scene3`, source_asset_id: LONG, source_range_ms: [6500, 9000] };
+      const initial = start("video_edit", "v-edit", {
+        sourceId: LONG, sourceRange: [6500, 9000], editorCut: params.editor_cut, prompt: "Warm lighting",
+      });
+      replayJob = { id: "j1", capability: "video_edit", status: "queued", params, result_asset_ids: [] };
+      readJob = { ...replayJob, id, status, result_asset_ids: [VID] };
+      render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]} initial={initial} desk="enhance" />));
+      fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+      if (id === "j1" && status === "completed") {
+        expect(await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeTruthy();
+      } else {
+        await screen.findByText(id === "j2" ? t.regionEdit.jobStale : t.gen.reasons.generic, { exact: false });
+        expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+      }
+      expect(creates).toHaveLength(1);
+    },
+  );
+
+  it("reopens an acknowledged cut by id before quoting and requires a separate press for a new edit", async () => {
+    const target = { id: "scene3", source: LONG, inS: 6.5, outS: 9, offsetMs: 225 };
+    const params = { source_asset_id: LONG, source_range_ms: [6500, 9000], editor_cut: `${ORG}:scene3` };
+    const initial = start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], editorCut: params.editor_cut, prompt: "Warm lighting" });
+    const page = (id: string | null) => withI18n(<GenerateSection orgId={ORG} models={[EDITOR]} initial={initial}
+      desk="enhance" project={ORG} returnTarget={target} resumeJobId={id} />);
+    history.replaceState(null, "", "/chronos/create?offset=225");
+    replayJob = { id: PIC, org_id: ORG, capability: "video_edit", status: "queued", params, result_asset_ids: [] };
+    const mounted = render(page(null));
+    fireEvent.click(await screen.findByRole("button", { name: "Generate · 7 credits" }));
+    await screen.findByRole("button", { name: t.improveAi.newCutEdit });
+    expect(new URL(location.href).searchParams.get("cut_job")).toBe(PIC);
+    mounted.unmount();
+    const quotesBeforeReload = quotes.length;
+    readJob = { ...replayJob, status: "completed", result_asset_ids: [VID], charged_credits: 5, params: { ...params, prompt: "Soft amber light" } };
+    render(page(PIC));
+    const review = await screen.findByRole("link", { name: t.improveAi.reviewOriginalCut });
+    expect(new URL(review.getAttribute("href")!, location.origin).searchParams.get("offset")).toBe("225");
+    expect(screen.getByText("Soft amber light")).toBeTruthy();
+    const player = await screen.findByLabelText(t.improveAi.resultPreview);
+    expect(player.getAttribute("src")).toBe(`/api/media/file/${VID}/proxy#t=0,2.5`);
+    fireEvent.error(player);
+    fireEvent.click(screen.getByRole("button", { name: t.gen.sourceRetry }));
+    await screen.findByLabelText(t.improveAi.resultPreview);
+    expect(screen.queryByTestId("gen-canvas")).toBeNull();
+    expect(quotes).toHaveLength(quotesBeforeReload);
+    fireEvent.click(screen.getByRole("button", { name: t.improveAi.newCutEdit }));
+    await screen.findByRole("button", { name: "Generate · 7 credits" });
+    expect(screen.getByDisplayValue("Soft amber light")).toBeTruthy();
+    expect(location.search).toBe("?offset=225");
+    expect(creates).toHaveLength(1);
+    history.replaceState(null, "", "/");
+  });
+
+  it.each([
+    ["another org", VID, ORG, "scene3"],
+    ["another project", ORG, VID, "scene3"],
+    ["another clip", ORG, ORG, "scene2"],
+  ])(
+    "does not offer an asset when a saved job belongs to %s", async (_, org, project, clip) => {
+      const target = { id: "scene3", source: LONG, inS: 6.5, outS: 9 };
+      readJob = { id: PIC, org_id: org, status: "completed", capability: "video_edit", result_asset_ids: [VID],
+        params: { editor_cut: `${project}:${clip}`, source_asset_id: LONG, source_range_ms: [6500, 9000], prompt: "Unrelated edit" } };
+      render(withI18n(<GenerateSection orgId={ORG} models={[]} project={ORG} returnTarget={target} desk="enhance" resumeJobId={PIC} />));
+      await screen.findByText(t.regionEdit.jobGone);
+      expect(screen.queryByText("Unrelated edit")).toBeNull();
+      expect(screen.queryByRole("link", { name: t.improveAi.reviewOriginalCut })).toBeNull();
+      expect(creates).toHaveLength(0);
+    },
+  );
+
+  it("restores the original trim and quote when reselecting the timeline source", async () => {
+    const prompt = "warm light";
+    render(withI18n(<GeneratePanel orgId={ORG} models={[EDITOR]}
+      initial={start("video_edit", "v-edit", { sourceId: LONG, sourceRange: [6500, 9000], editorCut: `${ORG}:cut`, prompt })} desk="enhance" />));
+    await screen.findByRole("button", { name: t.improveAi.previewCut });
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    fireEvent.click(screen.getByRole("radio", { name: /promo.mp4/ }));
+    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: VID, prompt }));
+    expect(screen.queryByRole("button", { name: t.improveAi.previewCut })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t.gen.videoChange }));
+    fireEvent.click(screen.getByRole("radio", { name: /keynote.mov.*6.5–9/ }));
+    await waitFor(() => expect(quotes.at(-1)?.params).toEqual({ source_asset_id: LONG, source_range_ms: [6500, 9000], editor_cut: `${ORG}:cut`, prompt }));
+    expect(screen.getByRole("button", { name: t.improveAi.previewCut })).toBeTruthy();
+    expect(creates).toHaveLength(0);
+  });
+
   it("while no model is proven and priced: says so plainly and asks for nothing", async () => {
     render(withI18n(<GeneratePanel orgId={ORG} models={[OTHER]} desk="enhance" />));
     for (const c of VIDEO_OP_CAPABILITIES) {

@@ -23,9 +23,11 @@ import { readCustomerModels, readOperatorModels } from "@/lib/server/model-disco
 import { coerceAdminModels, coerceModelTermsAcceptances, latestProbes } from "@/lib/models-admin";
 import { filtersFromQuery, showsProvider } from "@/lib/models-discovery";
 import { providerLabels } from "@/lib/server/provider-names";
-import { getChannelContext } from "@/lib/channels-server";
-import { channelPath } from "@/lib/channels";
+import { getChannelPath } from "@/lib/channels-path-server";
+import { ownerToolAt } from "@/lib/owner-console/tool-routes";
 import { getOrgContext } from "@/lib/orgs-server";
+import { ownerAccess } from "@/lib/server/owner-analytics";
+import { HubLink } from "@/components/models-hub/HubLink";
 import styles from "@/components/models/ModelDiscovery.module.css";
 import "../../app-pages-g2.css";
 
@@ -67,7 +69,9 @@ export default async function ModelsPage({
   // What the default (browse) view DRAWS: the whole registry, provider names and the views bar only in the Owner account. The
   // owner's User account browses exactly what a customer does (lib/server/owner-view). The ?view= tools below keep the real
   // role: they are the owner's tools, opened from the Owner Console, and each is checked again on the server.
-  const asOperator = await viewingAsOperator();
+  const path = await getChannelPath();
+  const modelsHref = path("/models");
+  const asOperator = operator && (ownerToolAt(modelsHref) === "/models" || await viewingAsOperator());
   const q = await searchParams;
   const manage = operator && q.view === "manage";
   const switchView = operator && q.view === "switch";
@@ -81,7 +85,9 @@ export default async function ModelsPage({
   // The owner's switches (0124): the view exists only for the platform owner and only while the server variable is on (dark otherwise).
   const switchOn = modelSwitchOn();
   const isOwner = switchOn && platformOwner;
-  const { slug } = await getChannelContext();
+  // The Owner Console's Models hub answers the 404 to anyone but the platform owner (owner_analytics_is_owner), so only the
+  // owner is shown the way there; an admin who is not the owner, or a customer, never sees the line. Asked of an operator only.
+  const hubOwner = operator && (await ownerAccess()) === "owner";
 
   const header = (
     <PageHeader
@@ -91,26 +97,32 @@ export default async function ModelsPage({
     />
   );
   // The operator's two views: the catalog, and the availability switches.
-  const views = asOperator || manage || switchView || budgetView ? (
+  const viewsNav = asOperator || manage || switchView || budgetView ? (
     <nav aria-label={c.viewsLabel} className={styles.views}>
-      <Link href={channelPath(slug, "/models")} aria-current={manage || switchView || budgetView ? undefined : "page"}>
+      <Link href={modelsHref} aria-current={manage || switchView || budgetView ? undefined : "page"}>
         {c.viewBrowse}
       </Link>
-      <Link href={`${channelPath(slug, "/models")}?view=manage`} aria-current={manage ? "page" : undefined}>
+      <Link href={`${modelsHref}?view=manage`} aria-current={manage ? "page" : undefined}>
         {c.viewManage}
       </Link>
       {isOwner && (
-        <Link href={`${channelPath(slug, "/models")}?view=switch`} aria-current={switchView ? "page" : undefined}>
+        <Link href={`${modelsHref}?view=switch`} aria-current={switchView ? "page" : undefined}>
           {t.modelSwitch.viewSwitch}
         </Link>
       )}
       {platformOwner && (
-        <Link href={`${channelPath(slug, "/models")}?view=budget`} aria-current={budgetView ? "page" : undefined}>
+        <Link href={`${modelsHref}?view=budget`} aria-current={budgetView ? "page" : undefined}>
           {t.modelBudget.viewBudget}
         </Link>
       )}
     </nav>
   ) : null;
+  const views = viewsNav && hubOwner ? (
+    <>
+      {viewsNav}
+      <HubLink label={t.modelsHub.links.hub} model={typeof q.model === "string" ? q.model : null} />
+    </>
+  ) : viewsNav;
   const note = (text: string) => (
     <div className="rhythm ns-open">
       {header}
@@ -229,6 +241,7 @@ export default async function ModelsPage({
           prices={priceList}
           terms={termsState}
           platformOwner={platformOwner}
+          hubLinks={hubOwner}
         />
       </div>
     );

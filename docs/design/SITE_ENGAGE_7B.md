@@ -103,4 +103,4 @@ opened, every audience tab opened, targets 44 px on phones.
   speck under a letter is not counted. The hero card's and /mcp phone card's pills were flagged by the harness and then checked by
   hand (the harness did not make their text transparent there): 7.5:1.
 - /solutions is 342 px longer at 390 (a photograph above each audience's product picture).
-- Older documents (`SITE_ENGAGE*.md`, `SITE_KREA.md`) still describe the AI stills they replaced.
+- Older documents (`SITE_ENGAGE*.md`, `SITE_LEADER_B.md`) still describe the AI stills they replaced.
