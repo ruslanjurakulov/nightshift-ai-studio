@@ -1,0 +1,102 @@
+"use client";
+
+import { ownerToolHref, OWNER_TOOL_SECTIONS, type OwnerToolPath } from "@/lib/owner-console/tool-routes";
+import Link from "next/link";
+import { Bell, Search, ShieldCheck, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { normalizeQuery } from "@/components/media/libraryView";
+import { useI18n } from "@/lib/i18n/context";
+import { OWNER_SECTIONS } from "@/lib/owner-console/nav";
+
+export function OwnerDesktopControls() {
+  const { t } = useI18n();
+  const c = t.ownerConsole;
+  const d = t.ownerAnalytics;
+  const [query, setQuery] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const normalized = normalizeQuery(query);
+  const toolLabels: Record<OwnerToolPath, string> = {
+    "/command-center": c.tools.commandCenter,
+    "/owner-analytics": d.title,
+    "/owner-analytics/users": c.tools.analyticsUsers,
+    "/owner-analytics/usage": c.tools.analyticsUsage,
+    "/owner-analytics/costs": d.tabCosts,
+    "/owner-analytics/runway": d.tabRunway,
+    "/owner-analytics/revenue": c.tools.analyticsRevenue,
+    "/owner-analytics/forecast": d.tabForecast,
+    "/owner-analytics/tax": d.tabTax,
+    "/customers": c.tools.customers,
+    "/providers": c.tools.providers,
+    "/models": c.tools.modelRegistry,
+    "/developers": t.nav.developers,
+    "/model-keys": c.tools.modelKeys,
+    "/margin": c.tools.margin,
+    "/billing": c.tools.billing,
+    "/alerts": c.tools.alerts,
+    "/errors": c.tools.errors,
+    "/logs": c.tools.logs,
+    "/jobs": c.tools.jobs,
+    "/security": c.tools.security,
+    "/audit": c.tools.audit,
+    "/design": t.nav.design,
+  };
+  const sections = OWNER_SECTIONS.map(({ key, href }) => ({ href, label: c.nav[key], group: "" }));
+  const tools = (Object.entries(toolLabels) as [OwnerToolPath, string][]).map(([path, label]) => ({
+    href: ownerToolHref(path),
+    label,
+    group: c.nav[OWNER_TOOL_SECTIONS[path]],
+  }));
+  const pages = normalized
+    ? [...sections, ...tools].filter(({ label, group }) => normalizeQuery(`${label} ${group}`).includes(normalized))
+    : sections;
+
+  return (
+    <div className="oc-header-controls">
+      <button className="oc-icon-control" type="button" aria-label={c.shell.search} aria-haspopup="dialog"
+        title={c.shell.search} onClick={() => dialog.current?.showModal()}>
+        <Search size={16} aria-hidden />
+      </button>
+      <Link className="oc-icon-control" href={ownerToolHref("/alerts")} aria-label={c.tools.alerts} title={c.tools.alerts}>
+        <Bell size={16} aria-hidden />
+      </Link>
+      <Link className="oc-icon-control oc-account-shortcut" href="/owner/settings" aria-label={c.sections.settings.title} title={c.sections.settings.title}>
+        <ShieldCheck size={16} aria-hidden />
+      </Link>
+      <dialog
+        ref={dialog}
+        className="oc-page-search"
+        aria-labelledby="oc-page-search-title"
+        onClose={() => setQuery("")}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.currentTarget.close();
+          }
+        }}
+      >
+        <div className="oc-chart-head">
+          <h2 id="oc-page-search-title" className="oc-h2">{c.shell.search}</h2>
+          <button className="oc-icon-control" aria-label={c.shell.close} type="button" onClick={() => dialog.current?.close()}>
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+        <label className="oc-table-search">
+          <Search aria-hidden size={16} />
+          <span className="sr-only">{c.shell.search}</span>
+          <input type="search" autoFocus value={query} placeholder={c.shell.search} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        {pages.length > 0 ? (
+          <ul className="oc-nav">
+            {pages.map(({ label, href, group }) => (
+              <li key={href}>
+                <Link href={href} className="oc-link oc-search-result" onClick={() => dialog.current?.close()}>
+                  <span>{label}</span>{group && <small>{group}</small>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="oc-note" role="status">{c.shell.noPages}</p>}
+      </dialog>
+    </div>
+  );
+}
