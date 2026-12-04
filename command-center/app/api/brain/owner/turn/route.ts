@@ -4,8 +4,9 @@ import { readJsonBodyCapped } from "@/lib/server/json-body";
 import { getLocale } from "@/lib/i18n/server";
 import { ownerAccess } from "@/lib/server/owner-analytics";
 import { buildOwnerFacts, OwnerOnlyError, SecondFactorRequiredError } from "@/lib/server/owner-brain-facts";
-import { callChatModel } from "@/lib/server/brain/llm";
-import { brainJson, chosenModelState, notFound } from "@/lib/server/brain/session";
+import { callChatModel, chatModelConfigured, fakeVendorSeam, isChatModelId, OWNER_CHAT_MODEL } from "@/lib/server/brain/llm";
+import { brainJson, notFound } from "@/lib/server/brain/session";
+import { chatModelGate } from "@/lib/server/brain/google-gate";
 import { extractJson } from "@/lib/brain/logic";
 import { guardLinks, knownLinks, OWNER_AI_SYSTEM, ownerUserBlock, QUESTION_MAX, readHistory, readOwnerAnswer } from "@/lib/owner-console/ai-prompt";
 import { BILLED_PROVIDERS } from "@/lib/billing";
@@ -20,6 +21,59 @@ const BODY_BYTES = 64_000;
  *  limit is a failure (output_too_long), never a shorter answer. */
 const OWNER_OUTPUT_TOKENS = 3000;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 0209's caps, counted in code points as Postgres counts them: a stored message longer than these is refused, so the answer is
+ *  cut to fit, never dropped. */
+const OWNER_TEXT_MAX = 2000;
+const AI_TEXT_MAX = 12000;
+
+type Db = NonNullable<Awaited<ReturnType<typeof createClient>>>;
+type HistoryState = "saved" | "not_saved" | "needs_migration";
+
+/** Cuts by code points, not UTF-16 units: `.slice` could split an emoji into a lone surrogate, which Postgres refuses as invalid
+ *  text and the whole save would fail. U+0000 is dropped because Postgres text cannot hold it at all. Not exported: a route module
+ *  may export only handlers and route config, or `next build` fails. */
+function forStorage(s: string, max: number): string {
+  return Array.from(s.replace(/\u0000/g, "")).slice(0, max).join("");
+}
+
+/**
+ * Stores the question and the answer in the owner's history (0209) with one call, after the turn has been recorded as answered:
+ * the database accepts it only for an answered 0203 turn of this person not saved before, and writes both rows in one transaction
+ * (into this session, or a new one when it is gone or not this person's). Never throws and never fails the turn: the answer is
+ * already paid for. A failure is logged with a named code (the database's, never the text).
+ */
+async function saveHistory(supabase: Db, turn: number, sessionId: string | null, question: string, answer: string, asOf: string | null, model: string): Promise<{ sessionId: string | null; state: HistoryState }> {
+  try {
+    const { data, error } = await supabase.rpc("owner_ai_turn_save", {
+      p_turn: turn,
+      p_session: sessionId,
+      p_question: forStorage(question, OWNER_TEXT_MAX),
+      p_answer: forStorage(answer, AI_TEXT_MAX),
+      p_as_of: asOf,
+      p_model: model,
+    });
+    if (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "42883" || code === "PGRST202") {
+        console.error("owner ai: history_needs_0209");
+        return { sessionId, state: "needs_migration" };
+      }
+      // The session the page holds is untouched by a refused save, so the next question may still continue it.
+      console.error("owner ai: history_save_failed", code ?? "unknown");
+      return { sessionId, state: "not_saved" };
+    }
+    if (typeof data !== "string" || !UUID.test(data)) {
+      console.error("owner ai: history_save_failed", "no_id");
+      return { sessionId, state: "not_saved" };
+    }
+    return { sessionId: data, state: "saved" };
+  } catch (e) {
+    console.error("owner ai: history_save_failed", e instanceof Error ? e.name : "unknown");
+    return { sessionId, state: "not_saved" };
+  }
+}
+
 /** The vendor gets an opaque id for abuse tracing (as S5's chat does), never the person's database key. */
 async function vendorUser(userId: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`nightshift-owner:${userId}`));
@@ -33,11 +87,12 @@ async function vendorUser(userId: string): Promise<string> {
  * Order, and why:
  *  1. Same-origin POST, a signed-in user, and the platform owner (0182) — anyone else gets the plain 404 before anything is read,
  *     so the route's existence says nothing.
- *  2. The owner's chosen model (0199 ai_chat_owner_settings), on sale and keyed on this server — or the reason it is not. Never
- *     another model (rule 4).
+ *  2. The requested owner chat model (legacy callers omit it), checked for server configuration, registry status and provider gates.
  *  3. The owner's facts, built server side (second factor enforced there). The browser never sends a figure.
  *  4. A turn reserved in the database under the daily cap (0203) BEFORE the vendor is called; finished with how it ended.
- * Nothing about the question, the facts or the answer is logged or stored.
+ *  5. Only after a turn recorded as answered: the question and the (link-guarded) answer stored together in the owner's history
+ *     (0209, owner-only, deletable, the same on every device; an answer can hold figures and customer names). The facts document is
+ *     never stored, and nothing about the question or answer is logged.
  */
 export async function POST(request: Request) {
   const cross = rejectCrossOrigin(request);
@@ -55,16 +110,36 @@ export async function POST(request: Request) {
   if (!question) return brainJson({ error: "bad_request" }, 400);
   if (question.length > QUESTION_MAX) return brainJson({ error: "message_too_long", limit: QUESTION_MAX }, 400);
   const history = readHistory(b.history);
+  // Checked before anything is spent: a malformed id would otherwise cost a paid turn and then fail to save.
+  const sessionId = b.session_id === undefined || b.session_id === null ? null : typeof b.session_id === "string" && UUID.test(b.session_id) ? b.session_id : undefined;
+  if (sessionId === undefined) return brainJson({ error: "bad_request" }, 400);
 
+  const model = b.model === undefined ? OWNER_CHAT_MODEL : b.model;
+  if (!isChatModelId(model)) return brainJson({ error: "bad_request" }, 400);
+  // The lab's fake-vendor address on a server that is not the lab: refused by name before any turn is reserved (Lens L3), as the
+  // customer chat does in chosenModelState; callChatModel would refuse it too, but only after the turn was taken.
+  if (fakeVendorSeam().state === "refused") return brainJson({ error: "model_unavailable", reason: "fake_vendor_unflagged" }, 409);
+  if (!chatModelConfigured(model)) return brainJson({ error: "model_unavailable", reason: "not_configured" }, 409);
+
+  // Keep the existing 0199 migration check. The settings row controls customer chat.
   const settings = await supabase.rpc("ai_chat_owner_settings");
   if (settings.error) {
     const code = (settings.error as { code?: string }).code;
     if (code === "42883" || code === "PGRST202") return brainJson({ error: "not_enabled", needs: "0199" }, 503);
     return brainJson({ error: "unavailable" }, 503);
   }
-  const model = await chosenModelState(supabase, (settings.data as { model?: unknown } | null)?.model);
-  if (!model.ok) return brainJson({ error: "unavailable" }, 503);
-  if (model.state !== "available" || !model.id) return brainJson({ error: "model_unavailable", reason: model.state }, 409);
+  // Internal owner use is outside the customer sale rules in chosenModelState. Hidden or terms-gated
+  // registry rows can be used here, but a missing or disabled row or an operational switch still blocks the turn.
+  const registry = await supabase.from("model_registry").select("availability").eq("id", model).maybeSingle();
+  if (registry.error) return brainJson({ error: "unavailable" }, 503);
+  if (!registry.data) return brainJson({ error: "model_unavailable", reason: "unknown_model" }, 409);
+  if (registry.data.availability === "disabled") return brainJson({ error: "model_unavailable", reason: "not_on_sale" }, 409);
+  const operational = await supabase.rpc("model_is_available", { p_model: model });
+  if (operational.error || typeof operational.data !== "boolean") return brainJson({ error: "unavailable" }, 503);
+  if (!operational.data) return brainJson({ error: "model_unavailable", reason: "not_on_sale" }, 409);
+
+  const gate = await chatModelGate(model);
+  if (gate) return brainJson({ error: gate.error }, gate.status);
 
   let facts;
   try {
@@ -75,7 +150,7 @@ export async function POST(request: Request) {
     return brainJson({ error: "unavailable" }, 503);
   }
 
-  const reserve = await supabase.rpc("owner_ai_reserve_turn", { p_chars: question.length, p_model: model.id });
+  const reserve = await supabase.rpc("owner_ai_reserve_turn", { p_chars: question.length, p_model: model });
   if (reserve.error) {
     const e = reserve.error as { code?: string; message?: string; details?: string };
     if (e.code === "42883" || e.code === "PGRST202") return brainJson({ error: "not_enabled", needs: "0203" }, 503);
@@ -103,7 +178,7 @@ export async function POST(request: Request) {
   // leave it "reserved" with a bare 500.
   try {
     const locale = await getLocale().catch(() => "en");
-    const llm = await callChatModel(model.id, OWNER_AI_SYSTEM, ownerUserBlock({ facts, question, history, locale }), { endUser: await vendorUser(user.id), maxOutputTokens: OWNER_OUTPUT_TOKENS });
+    const llm = await callChatModel(model, OWNER_AI_SYSTEM, ownerUserBlock({ facts, question, history, locale }), { endUser: await vendorUser(user.id), maxOutputTokens: OWNER_OUTPUT_TOKENS });
     if (!llm.ok) {
       await finish(false, llm.error, llm.tokensIn, llm.tokensOut);
       // The failure names its remedy (rule 6): the page says "top up the chat model's provider" for vendor_quota, and so on.
@@ -116,18 +191,27 @@ export async function POST(request: Request) {
     }
     // The answer is paid for whether or not the log write lands: it is returned either way, and a failed write is the
     // only thing a log line names (no question, no answer).
-    if (!(await finish(true, null, llm.tokensIn, llm.tokensOut))) console.error("owner ai: finish_turn failed", turn);
+    const finished = await finish(true, null, llm.tokensIn, llm.tokensOut);
+    if (!finished) console.error("owner ai: finish_turn failed", turn);
     const known = knownLinks(facts, BILLED_PROVIDERS.flatMap((p) => (p.billingUrl ? [p.billingUrl] : [])));
     const a = guardLinks(answer.answer, known);
     const d = answer.draft ? guardLinks(answer.draft.body, known) : null;
     const dt = answer.draft?.title ? guardLinks(answer.draft.title, known) : null;
+    // Only the guarded text is kept: what the owner saw, never a link the guard cut.
+    // A turn the log did not record as answered is one 0209 refuses to store: said as not saved, without a call bound to fail.
+    const saved = finished
+      ? await saveHistory(supabase, turn, sessionId, question, [a.text, dt?.text, d?.text].filter(Boolean).join("\n\n"), facts.as_of, model)
+      : { sessionId, state: "not_saved" as const };
     return brainJson({
       answer: a.text,
       draft: answer.draft && d ? { title: dt ? dt.text : null, body: d.text } : null,
       // Links or account numbers the platform does not know were cut: the panel warns, and never shows what was cut.
       removed_links: a.removed + (d?.removed ?? 0) + (dt?.removed ?? 0),
       as_of: facts.as_of,
-      model: model.id,
+      model,
+      // Whether this turn is in the stored history (0209), said rather than assumed (rule 5).
+      session_id: saved.sessionId,
+      history: saved.state,
     });
   } catch (e) {
     await finish(false, "unknown", null, null);

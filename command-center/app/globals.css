@@ -459,12 +459,14 @@
    hairline colour. There the default moves into the lowest layer, where anything that names a colour wins; the app
    keeps exactly the rule it had.
    The --ds-* controls (app/tokens.css, also in @layer components) are carved out the same way, wherever they sit: their
-   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's lime, the spinner's open ring) are the point of them. */
-:where(*:not(.st):not(.st *):not(.ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner)) {
+   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's lime, the spinner's open ring) are the point of them.
+   So are the adopted primitives' (components/ui/primitives.css, effects.css): a dialog's 3:1 edge, the slider thumb's
+   accent ring, the beam's transparent track. */
+:where(*:not(.st):not(.st *):not(.ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner, .ui-dialog, .ui-sheet, .ui-popover, .ui-command-surface, .ui-tabs-list, .ui-command-input-row, .ui-slider-thumb, .fx-beam)) {
   border-color: var(--color-border);
 }
 @layer base {
-  :where(.st, .st *, .ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner) {
+  :where(.st, .st *, .ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner, .ui-dialog, .ui-sheet, .ui-popover, .ui-command-surface, .ui-tabs-list, .ui-command-input-row, .ui-slider-thumb, .fx-beam) {
     border-color: var(--color-border);
   }
 }
@@ -494,13 +496,19 @@ body {
 
 /* Headings are the same face at 600 and a tight 1.2 line: no condensed
    display face, no capitals. `.font-display` is kept as an alias of the face. */
-h1, h2, h3, h4, .font-display {
+/* A heading that takes a --ds type role (.ds-t-*, app/tokens.css) is left to it: this rule is unlayered and would beat the
+   layered role on weight, line-height and tracking. :not(:where(…)) keeps this rule's specificity exactly (0,0,1). */
+h1:not(:where([class*="ds-t-"])),
+h2:not(:where([class*="ds-t-"])),
+h3:not(:where([class*="ds-t-"])),
+h4:not(:where([class*="ds-t-"])),
+.font-display {
   font-family: var(--font-sans);
   font-weight: 600;
   line-height: var(--ns-lh-head);
   letter-spacing: -0.011em;
 }
-h1 { letter-spacing: -0.02em; }
+h1:not(:where([class*="ds-t-"])) { letter-spacing: -0.02em; }
 
 /* Numbers that line up: prices, credits, durations, counts. Tabular figures
    from the same face; never a different, "technical" typeface. */
@@ -2145,7 +2153,11 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.ns-tc[data-unknown="true"] { color: var(--color-muted); }
+.ns-tc[data-unknown="true"] {
+  color: var(--color-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .ns-tc-unit {
   margin-left: 0.3em;
   font-size: 0.88em;
@@ -2556,7 +2568,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
 .ns-step {
   position: relative;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 0.25rem 0.875rem;
   padding: 0.875rem 1rem;
   border: 1px solid var(--color-border);
@@ -2589,6 +2601,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   color: var(--color-muted);
 }
 .ns-step-price strong { color: var(--color-fg); font-weight: 600; }
+.ns-step-price > span { min-width: 0; overflow-wrap: anywhere; }
 
 /* Ruler: frame-number ticks for a timeline or a duration. Only drawn where
    the ticks are real positions (seconds of a clip), never as decoration. */
@@ -2604,6 +2617,24 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   background-position: 0 100%, 0 100%;
   border-bottom: 1px solid var(--tick);
 }
+
+/* The ruler uses the lanes' exact horizontal scale. The shared playhead draws its thumb. */
+.ns-ruler-seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  cursor: crosshair;
+}
+.ns-ruler-seek::-webkit-slider-thumb { appearance: none; width: 0; height: 1px; }
+.ns-ruler-seek::-moz-range-thumb { width: 0; height: 1px; border: 0; }
+.ns-ruler-seek::-moz-range-track { background: transparent; }
+.ns-ruler-seek:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 /* A clip's trim handle (TimelineStrip). With a mouse it is a 12px bar whose
    grab area reaches 16px past each side. On a phone or a touch screen it is a

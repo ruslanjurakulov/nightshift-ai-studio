@@ -17,7 +17,7 @@
  */
 import { readCappedBody, offlineDecoder, MAX_WAVEFORM_BYTES, MAX_WAVEFORM_SECONDS } from "@/lib/waveform";
 import {
-  MAX_EDITOR_CLIPS,
+  editorClipLimit,
   minPieceS,
   layout,
   ms,
@@ -112,7 +112,7 @@ export function silenceProblem(
   // Its own sound is off (muted, or detached to a sound of its own on an A track): there is nothing here to
   // listen to, and cutting the picture alone would put a detached sound out of step with it.
   if (!c.audio) return "no_audio";
-  if (model.clips.length >= MAX_EDITOR_CLIPS) return "full";
+  if (model.clips.length >= editorClipLimit(model)) return "full";
   return null;
 }
 
@@ -158,7 +158,7 @@ export function applyCuts(
   let m: EditorModel = { ...model, clips: layout(model.clips) };
   let applied = 0;
   // Why it stopped early, when it did: the picture's clip limit, or a piece the rules refuse.
-  const why = (x: EditorModel): "full" | "piece" => (x.clips.length >= MAX_EDITOR_CLIPS ? "full" : "piece");
+  const why = (x: EditorModel): "full" | "piece" => (x.clips.length >= editorClipLimit(x) ? "full" : "piece");
   for (let i = cuts.length - 1; i >= 0; i -= 1) {
     const c = m.clips.find((x) => x.id === id);
     if (!c) break;
@@ -212,6 +212,16 @@ export function cutSeconds(c: Pick<VideoClip, "speed">, cuts: readonly Span[]): 
 export type EnvelopeResult =
   | { status: "ready"; env: Float32Array; durationS: number; blockS: number }
   | { status: "too_large" | "unavailable" | "busy" | "no_sound" };
+
+/** Measure the original audio blocks touching an exact transcript gap, including its edges. */
+export function isGapQuiet(sound: Extract<EnvelopeResult, { status: "ready" }>, start: number, end: number): boolean | null {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > sound.durationS) return null;
+  const first = Math.floor(start / sound.blockS);
+  const after = Math.ceil(end / sound.blockS);
+  if (first >= after || after > sound.env.length) return null;
+  const threshold = Math.fround(10 ** (SILENCE_DB_DEFAULT / 20));
+  return sound.env.subarray(first, after).every(peak => peak < threshold);
+}
 
 const recent: number[] = [];
 let inFlight = false;
@@ -274,13 +284,13 @@ async function decodeFile(url: string, knownDurationS: number | null): Promise<D
  * answer is forgotten, so a later try may succeed.
  */
 export function analyseFile<R extends { status: string }>(
-  key: string,
+  key: string | null,
   url: string,
   knownDurationS: number | null,
   make: (d: DecodedSound) => R,
   now: number = Date.now(),
 ): Promise<R | FileProblem> {
-  const hit = cache.get(key) as Promise<R | FileProblem> | undefined;
+  const hit = key === null ? undefined : cache.get(key) as Promise<R | FileProblem> | undefined;
   if (hit) return hit;
   if (!analysisAllowed(now)) return Promise.resolve({ status: "busy" });
   recent.push(now);
@@ -295,10 +305,10 @@ export function analyseFile<R extends { status: string }>(
       inFlight = false;
     }
   })().then((r) => {
-    if (r.status === "unavailable") cache.delete(key);
+    if (key !== null && r.status === "unavailable") cache.delete(key);
     return r;
   });
-  cache.set(key, p as Promise<unknown>);
+  if (key !== null) cache.set(key, p as Promise<unknown>);
   return p;
 }
 

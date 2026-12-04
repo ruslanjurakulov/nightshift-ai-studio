@@ -9,8 +9,11 @@ import { relativeTime, parseStoredTime } from "@/lib/format";
 import { formatNumber } from "@/lib/number-format";
 import { formatDay } from "@/lib/date-format";
 import { channelPath } from "@/lib/channels";
+import { researchStudioPath, type ResearchStarter } from "@/lib/brain/research-starter";
 import { pluralText } from "@/lib/plural";
 import {
+  RESEARCH_CARD_IDS,
+  RESEARCH_CONVERSATION_PARAM,
   lastFailed,
   type ChannelStats,
   type CommentSample,
@@ -32,12 +35,14 @@ export interface ResearchBoardProps {
   slug: string;
   /** Editor or above: presentation only, the database decides again. */
   canEdit: boolean;
+  canPlanWithAI?: boolean;
   own: Panel<OwnData>;
   competitors: Panel<CompetitorsData>;
   topic: Panel<TopicData>;
   themes: Panel<ThemesData>;
   /** The topic in the URL (?topic=), as typed. */
   topicQuery: string | null;
+  conversation?: string | null;
   /** The server's clock, so "fetched 3 min ago" reads the same on the server and in the browser. */
   nowMs: number;
 }
@@ -99,7 +104,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
     return () => clearInterval(id);
   }, [refreshing, router]);
 
-  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit };
+  const ctx: Ctx = { r, locale, nowMs: props.nowMs, channel: props.channel, slug: props.slug, canEdit: props.canEdit, canPlanWithAI: !!props.canPlanWithAI };
   const panels = [props.own, props.competitors, props.topic, props.themes];
   // 0202 not applied here: one note for the page, not four identical panels.
   if (panels.every((p) => p.status === "not_enabled")) {
@@ -126,7 +131,7 @@ export function ResearchBoard(props: ResearchBoardProps) {
       {!props.canEdit && <p className="g3-note">{r.viewerOnly}</p>}
       <OwnPanel ctx={ctx} panel={props.own} />
       <CompetitorsPanel ctx={ctx} panel={props.competitors} />
-      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} />
+      <TopicPanel ctx={ctx} panel={props.topic} topicQuery={props.topicQuery} conversation={props.conversation} />
       <ThemesPanel ctx={ctx} panel={props.themes} />
       <Attribution r={r} />
     </div>
@@ -146,6 +151,7 @@ interface Ctx {
   channel: string;
   slug: string;
   canEdit: boolean;
+  canPlanWithAI: boolean;
 }
 
 function ago(ctx: Ctx, iso: string | null): string {
@@ -159,9 +165,9 @@ function Count({ ctx, value, hidden = false }: { ctx: Ctx; value: number | null;
   return <span className="tabular-nums">{formatNumber(value, ctx.locale, 0)}</span>;
 }
 
-function Card({ title, actions, children, source, testid }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string }) {
+function Card({ title, actions, children, source, testid, anchor }: { title: string; actions?: ReactNode; children: ReactNode; source: ReactNode; testid: string; anchor?: boolean }) {
   return (
-    <section className="section-card flex min-w-0 flex-col gap-3" aria-label={title} data-testid={testid}>
+    <section id={anchor ? testid : undefined} tabIndex={anchor ? -1 : undefined} className="section-card flex min-w-0 scroll-mt-[calc(var(--ns-header-h,4rem)+8rem)] flex-col gap-3" aria-label={title} data-testid={testid}>
       <header className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="t-panel m-0">{title}</h2>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -322,19 +328,30 @@ function VideoList({ ctx, videos, own = false }: { ctx: Ctx; videos: VideoStats[
   );
 }
 
+function ResearchPlanLink({ ctx, starter, title }: { ctx: Ctx; starter: ResearchStarter; title: string }) {
+  return (
+    <Link href={channelPath(ctx.slug, researchStudioPath(starter))} prefetch={false}
+      className="btn-quiet min-h-11 text-sm no-underline">
+      {ctx.r.aiPlan.action}<span className="sr-only"> · {title}</span>
+    </Link>
+  );
+}
+
 function OwnPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<OwnData> }) {
   const { r } = ctx;
   const d = panel.data;
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-own"
+      anchor testid={RESEARCH_CARD_IDS.channel}
       title={r.own.title}
       source={r.sourceYoutube}
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
           {enabled && <RefreshButton ctx={ctx} kind="own_channel" panelTitle={r.own.title} disabled={panel.status === "not_connected" || panel.status === "refreshing"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing") && d && (d.analytics || d.channel || d.recentVideos.length > 0) &&
+            <ResearchPlanLink ctx={ctx} starter="channel-analytics" title={r.own.title} />}
         </>
       }
     >
@@ -450,13 +467,16 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   const enabled = panel.status !== "not_enabled" && panel.status !== "error";
   return (
     <Card
-      testid="research-competitors"
+      anchor testid={RESEARCH_CARD_IDS.competitors}
       title={r.competitors.title}
       source={r.sourceYoutube}
       actions={
         <>
           <Fetched ctx={ctx} at={panel.fetchedAt} />
           {enabled && list.length > 0 && <RefreshButton ctx={ctx} kind="competitors" panelTitle={r.competitors.title} disabled={panel.status === "refreshing" || panel.status === "not_connected"} />}
+          {ctx.canPlanWithAI && (panel.status === "ok" || panel.status === "refreshing")
+            && list.some((item) => item.status === "resolved" && (item.channel || item.videos.length > 0)) &&
+            <ResearchPlanLink ctx={ctx} starter="competitor-research" title={r.competitors.title} />}
         </>
       }
     >
@@ -509,7 +529,7 @@ function CompetitorsPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<CompetitorsDa
   );
 }
 
-function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null }) {
+function TopicPanel({ ctx, panel, topicQuery, conversation }: { ctx: Ctx; panel: Panel<TopicData>; topicQuery: string | null; conversation?: string | null }) {
   const { r } = ctx;
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -520,6 +540,7 @@ function TopicPanel({ ctx, panel, topicQuery }: { ctx: Ctx; panel: Panel<TopicDa
   const d = panel.data;
   const go = (topic: string) => {
     const q = new URLSearchParams({ topic });
+    if (conversation) q.set(RESEARCH_CONVERSATION_PARAM, conversation);
     startTransition(() => router.push(`${channelPath(ctx.slug, "/research")}?${q.toString()}`, { scroll: false }));
   };
   const submit = async (e: FormEvent) => {
@@ -637,10 +658,16 @@ function ThemesPanel({ ctx, panel }: { ctx: Ctx; panel: Panel<ThemesData> }) {
   const days = d?.periodDays ?? 28;
   return (
     <Card
-      testid="research-themes"
+      anchor testid={RESEARCH_CARD_IDS.comments}
       title={r.themes.title}
       source={r.sourceNightshift}
-      actions={<Fetched ctx={ctx} at={panel.fetchedAt} />}
+      actions={
+        <>
+          <Fetched ctx={ctx} at={panel.fetchedAt} />
+          {ctx.canPlanWithAI && panel.status === "ok" && d && (d.totalComments ?? 0) > 0 &&
+            <ResearchPlanLink ctx={ctx} starter="audience-themes" title={r.themes.title} />}
+        </>
+      }
     >
       <p className="m-0 text-sm text-[var(--color-muted)]">{fmt(r.themes.hint, { n: days })}</p>
       {d && panel.status === "ok" ? (
