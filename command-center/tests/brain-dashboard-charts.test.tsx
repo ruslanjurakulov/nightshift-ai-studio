@@ -107,6 +107,37 @@ describe("Brain channel monitoring", () => {
     expect(router.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["ok", "refreshing"] as const)("uses the same button for a read-only status check when the last read is %s", async (status) => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const send = vi.fn(async () => Response.json({ status: "queued" }));
+    vi.stubGlobal("fetch", send);
+    const view = render(dashboard(coerceChannel("science", snapshot, null)));
+    const original = refreshButton();
+    original.focus();
+    await act(async () => { fireEvent.click(original); });
+    view.rerender(dashboard(coerceChannel("science", { ...snapshot, status }, null)));
+
+    act(() => vi.advanceTimersByTime(315_000));
+    const check = screen.getByRole("button", { name: "Check request status" });
+    expect(check).toBe(original);
+    expect(check).toBe(document.activeElement);
+    expect(check.getAttribute("aria-disabled")).toBe("false");
+    const reads = router.refresh.mock.calls.length;
+
+    await act(async () => { fireEvent.click(check); });
+    expect(router.refresh).toHaveBeenCalledTimes(reads + 1);
+    expect(send).toHaveBeenCalledOnce();
+    expect(check).toBe(document.activeElement);
+    expect(screen.queryByRole("button", { name: "Ask for fresh numbers" })).toBeNull();
+
+    view.rerender(dashboard(coerceChannel("science", {
+      ...snapshot, last_request: { status: "failed", finished_at: "2026-12-01T12:02:00Z" },
+    }, null)));
+    expect(refreshButton()).toBe(original);
+    expect(original.getAttribute("aria-disabled")).toBe("false");
+  });
+
   it("unlocks within the same visit at the retry time returned by the server", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUpRight, Clock3, Coins, Database, Film, Radio, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
@@ -132,6 +132,7 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   const busy = useRef(false);
   const [result, setResult] = useState<RefreshResult>({ state: "idle" });
   const [gaveUp, setGaveUp] = useState(false);
+  const [checking, startCheck] = useTransition();
   const state = result.state === "asked" && result.revision !== revision ? "idle" : result.state;
   const pending = refreshing || state === "asked";
   const nextAt = result.state === "recent" ? result.nextAt : null;
@@ -190,13 +191,15 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   }
   // Below editor the route refuses (S10's 42501), so the key is not offered; the sentence says who can ask.
   if (!canRefresh) return <p className="m-0 text-xs text-[var(--color-muted)]">{tc.refreshForbidden}</p>;
-  // When the server has already acknowledged the queue, keep the submit key disabled through retries of the read.
-  const blocked = refreshing || (pending && !gaveUp) || (state === "recent" && nextAt !== null) ||
-    state === "busy" || state === "limit" || state === "forbidden" || state === "not_connected";
+  const checkOnly = pending && gaveUp;
+  const cannotAsk = (state === "recent" && nextAt !== null) || state === "busy" ||
+    state === "limit" || state === "forbidden" || state === "not_connected";
+  const blocked = checking || (pending ? !checkOnly : cannotAsk);
+  const loading = checking || state === "busy";
   const bad = state === "failed" || state === "limit" || state === "forbidden" || state === "not_connected";
   const next = nextAt === null ? null : formatDayTime(new Date(nextAt), locale);
   const message =
-    pending && gaveUp ? t.research.stillWaiting
+    checkOnly ? tc.refreshCheckPaused
     : state === "asked" && !refreshing ? tc.refreshAsked
     : state === "recent" ? (next ? fmt(tc.refreshRecentUntil, { time: next }) : tc.refreshRecent)
     : state === "not_connected" ? tc.notConnected
@@ -212,14 +215,16 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
         // aria-disabled, not disabled: a disabled button drops keyboard focus to <body>. The busy ref and this guard refuse
         // the second press instead.
         onClick={() => {
-          if (!blocked) void ask();
+          if (blocked) return;
+          if (checkOnly) startCheck(() => router.refresh());
+          else void ask();
         }}
         aria-disabled={blocked}
-        aria-busy={state === "busy"}
+        aria-busy={loading}
         data-refresh={state}
       >
-        <RefreshCw aria-hidden className={`size-4 ${state === "busy" ? "motion-safe:animate-spin" : ""}`} />
-        {tc.refresh}
+        <RefreshCw aria-hidden className={`size-4 shrink-0 ${loading ? "motion-safe:animate-spin" : ""}`} />
+        {checkOnly ? (checking ? tc.refreshChecking : tc.refreshCheck) : tc.refresh}
       </button>
       <span
         role="status"
@@ -230,7 +235,6 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
         {bad ? <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
         {message}
       </span>
-      {pending && gaveUp && <RetryKey />}
     </div>
   );
 }
