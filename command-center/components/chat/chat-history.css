@@ -86,7 +86,7 @@
 .chat-history-time { font-size: 0.75rem; color: var(--ch-muted); }
 .chat-history-row[data-actions] { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .chat-history-menu { display: contents; }
-.chat-history-menu > .chat-act { grid-column: 2; }
+.chat-history-menu > .chat-act { grid-column: 2; width: 44px; height: 44px; }
 .chat-history-pop {
   grid-column: 1 / -1;
   min-width: 0;

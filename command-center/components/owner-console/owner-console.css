@@ -337,6 +337,9 @@ html:has(.oc-root) { scroll-padding-top: calc(var(--oc-sticky-height, 0px) + 8px
 /* Keep the composer clear of the title and history button when it wraps into many lines. */
 @container owner-chat (max-width: 22rem) {
   .oc-ai-page .chat-composer { position: relative; }
+  .oc-ai-page .chat-head { gap: 0.25rem; }
+  .oc-ai-page .chat-head > .chat-act { flex: none; width: 44px; height: 44px; }
+  .oc-ai-page .chat-title { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (max-height: 34rem) {
   .oc-ai-page .chat-composer { position: relative; }
