@@ -176,10 +176,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     from modules import vocal_check  # noqa: PLC0415
 
-    if not (os.environ.get(vocal_check.URL_ENV) or "").strip():
-        # Said once at start, so an operator does not learn it only from failed jobs. Each Lyria job also says it.
-        logger.warning("%s is not set: Lyria music jobs end before they are submitted (nothing is sent, the credits are "
-                       "released) until the music-check service is configured", vocal_check.URL_ENV)
+    # Said once at start, so an operator does not learn it only from failed jobs. Each Lyria job also says it.
+    try:
+        configured = vocal_check.MusicCheckClient.from_env(os.environ) is not None
+    except ValueError as e:
+        configured = True  # set, but wrong: said here, not as "not set"
+        logger.error("music check misconfigured (%s): Lyria music jobs end before they are submitted until it is fixed", e)
+    else:
+        if not configured:
+            logger.warning("%s is not set: Lyria music jobs end before they are submitted (nothing is sent, the credits are "
+                           "released) until the music-check service is configured", vocal_check.URL_ENV)
 
     concurrency = 1 if args.once else args.concurrency
     logger.info("creative worker %s started (%s at once, credits %s, media library %s, region editor %s)",

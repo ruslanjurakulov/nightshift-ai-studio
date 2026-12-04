@@ -18,6 +18,7 @@ What would break without these tests:
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import shutil
@@ -28,6 +29,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -35,6 +37,7 @@ from modules import creative_adapters as ca
 from modules import creative_worker as cw
 from modules import model_registry as reg
 from modules import vocal_check as vc
+from modules import vocal_chunks as vchunks
 from modules.capabilities import build_adapter
 from modules.capabilities.base import E_BAD_RESPONSE, E_NOT_CONFIGURED, E_UNAVAILABLE, MUSIC, AdapterError, CapabilityRequest
 from modules.capabilities.safe_fetch import AFTER_COMPLETION
@@ -50,8 +53,10 @@ LYRIA, VENDOR, POST = "google-lyria-3.5", "lyria-3.5", "/v1beta/interactions"
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x64" + b"\x00" * 4096
 RATE = va.UMX_RATE
 
-#: docs/MEASUREMENT.md section 10, run 46132895972: (UMX share above -10 dB, PANNs voice max), copied from the results table.
-MEASURED = {"P1": (0.849, 0.245), "P2": (0.661, 0.351), "P3": (0.694, 0.201), "N1": (0.000, 0.032), "N2": (0.054, 0.039)}
+#: docs/MEASUREMENT.md section 10, run 46132895972: (UMX share above -10 dB, PANNs voice max, UMX longest run above -10 dB in s),
+#: copied from the results.
+MEASURED = {"P1": (0.849, 0.245, 34), "P2": (0.661, 0.351, 14), "P3": (0.694, 0.201, 30), "N1": (0.000, 0.032, 0),
+            "N2": (0.054, 0.039, 4)}
 
 
 def tearDownModule():
@@ -62,26 +67,44 @@ def tearDownModule():
 
 class RuleTests(unittest.TestCase):
     def test_every_measured_positive_is_refused_and_both_negatives_accepted(self):
-        for name, (umx, panns) in MEASURED.items():
+        for name, (umx, panns, run) in MEASURED.items():
             with self.subTest(name):
-                self.assertEqual(vc.refused_as_sung(False, vc.Signals(umx, panns)), name.startswith("P"))
+                self.assertEqual(vc.refused_as_sung(False, vc.Signals(umx, panns, run)), name.startswith("P"))
 
     def test_each_signal_alone_separates_the_five_samples(self):
         # The rule keeps both as independent signals: either one going missing must not be what lets a sung song through.
-        for name, (umx, panns) in MEASURED.items():
+        for name, (umx, panns, run) in MEASURED.items():
             with self.subTest(name):
                 self.assertEqual(umx >= vc.UMX_SHARE_REFUSED_AT, name.startswith("P"))
                 self.assertEqual(panns >= vc.PANNS_VOICE_MAX_REFUSED_AT, name.startswith("P"))
+                self.assertEqual(run >= vc.UMX_LONGEST_RUN_REFUSED_AT_S, name.startswith("P"))
+                # The run signal alone keeps every sample where it was: N2's saxophone run of 4 s is accepted.
+                self.assertEqual(bool(vc.sung_by(vc.Signals(0.0, 0.0, run))), name.startswith("P"))
 
     def test_the_thresholds_are_the_approved_ones(self):
-        self.assertEqual((vc.UMX_STEP_DB, vc.UMX_SHARE_REFUSED_AT, vc.PANNS_VOICE_MAX_REFUSED_AT, vc.MEASURED_IN_RUN),
-                         (-10.0, 0.30, 0.10, "46132895972"))
+        self.assertEqual((vc.UMX_STEP_DB, vc.UMX_SHARE_REFUSED_AT, vc.PANNS_VOICE_MAX_REFUSED_AT, vc.UMX_LONGEST_RUN_REFUSED_AT_S,
+                          vc.MEASURED_IN_RUN), (-10.0, 0.30, 0.10, 10, "46132895972"))
         self.assertIn(vc.UMX_STEP_DB, va.THRESHOLDS_DB)
 
     def test_at_the_threshold_is_refused(self):
-        self.assertTrue(vc.sung_by(vc.Signals(0.30, 0.0)))
-        self.assertTrue(vc.sung_by(vc.Signals(0.0, 0.10)))
-        self.assertFalse(vc.sung_by(vc.Signals(0.2999, 0.0999)))
+        self.assertTrue(vc.sung_by(vc.Signals(0.30, 0.0, 0)))
+        self.assertTrue(vc.sung_by(vc.Signals(0.0, 0.10, 0)))
+        self.assertTrue(vc.sung_by(vc.Signals(0.0, 0.0, 10)))
+        self.assertFalse(vc.sung_by(vc.Signals(0.2999, 0.0999, 9)))
+
+    def test_a_nine_second_sung_run_is_accepted_and_a_ten_second_one_refused(self):
+        from tools import vocal_activity as va_  # noqa: PLC0415
+
+        for run, refused in ((9, False), (10, True)):
+            ratios = [-6.0] * run + [-57.0] * (180 - run)
+            measured = {"umx_vocal_to_mix": va_.ratio_summary(ratios, 0), "panns": {"voice_max": 0.03}}
+            with self.subTest(run=run):
+                self.assertEqual(vc.refused_as_sung(False, vc.signals_from_measurement(measured)), refused)
+
+    def test_a_missing_run_is_never_read_as_zero_seconds(self):
+        with self.assertRaises(vc.CheckDidNotRun):
+            vc.sung_by(vc.Signals(0.0, 0.0))
+        self.assertTrue(vc.sung_by(vc.Signals(0.5, 0.0)))     # another signal already refuses: no need to know the run
 
     def test_the_text_check_still_refuses_on_its_own_and_no_numbers_is_never_a_pass(self):
         self.assertTrue(vc.refused_as_sung(True, None))
@@ -90,9 +113,11 @@ class RuleTests(unittest.TestCase):
             vc.refused_as_sung(False, None)
 
     def test_an_absent_or_odd_number_is_a_check_that_did_not_run(self):
-        good = {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.03}
-        self.assertEqual(vc.parse_signals(good), vc.Signals(0.0, 0.03))
-        for bad in ({}, {vc.UMX_FIELD: 0.0}, {vc.PANNS_FIELD: 0.0}, {**good, vc.UMX_FIELD: None}, {**good, vc.UMX_FIELD: "0"},
+        good = {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.03, vc.UMX_RUN_FIELD: 4}
+        self.assertEqual(vc.parse_signals(good), vc.Signals(0.0, 0.03, 4))
+        for bad in ({}, {vc.UMX_FIELD: 0.0}, {vc.PANNS_FIELD: 0.0}, {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.0},
+                    {**good, vc.UMX_RUN_FIELD: -1}, {**good, vc.UMX_RUN_FIELD: float("inf")}, {**good, vc.UMX_RUN_FIELD: "4"},
+                    {**good, vc.UMX_RUN_FIELD: 10**9}, {**good, vc.UMX_FIELD: None}, {**good, vc.UMX_FIELD: "0"},
                     {**good, vc.PANNS_FIELD: True}, {**good, vc.PANNS_FIELD: float("nan")}, {**good, vc.UMX_FIELD: 1.5},
                     {**good, vc.UMX_FIELD: -0.1}, [0.0, 0.0], "ok", None):
             with self.subTest(bad=bad), self.assertRaises(vc.CheckDidNotRun):
@@ -138,7 +163,7 @@ class ChunkedTests(unittest.TestCase):
         size, ov = 30 * RATE, 5 * RATE
         for seconds in (1, 30, 30.5, 31, 55, 56, 179.9, 180, 600):
             n = int(seconds * RATE)
-            starts = vc.window_starts(n, size, ov)
+            starts = vchunks.window_starts(n, size, ov)
             with self.subTest(seconds=seconds):
                 self.assertEqual(starts[0], 0)
                 self.assertGreaterEqual(starts[-1] + size, n)
@@ -150,7 +175,7 @@ class ChunkedTests(unittest.TestCase):
     def test_the_crossfade_weights_add_to_one_everywhere(self):
         n = int(97.3 * RATE)
         ones = np.ones((2, n), dtype=np.float32)
-        out = vc.chunked_separate(lambda m: m, ones, RATE)
+        out = vchunks.chunked_separate(lambda m: m, ones, RATE)
         self.assertTrue(np.allclose(out, 1.0, atol=1e-6))
 
     def test_chunked_equals_whole_track_for_a_separator_without_edges(self):
@@ -159,7 +184,7 @@ class ChunkedTests(unittest.TestCase):
         for seconds in (20.0, 61.0, 180.0):
             mix = _song(seconds, vocal=(10.0, seconds - 5))
             with self.subTest(seconds=seconds):
-                whole, chunked = sep(mix), vc.chunked_separate(sep, mix, RATE)
+                whole, chunked = sep(mix), vchunks.chunked_separate(sep, mix, RATE)
                 rw, _ = va.per_second_ratio_db(mix, whole, RATE)
                 rc, _ = va.per_second_ratio_db(mix, chunked, RATE)
                 self.assertEqual(len(rw), len(rc))
@@ -171,7 +196,7 @@ class ChunkedTests(unittest.TestCase):
         # The first window ends at 30 s: the voice runs 27 to 33 s, across it. The separator is blind for 1.5 s at every window edge.
         mix = _song(60.0)
         sep = _edge_blind(lambda m: _band(m, 400, 2000), 1.5)
-        stem = vc.chunked_separate(sep, mix, RATE)
+        stem = vchunks.chunked_separate(sep, mix, RATE)
         ratios, _ = va.per_second_ratio_db(mix, stem, RATE)
         for second in range(27, 33):
             self.assertGreater(ratios[second], vc.UMX_STEP_DB, f"second {second}")
@@ -183,8 +208,16 @@ class ChunkedTests(unittest.TestCase):
     def test_linear_not_equal_power_so_a_seam_is_not_louder(self):
         # Two windows' estimates of the same signal, faded: the stitched stem equals the stem (an equal-power fade would lift it).
         mix = _song(70.0, vocal=(0.0, 70.0))
-        stem = vc.chunked_separate(lambda m: m * 0.5, mix, RATE)
+        stem = vchunks.chunked_separate(lambda m: m * 0.5, mix, RATE)
         self.assertTrue(np.allclose(stem, mix * 0.5, atol=1e-6))
+
+    def test_the_overlap_must_fit_twice_in_a_window(self):
+        mix = _song(70.0)
+        for chunk_s, overlap_s in ((30.0, 15.0), (30.0, 5.0)):
+            vchunks.chunked_separate(lambda m: m, mix, RATE, chunk_s, overlap_s)
+        for chunk_s, overlap_s in ((30.0, 15.5), (30.0, 0.0), (10.0, 10.0)):
+            with self.subTest(overlap_s=overlap_s), self.assertRaises(ValueError):
+                vchunks.chunked_separate(lambda m: m, mix, RATE, chunk_s, overlap_s)
 
     def test_a_bad_window_fails_the_whole_song(self):
         mix = _song(70.0)
@@ -197,9 +230,9 @@ class ChunkedTests(unittest.TestCase):
                 out[0, 0] = np.nan
             return out
         with self.assertRaises(vc.CheckDidNotRun):
-            vc.chunked_separate(sep, mix, RATE)
+            vchunks.chunked_separate(sep, mix, RATE)
         with self.assertRaises(vc.CheckDidNotRun):
-            vc.chunked_separate(lambda m: m[:, :-1], mix, RATE)
+            vchunks.chunked_separate(lambda m: m[:, :-1], mix, RATE)
 
     def test_the_server_measures_through_the_tool_with_chunked_umx(self):
         # tools/vocal_activity's own measure() and detectors; chunked UMX; numbers only.
@@ -216,7 +249,8 @@ class ChunkedTests(unittest.TestCase):
         self.assertEqual(seen, [30 * RATE, 30 * RATE, 20 * RATE])
         self.assertEqual(out[vc.UMX_FIELD], 1.0)
         self.assertEqual(out[vc.PANNS_FIELD], 0.8)
-        self.assertEqual(set(out), {vc.UMX_FIELD, vc.PANNS_FIELD, "duration_s", "peak_rss_mb", "timing_s"})
+        self.assertEqual(out[vc.UMX_RUN_FIELD], 70)
+        self.assertEqual(set(out), {vc.UMX_FIELD, vc.PANNS_FIELD, vc.UMX_RUN_FIELD, "duration_s", "peak_rss_mb", "timing_s"})
 
 
 def _real_models_here() -> bool:
@@ -233,7 +267,9 @@ def _real_models_here() -> bool:
 
 @unittest.skipUnless(_real_models_here(), "needs torch, openunmix and the pinned weights (VOCAL_MEASURE_CACHE)")
 class RealModelTests(unittest.TestCase):
-    """The same two properties with the real UMX-HQ vocals model: a voice-like signal on the 30 s seam, and chunked against whole."""
+    """The same two properties with the real UMX-HQ vocals model: a voice-like signal on the 30 s seam, and chunked against whole.
+
+    Chunked vs whole on the five real Lyria samples is unmeasured; it is verified on the next probe run (no audio is kept)."""
 
     @classmethod
     def setUpClass(cls):
@@ -245,7 +281,7 @@ class RealModelTests(unittest.TestCase):
         t = np.arange(bed.shape[1]) / RATE
         mix = (bed + voice * ((t >= 26.0) & (t < 34.0))).astype(np.float32)
         whole = self.det.separate_vocals(mix)
-        chunked = vc.chunked_separate(self.det.separate_vocals, mix, RATE)
+        chunked = vchunks.chunked_separate(self.det.separate_vocals, mix, RATE)
         rw, _ = va.per_second_ratio_db(mix, whole, RATE)
         rc, _ = va.per_second_ratio_db(mix, chunked, RATE)
         for second in range(26, 34):
@@ -294,7 +330,7 @@ def serve(script: Script):
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
 
 
-NUMBERS = {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.032, "duration_s": 180.0}
+NUMBERS = {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.032, vc.UMX_RUN_FIELD: 0, "duration_s": 180.0}
 
 
 class ClientTests(unittest.TestCase):
@@ -308,7 +344,7 @@ class ClientTests(unittest.TestCase):
 
     def test_the_two_numbers_come_back_and_the_song_was_sent_as_is(self):
         c = self.client([(200, NUMBERS, 0)])
-        self.assertEqual(c.measure(MP3), vc.Signals(0.0, 0.032))
+        self.assertEqual(c.measure(MP3), vc.Signals(0.0, 0.032, 0))
         (method, path, body), = self.script.requests
         self.assertEqual((method, path, body), ("POST", "/check", MP3))
 
@@ -349,20 +385,23 @@ class ClientTests(unittest.TestCase):
 
     def test_busy_is_asked_again_within_the_timeout_and_never_after_it(self):
         busy = (503, {"code": "busy"}, 0)
-        self.assertEqual(self.client([busy, busy, (200, NUMBERS, 0)]).measure(MP3), vc.Signals(0.0, 0.032))
+        self.assertEqual(self.client([busy, busy, (200, NUMBERS, 0)]).measure(MP3), vc.Signals(0.0, 0.032, 0))
         self.assertEqual(len(self.script.requests), 3)
-        ticks = iter([0.0, 0.0, 10.0, 10.0, 99.0, 99.0])
-        c = self.client([busy] * 10, timeout_s=30.0, clock=lambda: next(ticks))
+        # Time passes the deadline once the second "busy" has been asked for: no third request.
+        c = self.client([busy] * 10, timeout_s=30.0, clock=lambda: 0.0 if len(self.script.requests) < 2 else 99.0)
         with self.assertRaises(vc.CheckDidNotRun):
             c.measure(MP3)
         self.assertEqual(len(self.script.requests), 2)
 
     def test_ready_reads_the_service_and_names_the_remedy(self):
-        self.client([(200, {"ready": True, "busy": True}, 0)]).ready()
+        self.client([(200, {"ready": True, "busy": True, "depth": 1}, 0)]).ready()
         with self.assertRaises(vc.MusicCheckNotReady) as cm:
             self.client([(503, {"ready": False, "code": "insufficient_memory", "remedy": srv.LOW_MEMORY_REMEDY}, 0)]).ready()
         self.assertIn("1.5 GB free", str(cm.exception))
-        for answer in ((200, {"ready": "yes"}, 0), (200, b"ok", 0), (500, b"", 0)):
+        for answer in ((200, {"ready": "yes", "depth": 0}, 0), (200, b"ok", 0), (500, b"", 0),
+                       # L1: no depth reported is not "empty", and a queue of two is full.
+                       (200, {"ready": True}, 0), (200, {"ready": True, "depth": "0"}, 0), (200, {"ready": True, "depth": True}, 0),
+                       (200, {"ready": True, "depth": vc.MAX_QUEUE_DEPTH}, 0)):
             with self.subTest(answer=answer), self.assertRaises(vc.MusicCheckNotReady):
                 self.client([answer]).ready()
 
@@ -410,13 +449,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(check.sent, [MP3])
 
     def test_a_song_the_audio_calls_sung_is_refused_after_completion_and_never_moved(self):
-        for name, (umx, panns) in MEASURED.items():
+        for name, (umx, panns, run) in MEASURED.items():
             if not name.startswith("P"):
                 continue
             with self.subTest(name):
                 self.vendor.on("POST", POST, Resp(200, _answer()))
                 with self.assertRaises(AdapterError) as cm:
-                    self.lyria(FakeMusicCheck(vc.Signals(umx, panns))).submit(music(), VENDOR)
+                    self.lyria(FakeMusicCheck(vc.Signals(umx, panns, run))).submit(music(), VENDOR)
                 e = cm.exception
                 self.assertEqual(e.code, E_BAD_RESPONSE)
                 self.assertTrue(e.message.startswith(AFTER_COMPLETION))
@@ -440,19 +479,33 @@ class AdapterTests(unittest.TestCase):
         with self.assertRaises(AdapterError) as cm:
             a.submit(music(), VENDOR)
         self.assertEqual(cm.exception.code, E_NOT_CONFIGURED)
-        self.assertTrue(cm.exception.not_accepted)
+        self.assertFalse(cm.exception.not_accepted)            # never a failover to a model without the check
         self.assertIn(vc.URL_ENV, cm.exception.message)
         self.assertEqual(self.vendor.seen("POST", POST), [])
         with self.assertRaises(AdapterError) as cm:
             a.ready(music())
-        self.assertEqual(cm.exception.code, E_NOT_CONFIGURED)
+        self.assertEqual((cm.exception.code, cm.exception.not_accepted), (vc.MUSIC_CHECK_UNAVAILABLE, False))
+        self.assertIn(vc.URL_ENV, cm.exception.message)
 
     def test_ready_refuses_an_unreachable_or_short_service_before_anything_is_sent(self):
         with self.assertRaises(AdapterError) as cm:
             self.lyria(FakeMusicCheck(not_ready=srv.LOW_MEMORY_REMEDY)).ready(music())
-        self.assertEqual((cm.exception.code, cm.exception.not_accepted), (E_UNAVAILABLE, True))
+        self.assertEqual((cm.exception.code, cm.exception.not_accepted), (vc.MUSIC_CHECK_UNAVAILABLE, False))
         self.assertIn("1.5 GB free", cm.exception.message)
         self.lyria(FakeMusicCheck()).ready(music())
+
+    def test_the_audio_rule_is_the_one_implementation_with_the_run_signal(self):
+        # N2: a song only the longest-run signal calls sung is refused by the adapter too.
+        self.vendor.on("POST", POST, Resp(200, _answer()))
+        with self.assertRaises(AdapterError) as cm:
+            self.lyria(FakeMusicCheck(vc.Signals(0.05, 0.03, 15))).submit(music(), VENDOR)
+        self.assertEqual(cm.exception.code, E_BAD_RESPONSE)
+        self.assertIn("longest run", cm.exception.message)
+        # ...and a stand-in that reports no run is a check that did not run, never a pass.
+        self.vendor.on("POST", POST, Resp(200, _answer()))
+        with self.assertRaises(AdapterError) as cm:
+            self.lyria(FakeMusicCheck(vc.Signals(0.0, 0.03))).submit(music(), VENDOR)
+        self.assertEqual(cm.exception.code, vc.CHECK_DID_NOT_RUN)
 
     def test_the_text_check_still_runs_first(self):
         self.vendor.on("POST", POST, Resp(200, _answer(text="[Verse]\nHello my love, sing with me")))
@@ -465,14 +518,15 @@ class AdapterTests(unittest.TestCase):
     def test_the_adapter_does_not_load_the_detectors(self):
         import ast
 
-        for f in (ROOT / "modules" / "vocal_check.py", ROOT / "modules" / "capabilities" / "google_interactions.py"):
+        for f in (ROOT / "modules" / "vocal_check.py", ROOT / "modules" / "capabilities" / "google_interactions.py",
+                  ROOT / "modules" / "creative_worker.py", ROOT / "modules" / "creative_adapters.py"):
             names = set()
             for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Import):
                     names |= {a.name for a in node.names}
                 elif isinstance(node, ast.ImportFrom):
                     names.add(node.module or "")
-            for heavy in ("torch", "openunmix", "tools.vocal_activity", "tools.vendor_panns"):
+            for heavy in ("numpy", "torch", "openunmix", "modules.vocal_chunks", "tools.vocal_activity", "tools.vendor_panns"):
                 self.assertFalse(any(n == heavy or n.startswith(heavy + ".") for n in names), f"{f.name} imports {heavy}")
 
 
@@ -501,12 +555,14 @@ class WorkerMoneyTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
 
-    def run_job(self, check):
+    def run_job(self, check, **job):
         adapter = build_adapter("audio.google_lyria", env=self.env, session=self.vendor.session())
         if check is not None:
             with_check(adapter, check)
         ra = ca.RegistryAdapter(reg.load()[LYRIA], adapter, sync_store={})
-        q = FakeQueue(music_job())
+        q = FakeQueue(music_job(**job))
+        # A routed job has somewhere to go if anything asks: the tests below prove nothing does.
+        q.reroutes = [{"model": "elevenlabs-music-v1", "params": {"prompt": "a calm solo piano piece"}}]
         w = cw.CreativeWorker(q, lambda m: ra if m == LYRIA else None, worker_id="w1", out_dir=self.tmp,
                               credits=FakeCredits(), enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
         self.assertTrue(w.run_once())
@@ -524,6 +580,22 @@ class WorkerMoneyTests(unittest.TestCase):
         self.assertEqual(len(self.vendor.seen("POST", POST)), 1)          # one song made, no second model asked
         self.assertNotIn(("advance", "processing", None), q.calls)       # nothing was stored as a result
 
+    def test_a_refused_song_still_records_what_the_platform_may_have_paid(self):
+        # Lens M3: Google made the song, so the call gets its one cost row (a failed_call, no USD), sung or unchecked.
+        for check in (FakeMusicCheck(vc.Signals(*MEASURED["P1"])), FakeMusicCheck(error=vc.CheckDidNotRun("HTTP 500"))):
+            with self.subTest(check=check.signals):
+                self.vendor.on("POST", POST, Resp(200, _answer()))
+                q = self.run_job(check)
+                self.assertEqual(len(q.costs), 1)
+                (usage,) = q.costs
+                self.assertEqual((usage.provider, usage.vendor_model, usage.usd, usage.price_source),
+                                 ("google", VENDOR, None, cw.FAILED_CALL_PRICE_SOURCE))
+        q = self.run_job(None)                                           # nothing sent: no row
+        self.assertEqual(q.costs, [])
+
+    def test_the_worker_and_safe_fetch_agree_on_the_after_completion_note(self):
+        self.assertTrue(AFTER_COMPLETION.startswith(cw._AFTER_COMPLETION))
+
     def test_a_check_that_did_not_run_ends_failed_and_is_never_captured(self):
         self.vendor.on("POST", POST, Resp(200, _answer()))
         q = self.run_job(FakeMusicCheck(error=vc.CheckDidNotRun("the music check did not answer within 900 s")))
@@ -538,7 +610,7 @@ class WorkerMoneyTests(unittest.TestCase):
     def test_no_url_ends_the_job_before_submitting_and_google_is_never_asked(self):
         self.vendor.on("POST", POST, Resp(200, _answer()))
         q = self.run_job(None)
-        self.assertEqual(self.settlements(q), [("finish", False, E_NOT_CONFIGURED)])
+        self.assertEqual(self.settlements(q), [("finish", False, vc.MUSIC_CHECK_UNAVAILABLE)])
         self.assertNotIn(("advance", "submitting", None), q.calls)
         self.assertEqual(self.vendor.seen("POST", POST), [])
         self.assertIn(vc.URL_ENV, q.finished["error"])
@@ -546,10 +618,22 @@ class WorkerMoneyTests(unittest.TestCase):
     def test_a_service_short_of_memory_ends_the_job_before_submitting(self):
         self.vendor.on("POST", POST, Resp(200, _answer()))
         q = self.run_job(FakeMusicCheck(not_ready=srv.LOW_MEMORY_REMEDY))
-        self.assertEqual(self.settlements(q), [("finish", False, E_UNAVAILABLE)])
+        self.assertEqual(self.settlements(q), [("finish", False, vc.MUSIC_CHECK_UNAVAILABLE)])
         self.assertNotIn(("advance", "submitting", None), q.calls)
         self.assertEqual(self.vendor.seen("POST", POST), [])
         self.assertIn("1.5 GB free", q.finished["error"])
+
+    def test_a_routed_job_is_never_moved_after_a_ready_refusal(self):
+        # Lens M1: only Lyria carries the instrumental check, so a job its check cannot take ends; it is not handed to another
+        # music model by the database's failover.
+        for check in (None, FakeMusicCheck(not_ready=srv.LOW_MEMORY_REMEDY),
+                      FakeMusicCheck(not_ready="the music check already has 2 songs in flight or waiting")):
+            with self.subTest(check=getattr(check, "not_ready", "no url")):
+                self.vendor.on("POST", POST, Resp(200, _answer()))
+                q = self.run_job(check, mode="auto")
+                self.assertFalse([c for c in q.calls if c[0] == "reroute"], q.calls)
+                self.assertEqual(self.settlements(q), [("finish", False, vc.MUSIC_CHECK_UNAVAILABLE)])
+                self.assertEqual(self.vendor.seen("POST", POST), [])
 
 
 # ── the service ───────────────────────────────────────────────────────────────────
@@ -609,7 +693,7 @@ class ServiceTests(unittest.TestCase):
             t.start()
         for t in threads:
             t.join(10)
-        self.assertEqual(results, [vc.Signals(0.0, 0.032)] * 2)
+        self.assertEqual(results, [vc.Signals(0.0, 0.032, 0)] * 2)
         self.assertEqual(peak[0], 1)
 
     def test_input_is_bounded_and_sniffed(self):
@@ -671,8 +755,14 @@ class CgroupTests(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
 
-    def free(self):
-        return srv.free_memory_bytes(self.root / "cg", self.meminfo)
+    def free(self, self_cgroup=None):
+        # The process's own cgroup line: v2 at the namespace's root, unless a test says otherwise. A tree with only v1 files gets
+        # a v1 memory line.
+        if self_cgroup is None:
+            self_cgroup = "4:memory:/\n0::/\n" if (self.root / "cg" / "memory").is_dir() else "0::/\n"
+        own = self.root / "self_cgroup"
+        own.write_text(self_cgroup)
+        return srv.free_memory_bytes(self.root / "cg", self.meminfo, own)
 
     def test_v2_is_max_minus_current_less_inactive_cache(self):
         self.write("memory.max", str(2 * GIB))
@@ -704,6 +794,31 @@ class CgroupTests(unittest.TestCase):
         self.write("memory.current", "0")
         self.assertEqual(self.free(), GIB)
 
+    def test_a_parent_slice_limit_binds_a_child_without_one(self):
+        self.write("memory.stat", "anon 1\n")
+        self.write("work.slice/memory.max", str(2 * GIB))
+        self.write("work.slice/memory.current", str(int(1.9 * GIB)))
+        self.write("work.slice/check.scope/memory.max", "max")
+        self.write("work.slice/check.scope/memory.current", str(GIB))
+        free = self.free("0::/work.slice/check.scope\n")
+        self.assertLess(free, GIB // 5)
+        self.assertIsNotNone(srv.memory_refusal(lambda: free))
+
+    def test_a_host_path_outside_the_namespace_lands_on_the_containers_own_cgroup(self):
+        # Docker on v1 without a cgroup namespace: /proc/self/cgroup names /docker/<id>, the mount shows only the container's
+        # own cgroup at its root.
+        self.write("memory/memory.limit_in_bytes", str(2 * GIB))
+        self.write("memory/memory.usage_in_bytes", str(int(1.8 * GIB)))
+        free = self.free("9:memory:/docker/0123abcd\n")
+        self.assertIsNotNone(srv.memory_refusal(lambda: free))
+
+    def test_no_own_cgroup_line_is_unknown_and_refused(self):
+        self.write("memory.max", str(8 * GIB))
+        self.write("memory.current", "0")
+        self.assertIsNone(self.free("1:name=systemd:/\n"))
+        missing = self.root / "nothing"
+        self.assertIsNone(srv.free_memory_bytes(self.root / "cg", self.meminfo, missing))
+
     def test_an_unreadable_cgroup_is_refused(self):
         self.write("memory.max", "garbage")
         self.write("memory.current", str(GIB))
@@ -723,7 +838,7 @@ class ChildTests(unittest.TestCase):
 
     def test_the_child_returns_numbers(self):
         out = self.run_with(f"import json; print(json.dumps({json.dumps(NUMBERS)}))")
-        self.assertEqual(vc.parse_signals(out), vc.Signals(0.0, 0.032))
+        self.assertEqual(vc.parse_signals(out), vc.Signals(0.0, 0.032, 0))
 
     def test_a_failing_child_is_a_failure_with_its_reason(self):
         code = ("import json, sys; print(json.dumps({'error': 'MeasurementError', 'detail': 'PANNs Cnn14 did not load'}), "
@@ -756,6 +871,214 @@ class ChildTests(unittest.TestCase):
             srv.run_child(bad, timeout_s=120.0, env=env)
         self.assertEqual(cm.exception.code, "check_failed")
         self.assertIn("exit 1", cm.exception.remedy)
+
+
+class ImportTests(unittest.TestCase):
+    def test_the_product_imports_without_numpy_or_torch(self):
+        # The security workflow's environment has no numpy: every capability import reaches the Lyria adapter, so the rule and
+        # the client must not need it (the chunked separation is modules/vocal_chunks.py, the service's only).
+        import subprocess
+
+        code = ("import sys; sys.modules['numpy'] = None; sys.modules['torch'] = None; "
+                "import modules.capabilities, modules.vocal_check, modules.creative_adapters, modules.creative_worker; "
+                "import modules.capabilities.google_interactions as g; print(g.vocal_check.MAX_QUEUE_DEPTH)")
+        proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        self.assertEqual(proc.stdout.strip(), str(vc.MAX_QUEUE_DEPTH))
+
+
+class AdmissionTests(unittest.TestCase):
+    """L1: /ready reports how many songs are in flight or waiting, and the worker does not pay for a song behind a full queue."""
+
+    def test_depth_counts_in_flight_and_recent_waiters_once_each(self):
+        now = [0.0]
+        c = srv.Checker(run=lambda p: dict(NUMBERS), memory=lambda: None, clock=lambda: now[0])
+        self.assertEqual(c.depth(), 0)
+        c.begin("a")
+        c.note_waiting("b")
+        c.note_waiting("b")                       # one song asking twice is one song
+        self.assertEqual(c.depth(), 2)
+        c.end("a", waiting=False)
+        self.assertEqual(c.depth(), 1)
+        now[0] = srv.WAITING_TTL_S + 1            # a waiter that stopped asking is no longer counted
+        self.assertEqual(c.depth(), 0)
+        c.begin("c")
+        c.end("c", waiting=True)                  # answered busy: waiting now
+        self.assertEqual(c.depth(), 1)
+
+    def test_ready_over_http_reports_the_depth_and_the_client_refuses_a_full_queue(self):
+        checker = srv.Checker(run=lambda p: dict(NUMBERS), memory=lambda: None)
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(checker))
+        httpd.daemon_threads = True
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        client = vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", timeout_s=5.0)
+        client.ready()
+        checker.note_waiting("x")
+        client.ready()                            # one waiting: still room
+        checker.note_waiting("y")
+        with self.assertRaises(vc.MusicCheckNotReady) as cm:
+            client.ready()
+        self.assertIn("2 songs", str(cm.exception))
+
+    def test_the_client_sends_one_id_for_all_its_asks(self):
+        script = Script([(503, {"code": "busy"}, 0), (200, NUMBERS, 0)])
+        seen = []
+
+        class Recorder(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                seen.append(self.headers.get(vc.REQUEST_ID_HEADER))
+                status, body, _ = script.answers.pop(0)
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Recorder)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", timeout_s=5.0, sleep=lambda s: None).measure(MP3)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0], seen[1])
+        self.assertTrue(seen[0])
+
+    def test_the_client_never_touches_a_callers_session(self):
+        import inspect
+
+        self.assertNotIn("session", inspect.signature(vc.MusicCheckClient).parameters)
+        self.assertFalse(vc.MusicCheckClient("http://x:1").session.trust_env)
+
+
+class ServiceConfigTests(unittest.TestCase):
+    def test_every_numeric_setting_must_be_sane_or_the_service_does_not_start(self):
+        base = {"NIGHTSHIFT_MUSIC_CHECK_BIND": "127.0.0.1"}
+        self.assertEqual(srv.config_from(base), ("127.0.0.1", srv.DEFAULT_PORT, srv.DEFAULT_CHILD_TIMEOUT_S))
+        self.assertEqual(srv.config_from({**base, "NIGHTSHIFT_MUSIC_CHECK_PORT": "9000",
+                                          "NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S": "120"}), ("127.0.0.1", 9000, 120.0))
+        bad = [("NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S", v) for v in ("inf", "nan", "0", "-5", "1", "86400", "soon")] + \
+              [("NIGHTSHIFT_MUSIC_CHECK_PORT", v) for v in ("0", "-1", "65536", "80.5", "x")]
+        for name, value in bad:
+            env = {**base, "NIGHTSHIFT_MUSIC_CHECK_PORT": "9000", name: value}
+            with self.subTest(**{name: value}):
+                with self.assertRaises(ValueError) as cm:
+                    srv.config_from(env)
+                self.assertIn(name, str(cm.exception))
+                with mock.patch.object(srv, "ThreadingHTTPServer", side_effect=AssertionError("started")), \
+                        mock.patch("sys.stderr", io.StringIO()) as err:
+                    self.assertEqual(srv.serve(env), 2)
+                self.assertIn(name, err.getvalue())
+
+    def test_the_handler_times_its_sockets_out(self):
+        self.assertEqual(srv.make_handler(srv.Checker(run=lambda p: {})).timeout, srv.SOCKET_TIMEOUT_S)
+        self.assertLessEqual(srv.MAX_UPLOADS, 2)
+
+
+class ChildTextTests(unittest.TestCase):
+    def test_only_the_measurements_own_messages_leave_the_child(self):
+        for exc, shown in ((va.MeasurementError("PANNs Cnn14 did not load"), "PANNs Cnn14 did not load"),
+                           (vc.CheckDidNotRun("the separator returned a window of the wrong shape"), "wrong shape"),
+                           (RuntimeError("/srv/secret/path/song.mp3 exploded"), "RuntimeError")):
+            with self.subTest(exc=type(exc).__name__), mock.patch.object(srv, "measure_file", side_effect=exc), \
+                    mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(srv.child_main("/tmp/x.mp3"), 1)
+            out = json.loads(err.getvalue())
+            self.assertIn(shown, out["detail"])
+            self.assertNotIn("/srv/secret", err.getvalue())
+
+
+class DecodeHardeningTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+
+    def test_ffmpeg_is_told_the_format_and_may_open_local_files_only(self):
+        song = self.tmp / "song.mp3"
+        song.write_bytes(MP3)
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd)
+            raise RuntimeError("stop")
+
+        with mock.patch.object(va, "ffmpeg_exe", return_value="ffmpeg"), mock.patch.object(va.subprocess, "run", run):
+            with self.assertRaises(RuntimeError):
+                va.decode(song, RATE, 2)
+        (cmd,) = seen
+        i = cmd.index("-i")
+        self.assertEqual(cmd[cmd.index("-protocol_whitelist") + 1], "file")
+        self.assertEqual(cmd[cmd.index("-f") + 1], "mp3")
+        self.assertLess(cmd.index("-protocol_whitelist"), i)
+        self.assertLess(cmd.index("-f"), i)
+
+    def test_the_format_comes_from_the_bytes_and_anything_else_is_refused(self):
+        cases = {b"RIFF\x00\x00\x00\x00WAVEfmt ": "wav", MP3[:32]: "mp3", b"\xff\xfb\x90\x64" + b"\x00" * 16: "mp3"}
+        for head, fmt in cases.items():
+            p = self.tmp / "x"
+            p.write_bytes(head)
+            self.assertEqual(va.input_format(p), fmt)
+        for head in (b"#EXTM3U\n", b"ffconcat version 1.0\n", b"\x89PNG\r\n", b""):
+            p = self.tmp / "x"
+            p.write_bytes(head)
+            with self.subTest(head=head), self.assertRaises(va.MeasurementError):
+                va.input_format(p)
+
+    def test_an_ffconcat_list_behind_an_id3_tag_is_refused(self):
+        try:
+            va.ffmpeg_exe()
+        except Exception:
+            self.skipTest("no ffmpeg on this machine")
+        p = self.tmp / "song.mp3"
+        p.write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"ffconcat version 1.0\nfile '/etc/passwd'\n")
+        with self.assertRaises(va.MeasurementError):
+            va.decode(p, RATE, 2)
+
+
+class ProbeTests(unittest.TestCase):
+    def test_a_lyria_probe_without_its_music_check_is_not_configured_and_sends_nothing(self):
+        # tools/probe_models.py skips a not_configured result as "nothing was called"; Lyria without NIGHTSHIFT_MUSIC_CHECK_URL
+        # is exactly that, so a probe never records a failure for it, and never pays for a song it could not check.
+        from tools import probe_models  # noqa: PLC0415
+
+        vendor = FakeVendor()
+        self.addCleanup(vendor.close)
+        vendor.on("POST", POST, Resp(200, _answer()))
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        env = {"GEMINI_API_KEY": KEY, "GEMINI_BASE_URL": vendor.base_url + "/v1beta"}
+        res = probe_models.run_probe(reg.load()[LYRIA], env=env, voice_id=None, workdir=tmp, session=vendor.session(),
+                                     sleep=lambda s: None)
+        self.assertEqual((res.ok, res.code), (False, E_NOT_CONFIGURED))
+        self.assertIn(vc.URL_ENV, res.message)
+        self.assertEqual(vendor.seen("POST", POST), [])
+
+    def test_a_check_that_did_not_run_is_recorded_as_a_probe_log_code(self):
+        from modules.capabilities.base import ERROR_CODES  # noqa: PLC0415
+        from tools import probe_models  # noqa: PLC0415
+
+        vendor = FakeVendor()
+        self.addCleanup(vendor.close)
+        vendor.on("POST", POST, Resp(200, _answer()))
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(tmp, ignore_errors=True))
+        env = {"GEMINI_API_KEY": KEY, "GEMINI_BASE_URL": vendor.base_url + "/v1beta"}
+        real = probe_models.build_adapter
+
+        def with_broken_check(*a, **kw):
+            return with_check(real(*a, **kw), FakeMusicCheck(error=vc.CheckDidNotRun("HTTP 500")))
+
+        with mock.patch.object(probe_models, "build_adapter", with_broken_check):
+            res = probe_models.run_probe(reg.load()[LYRIA], env=env, voice_id=None, workdir=tmp, session=vendor.session(),
+                                         sleep=lambda s: None)
+        self.assertEqual(res.code, E_BAD_RESPONSE)
+        self.assertIn(res.code, ERROR_CODES)
+        self.assertIn("vocal check did not run", res.message)
 
 
 if __name__ == "__main__":

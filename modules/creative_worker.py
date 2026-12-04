@@ -610,6 +610,11 @@ class CreativeRest:
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
+#: safe_fetch.AFTER_COMPLETION, the note in front of every refusal of an answer the vendor already completed. Copied, not
+#: imported, because this module does not import the capability layer; tests/test_vocal_check.py pins that the two agree.
+_AFTER_COMPLETION = "SPEND MAY HAVE OCCURRED"
+
+
 def error_code_of(exc: BaseException, default: str = "provider_error") -> str:
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and _CODE_RE.match(code) else default
@@ -925,6 +930,11 @@ class CreativeWorker:
                         except Exception as rec:
                             logger.warning("job %s: the provider's estimate could not be recorded (%s)", job_id,
                                            type(rec).__name__)
+                    elif error_text_of(e).startswith(_AFTER_COMPLETION):
+                        # The vendor made it and refused it afterwards (Lyria: a sung song, or its check did not run): the
+                        # platform may have paid for that call, so it gets its one cost row (a failed_call, no USD) although
+                        # the job ends failed and its hold is released.
+                        record_unfinished_call(self.queue, adapter, request, VendorCall())
                     raise _Refused(error_code_of(e), error_text_of(e),
                                    not_accepted=getattr(e, "not_accepted", False) is True) from None
                 break

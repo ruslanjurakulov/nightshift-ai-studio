@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The music-check service (S6): one song in, the two numbers of the approved vocal rule out (modules/vocal_check.py).
+"""The music-check service (S6): one song in, the three numbers of the approved vocal rule out (modules/vocal_check.py).
 
     python tools/music_check_server.py                 # serve (the later compose service ``music-check``)
     python tools/music_check_server.py --child FILE    # one measurement, one JSON line (what the server runs per song)
@@ -17,9 +17,9 @@ HOW A CHECK RUNS. ``POST /check`` with the song as the body (MP3 or WAV by its o
   * the measurement runs in a SHORT-LIVED CHILD PROCESS per song (``--child``), so every byte torch took is returned when it exits.
     The models are loaded again per song (a few seconds): the price of never keeping 1 GB resident between songs;
   * the child runs tools/vocal_activity.py's own detectors and ``measure()``, with UMX made chunked by
-    ``modules.vocal_check.chunked_separator`` (30 s windows, 5 s linear crossfade). PANNs is unchanged; Silero is not run (it is
+    ``modules.vocal_chunks.chunked_separator`` (30 s windows, 5 s linear crossfade). PANNs is unchanged; Silero is not run (it is
     not part of the rule).
-The answer is numbers only: ``{"umx_share_above_minus10_db", "panns_voice_max", "duration_s", "peak_rss_mb", "timing_s"}``. No
+The answer is numbers only: ``{"umx_share_above_minus10_db", "panns_voice_max", "umx_longest_run_above_minus10_db_s", "duration_s", "peak_rss_mb", "timing_s"}``. No
 verdict (the adapter applies the rule), no audio, no path, no text. A measurement that failed is ``500 {"code": "check_failed"}``.
 
 ``GET /ready`` answers ``{"ready": true}`` when a check could start memory-wise (busy or not), else 503 with the remedy. The
@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import math
 import os
 import shutil
 import socket
@@ -111,27 +112,73 @@ def _mem_available(meminfo: Path) -> Optional[int]:
     return None
 
 
-def free_memory_bytes(cgroup: Path = Path("/sys/fs/cgroup"), meminfo: Path = Path("/proc/meminfo")) -> Optional[int]:
-    """Bytes this process's cgroup can still take, or None when it cannot be read. Inactive page cache (the weights just read,
-    the temp file) is subtracted from the usage, as ``docker stats`` does: the kernel reclaims it before it kills anything."""
-    host = _mem_available(meminfo)
-    limit = usage = None
-    if (cgroup / "memory.max").exists() or (cgroup / "memory.current").exists():          # v2
-        limit, usage = _read_int(cgroup / "memory.max"), _read_int(cgroup / "memory.current")
-        cache = _stat_value(cgroup / "memory.stat", "inactive_file")
-    elif (cgroup / "memory" / "memory.limit_in_bytes").exists():                           # v1
-        v1 = cgroup / "memory"
-        limit, usage = _read_int(v1 / "memory.limit_in_bytes"), _read_int(v1 / "memory.usage_in_bytes")
-        if limit is not None and limit >= _V1_UNLIMITED:
-            limit = -1
-        cache = _stat_value(v1 / "memory.stat", "total_inactive_file")
-    else:
-        return host
-    if limit is None or usage is None or usage < 0:
+def own_cgroup(self_cgroup: Path = Path("/proc/self/cgroup")) -> Optional[tuple]:
+    """(``"v1"`` | ``"v2"``, this process's cgroup path) from /proc/self/cgroup, or None when it says neither. A v1 ``memory``
+    controller line wins over the v2 ``0::`` line: on a hybrid host the memory limit lives in v1."""
+    try:
+        with open(str(self_cgroup), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
         return None
-    if limit == -1:                         # no cgroup limit: the host's own answer is the only one
-        return host
-    free = limit - max(0, usage - cache)
+    v2 = None
+    for line in text.splitlines():
+        hid, _, rest = line.partition(":")
+        controllers, _, path = rest.partition(":")
+        if "memory" in controllers.split(","):
+            return "v1", path or "/"
+        if hid == "0" and controllers == "":
+            v2 = path or "/"
+    return ("v2", v2) if v2 is not None else None
+
+
+def _levels(base: Path, path: str) -> List[Path]:
+    """This process's cgroup directory and every ancestor up to the mount, nearest first. Outside a cgroup namespace the path
+    is the host's (/docker/<id>/...) while the mount may show only the container's own subtree, so the longest suffix of the path
+    that exists under the mount is taken as the own directory (the mount itself, at worst, which is then the own cgroup)."""
+    parts = [p for p in path.strip("/").split("/") if p and p not in (".", "..")]
+    for k in range(len(parts) + 1):
+        own = base.joinpath(*parts[k:])
+        if own.is_dir():
+            out, cur = [own], own
+            while cur != base:
+                cur = cur.parent
+                out.append(cur)
+            return out
+    return [base]
+
+
+def free_memory_bytes(cgroup: Path = Path("/sys/fs/cgroup"), meminfo: Path = Path("/proc/meminfo"),
+                      self_cgroup: Path = Path("/proc/self/cgroup")) -> Optional[int]:
+    """Bytes THIS process's cgroup can still take, or None when that cannot be read (BR-S6V-03: the hierarchy root says nothing
+    about a process in a nested cgroup). Every level from the own cgroup up to the mount that has a limit counts, and the
+    smallest free amount wins (a parent slice's MemoryMax binds a child that has none). Inactive page cache (the weights just
+    read, the temp file) is subtracted from the usage, as ``docker stats`` does: the kernel reclaims it before it kills
+    anything. The host's MemAvailable is used alone only when no level has a limit, and caps the answer otherwise."""
+    host = _mem_available(meminfo)
+    mine = own_cgroup(self_cgroup)
+    if mine is None:
+        return None
+    kind, path = mine
+    if kind == "v1":
+        base, lim_f, use_f, stat_f, cache_key = cgroup / "memory", "memory.limit_in_bytes", "memory.usage_in_bytes", \
+            "memory.stat", "total_inactive_file"
+    else:
+        base, lim_f, use_f, stat_f, cache_key = cgroup, "memory.max", "memory.current", "memory.stat", "inactive_file"
+    if not base.is_dir():
+        return None
+    free: Optional[int] = None
+    for level in _levels(base, path):
+        if not (level / lim_f).exists():
+            continue                        # a v2 root has no memory.max: no limit at this level
+        limit, usage = _read_int(level / lim_f), _read_int(level / use_f)
+        if limit is None or usage is None or usage < 0:
+            return None                     # a level that says it limits, unreadable: unknown is not "enough"
+        if limit == -1 or (kind == "v1" and limit >= _V1_UNLIMITED):
+            continue
+        left = limit - max(0, usage - _stat_value(level / stat_f, cache_key))
+        free = left if free is None else min(free, left)
+    if free is None:
+        return host                         # truly unlimited at every level: the host's own answer is the only one
     return min(free, host) if host is not None else free
 
 
@@ -159,14 +206,16 @@ def sniff(head: bytes) -> Optional[str]:
 
 def measure_file(path: Path, *, detectors=None, decoder=None) -> dict:
     """The numbers of one song, chunked. Imports the measurement tool here, so the server process never loads torch."""
+    from modules import vocal_chunks  # noqa: PLC0415  (numpy: only in the child, never at the server's import)
     from tools import vocal_activity as va
 
     det = detectors if detectors is not None else va.load_detectors(silero=False)
     kw = {"decoder": decoder} if decoder is not None else {}
     measured = va.measure(path, detectors=det, silero=False,
-                          separate=vocal_check.chunked_separator(det.separate_vocals, va.UMX_RATE), **kw)
+                          separate=vocal_chunks.chunked_separator(det.separate_vocals, va.UMX_RATE), **kw)
     signals = vocal_check.signals_from_measurement(measured)
     return {vocal_check.UMX_FIELD: signals.umx_share_above, vocal_check.PANNS_FIELD: signals.panns_voice_max,
+            vocal_check.UMX_RUN_FIELD: signals.umx_longest_run_s,
             "duration_s": measured["duration_s"], "peak_rss_mb": measured["peak_rss_mb"],
             "timing_s": {k: measured["timing_s"][k] for k in ("decode", "umx", "panns")}}
 
@@ -175,8 +224,12 @@ def child_main(path: str) -> int:
     try:
         out = measure_file(Path(path))
     except Exception as e:
-        # The measurement's own messages name no file and carry no audio; only the first 300 characters go on.
-        print(json.dumps({"error": type(e).__name__, "detail": str(e)[:300]}), file=sys.stderr)
+        # Only the measurement's own messages (they name no file and carry no audio) are passed on; any other exception's text
+        # could quote a path or a library's internals, so only its type goes out.
+        from tools.vocal_activity import MeasurementError  # noqa: PLC0415
+
+        detail = str(e)[:300] if isinstance(e, (MeasurementError, vocal_check.CheckDidNotRun)) else type(e).__name__
+        print(json.dumps({"error": type(e).__name__, "detail": detail}), file=sys.stderr)
         return 1
     print(json.dumps(out))
     return 0
@@ -189,7 +242,7 @@ def child_command(path: Path) -> List[str]:
 def run_child(path: Path, *, timeout_s: float, command: Callable[[Path], List[str]] = child_command,
               env: Optional[Mapping[str, str]] = None) -> dict:
     """One child per song. Its numbers, or ``Refused`` (``check_failed``) with what went wrong: a non-zero exit, a timeout (the
-    child is killed), or an answer that is not the two numbers."""
+    child is killed), or an answer that is not the three numbers."""
     try:
         proc = subprocess.run(command(path), capture_output=True, timeout=timeout_s, env=dict(env) if env is not None else None,
                               stdin=subprocess.DEVNULL)
@@ -206,37 +259,97 @@ def run_child(path: Path, *, timeout_s: float, command: Callable[[Path], List[st
         out = json.loads(proc.stdout.decode("utf-8").strip().splitlines()[-1])
         vocal_check.parse_signals(out)
     except (ValueError, IndexError, UnicodeDecodeError, vocal_check.CheckDidNotRun):
-        raise Refused(500, "check_failed", "the measurement answered something that is not the two numbers") from None
+        raise Refused(500, "check_failed", "the measurement answered something that is not the three numbers") from None
     return out
 
 
 # ── the service ───────────────────────────────────────────────────────────────────
 
-class Checker:
-    """The lock, the memory pre-check and the child, without HTTP, so a test can drive it directly."""
+#: BR-S6V-02: every connection's socket reads give up after this long, so a stalled upload is cut off, never held for ever.
+SOCKET_TIMEOUT_S = 30.0
+#: BR-S6V-02: at most this many requests are past their headers at once (uploading, or being checked). One is checked at a time;
+#: the second may upload meanwhile. A third is answered busy before a byte of its body is read.
+MAX_UPLOADS = 2
+#: L1: a song asked to wait is counted as waiting for this long after its last "busy", so /ready can report the queue.
+WAITING_TTL_S = 10.0
+_ID_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
-    def __init__(self, *, run: Callable[[Path], dict], memory: Callable[[], Optional[Refused]] = memory_refusal):
+
+class Checker:
+    """The lock, the queue bookkeeping, the memory pre-check and the child, without HTTP, so a test can drive it directly."""
+
+    def __init__(self, *, run: Callable[[Path], dict], memory: Callable[[], Optional[Refused]] = memory_refusal,
+                 clock: Callable[[], float] = time.monotonic):
         self._lock = threading.Lock()
+        self._book = threading.Lock()
         self._run = run
         self._memory = memory
+        self._clock = clock
+        self._active: dict = {}
+        self._waiting: dict = {}
 
     @property
     def busy(self) -> bool:
         return self._lock.locked()
 
+    def depth(self) -> int:
+        """Songs in flight (uploading or being checked) plus songs told to wait in the last ``WAITING_TTL_S``, each counted once."""
+        now = self._clock()
+        with self._book:
+            for k in [k for k, t in self._waiting.items() if now - t > WAITING_TTL_S]:
+                del self._waiting[k]
+            return len(set(self._active) | set(self._waiting))
+
+    def begin(self, rid: str) -> None:
+        with self._book:
+            self._active[rid] = self._active.get(rid, 0) + 1
+
+    def end(self, rid: str, *, waiting: bool) -> None:
+        with self._book:
+            n = self._active.get(rid, 0) - 1
+            if n > 0:
+                self._active[rid] = n
+            else:
+                self._active.pop(rid, None)
+            if waiting:
+                self._waiting[rid] = self._clock()
+            else:
+                self._waiting.pop(rid, None)
+
+    def note_waiting(self, rid: str) -> None:
+        with self._book:
+            self._waiting[rid] = self._clock()
+
     def ready(self) -> Optional[Refused]:
         # While a song is being checked its child holds the memory, so the free memory now says nothing about the next song's
-        # turn: a busy service is ready (the song waits for the lock), and memory is read again under the lock.
+        # turn: a busy service is ready memory-wise (the song waits for the lock; the queue depth is the client's to judge),
+        # and memory is read again under the lock.
         if self.busy:
             return None
         return self._memory()
 
     def check(self, body: bytes) -> dict:
+        """``body`` as a file, then ``check_path``. For callers that already hold the bytes (tests); HTTP streams to a file."""
         if not body:
             raise Refused(400, "empty", "send the song as the request body")
         if len(body) > MAX_BYTES:
             raise Refused(413, "too_large", f"the song is over {MAX_BYTES} bytes")
-        suffix = sniff(body[:16])
+        tmp = Path(tempfile.mkdtemp(prefix="music-check-"))
+        try:
+            song = tmp / "song.bin"
+            song.write_bytes(body)
+            return self.check_path(song)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def check_path(self, song: Path) -> dict:
+        size = song.stat().st_size
+        if size == 0:
+            raise Refused(400, "empty", "send the song as the request body")
+        if size > MAX_BYTES:
+            raise Refused(413, "too_large", f"the song is over {MAX_BYTES} bytes")
+        with open(song, "rb") as fh:
+            suffix = sniff(fh.read(16))
         if suffix is None:
             raise Refused(415, "not_audio", "only MP3 or WAV is checked, by its own bytes")
         if not self._lock.acquire(blocking=False):
@@ -245,34 +358,38 @@ class Checker:
             low = self._memory()
             if low is not None:
                 raise low
-            tmp = Path(tempfile.mkdtemp(prefix="music-check-"))
-            try:
-                song = tmp / ("song" + suffix)
-                song.write_bytes(body)
-                return self._run(song)
-            finally:
-                shutil.rmtree(tmp, ignore_errors=True)
+            # The child's decoder is told the format the bytes are (vocal_activity.decode sniffs again); the name only helps a reader.
+            named = song.with_name("song" + suffix)
+            os.replace(song, named)
+            return self._run(named)
         finally:
             self._lock.release()
 
 
-def make_handler(checker: Checker):
+def make_handler(checker: Checker, uploads: Optional[threading.BoundedSemaphore] = None):
+    slots = uploads or threading.BoundedSemaphore(MAX_UPLOADS)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "music-check"
         sys_version = ""
+        # StreamRequestHandler puts this on the socket: no read (headers or body) waits longer.
+        timeout = SOCKET_TIMEOUT_S
 
         def log_message(self, fmt, *args):  # the default writes the client address and path for every request; nothing is needed
             pass
 
         def _send(self, status: int, obj: dict, headers: Optional[Mapping[str, str]] = None) -> None:
             data = json.dumps(obj).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            for k, v in (headers or {}).items():
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:
+                self.close_connection = True
 
         def _refused(self, r: Refused) -> None:
             self._send(r.status, {"code": r.code, "remedy": r.remedy}, {"Retry-After": "3"} if r.code == "busy" else None)
@@ -281,9 +398,16 @@ def make_handler(checker: Checker):
             if self.path != "/ready":
                 return self._send(404, {"code": "not_found"})
             low = checker.ready()
+            depth = checker.depth()
             if low is not None:
-                return self._send(503, {"ready": False, "code": low.code, "remedy": low.remedy})
-            self._send(200, {"ready": True, "busy": checker.busy})
+                return self._send(503, {"ready": False, "code": low.code, "remedy": low.remedy, "depth": depth})
+            self._send(200, {"ready": True, "busy": checker.busy, "depth": depth})
+
+        def _request_id(self) -> str:
+            raw = (self.headers.get(vocal_check.REQUEST_ID_HEADER) or "").strip()
+            if raw and len(raw) <= 64 and set(raw) <= _ID_OK:
+                return raw
+            return "anon-" + os.urandom(8).hex()
 
         def do_POST(self):
             if self.path != "/check":
@@ -298,17 +422,45 @@ def make_handler(checker: Checker):
                 self.close_connection = True
                 return self._refused(Refused(413 if length > 0 else 400, "too_large" if length > 0 else "empty",
                                              f"the song must be 1 to {MAX_BYTES} bytes"))
-            body = self.rfile.read(length)
-            if len(body) != length:
+            rid = self._request_id()
+            if not slots.acquire(blocking=False):
+                # BR-S6V-02: over the cap, nothing of the body is read; the connection is closed after the answer.
+                checker.note_waiting(rid)
                 self.close_connection = True
-                return self._send(400, {"code": "short_body"})
+                return self._refused(Refused(503, "busy", "the music check is busy; ask again"))
+            waiting = False
+            checker.begin(rid)
+            tmp = Path(tempfile.mkdtemp(prefix="music-check-"))
             try:
-                out = checker.check(body)
-            except Refused as r:
-                return self._refused(r)
-            except Exception as e:
-                return self._send(500, {"code": "check_failed", "remedy": f"the check hit {type(e).__name__}"})
-            self._send(200, out)
+                song = tmp / "song.bin"
+                try:
+                    # Streamed to disk, never held in memory: at most MAX_UPLOADS bodies exist at once, each capped.
+                    with open(song, "wb") as fh:
+                        left = length
+                        while left > 0:
+                            chunk = self.rfile.read(min(left, 1 << 20))
+                            if not chunk:
+                                break
+                            fh.write(chunk)
+                            left -= len(chunk)
+                except (OSError, socket.timeout):
+                    self.close_connection = True
+                    return self._send(408, {"code": "upload_timeout", "remedy": "the upload stalled; send the song again"})
+                if left > 0:
+                    self.close_connection = True
+                    return self._send(400, {"code": "short_body"})
+                try:
+                    out = checker.check_path(song)
+                except Refused as r:
+                    waiting = r.code == "busy"
+                    return self._refused(r)
+                except Exception as e:
+                    return self._send(500, {"code": "check_failed", "remedy": f"the check hit {type(e).__name__}"})
+                self._send(200, out)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+                checker.end(rid, waiting=waiting)
+                slots.release()
 
     return Handler
 
@@ -327,12 +479,33 @@ def internal_bind(host: str) -> str:
     return host
 
 
-def serve(env: Mapping[str, str] = os.environ) -> int:
+#: BR-S6V-04: the child's timeout must be a real, finite bound: "inf" would let a hung child hold the lock for ever, "nan" fails
+#: every check, and 0 or less times every child out.
+CHILD_TIMEOUT_RANGE_S = (30.0, 3600.0)
+
+
+def config_from(env: Mapping[str, str]) -> tuple:
+    """(host, port, child timeout) or ValueError naming the variable and the fix. The service does not start on a bad value
+    (rule 6), so /ready never answers from a misconfigured one."""
     host = (env.get("NIGHTSHIFT_MUSIC_CHECK_BIND") or "127.0.0.1").strip()
+    internal_bind(host)
+    raw = (env.get("NIGHTSHIFT_MUSIC_CHECK_PORT") or str(DEFAULT_PORT)).strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        raise ValueError("NIGHTSHIFT_MUSIC_CHECK_PORT must be a port number from 1 to 65535")
+    raw_t = (env.get("NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S") or str(DEFAULT_CHILD_TIMEOUT_S)).strip()
+    lo, hi = CHILD_TIMEOUT_RANGE_S
     try:
-        internal_bind(host)
-        port = int((env.get("NIGHTSHIFT_MUSIC_CHECK_PORT") or str(DEFAULT_PORT)).strip())
-        timeout_s = float((env.get("NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S") or str(DEFAULT_CHILD_TIMEOUT_S)).strip())
+        timeout_s = float(raw_t)
+    except ValueError:
+        timeout_s = float("nan")
+    if not math.isfinite(timeout_s) or not lo <= timeout_s <= hi:
+        raise ValueError(f"NIGHTSHIFT_MUSIC_CHECK_CHILD_TIMEOUT_S must be a number of seconds from {lo:g} to {hi:g}")
+    return host, int(raw), timeout_s
+
+
+def serve(env: Mapping[str, str] = os.environ) -> int:
+    try:
+        host, port, timeout_s = config_from(env)
     except ValueError as e:
         print(json.dumps({"error": "bad_config", "detail": str(e)[:300]}), file=sys.stderr)
         return 2

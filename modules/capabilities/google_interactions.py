@@ -626,6 +626,16 @@ class CheckDidNotRunError(AdapterError):
         self.code = vocal_check.CHECK_DID_NOT_RUN
 
 
+class MusicCheckUnavailableError(AdapterError):
+    """``music_check_unavailable``: Lyria's music check is not configured, out of reach, short of memory or full, so the song is
+    not asked for (rule 6). ``not_accepted`` stays False ON PURPOSE although nothing was sent: it is what keeps a routed job from
+    being moved to another music model, and no other model carries the instrumental check (Lens M1)."""
+
+    def __init__(self, message: str):
+        super().__init__(E_UNAVAILABLE, message, not_accepted=False)
+        self.code = vocal_check.MUSIC_CHECK_UNAVAILABLE
+
+
 class GoogleLyriaAdapter(_InteractionsBase):
     """``lyria-3.5``: music from words, one MP3 per call, through the Interactions API (aistudio.google.com/docs/music-generation,
     read 2026-11-27; docs/research/lyria-3-5.md).
@@ -655,10 +665,11 @@ class GoogleLyriaAdapter(_InteractionsBase):
          and a song with sung lines fails as an after-completion bad response, never accepted and never retried elsewhere.
       4. the AUDIO check (S6, modules/vocal_check.py; the rule approved in docs/MEASUREMENT.md section 10 from run 46132895972):
          the MP3 itself goes to the music-check service (``NIGHTSHIFT_MUSIC_CHECK_URL``), and a song whose UMX vocal share above
-         -10 dB is at least 0.30, or whose PANNs voice maximum is at least 0.10, fails as an after-completion bad response, like
-         layer 3. A check that did not run, timed out or answered no number fails too, as ``check_did_not_run``: never accepted
-         unchecked. Without the URL nothing is sent to Google at all (``ready`` and ``submit`` refuse first), and ``ready`` also
-         refuses while the service is out of reach or short of memory, so a song is not paid for that cannot be checked.
+         -10 dB is at least 0.30, or whose PANNs voice maximum is at least 0.10, or whose longest UMX run above -10 dB is at
+         least 10 s (provisional), fails as an after-completion bad response, like layer 3. A check that did not run, timed out
+         or answered no number fails too, as ``check_did_not_run``: never accepted unchecked. Without the URL nothing is sent to
+         Google at all (``ready`` and ``submit`` refuse first), and ``ready`` also refuses while the service is out of reach,
+         short of memory or has a full queue, so a song is not paid for that cannot be checked. None of these is a failover.
     ``vocals_requested`` in the provenance records what was asked, never what was heard.
 
     THE ANSWER. Base64 audio in a ``model_output`` step's ``audio`` content (the last one, which is what ``output_audio`` names), or
@@ -691,29 +702,35 @@ class GoogleLyriaAdapter(_InteractionsBase):
     music_check: Optional["vocal_check.MusicCheckClient"] = None
 
     def _checker(self) -> "vocal_check.MusicCheckClient":
-        """The client, or ``not_configured`` with the remedy. Raised BEFORE the paid call, so ``not_accepted`` is the truth."""
+        """The client, or ``not_configured`` with the remedy (what tools/probe_models.py skips as "nothing was called"). Raised
+        before the paid call; ``not_accepted`` stays False so that no failover moves the job to a model without the check."""
         if self.music_check is not None:
             return self.music_check
         try:
             client = vocal_check.MusicCheckClient.from_env(self._env)
         except ValueError as e:
-            raise AdapterError(E_NOT_CONFIGURED, f"{e}; nothing was sent to Google", not_accepted=True) from None
+            raise AdapterError(E_NOT_CONFIGURED, f"{e}; nothing was sent to Google") from None
         if client is None:
-            raise AdapterError(E_NOT_CONFIGURED, f"{vocal_check.NOT_CONFIGURED_REMEDY}; nothing was sent to Google",
-                               not_accepted=True)
+            raise AdapterError(E_NOT_CONFIGURED, f"{vocal_check.NOT_CONFIGURED_REMEDY}; nothing was sent to Google")
         self.music_check = client
         return client
 
     def ready(self, request: Optional[CapabilityRequest] = None) -> None:
         """Rule 6: called by the creative worker before it marks a job as submitting. A song that cannot be checked is never
-        paid for: no URL is ``not_configured``; a service out of reach, or short of memory, is ``unavailable`` with its remedy."""
+        paid for: no URL, a service out of reach, short of memory or with a full queue are all ``music_check_unavailable`` with
+        the remedy, and never a failover (``MusicCheckUnavailableError``)."""
         if request is not None and request.text_language is not None:
             return  # a sung song (none is offered yet: SPECS) is not held to the instrumental check
-        client = self._checker()
         try:
+            client = self._checker()
             client.ready()
+        except AdapterError as e:
+            raise MusicCheckUnavailableError(e.message) from None
         except vocal_check.MusicCheckNotReady as e:
-            raise AdapterError(E_UNAVAILABLE, f"{e}; nothing was sent to Google", not_accepted=True) from None
+            raise MusicCheckUnavailableError(f"{e}; nothing was sent to Google") from None
+        except Exception as e:  # a client bug is not "ready"
+            raise MusicCheckUnavailableError(f"the music check could not be asked ({type(e).__name__}); nothing was sent "
+                                             "to Google") from None
 
     @staticmethod
     def _blocked(text: str, *, http_status=None, not_accepted: bool = False) -> AdapterError:
@@ -795,13 +812,15 @@ class GoogleLyriaAdapter(_InteractionsBase):
         path, which releases the whole hold; nothing is captured first and refunded later."""
         try:
             signals = checker.measure(audio, "audio/mpeg")
-            sung = vocal_check.sung_by(signals)
+            # One implementation of the rule (the text check, layer 3, already passed to get here).
+            refused = vocal_check.refused_as_sung(False, signals)
+            sung = vocal_check.sung_by(signals) if refused else []
         except vocal_check.CheckDidNotRun as e:
             raise CheckDidNotRunError(f"the vocal check did not run ({e}); the song is refused, never accepted unchecked") from None
         except Exception as e:  # a client bug is still a check that did not run, never a pass
             raise CheckDidNotRunError(f"the vocal check did not run ({type(e).__name__}); the song is refused, never accepted "
                                       "unchecked") from None
-        if sung:
+        if refused:
             # Rule 4: the audio says it is sung, whatever the text block said. Never accepted, never retried on another model.
             raise after_completion(AdapterError(E_BAD_RESPONSE, "the vocal-activity check heard singing (" + "; ".join(sung)
                                                 + "); only instrumental music is offered"))

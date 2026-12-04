@@ -213,10 +213,29 @@ def ffmpeg_exe() -> str:
         return exe
 
 
+def input_format(path: Path) -> str:
+    """ffmpeg's demuxer for ``path`` by its first bytes: ``wav`` (RIFF/WAVE) or ``mp3`` (an ID3 tag or an MPEG audio frame).
+    Anything else is refused before ffmpeg sees it."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        raise MeasurementError("the audio file could not be read") from None
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and (head[1] & 0x06) != 0):
+        return "mp3"
+    raise MeasurementError("the audio is neither MP3 nor WAV by its own bytes")
+
+
 def decode(path: Path, rate: int, channels: int) -> np.ndarray:
     """``(channels, samples)`` float32 in [-1, 1] at ``rate``. ffmpeg's own resampler, so every detector gets its rate from
     the same source file rather than from a copy of a copy."""
-    cmd = [ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-ac", str(channels), "-ar", str(rate),
+    # The demuxer is named from the file's own bytes, and only local files may be opened: with ffmpeg's guessing, an HLS playlist
+    # or an ffconcat list behind an ID3 tag passes an MP3 sniff and then makes ffmpeg open URLs or other files.
+    fmt = input_format(path)
+    cmd = [ffmpeg_exe(), "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-f", fmt, "-i", str(path),
+           "-map", "0:a:0", "-ac", str(channels), "-ar", str(rate),
            "-f", "f32le", "-acodec", "pcm_f32le", "-t", str(MAX_DURATION_S + 1), "pipe:1"]
     proc = subprocess.run(cmd, capture_output=True, timeout=300)
     if proc.returncode != 0:
@@ -463,7 +482,7 @@ def measure(path, *, detectors: Optional[Detectors] = None, silero: bool = True,
     """Numbers only, no verdict. Raises ``MeasurementError`` when any requested check did not run.
 
     ``separate``: how the vocals stem is taken from the whole mix, ``detectors.separate_vocals`` by default (one pass over the
-    whole song). The product's music check passes ``modules.vocal_check.chunked_separator`` instead, so a 3-minute song never
+    whole song). The product's music check passes ``modules.vocal_chunks.chunked_separator`` instead, so a 3-minute song never
     holds UMX's whole-song memory; everything after the stem (the per-second ratios, PANNs) is this same code either way."""
     path = Path(path)
     loaded_here = detectors is None
