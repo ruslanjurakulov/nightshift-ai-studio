@@ -171,7 +171,29 @@ function rejectedAfter(failure: When, checked: When): boolean {
 }
 
 /** A channel needs a look when it failed in the last day, holds videos for review, or its YouTube credential is not
- *  `connected` (0001: connected | not_connected | expired | error). */
+ *  `connected` (0001: connected | not_connected | expired | error). A failure or held count the facts did not carry is
+ *  unknown, not 0 (CLAUDE.md rule 5): such a channel is listed too, so "no channel is flagged" is never said about a
+ *  channel whose counts nobody read. */
 export function channelNeedsLook(c: ChannelHealth): boolean {
-  return (c.failures24h ?? 0) > 0 || (c.held ?? 0) > 0 || c.tokenStored === false || c.rejected || (c.credentialStatus !== null && c.credentialStatus !== "connected");
+  return c.failures24h === null || c.failures24h > 0 || c.held === null || c.held > 0 || c.tokenStored === false || c.rejected
+    || (c.credentialStatus !== null && c.credentialStatus !== "connected");
+}
+
+/** Which kind of look a flagged channel needs, most urgent first: a known failure, then held videos, then the YouTube
+ *  credential, then a count nobody read. A short list shows the measured problems before the unknowns. */
+function lookRank(c: ChannelHealth): number {
+  if (c.failures24h !== null && c.failures24h > 0) return 0;
+  if (c.held !== null && c.held > 0) return 1;
+  if (c.tokenStored === false || c.rejected || (c.credentialStatus !== null && c.credentialStatus !== "connected")) return 2;
+  return 3;
+}
+
+/** The channels that need a look, most urgent first (more known failures before fewer), otherwise in the facts' order. A
+ *  card that shows only the first few must never drop a channel with known failures for one whose counts are unknown. */
+export function channelsNeedingLook(channels: readonly ChannelHealth[]): ChannelHealth[] {
+  return channels
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => channelNeedsLook(c))
+    .sort((a, b) => lookRank(a.c) - lookRank(b.c) || (b.c.failures24h ?? 0) - (a.c.failures24h ?? 0) || a.i - b.i)
+    .map(({ c }) => c);
 }

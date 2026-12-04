@@ -64,7 +64,7 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from modules import editor_export
 from modules import film_editor_snapshot
@@ -176,6 +176,11 @@ class AssemblyOutcome:
     segment: Optional[dict] = None        # film_record_assembly's answer, or the segment as read back
     #: The master loudness pass's report (film_mix), also on the master's provenance; None without sound.
     loudness: Optional[dict] = None
+    #: Whether the editable cut (0257) was stored with the master: "recorded", or the named reason it was not, which is also
+    #: why Studio shows the finished film's download without "Open in editor" (its read answers editor_snapshot_missing):
+    #: "snapshot_invalid" (the database refused the cut this worker built), "not_built" (the worker could not build one),
+    #: "unsupported" (a database without 0257). None when this call did not complete the film (unknown here, not "recorded").
+    editor: Optional[str] = None
 
 
 # ── the flag ─────────────────────────────────────────────────────────────────
@@ -789,21 +794,46 @@ def clients_from(db) -> tuple:
     return AssemblyStore(media), media
 
 
-def _record_completed(store: AssemblyStore, segment: str, worker: str, result: Mapping) -> dict:
+def _record_completed(store: AssemblyStore, segment: str, worker: str, result: Mapping) -> Tuple[dict, str]:
+    """Record the completed master, with its editable cut when the database takes it. Answers (record, editor state).
+
+    A refused or missing editable cut does not fail the film, on evidence: film_record_assembly (0171) charges the
+    assembly by the length of the master file, and that file was rendered, probed and registered before this point;
+    snapshot_invalid (0257) is about the timeline the worker describes (its takes, clip ids, caption cues), never about
+    the MP4. Failing here would refund and discard a film that plays, to protect an extra the price does not include.
+    What the person gets is the film and its download; Studio's read of the cut answers editor_snapshot_missing, so it
+    shows that note and never offers "Open in editor" (FilmEditorHandoff). What must not happen is that nobody learns
+    why: the refusal is a disagreement between this worker and the database, so it is logged as an error with the
+    segment, and carried on the outcome by name; the orchestrator logs it again with the segment's outcome (the settle word stays
+    "completed"). The worker's log is the only signal until a durable film_events record exists."""
     snapshot = result.get("editor_snapshot")
     record_editor = getattr(store, "record_editor", None)
-    if snapshot is not None and record_editor is not None:
+    if snapshot is None:
+        state = "not_built"
+    elif record_editor is None:
+        state = "unsupported"
+    else:
         try:
             recorded = record_editor(segment, worker, result["asset_id"], snapshot)
         except DbRefused as e:
             if e.word != "snapshot_invalid":
                 raise
-            logger.warning("film assembly %s: editable cut refused; completing the master", segment)
+            state = "snapshot_invalid"
         else:
             if recorded is not None:
-                return recorded
+                return recorded, "recorded"
             # An older database can record the master without the new snapshot RPC.
-    return store.record(segment, worker, True, result["asset_id"])
+            state = "unsupported"
+    if state == "unsupported":
+        logger.warning("film assembly %s: this database has no film_record_editor_assembly (0257); the film completes "
+                       "without an editable cut", segment)
+    else:
+        why = ("refused by the database (snapshot_invalid): this worker and the database disagree about the cut"
+               if state == "snapshot_invalid" else
+               "not built (the cut could not be described, or a reused master no longer matches its saved sidecar)")
+        logger.error("film assembly %s: editable cut %s. The film completes and Studio offers its download, not "
+                     "'Open in editor'; report this segment so the cause is fixed", segment, why)
+    return store.record(segment, worker, True, result["asset_id"]), state
 
 
 def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tools: ml.Tools,
@@ -846,7 +876,7 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
                            media_root=Path(media_root), tools=tools, deps=deps, registered=registered)
         sha = result["sha"]
         try:
-            rec = _record_completed(store, seg_id, worker_id, result)
+            rec, editor = _record_completed(store, seg_id, worker_id, result)
         except DbRefused as e:
             if e.word == "lease_lost":
                 raise _LeaseLost() from None
@@ -863,10 +893,12 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
         loud = result.get("loudness")
         if loud and loud.get("mode") != "linear":
             notes.append(loudness_note(loud))
+        if editor != "recorded":
+            notes.append(f"no editable cut ({editor}): Studio offers the film's download, not Open in editor")
         return AssemblyOutcome(True, asset_id=result["asset_id"], cut_sha256=sha, recorded=True,
                                detail="; ".join(notes) or None,
                                captions_asset_id=result.get("captions_asset_id"), rendered=result["rendered"],
-                               dropped_words=tuple(dw), segment=rec, loudness=loud)
+                               dropped_words=tuple(dw), segment=rec, loudness=loud, editor=editor)
     except _LeaseLost:
         return _lost(store, seg_id, registered)
     except AssemblyDisabled:
