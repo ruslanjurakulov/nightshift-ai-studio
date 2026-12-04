@@ -97,8 +97,9 @@
   --lv-log-bg: var(--ground, #050811);
   /* Measured (WCAG): every tag at rest is at least 4.5:1 on its chip in both themes; light needs the white console and a thinner tint. */
   --lv-chip: 14%;
-  --lv-bad: var(--ds-danger, var(--tally, #ff5c6c));
-  --lv-warn: var(--ds-warning, var(--caution, #ffd23f));
+  /* The mono layer's own status values (tokens.css): the only colour left behind the login, and it states a state. */
+  --lv-bad: var(--ds-danger);
+  --lv-warn: var(--ds-warning);
   border-radius: var(--ds-r-panel, 16px);
   background: var(--lv-log-bg);
 }
@@ -122,12 +123,10 @@
   display: block; padding: 10px 6px 4px 12px; font-family: var(--lv-mono); font-size: var(--ds-fs-label, 0.75rem);
   letter-spacing: var(--ds-ls-label, 0.08em); text-transform: uppercase; color: var(--dim);
 }
-.lv-log [data-family="clip"] { --lv-tone: var(--ds-type-video, var(--p-video, #ff4fa3)); }
-.lv-log [data-family="key"] { --lv-tone: var(--ds-type-image, var(--p-image, #33d6ff)); }
-.lv-log [data-family="voice"] { --lv-tone: var(--ds-type-audio, var(--p-audio, #3dff8a)); }
-.lv-log [data-family="asm"] { --lv-tone: var(--ds-accent-hover, var(--run-hi, #57a2ff)); }
-/* SYSTEM §1/§6: a hue is for media identity (and the machine's blue); the bookkeeping families are neutral tags. */
-.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]) { --lv-tone: var(--ds-muted, var(--dim, #8a9bbd)); }
+/* Monochrome behind the login (#1277): the tag's own word (clip-03.2, key-03, voice, asm) names the worker, so no hue is needed.
+   The media families read a step brighter than the bookkeeping ones (seg, film, log), which stay muted. */
+.lv-log :is([data-family="clip"], [data-family="key"], [data-family="voice"], [data-family="asm"]) { --lv-tone: var(--ds-text-2); }
+.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]) { --lv-tone: var(--ds-muted); }
 .lv-log-time { font-family: var(--lv-mono); font-variant-numeric: tabular-nums; font-size: var(--ds-fs-caption, 0.8125rem); color: var(--dim); white-space: nowrap; }
 /* The tag takes .ds-t-label's size (12px, uppercase mono): a label, never a sentence. */
 .lv-tag {
@@ -138,7 +137,7 @@
   color: var(--lv-tone); background: color-mix(in srgb, var(--lv-tone) var(--lv-chip), transparent);
   border: 1px solid color-mix(in srgb, var(--lv-tone) 45%, transparent);
 }
-.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]).lv-tag { background: var(--ds-surface-3, var(--key-hi, #19243b)); border-color: var(--rule); }
+.lv-log :is([data-family="seg"], [data-family="film"], [data-family="log"]).lv-tag { background: var(--ds-surface-3); border-color: var(--rule); }
 .lv-tag-code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lv-log-text { min-width: 0; font-size: var(--ds-fs-body-sm, 0.875rem); line-height: var(--ds-lh-body-sm, 1.5); color: var(--text); }
 .lv-activity-list.lv-log code.lv-log-text { font-family: var(--lv-mono); font-size: var(--ds-fs-caption, 0.8125rem); color: var(--dim); }
