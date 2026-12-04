@@ -9,7 +9,7 @@ declare
 begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '45f045433c24ced91a0f21f2ad07d90a']) then
+  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '670f40d507fc4012a63a9d686ee18404']) then
     raise exception 'rollback 0263 found an owner_provider_spend(integer) that is neither 0106''s body nor 0263''s (md5 %)', h;
   end if;
 end $$;

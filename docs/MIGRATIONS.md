@@ -3621,7 +3621,7 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
   known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
   guess low. A failed picture call (no count) is an unknown line there, never USD 0.
 - **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
-  0263's `45f045433c24ced91a0f21f2ad07d90a`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
+  0263's `670f40d507fc4012a63a9d686ee18404`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
   draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
   refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
   reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The

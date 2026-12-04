@@ -15,7 +15,7 @@
 --   Not changed: 0184's owner_analytics_provider_spend (it counts rows and sums usd_estimate only, so a failed call is an unpriced
 --   row there already), the creative_economics view (likewise), creative_job_costs and record_creative_job_cost.
 -- REPLACES (drift guard, as 0230's: md5 of prosrc with every comment cut to the end of its line, then white space folded):
---   owner_provider_spend(integer) 0106's dc5aaeb7ce9899dee21104238a0fada5 -> 0263's 45f045433c24ced91a0f21f2ad07d90a. The guard also accepts 893a14eadc947b7065556c2d67b07530, the body of this
+--   owner_provider_spend(integer) 0106's dc5aaeb7ce9899dee21104238a0fada5 -> 0263's 670f40d507fc4012a63a9d686ee18404. The guard also accepts 893a14eadc947b7065556c2d67b07530, the body of this
 --   PR's first draft (units then counted a failed call's unit), so a database that ran that draft takes this one over it.
 -- NUMBER. 0263, assigned by the coordinator for S2. Needs 0106 (the function) and 0037 (creative_job_costs.price_source).
 -- Rollback: docs/sql/rollback_0263_provider_spend_failed_calls.sql (owner-applied; puts 0106's body back and asserts it).
@@ -37,7 +37,7 @@ begin
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '45f045433c24ced91a0f21f2ad07d90a']) then
+  if h is null or h <> all (array['dc5aaeb7ce9899dee21104238a0fada5', '893a14eadc947b7065556c2d67b07530', '670f40d507fc4012a63a9d686ee18404']) then
     raise exception '0263 found an owner_provider_spend(integer) that is neither 0106''s body nor 0263''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -97,7 +97,8 @@ begin
     select to_char(j.recorded_at at time zone 'utc', 'YYYY-MM-DD'),
            lower(btrim(j.provider)), j.unit,
            case when j.price_source = 'failed_call' then null else j.quantity end,
-           j.usd_estimate, 'j:' || j.job_id::text,
+           -- 0263: nor is a stray usd on such a row a bill: Billing and the operator bot read it as unknown, so does this.
+           case when j.price_source = 'failed_call' then null else j.usd_estimate end, 'j:' || j.job_id::text,
            coalesce(j.price_source = 'failed_call', false)
       from public.creative_job_costs j
      where j.recorded_at >= since::timestamp at time zone 'utc'
@@ -151,7 +152,7 @@ begin
     into h, ok
     from pg_proc p
    where p.oid = 'public.owner_provider_spend(integer)'::regprocedure;
-  if h is distinct from '45f045433c24ced91a0f21f2ad07d90a' then
+  if h is distinct from '670f40d507fc4012a63a9d686ee18404' then
     raise exception '0263 verify: owner_provider_spend is not 0263''s body (md5 %)', h;
   end if;
   if ok is not true then
