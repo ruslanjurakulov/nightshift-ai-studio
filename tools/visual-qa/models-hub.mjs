@@ -62,7 +62,8 @@ async function shoot({ name, width, height = width < 600 ? 800 : width < 1000 ? 
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: "reduce", hasTouch: phone, isMobile: phone });
   await context.addCookies([
     { name: "chronos_locale", value: loc, url: BASE },
-    { ...sessionCookie(FAKE, "owner", 0, hub ? { hub } : {}), url: BASE },
+    // The fake answers the hub's reads only for a session that carries a `hub` claim ("ok" is the normal hub).
+    { ...sessionCookie(FAKE, "owner", 0, { hub: hub || "ok" }), url: BASE },
   ]);
   await context.addInitScript((t) => {
     try {
@@ -89,7 +90,9 @@ async function shoot({ name, width, height = width < 600 ? 800 : width < 1000 ? 
 
 mkdirSync(OUT, { recursive: true });
 const M = "qa-clip-alpha";
-if (SET === "flags-on") {
+if (SET === "states") {
+  // below
+} else if (SET === "flags-on") {
   await shoot({ name: "flags-on-price-1440-dark", width: 1440, model: M, scrollTo: '[data-section="price"]' });
   await shoot({ name: "flags-on-switch-1440-dark", width: 1440, model: M, scrollTo: '[data-section="status"]' });
   await shoot({ name: "flags-on-price-390-light", width: 390, theme: "light", model: "qa-voice-one", scrollTo: '[data-section="price"]' });
@@ -111,5 +114,13 @@ if (SET === "flags-on") {
   await shoot({ name: "state-flag-off-price-1440-dark", width: 1440, model: M, scrollTo: '[data-section="price"]' });
   await shoot({ name: "state-flag-off-price-390-uz", width: 390, loc: "uz", model: M, scrollTo: '[data-section="price"]' });
   await shoot({ name: "detail-account-1440-light", width: 1440, theme: "light", model: "qa-voice-one", scrollTo: '[data-section="vendor"]' });
+}
+if (SET === "states") {
+  // Shot into a folder outside the repository when asked (--out): the states this round of fixes changed.
+  await shoot({ name: "failures-routing-refusal-1440-dark", width: 1440, hub: "states", model: "qa-image-gamma", scrollTo: '[data-section="failures"]' });
+  await shoot({ name: "verify-truncated-probes-1440-dark", width: 1440, hub: "states", model: "qa-voice-two", scrollTo: '[data-section="verify"]' });
+  await shoot({ name: "price-read-failed-1440-dark", width: 1440, hub: "pricefail", model: M, scrollTo: '[data-section="price"]' });
+  await shoot({ name: "detail-360-dark", width: 360, model: M });
+  await shoot({ name: "detail-360-light", width: 360, theme: "light", model: M });
 }
 await browser.close();

@@ -618,8 +618,11 @@ function laneAnswer(kind, name, claims, url) {
 // The Owner Console's Models hub (/owner/models), for the `owner` session only. EVERY row here is MADE UP for screenshots:
 // the model names, ids, prices, vendor costs, balances and job counts are invented, not any vendor's real figures. The
 // providers are real registry slugs only so the billing mapping (lib/billing.ts) has a row to show.
-// `sessionCookie(url, "owner", 0, { hub: "partial" })` fails the probe log and the job counts (the partial state);
-// `{ hub: "error" }` fails the registry itself (the page's error state).
+// Answered ONLY when the session carries a `hub` claim, so every other owner baseline (owner-shell.mjs…) sees exactly what it
+// saw before: `sessionCookie(url, "owner", 0, { hub: "ok" })` is the normal hub; `{ hub: "partial" }` fails the probe log and
+// the job counts (the partial state); `{ hub: "error" }` fails the registry itself (the page's error state); `{ hub: "states" }`
+// has a model refused for want of balance only while routing (no job) and a probe log cut at its ceiling; `{ hub: "pricefail" }`
+// fails the price list.
 const HUB_REGISTRY = () => {
   const spec = (over) => ({ output: "video", pricing: { unit: "second", provider_usd_per_unit: 0.04, confirmed: true, as_of: "2026-11-01" }, ...over });
   const row = (id, provider, name, caps, availability, verified, unit, over = {}) => ({
@@ -644,11 +647,11 @@ const HUB_REGISTRY = () => {
   ];
 };
 const HUB_PROBES = () => [
-  { model_id: "qa-voice-one", ok: true, error_code: null, capability: "tts", created_at: iso(-2 * DAY) },
-  { model_id: "qa-voice-two", ok: true, error_code: null, capability: "tts", created_at: iso(-3 * DAY) },
-  { model_id: "qa-clip-alpha", ok: false, error_code: "quota", capability: "t2v", created_at: iso(-6 * 3_600_000) },
-  { model_id: "qa-clip-alpha", ok: true, error_code: null, capability: "t2v", created_at: iso(-4 * DAY) },
-  { model_id: "qa-image-gamma", ok: true, error_code: null, capability: "t2i", created_at: iso(-1 * DAY) },
+  { id: 5, model_id: "qa-voice-one", ok: true, error_code: null, capability: "tts", created_at: iso(-2 * DAY) },
+  { id: 4, model_id: "qa-voice-two", ok: true, error_code: null, capability: "tts", created_at: iso(-3 * DAY) },
+  { id: 3, model_id: "qa-clip-alpha", ok: false, error_code: "quota", capability: "t2v", created_at: iso(-6 * 3_600_000) },
+  { id: 2, model_id: "qa-clip-alpha", ok: true, error_code: null, capability: "t2v", created_at: iso(-4 * DAY) },
+  { id: 1, model_id: "qa-image-gamma", ok: true, error_code: null, capability: "t2i", created_at: iso(-1 * DAY) },
 ];
 const HUB_ACTIVITY = () => [
   { model: "qa-voice-one", unit: "character", jobs: 41, completed: 40, failed: 1, quota_failed: 0, units: 51000, units_counted: 41, first_at: iso(-28 * DAY), last_at: iso(-2 * 3_600_000), last_status: "completed", last_error_code: null, last_ok_at: iso(-2 * 3_600_000), last_quota_at: null },
@@ -682,20 +685,30 @@ function hubAnswer(kind, name, claims) {
     if (name === "model_registry_admin") return mode === "error" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: HUB_REGISTRY() };
     if (name === "model_terms_acceptance_admin") return { status: 200, body: [] };
     if (name === "owner_analytics_balances") return { status: 200, body: HUB_ANALYTICS_BALANCES() };
-    if (name === "owner_analytics_model_activity") return mode === "partial" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: HUB_ACTIVITY() };
+    if (name === "owner_analytics_model_activity") {
+      if (mode === "partial") return { status: 500, body: { code: "XX000", message: "made-up failure" } };
+      // `states`: QA Image Gamma ran no job here but met a refusal for want of balance while routing (0184 can say so).
+      if (mode === "states") return { status: 200, body: HUB_ACTIVITY().map((a) => (a.model === "qa-image-gamma" ? { ...a, jobs: 0, completed: 0, failed: 0, quota_failed: 0, last_status: null, last_at: null, last_ok_at: null, last_quota_at: iso(-3 * 3_600_000) } : a)) };
+      return { status: 200, body: HUB_ACTIVITY() };
+    }
     if (name === "owner_model_switches") return { status: 200, body: HUB_SWITCHES() };
     if (name === "owner_security_get") return { status: 200, body: HUB_SECURITY };
     return undefined;
   }
-  if (name === "model_probe_runs") return mode === "partial" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: HUB_PROBES() };
+  if (name === "model_probe_runs") {
+    if (mode === "partial") return { status: 500, body: { code: "XX000", message: "made-up failure" } };
+    // `states`: a log longer than the read's ceiling (the count says 50,000; the pages repeat the same rows), without QA Voice Two.
+    if (mode === "states") return { status: 200, body: HUB_PROBES().filter((r) => r.model_id !== "qa-voice-two"), headers: { "content-range": "0-3/50000" } };
+    return { status: 200, body: HUB_PROBES() };
+  }
   if (name === "credit_price_history") return { status: 200, body: HUB_PRICE_HISTORY() };
-  if (name === "credit_prices") return { status: 200, body: [...TABLES.credit_prices, PRICE("qa_image_standard", 6, 0.4)] };
+  if (name === "credit_prices") return mode === "pricefail" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: [...TABLES.credit_prices, PRICE("qa_image_standard", 6, 0.4)] };
   return undefined;
 }
 // ── END models_hub ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function send(res, status, body) {
-  res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*" });
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "content-range", ...headers });
   res.end(body === undefined ? "" : JSON.stringify(body));
 }
 
@@ -721,7 +734,7 @@ export function startFakeSupabase(port = 54399) {
         if (lane) return send(res, lane.status, lane.body);
       }
       // The Usage page's own functions, by the state the session carries.
-      if (state === "owner") {
+      if (state === "owner" && claimsOf(req).hub) {
         const hub = hubAnswer("rpc", rpc[1], claimsOf(req));
         if (hub) return send(res, hub.status, hub.body);
       }
@@ -789,9 +802,9 @@ export function startFakeSupabase(port = 54399) {
           return lane.body.length ? send(res, 200, lane.body[0]) : send(res, 406, { code: "PGRST116", message: "0 rows" });
         }
       }
-      if (state === "owner" && req.method === "GET") {
+      if (state === "owner" && req.method === "GET" && claimsOf(req).hub) {
         const hub = hubAnswer("table", table[1], claimsOf(req));
-        if (hub) return send(res, hub.status, hub.body);
+        if (hub) return send(res, hub.status, hub.body, hub.headers);
       }
       let rows = table[1] === "credit_accounts" && state ? [creditAccountFor(state)] : (TABLES[table[1]] ?? []);
       if (APP_STATES.has(state)) {
