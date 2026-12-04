@@ -18,7 +18,7 @@ export type AccountKind = "user" | "owner";
  * opens that account's first screen. It changes what is drawn, never what anyone may open: every owner route still checks
  * the role on the server. A refused or failed switch leaves everything as it was and says so.
  */
-export function AccountSwitcher({ current, onDone, inMenu = false }: { current: AccountKind; onDone?: () => void; inMenu?: boolean }) {
+export function AccountSwitcher({ current, onDone, inMenu = false, compact = false }: { current: AccountKind; onDone?: () => void; inMenu?: boolean; compact?: boolean }) {
   const { t } = useI18n();
   const s = t.ownerConsole.switcher;
   const router = useRouter();
@@ -65,8 +65,8 @@ export function AccountSwitcher({ current, onDone, inMenu = false }: { current: 
   ];
 
   return (
-    <div className="acct-switch" data-testid="account-switcher" data-in-menu={inMenu ? "true" : undefined}>
-      <p className="acct-switch-h" id={headingId}>
+    <div className="acct-switch" data-testid="account-switcher" data-in-menu={inMenu ? "true" : undefined} data-compact={compact || undefined}>
+      <p className={compact ? "sr-only" : "acct-switch-h"} id={headingId}>
         {s.title}
       </p>
       <ul role="list" aria-labelledby={headingId} className="acct-switch-list">
@@ -88,8 +88,8 @@ export function AccountSwitcher({ current, onDone, inMenu = false }: { current: 
                   <Icon className="size-4" strokeWidth={1.8} />
                 </span>
                 <span className="acct-switch-tx">
-                  <span className="acct-switch-nm">{busy === kind ? s.switching : label}</span>
-                  <span className="acct-switch-hint">{hint}</span>
+                  <span className="acct-switch-nm">{busy === kind ? s.switching : compact ? s.workspace[kind] : label}</span>
+                  {!compact && <span className="acct-switch-hint">{hint}</span>}
                 </span>
                 {on && (
                   <span className="acct-switch-check">

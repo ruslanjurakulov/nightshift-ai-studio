@@ -118,6 +118,7 @@ UNPRICED_ON_PURPOSE = {
     "model_ltx_2_3_fast_second_4k": "registry: first-party, terms-gated (terms_review_required: only consumer terms exist for Krea; the LTX licence bars resale or similar models) and unpriced; the owner prices it only after a person has settled the terms",
     "model_luma_uni_1_image": "registry: Luma first-party, terms-gated (written_consent_required, as Ray 3.2) and unpriced; the owner prices it only after Luma authorises resale in writing",
     "model_luma_uni_1_max_image": "registry: Luma first-party, terms-gated (written_consent_required, as Ray 3.2) and unpriced; the owner prices it only after Luma authorises resale in writing",
+    "model_grok_imagine_video_edit_second": "xAI edit: provider billing and SaaS terms are still under review",
     "model_generic_video_edit_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",
     "model_generic_video_reframe_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",
     "model_generic_video_remove_bg_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",

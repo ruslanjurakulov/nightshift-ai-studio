@@ -2,7 +2,8 @@
 -- Nothing in the app runs it.
 --
 -- WHEN YOU NEED IT. If the Film Studio tables must go before any later Film Studio migration (0167+) is applied. With a later one
--- applied, take that one out first with its own rollback: this file refuses while any of their objects exist.
+-- applied, take that one out first with its own rollback: this file refuses while its dependent objects are active.
+-- The 0257 rollback disables the Film-to-Editor handoff and keeps its independent source and request tables.
 --
 -- READ THIS FIRST. What IS lost: every film draft, its storyboard, its references, its takes and its audit trail (the five tables are
 -- dropped). Nothing else depends on them: in 0166 no other table, function, policy or worker reads them, and nothing in them was ever
