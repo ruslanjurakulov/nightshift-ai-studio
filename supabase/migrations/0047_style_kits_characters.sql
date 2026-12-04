@@ -1,7 +1,7 @@
 -- 0047_style_kits_characters.sql — style kits ("Uslub to'plami") and
 -- characters ("Qahramon"): reusable looks and recurring subjects, built from
--- an organization's own media library (docs/research/competitors.md §2/§5:
--- moodboards and consistent characters, done our way).
+-- an organization's own media library (moodboards and consistent characters,
+-- as the leading studios offer them, done our way).
 --
 -- WHAT IT ADDS
 --   style_kits               a named look: 3–12 reference images from the

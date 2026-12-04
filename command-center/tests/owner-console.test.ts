@@ -30,7 +30,7 @@ describe("the Owner Console's map", () => {
     expect(ownerChannelHref("/chronos/billing?period=7d")).toBe("/chronos/billing?period=7d");
     expect(ownerChannelHref("/chronos/studio?ai=new")).toBe("/chronos/studio?ai=new");
   });
-  it("has the eight sections, in order, under /owner", () => {
+  it("has the nine sections, in order, under /owner", () => {
     expect(OWNER_SECTIONS.map((s) => s.key)).toEqual([...OWNER_SECTION_KEYS]);
     for (const s of OWNER_SECTIONS) expect(s.href === "/owner" || s.href.startsWith("/owner/"), s.href).toBe(true);
   });
@@ -54,8 +54,8 @@ describe("the Owner Console's map", () => {
     }
   });
 
-  it("groups every operator rail tool under one of the seven owner destinations and keeps the Studio frame", () => {
-    expect(OWNER_PRIMARY_SECTIONS).toHaveLength(7);
+  it("groups every operator rail tool under one of the eight owner destinations and keeps the Studio frame", () => {
+    expect(OWNER_PRIMARY_SECTIONS).toHaveLength(8);
     const tools = OWNER_PRIMARY_SECTIONS.flatMap(({ key }) => ownerLegacyTools(key).map(({ href }) => href));
     expect(tools.sort()).toEqual(navGroupsFor(true).flatMap(({ items }) => items.map(({ href }) => href)).sort());
     expect(legacyOwnerSection("/all-channels/security")).toBe("settings");
