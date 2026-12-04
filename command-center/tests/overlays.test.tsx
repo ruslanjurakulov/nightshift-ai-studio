@@ -165,6 +165,23 @@ describe("command palette", () => {
     expect(document.activeElement).toBe(input);
   });
 
+  it("says the search could not read, before anything is typed, when the read failed", async () => {
+    createDataClient.mockReturnValue(searchClient(async () => ({ data: null, error: { message: "offline" } })));
+    render(withI18n(<CommandPalette scope={unscopedScope()} />));
+    open();
+    expect(await screen.findByRole("button", { name: dictionaries.en.ux.errorRetry })).toBeTruthy();
+    expect(screen.getByText(dictionaries.en.ux.errorTitle)).toBeTruthy();
+  });
+
+  it("treats a missing database client as a failed search, not as no results", async () => {
+    render(withI18n(<CommandPalette scope={unscopedScope()} />));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
+    fireEvent.change(input, { target: { value: "Octopus" } });
+    expect(await screen.findByRole("button", { name: dictionaries.en.ux.errorRetry })).toBeTruthy();
+    expect(screen.queryByText(dictionaries.en.ops.paletteNoResults)).toBeNull();
+  });
+
   it("exposes the arrow-highlighted customer search result while focus stays on the search", async () => {
     const titles = ["Voyager archive chapter seven: Kestrel transmission", "Voyager archive chapter seven: Otter telemetry"];
     createDataClient.mockReturnValue(searchClient(async (table) => ({

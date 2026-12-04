@@ -133,7 +133,8 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
     async function load() {
       const empty = { scopeKey, videos: [], events: [], failed: false };
       if (!supabase) {
-        setData(empty);
+        // No client means videos and events were never read: "no results" would be a guess.
+        setData({ ...empty, failed: true });
         return;
       }
       try {
@@ -361,7 +362,8 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
               </button>
             </div>
             <Results className="g3-pal-list">
-              {query.trim() && searchData?.failed && (
+              {/* Shown before typing too: the pages listed below are not everything there is to find. */}
+              {searchData?.failed && (
                 <Notice className="g3-pal-empty flex flex-wrap items-center justify-center gap-2">
                   <span role="status">{t.ux.errorTitle}</span>
                   <button type="button" className="btn-quiet min-h-11" onClick={() => {
