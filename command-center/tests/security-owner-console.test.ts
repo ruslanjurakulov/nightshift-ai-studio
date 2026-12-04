@@ -182,8 +182,8 @@ const loadLayout = async () => (await import("../app/owner/layout")).default as 
 describe("OC-1: an Owner Console page refuses a non-owner by itself, not only through its layout", () => {
   const pages = ownerPages();
 
-  it("finds the eight console pages and the Owner tool page", () => {
-    expect(pages.filter((file) => file !== TOOL_PAGE)).toHaveLength(8);
+  it("finds the nine console pages and the Owner tool page", () => {
+    expect(pages.filter((file) => file !== TOOL_PAGE)).toHaveLength(9);
     expect(pages).toContain(TOOL_PAGE);
   });
 

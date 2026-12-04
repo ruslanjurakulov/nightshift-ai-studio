@@ -722,13 +722,17 @@ def test_applies_replays_and_rolls_back_on_every_creative_price_base(base):
     """BR-L-221: Atlas applies 0265, 0272 and 0273 by number, and either of the first two may be held back. 0273 places its hunk by
     anchor lines, so it applies, replays and rolls back on 0228's creative_price alone, with 0265's, with 0272's, and with both."""
     merged = [f for f in (F0265, F0272) if (sec_db.MIGRATIONS / f).exists()]
-    if any(f not in BASES[base] for f in merged):
+    if any(f != F0265 and f not in BASES[base] for f in merged):
         pytest.skip(f"{merged} merged: the lab's chain already carries it, so this base cannot be built from it")
     admin, name, dsn = scratch("ns_vendor_base")
     try:
         with psycopg.connect(dsn, autocommit=True) as c:
             c.execute(sec_db.rollback_0273_body())
-            assert md5s(c) == {s: before for s, (before, _a) in SIGS.items()} or merged, "0273 off: 0228/0124/0192/0226's bodies"
+            if F0265 in merged and F0265 not in BASES[base]:
+                c.execute(sec_db.rollback_0265_body())   # 0265 is on main: this base is 0228's body without it
+                merged.remove(F0265)
+            if not merged:
+                assert md5s(c) == {s: before for s, (before, _a) in SIGS.items()}, "0273 off: 0228/0124/0192/0226's bodies"
         sec_db.apply_files(dsn, [base_file(f) for f in BASES[base] if f not in merged])
         with psycopg.connect(dsn, autocommit=True) as c:
             before = prosrcs(c)
@@ -737,7 +741,7 @@ def test_applies_replays_and_rolls_back_on_every_creative_price_base(base):
             assert_in_place(c)
             after = prosrcs(c)
             if base == "0228":
-                assert md5s(c) == {s: a for s, (_b, a) in SIGS.items()}
+                assert md5s(c) == {**{s: a for s, (_b, a) in SIGS.items()}, CP: sec_db.CREATIVE_PRICE_0273_ON_0228}
             assert c.execute("select public.provider_balance_state('runway') ->> 'state'").fetchone()[0] == "unknown"
         sec_db.apply_files(dsn, [MIGRATION])                       # a replay changes nothing
         with psycopg.connect(dsn, autocommit=True) as c:

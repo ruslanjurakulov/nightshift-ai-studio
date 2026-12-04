@@ -1100,6 +1100,14 @@ class CreativeWorker:
             # What the quote priced is what is sent: no tier of this process's own is made up.
             raise _Refused("bad_request", f"this job carries no usable quality tier for {entry.id}, so it cannot be billed as quoted; "
                                           "nothing was charged")
+        image_size = params.get("image_size")
+        image_size = image_size if isinstance(image_size, str) and image_size else None
+        # The same for a model sold by picture size (0208 lets a region edit name one): every region's call is sent the size
+        # the quote priced, never Google's own default (1K) under a 2K or 4K price.
+        from modules.creative_adapters import priced_size_problem  # creative_adapters imports this module
+        size_problem = priced_size_problem(entry, image_size)
+        if size_problem:
+            raise _Refused("bad_request", size_problem)
 
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""), capability="edit", model=model, params=params)
         info = self._source_answer(request)
@@ -1123,7 +1131,7 @@ class CreativeWorker:
             return "left"
         calls = [0]
         try:
-            return self._run_regions(request, wire, data, entry, inner, quality, feather, beat, calls)
+            return self._run_regions(request, wire, data, entry, inner, quality, image_size, feather, beat, calls)
         finally:
             # The vendor was paid for every call made, whatever happens next (a release path, a lost job, a store that failed): the
             # telemetry is written once, in every case, when at least one call was made. Reporting only; it never changes the outcome.
@@ -1140,7 +1148,7 @@ class CreativeWorker:
                     logger.warning("job %s: provider cost not recorded (%s)", request.job_id, type(e).__name__)
 
     def _run_regions(self, request: GenerationRequest, wire: Sequence[Any], data: bytes, entry, inner, quality: Optional[str],
-                     feather: int, beat: _Heartbeat, calls: List[int]) -> str:
+                     image_size: Optional[str], feather: int, beat: _Heartbeat, calls: List[int]) -> str:
         """The paid part of a region edit: one call per region, the composite, the result stored, the job finished. ``calls`` counts the
         calls made, for the cost record the caller writes in every case."""
         from modules import region_edit as re_  # noqa: PLC0415
@@ -1148,7 +1156,8 @@ class CreativeWorker:
 
         job_id, model = request.job_id, request.model
         end_user = hashlib.sha256(f"nightshift-org:{request.org_id}".encode()).hexdigest()[:32]
-        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality, end_user=end_user)
+        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality,
+                                  image_size=image_size, end_user=end_user)
 
         def edit(call):
             if beat.lost.is_set():
