@@ -472,9 +472,11 @@ MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
-#: 0267 (music in sellable_models' list) sits on 0192's sellable_models and refuses any other body, and needs nothing of
-#: 0230's, 0238's or any later file's: out and back with 0192, after everything put back after it, last.
-ON_0139 = (*(f for f in ON_0139 if f != "0267_music_in_job_path_lists.sql"), "0267_music_in_job_path_lists.sql")
+#: 0267 (music in sellable_models' list) sits on 0192's sellable_models and refuses any other body, and needs nothing of 0230's,
+#: 0238's or any later file's: out and back with 0192, right before 0238 (test_sec_country_sale_0238 lets only the film and segment
+#: files follow 0238).
+_AT_0238 = ON_0139.index("0238_country_list_sale_needs_allow_list.sql")
+ON_0139 = (*ON_0139[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0139[_AT_0238:])
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -514,8 +516,10 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
            "0239_film_keyframe_refs_quote.sql")
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
-#: 0267 sits on 0192's sellable_models (and refuses any other body), and on nothing after it: out and back after 0192, last.
-ON_0124 = (*ON_0124, "0267_music_in_job_path_lists.sql")
+#: 0267 sits on 0192's sellable_models (and refuses any other body), and on nothing after it: out and back after 0192, right
+#: before 0238, as in ON_0139.
+_AT_0238 = ON_0124.index("0238_country_list_sale_needs_allow_list.sql")
+ON_0124 = (*ON_0124[:_AT_0238], "0267_music_in_job_path_lists.sql", *ON_0124[_AT_0238:])
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
