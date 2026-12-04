@@ -532,7 +532,7 @@ export function MediaLibrary({
   const retryingCurrentView = retrying !== null && retrying.folder === folder && retrying.query === serverQuery;
   const readError = readFailed && (
     <div className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-3" data-library-error>
-      <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{tm.readFailed}</p>
+      <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">{tm.listReadFailed}</p>
       <button
         type="button"
         aria-disabled={retryingCurrentView || undefined}

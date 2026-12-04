@@ -4603,6 +4603,7 @@ export const en = {
     noSigning: "Previews are off on this server: MEDIA_URL_SECRET is not set. Files are stored, but not shown.",
     noOrg: "Open or create an organization to use the library.",
     readFailed: "The library could not be read just now. Reload the page to try again.",
+    listReadFailed: "Could not load the media library.",
     empty: "Nothing here yet. Upload an image, a video, an audio file or a caption track.",
     emptyCreate: "Make something in Create",
     upload: "Upload a file",

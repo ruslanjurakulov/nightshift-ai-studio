@@ -119,7 +119,7 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
   it("a failed first read is an error, not an empty library", async () => {
     fetchMock.mockImplementationOnce(() => json({ error: "read_failed" }, 502));
     const { container } = render(withI18n(<MediaLibrary orgId={ORG} />));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.readFailed));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.listReadFailed));
     expect(container.querySelector("[data-library-empty]")).toBeNull();
   });
 
@@ -228,7 +228,7 @@ describe("chips, search, sort", () => {
       .mockImplementationOnce(() => json(lib([b], [], { query: "intro" })));
     const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([a], [], { truncated: true })} />));
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "intro" } });
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.readFailed));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.listReadFailed));
     expect(container.querySelector('[aria-busy="true"]')).toBeNull();
     expect(screen.queryByText(tm.noMatches)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: en.common.retry }));
