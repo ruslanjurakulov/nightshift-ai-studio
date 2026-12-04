@@ -3378,7 +3378,8 @@ database doors it used.
   in the exempt organization, `image_size` 1K, answered `NS400 unpriced` for both. Marking them would list two dead ends in the
   operator's Studio, which `tests/test_preview_price_by_quality_migration.py` (NoPreviewIsADeadEnd) and
   `tests/test_preview_price_by_resolution_migration.py` refuse. The way forward is a later migration that extends the preview
-  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
+  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0265 does
+  exactly that, and sets the mark: see "Operator preview priced by picture size (0265)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
   carry no visitor, so the gate refuses them for these rows (`country_unverified`, 0208): a film's key frames on these models are
   refused even once priced, until a take carries a claim, and Film's own model check needs S2's 0235 (not on main). Opening for
   sale (`beta`/`ga` plus a `credit_prices` row) stays the owner's act.
@@ -3637,6 +3638,48 @@ lists, Seedream included: a direct `save_film` call could have put Seedream on a
 - **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
 - **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
 - Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## Operator preview priced by picture size (0265)
+
+0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
+reserved by other work) replaces ONE function, `creative_price`, on 0228's body,
+with two marked hunks. It writes no row, grants nothing and opens nothing for sale.
+
+- **Evidence.** 0208 sells a model priced by size (`spec.pricing.variants.by = image_size`) only at the size the request names, by
+  the unit `model_<id>_<unit>_<size>`. 0139's preview fallback (the vendor's cost, when that unit has no `credit_prices` row) read
+  one flat figure; 0149 added the quoted resolution's and 0153 the quoted tier's, but none a size's. With `operator_preview` on
+  `gemini-3-pro-image` and `gemini-nano-banana-2.1` in the lab, the operator's quote at `image_size` 1K answered `NS400 unpriced`
+  for both (0238's section, "Why not an operator preview").
+- **Design.** No new registry field: the reviewed per-size figures already live where 0149 and 0153 read theirs,
+  `pricing.variants.prices`, keyed by `image_sizes` (the validator accepts only listed sizes as keys; `--sync` copies both into
+  `model_registry.spec`). The fallback's CASE gets one more WHEN: by `image_size`, with a settled size, `prices -> vsize`. `vsize`
+  is 0208's, the request's own `image_size`, set only after 0208 has refused a quote that names none or a size the model does not
+  list. A listed size with no figure of its own (absent, null, not a JSON number, 0, over 100) is `unpriced`: never another size's
+  figure, never the largest size's, never `provider_usd_per_unit` (CLAUDE.md #4, #5). 0149's cast, bounds and rate (figure x 100,
+  margin 0) are unchanged; a `credit_prices` row for the size still wins; who may preview is still 0139's rule.
+- **Drift guard.** Accepts only 0228's `creative_price` (`33bb0ea77aedd1ffc3df339034adc6d3`) or its own
+  (`8d0957652bcf8df30fdbb2b7cb81b271`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
+  (0224's and 0228's `@@..._BACKSLASH@@` plus `chr(92)` technique).
+- **Registry.** Both Google rows gain `"operator_preview": true` and a dated `terms_notes` record. `terms_gate` stays null,
+  `api_exposure` stays `web_only`, availability stays `hidden` (the database's), no credit price is added. The repo states no new
+  figure: the per-size figures are the ones the rows already carried.
+- **Owner steps.** Apply 0265 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0265 lists two
+  dead ends in the operator's Studio (every preview quote `unpriced`). The rows still need a passing probe (`verified_at`) before
+  `creative_price` quotes them at all, and a preview job still needs the web server's signed country (0208 / 0230). Customer
+  per-size prices (`credit_prices` rows `model_gemini_3_pro_image_image_1k` ...) remain the owner's later act.
+- **The worker sends the priced size (same PR).** `creative_adapters.capability_request` now carries a job's `image_size` to
+  the vendor, and a job on a model sold by picture size with no size, or one the model does not list, is refused `bad_request`
+  before any vendor call (`priced_size_problem`, shared by the adapter seam and the region edit; Krea no longer falls back to
+  1K). Before this, a job priced at 2K or 4K was sent with no size and Google made and billed its 1K default. **Deploy order:**
+  the worker reads "sold by size" from its own registry file and the database prices from its synced spec, so deploy this
+  worker only where 0208 is applied and the registry is synced (both true live on 2026-12-04: all eight by-size rows carry
+  `variants.by = image_size`, and all eight are hidden). A drift is refused honestly, never billed at a size nobody quoted.
+- **Undo.** `docs/sql/rollback_0265_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
+  byte, only from 0265's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
+  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0265 before 0228.
+- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0265.py`
+  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
+  `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
 
 ## 0271 — Database MFA for the platform-admin money and price writes
 
