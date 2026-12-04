@@ -149,6 +149,11 @@
 .brain-card-header h2 svg { flex: none; color: var(--brain-violet); }
 .brain-reading strong { overflow-wrap: anywhere; }
 .brain-figure, .brain-tools, .brain-growth, .brain-inset { display: grid; gap: 6px; min-width: 0; }
+.brain-channel-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 12px;
+}
 .brain-inset { padding: 10px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-surface); }
 .brain-reading, .brain-inline-stat { font-size: .86rem; }
 .brain-inline-stat span { color: var(--brain-muted); overflow-wrap: anywhere; }
@@ -282,6 +287,8 @@
 .brain-ranking-label { margin-bottom: 4px; font-size: .83rem; }
 .brain-ranking-label > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brain-ranking-label strong { flex: none; font-variant-numeric: tabular-nums; }
+.brain-channel-ranking .brain-ranking-label { flex-wrap: wrap; }
+.brain-channel-ranking .brain-ranking-label > :first-child { flex: 1 1 10ch; white-space: normal; }
 .brain-tools .brain-ranking-label { flex-wrap: wrap; align-items: baseline; }
 .brain-tools .brain-ranking-label > span {
   flex: 1 1 min(100%, 8ch);

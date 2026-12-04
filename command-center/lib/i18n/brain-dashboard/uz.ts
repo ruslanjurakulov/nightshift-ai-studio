@@ -79,7 +79,7 @@ export const brainDashUz: BrainDashDictionary = {
     questions: "Savollar",
     openResearchPlan: "Kanal maʼlumotidan reja tuzish",
     researchPrompt: "Shu kanalning mavjud YouTube maʼlumotlariga tayangan holda uchta video gʻoyasini taklif qil. Har bir gʻoyani qaysi dalil asoslashini va dalil qachon olinganini, sana maʼlum boʻlsa, ayt. Dalil yetarli boʻlmagan joyni koʻrsat.",
-    topVideos: "Eng yaxshi videolar",
+    topRecentUploads: "So‘nggi yuklanganlar orasida eng ko‘p ko‘rilganlar",
     themes: "Izohlarda nima haqida yozishadi",
     refresh: "Yangi raqamlarni soʻrash",
     refreshing: "Yangi raqamlar yoʻlda…",
