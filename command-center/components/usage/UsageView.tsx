@@ -26,7 +26,7 @@ import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { entitlementText } from "@/components/pricing/PlanMatrix";
 import { pluralForm } from "@/components/credits/Equivalents";
 import { useDay } from "@/components/usage/useDay";
-import { reloadPageWithFocus, SLOW_RETRY_MS } from "@/components/ReadError";
+import { ErrorState, reloadPageWithFocus, SLOW_RETRY_MS } from "@/components/ReadError";
 
 /**
  * The Usage page: how much of the plan's credits this billing period has been
@@ -48,6 +48,7 @@ export function UsageView({
   orgId,
   canChange,
   canBuy,
+  creditsReadFailed = false,
   canUpgrade,
   gaps,
 }: {
@@ -59,6 +60,8 @@ export function UsageView({
   canChange: boolean;
   /** The Credits page offers top-up packs here. */
   canBuy: boolean;
+  /** The credit balance could not be read, so whether packs can be bought here is unknown. */
+  creditsReadFailed?: boolean;
   /** A plan above this one is on the Credits page's plan cards, and this workspace is out of room (or on Free). */
   canUpgrade: boolean;
   /** What Free does not include, from the price list. */
@@ -81,6 +84,7 @@ export function UsageView({
           orgId={orgId}
           canChange={canChange}
           canBuy={canBuy}
+          creditsReadFailed={creditsReadFailed}
           canUpgrade={canUpgrade && allowance.kind !== "free"}
           // The Free plan's own upgrade key is the page's one filled key.
           keyTaken={allowance.kind === "free" && canUpgrade}
@@ -393,6 +397,7 @@ function ExtraCredits({
   orgId,
   canChange,
   canBuy,
+  creditsReadFailed = false,
   canUpgrade,
   keyTaken = false,
 }: {
@@ -400,6 +405,7 @@ function ExtraCredits({
   orgId: string;
   canChange: boolean;
   canBuy: boolean;
+  creditsReadFailed?: boolean;
   canUpgrade: boolean;
   /** The page's one filled key is already shown elsewhere (the Free plan's upgrade). */
   keyTaken?: boolean;
@@ -439,8 +445,14 @@ function ExtraCredits({
   }, [busy, failed, reloading]);
 
   async function flip() {
+    // press() checks the same; kept here so no future caller can save past a pending or refused change.
+    if (blocked || !canChange) return;
     const supabase = createClient();
-    if (!supabase) return;
+    if (!supabase) {
+      // Nothing to save through is a failure to say, not a tap that silently does nothing.
+      setFailed(true);
+      return;
+    }
     const next = !on;
     setSaving(true);
     setRequestedOn(next);
@@ -584,6 +596,8 @@ function ExtraCredits({
           : fmt(spendableMessage, { n: formatCredits(spendable, locale), unit: unitOf(spendable, locale, forms) })}
       </p>
 
+      {/* A failed balance read hides the buy link; say so with a retry instead of quietly dropping it. */}
+      {creditsReadFailed && <ErrorState compact message={t.credits.readFailed} retryFocusId="extra" />}
       {(canBuy || canUpgrade) && (
         <div className="flex flex-wrap gap-2">
           {canBuy && (

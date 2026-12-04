@@ -16,6 +16,7 @@ import path from "node:path";
 import type { ReactNode } from "react";
 
 const rpc = vi.hoisted(() => vi.fn());
+const clientState = vi.hoisted(() => ({ missing: false }));
 const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }), usePathname: () => "/chronos/usage" }));
@@ -27,7 +28,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => (clientState.missing ? null : { rpc }) }));
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, type Locale } from "@/lib/i18n";
@@ -74,6 +75,7 @@ function view(locale: Locale, props: Partial<React.ComponentProps<typeof UsageVi
 }
 
 beforeEach(() => {
+  clientState.missing = false;
   rpc.mockReset();
   refresh.mockReset();
 });
@@ -130,6 +132,14 @@ describe("the extra-credits switch", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("says the change failed, instead of doing nothing, when there is no database client", async () => {
+    clientState.missing = true;
+    view("en");
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(dictionaries.en.usage.extra.saveFailed));
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("goes back when the answer is not the value that was asked for", async () => {

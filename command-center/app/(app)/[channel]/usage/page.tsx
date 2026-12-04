@@ -114,6 +114,8 @@ export default async function UsagePage() {
   const matrix = sitePlanMatrix(planValue(catalogRead), locale, orgId);
   // Credits needs a readable balance to offer packs and a billing summary to render the plans panel.
   const canBuy = Boolean(creditRead?.account);
+  // A balance that could not be read (an error, or a read that threw) is a failure to show, not a quiet "no packs".
+  const creditsReadFailed = packAccess === "allowed" && (creditRead === null || creditRead.failed);
   const planAccess = billingRead.state === "ok" ? subscribeAccess(orgId, role, matrix, billingRead.value) : "hidden";
   const canUpgrade = (planAccess === "allowed" || planAccess === "manage") && offerUpgrade(summary, matrix);
 
@@ -126,6 +128,7 @@ export default async function UsagePage() {
         orgId={orgId}
         canChange={atLeast(role, "admin")}
         canBuy={canBuy}
+        creditsReadFailed={creditsReadFailed}
         canUpgrade={canUpgrade}
         gaps={freeGaps(matrix)}
       />

@@ -312,6 +312,13 @@ describe("the Usage page links, with a price list that can be bought", () => {
     const html = await renderWithPrices({ credit_accounts: FAILED });
     expect(html).not.toContain('href="/x/credits#topups"');
     expect(has(html, en.usage.openCredits)).toBe(true);
+    // The missing Buy link is explained, with a retry, rather than silently gone.
+    expect(has(html, en.credits.readFailed)).toBe(true);
+  });
+
+  it("does not report a balance failure when the balance was read", async () => {
+    const html = await renderWithPrices({});
+    expect(has(html, en.credits.readFailed)).toBe(false);
   });
 
   it("omits the upgrade link when the billing summary is unavailable", async () => {
