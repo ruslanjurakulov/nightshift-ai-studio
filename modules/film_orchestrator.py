@@ -1000,9 +1000,11 @@ class FilmOrchestrator:
                 # A film queued since 0264 sends the kit's and the @characters' pictures it was started with (film_take_job's
                 # style_refs, films.ref_snapshot): a picture added after Start does not change a running film. A film queued before
                 # 0264 has none (style_refs null, or no key from a database without 0264) and reads them live, as it always did: that
-                # fallback is about the film's history, not a quieter way to send something else.
+                # fallback is about the film's history, not a quieter way to send something else. The @names are the visual
+                # prompt's (film_take_job's params), never a spoken clip's lines, as creative_job_style and the snapshot read them.
                 request = helper._style(replace(request, job_id=request.job_id), adapter, reserved_slots=len(refs),
-                                        snapshot=tj.get("style_refs"))
+                                        snapshot=tj.get("style_refs"),
+                                        stored_prompt=(tj.get("params") or {}).get("prompt"))
             except cw._Refused as r:
                 raise _TakeFailed("bad_request", r.message) from None
         if refs:

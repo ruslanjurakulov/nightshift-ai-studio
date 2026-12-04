@@ -186,16 +186,21 @@ def parse_answer(info: Mapping[str, Any], *, org_id: str, kit_id: Optional[str],
     return StyleInputs(kit, ordered)
 
 
-def restrict(inputs: StyleInputs, snapshot: Any) -> StyleInputs:
-    """A started film's style, held to the pictures it was started with (migration 0264's ``films.ref_snapshot -> 'style'``, which
-    film_take_job hands the film worker as ``style_refs``): ``{"kit": [asset ids] | null, "characters": {character id: [asset ids]}}``.
+def restrict(inputs: StyleInputs, snapshot: Any, *, prompt: str) -> StyleInputs:
+    """A started film's style, held to what it was started with (migration 0264's ``films.ref_snapshot -> 'style'``, which
+    film_take_job hands the film worker as ``style_refs``): ``{"kit": [asset ids] | null, "characters": {character id: {"name",
+    "description", "refs": [asset ids]}}}``. ``prompt`` is the one creative_job_style read the @names from (the job's stored prompt;
+    a spoken clip's request also carries its lines, which no @name of the snapshot was read from).
 
-    creative_job_style reads the kit's and the @characters' pictures live, so a picture added after Start would reach a film the
-    person was quoted without it. Each owner keeps only its snapshotted pictures, in the live answer's order; a character the
-    snapshot does not name (made, or renamed to a mentioned @name, after Start) is left out, as it was at Start. A picture deleted
-    since is not in the live answer and is not sent (0048's rule for any style picture); an owner left with nothing to give is then
-    refused by the caller (``unusable``), never sent as nothing. A snapshot that cannot be read refuses the job: a running film is
-    never quietly given its live pictures instead."""
+    creative_job_style reads the kit's and the @characters' pictures and descriptions live, so a picture added or a description
+    lengthened after Start would reach a film the person was quoted without it. Each owner keeps only its snapshotted pictures, in the
+    live answer's order, and a character its snapshotted description (the words film_price counted). An @name no character had at
+    Start is left out, as it was then. An @name the snapshot gave to a character that no longer answers to it (renamed, or deleted
+    and made again under the same name: a new id) refuses the job: leaving it out would send the take without a subject the person
+    paid for (rule 4). The snapshot spans every scene, so a snapshotted character this take does not mention is not a problem. A
+    picture deleted since is not in the live answer and is not sent (0048's rule for any style picture); an owner left with nothing
+    to give is then refused by the caller (``unusable``), never sent as nothing. A snapshot that cannot be read refuses the job: a
+    running film is never quietly given its live pictures instead."""
     unreadable = StyleProblem("the pictures this film was started with could not be read")
     if not isinstance(snapshot, Mapping):
         raise unreadable
@@ -209,9 +214,29 @@ def restrict(inputs: StyleInputs, snapshot: Any) -> StyleInputs:
         ids = {str(a).lower() for a in allowed}
         return replace(owner, references=tuple(r for r in owner.references if r.asset_id in ids))
 
+    at_start: Dict[str, Tuple[str, str, Any]] = {}
+    for cid, c in chars.items():
+        uid = _uuid(cid)
+        if uid is None or not isinstance(c, Mapping):
+            raise unreadable
+        name, desc = c.get("name"), c.get("description")
+        if not isinstance(name, str) or not _NAME_RE.match(name.lower()) or not isinstance(desc, str):
+            raise unreadable
+        at_start[name.lower()] = (uid, desc, c.get("refs"))
+    live = {c.id: c for c in inputs.characters}
+    characters = []
+    for name in mentions(prompt):
+        if name not in at_start:
+            continue
+        cid, desc, refs = at_start[name]
+        now = live.get(cid)
+        if now is None or now.name != name:
+            raise StyleProblem(f"@{name} was renamed or deleted since the film was started, so the take cannot send the character "
+                               "it was priced with; put the character back as it was, or, once the film has stopped, start it "
+                               "again or resume it, which prices the film again with the characters as they are now")
+        characters.append(keep(replace(now, description=desc), refs))
     kit = keep(inputs.kit, kit_ids or []) if inputs.kit is not None else None
-    characters = tuple(keep(c, chars[c.id]) for c in inputs.characters if c.id in chars)
-    return StyleInputs(kit, characters)
+    return StyleInputs(kit, tuple(characters))
 
 
 def pick_references(inputs: StyleInputs, slots: int) -> List[Tuple[StyleOwner, StyleRef]]:

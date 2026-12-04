@@ -4,7 +4,7 @@
 -- *** LIVE ON APPLY. *** It adds two nullable columns and one check constraint to film_scenes (every existing row reads null: the
 -- default role), one nullable column (ref_snapshot) and one trigger (films_ref_snapshot) to films, seven internal helpers, and
 -- replaces THREE functions that exist there: film_save_scenes (0239's body plus three marked hunks), film_price (0239's body plus three
--- marked hunks) and film_take_job (0198's body plus two marked hunks). It writes no row and grants nothing.
+-- marked hunks) and film_take_job (0198's body plus marked hunks). It writes no row and grants nothing.
 --
 -- ORDER: 0235 -> 0236 -> 0239 -> 0264. This file is written on 0239's film_price and film_save_scenes (PR #981, which carries 0235
 -- (#970) and 0236 (#973); all three are live) and needs 0236's film_studio_settings.clip_sound_kept switch: it refuses to apply
@@ -83,7 +83,7 @@
 --                            the style guide CreativeWorker._style appends (creative_style.compose_prompt: the kit's look, each
 --                            mentioned @character's description), and the worker refuses it over the model's limit ("longer than this
 --                            model takes") after the film's hold; 0218 and 0239 named it as a residual. EVIDENCE: tests/security/
---                            test_sec_film_prompt_refs_0264.py, on 0239's film_price: a 3-picture kit described in 119 characters on a
+--                            test_sec_film_prompt_limit_0264.py, on 0239's film_price: a 3-picture kit described in 119 characters on a
 --                            key-frame model with a 120-character limit was priced (49 credits) with the sent prompt 62 characters
 --                            over; a described @character on a 160-character clip model priced with the clip 46 over; a spoken clip
 --                            plus a character 27 over. DIAGNOSIS: the quote asked creative_price about the take's own prompt only.
@@ -93,9 +93,15 @@
 --                            K characters"). Key frame: the kit and the @characters, in the slots 0239 computes. Clip and extend: the
 --                            @characters only (a clip's params carry no kit), in image_refs_max - 1 slots where i2v takes references.
 --                            The worker's own check stays as the backstop (a kit edited after Start); nothing is ever truncated.
+--                            BR-0264-C1 (Breach, MEDIUM): an @character with no description none of whose pictures the clip carries
+--                            (no i2v model in the registry takes reference pictures) was priced and then refused by the worker
+--                            ("has no description and this model cannot use its pictures") after the hold; 0239 refuses it at the
+--                            key frame only. film_prompt_problem now refuses it style_needs_description on the clip and extend lines,
+--                            on every model, whether or not the model states a prompt limit (tests/security/
+--                            test_sec_breach_0264_style_clip.py).
 --   Inherited, not replaced: save_film (0166: it passes the scenes to film_save_scenes), quote_film, start_film, quote_film_resume,
 --   start_film_resume and film_resume_price (they re-price through film_price). film_take_job (0198) is replaced only for the
---   pictures (finding (b), below): it still sends the visual prompt alone, to the key frame and to the clip; the worker (modules/film_orchestrator.py, this pull request) adds the
+--   pictures and a spoken clip's recorded prompt (finding (b), below): it still sends the visual prompt alone, to the key frame and to the clip; the worker (modules/film_orchestrator.py, this pull request) adds the
 --   lines to the CLIP prompt only, reading them through FilmRest.scenes, and asks a single-price model with a sound switch for sound
 --   in a dialogue scene. The key frame never sees a line.
 --   films.ref_snapshot, films_ref_snapshot, film_ref_snapshot and film_take_job (the review of live 0239, finding (b), MEDIUM).
@@ -107,13 +113,19 @@
 --     references against the model (its B5) and named the rest a residual. CHANGE: the pictures are snapshotted when the film moves
 --     to 'queued' (start_film and start_film_resume, 0215, both take the hold and then queue the film in the same transaction, right
 --     after film_price counted them): a BEFORE UPDATE OF status trigger writes films.ref_snapshot = film_ref_snapshot(film), so
---     neither start body is replaced. film_take_job (0198's body, two marked hunks) sends a key frame the snapshot's references
+--     neither start body is replaced. film_take_job (0198's body, marked hunks) sends a key frame the snapshot's references
 --     (still asked to be live and at most 16, as before) and records them on the take, and hands the worker the style part as
 --     'style_refs'; CreativeWorker._style keeps only those pictures (creative_style.restrict). A film queued before 0264 has no
 --     snapshot and reads them live, as 0198 did: that fallback is the film's history, not a quality fallback. A snapshot that names
---     no list for the take's scene refuses the take input_missing (charged 0), never a key frame with fewer pictures. Residual: a
---     character saved in the instant between film_price and the queue update of one start_film call lands in the snapshot unpriced;
---     the worker's B5 count still refuses more pictures than the model takes before the provider call.
+--     no list for the take's scene refuses the take input_missing (charged 0), never a key frame with fewer pictures.
+--     A character is snapshotted with its name and description too (Lens M1, rule 4): the worker sends the description priced, not one
+--     edited after Start, and a take whose @name no longer names the snapshotted character (renamed, or deleted and made again under
+--     the same name: a new id) is refused by name with the remedy (the refused take stops the film; starting it again, or resuming it once it made something, re-prices and re-snapshots), never sent
+--     without it. A spoken clip's take records the prompt with its lines (film_clip_prompt) as prompt_final (rule 5).
+--     RESIDUAL (named, not closed): a picture or description saved in the instant between film_price and the queue UPDATE inside one
+--     start_film (or start_film_resume) call lands in the snapshot unpriced. It fails closed: the worker's B5 count still refuses more
+--     pictures than the model takes, and its prompt-limit check a guide over the limit, before the provider call. Closing it needs
+--     row locks on the characters and the kit from film_price to the queue update (save_character and save_style_kit taking them too).
 -- LIMITS, and where they come from (all counted in code points; the quote's prompt_too_long re-counts the composed prompt in UTF-16 units
 --   against the chosen model). speaker 80 and line 300 are S1's own caps (command-center/lib/brain/logic.ts CAP.name, CAP.line), and 6
 --   lines a scene is S1's (readScenario: dialogue.slice(0, 6)). 1000 for the lines as written into the prompt is half of 2000, the
@@ -140,7 +152,7 @@
 -- REPLACES (md5 of prosrc with every run of white space read as one space):
 --   film_save_scenes   0239 4115ba8800b1b1a702585267d27af17c -> 0264 420d937da2cb58700bfafb4e76394a12
 --   film_price         0239 02016cc4a695a54c5693a5066247269b -> 0264 0a290ff6a655cbd2a930257027926892
---   film_take_job      0198 8a28484a7992a4aa2195d78878f3b399 -> 0264 f1b25644e717b1f3d2108759d468e8e6
+--   film_take_job      0198 8a28484a7992a4aa2195d78878f3b399 -> 0264 85b35773aa4b8ea44d459870ab30ce2a
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, all true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
@@ -150,7 +162,10 @@
 --          (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --            where oid = 'public.film_take_job(uuid, text)'::regprocedure) = '8a28484a7992a4aa2195d78878f3b399' as film_take_job_is_0198s,
 --          (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'film_studio_settings'
---            and column_name = 'clip_sound_kept') = 1 as switch_exists;
+--            and column_name = 'clip_sound_kept') = 1 as switch_exists,
+--          (select datctype from pg_database where datname = current_database()) ~* '[.]utf-?8$' as ctype_reads_letters;
+--   (live reads en_US.UTF-8. Under LC_CTYPE C the speaker class reads no letter outside ASCII as a letter, and the end-state block
+--   refuses the apply; 0117's and 0202's [[:alpha:]] name checks share that class and refuse such names there too, fail closed.)
 --
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1): `set local lock_timeout`
 -- assumes it, and the last block asserts the end state. Idempotent: a replay finds this file's bodies and columns, and writes the same.
@@ -190,7 +205,7 @@ begin
   end if;
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
    where x.oid = to_regprocedure('public.film_take_job(uuid, text)');
-  if h is null or h <> all (array['8a28484a7992a4aa2195d78878f3b399', 'f1b25644e717b1f3d2108759d468e8e6']) then
+  if h is null or h <> all (array['8a28484a7992a4aa2195d78878f3b399', '85b35773aa4b8ea44d459870ab30ce2a']) then
     raise exception '0264 found a film_take_job() that is neither 0198''s body nor 0264''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -380,8 +395,9 @@ revoke all on function public.film_sound_problem(text, jsonb, jsonb, text, text)
 -- style guide: '[Style guide]', the kit's 'Look: <description>' (only where the take carries the kit: a key frame), each mentioned
 -- @character's '@<name>: <description>' in order of first mention, '[End of style guide]', one line each, after a blank line. An owner
 -- with no description is written 'Look: match the style of the reference pictures' / '@<name>: as shown in the reference pictures'
--- when one of its pictures is sent (picked in turns in p_slots, as creative_style.pick_references and 0239's key-frame hunk pick), and
--- not at all when none is (the worker refuses that take by name; 0239 refuses it at the key frame's quote). Descriptions are folded
+-- when one of its pictures is sent (picked in turns in p_slots, as creative_style.pick_references and 0239's key-frame hunk pick); one
+-- that gets none of its pictures either is refused style_needs_description (the worker would refuse that take by name after the hold;
+-- 0239 refuses it at the key frame's quote, this at the clip's and the extend's, BR-0264-C1). Descriptions are folded
 -- the way Python's str.split() folds them, and the length is counted in UTF-16 code units, the worker's unit
 -- (creative_style.prompt_units; 0218's spec.limits.max_prompt_chars). The kit's and the characters' words and pictures are the ones
 -- creative_job_style hands the worker (live, readable images; its @name pattern on the visual prompt, at most 16 names).
@@ -401,6 +417,7 @@ declare
   n_picked integer := 0;
   depth    integer := 0;
   words    text[] := '{}';
+  lost     text[];
   fix      text[];
   d        text;
   sent     text;
@@ -409,9 +426,6 @@ declare
 begin
   lim := case when jsonb_typeof(p_spec -> 'limits' -> 'max_prompt_chars') = 'number'
               then (p_spec -> 'limits' ->> 'max_prompt_chars')::numeric end;
-  if lim is null or lim <= 0 then
-    return null;  -- 0218: held to creative_params_problem's 4000 only, which the take's own prompt was asked against
-  end if;
   select coalesce(jsonb_agg(x.o order by x.k1, x.k2), '[]'::jsonb) into owners from (
     select 0 as k1, mn.first_at as k2,
            jsonb_build_object('name', '@' || c.name, 'kit', false, 'description', coalesce(c.description, ''),
@@ -450,6 +464,25 @@ begin
     end loop;
     depth := depth + 1;
   end loop;
+  -- BR-0264-C1: an owner with no words (description folded empty) and none of its pictures in the slots gives the take nothing of
+  -- itself; the worker refuses that take by name (CreativeWorker._style, creative_style.unusable) after the film's hold. 0239 refuses
+  -- it at the key frame's quote; a clip or extend line (no i2v model in the registry takes reference pictures) is refused here, on
+  -- every model, whether or not it states a prompt limit.
+  select coalesce(array_agg(e ->> 'name' order by t.i), '{}') into lost
+    from jsonb_array_elements(owners) with ordinality t(e, i)
+   where regexp_replace(e ->> 'description', '[' || sp || ']+', '', 'g') = '' and not ((e ->> 'name') = any (got));
+  if cardinality(lost) > 0 then
+    return jsonb_build_object('priced', false, 'reason', 'style_needs_description',
+      'detail', format('%s: %s %s no description, and %s takes none of %s pictures for this %s; add a description to the %s, or choose a %s model that takes reference pictures',
+                       p_label, array_to_string(lost, ' and '), case when cardinality(lost) = 1 then 'has' else 'have' end, p_model,
+                       case when cardinality(lost) = 1 then 'its' else 'their' end,
+                       case when p_kit then 'key frame' else 'clip' end,
+                       case when p_kit then 'style kit or character' else 'character' end,
+                       case when p_kit then 'key-frame' else 'clip' end));
+  end if;
+  if lim is null or lim <= 0 then
+    return null;  -- 0218: held to creative_params_problem's 4000 only, which the take's own prompt was asked against
+  end if;
   fix := array[format('%s''s prompt', p_label)];
   if p_prompt is distinct from p_visual then
     fix := fix || 'its spoken lines'::text;
@@ -1129,14 +1162,16 @@ revoke all on function public.film_price(public.films) from public, anon, authen
 -- ───────────────────────────────────────────────────────────────────────────
 alter table public.films add column if not exists ref_snapshot jsonb;
 comment on column public.films.ref_snapshot is
-  'Migration 0264: the reference pictures the film was last queued with (start_film, start_film_resume), written by the films_ref_snapshot trigger: {"scenes": {scene id: [film_take_job''s reference asset ids, in its order]}, "style": {"kit": [asset ids] | null, "characters": {character id: [asset ids]}}}. film_take_job sends a key frame these and hands the worker "style"; null = queued before 0264 (read live, as 0198 did). Internal: no API role reads it.';
+  'Migration 0264: the reference pictures the film was last queued with (start_film, start_film_resume), written by the films_ref_snapshot trigger: {"scenes": {scene id: [film_take_job''s reference asset ids, in its order]}, "style": {"kit": [asset ids] | null, "characters": {character id: {"name", "description", "refs": [asset ids]}}}}. film_take_job sends a key frame these and hands the worker "style"; null = queued before 0264 (read live, as 0198 did). Internal: no API role reads it.';
 revoke all (ref_snapshot) on public.films from public, anon, authenticated;
 
 -- What film_take_job (0198) reads at take time, read at the moment the film is queued. "scenes": every scene's reference pictures
 -- exactly as 0198's key-frame branch collects them (the film's and the scene's film_refs: a picture as itself, a character as all of
 -- its pictures, ordered scene-specific last, then by position). "style": the style kit's pictures and every character an @name in
 -- any scene's visual prompt names, each as all of its pictures in position order; creative_job_style still decides which of them
--- are live and readable, and the worker keeps only these (creative_style.restrict).
+-- are live and readable, and the worker keeps only these (creative_style.restrict). A character is kept with its name and its
+-- description as priced: the worker sends that description, not one edited after Start, and refuses a take whose @name no longer
+-- names the snapshotted character (renamed, or deleted and made again: a new id) rather than leave it out of the take.
 create or replace function public.film_ref_snapshot(p_film public.films) returns jsonb
   language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
@@ -1157,8 +1192,9 @@ create or replace function public.film_ref_snapshot(p_film public.films) returns
                where k.id = p_film.style_kit_id and k.org_id = p_film.org_id
                group by k.id),
       'characters', coalesce((
-        select jsonb_object_agg(c.id::text, coalesce((select jsonb_agg(cr.asset_id order by cr.position) from public.character_references cr
-                                                       where cr.character_id = c.id and cr.org_id = p_film.org_id), '[]'::jsonb))
+        select jsonb_object_agg(c.id::text, jsonb_build_object('name', c.name, 'description', coalesce(c.description, ''),
+                 'refs', coalesce((select jsonb_agg(cr.asset_id order by cr.position) from public.character_references cr
+                                    where cr.character_id = c.id and cr.org_id = p_film.org_id), '[]'::jsonb)))
           from public.characters c
          where c.org_id = p_film.org_id
            and c.name in (select lower(m.x[1]) from public.film_scenes s,
@@ -1256,7 +1292,7 @@ begin
     if f.ref_snapshot is not null then  -- 0264
       if not coalesce(f.ref_snapshot -> 'scenes' ? t.scene_id::text, false) then  -- 0264
         return jsonb_build_object('ok', false, 'reason', 'input_missing',  -- 0264
-                                  'detail', 'the reference pictures this scene was started with are not recorded; start the film again');  -- 0264
+                                  'detail', 'the reference pictures this scene was started with are not recorded; once the film has stopped, start it again or resume it, which prices and records them again');  -- 0264
       end if;  -- 0264
       select coalesce(array_agg(x.v::uuid order by x.o), '{}') into rfs  -- 0264
         from jsonb_array_elements_text(f.ref_snapshot -> 'scenes' -> t.scene_id::text) with ordinality x(v, o);  -- 0264
@@ -1355,6 +1391,12 @@ begin
          parent_take_id = coalesce(parent, parent_take_id), prompt_final = left(jp ->> 'prompt', 8000), updated_at = now()
    where id = t.id
   returning * into t;
+  -- 0264: a spoken scene's clip is sent its lines with the visual prompt (the worker's film_orchestrator.clip_prompt), so the  -- 0264
+  -- take records that prompt, not the visual prompt alone (rule 5: the record says what was sent).  -- 0264
+  if t.kind in ('clip', 'extend') and sc.sound_role = 'dialogue' then  -- 0264
+    update public.film_takes set prompt_final = left(public.film_clip_prompt(sc.visual_prompt, sc.dialogue), 8000)  -- 0264
+     where id = t.id returning * into t;  -- 0264
+  end if;  -- 0264
   return jsonb_build_object('ok', true, 'replayed', false, 'job_id', j.id, 'job_status', j.status, 'capability', cap,
                             'params', jp, 'provider_task_id', null, 'submit_started', false, 'job_worker', j.worker_id,
                             'inputs', public.film_take_inputs(t), 'narration', narr,
@@ -1384,7 +1426,7 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
    where p.oid = 'public.film_take_job(uuid, text)'::regprocedure;
-  if got <> 'f1b25644e717b1f3d2108759d468e8e6' then
+  if got <> '85b35773aa4b8ea44d459870ab30ce2a' then
     raise exception '0264 end state: film_take_job does not hold this file''s body (md5 %)', got;
   end if;
   if not has_function_privilege('service_role', 'public.film_take_job(uuid, text)', 'EXECUTE')
@@ -1445,6 +1487,12 @@ begin
      or public.film_clip_prompt('A kitchen at dawn.', null) <> 'A kitchen at dawn.' then
     raise exception '0264 end state: film_clip_prompt does not write the lines as modules/film_orchestrator.py does';
   end if;
+  -- film_dialogue's speaker class ([[:alpha:]]) reads letters by the database's character type: under LC_CTYPE C no letter outside
+  -- ASCII is one, so every Cyrillic, Uzbek-apostrophe, accented or Han name would be refused. Fail the apply, not the person.
+  if 'Отецʻ José 李雷' !~ ('^[[:alpha:][:digit:] .' || chr(699) || chr(700) || chr(8217) || chr(768) || '-' || chr(879) || '-]+$') then
+    raise exception '0264 end state: this database''s character type (datctype %) does not read Cyrillic, accented or Han letters as letters, so every such speaker name would be refused; apply on a database whose LC_CTYPE is a UTF-8 locale (live is en_US.UTF-8)',
+      (select d.datctype from pg_database d where d.datname = current_database());
+  end if;
 end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
@@ -1456,7 +1504,7 @@ end $$;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.film_price(public.films)'::regprocedure) = '0a290ff6a655cbd2a930257027926892' as film_price_is_0264s,
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---     where oid = 'public.film_take_job(uuid, text)'::regprocedure) = 'f1b25644e717b1f3d2108759d468e8e6' as film_take_job_is_0264s,
+--     where oid = 'public.film_take_job(uuid, text)'::regprocedure) = '85b35773aa4b8ea44d459870ab30ce2a' as film_take_job_is_0264s,
 --   exists (select 1 from pg_trigger where tgrelid = 'public.films'::regclass and tgname = 'films_ref_snapshot') as snapshot_trigger_on,
 --   not has_column_privilege('authenticated', 'public.films', 'ref_snapshot', 'SELECT') as snapshot_not_member_readable,
 --   (select count(*) from public.film_scenes where sound_role is not null or dialogue is not null) = 0 as no_scene_has_a_role_yet,

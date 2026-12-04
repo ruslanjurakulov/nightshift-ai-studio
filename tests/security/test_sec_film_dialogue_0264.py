@@ -573,8 +573,8 @@ def test_the_files_hold_no_backslash_and_mark_their_hunks(db):
         assert "\\" not in path.read_text(encoding="utf-8"), path.name
     body = MIGRATION.read_text(encoding="utf-8")
     # film_save_scenes' 23 hunk lines, film_price's 17 (6 for the sound role and the lines, 11 for the style guide) and
-    # film_take_job's 8 (the pictures a film was queued with), each marked
-    assert body.count("  -- 0264\n") == 48
+    # film_take_job's 14 (8 for the pictures a film was queued with, 6 for a spoken clip's recorded prompt), each marked
+    assert body.count("  -- 0264\n") == 54
 
 
 # ── Breach on 0264 (BR-0241-01, BR-0241-02) and rule 6, fixed ─────────────────────────────────────────────────────────────────
@@ -629,3 +629,62 @@ def test_a_sound_option_on_a_model_whose_sound_is_in_its_price_names_the_fix(db,
         assert {(ln["priced"], ln["reason"]) for ln in clip_lines(q)} == {(False, "sound_option_not_offered")}, cp
         assert "remove the sound option; this model's sound is included in its price" in clip_lines(q)[0]["detail"]
         assert q["quote_id"] is None
+
+
+# ── Lens L2 (rule 5): the take records the prompt a spoken clip is sent ───────────────────────────────────────────────────────
+
+def test_a_spoken_clips_take_records_the_prompt_it_sends_with_its_lines(db, a):
+    """Before: film_take_job recorded prompt_final = the visual prompt for every take, while the worker sends a spoken scene's clip
+    the visual prompt AND its lines (film_orchestrator.with_dialogue): the record said something other than what was sent."""
+    from modules import film_orchestrator as fo
+    for (sid,) in db.su("select id from public.film_segments where status in ('queued', 'running', 'draining')"):
+        db.svc("select public.film_cancel_segment(%s, 'cancelled')", [sid])
+    fid = film(db, a)
+    save(db, a, fid, spoken([UZ, RU]))
+    q = db.quote(a.editor, fid)
+    assert q["priced"] is True, q["refusals"]
+    assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    try:
+        db.svc("select public.film_claim_segment('w-1')")
+        rows = db.su("select t.id, t.kind from public.film_takes t join public.film_segments g on g.id = t.segment_id "
+                     "join public.film_scenes s on s.id = t.scene_id where g.film_id = %s and s.position = 0 "
+                     "order by case t.kind when 'keyframe' then 0 else 1 end, t.attempt", [fid])
+        kf = next(r[0] for r in rows if r[1] == "keyframe")
+        clip = next(r[0] for r in rows if r[1] == "clip")
+        db.make(a, kf, "keyframe")
+        db.begin(clip)
+        tj = db.svc("select public.film_take_job(%s, 'w-1')", [clip])
+        assert tj.get("ok") is True, tj
+        visual = db.su("select visual_prompt from public.film_scenes where film_id = %s and position = 0", [fid])[0][0]
+        recorded = db.su("select prompt_final from public.film_takes where id = %s", [clip])[0][0]
+        assert recorded == fo.clip_prompt(visual, [UZ, RU]), (
+            f"HOLE: the spoken clip's take records {recorded!r}, not the prompt the worker sends with its lines")
+        # The job's own prompt stays the visual one: the worker adds the lines, once.
+        assert tj["params"]["prompt"] == visual
+    finally:
+        for (sid,) in db.su("select id from public.film_segments where status in ('queued', 'running', 'draining')"):
+            db.svc("select public.film_cancel_segment(%s, 'cancelled')", [sid])
+
+
+# ── Lens M2: the speaker class reads letters by the database's character type ───────────────────────────────────────────────
+
+def test_0264_refuses_to_apply_on_a_database_whose_character_type_reads_no_letter_outside_ascii(db):
+    """film_dialogue's speaker check is [[:alpha:]], which reads letters by LC_CTYPE: under C every Cyrillic, Uzbek-apostrophe,
+    accented or Han name would be refused at the save. Before: 0264 applied on such a database without a word. Now its end-state
+    block refuses the apply, naming the database's ctype. Built here from template0 with LC_CTYPE 'C' (everything before 0264 applies
+    there as it does on a UTF-8 locale)."""
+    admin = sec_db.admin_dsn()
+    name = f"ns_dialogue_ctype_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(f"create database {name} template template0 encoding 'UTF8' lc_ctype 'C' lc_collate 'C'")
+    try:
+        dsn = sec_db._dsn_for(admin, name)
+        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f != MIGRATION])
+        with pytest.raises(sec_db.ApplyError) as e:
+            sec_db.apply_files(dsn, [MIGRATION])
+        assert "character type (datctype C)" in str(e.value), e.value
+        with psycopg.connect(dsn, autocommit=True) as c:
+            # Refused as one transaction: nothing of 0264 is left behind.
+            assert c.execute("select to_regprocedure('public.film_dialogue(jsonb, text)')").fetchone()[0] is None
+    finally:
+        sec_db.drop_database(admin, name)

@@ -121,7 +121,7 @@ class FilmSceneDialogueMigration(unittest.TestCase):
         take = r"(create or replace function public\.film_take_job\(p_take uuid, p_worker text\).*?\n\$\$;)"
         ours = re.search(take, MIGRATION, re.S).group(1)
         theirs = re.search(take, m0198, re.S).group(1)
-        self.assertEqual(marked(ours), 8)
+        self.assertEqual(marked(ours), 14)  # 8 for the pictures, 6 for a spoken clip's recorded prompt (Lens L2)
         restored = "".join(ln for ln in ours.splitlines(keepends=True)
                            if "-- 0264" not in ln and not ln.lstrip().startswith("-- character given"))
         self.assertEqual(restored.replace("narr,\n", "narr);\n"), theirs)
@@ -130,7 +130,7 @@ class FilmSceneDialogueMigration(unittest.TestCase):
         for what in ("before update of status on public.films for each row",
                      "when (new.status = 'queued' and old.status is distinct from 'queued')",
                      "add column if not exists ref_snapshot jsonb;", "revoke all (ref_snapshot) on public.films from public, anon, authenticated;",
-                     "'8a28484a7992a4aa2195d78878f3b399', 'f1b25644e717b1f3d2108759d468e8e6'"):
+                     "'8a28484a7992a4aa2195d78878f3b399', '85b35773aa4b8ea44d459870ab30ce2a'"):
             self.assertIn(what, MIGRATION)
         for what in ("drop trigger if exists films_ref_snapshot on public.films;", "alter table public.films drop column if exists ref_snapshot;",
                      "drop function if exists public.film_ref_snapshot(public.films);"):

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from test_sec_breach_0235_refs_take import _Media, _Queue, _StubAdapter, characters, models, refs_of, style_kit  # noqa: F401
+from test_sec_film_resume_0215 import resume, rquote
 from test_sec_films_money import SCENES, SETTINGS, Db, a, db, no_live_segment  # noqa: F401
 
 from modules import creative_adapters as ca
@@ -128,7 +129,10 @@ def test_a_snapshot_without_the_takes_scene_refuses_the_key_frame_never_sends_it
     assert set(snap["scenes"]) == {str(r[0]) for r in db.su("select id from public.film_scenes where film_id = %s", [fid])}
     db.su("update public.films set ref_snapshot = jsonb_set(ref_snapshot, '{scenes}', '{}'::jsonb) where id = %s", [fid])
     _take, tj = _first_keyframe_job(db, a, fid)
-    assert tj.get("ok") is False and tj.get("reason") == "input_missing" and "start the film again" in tj.get("detail", ""), tj
+    # Nobody can pause a running film: the refused take stops it (back to draft when nothing was made yet, paused otherwise), and
+    # the remedy is to start it again or resume it (start_film / start_film_resume re-price and re-snapshot).
+    assert tj.get("ok") is False and tj.get("reason") == "input_missing", tj
+    assert "once the film has stopped, start it again or resume it" in tj["detail"] and "start the film again" not in tj["detail"], tj["detail"]
 
 
 def test_the_snapshot_is_the_worker_keys_alone_and_written_only_when_the_film_is_queued(db, models, a):
@@ -141,3 +145,83 @@ def test_the_snapshot_is_the_worker_keys_alone_and_written_only_when_the_film_is
     assert snap["style"] == {"kit": [str(x) for x in kit_assets], "characters": {}}, snap
     for role in ("anon", "authenticated"):
         assert db.su("select has_column_privilege(%s, 'public.films', 'ref_snapshot', 'SELECT')", [role])[0][0] is False
+
+
+# ── Lens M1: a snapshotted @character renamed or made again after Start ─────
+
+@pytest.mark.parametrize("change", ["renamed", "deleted_and_made_again"])
+def test_a_character_renamed_or_made_again_after_start_refuses_the_take_by_name_and_charges_nothing(
+        db, models, a, tmp_path, monkeypatch, change):
+    """Before: creative_style.restrict left a snapshotted @keeper out of the take when the live answer no longer had that id (renamed:
+    creative_job_style finds nobody called keeper; made again: a new id), so the key frame went to the vendor without the subject
+    the person was quoted for (rule 4)."""
+    cid, pics = characters(db, a, "keeper", 1, description="an old keeper")
+    scenes = [{**SCENES[0], "visual_prompt": "@keeper at the lighthouse door"}, SCENES[1]]
+    fid = db.film(a, settings={**SETTINGS, "keyframe_model": "img-key"}, scenes=scenes)
+    q = db.quote(a.editor, fid)
+    assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    if change == "renamed":
+        db.one("authenticated", a.editor, "select public.save_character(%s::uuid, %s::uuid, 'guard', 'character', 'an old keeper', "
+               "%s::uuid[])", [a.org, cid, pics])
+    else:
+        db.su("delete from public.character_references where character_id = %s", [cid])
+        db.su("delete from public.characters where id = %s", [cid])
+        characters(db, a, "keeper", 1, description="someone else entirely")
+    take, tj = _first_keyframe_job(db, a, fid)
+    assert tj.get("ok") is True, tj
+    with pytest.raises(fo._TakeFailed) as e:
+        _style_request(db, a, tj, "img-key", tmp_path, monkeypatch)
+    assert e.value.code == "bad_request" and "@keeper was renamed or deleted since the film was started" in e.value.message, (
+        f"HOLE ({change}): the take would go to the vendor without the @keeper it was priced with")
+    assert "once the film has stopped, start it again or resume it" in e.value.message
+    # What the film worker does with that refusal (FilmOrchestrator._fail): the take fails charged 0; 0171's one retry meets the
+    # same refusal before any paid call, and the segment settles takes_failed: the film stops (back to draft here, nothing was made).
+    retry = db.fail(take, fo.failure_kind(e.value.code), code=e.value.code).get("retry_take_id")
+    if retry:
+        db.begin(retry)
+        db.fail(retry, fo.failure_kind(e.value.code), code=e.value.code)
+    status, charged = db.su("select status, charged_credits from public.film_takes where id = %s", [take])[0]
+    assert status in ("failed", "superseded") and charged == 0, (status, charged)
+    seg = db.su("select segment_id from public.film_takes where id = %s", [take])[0][0]
+    db.settle(seg, "takes_failed")
+    stopped = db.film_row(fid)[0]
+    assert stopped in ("draft", "paused"), db.film_row(fid)
+    # The remedy the sentence names: started again (or resumed) the film is priced again and snapshots the characters as they are.
+    if stopped == "draft":
+        q = db.quote(a.editor, fid)
+        assert q.get("quote_id"), q
+        assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    else:
+        rq = rquote(db, a.admin, fid)
+        assert rq.get("quote_id"), rq
+        assert resume(db, a.admin, fid, rq["quote_id"]).get("ok") is True
+    now = db.su("select ref_snapshot -> 'style' -> 'characters' from public.films where id = %s", [fid])[0][0]
+    assert cid not in now and all(c["name"] == "keeper" for c in now.values()) and len(now) == (change != "renamed"), now
+
+
+
+def test_the_description_sent_is_the_one_priced_not_one_lengthened_after_start(db, models, a, tmp_path, monkeypatch):
+    """Before: the worker composed the style guide from the live description, so one lengthened after Start (past what film_price
+    counted against the model's limit) reached the vendor or refused the take after the hold."""
+    cid, pics = characters(db, a, "keeper", 1, description="an old keeper")
+    scenes = [{**SCENES[0], "visual_prompt": "@keeper at the lighthouse door"}, SCENES[1]]
+    fid = db.film(a, settings={**SETTINGS, "keyframe_model": "img-key"}, scenes=scenes)
+    q = db.quote(a.editor, fid)
+    assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    longer = "an old keeper in a long oilskin coat, " * 20
+    db.one("authenticated", a.editor, "select public.save_character(%s::uuid, %s::uuid, 'keeper', 'character', %s, %s::uuid[])",
+           [a.org, cid, longer, pics])
+    _take, tj = _first_keyframe_job(db, a, fid)
+    req = _style_request(db, a, tj, "img-key", tmp_path, monkeypatch)
+    assert "@keeper: an old keeper\n" in req.prompt and "oilskin" not in req.prompt, (
+        f"HOLE: the take sends the description edited after Start: {req.prompt!r}")
+
+
+def test_a_snapshotted_character_carries_its_id_name_description_and_pictures(db, models, a):
+    cid, pics = characters(db, a, "keeper", 2, description="an old keeper")
+    scenes = [{**SCENES[0], "visual_prompt": "@keeper at the lighthouse door"}, SCENES[1]]
+    fid = db.film(a, settings={**SETTINGS, "keyframe_model": "img-key"}, scenes=scenes)
+    q = db.quote(a.editor, fid)
+    assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    assert db.su("select ref_snapshot -> 'style' -> 'characters' from public.films where id = %s", [fid])[0][0] == {
+        cid: {"name": "keeper", "description": "an old keeper", "refs": pics}}

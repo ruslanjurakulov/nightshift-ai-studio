@@ -148,7 +148,13 @@ def test_the_lines_never_reach_the_key_frame_or_the_narration(db, a):
     fid = film(db, a)
     save(db, a, fid, spoken([UZ]))
     src = db.su("select prosrc from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure")[0][0]
-    assert "dialogue" not in src
+    # What film_take_job sends (every jp := ...;) never carries the lines; since Lens L2 it names them only to RECORD a spoken
+    # clip's prompt as the worker sends it (prompt_final, test_sec_film_dialogue_0264).
+    sends = re.findall(r"jp := .*?;", src, re.S)
+    assert len(sends) == 3 and not any("dialogue" in x for x in sends), sends
+    named = re.findall(r"[^\n]*dialogue[^\n]*", src)
+    assert len(named) == 2 and all(ln.rstrip().endswith("-- 0264") for ln in named), named
+    assert "film_clip_prompt" in src.split("update public.film_takes set prompt_final", 1)[1].split(chr(10), 1)[0]
 
 
 def test_an_extend_of_a_spoken_scene_fails_before_the_paid_call_never_without_its_lines():

@@ -144,3 +144,43 @@ def test_an_undescribed_kit_whose_picture_is_sent_counts_the_words_the_worker_wr
     (kf,) = lines_of(db.quote(a.editor, fid), "keyframe")
     assert kf.get("reason") == "prompt_too_long" and f"by {cs.prompt_units(sent) - TIGHT_KEY} character" in kf.get("detail", ""), (
         f"HOLE: priced although the kit's words the worker writes take the key frame over its limit ({kf})")
+
+
+# ── the count at the limit's edge: tabs, line breaks and astral characters (Sentinel) ──
+
+EDGE_DESCRIPTIONS = {
+    # folded by str.split(): a tab, a line break, a run of both, and the same at the ends (stripped)
+    "tabs_and_line_breaks": "\tan old keeper,\n\nin a\t\tgrey coat \r\n with a lamp\n",
+    # two UTF-16 units each, one character each in Postgres's char_length
+    "astral": "a keeper \U0001F3EE\U0001F30A with an old lamp \U00020BB7",
+    "both": "\U0001F3EE\tkeeper\n\U0001F30A\u3000grey coat\u00a0lamp\t",
+}
+
+
+def _at_limit(visual, desc, limit):
+    """desc padded with plain letters so the composed clip prompt is exactly ``limit`` UTF-16 units."""
+    gap = limit - cs.prompt_units(composed(visual, None, [("keeper", desc)]))
+    assert gap >= 0, "the lab's premise: the description fits before padding"
+    return desc.rstrip() + " " + "x" * (gap - 1) if gap > 1 else desc.rstrip() + "x" * gap
+
+
+@pytest.mark.parametrize("kind", sorted(EDGE_DESCRIPTIONS))
+def test_a_prompt_exactly_at_the_limit_is_priced_and_one_unit_over_is_refused_by_one(db, tight, a, kind):
+    """The quote's count (film_prompt_problem: str.isspace() folding, UTF-16 units) must be the worker's to the unit: a count one
+    short sells a take the worker refuses after the hold, one long refuses a film the worker would make."""
+    visual = "@keeper at the lighthouse door"
+    cid, _ = characters(db, a, "keeper", 1, description="placeholder")
+    scenes = [{**SCENES[0], "visual_prompt": visual}, SCENES[1]]
+    fid = db.film(a, settings={**SETTINGS, "keyframe_model": "img-key", "clip_model": "vid-tight"}, scenes=scenes)
+    exact = _at_limit(visual, EDGE_DESCRIPTIONS[kind], TIGHT_CLIP)
+    assert cs.prompt_units(composed(visual, None, [("keeper", exact)])) == TIGHT_CLIP
+    for desc, over in ((exact, 0), (exact + "y", 1), (exact + "\U0001F30A", 2), (exact + "\t\n ", 0)):
+        # Written as stored: the worker reads the stored description, whatever save_character's own cleaning would make of it.
+        db.su("update public.characters set description = %s where id = %s", [desc, cid])
+        assert cs.prompt_units(composed(visual, None, [("keeper", desc)])) - TIGHT_CLIP == over, "the lab's premise"
+        clip = lines_of(db.quote(a.editor, fid), "clip")[0]
+        if over == 0:
+            assert clip.get("priced") is True, (kind, repr(desc), clip)
+        else:
+            assert clip.get("reason") == "prompt_too_long", (kind, repr(desc), clip)
+            assert f"is {over} character{'s' if over > 1 else ''} over its limit of {TIGHT_CLIP}" in clip["detail"], clip["detail"]

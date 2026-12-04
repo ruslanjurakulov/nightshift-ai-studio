@@ -10,8 +10,10 @@
 --   films.ref_snapshot (the pictures each film was queued with), the films_ref_snapshot trigger, film_ref_snapshot, and film_take_job
 --   goes back to 0198's body (md5 8a28484a7992a4aa2195d78878f3b399): a running film's takes then read the pictures live again, as before 0264.
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if film_save_scenes is neither 0264's body nor 0239's, or film_price neither 0264's nor
---   0239's (a later file changed it: take that out first); and while any scene holds a sound role or lines, unless this is set first,
---   in the same transaction, by someone who means to throw them away:
+--   0239's (a later file changed it: take that out first); and while any scene holds a sound role or lines, or any film under way
+--   (queued, running, draining, paused or assembling) holds the reference pictures it was started with (films.ref_snapshot: without
+--   it the film's next takes read the pictures live again), unless this is set first, in the same transaction, by someone who means to
+--   throw them away:
 --     set local nightshift.rollback_0264_discard_sound = 'on';
 --   1. Puts 0239's two bodies back. 2. Drops the helpers, the constraint and the columns. 3. Asserts the end state.
 -- BEFORE USING THE DISCARD FLAG, check that no film segment is open (queued, running or paused): a running worker reads the lines this
@@ -41,7 +43,7 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.film_take_job(uuid, text)');
-  if h is null or h <> all (array['f1b25644e717b1f3d2108759d468e8e6', '8a28484a7992a4aa2195d78878f3b399']) then
+  if h is null or h <> all (array['85b35773aa4b8ea44d459870ab30ce2a', '8a28484a7992a4aa2195d78878f3b399']) then
     raise exception 'rollback 0264: film_take_job is neither 0264''s body nor 0198''s (md5 %): read it first', h;
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
@@ -50,6 +52,17 @@ begin
     execute 'select count(*) from public.film_scenes where sound_role is not null or dialogue is not null' into h;
     if h::integer > 0 then
       raise exception 'rollback 0264: % scene(s) hold a sound role or spoken lines, which this would delete: set local nightshift.rollback_0264_discard_sound = ''on'' first if you mean to', h;
+    end if;
+  end if;
+  -- A film still under way was priced with the pictures films.ref_snapshot holds; without it (0198's film_take_job) its next takes
+  -- read the pictures live again, so a picture added since Start would be sent unpriced.
+  if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'films'
+                and c.column_name = 'ref_snapshot')
+     and coalesce(current_setting('nightshift.rollback_0264_discard_sound', true), '') <> 'on' then
+    execute 'select count(*) from public.films where ref_snapshot is not null'
+         || ' and status in (''queued'', ''running'', ''draining'', ''paused'', ''assembling'')' into h;
+    if h::integer > 0 then
+      raise exception 'rollback 0264: % film(s) under way were started with recorded reference pictures, which this would delete (their next takes would read the pictures live again): let them finish or cancel them, or set local nightshift.rollback_0264_discard_sound = ''on'' first if you mean to', h;
     end if;
   end if;
 end $$;

@@ -3639,6 +3639,12 @@ refuses to apply without them. Main's 0246-0261 touch neither body it replaces.
   Over the limit is `prompt_too_long` with the cut in the sentence: "shorten scene 1's prompt or the style kit's description by 62
   characters" (a spoken clip names "its spoken lines" too). The worker's own check stays as the backstop (a kit edited after Start);
   nothing is truncated. `film_price` md5 with this hunk: `0a290ff6a655cbd2a930257027926892`.
+  *BR-0264-C1 (Breach, MEDIUM)*: an `@character` with no description none of whose pictures a clip carries (no i2v model in the
+  registry takes reference pictures) was priced, held, its key frame made, and then the clip refused by the worker ("has no
+  description and this model cannot use its pictures"); 0239 refuses that only at the key frame. `film_prompt_problem` now refuses
+  it `style_needs_description` on clip and extend lines ("add a description to the character, or choose a clip model that takes
+  reference pictures"), on every model, with or without a stated prompt limit (`film_price`'s body is unchanged by this: the
+  check lives in the helper). `tests/security/test_sec_breach_0264_style_clip.py`.
 - **The pictures a film is queued with (review of live 0239, finding (b), MEDIUM).** *Evidence*:
   `tests/security/test_sec_film_ref_snapshot_0264.py`, run on 0198's `film_take_job` and 0239's worker before this change: a
   reference character priced and started with one picture and given a second after Start had both sent by the key-frame take; a
@@ -3650,13 +3656,23 @@ refuses to apply without them. Main's 0246-0261 touch neither body it replaces.
   (`films_ref_snapshot`, calling `film_ref_snapshot`) when a film moves to `queued`: `start_film` and `start_film_resume` (0215)
   both take the hold and then queue the film in the same transaction, right after `film_price` counted the pictures, so neither
   start body is replaced. `film_take_job` is replaced on 0198's body (`8a28484a7992a4aa2195d78878f3b399` ->
-  `f1b25644e717b1f3d2108759d468e8e6`) with two marked hunks: a key frame's references are the snapshot's (still asked to be live
-  and at most 16; recorded on the take as sent), a snapshot without the take's scene refuses `input_missing`, and both answers
-  carry `style_refs`. `CreativeWorker._style(..., snapshot=)` keeps only those pictures (`creative_style.restrict`); a character the
-  snapshot does not name is left out; an unreadable snapshot fails the take before the paid call. A film queued before 0264 has no
+  `85b35773aa4b8ea44d459870ab30ce2a`) with marked hunks: a key frame's references are the snapshot's (still asked to be live
+  and at most 16; recorded on the take as sent), a snapshot without the take's scene refuses `input_missing` ("once the film has
+  stopped, start it again or resume it": nobody can pause a running film; the refused take stops it, back to draft when nothing
+  was made yet, paused otherwise), both answers carry `style_refs`, and a spoken scene's clip records `film_clip_prompt(visual, lines)` as
+  `prompt_final`, the prompt the worker sends (rule 5). `CreativeWorker._style(..., snapshot=)` keeps only those pictures
+  (`creative_style.restrict`); an unreadable snapshot fails the take before the paid call. Each snapshotted character carries
+  its name and description (`{id: {name, description, refs}}`, Lens M1): the worker sends the description that was priced, not
+  one edited after Start, and a take whose `@name` the snapshot gave to a character that no longer answers to it (renamed, or
+  deleted and made again under the same name, a new id) is refused by name ("once the film has stopped, start it again or resume it": either re-prices and
+  re-snapshots), never sent without it. An `@name` no character had at Start is left out, as it was then; the snapshot spans
+  every scene, so a snapshotted character a take does not mention is not a problem. A film queued before 0264 has no
   snapshot and reads the pictures live, as 0198 did: that fallback is about the film's history, not quality. Unit tests:
-  `tests/test_film_ref_snapshot_worker.py`. *Residual*: a picture saved in the instant between `film_price` and the queue update
-  of one `start_film` call is in the snapshot unpriced; the worker's B5 count still refuses more pictures than the model takes.
+  `tests/test_film_ref_snapshot_worker.py`. *Residual (named, not closed)*: a picture or description saved in the instant between
+  `film_price` and the queue `UPDATE` inside one `start_film` (or `start_film_resume`) call is in the snapshot unpriced. It fails
+  closed: the worker's B5 count still refuses more pictures than the model takes, and its prompt-limit check a guide over the
+  limit, before the provider call. Closing it needs row locks on the characters and the kit from `film_price` to the queue update
+  (with `save_character` and `save_style_kit` taking them too).
   **New live precondition**: `film_take_job` must be 0198's body (md5 above, white space folded); the drift guard refuses anything
   else. No later file on main replaces it; a pull request that does must be rebased onto this one (or this onto it).
 - **The worker**: `FilmRest.scenes` selects both columns; `film_orchestrator.with_dialogue` puts the lines into the CLIP prompt
@@ -3676,5 +3692,11 @@ refuses to apply without them. Main's 0246-0261 touch neither body it replaces.
   `film_prompt_problem` dropped, so a composed prompt over the limit is again refused only by the worker after the hold;
   `films.ref_snapshot`, its trigger and `film_ref_snapshot` dropped, so a running film's takes read the pictures live again;
   refuses while a scene
-  holds a role or lines unless `nightshift.rollback_0264_discard_sound = 'on'`; check that no film segment is open (queued, running
-  or paused) before using the discard flag).
+  holds a role or lines, or a film under way (queued, running, draining, paused or assembling) holds its `ref_snapshot`, unless
+  `nightshift.rollback_0264_discard_sound = 'on'`; check that no film segment is open (queued, running or paused) before using the
+  discard flag).
+- **Database character type**: `film_dialogue`'s speaker class is `[[:alpha:]]`, which reads letters by the database's
+  `LC_CTYPE`. Under `C` no letter outside ASCII is one, so every Cyrillic, Uzbek-apostrophe, accented or Han name would be refused.
+  0264's end-state block refuses the apply on such a database, naming its `datctype`, and the pre-apply check reads it (live is
+  `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
+  (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
