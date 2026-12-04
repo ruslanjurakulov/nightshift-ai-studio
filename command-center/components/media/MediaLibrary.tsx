@@ -86,6 +86,7 @@ const STOP_QUEUE_ON = new Set([
 ]);
 /** Room for a tile's caption (name and date) under its picture, kept clear of the floating bar when a tile is focused. */
 const CAPTION_PX = 72;
+const MIN_TILE_PX = 150;
 /** How long the search box waits for typing to stop before asking the server. */
 const SEARCH_DEBOUNCE_MS = 350;
 
@@ -173,7 +174,7 @@ export function MediaLibrary({
   const uploadingRef = useRef(false);
   const cancelQueue = useRef(false);
   const stopQueueButton = useRef<HTMLButtonElement>(null);
-  const [barH, setBarH] = useState(208);
+  const [barSpace, setBarSpace] = useState<number | null>(300);
   const barRef = useRef<HTMLDivElement>(null);
   const dropGate = useRef<{ allowed: boolean; start: (files: File[]) => void }>({ allowed: false, start: () => {} });
   const searchParams = useSearchParams();
@@ -294,11 +295,9 @@ export function MediaLibrary({
     };
   }, []);
 
-  // The floating bar covers the bottom of the page: measure it, keep a spacer
-  // that tall under the grid, and tell the browser (scroll-padding) so a tile
-  // that gets keyboard focus is scrolled clear of the bar and the phone's tab
-  // bar instead of ending up behind them.
-  useEffect(() => {
+  // Reserve room for the floating bar, or put it after the grid if the shell
+  // and the dock would leave too little viewport space to reach a tile.
+  useLayoutEffect(() => {
     const el = barRef.current;
     const root = document.documentElement;
     if (!selecting || !el) return;
@@ -306,9 +305,13 @@ export function MediaLibrary({
     const measure = () => {
       const h = Math.ceil(el.getBoundingClientRect().height);
       const wide = typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches;
-      setBarH(h);
-      // lg: sticky 12px above the bottom; below: fixed above the 76px tab bar.
-      root.style.scrollPaddingBottom = wide ? `${h + 12 + 16 + CAPTION_PX}px` : `calc(${h + 76 + 16 + CAPTION_PX}px + env(safe-area-inset-bottom))`;
+      const bottom = Number.parseFloat(window.getComputedStyle(el).bottom) || (wide ? 12 : 76);
+      const header = Number.parseFloat(root.style.getPropertyValue("--ns-shell-h")) || 0;
+      const space = Math.ceil(h + bottom + 16);
+      const padding = space + CAPTION_PX;
+      const dock = window.innerHeight - header - padding >= MIN_TILE_PX;
+      setBarSpace(dock ? space : null);
+      root.style.scrollPaddingBottom = dock ? `${padding}px` : before;
     };
     measure();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
@@ -1282,7 +1285,7 @@ export function MediaLibrary({
               </div>
             ) : (
               <div aria-busy={switching || undefined} className={`transition-opacity ${switching ? "opacity-60" : ""}`}>
-                <ContactSheet label={tm.title} min={150}>
+                <ContactSheet label={tm.title} min={MIN_TILE_PX}>
                   {progress && (
                     <Frame aspect="1 / 1" data-upload-local body={<span className="block truncate text-sm" title={progress.name}>{progress.name}</span>}>
                       <div className="flex h-full w-full flex-col items-center justify-center gap-3 border border-dashed border-[var(--ns-amber)] p-4 text-center text-[var(--ns-on-film)]">
@@ -1401,9 +1404,8 @@ export function MediaLibrary({
               <div
                 ref={barRef}
                 data-bottom-bar
-                className="panel fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:sticky lg:inset-x-auto lg:bottom-3"
+                className={`panel ${barSpace === null ? "static max-lg:max-w-[calc(100vw-2rem)]" : "fixed lg:sticky"} inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 px-4 py-3 lg:inset-x-auto lg:bottom-3`}
                 // Inline: .panel's own (unlayered) rules would beat a utility, and a bar that floats over tiles must be solid.
-                // Fixed on phones (a sticky bottom bar rides under the tab bar near the top of the page there), sticky from lg up.
                 style={{ background: "var(--color-panel)", borderColor: "var(--ns-rule-strong)", boxShadow: "0 -8px 20px color-mix(in srgb, var(--color-fg) 14%, transparent)" }}
                 data-library-selection
               >
@@ -1468,7 +1470,7 @@ export function MediaLibrary({
               </div>
             ) : null}
             {/* A phone's bar is fixed above the tab bar: keep the last row of tiles clear of it. */}
-            {selecting && <div aria-hidden className="lg:hidden" style={{ height: `calc(${barH + 92}px + env(safe-area-inset-bottom))` }} />}
+            {selecting && barSpace !== null && <div aria-hidden className="lg:hidden" style={{ height: barSpace }} />}
           </section>
         </div>
       )}

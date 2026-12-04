@@ -165,7 +165,8 @@ describe("selection", () => {
     pick("Alpha.png");
     pick("voice.mp3", true);
     const bar = container.querySelector("[data-library-selection]") as HTMLElement;
-    expect(within(bar).getByRole("status").textContent).toBe("3 selected");
+    const status = within(bar).getByRole("status");
+    expect(within(status).getByText("3 selected", { exact: true })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Select beach.png" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.getByRole("button", { name: "Select intro.mp4" }).getAttribute("aria-pressed")).toBe("true");
   });
@@ -456,14 +457,14 @@ describe("selection stays on what is shown", () => {
     const { container } = start();
     fireEvent.click(screen.getByRole("button", { name: "Select Alpha.png" }));
     fireEvent.click(screen.getByRole("button", { name: "Select intro.mp4" }));
-    const count = () => container.querySelector("[data-library-selection] [role=status]")?.textContent;
-    expect(count()).toBe("2 selected");
+    const count = (label: string) => within(container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!).getByText(label, { exact: true });
+    expect(count("2 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Videos/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
     expect(count()).toBe("1 selected");
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "alpha" } });
-    expect(count()).toBe("0 selected");
+    expect(count("0 selected")).toBeTruthy();
   });
 
   it("the Shift-click anchor does not survive leaving select mode", () => {
@@ -472,7 +473,8 @@ describe("selection stays on what is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: tm.selectDone }));
     fireEvent.click(screen.getByRole("button", { name: tm.select }));
     fireEvent.click(screen.getByRole("button", { name: "Select beach.png" }), { shiftKey: true });
-    expect(container.querySelector("[data-library-selection] [role=status]")?.textContent).toBe("1 selected");
+    const status = container.querySelector<HTMLElement>("[data-library-selection] [role=status]")!;
+    expect(within(status).getByText("1 selected", { exact: true })).toBeTruthy();
   });
 
   it("scroll-padding keeps focused tiles clear of the bar while select mode is on, and is undone after", () => {
@@ -480,5 +482,34 @@ describe("selection stays on what is shown", () => {
     expect(document.documentElement.style.scrollPaddingBottom).not.toBe("");
     fireEvent.click(screen.getByRole("button", { name: tm.selectDone }));
     expect(document.documentElement.style.scrollPaddingBottom).toBe("");
+  });
+
+  it("flows an oversized selection bar and docks it again when the viewport grows", () => {
+    const root = document.documentElement;
+    const readRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-library-selection") ? { height: 400 } as DOMRect : readRect.call(this);
+    });
+    vi.stubGlobal("innerHeight", 320);
+    root.style.scrollPaddingBottom = "25px";
+    try {
+      const { container, unmount } = start();
+      const bar = container.querySelector("[data-library-selection]")!;
+      expect(bar.classList.contains("static")).toBe(true);
+      expect(bar.nextElementSibling).toBeNull();
+      expect(root.style.scrollPaddingBottom).toBe("25px");
+
+      vi.stubGlobal("innerHeight", 900);
+      fireEvent(window, new Event("resize"));
+      expect(bar.classList.contains("fixed")).toBe(true);
+      expect(bar.nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
+      expect(root.style.scrollPaddingBottom).toBe("564px");
+      unmount();
+      expect(root.style.scrollPaddingBottom).toBe("25px");
+    } finally {
+      cleanup();
+      rect.mockRestore();
+      root.style.removeProperty("scroll-padding-bottom");
+    }
   });
 });
