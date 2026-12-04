@@ -108,8 +108,24 @@ export function newRequestId(random: (n: number) => Uint8Array = (n) => globalTh
   return "req_" + Array.from(random(24), (b) => B62[b % 62]).join("");
 }
 
+/**
+ * 0280: a failed_job_limit refusal frees at retry_at, often hours away, not in a minute. Seconds until then, at least 1; null when
+ * the answer carries no readable retry_at (then the generic Retry-After stands).
+ */
+function secondsUntilRetryAt(result: ApiResult, now: number): number | null {
+  if (result.ok || result.code !== "failed_job_limit") return null;
+  const at = result.details?.retry_at;
+  if (typeof at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at)) return null;
+  const ms = Date.parse(at);
+  return Number.isFinite(ms) ? Math.max(1, Math.ceil((ms - now) / 1000)) : null;
+}
+
 /** The JSON body and headers of a result, for any transport. */
-export function toWire(result: ApiResult, requestId: string): { status: number; body: unknown; headers: Record<string, string> } {
+export function toWire(
+  result: ApiResult,
+  requestId: string,
+  now: number = Date.now(),
+): { status: number; body: unknown; headers: Record<string, string> } {
   const headers: Record<string, string> = {
     "x-request-id": requestId,
     "cache-control": "no-store",
@@ -123,7 +139,9 @@ export function toWire(result: ApiResult, requestId: string): { status: number; 
     if (result.replayed) headers["idempotent-replayed"] = "true";
     return { status: result.status, body: result.data, headers };
   }
-  if (result.status === 429 || (result.retryAfter ?? null) !== null)
+  const untilFree = secondsUntilRetryAt(result, now);
+  if (untilFree !== null) headers["retry-after"] = String(untilFree);
+  else if (result.status === 429 || (result.retryAfter ?? null) !== null)
     headers["retry-after"] = String(Math.max(1, Math.ceil(result.retryAfter ?? 60)));
   return {
     status: result.status,

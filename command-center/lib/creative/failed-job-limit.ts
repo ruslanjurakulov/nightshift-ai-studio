@@ -13,7 +13,10 @@ export interface FailedJobLimit {
   limit: number;
   /** The ISO instant the window frees, as the database wrote it (UTC). */
   retryAt: string;
-  /** Its date and hh:mm in UTC, as written: shown with "UTC" after it, so the server and the browser render the same words. */
+  /**
+   * Its date and hh:mm in UTC, the minute rounded UP (at a truncated hh:mm the window has not freed yet, and a retry then is refused
+   * again): shown with "UTC" after it, so the server and the browser render the same words.
+   */
   date: string;
   time: string;
 }
@@ -23,7 +26,11 @@ export function parseFailedJobLimit(detail: unknown): FailedJobLimit | null {
   if (typeof detail !== "string") return null;
   const m = DETAIL_RE.exec(detail.trim());
   if (!m) return null;
-  return { failed: Number(m[1]), limit: Number(m[2]), retryAt: `${m[3]}T${m[4]}:${m[5]}Z`, date: m[3], time: m[4] };
+  const retryAt = `${m[3]}T${m[4]}:${m[5]}Z`;
+  const at = Date.parse(retryAt);
+  if (!Number.isFinite(at)) return null;
+  const shown = new Date(Math.ceil(at / 60_000) * 60_000).toISOString();
+  return { failed: Number(m[1]), limit: Number(m[2]), retryAt, date: shown.slice(0, 10), time: shown.slice(11, 16) };
 }
 
 /**

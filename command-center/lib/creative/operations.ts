@@ -440,7 +440,8 @@ export function mapCreativeError(error: DbError): CreativeResult {
       if (word === "failed_job_limit") {
         const p = parseFailedJobLimit(error.details);
         return fail(429, "failed_job_limit", {
-          failed: p ? p.failed : null,
+          // The API's own name for the count (api_creative_refusal): one word for it on every door.
+          failed_jobs: p ? p.failed : null,
           limit: p ? p.limit : null,
           retry_at: p ? p.retryAt : null,
           ...(detail ? { detail } : {}),

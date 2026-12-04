@@ -8,6 +8,7 @@ import { mapWorkflowError } from "@/lib/workflows-operations";
 import { WAIT_CODES, stepWaitCode, workflowErrorMessage } from "@/lib/workflows";
 import { openApiSpec } from "@/lib/api/openapi";
 import { STUDIO_REMEDIES } from "@/lib/api/mcp";
+import { fromRpcResult, toWire } from "@/lib/api/http";
 
 // The failed-job cap (migration 0280). What would break, and which test says so: the refusal read as "your plan's runs are
 // busy" (the remedy would be wrong: upgrading changes nothing); a count or a time shown when the database's detail could not be
@@ -28,7 +29,7 @@ describe("the database's detail", () => {
       limit: 5,
       retryAt: "2026-11-15T18:42:07Z",
       date: "2026-11-15",
-      time: "18:42",
+      time: "18:43",
     });
   });
 
@@ -38,17 +39,28 @@ describe("the database's detail", () => {
   });
 });
 
+describe("the minute shown", () => {
+  it("is rounded up, never before the window frees, and carries into the next day", () => {
+    expect(parseFailedJobLimit("failed=5 limit=5 retry_at=2026-11-15T18:42:00Z")?.time).toBe("18:42");
+    expect(parseFailedJobLimit("failed=5 limit=5 retry_at=2026-11-15T18:42:01Z")?.time).toBe("18:43");
+    const late = parseFailedJobLimit("failed=5 limit=5 retry_at=2026-12-31T23:59:30Z");
+    expect([late?.date, late?.time]).toEqual(["2027-01-01", "00:00"]);
+    expect(late?.retryAt).toBe("2026-12-31T23:59:30Z");
+  });
+});
+
 describe("the route's answer", () => {
   it("maps NS429 failed_job_limit to 429 failed_job_limit with the count, the limit and the time", () => {
     expect(CREATIVE_ERRORS).toContain("failed_job_limit");
     const out = mapCreativeError({ code: "NS429", message: "failed_job_limit", details: DETAIL });
     expect(out.status).toBe(429);
-    expect(out.body).toEqual({ error: "failed_job_limit", failed: 6, limit: 5, retry_at: "2026-11-15T18:42:07Z", detail: DETAIL });
+    // failed_jobs: the public API's own word for the count (api_creative_refusal), on this door too.
+    expect(out.body).toEqual({ error: "failed_job_limit", failed_jobs: 6, limit: 5, retry_at: "2026-11-15T18:42:07Z", detail: DETAIL });
   });
 
   it("says null, not 0, when the detail cannot be read", () => {
     const out = mapCreativeError({ code: "NS429", message: "failed_job_limit", details: "garbled" });
-    expect(out.body).toMatchObject({ error: "failed_job_limit", failed: null, limit: null, retry_at: null });
+    expect(out.body).toMatchObject({ error: "failed_job_limit", failed_jobs: null, limit: null, retry_at: null });
   });
 
   it("keeps the plan's run limit as its own answer", () => {
@@ -59,7 +71,7 @@ describe("the route's answer", () => {
   it("is the same for a workflow start", () => {
     const out = mapWorkflowError({ code: "NS429", message: "failed_job_limit", details: DETAIL });
     expect(out.status).toBe(429);
-    expect(out.body).toMatchObject({ error: "failed_job_limit", failed: 6 });
+    expect(out.body).toMatchObject({ error: "failed_job_limit", failed_jobs: 6 });
   });
 });
 
@@ -69,7 +81,7 @@ describe("the sentence, in en / ru / uz", () => {
       const known = failedJobLimitText(t, DETAIL);
       expect(known).toContain("6");
       expect(known).toContain("5");
-      expect(known).toContain("2026-11-15 18:42 UTC");
+      expect(known).toContain("2026-11-15 18:43 UTC");
       expect(known).not.toMatch(/\{\w+\}/);
       const unknown = failedJobLimitText(t, "garbled");
       expect(unknown).toBe(t.creative.failedJobLimit.unknown);
@@ -104,6 +116,39 @@ describe("the public API and the MCP server", () => {
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/retry_at/);
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/do not retry before/);
     // The database's own sentence (api_creative_refusal) says the same thing.
-    expect(SQL).toContain("Nothing was held or charged. Try again after %s %s UTC");
+    expect(SQL).toContain("Nothing was held or charged. Try again after %s UTC");
+  });
+});
+
+describe("the public API's Retry-After", () => {
+  const refusal = (retryAt: unknown) =>
+    fromRpcResult({
+      ok: false,
+      status: 429,
+      error: { code: "failed_job_limit", message: "paused", failed_jobs: 5, limit: 5, retry_at: retryAt },
+    });
+  const now = Date.parse("2026-11-15T12:00:00Z");
+
+  it("names the seconds until retry_at, not a minute", () => {
+    // 6 h 42 min 7 s away: a client that obeys Retry-After must not come back in 60 s.
+    expect(toWire(refusal("2026-11-15T18:42:07Z"), "req_x", now).headers["retry-after"]).toBe(String(6 * 3600 + 42 * 60 + 7));
+  });
+
+  it("is at least 1 once retry_at has passed, and the generic 60 without a readable retry_at", () => {
+    expect(toWire(refusal("2026-11-15T11:00:00Z"), "req_x", now).headers["retry-after"]).toBe("1");
+    expect(toWire(refusal("tomorrow"), "req_x", now).headers["retry-after"]).toBe("60");
+  });
+
+  it("leaves the plan's run limit at its own value", () => {
+    const run = fromRpcResult({ ok: false, status: 429, error: { code: "run_limit_reached", message: "busy", retry_after: 60 } });
+    expect(toWire(run, "req_x", now).headers["retry-after"]).toBe("60");
+  });
+});
+
+describe("a waiting step's sentence", () => {
+  it("does not promise a start when only the oldest refusal is a day old (with 7 refused, three must leave the window)", () => {
+    expect(dictionaries.en.workflows.runPage.waitingFailedJobs).not.toMatch(/the oldest of them/);
+    expect(dictionaries.ru.workflows.runPage.waitingFailedJobs).not.toMatch(/самой старой/);
+    expect(dictionaries.uz.workflows.runPage.waitingFailedJobs).not.toMatch(/eng eskisi/);
   });
 });

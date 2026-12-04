@@ -3848,7 +3848,7 @@ export const en = {
       no_model_available: "No available model can make this with these settings. Change a setting, or pick a model yourself.",
       insufficient_credits: "Not enough credits. Add credits or choose a shorter or cheaper generation.",
       run_limit_reached: "Your plan's parallel generations are all running. Wait for one to finish, or upgrade the plan.",
-      failed_job_limit: "Too many generations in your organization were refused in the last 24 hours (by the provider's safety filter, or as a request it could not take), so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.",
+      failed_job_limit: "Too many generations in your organization were refused in the last 24 hours (by the provider's safety filter, or with an input file too large for the model), so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.",
       forbidden: "You don't have access to this workspace.",
       not_a_member: "You don't have a seat with enough access in this workspace to spend its credits. Ask the person who runs it to add you, or to give you more access. Nothing was started or charged.",
       not_found: "This generation does not exist or belongs to another organization.",
@@ -3858,7 +3858,7 @@ export const en = {
     // 0280: the count, the limit and when the window frees (UTC), read from the detail of the refusal; without it no number.
     failedJobLimit: {
       counted: "{n} generations in your organization were refused in the last 24 hours (the limit is {limit}), so new ones are paused until {date} {time} UTC. Nothing was held or charged. Change the prompt or the input file: a refusal usually means the provider's safety filter turned it down. If this looks wrong, contact support.",
-      unknown: "Too many generations in your organization were refused in the last 24 hours (by the provider's safety filter, or as a request it could not take), so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.",
+      unknown: "Too many generations in your organization were refused in the last 24 hours (by the provider's safety filter, or with an input file too large for the model), so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.",
     },
   },
   gen: {
@@ -5496,7 +5496,7 @@ export const en = {
       failedBecause: "This step stopped: {why}",
       newRun: "Run it again",
       waitingSlot: "Step {n} is waiting to start: everything your plan can run at once is busy. It starts by itself once that finishes, while this page is open.",
-      waitingFailedJobs: "Step {n} is waiting to start: too many generations in your organization were refused in the last 24 hours. It starts by itself once the oldest of them is a day old, while this page is open.",
+      waitingFailedJobs: "Step {n} is waiting to start: too many generations in your organization were refused in the last 24 hours. It starts by itself once enough of them are a day old, while this page is open.",
       waitingCredits: "Step {n} is waiting for credits: fewer are available than its price. Add credits and it starts by itself, while this page is open.",
       waitingUntil: "If it still cannot start by {when}, the run stops there and nothing more is charged.",
       waitingUntilUnknown: "If it still cannot start within a day of the price being confirmed, the run stops there and nothing more is charged.",
