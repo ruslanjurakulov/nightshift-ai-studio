@@ -5,7 +5,8 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { formatCredits } from "@/lib/credits";
 import type { BalanceSplit, GenerationRates } from "@/lib/plans";
-import { Equivalents, shortDate } from "@/components/credits/Equivalents";
+import { useDay } from "@/components/usage/useDay";
+import { Equivalents } from "@/components/credits/Equivalents";
 import { Meter } from "@/components/ui/Meter";
 import { Timecode } from "@/components/ui/Timecode";
 import "./balance-hero.css";
@@ -35,6 +36,7 @@ export function BalanceHero({
   spendableNow?: number;
 }) {
   const { t, locale } = useI18n();
+  const day = useDay();
   const cp = t.credits;
   const p = t.creditsPage;
   const available = spendableNow ?? split.available;
@@ -45,7 +47,7 @@ export function BalanceHero({
   const expiry = (source: "plan" | "pack" | "other", at: string | null | undefined) => {
     if (at === undefined) return p.expiryUnavailable;
     if (at === null) return source === "plan" ? null : p.noExpiry;
-    const date = shortDate(at, locale);
+    const date = day(at);
     return fmt(source === "plan" ? p.planExpires : source === "pack" ? p.packExpires : p.otherExpires, { date });
   };
 
