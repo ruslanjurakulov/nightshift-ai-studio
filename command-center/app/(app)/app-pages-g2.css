@@ -214,8 +214,10 @@
 .g2-channel { display: flex; flex-direction: column; gap: 24px; padding-top: 28px; border-top: 1px solid var(--ns-rule); scroll-margin-top: 88px; }
 .g2-channel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
 .g2-channel-id { display: flex; min-width: 0; align-items: center; gap: 16px; }
-.g2-channel-id .g2-h2,
-.g2-channel-id .g2-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g2-channel-id .g2-sub { overflow-wrap: anywhere; }
+@media (min-width: 48rem) {
+  .g2-channel-id :is(.g2-h2, .g2-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .g2-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 @media (min-width: 64rem) {
   .g2-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
