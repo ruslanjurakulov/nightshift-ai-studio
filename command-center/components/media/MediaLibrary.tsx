@@ -1211,6 +1211,7 @@ export function MediaLibrary({
                             <ImproveWithAi
                               assetId={a.id}
                               kind={a.kind}
+                              durationS={a.durationS}
                               name={a.name}
                               available={aiTools}
                               models={aiModels}

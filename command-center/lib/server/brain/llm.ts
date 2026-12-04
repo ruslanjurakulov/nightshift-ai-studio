@@ -28,6 +28,9 @@ export const CHAT_MODELS: Record<ChatModelId, ModelWire> = {
   "gemini-3.6-flash": { provider: "google", vendorModel: "gemini-3.6-flash" },
 };
 
+/** The model the owner's picker starts on when its key is set (else the first configured one): passed to the page as a prop. */
+export const OWNER_PICKER_DEFAULT: ChatModelId = "gemini-3.6-flash";
+
 /** Legacy owner turn default for callers that omit the model. Customer turns use ai_chat_settings.model. */
 export const OWNER_CHAT_MODEL: ChatModelId = "anthropic-claude-sonnet-5-5";
 
@@ -62,19 +65,71 @@ export function isChatModelId(v: unknown): v is ChatModelId {
  */
 export type LlmFailure =
   | "not_configured" | "vendor_auth" | "vendor_quota" | "vendor_rate_limited" | "vendor_refused" | "vendor_error" | "timeout" | "output_too_long"
-  | "vendor_region" | "model_not_found";
+  | "vendor_region" | "model_not_found" | "fake_vendor_unflagged";
 
 export type LlmResult =
   | { ok: true; text: string; tokensIn: number | null; tokensOut: number | null }
   | { ok: false; error: LlmFailure; tokensIn: number | null; tokensOut: number | null };
 
 export function chatModelConfigured(id: ChatModelId, keys: ChatKeys = chatKeysFromEnv()): boolean {
+  // The lab's fake takes the placeholder, never a key (LAB_FAKE_KEY): a lab needs no vendor key at all.
+  if (fakeVendorSeam().state === "lab") return true;
   return Boolean(keyFor(id, keys));
 }
 
+/**
+ * The lab's fake vendor (docs/studio/LIVE_CREATION_PLAN.md §3.11): NIGHTSHIFT_AI_FAKE_BASE_URL replaces the three vendors' origins,
+ * so a lab run is driven by a scripted vendor and spends nothing. Honoured ONLY on a server that is also NIGHTSHIFT_AI_LAB=1.
+ *
+ * Set without the lab flag, it is a production server pointed at somewhere that is not the vendor: every call is refused by name
+ * ("fake_vendor_unflagged") before anything is sent anywhere, and it is never silently ignored either (a variable that "does
+ * nothing" here would be read as the lab working). The routes refuse the same way before any turn is reserved (chosenModelState).
+ *
+ * A real key never leaves toward the seam (Lens H1): in the lab every call carries LAB_FAKE_KEY instead of whatever key this server
+ * holds, chosen before the headers are built. The base is https, or plain http only to this machine (127.0.0.1, localhost, ::1),
+ * so not even a request body crosses a network in clear. The deploy refuses either variable for production (deploy_web.yml).
+ */
+export const LAB_FAKE_KEY = "lab-fake-key";
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export type FakeVendorSeam = { state: "off" } | { state: "lab"; base: string } | { state: "refused" };
+
+/** Read by literal names, as every server env read is (tests/test_deploy_self_host.py). */
+export function fakeVendorEnv(): Record<string, string | undefined> {
+  return { NIGHTSHIFT_AI_LAB: process.env.NIGHTSHIFT_AI_LAB, NIGHTSHIFT_AI_FAKE_BASE_URL: process.env.NIGHTSHIFT_AI_FAKE_BASE_URL };
+}
+
+export function fakeVendorSeam(env: Record<string, string | undefined> = fakeVendorEnv()): FakeVendorSeam {
+  const raw = (env.NIGHTSHIFT_AI_FAKE_BASE_URL ?? "").trim();
+  if (!raw) return { state: "off" };
+  if ((env.NIGHTSHIFT_AI_LAB ?? "").trim() !== "1") return { state: "refused" };
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { state: "refused" };
+  }
+  // A user, a password or a query would ride along on every call (and into whatever logs the fake keeps): only a plain base.
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) return { state: "refused" };
+  if (url.protocol === "http:" && !LOOPBACK.has(url.hostname.toLowerCase())) return { state: "refused" };
+  return { state: "lab", base: url.toString().replace(/\/+$/, "") };
+}
+
+/** A vendor URL as the lab's fake serves it: `{base}/{provider}{path}`, e.g. `{base}/anthropic/v1/messages`. */
+function viaSeam(url: string, provider: ChatProvider, seam: FakeVendorSeam): string {
+  if (seam.state !== "lab") return url;
+  const u = new URL(url);
+  return `${seam.base}/${provider}${u.pathname}`;
+}
+
 /** A question card is short; two or three whole scenarios (ru and uz run longer than en) are not (Lens on 0199: 1600 cut them off). */
-export const OUTPUT_TOKENS = { card: 1_600, proposal: 8_000 } as const;
-const TIMEOUT_MS = { card: 45_000, proposal: 150_000 } as const;
+// A plan call writes at most 15 scenes (lib/brain/plan.ts PLAN.windowScenes), each up to ~2,000 characters of prompt and a few lines.
+// Its timeout is shorter than a proposal's: up to three run at once inside one route's time (app/api/brain/turn maxDuration).
+export const OUTPUT_TOKENS = { card: 1_600, proposal: 8_000, plan: 8_000 } as const;
+/** One plan call's ceiling, exported: lib/server/brain/plan.ts budgets its windows against this same number, never a copy of it. */
+export const PLAN_CALL_TIMEOUT_MS = 110_000;
+const TIMEOUT_MS = { card: 45_000, proposal: 150_000, plan: PLAN_CALL_TIMEOUT_MS } as const;
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
 function failure(status: number, body: string): LlmFailure {
@@ -147,7 +202,10 @@ export async function callChatModel(
   } = {},
 ): Promise<LlmResult> {
   const wire = CHAT_MODELS[id];
-  const key = keyFor(id, opts.keys ?? chatKeysFromEnv());
+  const seam = fakeVendorSeam();
+  if (seam.state === "refused") return { ok: false, error: "fake_vendor_unflagged", tokensIn: null, tokensOut: null };
+  // In the lab the placeholder, never this server's key, whatever keys were passed or configured (Lens H1).
+  const key = seam.state === "lab" ? LAB_FAKE_KEY : keyFor(id, opts.keys ?? chatKeysFromEnv());
   if (!key) return { ok: false, error: "not_configured", tokensIn: null, tokensOut: null };
   const doFetch = opts.fetchImpl ?? fetch;
   const ctl = new AbortController();
@@ -203,7 +261,7 @@ export async function callChatModel(
             },
           };
     // redirect "error": a 3xx would carry the key to wherever it points.
-    const res = await doFetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal, redirect: "error", cache: "no-store" });
+    const res = await doFetch(viaSeam(req.url, wire.provider, seam), { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal, redirect: "error", cache: "no-store" });
     const raw = await res.text();
     if (!res.ok) {
       const body = raw.slice(0, 2000);

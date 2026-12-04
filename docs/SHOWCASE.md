@@ -58,6 +58,10 @@ hero: { ai: "9a52ebf1-bbe3-473c-b77c-7553bc18e0d8", id: "cloud", clip: "cloud" }
 3. GitHub → **Actions** → **Showcase asset** → **Run workflow** → paste the id (slot, caption and the three card lines are optional) → Run.
 4. The run opens a **draft pull request** named "Showcase: sample from Studio job …". Its description lists the model, the
    input's provenance, the prompt and the recorded cost (or "unknown"). Watch the clip in the PR's files.
+   **In this repository the run cannot open the PR itself** ("Allow GitHub Actions to create and approve pull requests" is off):
+   the branch `showcase/<job id>` is pushed and the PR step fails. Open the PR from that branch by hand (27 Nov: #942, #943).
+   Since #935 every entry also needs a hand-written title in `command-center/lib/site/card-titles.ts` (en/ru/uz, at most 32
+   characters), even a starting frame the grids hide, or the PR's tests fail: add it to the PR before merging.
 5. Checks do not start by themselves on a PR the workflow opened: close and reopen it to run them. Then merge it. The sample is
    on the site after the next deploy.
 
@@ -83,6 +87,17 @@ It writes `command-center/components/site/showcase/<job id>/` (clip.mp4 / clip.w
 poster of the first frame; a picture gets the two posters), appends the entry to
 `command-center/lib/site/showcase.json` and regenerates `command-center/components/site/showcase-assets.ts`. The output is not
 graded or retouched.
+
+`showcase.json` names the vendor, the vendor's model, the cost and the maker's credit, so only server code reads it
+(`lib/site/showcase.ts` is `server-only`). `showcase-assets.ts` also holds `SHOWCASE_CARDS`, the slice client code reads: the job
+id, model id, tool, kind, size, slot and source sample, nothing else. The Frontend workflow checks the built chunks for the
+manifest's fields and values (`command-center/scripts/showcase-bundle-check.mjs`): every chunk under `.next/static`, and the
+prerendered pages' `.rsc` / `.html` under `.next/server/app`.
+
+**Follow-up (not covered yet):** a page rendered per request has no file in the build, so its RSC payload, where a Server
+Component's props to a Client Component travel, is not scanned in CI. On 2026-11-27 that is every public page (none is
+prerendered). The fix is a CI step that runs `next start`, fetches `/`, `/login` and `/signup` with the `RSC: 1` header and runs the
+same value scan over the responses.
 
 Cost: what `creative_job_costs` recorded, summed in USD with its price source, or **unknown** when there is no row or a row
 has no figure (never 0); and the vendor's own measure per row (for example Runway credits).
