@@ -1958,6 +1958,7 @@ export const en = {
     notifLearning: "Learning signal",
     notifAnomaly: "Performance below baseline",
     palettePlaceholder: "Search or jump to… (Esc to close)",
+    paletteOpen: "Search or jump to…",
     paletteNav: "Navigate",
     paletteVideos: "Videos",
     paletteEvents: "Recent events",

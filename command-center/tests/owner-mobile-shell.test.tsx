@@ -282,7 +282,9 @@ describe("the owner's phone header", () => {
     header();
     const opened = vi.fn();
     window.addEventListener("chronos:palette-open", opened, { once: true });
-    const search = screen.getByRole("button", { name: en.ops.palettePlaceholder });
+    // A closed button has nothing to close: its name carries no "(Esc to close)".
+    const search = screen.getByRole("button", { name: en.ops.paletteOpen });
+    expect(search.getAttribute("aria-label")).not.toMatch(/Esc/);
     expect(search.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(search);
     expect(opened).toHaveBeenCalledOnce();

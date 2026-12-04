@@ -164,7 +164,7 @@ export function Header({
             <button
               type="button"
               onClick={openPalette}
-              aria-label={t.ops.palettePlaceholder}
+              aria-label={t.ops.paletteOpen}
               aria-haspopup="dialog"
               className="customer-topbar-search btn-sky is-quiet pill size-11 shrink-0 justify-center gap-2 p-0 sm:h-10 sm:w-auto sm:px-3.5"
             >
@@ -239,7 +239,7 @@ export function Header({
               event.currentTarget.focus({ preventScroll: true });
               openPalette();
             }}
-            aria-label={t.ops.palettePlaceholder}
+            aria-label={t.ops.paletteOpen}
             aria-haspopup="dialog"
             className="operator-topbar-search btn-sky is-quiet pill h-10 gap-2 px-3.5"
           >

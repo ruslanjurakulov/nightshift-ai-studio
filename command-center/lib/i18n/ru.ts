@@ -1939,6 +1939,7 @@ export const ru: Dictionary = {
     notifLearning: "Сигнал обучения",
     notifAnomaly: "Показатели ниже базовых",
     palettePlaceholder: "Поиск или переход… (Esc — закрыть)",
+    paletteOpen: "Поиск или переход…",
     paletteNav: "Навигация",
     paletteVideos: "Видео",
     paletteEvents: "Недавние события",

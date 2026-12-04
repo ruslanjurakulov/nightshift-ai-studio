@@ -1939,6 +1939,7 @@ export const uz: Dictionary = {
     notifLearning: "Oʻrganish signali",
     notifAnomaly: "Koʻrsatkichlar bazadan past",
     palettePlaceholder: "Qidiruv yoki oʻtish… (Esc — yopish)",
+    paletteOpen: "Qidiruv yoki oʻtish…",
     paletteNav: "Navigatsiya",
     paletteVideos: "Videolar",
     paletteEvents: "Soʻnggi hodisalar",
