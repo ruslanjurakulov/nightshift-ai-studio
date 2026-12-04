@@ -50,6 +50,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -163,15 +164,34 @@ CUE_MAX_S = 3.0
 _SENTENCE_END = re.compile(r"[.!?…。！？]$")
 
 
-def _clean_words(words: Sequence[Mapping]) -> List[tuple]:
+#: Why a word did not reach the captions (``dropped[].reason``). Every word left out is recorded with one of these,
+#: never skipped silently (rule 5; Breach BR-L-208): outside_speech is a Whisper artefact in a silence, the others
+#: are words that have no place on a timeline (Whisper does produce zero-length words).
+DROP_REASONS = ("outside_speech", "non_finite", "zero_length", "empty", "missing_timing")
+
+
+def _drop(word: str, a: Optional[float], b: Optional[float], reason: str) -> dict:
+    # A non-finite time is recorded as null: NaN is not JSON, and the provenance goes to jsonb.
+    def t(x):
+        return round(x, 3) if x is not None and math.isfinite(x) else None
+    return {"word": word, "start_s": t(a), "end_s": t(b), "reason": reason}
+
+
+def _clean_words(words: Sequence[Mapping], skipped: Optional[List[dict]] = None) -> List[tuple]:
     clean = []
     for w in words:
-        text = str(w.get("word") or w.get("text") or "").strip()
+        text = str(w.get("word") or w.get("text") or "").strip() if isinstance(w, Mapping) else ""
         try:
             a, b = float(w["start"]), float(w["end"])
         except (KeyError, TypeError, ValueError):
+            if skipped is not None:
+                skipped.append(_drop(text, None, None, "missing_timing"))
             continue
-        if not text or not (math.isfinite(a) and math.isfinite(b)) or b <= a:
+        reason = ("non_finite" if not (math.isfinite(a) and math.isfinite(b)) else
+                  "empty" if not text else "zero_length" if b <= a else None)
+        if reason:
+            if skipped is not None:
+                skipped.append(_drop(text, a, b, reason))
             continue
         clean.append((a, b, text))
     clean.sort(key=lambda x: (x[0], x[1], x[2]))
@@ -187,11 +207,16 @@ def cues_from_words(words: Sequence[Mapping], segments: Sequence[Mapping], max_c
     fall entirely outside every segment lies in a silence the narration never speaks in: a transcription artefact
     (Whisper invents words in silence), not speech. It is dropped, never failing a paid film for it (Atlas's
     decision for the owner, 21 Nov), and never quietly: each one is appended to ``dropped`` as {word, start_s,
-    end_s}, which the assembly records on the film (rule 5). Deterministic: the same words give the same cues.
-    A word too long for a line is refused by build_cut later, by name, rather than cut here."""
+    end_s, reason}, which the assembly records on the film (rule 5). So is every word that cannot be timed at all
+    (``DROP_REASONS``). Deterministic: the same words give the same cues. A word too long for a line is refused by
+    build_cut later, by name, rather than cut here."""
     spans = sorted((float(s["start_s"]), float(s["end_s"])) for s in segments)
     placed: List[List[tuple]] = [[] for _ in spans]
-    for a, b, text in _clean_words(words):
+    skipped: List[dict] = []
+    clean = _clean_words(words, skipped)
+    if dropped is not None:
+        dropped.extend(skipped)
+    for a, b, text in clean:
         best, k = 0.0, None
         for i, (sa, sb) in enumerate(spans):
             ov = min(b, sb) - max(a, sa)
@@ -199,7 +224,7 @@ def cues_from_words(words: Sequence[Mapping], segments: Sequence[Mapping], max_c
                 best, k = ov, i
         if k is None:
             if dropped is not None:
-                dropped.append({"word": text, "start_s": round(a, 3), "end_s": round(b, 3)})
+                dropped.append(_drop(text, a, b, "outside_speech"))
             continue
         placed[k].append((a, b, text))
     budget = max(8, int(max_chars)) * ft.MAX_CAPTION_LINES
@@ -288,26 +313,78 @@ def captions_model_ready(env: Optional[Mapping[str, str]] = None) -> tuple[bool,
 
 
 def valid_words(words: object) -> bool:
-    """A non-empty list of ``{"word": str, "start": number, "end": number}``: what the child writes and the cache keeps."""
+    """A non-empty list of ``{"word": str, "start": s, "end": s}`` with finite times, ``0 <= start <= end``: what the
+    child writes and the cache keeps. ``end == start`` is valid: Whisper produces zero-length words, and
+    cues_from_words records them as dropped (``zero_length``) rather than this refusing the whole transcription."""
     if not isinstance(words, list) or not words:
         return False
     for w in words:
         if not isinstance(w, dict) or not isinstance(w.get("word"), str):
             return False
-        for k in ("start", "end"):
-            v = w.get(k)
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
+        a, b = w.get("start"), w.get("end")
+        for v in (a, b):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 return False
+        if a < 0 or b < a:
+            return False
     return True
 
 
-def _audio_seconds(path: Path) -> Optional[float]:
+#: The most a word file may hold. A 10-minute narration is about 1,500 words, some 90 KB as JSON; anything near this is
+#: not a transcription, and is refused before it is parsed (Breach BR-L-207).
+WORDS_MAX_BYTES = 2 * 1000 * 1000
+
+
+class _UnreadableWords(ValueError):
+    """A word file that is there but cannot be used: a link, not a file, too big, or not plain JSON."""
+
+
+def _no_constant(name: str):
+    raise ValueError(f"{name} is not a number a word time can have")
+
+
+def _read_words(path: Path) -> object:
+    """The parsed content of a word file (the cache entry or the child's ``--out``).
+
+    The cache folder is on the shared media volume, writable by every uid-1000 service, so nothing in it is trusted:
+    a symlink or anything but a regular file is refused, so is a file over ``WORDS_MAX_BYTES`` (before it is read), and
+    NaN / Infinity are not accepted as JSON. Raises FileNotFoundError when there is no file, ``_UnreadableWords`` for
+    anything else that goes wrong, RecursionError included (as disk_guard._read_json): a nested "[[[[…" raises that
+    from json, not a ValueError."""
+    try:
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            raise _UnreadableWords("not a regular file")
+        if st.st_size > WORDS_MAX_BYTES:
+            raise _UnreadableWords(f"{st.st_size} bytes, over {WORDS_MAX_BYTES}")
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as f:
+            # Swapped for something else between lstat and open: the descriptor is what is read, so check it.
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_size > WORDS_MAX_BYTES:
+                raise _UnreadableWords("not a regular file of a sane size")
+            raw = f.read(WORDS_MAX_BYTES + 1)
+        if len(raw) > WORDS_MAX_BYTES:
+            raise _UnreadableWords("grew while it was read")
+        return json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+    except FileNotFoundError:
+        raise
+    except _UnreadableWords:
+        raise
+    except (OSError, ValueError, RecursionError) as e:
+        raise _UnreadableWords(type(e).__name__) from None
+
+
+def _audio_seconds(path: Path, mime: str) -> Optional[float]:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         return None
     try:
-        r = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration",
-                            "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=60)
+        # The demuxer is forced, as everywhere a member's file is opened (media_library.DEMUXER): auto-detection is
+        # what lets a concat or HLS script pose as audio.
+        r = subprocess.run([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-f", ml.DEMUXER[mime],
+                            "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True, timeout=60)
         s = float(r.stdout.strip())
         return s if math.isfinite(s) and s > 0 else None
     except (OSError, ValueError, subprocess.SubprocessError):
@@ -333,17 +410,20 @@ def _tail(path: Path) -> str:
         return ""
 
 
-def whisper_words(path: Path, language: Optional[str]) -> List[fw.Word]:
+def whisper_words(path: Path, language: Optional[str], mime: str) -> List[fw.Word]:
     """Word timings of the narration file from Whisper base, read from the image's model folder, in a child process.
 
     Never downloads: no model folder, no captions (``CaptionsUnavailable``), not a fetch in the middle of a paid film
     (S4_GAPS G1). In a child because Whisper keeps about 810 MB of the 3 GiB container after it returns, and the
-    render comes next (G4). Temperature 0 with no fallback: the same file gives the same words, so a second attempt
-    builds the same cut."""
+    render comes next (G4). The child decodes with the demuxer of ``mime`` (the library row's), never by detection.
+    Temperature 0 with no fallback: the same file gives the same words, so a second attempt builds the same cut."""
+    if mime not in ml.DEMUXER:
+        # _assemble refuses such a row as asset_unavailable first; this is the guard for any other caller.
+        raise ValueError(f"no forced demuxer for {mime!r}")
     ready, info = captions_model_ready()
     if not ready:
         raise CaptionsUnavailable(info)
-    audio_s = _audio_seconds(Path(path))
+    audio_s = _audio_seconds(Path(path), mime)
     timeout = whisper_timeout_s(audio_s)
     length = (f"a {audio_s:.0f} s narration" if audio_s is not None else
               f"a narration of unknown length (budgeted as the longest film, {ft.MAX_FILM_S:.0f} s)")
@@ -351,7 +431,8 @@ def whisper_words(path: Path, language: Optional[str]) -> List[fw.Word]:
     with tempfile.TemporaryDirectory(prefix="film-whisper-") as tmp:
         out, err = Path(tmp) / "words.json", Path(tmp) / "stderr.txt"
         # "--" so a narration path can never be read as an option.
-        cmd = [*WHISPER_CHILD, "--model-dir", info, "--language", language or "", "--out", str(out), "--", str(path)]
+        cmd = [*WHISPER_CHILD, "--model-dir", info, "--language", language or "", "--mime", mime, "--out", str(out),
+               "--", str(path)]
         # The child's stderr carries no secret (its argv and environment hold none); it names what went wrong. It goes
         # to a file so a chatty child is never held in this process's memory; only its tail is read.
         try:
@@ -381,53 +462,58 @@ def whisper_words(path: Path, language: Optional[str]) -> List[fw.Word]:
             raise TranscriptionFailed(f"the captions transcription failed (exit {r.returncode}; the worker log has its "
                                       f"message): {_START_AGAIN}")
         try:
-            words = json.loads(out.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            words = _read_words(out)
+        except (FileNotFoundError, _UnreadableWords) as e:
+            logger.warning("film assembly: whisper child exited 0 without a readable word file (%s): %s",
+                           type(e).__name__, _tail(err))
             words = None
         if isinstance(words, list) and not words:
             raise TranscriptionFailed("no speech was heard in the narration: generate the narration again, or set "
                                       "captions to none")
         if not valid_words(words):
-            logger.warning("film assembly: whisper child exited 0 without readable words: %s", _tail(err))
+            if words is not None:
+                logger.warning("film assembly: whisper child exited 0 without readable words: %s", _tail(err))
             raise TranscriptionFailed("the captions transcription returned no readable words: this worker's Whisper "
                                       "install is broken; rebuild the worker image, or set captions to none")
         return words
 
 
-def cached_words(media_root: Path, narration_id: str, path: Path, language: Optional[str],
-                 transcribe: Callable[[Path, Optional[str]], List[dict]]) -> List[dict]:
+def cached_words(media_root: Path, narration_id: str, path: Path, language: Optional[str], mime: str,
+                 transcribe: Callable[[Path, Optional[str], str], List[dict]]) -> List[dict]:
     """The narration's word timings, transcribed once per file: a second attempt reads the same words back.
 
     Only a non-empty, well-formed list is kept or read back: an empty or damaged entry would otherwise pin the same
-    failure (or a wrong cut) on every attempt for 14 days."""
+    failure (or a wrong cut) on every attempt for 14 days (Breach BR-L-207, -208)."""
     cache = Path(media_root) / CACHE_DIRNAME / f"{narration_id}.json"
     try:
-        data = json.loads(cache.read_text(encoding="utf-8"))
+        data = _read_words(cache)
+        usable = valid_words(data)
     except FileNotFoundError:
-        data = None
-    except (OSError, ValueError):
-        data = False
-    if data is not None:
-        if valid_words(data):
-            return data
+        data, usable = None, None
+    except _UnreadableWords:
+        data, usable = None, False
+    if usable:
+        return data
+    if usable is False:
         logger.warning("film assembly: dropping an unusable cached transcription of %s", narration_id)
         try:
             cache.unlink()
         except OSError:
             pass
-    words = transcribe(path, language)
+    words = transcribe(path, language, mime)
     if not valid_words(words):
         return words
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_name(f".{cache.name}.{uuid.uuid4().hex}")
-        tmp.write_text(json.dumps(words), encoding="utf-8")
+        tmp.write_text(json.dumps(words, allow_nan=False), encoding="utf-8")
         os.replace(tmp, cache)
-    except OSError as e:
+    except (OSError, ValueError) as e:
         # Not fatal: the cut is still right, only a second attempt would transcribe again (and could differ: then it
         # renders anew).
         logger.warning("film assembly: could not cache the narration's words (%s)", type(e).__name__)
     return words
+
 
 CACHE_MAX_AGE_DAYS = 14
 PRUNE_EVERY_S = 24 * 3600
@@ -501,8 +587,16 @@ def prune_word_cache(media_root: Path, *, max_age_days: float = CACHE_MAX_AGE_DA
 def vtt_text(srt: str) -> str:
     """The cut's .srt sidecar as WebVTT: the same cues, the decimal comma as a point."""
     body = re.sub(r"(\d{2}:\d{2}:\d{2}),(\d{3})", r"\1.\2", srt.strip())
-    # SRT numbers each cue; VTT allows an identifier line, so the numbers stay as cue ids.
-    return "WEBVTT\n\n" + body + "\n"
+    # SRT numbers each cue; VTT allows an identifier line, so the numbers stay as cue ids. Cue text is markup in
+    # WebVTT (<b>, <c.x>, &amp;): a transcribed "<" or "&" must reach the viewer as the character, not as a tag or an
+    # entity (Breach BR-L-209). Timing lines are the only lines left as they are; srt_text already broke any "-->"
+    # inside a word, so no text line can look like one.
+    lines = [ln if _VTT_TIMING.match(ln) else ln.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+             for ln in body.split("\n")]
+    return "WEBVTT\n\n" + "\n".join(lines) + "\n"
+
+
+_VTT_TIMING = re.compile(r"^\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3}$")
 
 
 # ── the database ─────────────────────────────────────────────────────────────
@@ -759,7 +853,7 @@ class Deps:
     render: Callable[..., str] = render_strict
     store_file: Callable[..., dict] = ml.store_generated
     store_captions: Callable[..., dict] = store_caption
-    transcribe: Callable[[Path, Optional[str]], List[dict]] = whisper_words
+    transcribe: Callable[[Path, Optional[str], str], List[dict]] = whisper_words
     probe: Optional[Callable[[Path], Probed]] = None
     has_audio: Optional[Callable[[Path, str], bool]] = None
     free_mb: Callable[[Path], Optional[float]] = free_mb
@@ -824,9 +918,7 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
             raise AssemblyFailed("store_failed", f"the database refused the film ({e.word}): retry the assembly") from None
         logger.info("film assembly %s: completed (%s, %s s)", seg_id, result["asset_id"], result["length_s"])
         dw = result.get("dropped_words") or []
-        detail = (f"{len(dw)} word(s) outside speech dropped from the captions: "
-                  + ", ".join(f"{w['start_s']:.2f}-{w['end_s']:.2f} s" for w in dw[:10]) + ("…" if len(dw) > 10 else "")
-                  ) if dw else None
+        detail = _dropped_detail(dw) if dw else None
         return AssemblyOutcome(True, asset_id=result["asset_id"], cut_sha256=sha, recorded=True, detail=detail,
                                captions_asset_id=result.get("captions_asset_id"), rendered=result["rendered"],
                                dropped_words=tuple(dw), segment=rec)
@@ -857,6 +949,20 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
             work.parent.rmdir()  # only when no other attempt is working in it
         except OSError:
             pass
+
+
+def _dropped_detail(dw: Sequence[Mapping]) -> str:
+    counts: dict = {}
+    for w in dw:
+        r = w.get("reason") or "outside_speech"
+        counts[r] = counts.get(r, 0) + 1
+
+    def at(w):
+        a, b = w.get("start_s"), w.get("end_s")
+        return f"{a:.2f}-{b:.2f} s" if a is not None and b is not None else "no time"
+    why = ", ".join(f"{r.replace('_', ' ')}: {n}" for r, n in sorted(counts.items()))
+    return (f"{len(dw)} word(s) dropped from the captions ({why}): "
+            + ", ".join(at(w) for w in dw[:10]) + ("…" if len(dw) > 10 else ""))
 
 
 def _lost(store: AssemblyStore, seg_id: str, registered: Sequence[str]) -> AssemblyOutcome:
@@ -936,8 +1042,15 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
             if nid not in by_id or not path.is_file():
                 raise AssemblyFailed("asset_unavailable", "the narration file is no longer in the library: generate "
                                      "the narration again")
+            row = by_id[nid]
+            mime = row.get("mime")
+            if row.get("kind") != "audio" or mime not in ml.DEMUXER:
+                # Whisper's child opens the file with the demuxer of its library mime and nothing else (BR-L-210): a
+                # row with no such pair is not a narration this worker will decode.
+                raise AssemblyFailed("asset_unavailable", "the narration is not an audio file of a known type: generate "
+                                     "the narration again")
             try:
-                words = cached_words(media_root, nid, path, film.get("language"), deps.transcribe)
+                words = cached_words(media_root, nid, path, film.get("language"), mime, deps.transcribe)
             except CaptionsUnavailable as e:
                 # Not "retry": a retry finds the same image without the model (S4_GAPS G1, rule 6).
                 logger.warning("film assembly %s: %s", seg_id, e)
@@ -950,7 +1063,7 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
                                      f"{_START_AGAIN}") from None
         captions = cues_from_words(words, narration["segments"], layout["max_chars"], dropped=dropped_words)
         if dropped_words:
-            logger.warning("film assembly %s: %d word(s) outside speech dropped from the captions", seg_id, len(dropped_words))
+            logger.warning("film assembly %s: %s", seg_id, _dropped_detail(dropped_words))
         if not captions:
             raise AssemblyFailed("captions_failed", f"no words of the narration could be timed for captions: "
                                  f"{_START_AGAIN}")
@@ -1027,7 +1140,9 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
         # Recorded on the film itself (its library row), so "we dropped these" survives into what a person reads. At most
         # 50 listed (0038 caps provenance at 16 KB); the count is always the whole number.
         prov["captions_dropped_words"] = {"count": len(dropped_words), "words": dropped_words[:50],
-                                          "reason": "outside every scene's narration: a transcription artefact"}
+                                          "reason": "each word's own reason: outside_speech (outside every scene's "
+                                                    "narration: a transcription artefact), non_finite, zero_length, "
+                                                    "empty or missing_timing (no place on the timeline)"}
     if vtt_id:
         vtt = work / "captions.vtt"
         vtt.write_text(vtt_text(cut.srt), encoding="utf-8")

@@ -367,10 +367,13 @@ the two, and it rests on 0171 as written.
   already exceed it (Lens L4). The assembly times the captions with Whisper base on the file instead. A word that
   overlaps a segment is kept as it is. A word whose timings fall entirely outside every segment lies in a silence the
   narration never speaks in: a transcription artefact (Whisper invents words in silence), not speech. It is **dropped,
-  never failing the paid film** (Atlas's decision for the owner, 21 Nov), and recorded:
-  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s}] (at most 50),
-    reason}`;
-  - in the outcome's `detail` ("N word(s) outside speech dropped from the captions: <times>") and `dropped_words`;
+  never failing the paid film** (Atlas's decision for the owner, 21 Nov). So is every word with no place on the
+  timeline (BR-L-215). Each one is recorded with its `reason`: `outside_speech`, `non_finite`, `zero_length` (Whisper
+  produces these), `empty` or `missing_timing`. A time that is not finite is recorded as `null`. They are recorded:
+  - on the master's provenance, as `captions_dropped_words`: `{count, words: [{word, start_s, end_s, reason}] (at most
+    50), reason}`;
+  - in the outcome's `detail` ("N word(s) dropped from the captions (outside speech: n, …): <times>") and
+    `dropped_words`;
   - in the worker's log.
 
 ### What the assembly refuses (no silent fallback, rule 4)

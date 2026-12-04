@@ -23,6 +23,9 @@ from unittest import mock
 
 from modules import film_assembly as fa
 from modules import film_whisper as fw
+# Breach's regressions (BR-L-207 to -210) need no database, so the unit suite runs them as well.
+from tests.security.test_film_whisper_security import (  # noqa: F401
+    ChildDecodeTest, ChildOutputTest, CueInjectionTest, TimingTest, WordCacheTest as SecWordCacheTest)
 from modules import film_timeline as ft
 from modules import media_library as ml
 
@@ -446,7 +449,7 @@ class LoudFailureTest(Base):
     def test_captions_asked_for_and_not_transcribable_fail(self):
         f = self.film(captions="sidecar", words=False)
 
-        def deaf(path, language):
+        def deaf(path, language, mime):
             raise RuntimeError("no model")
         self.assert_fails(f.db(), "captions_failed", transcribe=deaf)
 
@@ -587,13 +590,13 @@ class FindingsTest(Base):
     def test_dropped_words_are_recorded_on_the_film_and_in_the_outcome(self):
         f = self.film(captions="sidecar", words=False)
 
-        def transcribe(path, language):
+        def transcribe(path, language, mime):
             return [{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "uh", "start": 2.8, "end": 3.0}]
         db = f.db()
         out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
         self.assertTrue(out.ok, out)
-        self.assertEqual(out.dropped_words, ({"word": "uh", "start_s": 2.8, "end_s": 3.0},))
-        self.assertIn("1 word(s) outside speech dropped", out.detail)
+        self.assertEqual(out.dropped_words, ({"word": "uh", "start_s": 2.8, "end_s": 3.0, "reason": "outside_speech"},))
+        self.assertIn("1 word(s) dropped from the captions (outside speech: 1)", out.detail)
         prov = db.asset_rows[out.asset_id]["provenance"]["captions_dropped_words"]
         self.assertEqual((prov["count"], prov["words"][0]["start_s"]), (1, 2.8))
 
@@ -679,8 +682,8 @@ class FindingsTest(Base):
         f = self.film(captions="sidecar", words=False)
         heard = []
 
-        def transcribe(path, language):
-            heard.append(path)
+        def transcribe(path, language, mime):
+            heard.append((path, mime))
             return [{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "speaks.", "start": 0.7, "end": 1.2}]
         shas = []
         for _ in range(2):
@@ -755,7 +758,7 @@ class CaptionTest(unittest.TestCase):
         dropped = []
         cues = fa.cues_from_words(words, self.SEGS, 30, dropped=dropped)
         self.assertEqual([c["text"] for c in cues], ["a"])
-        self.assertEqual(dropped, [{"word": "stray", "start_s": 2.8, "end_s": 3.0}])
+        self.assertEqual(dropped, [{"word": "stray", "start_s": 2.8, "end_s": 3.0, "reason": "outside_speech"}])
 
     def test_a_word_that_overlaps_a_segment_even_slightly_is_kept(self):
         words = [{"word": "edge", "start": 2.45, "end": 2.9}]       # 50 ms inside the first segment
@@ -938,7 +941,7 @@ class WhisperModelDirTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {fa.WHISPER_DIR_ENV: str(self.dir)}), \
                 mock.patch.object(fa.subprocess, "run", side_effect=AssertionError("the child was started")):
             with self.assertRaises(fa.CaptionsUnavailable):
-                fa.whisper_words(self.dir / "n.mp3", "en")
+                fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
 
     def test_the_timeout_is_the_renders_budget_for_the_same_length(self):
         self.assertEqual(fa.whisper_timeout_s(600.0), 1920.0)
@@ -975,17 +978,22 @@ class FilmWhisperChildMainTest(unittest.TestCase):
             return Model()
 
         def load_audio(path, sr=16000):
+            raise AssertionError("the child decoded through whisper.load_audio (demuxer auto-detected, BR-L-210)")
+
+        def decode(path, mime):
             if "bad" in str(path):
-                raise RuntimeError("Failed to load audio")
-            return ["samples-of", str(path)]
+                raise fw.Undecodable("ffmpeg exited 1")
+            return ["samples-of", str(path), mime]
         fake.load_model, fake.load_audio = load_model, load_audio
-        self.fake = fake
+        self.fake, self.decode = fake, decode
         self.out = self.dir / "words.json"
 
-    def main(self, audio="n.mp3", language="en"):
+    def main(self, audio="n.mp3", language="en", mime="audio/mpeg"):
         # urlopen is restored afterwards: main() disables it for the rest of its (child) process.
-        with mock.patch.dict(sys.modules, {"whisper": self.fake}), mock.patch.object(urllib.request, "urlopen"):
-            return fw.main(["--model-dir", str(self.dir), "--language", language, "--out", str(self.out), audio])
+        with mock.patch.dict(sys.modules, {"whisper": self.fake}), mock.patch.object(urllib.request, "urlopen"), \
+                mock.patch.object(fw, "decode", self.decode):
+            return fw.main(["--model-dir", str(self.dir), "--language", language, "--mime", mime, "--out",
+                            str(self.out), "--", audio])
 
     def test_it_loads_base_from_the_folder_with_the_same_arguments_as_before(self):
         (self.dir / "base.pt").write_bytes(self.blob)
@@ -993,7 +1001,7 @@ class FilmWhisperChildMainTest(unittest.TestCase):
         self.assertEqual(json.loads(self.out.read_text()), [{"word": " Hi", "start": 0.1, "end": 0.4}])
         self.assertEqual(self.loads, [str(self.dir)])
         audio, kw = self.heard[0]
-        self.assertEqual(audio, ["samples-of", "n.mp3"])
+        self.assertEqual(audio, ["samples-of", "n.mp3", "audio/mpeg"])
         self.assertEqual(kw, {"language": "en", "word_timestamps": True, "fp16": False,
                               "condition_on_previous_text": False, "temperature": 0.0})
 
@@ -1015,10 +1023,12 @@ class FilmWhisperChildMainTest(unittest.TestCase):
     def test_ffmpeg_that_cannot_start_is_a_broken_worker_not_a_bad_narration(self):
         (self.dir / "base.pt").write_bytes(self.blob)
 
-        def no_ffmpeg(path, sr=16000):
-            raise FileNotFoundError(2, "No such file or directory: 'ffmpeg'")
-        self.fake.load_audio = no_ffmpeg
-        self.assertEqual(self.main(), fw.EXIT_MODEL)
+        self.decode = fw.decode
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(self.main(), fw.EXIT_MODEL)
+        with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"), \
+                mock.patch("subprocess.run", side_effect=PermissionError(13, "denied")):
+            self.assertEqual(self.main(), fw.EXIT_MODEL)
 
     def test_a_whisper_that_no_longer_names_the_base_checksum_is_exit_model(self):
         (self.dir / "base.pt").write_bytes(self.blob)
@@ -1063,9 +1073,9 @@ class WhisperChildProcessTest(unittest.TestCase):
     def words(self, mode, timeout=None):
         with mock.patch.object(fa, "WHISPER_CHILD", (sys.executable, str(self.script), mode)):
             if timeout is None:
-                return fa.whisper_words(self.dir / "n.mp3", "en")
+                return fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
             with mock.patch.object(fa, "whisper_timeout_s", lambda s: timeout):
-                return fa.whisper_words(self.dir / "n.mp3", "en")
+                return fa.whisper_words(self.dir / "n.mp3", "en", "audio/mpeg")
 
     def test_success_returns_the_childs_words(self):
         self.assertEqual(self.words("ok")[1], {"word": "speaks.", "start": 0.7, "end": 1.2})
@@ -1145,6 +1155,8 @@ class _Model:
     def transcribe(self, audio, **kw):
         assert kw == {"language": "en", "word_timestamps": True, "fp16": False,
                       "condition_on_previous_text": False, "temperature": 0.0}, kw
+        # What load_audio would hand over: float32 samples at 16 kHz (one second of tone here).
+        assert str(audio.dtype) == "float32" and 15000 < len(audio) < 17000, (audio.dtype, len(audio))
         return {"segments": [{"words": [{"word": " Scene", "start": 0.35, "end": 0.7},
                                         {"word": " speaks.", "start": 0.7, "end": 1.2}]}]}
 
@@ -1154,18 +1166,21 @@ def load_model(name, device=None, download_root=None, in_memory=False):
     return _Model()
 
 def load_audio(path, sr=16000):
-    if os.path.exists(os.path.join(HERE, "BAD_AUDIO")):
-        raise RuntimeError("Failed to load audio: invalid data")
-    return [0.0] * 16
+    raise AssertionError("the child decoded through whisper.load_audio")
 """
 
 
+@unittest.skipUnless(FFMPEG, "ffmpeg is not installed")
 class RealChildCommandTest(unittest.TestCase):
-    """`python -m modules.film_whisper` itself (WHISPER_CHILD untouched), with a stub whisper on PYTHONPATH."""
+    """`python -m modules.film_whisper` itself (WHISPER_CHILD untouched), with a stub whisper on PYTHONPATH and the real
+    ffmpeg decode."""
 
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        self.mp3 = self.dir / "n.mp3"
+        subprocess.run([FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+                        "-c:a", "libmp3lame", str(self.mp3)], check=True)
         blob = b"stub base checkpoint"
         (self.dir / "models").mkdir()
         (self.dir / "models" / "base.pt").write_bytes(blob)
@@ -1180,14 +1195,14 @@ class RealChildCommandTest(unittest.TestCase):
         self.assertEqual(fa.WHISPER_CHILD, (sys.executable, "-m", "modules.film_whisper"))
 
     def test_the_real_child_returns_the_words(self):
-        words = fa.whisper_words(self.dir / "n.mp3", "en")
+        words = fa.whisper_words(self.mp3, "en", "audio/mpeg")
         self.assertEqual(words, [{"word": " Scene", "start": 0.35, "end": 0.7},
                                  {"word": " speaks.", "start": 0.7, "end": 1.2}])
 
     def test_the_real_child_names_an_undecodable_narration(self):
-        (self.pkg / "BAD_AUDIO").write_text("1")
+        self.mp3.write_bytes(b"\0not an mp3 at all" * 64)
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
-            fa.whisper_words(self.dir / "n.mp3", "en")
+            fa.whisper_words(self.mp3, "en", "audio/mpeg")
         self.assertIn("generate the narration again", c.exception.remedy)
 
 
@@ -1202,19 +1217,19 @@ class WordCacheTest(unittest.TestCase):
         self.entry = self.root / fa.CACHE_DIRNAME / f"{NARR}.json"
         self.calls = 0
 
-    def transcribe(self, path, language):
+    def transcribe(self, path, language, mime):
         self.calls += 1
         return list(self.WORDS)
 
     def words(self, transcribe=None):
-        return fa.cached_words(self.root, NARR, self.root / "n.mp3", "en", transcribe or self.transcribe)
+        return fa.cached_words(self.root, NARR, self.root / "n.mp3", "en", "audio/mpeg", transcribe or self.transcribe)
 
     def test_a_good_entry_is_read_back(self):
         self.words()
         self.assertEqual((self.words(), self.calls), (self.WORDS, 1))
 
     def test_an_empty_list_is_never_cached(self):
-        self.assertEqual(self.words(lambda p, l: []), [])
+        self.assertEqual(self.words(lambda p, l, m: []), [])
         self.assertFalse(self.entry.exists())
 
     def test_an_empty_or_damaged_entry_is_a_miss_and_is_replaced(self):

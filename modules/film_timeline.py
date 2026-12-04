@@ -255,10 +255,18 @@ def _srt_time(ms: int) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms_:03d}"
 
 
+def _cue_text(text: str) -> str:
+    # A transcribed word is the narration's, not ours: an "-->" inside it would read as a new cue's timing line to an
+    # SRT or WebVTT parser, and a blank line would end the cue (Breach BR-L-209). As command-center lib/captions.ts
+    # does for the editor's export. Only the sidecar text changes; the cut's sha256 covers the document.
+    lines = [ln for ln in str(text).replace("\r", "").split("\n") if ln.strip()]
+    return "\n".join(lines).replace("-->", "- ->")
+
+
 def srt_text(cues: Sequence[dict]) -> str:
     out = []
     for i, c in enumerate(cues, start=1):
-        out += [str(i), f"{_srt_time(_ms(c['start_s']))} --> {_srt_time(_ms(c['end_s']))}", c["text"], ""]
+        out += [str(i), f"{_srt_time(_ms(c['start_s']))} --> {_srt_time(_ms(c['end_s']))}", _cue_text(c["text"]), ""]
     return "\n".join(out)
 
 
