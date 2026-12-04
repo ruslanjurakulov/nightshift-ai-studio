@@ -1,5 +1,5 @@
 /* The workspace palette reaches dialogs and popovers portalled outside the active page. */
-:root.ds-skin:has(.oc-root[data-dashboard], .operator-workspace):not([data-theme="light"]) {
+:root.ds-skin:has(.oc-root[data-dashboard]):not([data-theme="light"]) {
   --ds-bg: #0c0a15;
   --ds-surface-1: #151125;
   --ds-surface-2: #1c1630;
