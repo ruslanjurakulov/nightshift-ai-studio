@@ -303,7 +303,10 @@ describe("fix round", () => {
     const list = answer("ok", { max: 20, competitors: [{ id: "33333333-3333-4333-8333-333333333333", input_ref: UC, status: "resolved",
       videos: [], channel: { youtube_channel_id: UC, title: "Rival", subscriber_count: 1, subscribers_hidden: false, view_count: 1, video_count: 1 } }] });
     show(props({ own, competitors: parsePanel(list, parseCompetitors) }));
-    expect(screen.getAllByTestId("research-privacy").map((x) => x.textContent)).toEqual([en.own.privacy.private, en.own.privacy.unknown]);
+    const visibility = screen.getAllByTestId("research-privacy");
+    expect(visibility.map((item) => item.textContent)).toEqual([en.own.privacy.private, en.own.privacy.unknown]);
+    expect(visibility.map((item) => [item.previousElementSibling?.tagName, item.previousElementSibling?.textContent]))
+      .toEqual([["DT", en.own.visibility], ["DT", en.own.visibility]]);
     expect(screen.getByText(en.competitors.publicOnly)).toBeTruthy();
   });
 

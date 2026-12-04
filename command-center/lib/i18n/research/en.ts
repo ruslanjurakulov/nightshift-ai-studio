@@ -85,6 +85,7 @@ export const researchEn = {
     lost: "Subscribers lost",
     latest: "Latest uploads",
     latestHint: "Your own uploads, private and unlisted ones included. Only your team sees them here.",
+    visibility: "Visibility",
     privacy: { public: "Public", unlisted: "Unlisted", private: "Private", unknown: "Visibility not reported" },
   },
   video: {

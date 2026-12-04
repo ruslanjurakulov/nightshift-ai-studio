@@ -87,6 +87,7 @@ export const researchUz: ResearchDictionary = {
     lost: "Obunani bekor qilganlar",
     latest: "Oxirgi yuklanganlar",
     latestHint: "Oʻz yuklanganlaringiz, shaxsiy va roʻyxatdan tashqari videolar ham. Bu yerda ularni faqat jamoangiz koʻradi.",
+    visibility: "Video ochiqligi",
     privacy: { public: "Ommaviy", unlisted: "Roʻyxatdan tashqari", private: "Shaxsiy", unknown: "Koʻrinish maʼlum qilinmagan" },
   },
   video: {
