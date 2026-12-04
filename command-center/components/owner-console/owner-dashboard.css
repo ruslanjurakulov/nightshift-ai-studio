@@ -647,8 +647,9 @@
   inset-inline: 0;
   inset-block-start: 100%;
   z-index: 3;
-  max-block-size: 14rem;
+  max-block-size: min(14rem, var(--provider-picker-height, 14rem));
   overflow-y: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   margin: .25rem 0 0;
   padding: .3rem;
@@ -658,6 +659,7 @@
   background: var(--oc-surface);
   box-shadow: var(--ds-elev-2);
 }
+.oc-provider-picker[data-side="top"] ul { inset-block: auto 100%; margin: 0 0 .25rem; }
 .oc-provider-picker li + li { margin-block-start: .24rem; }
 .oc-provider-picker li a { display: flex; width: 100%; }
 .oc-provider-picker a[aria-current="true"] { color: var(--color-primary); border-color: var(--color-primary); }
