@@ -550,7 +550,24 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   }
 
   return (
-    <div ref={card} id="brain-active-project" tabIndex={-1} className="min-w-0" data-testid="brain-active-project" data-state={read.state}>
+    <div
+      ref={card}
+      id="brain-active-project"
+      tabIndex={-1}
+      className="min-w-0"
+      data-testid="brain-active-project"
+      data-state={read.state}
+      onFocus={(event) => {
+        const target = event.target;
+        if (!target.matches(".brain-project-action:focus-visible")) return;
+        requestAnimationFrame(() => {
+          if (document.activeElement !== target) return;
+          const { left, top, width, height } = target.getBoundingClientRect();
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          if (!target.contains(hit)) target.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+      }}
+    >
       <Card title={c.title} icon={Film}>{body}</Card>
     </div>
   );
