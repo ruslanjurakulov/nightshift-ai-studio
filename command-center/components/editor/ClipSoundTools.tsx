@@ -6,7 +6,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import {
   CLIP_VOLUME_MAX_PCT,
-  MAX_EDITOR_CLIPS,
+  editorClipLimit,
   MAX_EDITOR_SOUNDS,
   canInsertClip,
   clipVolumePct,
@@ -164,7 +164,7 @@ export function ClipCopyTools({
         </button>
       </div>
       <p className={note}>
-        {room ? cb.hint : fmt(cb.full, { max: MAX_EDITOR_CLIPS })}
+        {room ? cb.hint : fmt(cb.full, { max: editorClipLimit(model) })}
       </p>
       <p aria-live="polite" className={note}>
         {said}

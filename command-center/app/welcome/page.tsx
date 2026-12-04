@@ -6,7 +6,6 @@ import { isPlatformAdmin } from "@/lib/auth/org-roles";
 import { NotConfigured } from "@/components/NotConfigured";
 import { WelcomeFlow } from "@/components/welcome/WelcomeFlow";
 import { AgeGate, MinorNotice } from "@/components/age/AgeGate";
-import { mustAsk } from "@/lib/age";
 import { readAgeState } from "@/lib/server/age";
 import { LEGAL } from "@/lib/legal";
 import { studioNext } from "@/lib/safe-redirect";
@@ -68,7 +67,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
     return (
       <main className="g5-welcome">
         <div className="mx-auto w-full max-w-3xl px-4 pt-10">
-          <MinorNotice contactEmail={LEGAL.contactEmail} />
+          <MinorNotice contactEmail={LEGAL.contactEmail} focusOnMount />
         </div>
       </main>
     );
@@ -90,7 +89,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
           welcomeCredits={welcomeCredits}
           contactEmail={LEGAL.contactEmail}
           next={next}
-          ageGate={mustAsk(age) ? <AgeGate state={age} from="welcome" contactEmail={LEGAL.contactEmail} /> : null}
+          ageGate={<AgeGate key={user.id} state={age} from="welcome" contactEmail={LEGAL.contactEmail} />}
           initialStep={typeof q.step === "string" ? q.step : null}
         />
     </main>

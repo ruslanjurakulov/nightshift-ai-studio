@@ -13,6 +13,7 @@ import {
   MAX_DOC_BYTES,
   MAX_EDITOR_CLIPS,
   MAX_EDITOR_SOUNDS,
+  clipAt,
   clipEnd,
   clipLength,
   crossfadeOf,
@@ -308,6 +309,44 @@ describe("ripple trim to the playhead (Q / W)", () => {
 });
 
 describe("cut to cut (Up / Down)", () => {
+  it("navigates to the exact frame of rounded cuts in both directions, leaving subframe cuts and the end intact", () => {
+    const clips = model([clip("a", { out_s: 2.333 }), clip("b", { gap_s: 0.034, out_s: 1.001 }), clip("c", { out_s: 0.965 })]);
+    const positions = [0, 70 / 30, 71 / 30, 3.368, 4.333];
+    expect(editPoints(clips)).toEqual([0, 2.333, 2.367, 3.368, 4.333]);
+    for (let i = 1; i < positions.length; i += 1) {
+      expect(nextEditPoint(clips, positions[i - 1], 1)).toBe(positions[i]);
+      expect(nextEditPoint(clips, positions[i], -1)).toBe(positions[i - 1]);
+    }
+    expect(nextEditPoint(clips, positions[4], 1)).toBeNull();
+  });
+
+  it("shows an edited right half on its exact frame and its saved cut, including after reload", () => {
+    for (const frame of [70, 71]) {
+      const t = frame / 30;
+      const split = splitClip(model([clip("a")]), "a", t)!;
+      const changed = { ...split.model, clips: split.model.clips.map((c) => c.id === split.newId ? { ...c, asset_id: B } : c) };
+      const reloaded = toModel(toDoc(changed));
+      const saved = byId(reloaded, split.newId).start_s;
+      const first = Math.min(t, saved);
+      expect(clipAt(reloaded, first - 0.00001)?.clip.asset_id).toBe(A);
+      for (const position of [t, t + 0.00001, saved, saved + 0.00001]) {
+        expect(clipAt(reloaded, position)?.clip.asset_id).toBe(B);
+      }
+      const inside = t + 0.051234;
+      expect(clipAt(reloaded, inside)?.sourceS).toBeCloseTo(inside, 10);
+    }
+  });
+
+  it("keeps half-open gaps, subframe edits and the outgoing picture during a crossfade", () => {
+    const gap = model([clip("a", { out_s: 2.367 }), clip("b", { gap_s: 0.001 })]);
+    expect(clipAt(gap, 71 / 30)).toBeNull();
+    expect(clipAt(gap, 2.36799)).toBeNull();
+    expect(clipAt(gap, 2.368)?.clip.id).toBe("b");
+    const transition = model([clip("a", { out_s: 2.367 }), clip("b", { transition: { type: "crossfade", duration_s: 1 } })]);
+    expect(clipAt(transition, 71 / 30 - 0.00001)?.clip.id).toBe("a");
+    expect(clipAt(transition, 71 / 30)?.clip.id).toBe("b");
+  });
+
   it("lists every cut once and steps from one to the next", () => {
     const m = three();
     expect(editPoints(m)).toEqual([0, 4, 8, 10]);
@@ -695,14 +734,12 @@ describe("the key map", () => {
     resolveShortcut({ key, ...extra }, focus);
   it("has the editing core's keys", () => {
     const want: Record<string, string> = {
-      j: "shuttleBack", k: "shuttleStop", l: "shuttleForward", i: "markIn", o: "markOut", q: "rippleHead", w: "rippleTail",
+      j: "shuttleBack", k: "shuttleStop", l: "shuttleForward", i: "markIn", o: "markOut", m: "addMarker", q: "rippleHead", w: "rippleTail",
       v: "toolTrim", n: "toolRoll", y: "toolSlip", u: "toolSlide", ";": "lift", "'": "extract", ",": "insert",
       ArrowUp: "prevEdit", ArrowDown: "nextEdit",
     };
     for (const [key, action] of Object.entries(want)) expect(k(key), key).toBe(action);
     expect(k("J")).toBe("shuttleBack"); // Caps Lock
-    // M: there is no marker the document can keep yet, so it is not taken
-    expect(k("m")).toBeNull();
   });
 
   it("follows the physical key on a Cyrillic layout, but a Latin letter by what it says", () => {
