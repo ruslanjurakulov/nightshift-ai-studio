@@ -404,6 +404,48 @@ const CANVAS_JOBS = () => {
 };
 
 // ── the platform owner's world (state "owner") ─────────────────────────────
+// The Owner Console's own reads (/owner, /owner/customers), so the console draws its cards and charts instead of "the check
+// failed": the owner check answers yes, and the money, people, activity, jobs and customer reads return made-up rows over the
+// last 60 days. Neutral names only (no payment provider, no model vendor): these pictures are committed.
+const OWNER_DAYS = 60;
+const ownerDay = (i) => new Date(Date.now() - (OWNER_DAYS - 1 - i) * DAY).toISOString().slice(0, 10);
+const wave = (i, base, amp, k = 7) => Math.max(0, Math.round(base + amp * Math.sin(i / k) + (i % 5)));
+const OWNER_ANALYTICS = () => ({
+  owner_analytics_is_owner: true,
+  admin_aal_ok: true,
+  owner_analytics_money: Array.from({ length: 48 }, (_, i) => ({
+    event: i % 16 === 7 ? "refund" : "sale",
+    at: new Date(Date.now() - (OWNER_DAYS - 1 - Math.floor(i * 1.2)) * DAY + 3_600_000).toISOString(),
+    provider: "qa", payment_ref: `qa-pay-${i}`, org_ref: `qa-org-${i % 9}`,
+    kind: i % 3 === 0 ? "pack" : "plan", item: i % 3 === 0 ? "pack_500" : "creator", charge: i % 3 === 0 ? null : i % 2 ? "renewal" : "initial",
+    currency: "USD", amount_minor: i % 3 === 0 ? 900 : 1900, fee_minor: null, period_start: null, period_end: null, subscription_ref: i % 3 === 0 ? null : `qa-sub-${i % 9}`, internal: false,
+  })),
+  owner_analytics_people: Array.from({ length: 90 }, (_, i) => ({
+    user_ref: `qa-user-${i}`, signed_up_at: new Date(Date.now() - (OWNER_DAYS - 1 - Math.floor(i / 1.5)) * DAY).toISOString(), confirmed: i % 7 !== 3,
+    last_sign_in_at: iso(-(i % 9) * DAY), locale: ["uz", "ru", "en"][i % 3], acquisition: i % 6 === 0 ? "referral" : null, internal: false,
+    first_project_at: i % 2 ? iso(-(i % 20) * DAY) : null, first_generation_at: i % 3 ? iso(-(i % 18) * DAY) : null,
+    first_export_at: i % 4 === 1 ? iso(-(i % 15) * DAY) : null, first_payment_at: i % 5 === 1 ? iso(-(i % 12) * DAY) : null, first_plan: i % 5 === 1 ? "creator" : null,
+  })),
+  owner_analytics_activity: Array.from({ length: OWNER_DAYS }, (_, d) => Array.from({ length: wave(d, 14, 6) }, (_, u) => ({ day: ownerDay(d), user_ref: `qa-user-${u}`, internal: false }))).flat(),
+  owner_analytics_jobs: Array.from({ length: OWNER_DAYS }, (_, d) => [
+    { day: ownerDay(d), kind: "image", capability: "image", model: "qa-image", status: "succeeded", payer: "credits", internal: false, jobs: wave(d, 30, 12), credits_charged: wave(d, 30, 12) * 8, credits_counted: wave(d, 30, 12), seconds_total: 0, seconds_counted: 0 },
+    { day: ownerDay(d), kind: "video", capability: "video", model: "qa-video", status: d % 6 === 2 ? "failed" : "succeeded", payer: "credits", internal: false, jobs: wave(d, 9, 4, 5), credits_charged: wave(d, 9, 4, 5) * 40, credits_counted: wave(d, 9, 4, 5), seconds_total: wave(d, 9, 4, 5) * 8, seconds_counted: wave(d, 9, 4, 5) * 8 },
+  ]).flat(),
+  owner_analytics_provider_spend: [],
+  owner_analytics_balances: [],
+  owner_analytics_costs: [],
+  owner_analytics_fx_rates: [],
+  owner_analytics_internal_list: [],
+  operator_customer_totals: [{ users_total: 90, users_new_7d: 9, users_new_30d: 41, workspaces_total: 64, workspaces_new_7d: 6, workspaces_new_30d: 27, active_7d: 22, active_30d: 47, credits_spent_total: 182400, credits_spent_30d: 61200, credits_purchased_total: 120000, credits_granted_total: 90000, paid_usd_total: 712, payments_other_currency: 0, balance_total: 27600, reserved_total: 480 }],
+  operator_customer_daily: Array.from({ length: 30 }, (_, i) => ({ day: ownerDay(OWNER_DAYS - 30 + i), signups: wave(i, 2, 2, 4), credits_spent: wave(i, 2000, 900, 5), active_accounts: wave(i, 18, 7, 6) })),
+  operator_customer_accounts: Array.from({ length: 8 }, (_, i) => ({
+    org_id: `00000000-0000-4000-8000-0000000c00${String(i).padStart(2, "0")}`, name: `Studio ${String.fromCharCode(65 + i)}`, owner_email: `owner${i}@example.test`,
+    created_at: iso(-(i * 6 + 3) * DAY), last_sign_in_at: iso(-i * DAY), last_activity_at: iso(-i * DAY), balance: 400 + i * 120, reserved: i % 3 ? 0 : 40,
+    plan_id: i % 2 ? "creator" : null, plan_name: i % 2 ? "Creator" : null, credits_spent_30d: 900 - i * 80, credits_spent: 4000 - i * 300, credits_purchased: i % 2 ? 2000 : 0,
+    credits_granted: 1000, paid_usd: i % 2 ? 38 : 0, payments_other_currency: 0, jobs_total: 60 - i * 5, jobs_failed: i % 4, total_count: 8,
+  })),
+});
+
 const OWNER_ORG = { id: "00000000-0000-4000-8000-0000000000b0", name: "Nightshift", slug: "nightshift", role: "owner", is_default: true };
 const OWNER_ORGS = [OWNER_ORG, { ...ORG, name: "Atelier Customer Studio" }];
 const OWNER_CHANNELS = [
@@ -439,9 +481,10 @@ const OWNER_ALERTS = () => [
   { id: "a1", at: iso(-3 * 3_600_000), kind: "balance.low", severity: "warn", channel_id: null, title: "ElevenLabs balance is low", body: null, delivered: true },
   { id: "a2", at: iso(-5 * 3_600_000), kind: "upload.failed", severity: "critical", channel_id: "chronos", title: "Upload failed", body: null, delivered: true },
 ];
+// Neutral provider names (not a vendor's): the owner pictures are committed, and a vendor's name beside a price is not.
 const OWNER_BALANCES = () => [
-  { provider: "elevenlabs", metric: "credits", remaining: 18000, total: 100000, unit: "credits", tier: "creator", resets_at: iso(12 * DAY), source: "api", checked_at: iso(-2 * 3_600_000) },
-  { provider: "gemini", metric: "usd", remaining: 80, total: 100, unit: "usd", tier: null, resets_at: null, source: "ledger", checked_at: iso(-3_600_000) },
+  { provider: "voice-api", metric: "credits", remaining: 18000, total: 100000, unit: "credits", tier: "creator", resets_at: iso(12 * DAY), source: "api", checked_at: iso(-2 * 3_600_000) },
+  { provider: "media-api", metric: "usd", remaining: 80, total: 100, unit: "usd", tier: null, resets_at: null, source: "ledger", checked_at: iso(-3_600_000) },
 ];
 
 const RPC = {
@@ -846,6 +889,9 @@ export function startFakeSupabase(port = 54399) {
       if (state === "owner" && rpc[1] === "is_platform_admin") return send(res, 200, true);
       if (state === "owner" && rpc[1] === "bind_current_member") return send(res, 200, "owner");
       if (state === "owner" && rpc[1] === "my_organizations") return send(res, 200, OWNER_ORGS);
+      // `sessionCookie(url, "owner", 0, { oc: "fail" })`: the owner check itself fails, for the console's "can't check, retry" page.
+      if (state === "owner" && rpc[1] === "owner_analytics_is_owner" && claimsOf(req).oc === "fail") return send(res, 503, { code: "57P01", message: "visual-qa fake: check failed" });
+      if (state === "owner" && rpc[1] in OWNER_ANALYTICS()) return send(res, 200, OWNER_ANALYTICS()[rpc[1]]);
       // timeline_missing: the projects migration is not applied, so PostgREST has no such function (PGRST202).
       if (state === "timeline_missing" && rpc[1] === "film_json") return send(res, 404, { code: "PGRST202", message: "Could not find the function public.film_json" });
       if (state === "timeline" && rpc[1] === "quote_film") return send(res, 200, TIMELINE_QUOTE);
@@ -888,12 +934,13 @@ export function startFakeSupabase(port = 54399) {
         if (table[1] === "user_handles") rows = handleRow(state);
         if (table[1] === "model_registry") rows = state === "new" ? [] : MODELS;
       }
-      if (table[1] === "films") rows = state === "new" ? [] : FILM_LIST;
-      // filmGateFor reads one project's org_id with maybeSingle(), which refuses more than one row: answer the id asked for.
-      if (isLive(state) && table[1] === "films" && url.searchParams.get("id")?.startsWith("eq.")) rows = rows.filter((f) => f.id === url.searchParams.get("id").slice(3));
+      // One project by id (maybeSingle() errors on more than one row, so the page's workspace check closed the project).
+      if (table[1] === "films") rows = state === "new" ? [] : FILM_LIST.filter((f) => !url.searchParams.get("id")?.startsWith("eq.") || f.id === url.searchParams.get("id").slice(3));
       // The live route's own reads (app/api/films/[id]/live): the funding segments and each take's money and error word.
       if (isLive(state) && table[1] === "film_segments") rows = LIVE_SEGMENTS();
       if (isLive(state) && table[1] === "film_takes") rows = LIVE_TAKE_ROWS;
+      // Film Studio's workspace switch (0198): on for the QA workspace, so NIGHTSHIFT_FILM_STUDIO=on opens Studio → Projects.
+      if (table[1] === "org_film_settings" && APP_STATES.has(state)) rows = [{ org_id: ORG.id, film_studio_enabled: true }];
       // 0198's workspace switch: on for this workspace, so the live view and its route open (filmStudioOpen, filmGateFor).
       if (isLive(state) && table[1] === "org_film_settings") rows = [{ org_id: ORG.id, film_studio_enabled: true }];
       if (state === "owner") {
