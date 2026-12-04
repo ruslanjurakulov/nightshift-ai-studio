@@ -847,7 +847,7 @@ bu faqat vaqtinchalik chora.
 
 ### Worker va media fayllarini boshqa serverga saqlash
 
-Docker hostda Bash va Python 3 kerak. Backup uchun alohida restic repository oching, masalan, boshqa hisobdagi S3 bucket. `/etc/nightshift-backup` katalogiga faqat operator kira olsin (0700), ichidagi fayllar 0600 bo'lsin. `env` fayliga Docker env-file formatida `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE=/run/backup/password` va backend talab qilgan kirish sozlamalarini yozing. Restic parolini `password` faylida va serverdan tashqaridagi parol menejerida saqlang. Agar backend vaqtinchalik token ishlatsa, tiklash vaqtida yangisini olish imkonini ham tekshiring.
+Docker hostda Bash va Python 3 kerak. Backup uchun alohida restic repository oching, masalan, boshqa hisobdagi S3 bucket. `/etc/nightshift-backup` katalogiga faqat operator kira olsin (0700), ichidagi fayllar 0600 bo'lsin; aks holda helper ishlamaydi. Repository hech qachon Supabase Storage (uning S3 endpointi ham) bo'lmasin: film media faqat serverimizda va o'z off-site nusxamizda turadi, helper bunday manzilni rad etadi. `env` fayliga Docker env-file formatida `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE=/run/backup/password` va backend talab qilgan kirish sozlamalarini yozing. Restic parolini `password` faylida va serverdan tashqaridagi parol menejerida saqlang. Agar backend vaqtinchalik token ishlatsa, tiklash vaqtida yangisini olish imkonini ham tekshiring.
 
 Bo'sh, maxsus repository uchun bir marta `init` bajaring. Mavjud repository uchun `snapshots` bilan ulanishni tekshiring. Quyidagi buyruqlarni loyiha katalogidan bajaring.
 
@@ -861,7 +861,7 @@ restic_remote() {
 restic_remote init
 ```
 
-Bir-biriga mos nusxalar uchun yangi ishlarni qabul qilishni vaqtincha to'xtating, boshlangan ishlar tugashini kuting va volume hamda tegishli DB yozuvlarini o'zgartiruvchi servislarni tinch holatga keltiring. Shu oraliqda olingan DB backup ID yoki PITR vaqtini belgilang. Helper yozuvchilarni o'zi to'xtatmaydi. Boshqa Compose project nomi ishlatilsa, uning haqiqiy nomini `COMPOSE_PROJECT_NAME` orqali bering. Quyidagi interaktiv o'zgaruvchilar maxfiy ma'lumot talab qilmaydi.
+Bir-biriga mos nusxalar uchun yangi ishlarni qabul qilishni vaqtincha to'xtating, boshlangan ishlar tugashini kuting va volume hamda tegishli DB yozuvlarini o'zgartiruvchi servislarni tinch holatga keltiring. Shu oraliqda olingan DB backup ID yoki PITR vaqtini belgilang. Helper yozuvchilarni o'zi to'xtatmaydi, lekin uch volumedan biriga yoza oladigan ishlayotgan konteyner bo'lsa, backupni boshlamaydi (`docker compose --profile worker --profile brandscan stop`). Faqat o'qiydigan `web` ishlashda davom etishi mumkin. Restic ba'zi fayllarni o'qiy olmasa (exit 3), qisman snapshot `nightshift-worker-state-incomplete` tegi bilan qayta belgilanadi va tiklash uni rad etadi. Boshqa Compose project nomi ishlatilsa, uning haqiqiy nomini `COMPOSE_PROJECT_NAME` orqali bering. Quyidagi interaktiv o'zgaruvchilar maxfiy ma'lumot talab qilmaydi.
 
 ```bash
 read -r -p "DB backup ID or UTC recovery point: " db_point
@@ -874,7 +874,7 @@ To'liq snapshot ID, DB nuqtasi, Storage nusxasi va vaqtni serverdan tashqaridagi
 
 ### Izolyatsiyalangan tiklash mashqi
 
-Tiklashga yetarli disk va bo'sh joy tanlang. Helper to'liq ID, snapshot tarkibi va teglarini tekshiradi, yangi katalog yaratadi va restic orqali tiklangan baytlarni tekshiradi. Haqiqiy volumelar bu buyruqqa ulanmaydi.
+Tiklashga yetarli disk va bo'sh joy tanlang. Helper to'liq ID, snapshot tarkibi va teglarini tekshiradi, Docker ma'lumot katalogi yoki jonli volume ichidagi manzilni va joy yetmasligini (tiklash hajmi + 10%) rad etadi, yangi katalog yaratadi va restic orqali tiklangan baytlarni tekshiradi. Haqiqiy volumelar bu buyruqqa ulanmaydi.
 
 ```bash
 read -r -p "Full snapshot ID: " snapshot
