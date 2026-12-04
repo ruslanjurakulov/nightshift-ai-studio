@@ -33,6 +33,10 @@ class EdgeFunctionWiring(unittest.TestCase):
         self.assertIn("mode", call)
         self.assertIn("testOrgs", call)
 
+    def test_a_mistyped_test_workspace_is_named_at_boot_not_only_by_a_refused_purchase(self):
+        # A non-uuid entry is skipped by the parser; without this line the only symptom is a test purchase rejected for good.
+        self.assertIn("in PADDLE_TEST_ORG_IDS are not organization uuids and were skipped", ENTRY)
+
     def test_the_handler_requires_both_rather_than_defaulting(self):
         deps = SHARED.split("export async function handlePaddleWebhook(")[1].split("): Promise<WebhookResponse>")[0]
         self.assertIn("mode: PaddleWebhookEnv;", deps)

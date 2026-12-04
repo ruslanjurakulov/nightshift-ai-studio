@@ -63,6 +63,12 @@ if (prices.size === 0) {
 // Said once at boot, by name and count only.
 if (mode === "unknown") console.error("paddle-webhook: PADDLE_WEBHOOK_ENV is not production or sandbox — nothing is granted until it is set; refunds still land");
 if (mode === "sandbox") console.error(`paddle-webhook: SANDBOX — only the ${testOrgs.size} organization(s) in PADDLE_TEST_ORG_IDS are credited`);
+// A typo in a test workspace's uuid would otherwise surface only as that workspace's purchase being refused for good
+// (sandbox answers `rejected`, which Paddle does not redeliver), so the skip is said at boot, as a count.
+const listedTokens = new Set((env("PADDLE_TEST_ORG_IDS") ?? "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)).size;
+if (mode === "sandbox" && listedTokens > testOrgs.size) {
+  console.error(`paddle-webhook: ${listedTokens - testOrgs.size} entr(y/ies) in PADDLE_TEST_ORG_IDS are not organization uuids and were skipped`);
+}
 
 const store = createRestStore({ url: supabaseUrl, serviceKey });
 
