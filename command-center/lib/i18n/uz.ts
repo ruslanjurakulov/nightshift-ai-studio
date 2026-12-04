@@ -3345,7 +3345,7 @@ export const uz: Dictionary = {
     title: "Kreditlar",
     subtitle: "Balansingiz, bajarilayotgan ishlar uchun band qilingani va har bir oʻzgarish.",
     headerLabel: "Kreditlar",
-    headerTitle: "{available} mavjud · {reserved} band",
+    headerTitle: "Band kreditlar ayirilganda {available} qoladi · {reserved} band",
     available: "Mavjud",
     reserved: "Band qilingan",
     balance: "Balans",

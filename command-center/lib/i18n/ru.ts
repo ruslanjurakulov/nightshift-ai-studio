@@ -3345,7 +3345,7 @@ export const ru: Dictionary = {
     title: "Кредиты",
     subtitle: "Ваш баланс, сколько зарезервировано под задачи в работе и каждое изменение.",
     headerLabel: "Кредиты",
-    headerTitle: "{available} доступно · {reserved} удержано",
+    headerTitle: "{available} за вычетом резерва · {reserved} в резерве",
     available: "Доступно",
     reserved: "Удержано",
     balance: "Баланс",
