@@ -569,7 +569,18 @@ class SupabaseSync:
         # -- bootstrap channel rows only when the table is empty --
         try:
             if not self.select("channels", {"select": "channel_id", "limit": "1"}):
-                rows = [self._channel_row(c) for c in channels]
+                from modules.channels import is_reserved_channel_id
+
+                # The database's CHECK (migration 0279) refuses a reserved id with 23514, and PostgREST rejects the
+                # whole batch for one bad row: every other channel would go unmirrored with it. The registry already
+                # skips such a row; a registry handed in from elsewhere may not have, so it is named and left out here.
+                reserved = [str(c.channel_id) for c in channels if is_reserved_channel_id(str(c.channel_id))]
+                if reserved:
+                    logger.warning(
+                        "Not bootstrapping channel(s) %s: reserved_channel_id — a page of the site's own, refused by "
+                        "the database (migration 0279). Give each another id.", ", ".join(reserved),
+                    )
+                rows = [self._channel_row(c) for c in channels if not is_reserved_channel_id(str(c.channel_id))]
                 sent = self.upsert("channels", rows, on_conflict=_UPSERT_TABLES["channels"])
                 if not sent and rows:
                     # A database without migration 0018 has no org_id column and
