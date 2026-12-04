@@ -51,7 +51,7 @@ def test_a_green_pull_request_run_on_an_unmerged_branch_does_not_open_the_deploy
     monkeypatch.setenv("GH_TOKEN", "lab-token-not-a-secret")
     monkeypatch.setenv("GITHUB_REF", "refs/heads/attacker/unreviewed")
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    runs = {"tests.yml": [_pr_run(1)], "frontend.yml": [_pr_run(2)]}
+    runs = {"tests.yml": [_pr_run(1)], "frontend.yml": [_pr_run(2)], "security.yml": [_pr_run(3)]}
     code = gate.main(fetch=lambda api, repo, wf, sha, token: runs[wf], sleep=lambda s: None, clock=lambda: 0.0)
     out = capsys.readouterr().out
     assert code != 0, f"the gate let an unmerged branch's PR runs through to production:\n{out}"
