@@ -973,6 +973,24 @@ class SentinelPins(unittest.TestCase):
         self.assertNotIn("provider_error", [f[2] for f in h.db.failed])
         self.assertEqual(h.db.settles, ["film_studio_off"])
 
+    def test_d_takes_left_unbegun_while_switched_off_settle_as_off_not_as_failed(self):
+        # Lens on #1013: a running take reconciled while off can fail for good and end the loop without `stopped` set; the
+        # takes still planned were never tried, so "takes_failed" would tell the person something untrue (rule 5).
+        h = Harness()
+        h.db.on = False
+        h.db.takes_[0]["status"] = "failed"
+        self.assertTrue(any(t["status"] == "planned" for t in h.db.takes_))
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_d_a_failed_take_with_nothing_left_planned_still_reads_takes_failed_while_off(self):
+        h = Harness()
+        h.db.on = False
+        for t in h.db.takes_:
+            t["status"] = "failed"
+        h.orch._finish(h.db.seg["id"], "org-1", None)
+        self.assertEqual(h.db.settles, ["takes_failed"])
+
 
 class Secrets(unittest.TestCase):
     def test_a_secret_in_a_provider_message_reaches_no_log_and_no_stored_error(self):

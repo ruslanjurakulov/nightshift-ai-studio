@@ -685,6 +685,10 @@ class FilmOrchestrator:
             return self._settle(sid, "assembly_failed")
         if stopped:
             return self._settle(sid, stopped)
+        if any(t["status"] == "planned" for t in live) and not self.db.studio_on_for(org):
+            # Takes were left unbegun because Film Studio is off (a running take reconciled while off can end the loop without
+            # setting `stopped`): "takes_failed" would tell the person their takes failed when they were never tried (rule 5).
+            return self._settle(sid, "film_studio_off")
         return self._settle(sid, "takes_failed" if any(t["status"] in ("failed", "planned", "skipped") for t in live)
                             else "incomplete")
 
