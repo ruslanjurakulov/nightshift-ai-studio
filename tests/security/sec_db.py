@@ -1009,7 +1009,7 @@ ROLLBACK_0236 = REPO / "docs" / "sql" / "rollback_0236_film_clip_sound_gate.sql"
 #: md5 of 0236's film_price and film_assembly_retryable (white space folded), the way its drift guard and end state read them.
 FILM_PRICE_0236 = "af0fb80cce8e92fd2360aa6d5366a942"
 FILM_ASSEMBLY_RETRYABLE_0215 = "82ec51dabd0ff178ec2280bc0c56e62b"
-FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f026464"
+FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f024164"
 
 
 def has_0236(conn_or_session) -> bool:
