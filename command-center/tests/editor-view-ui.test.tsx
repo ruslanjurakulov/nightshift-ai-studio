@@ -18,6 +18,7 @@ import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 import { fmt } from "@/lib/i18n";
 import { TimelineEditor } from "@/components/editor/TimelineEditor";
+import { TimelineOverview } from "@/components/editor/TimelineOverview";
 import { newDocForAsset, type EditorAsset } from "@/lib/editor";
 
 /** The zoom readout lives in the timeline-view toolbar; the clip colour panel also shows "N%" readouts. */
@@ -176,6 +177,58 @@ describe("zoom and snap", () => {
     });
     expect(ev.defaultPrevented).toBe(true);
     expect(Number((level() ?? "").replace(/\D/g, ""))).toBeGreaterThan(100);
+  });
+
+  it("measures the clip lane on initial mount without waiting for resize or counting a label past the last frame", () => {
+    const scroller = document.createElement("div");
+    const lane = scroller.appendChild(document.createElement("div"));
+    Object.defineProperty(scroller, "clientWidth", { value: 250, configurable: true });
+    Object.defineProperty(scroller, "scrollWidth", { value: 1020 });
+    Object.defineProperty(lane, "clientWidth", { value: 1000 });
+    const ui = <I18nProvider locale="en">
+      <TimelineOverview scroller={scroller} clips={[]} playhead={0} total={10} onFollowPlayback={() => {}} />
+    </I18nProvider>;
+    const first = render(ui);
+    expect(screen.getByRole("slider", { name: te.core.overview.pan }).getAttribute("max")).toBe("750");
+    first.unmount();
+    Object.defineProperty(scroller, "clientWidth", { value: 1000 });
+    render(ui);
+    expect(screen.queryByRole("slider", { name: te.core.overview.pan })).toBeNull();
+  });
+
+  it("pans the full-cut overview at Fit without seeking, and returns to a paused frame at the same zoom", () => {
+    mount();
+    const scroller = screen.getByRole("group", { name: te.timeline });
+    const copy = te.core.overview;
+    expect(screen.queryByRole("slider", { name: copy.pan })).toBeNull();
+    // A cut with multiple tracks can overflow even before the user zooms.
+    Object.defineProperty(scroller, "clientWidth", { configurable: true, value: 250 });
+    Object.defineProperty(scroller, "scrollWidth", { configurable: true, value: 1000 });
+    fireEvent.scroll(scroller);
+    const overview = screen.getByRole("slider", { name: copy.pan });
+    fireEvent.change(playhead(), { target: { value: "4" } });
+    const selection = screen.getByRole("button", { name: /beach.mp4/, pressed: true });
+    overview.focus();
+    key("End", {}, overview);
+    expect(scroller.scrollLeft).toBe(750);
+    expect(Number(playhead().value)).toBe(4);
+    expect(overview.getAttribute("aria-valuetext")).toBe(fmt(copy.range, { from: "0:07.5", to: "0:10.0" }));
+    key("PageUp", {}, overview);
+    expect(scroller.scrollLeft).toBe(500);
+    key("ArrowLeft", {}, overview);
+    expect(scroller.scrollLeft).toBe(475);
+    key("Home", {}, overview);
+    expect(scroller.scrollLeft).toBe(0);
+    fireEvent.change(overview, { target: { value: "700" } });
+    expect(scroller.scrollLeft).toBe(700);
+    fireEvent.click(screen.getByRole("button", { name: copy.locate }));
+    expect(scroller.scrollLeft).toBe(275);
+    expect(Number(playhead().value)).toBe(4);
+    expect(selection.getAttribute("aria-pressed")).toBe("true");
+    expect(zoomText(/%$/).textContent).toBe(fmt(tv.zoomLevel, { pct: 100 }));
+    Object.defineProperty(scroller, "clientWidth", { value: 1000 });
+    fireEvent.scroll(scroller);
+    expect(screen.queryByRole("slider", { name: copy.pan })).toBeNull();
   });
 
   it("the snap switch is a toggle button that starts on", () => {

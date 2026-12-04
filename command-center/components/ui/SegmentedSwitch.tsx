@@ -46,7 +46,7 @@ export function SegmentedSwitch<T extends string>({
   const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
   const found = options.findIndex((o) => o.value === value);
   const current = found >= 0 ? found : -1;
-  const stop = current >= 0 ? current : (enabled[0] ?? 0);
+  const stop = enabled.includes(current) ? current : (enabled[0] ?? -1);
   const tabs = semantics === "tab";
 
   function onKey(e: KeyboardEvent<HTMLButtonElement>, i: number) {

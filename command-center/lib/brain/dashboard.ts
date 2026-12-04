@@ -12,6 +12,12 @@
  * - an unknown is null, never 0.
  */
 
+import type { FilmListItem } from "@/lib/films";
+
+export type BrainProjectRead =
+  | { state: "hidden" | "empty" | "failed" | "not_available" }
+  | { state: "ok"; project: FilmListItem };
+
 export const FORECAST_WINDOW_DAYS = 14;
 /** The share of the plan's credits used at which the page warns. The owner's number. */
 export const WARN_USED_SHARE = 0.7;
@@ -53,14 +59,16 @@ function obj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-/** Credits charged per tool, every tool present (0 where nothing was charged, which the ledger does measure). */
+/** Net credits per tool. More than one ledger tag can contribute charges and refunds to the same tool. */
 export function spendByTool(raw: unknown): Record<SpendTool, number> {
   const out = Object.fromEntries(SPEND_TOOLS.map((t) => [t, 0])) as Record<SpendTool, number>;
   const o = obj(raw);
   if (!o) return out;
   for (const [tag, v] of Object.entries(o)) {
     const n = num(v);
-    if (n !== null && n > 0) out[toolOfTag(tag)] = Math.round((out[toolOfTag(tag)] + n) * 100) / 100;
+    if (n === null) continue;
+    const tool = toolOfTag(tag);
+    out[tool] = Math.round((out[tool] + n) * 100) / 100;
   }
   return out;
 }
@@ -68,6 +76,11 @@ export function spendByTool(raw: unknown): Record<SpendTool, number> {
 export interface DayPoint {
   day: string;
   credits: number;
+}
+
+/** The ledger supplies two decimal places. Round the total before interpreting its sign. */
+export function netCredits(days: readonly DayPoint[]): number {
+  return Math.round(days.reduce((total, { credits }) => total + credits, 0) * 100) / 100;
 }
 
 export interface BrainFacts {
@@ -192,9 +205,9 @@ export type Forecast =
   | { state: "estimate"; avgPerDay: number; daysLeft: number; runsOutOn: string };
 
 /**
- * "At this rate your credits last until <date>": what was charged in the 14-day window divided by the days of it this
+ * "At this rate your credits last until <date>": net charges in the 14-day window divided by the days of it this
  * org actually existed (quiet days count as 0, days before the org existed do not), divided into what can be spent now.
- * An estimate only. No date when nothing was spent, the balance is unknown, the org is younger than a week, or the
+ * An estimate only. No date when net charges aren't positive, the balance is unknown, the org is younger than a week, or the
  * date falls after the plan renews (plan credits expire at renewal, so a date past it would be counted from money that
  * will be gone).
  */
@@ -210,10 +223,10 @@ export function forecast(
     : Math.min(FORECAST_WINDOW_DAYS, Math.max(1, Math.ceil((now - start) / 86_400_000)));
   if (days < FORECAST_MIN_DAYS) return { state: "short_history", days };
   const window = f.daily.slice(-days);
-  const total = window.reduce((s, d) => s + Math.max(0, d.credits), 0);
+  const total = netCredits(window);
   if (total <= 0) return { state: "no_spend", avgPerDay: 0 };
-  const avgPerDay = Math.round((total / days) * 100) / 100;
-  const daysLeft = Math.floor(Math.max(0, f.spendable) / (total / days));
+  const avgPerDay = total / days;
+  const daysLeft = Math.floor(Math.max(0, f.spendable) / avgPerDay);
   const runsOut = now + daysLeft * 86_400_000;
   const renew = f.renewsAt ? Date.parse(f.renewsAt) : NaN;
   if (!Number.isNaN(renew) && runsOut >= renew && f.renewsAt) return { state: "past_renewal", avgPerDay, renewsAt: f.renewsAt };
@@ -237,12 +250,6 @@ export function minutesAgo(iso: string | null, now: number = Date.now()): number
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return null;
   return Math.max(0, Math.floor((now - t) / 60_000));
-}
-
-/** Where the 14-day spark line sits, 0..1 per day; all zeros stay a flat line (never scaled up to look busy). */
-export function sparkPoints(daily: readonly DayPoint[]): number[] {
-  const max = Math.max(0, ...daily.map((d) => d.credits));
-  return daily.map((d) => (max > 0 ? Math.max(0, d.credits) / max : 0));
 }
 
 /** What a read of brain_org_facts ends as. Four outcomes that never blur. */
@@ -303,11 +310,13 @@ export type ChannelRead =
   | { state: "pick_channel" }
   | { state: "no_channel" }
   | { state: "failed" }
-  | { state: Exclude<ChannelStatus, "ok" | "not_enabled">; channelId: string; fetchedAt: string | null; remedy: RemedyCode | null }
+  | { state: Exclude<ChannelStatus, "ok" | "not_enabled">; channelId: string; fetchedAt: string | null; remedy: RemedyCode | null; requestFinishedAt?: string | null }
   | {
       state: "ok";
       channelId: string;
       fetchedAt: string | null;
+      requestFinishedAt?: string | null;
+      refreshing?: boolean;
       /** The last refresh failed (retry); the numbers shown are the last good ones, with their own fetched time. */
       remedy: RemedyCode | null;
       title: string | null;
@@ -344,10 +353,13 @@ export function coerceChannel(channelId: string, own: unknown, themes: unknown):
   if (!env || !st) return { state: "failed" };
   if (st === "not_enabled") return { state: "not_enabled" };
   const fetchedAt = str(env.fetched_at);
-  if (st !== "ok") {
-    return { state: st, channelId, fetchedAt, remedy: remedyOf(env) };
+  const requestFinishedAt = str(obj(env.last_request)?.finished_at);
+  const data = obj(env.data);
+  if (st !== "ok" && (st !== "refreshing" || !data || env.remedy_code === "channel_mismatch")) {
+    return { state: st, channelId, fetchedAt, remedy: remedyOf(env), requestFinishedAt };
   }
-  const d = obj(env.data) ?? {};
+  // The reader keeps the last verified snapshot in the response while its next request is running.
+  const d = data ?? {};
   // S10 (0199): the channel's counters are nested under data.channel (null when nothing is cached yet).
   const ch = obj(d.channel);
   const uploads = firstArray(d, ["recent_videos"]).flatMap((u) => {
@@ -379,6 +391,8 @@ export function coerceChannel(channelId: string, own: unknown, themes: unknown):
     state: "ok",
     channelId,
     fetchedAt: str(ch?.fetched_at) ?? fetchedAt,
+    requestFinishedAt,
+    refreshing: st === "refreshing",
     remedy: remedyOf(env),
     title: str(ch?.title),
     subscribers: ch?.subscribers_hidden === true ? null : num(ch?.subscriber_count),

@@ -5,9 +5,9 @@ import { ALL_CHANNELS, SECTIONS, appRedirect, isSection } from "@/lib/channels";
 import {
   CUSTOMER_NAV_KEYS,
   CUSTOMER_RAIL,
-  CUSTOMER_TABBAR,
   NIGHTSHIFT_AI_ENTRY,
   customerRail,
+  customerTabbar,
   CUSTOMER_SIDEBAR,
   SECTION_TABS,
   tabsFor,
@@ -20,6 +20,7 @@ import {
   navGroupsFor,
   navShown,
   sectionAllowed,
+  SECTION_ITEMS,
 } from "@/lib/navigation";
 import { accountPlan, coerceAccountSummary, creditsSpent, derivePlan, packFromPurchase } from "@/lib/account";
 import { coerceBillingSummary } from "@/lib/plans";
@@ -38,10 +39,9 @@ const { youtubeAccounts } = await import("@/lib/connectedAccounts");
 const keys = (operator: boolean) => navGroupsFor(operator).flatMap((g) => g.items.map((i) => i.key));
 
 describe("nav filtering by role", () => {
-  it("gives a customer exactly four destinations, in the owner's order (audit 2026-11-21)", () => {
-    // Nightshift Studio, Media library, Nightshift Brain, Channels. Credits and Settings are the sidebar's foot
-    // (CUSTOMER_SIDEBAR.footer). The phone's bottom bar keeps its own five (CUSTOMER_TABBAR).
-    expect(keys(false)).toEqual(["studio", "library", "brain", "channels"]);
+  it("gives customers Studio and Brain in the rail, with a Home shortcut on phones", () => {
+    expect(keys(false)).toEqual(["studio", "brain"]);
+    expect(customerTabbar().map((i) => i.key)).toEqual(["home", "studio", "brain"]);
     expect(CUSTOMER_SIDEBAR.footer.map((i) => i.key)).toEqual(["credits", "settings"]);
   });
 
@@ -64,8 +64,10 @@ describe("nav filtering by role", () => {
       // The Inbox is in the avatar menu (components/account/AccountMenu); Developers is reached from Settings.
       "inbox",
       "developers",
-      // The phone's bottom bar: Home, Create, Trends, Projects, Library.
-      ...CUSTOMER_TABBAR.map((i) => i.key),
+      ...customerTabbar().map((i) => i.key),
+      // Channels and one-channel Research are reached inside Brain.
+      "channels",
+      "research",
       // The Editor's and the saved workflows' lists are Studio home itself now (lib/studioRoutes ZOMBIE_SECTIONS): a project
       // opens from the Projects shelf at /editor/{id}, a workflow at /workflows/{id}.
       "editor",
@@ -99,15 +101,14 @@ describe("nav filtering by role", () => {
     expect(navGroupsFor(false).map((g) => g.label)).toEqual([undefined]);
   });
 
-  it("still lists All Accounts and Team for breadcrumbs and tab titles", () => {
-    const all = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key));
+  it("still lists All Accounts for breadcrumbs and tab titles, and no Team page at all", () => {
+    const all: string[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.key));
     expect(all).toContain("accounts");
-    expect(all).toContain("members");
+    expect(all).not.toContain("members");
   });
 
   it("marks every non-customer section operator-only, and nothing else", () => {
     expect(isOperatorOnlySection("accounts")).toBe(true);
-    expect(isOperatorOnlySection("members")).toBe(true);
     expect(isOperatorOnlySection("pipeline")).toBe(true);
     expect(isOperatorOnlySection("logs")).toBe(true);
     expect(isOperatorOnlySection("getting-started")).toBe(true);
@@ -122,12 +123,12 @@ describe("nav filtering by role", () => {
 
   it("keeps team features away from a self-serve customer: no Team page, no two-person approvals", () => {
     // A workspace has one person and no roles, so a second approver cannot
-    // exist; both screens stay for the platform operator.
-    for (const s of ["members", "approvals"]) {
-      expect(isOperatorOnlySection(s), s).toBe(true);
-      expect(sectionAllowed(s, false), s).toBe(false);
-      expect(sectionAllowed(s, true), s).toBe(true);
-    }
+    // exist; approvals stays for the platform operator. The Team page is gone for
+    // everyone: /members is no screen any more, only a redirect to Settings.
+    expect(isOperatorOnlySection("approvals")).toBe(true);
+    expect(sectionAllowed("approvals", false)).toBe(false);
+    expect(sectionAllowed("approvals", true)).toBe(true);
+    expect(SECTION_ITEMS.some((i) => i.href === "/members")).toBe(false);
     expect(keys(false)).not.toContain("approvals");
     expect(keys(true)).toContain("approvals");
   });
@@ -185,7 +186,7 @@ describe("appRedirect", () => {
 
   it("sends a customer on an operator-only screen to that channel's Home, dropping the query", () => {
     expect(
-      appRedirect({ ...base, selection: "default", path: "/chronos/members", search: "?x=1", honestSlug: "chronos", operator: false }),
+      appRedirect({ ...base, selection: "default", path: "/chronos/approvals", search: "?x=1", honestSlug: "chronos", operator: false }),
     ).toBe("/chronos/home");
     expect(appRedirect({ ...base, path: "/all-channels/accounts", honestSlug: "all-channels", operator: false })).toBe(
       "/chronos/home",
@@ -232,7 +233,7 @@ describe("appRedirect", () => {
 
   it("opens Nightshift Studio from the customer rail's first entry, Home behind the wordmark, without changing the operator's rail", () => {
     expect(CUSTOMER_RAIL[0]).toEqual({ href: "/studio", key: "studio" });
-    expect(CUSTOMER_RAIL[2]).toEqual({ href: "/brain", key: "brain" });
+    expect(CUSTOMER_RAIL[1]).toEqual({ href: "/brain", key: "brain" });
     expect(CUSTOMER_SIDEBAR.home).toEqual({ href: "/home", key: "home" });
     expect(tabsFor("home")).toBeNull();
     expect(keys(true)).not.toContain("home");
@@ -241,8 +242,11 @@ describe("appRedirect", () => {
   it("lists Nightshift AI after Studio only where the server's flag lets the workspace in, never as a door to a closed panel", () => {
     expect(customerRail().map((i) => i.key)).not.toContain("nightshiftAi");
     expect(customerRail({ adsFactory: false, characterStudio: false, aiChat: false })).toBe(CUSTOMER_RAIL);
-    const on = customerRail({ adsFactory: false, characterStudio: false, aiChat: true });
-    expect(on.map((i) => i.key)).toEqual(["studio", "nightshiftAi", "library", "brain", "channels"]);
+    const features = { adsFactory: false, characterStudio: false, aiChat: true };
+    const on = customerRail(features);
+    expect(on.map((i) => i.key)).toEqual(["studio", "nightshiftAi", "brain"]);
+    expect(navGroupsFor(false, features).flatMap((group) => group.items)).toEqual(on);
+    expect(customerTabbar(features).slice(1)).toEqual(on);
     expect(on[1]).toEqual(NIGHTSHIFT_AI_ENTRY);
     expect(NIGHTSHIFT_AI_ENTRY.href).toBe("/studio?ai=new");
   });
