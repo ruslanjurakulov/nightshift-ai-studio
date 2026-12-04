@@ -4649,6 +4649,7 @@ export const uz: Dictionary = {
     listReadFailed: "Mediatekani yuklab boʻlmadi.",
     empty: "Hozircha boʻsh. Rasm, video, audio fayl yoki subtitr yoʻlagini yuklang.",
     emptyCreate: "«Yaratish» boʻlimida biror narsa yarating",
+    emptyNoUpload: "Hozircha boʻsh. Bu serverda fayl yuklab boʻlmaydi; «Yaratish» boʻlimida yaratganingiz shu yerda paydo boʻladi.",
     upload: "Fayl yuklash",
     uploading: "{name} yuklanmoqda — {pct}%",
     accepted: "JPEG, PNG, WebP, GIF, HEIC, HEIF · MP4, MOV, WebM, MKV · MP3, M4A, WAV, OGG, FLAC, AAC · VTT, SRT",

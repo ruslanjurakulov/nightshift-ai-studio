@@ -116,6 +116,14 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     expect(container.querySelector("[data-library-skeleton]")).toBeNull();
   });
 
+  it("does not tell someone to upload when this host cannot take uploads; it points to Create", () => {
+    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([], [], { host: { media: false, staging: false, signing: true } })} />));
+    const empty = container.querySelector("[data-library-empty]") as HTMLElement;
+    expect(within(empty).queryByText(tm.empty)).toBeNull();
+    expect(within(empty).getByText(tm.emptyNoUpload)).toBeTruthy();
+    expect(within(empty).getByRole("link", { name: tm.emptyCreate })).toBeTruthy();
+  });
+
   it("keeps the empty library's live region on screen before any message, so the first one is announced", () => {
     const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([])} />));
     const empty = container.querySelector("[data-library-empty]") as HTMLElement;

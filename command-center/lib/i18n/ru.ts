@@ -4649,6 +4649,7 @@ export const ru: Dictionary = {
     listReadFailed: "Не удалось загрузить медиатеку.",
     empty: "Здесь пока пусто. Загрузите изображение, видео, аудиофайл или дорожку субтитров.",
     emptyCreate: "Создать что-нибудь в разделе «Создать»",
+    emptyNoUpload: "Здесь пока пусто. На этом сервере нельзя загружать файлы; то, что вы создадите в разделе «Создать», появится здесь.",
     upload: "Загрузить файл",
     uploading: "Загрузка {name} — {pct}%",
     accepted: "JPEG, PNG, WebP, GIF, HEIC, HEIF · MP4, MOV, WebM, MKV · MP3, M4A, WAV, OGG, FLAC, AAC · VTT, SRT",

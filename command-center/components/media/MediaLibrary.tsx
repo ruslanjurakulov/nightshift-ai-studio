@@ -1126,7 +1126,7 @@ export function MediaLibrary({
           >
             <Images className="size-6" strokeWidth={1.5} />
           </span>
-          <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{tm.empty}</p>
+          <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{canUpload ? tm.empty : tm.emptyNoUpload}</p>
           {/* Always mounted (sr-only while empty): a live region added with its text is often not announced. */}
           {noticeLine}
           <div className="flex flex-wrap items-center justify-center gap-3">

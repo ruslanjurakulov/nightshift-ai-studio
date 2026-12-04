@@ -4673,6 +4673,7 @@ export const en = {
     listReadFailed: "Could not load the media library.",
     empty: "Nothing here yet. Upload an image, a video, an audio file or a caption track.",
     emptyCreate: "Make something in Create",
+    emptyNoUpload: "Nothing here yet. Files cannot be uploaded on this server; what you make in Create lands here.",
     upload: "Upload a file",
     uploading: "Uploading {name} — {pct}%",
     accepted: "JPEG, PNG, WebP, GIF, HEIC, HEIF · MP4, MOV, WebM, MKV · MP3, M4A, WAV, OGG, FLAC, AAC · VTT, SRT",
