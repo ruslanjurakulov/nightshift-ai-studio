@@ -29,6 +29,7 @@ const s = vi.hoisted(() => ({
   messages: [] as Record<string, unknown>[],
   calls: [] as Call[],
   roleChecks: [] as unknown[],
+  attempt: vi.fn(),
 }));
 
 function table(name: string) {
@@ -50,7 +51,7 @@ function table(name: string) {
   return b;
 }
 
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => table(t), rpc: async () => ({ data: null, error: null }) }), getUser: async () => s.user }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (t: string) => table(t), rpc: async (name: string, args: unknown) => name === "ai_chat_research_attempt" ? s.attempt(args) : { data: null, error: null } }), getUser: async () => s.user }));
 vi.mock("@/lib/auth/org-roles", () => ({
   requireOrgRole: async (scope: unknown) => {
     s.roleChecks.push(scope);
@@ -79,6 +80,36 @@ beforeEach(() => {
   s.messages = [];
   s.calls = [];
   s.roleChecks = [];
+  s.attempt.mockReset().mockResolvedValue({ data: null, error: null });
+});
+
+describe("read-only recovery of a first send", () => {
+  it("checks an attempted send only in the authorized channel and returns only state and session", async () => {
+    s.attempt.mockResolvedValue({ data: { state: "answered", session: S1, unexpected: "private" }, error: null });
+    const response = await get("?channel=c1&attempt=press-first");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ state: "answered", session: S1 });
+    expect(s.attempt).toHaveBeenCalledWith({ p_org: ORG, p_channel: "c1", p_request_id: "press-first" });
+    expect(s.calls.some((q) => q.table === "ai_chat_sessions")).toBe(false);
+  });
+
+  it.each(["?attempt=press-first", "?channel=c1&attempt=short", "?channel=c1&attempt=press-first&attempt=press-again",
+    "?channel=c1&attempt=press-first&session=anything"])("rejects ambiguous or unscoped lookups %s", async (q) => {
+    expect((await get(q)).status).toBe(400);
+    expect(s.attempt).not.toHaveBeenCalled();
+  });
+
+  it("never checks a denied channel and keeps missing data distinct from a missing migration", async () => {
+    s.access = { ok: false, status: 404, error: "not_found" };
+    expect((await get("?channel=c1&attempt=press-first")).status).toBe(404);
+    expect(s.attempt).not.toHaveBeenCalled();
+    s.access = { ok: true };
+    expect(await (await get("?channel=c1&attempt=press-first")).json()).toEqual({ state: "not_found" });
+    s.attempt.mockResolvedValue({ error: { code: "PGRST202" } });
+    const missing = await get("?channel=c1&attempt=press-first");
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toEqual({ error: "not_enabled" });
+  });
 });
 
 describe("who may ask", () => {
@@ -198,6 +229,30 @@ describe("opening one", () => {
     const body = await res.json();
     expect(body.session.step).toBe("proposing");
     expect(body.messages.map((m: { content: string }) => m.content)).toEqual(["A heist", "Here are three ideas"]);
+  });
+
+  it("reopens the recorded assistant snapshot without accepting extra fields or research on a user's message", async () => {
+    s.one = stored();
+    const payload = { researchContext: {
+      channel: { source: "youtube", asOf: "2026-11-20T19:30:00+05:00", refreshing: false, title: "Do not expose this" },
+      comments: { source: "nightshift", asOf: "invalid date" },
+      competitors: { source: "https://example.com" },
+      other: { source: "youtube", asOf: null },
+    } };
+    s.messages = [
+      { id: 3, role: "assistant", content: "Current answer", payload, created_at: "t3" },
+      { id: 2, role: "user", content: "Question", payload, created_at: "t2" },
+      { id: 1, role: "assistant", content: "An older answer", payload: null, created_at: "t1" },
+    ];
+    const res = await get(`?channel=c1&session=${S1}`);
+    expect(res.status).toBe(200);
+    const { messages } = await res.json();
+    expect(messages[0].payload).toBeNull();
+    expect(messages[1].payload).not.toHaveProperty("researchContext");
+    expect(messages[2].payload.researchContext).toEqual({
+      channel: { source: "youtube", asOf: "2026-11-20T14:30:00.000Z", refreshing: false },
+      comments: { source: "nightshift", asOf: null, refreshing: false },
+    });
   });
 
   it.each([
