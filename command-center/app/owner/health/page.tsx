@@ -7,7 +7,7 @@ import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/
 import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag, when } from "@/components/owner-console/OwnerFacts";
 import { getDictionary } from "@/lib/i18n/server";
 import { fill, int } from "@/lib/owner-analytics/format";
-import { block, channelNeedsLook, healthView } from "@/lib/owner-console/facts-view";
+import { block, channelNeedsLook, channelsNeedingLook, healthView } from "@/lib/owner-console/facts-view";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
@@ -55,7 +55,9 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
       ]
     : null;
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
-  const affectedChannels = h.channels.filter(channelNeedsLook).slice(0, 4);
+  const flaggedChannels = channelsNeedingLook(h.channels);
+  const affectedChannels = flaggedChannels.slice(0, 4);
+  const moreFlagged = flaggedChannels.length - affectedChannels.length;
   const backlog = sum(h.creative.queued, h.render.queued);
   const running = sum(h.creative.running, h.render.running);
   const failed = sum(h.creative.failed24h, h.render.failed24h);
@@ -151,16 +153,21 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             {affectedChannels.length > 0 ? (
               <ul className="oc-record-list oc-channel-status-list" aria-label={hz.channelWatch}>
                 {affectedChannels.map((channel) => {
-                  const failures = channel.failures24h ?? 0;
-                  const held = channel.held ?? 0;
+                  // null is a count the facts did not carry: it reads "unknown", never 0 (rule 5).
+                  const failures = channel.failures24h;
+                  const held = channel.held;
                   const credentials = channel.rejected || channel.tokenStored === false ||
                     (channel.credentialStatus !== null && channel.credentialStatus !== "connected");
                   return (
                     <li key={channel.id}>
                       <bdi>{channel.name ?? channel.id}</bdi>
                       <div>
-                        {failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
-                        {held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
+                        {failures === null
+                          ? <span className="oc-flag">{hz.colFail24} · {f.tag.unknown}</span>
+                          : failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
+                        {held === null
+                          ? <span className="oc-flag">{hz.colHeld} · {f.tag.unknown}</span>
+                          : held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
                         {credentials && <span className="oc-flag">{hz.colYoutube}</span>}
                       </div>
                     </li>
@@ -168,6 +175,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
                 })}
               </ul>
             ) : <p className="oc-note">{h.channels.length ? hz.channelsClear : hz.noChannels}</p>}
+            {moreFlagged > 0 && <p className="oc-note">{fill(hz.moreFlagged, { n: n(moreFlagged) })}</p>}
           </section>
         </div>
 

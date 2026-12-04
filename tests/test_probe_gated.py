@@ -132,9 +132,9 @@ class MainTests(unittest.TestCase):
         self.assertTrue(called)
         self.assertFalse(set(called) & gated, set(called) & gated)
         for mid in ("seedance-2.0", "seedream-4.5", "luma-ray-3.2", *GROK, *GOOGLE_DARK):
-            # A gated model past its announced shutdown is reported once, as shutdown (shutdown_left_out wins), so the
-            # expected word follows the registry date rather than the day this test was written: gemini-omni-1.1-flash
-            # crossed 2026-12-03 and turned this pin red with no code change.
+            # A gated model past its announced shutdown is reported by the reason that does not go away when its terms are cleared
+            # (probe_models.shutdown_left_out). gemini-omni-1.1-flash crossed its date on 2026-12-03, and a fixed "gated" pin went red
+            # on every branch that day: the expected word now follows the registry's own date.
             word = "shutdown" if reg.get(mid).shut_down() else "gated"
             self.assertIn(f"{word} {mid}", text)            # said in the log, nothing else about it
             self.assertNotIn(f"ok {mid}", text)
@@ -177,8 +177,10 @@ class MainTests(unittest.TestCase):
             self.assertNotRegex(text, rf"(?m)^{mid.replace('.', chr(92) + '.')} ")
         for mid in GOOGLE_DARK:
             e = reg.get(mid)
-            why = f"past its announced shutdown date {e.shutdown_on.isoformat()}" if e.shut_down() else "terms gate terms_review_required is open"
-            self.assertIn(f"SKIP {mid}: {why}", text)
+            if e.shut_down():   # see test_a_paid_all_run_never_calls_a_gated_model: the shutdown is the reason given past its date
+                self.assertIn(f"SKIP {mid}: past its announced shutdown date {e.shutdown_on.isoformat()}", text)
+            else:
+                self.assertIn(f"SKIP {mid}: terms gate terms_review_required is open", text)
 
 
 class WorkflowTests(unittest.TestCase):
