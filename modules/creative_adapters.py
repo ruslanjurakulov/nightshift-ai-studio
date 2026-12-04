@@ -36,6 +36,11 @@ job folder), the capability layer knows vendors (``CapabilityRequest``,
   before 0060, or priced flat by a database whose registry copy was not
   synced) fails before the call and its hold is released, because sending
   any tier would bill something the customer was not quoted;
+* a picture model priced by size (0208; 0265 previews it) is likewise sent
+  EXACTLY the size the job was priced at (``params.image_size``, settled by
+  the database at the quote): a job with none, or with one the model does
+  not list, fails before the call and its hold is released — never the
+  vendor's default size, never one of ours;
 * a video model priced by resolution or soundtrack (0070) is likewise sent
   EXACTLY the resolution and soundtrack the job was priced at
   (``params.resolution`` / ``params.audio``, written by the database at create
@@ -188,6 +193,9 @@ def capability_request(request: GenerationRequest) -> CapabilityRequest:
         negative_prompt=str(p.get("negative_prompt") or ""),
         aspect_ratio=_str(p.get("aspect_ratio")),
         resolution=_str(p.get("resolution")),
+        # t2i / edit on a model priced by picture size (0208, 0265): the size quoted. Dropping it here once sent Gemini 3 Pro
+        # no imageSize (Google made and billed its 1K default under a 2K or 4K price) and refused every Nano Banana job.
+        image_size=_str(p.get("image_size")),
         duration_s=_int(p.get("duration_s")),
         voice_id=_str(p.get("voice_id")),
         # tts: the language the text is in, when the job names one. No SQL path stores one yet
@@ -263,6 +271,17 @@ class RegistryAdapter:
                 "bad_request",
                 f"this job carries no quality tier for {self.entry.id}, so it cannot be billed as quoted; "
                 "nothing was charged — start it again")
+        if self.entry.variants_by == "image_size" and cap in ("t2i", "edit") and (
+                req.image_size is None or req.image_size not in self.entry.image_sizes):
+            # The database settles the size at the quote and prices the job at it (0208): a job without one, or with one this
+            # model does not list, was priced at no size it can be made at. Sending none bills the vendor's own default
+            # (Gemini: 1K); sending one of ours bills a size nobody quoted. Refused before any call, so the hold is released.
+            offered = ", ".join(self.entry.image_sizes) or "none"
+            got = f"the {req.image_size} size" if req.image_size is not None else "no image size"
+            raise CreativeAdapterError(
+                "bad_request",
+                f"this job carries {got} for {self.entry.id} (it is sold by picture size: {offered}), so it cannot be "
+                "billed as quoted; nothing was charged — start it again and choose one of those sizes")
         if cap in VIDEO_VARIANT_CAPABILITIES:
             # What the quote priced is what is sent (0070): the resolution and
             # the soundtrack the database wrote into the job. A priced variant
