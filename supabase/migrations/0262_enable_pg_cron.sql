@@ -59,6 +59,38 @@ begin
   end if;
 end $$;
 
+-- Which scheduled jobs exist (a NOTICE per missing one, never a failure). On a replay the files that schedule them ran
+-- before pg_cron was here and each said "pg_cron is not enabled": installing it does not undo that, and a reader who saw
+-- those NOTICEs must not take this file's silence for "fixed". Each missing job is named with its file, and the remedy.
+do $$
+declare
+  j record;
+  missing int := 0;
+begin
+  if to_regclass('cron.job') is null then
+    return;
+  end if;
+  for j in
+    select * from (values
+      ('nightshift-expire-credit-lots', '0034_plans_entitlements.sql'),
+      ('nightshift-expire-credit-reservations', '0111_video_safety.sql'),
+      ('nightshift-public-site-stats', '0164_public_site_stats.sql'),
+      ('nightshift-referral-settle', '0165_referral_rewards.sql'),
+      ('nightshift-film-sweep', '0212_film_sweep.sql')
+    ) v(jobname, file)
+  loop
+    if not exists (select 1 from cron.job c where c.jobname = j.jobname) then
+      missing := missing + 1;
+      raise notice '%', format('0262: pg_cron is installed but job %s is NOT scheduled. Decide whether this database should run '
+        'it; if so, apply %s again (idempotent) or run its cron.schedule line. Until then its work waits for its fallback, '
+        'if any.', j.jobname, j.file);
+    end if;
+  end loop;
+  if missing = 0 then
+    raise notice '0262: pg_cron is installed and all five nightshift-* jobs are scheduled.';
+  end if;
+end $$;
+
 -- Read-only checks after applying (the SQL editor). Expected: one row, installed = true, and the jobs you turned on.
 --   select exists (select 1 from pg_extension where extname = 'pg_cron') as installed;
 --   select jobname, schedule from cron.job order by jobname;
