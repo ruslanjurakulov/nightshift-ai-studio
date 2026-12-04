@@ -38,6 +38,9 @@ export const filmStudioUz: FilmStudioDictionary = {
     changeSpeaker: "Ovozni almashtirish",
     pickSpeaker: "Tanlangan bayon modelini saqlash uchun suxandon ovozini tanlang.",
     chooseSpeaker: "Suxandon ovozini tanlang",
+    speakerLeavingTag: "2026-yil 31-dekabrgacha",
+    speakerLeaving: "{name} — standart ovoz, provayder uni 2026-yil 31-dekabrdan keyin oʻchiradi. Undan oldin boshqa suxandon ovozini tanlang; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
+    speakerRetired: "{name} — standart ovoz edi, provayder uni 2026-yil 31-dekabrda oʻchirdi. Boshqa suxandon ovozini tanlamaguningizcha ovozli sahnalar yaratilmaydi; oʻrniga hech qanday ovoz avtomatik qoʻyilmaydi.",
     locks: {
       first_purchase: "Kredit xarid qilish kerak",
       not_on_sale: "Bu tarifda mavjud emas",

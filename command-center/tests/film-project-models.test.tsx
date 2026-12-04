@@ -21,7 +21,7 @@ const rows = [
 ];
 const models = filmModelChoices(withTiers(coerceModels(rows), rows));
 const settings: SettingsDraft = { title: "Test", language: "uz", aspect: "16:9", targetSeconds: 30 };
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("project production models", () => {
   it("only offers models for the project's actual jobs and commits voice and model together", () => {
@@ -63,6 +63,31 @@ describe("project production models", () => {
     expect(onSettings).not.toHaveBeenCalled();
     fireEvent.change(image, { target: { value: "" } });
     expect(onSettings).toHaveBeenCalledExactlyOnceWith({ keyframeModel: null }, "keyframeModel");
+  });
+
+  it("tags a leaving Default voice in December, and from 1 Jan 2027 names a saved retired speaker and no longer offers it", () => {
+    const GEORGE = "JBFqnCBsd6RMkjVDRZzb"; // an ElevenLabs Default voice (lib/voiceRetirement)
+    const onSettings = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    const saved = { ...settings, voice: { source: "creative_tts", model: "speech", voice_id: GEORGE } as const };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T23:59:59Z"));
+    const view = render(<FilmModelSettings t={t} models={models} settings={saved} readOnly={false} onSettings={onSettings} />);
+    expect(screen.getByText(fmt(t.models.speakerLeaving, { name: "George" }))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t.models.changeSpeaker }));
+    const leaving = within(screen.getByRole("combobox", { name: t.models.speaker })).getAllByRole("option").map((e) => e.textContent);
+    expect(leaving).toContain(`George · ${t.models.speakerLeavingTag}`);
+    view.unmount();
+
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    render(<FilmModelSettings t={t} models={models} settings={saved} readOnly={false} onSettings={onSettings} />);
+    expect(screen.getByRole("alert").textContent).toBe(fmt(t.models.speakerRetired, { name: "George" }));
+    fireEvent.click(screen.getByRole("button", { name: t.models.changeSpeaker }));
+    const speaker = screen.getByRole("combobox", { name: t.models.speaker }) as HTMLSelectElement;
+    expect(within(speaker).getAllByRole("option").map((e) => e.textContent).some((x) => x?.startsWith("George"))).toBe(false);
+    // Nothing is chosen in its place: the select reads "Choose a speaker" and nothing was saved.
+    expect(speaker.value).toBe("");
+    expect(onSettings).not.toHaveBeenCalled();
   });
 
   it("keeps editor actions closed for a viewer or a locked model", () => {

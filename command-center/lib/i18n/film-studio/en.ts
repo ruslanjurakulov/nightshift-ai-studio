@@ -42,6 +42,9 @@ export const filmStudioEn = {
     changeSpeaker: "Change speaker",
     pickSpeaker: "Choose a speaker to save this narration model.",
     chooseSpeaker: "Choose a speaker",
+    speakerLeavingTag: "leaving 31 Dec 2026",
+    speakerLeaving: "{name} is a default voice that its provider retires after 31 Dec 2026. Choose another speaker before then; none is swapped in for you.",
+    speakerRetired: "{name} was a default voice and its provider retired it on 31 Dec 2026. Spoken scenes stop until you choose another speaker; none is swapped in for you.",
     locks: {
       first_purchase: "Requires a credit purchase",
       not_on_sale: "Unavailable on this plan",

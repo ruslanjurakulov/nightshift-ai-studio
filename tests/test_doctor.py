@@ -280,6 +280,25 @@ class Providers(unittest.TestCase):
         self.assertEqual(bad[0].status, FAIL)
         self.assertIn("refused the key", bad[0].detail)
 
+    def test_a_default_voice_warns_before_31_dec_and_fails_with_the_right_remedy_after(self):
+        """From 1 Jan 2027 ElevenLabs answers a retired Default voice with a 404; read as "not a voice of this account" it
+        would send the operator to the wrong fix. It is judged before the request, by the UTC day the run uses."""
+        george = "JBFqnCBsd6RMkjVDRZzb"  # an ElevenLabs Default voice (modules/voice_retirement)
+        routes = [("GET", "/user/subscription", Resp(200, {"character_count": 0, "character_limit": 100000})),
+                  ("GET", "/voices/", Resp(200, {}))]
+        before = make_ctx({"ELEVENLABS_VOICE_ID": george}, routes)
+        before.now = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+        warned = one(d.check_elevenlabs(before), "narrator voice")
+        self.assertEqual(warned.status, WARN)
+        self.assertIn("1 day(s) left", warned.detail)
+        after = make_ctx({"ELEVENLABS_VOICE_ID": george}, routes)
+        after.now = datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        failed = one(d.check_elevenlabs(after), "narrator voice")
+        self.assertEqual(failed.status, FAIL)
+        self.assertIn("retired", failed.detail)
+        self.assertIn("voice list", failed.fix)
+        self.assertFalse([c for c in after.http.calls if "/voices/" in c[1]])  # no request for a voice already refused
+
     def test_pexels(self):
         ok = make_ctx(routes=[("GET", "api.pexels.com", Resp(200, {}, {"X-Ratelimit-Remaining": "199"}))])
         self.assertEqual(d.check_pexels(ok)[0].status, PASS)

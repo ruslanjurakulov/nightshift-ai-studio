@@ -44,6 +44,29 @@ class TheTable(unittest.TestCase):
         self.assertEqual(vr.days_left(GEORGE, BEFORE), 2)
         self.assertEqual(vr.days_left(GEORGE, date(2027, 3, 1)), 0)
 
+    def test_the_clock_boundary_is_midnight_utc_with_the_last_second_of_2026_still_working(self):
+        """The cut-off instant is 2027-01-01T00:00:00Z, inclusive: refused from that second on, accepted at 23:59:59Z.
+
+        Read through utc_today(), the clock a run uses when no day is passed. A runner whose local zone is ahead of UTC
+        (Tashkent, +05:00) must not refuse a voice at 03:00 local on 1 Jan, when it is still 31 Dec in UTC."""
+        from datetime import datetime, timedelta, timezone
+
+        def at(instant):
+            class Clock(datetime):
+                @classmethod
+                def now(cls, tz=None):
+                    return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+            return patch.object(vr, "datetime", Clock)
+
+        with at(datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)):
+            self.assertIsNone(vr.refusal(GEORGE))
+            self.assertEqual(vr.days_left(GEORGE), 1)
+        with at(datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc)):
+            self.assertIsNotNone(vr.refusal(GEORGE))
+            self.assertEqual(vr.days_left(GEORGE), 0)
+        with at(datetime(2027, 1, 1, 3, 0, 0, tzinfo=timezone(timedelta(hours=5)))):
+            self.assertIsNone(vr.refusal(GEORGE))
+
     def test_an_unknown_id_is_unaffected(self):
         for vid in (ADAM, "", None, "narrator", "16516516145"):
             self.assertIsNone(vr.retired_on(vid), vid)

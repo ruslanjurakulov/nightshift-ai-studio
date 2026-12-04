@@ -13,6 +13,13 @@ describe("voice retirement on the Create page", () => {
     expect(offeredVoices(VOICES, lastMinute).map((v) => v.id)).toContain(GEORGE);
   });
 
+  it("turns at exactly 2027-01-01T00:00:00Z: the last second of 2026 still works, the first of 2027 does not", () => {
+    // Inclusive cut-off instant, read in UTC whatever zone the browser is in: 03:00 on 1 Jan in Tashkent is 22:00 UTC on 31 Dec.
+    expect(voiceRetirement(GEORGE, new Date("2026-12-31T23:59:59.999Z"))).toBe("leaving");
+    expect(voiceRetirement(GEORGE, new Date("2027-01-01T00:00:00.000Z"))).toBe("retired");
+    expect(voiceRetirement(GEORGE, new Date("2027-01-01T03:00:00+05:00"))).toBe("leaving");
+  });
+
   it("hides a Default voice from 1 Jan 2027 and replaces it with nothing", () => {
     const after = new Date("2027-01-01T00:00:00Z");
     expect(voiceRetirement(GEORGE, after)).toBe("retired");

@@ -12,6 +12,7 @@ import { fmt } from "@/lib/i18n";
 import type { ChannelRow } from "@/lib/types";
 import { isValidChannelId, slugifyChannelId } from "@/lib/channels";
 import { voiceOwners } from "@/lib/channel-voices";
+import { defaultVoice, voiceRetirement } from "@/lib/voiceRetirement";
 
 /**
  * Guided channel creation.
@@ -212,9 +213,13 @@ export function AddChannelWizard({
 
   const current: Step = STEPS[step];
   const voiceTakenBy = elevenVoice ? takenVoices[elevenVoice] : undefined;
-  // An ElevenLabs channel needs a voice that exists and that nobody else uses.
+  // ElevenLabs retires its Default voices after 31 Dec 2026 (lib/voiceRetirement). One that is retired is not offered, and
+  // a channel is never created on one: its first run would stop at preflight. A leaving one is offered with the date.
+  const now = new Date();
+  const voiceState = ttsProvider === "elevenlabs" && elevenVoice ? voiceRetirement(elevenVoice, now) : null;
+  // An ElevenLabs channel needs a voice that exists, that nobody else uses, and that ElevenLabs has not retired.
   const voiceReady =
-    ttsProvider !== "elevenlabs" || (Boolean(elevenVoice) && !voiceTakenBy);
+    ttsProvider !== "elevenlabs" || (Boolean(elevenVoice) && !voiceTakenBy && voiceState !== "retired");
   // Nothing past "connect" is reachable without proof, so the Create button at
   // the end can never be pressed on an unconfirmed channel.
   const canAdvance =
@@ -582,12 +587,13 @@ export function AddChannelWizard({
                       className={inputClass}
                     >
                       <option value="">{t.channels.voicePick}</option>
-                      {voices.map((v) => {
+                      {voices.filter((v) => voiceRetirement(v.voiceId, now) !== "retired").map((v) => {
                         const owner = takenVoices[v.voiceId];
                         return (
                           <option key={v.voiceId} value={v.voiceId} disabled={Boolean(owner)}>
                             {v.name}
                             {v.labels ? ` — ${v.labels}` : ""}
+                            {voiceRetirement(v.voiceId, now) === "leaving" ? ` · ${t.voice.leavesTag}` : ""}
                             {owner ? ` (${fmt(t.channels.voiceTaken, { channel: owner })})` : ""}
                           </option>
                         );
@@ -596,6 +602,14 @@ export function AddChannelWizard({
                   </Field>
                 )}
                 {voicesError && <p className="g2-fail">{voicesError}</p>}
+                {voiceState && (
+                  <p className={voiceState === "retired" ? "g2-fail" : "g2-warn"}>
+                    {fmt(voiceState === "retired" ? t.voice.retireGone : t.voice.retireLeaving, {
+                      slot: t.voice.pickNarrator,
+                      name: voices?.find((v) => v.voiceId === elevenVoice)?.name ?? defaultVoice(elevenVoice)?.name ?? elevenVoice,
+                    })}
+                  </p>
+                )}
                 {voiceTakenBy && (
                   <p className="g2-fail">
                     {fmt(t.channels.voiceTakenWarn, { channel: voiceTakenBy })}
