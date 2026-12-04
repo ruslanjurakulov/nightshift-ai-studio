@@ -30,6 +30,7 @@ import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
+import { failureWords } from "@/lib/brain/failure";
 import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
 import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
@@ -110,7 +111,9 @@ function readModels(v: unknown): FilmModels | null {
 }
 /** A failed plan's reasons a new attempt cannot change (Lens L7): the outline cannot fit, the model is not set up or not allowed. */
 const NO_RETRY_REASONS = new Set(["not_plannable", "vendor_auth", "not_configured", "prompt_too_long", "content_refused", "plan_over_cap",
-  "plan_superseded"]);
+  "plan_superseded",
+  // 0275: every other failure whose fix is on our side (lib/brain/failure.ts, class operator).
+  "vendor_quota", "model_not_found", "vendor_region", "fake_vendor_unflagged"]);
 /** A film's id as the server sends it: only one of these is ever put into a link. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 0211's lease, as the history read says it (lib/server/brain/conversation.ts planState). `until` is when a running one ends. */
@@ -129,6 +132,8 @@ type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; notE
 const NO_RETRY = [
   "chat_daily_cap", "chat_plan_required", "message_too_long", "session_closed", "short_not_available", "channel_required", "nothing_to_choose",
   "forbidden", "content_refused", "output_too_long", "not_a_member",
+  // 0275: the person's ceiling on failed answers today; another press meets the same ceiling.
+  "chat_model_failing",
   // The plan step's refusals another press cannot change (lib/server/brain/plan, 0211's lease).
   "plan_over_cap", "plan_running", "plan_unavailable", "plan_superseded", "proposal_outdated",
   // A project's own storyboard conversation (lib/server/brain/film-plan): it is continued in the project, never here.
@@ -512,6 +517,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Retry under the same history guard as a first open. */
   const reopen = useRef<(sid: string, submittedResearch?: string) => Promise<void>>(async () => {});
+  /** A Retry of a stored, unanswered message (set below, beside `run`): read at the press, so it is never an older render's. */
+  const retryTurn = useRef<(sid: string) => void>(() => {});
   const awaitResearchAnswer = (sid: string, submitted: string) => {
     setAsking(null);
     setRestoreFailed(true);
@@ -615,7 +622,21 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     announce(sid, null, attempt.text);
     setReloadKey((key) => key + 1);
     setAsking(null);
-    setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
+    if (chat.value.hasAnswer) {
+      setProblem(null);
+      return;
+    }
+    // 0275: why the first send has no answer, and whether it was charged. With a reason the panel names the remedy and offers the
+    // turn's own Retry (the message is stored and unanswered: 0199's p_retry, never a second copy) unless the fix is on our side.
+    // Without one (before 0275) it says what it said before.
+    const why = typeof r.value.reason === "string" ? r.value.reason : null;
+    if (!why) {
+      setProblem({ text: c.researchAnswerUnavailable, retry: null });
+      return;
+    }
+    const words = failureWords(c.failed, why, r.value.charged);
+    setRestoreFailed(false);
+    setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null });
   };
 
   useEffect(() => {
@@ -838,8 +859,12 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       if (typeof d.chapter === "number") return fmt(c.errors.prompt_too_long_chapter, { chapter: d.chapter, limit: d.limit });
       if (typeof d.scene === "number") return fmt(c.errors.prompt_too_long, { scene: d.scene, limit: d.limit });
     }
-    // The model is the owner's choice and hidden from customers: any model failure reads as "unavailable right now".
-    if (e === "model_failed" || e === "model_unavailable" || e === "model_answer_invalid") return c.errors.assistant_unavailable;
+    // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this didn't use a turn" only on the
+    // database's word (`charged: false`).
+    if (e === "model_failed") return failureWords(c.failed, d.reason, d.charged).text;
+    if (e === "chat_model_failing") return c.failed.model_failing;
+    // The model is the owner's choice and hidden from customers: an unavailable model reads as "unavailable right now".
+    if (e === "model_unavailable" || e === "model_answer_invalid") return c.errors.assistant_unavailable;
     return c.errors.unavailable;
   };
 
@@ -939,6 +964,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     (document.getElementById(INPUT_ID) as HTMLTextAreaElement | null)?.focus();
   };
 
+  /** The stored, unanswered message of a conversation asked again (0199's p_retry), through this render's own `run`. */
+  retryTurn.current = (sid: string) => void run("", { action: "retry", session: sid });
+
   /** One turn. `label` is the person's words for it (their message, the option they picked); it stays on screen if the turn fails. */
   const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
     if (inFlight.current || openingRequest.current || restoreFailed) return false;
@@ -1019,7 +1047,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         if (isChatGateError(refusedBy) && CHAT_GATE_REMEDY[refusedBy] !== "retry") {
           setLoad((cur) => (cur.state === "ready" ? { ...cur, gate: { code: refusedBy, remedy: CHAT_GATE_REMEDY[refusedBy] } } : cur));
         }
-        const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error));
+        // 0275: a model failure whose fix is on our side (the provider account, the model's setup) offers no Retry.
+        const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error))
+          && !(d.error === "model_failed" && !failureWords(c.failed, d.reason, d.charged).retry);
         // A turn that was taken (the server reports its quota) already stored the message: retry it as it is, never a second copy.
         // One that was not is sent again with the same press id: a press that did land is answered as a duplicate.
         const taken = !!d.quota && !!sid;

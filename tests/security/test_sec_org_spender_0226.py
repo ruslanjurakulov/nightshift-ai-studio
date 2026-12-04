@@ -30,6 +30,7 @@ import pytest
 from psycopg import sql
 
 import sec_db
+import sec_brain_m1_0275 as later_0275
 import sec_film_lease_0232 as later
 import sec_org_spender_0226 as spender
 import test_sec_brand_scan as bs
@@ -910,9 +911,10 @@ def md5_of(c, sig):
 
 
 def is_0226s(c, sig, now_) -> bool:
-    """0226's body, or, where a later file sits on it, that file's: 0232 (one plan per film) for two chat bodies, 0231 (cancel audit)
-    for create_creative_job and cancel_workflow_run. The lab applies every file."""
-    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_))
+    """0226's body, or, where a later file sits on it, that file's: 0232 (one plan per film) for two chat bodies, 0275 (a failure
+    never costs a turn) for ai_chat_reserve_turn and ai_chat_plan_begin, 0231 (cancel audit) for create_creative_job and
+    cancel_workflow_run. The lab applies every file."""
+    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), later_0275.REPLACED.get(sig), _live_now(sig, now_))
 
 
 def _bodies() -> dict:

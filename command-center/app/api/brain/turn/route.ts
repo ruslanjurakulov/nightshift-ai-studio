@@ -44,6 +44,7 @@ import { SYSTEM_PROMPT, dataBlock } from "@/lib/brain/prompt";
 import { getDictionaryFor } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/core";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
+import { failureCode, labelFailure, quotaNow } from "@/lib/server/brain/call-failure";
 import { createHash } from "node:crypto";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
 import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
@@ -240,8 +241,14 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
       return brainJson({ error: "output_too_long", quota }, 502);
     }
     await finish("vendor_error", llm.tokensIn, llm.tokensOut);
-    // The reason names the remedy for the owner; the panel says only "unavailable right now" to a customer (the model is hidden).
-    return brainJson({ error: "model_failed", reason: llm.error, quota }, 502);
+    // 0275: the closed code on the call, then the quota as the database counts it now. Whether this turn was charged is the
+    // database's word (ai_chat_call_charged: a vendor failure with no output is not); before 0275, or when the label is lost, nothing
+    // is claimed and the quota re-read says what was counted. The reason names the remedy class; the model stays hidden.
+    const code = failureCode(llm.error);
+    const labelled = await labelFailure(supabase, r.call_id, code);
+    const after = await quotaNow(supabase, s.org_id);
+    return brainJson({ error: "model_failed", reason: code ?? "vendor_error", charged: labelled.state === "labelled" ? labelled.charged : null,
+                       quota: after ?? (labelled.state === "labelled" && !labelled.charged ? uncharged(quota) : quota) }, 502);
   }
   if (!answer) {
     await finish("invalid_output", llm.tokensIn, llm.tokensOut);
@@ -272,7 +279,10 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   } catch {
     // The vendor may or may not have been paid: the outcome is a failure with unknown tokens, never "pending" or "ok".
     await (called ? finish("vendor_error", null, null) : finishUnsent()).then(() => undefined, () => undefined);
-    return brainJson({ error: "unavailable", quota: called ? quota : uncharged(quota) }, 503);
+    // The quota as the database counts it after that finish (0275 forgives a failure with unknown output); this request's own
+    // arithmetic only when it cannot be read.
+    const after = await quotaNow(supabase, s.org_id);
+    return brainJson({ error: "unavailable", quota: after ?? (called ? quota : uncharged(quota)) }, 503);
   }
 }
 

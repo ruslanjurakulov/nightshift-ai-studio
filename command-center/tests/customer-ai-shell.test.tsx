@@ -255,7 +255,7 @@ describe("caps and refusals, inside the shell, with their remedy", () => {
     fireEvent.change(box(), { target: { value: "A heist" } });
     await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(en.errors.assistant_unavailable)).toBeTruthy();
+    expect(within(alert).getByText(en.failed.unknown)).toBeTruthy();
     f.turn = { status: 200, body: { session: { id: S1 }, reply: "Which length?", step: "asking", card: null, scenarios: [] } };
     await act(async () => fireEvent.click(within(alert).getByRole("button", { name: en.retry })));
     expect(await screen.findByText("Which length?")).toBeTruthy();
@@ -264,6 +264,40 @@ describe("caps and refusals, inside the shell, with their remedy", () => {
       .filter((c) => c[0] === "/api/brain/turn").map((c) => JSON.parse(String(c[1].body)));
     // The same press both times: a first copy that did land is answered as a duplicate, never stored twice.
     expect(bodies[1].request_id).toBe(bodies[0].request_id);
+  });
+
+  // 0275: a failed answer by its remedy, "this didn't use a turn" only on the database's word, and no Retry for a fix on our side.
+  it("an outage the database did not charge: try again in a minute, not charged, and a Retry", async () => {
+    f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_unavailable", charged: false, session: { id: S1 } } };
+    mount();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "A heist" } });
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(`${en.failed.transient} ${en.failed.notCharged}`)).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: en.retry })).toBeTruthy();
+  });
+
+  it("our side's provider account: said as ours, never 'your key', and no Retry that would meet the same failure", async () => {
+    f.turn = { status: 502, body: { error: "model_failed", reason: "vendor_auth", charged: false, session: { id: S1 } } };
+    mount();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "A heist" } });
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(`${en.failed.operator} ${en.failed.notCharged}`)).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: en.retry })).toBeNull();
+  });
+
+  it("a timeout whose charge is unknown (before 0275): the remedy, and no claim it was free", async () => {
+    f.turn = { status: 502, body: { error: "model_failed", reason: "timeout", charged: null, session: { id: S1 } } };
+    mount();
+    await waitFor(() => expect(box().disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "A heist" } });
+    await act(async () => fireEvent.keyDown(box(), { key: "Enter" }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(en.failed.timeout)).toBeTruthy();
+    expect(within(alert).queryByText(new RegExp(en.failed.notCharged))).toBeNull();
   });
 });
 

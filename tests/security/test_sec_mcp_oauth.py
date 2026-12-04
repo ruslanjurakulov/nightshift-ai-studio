@@ -1265,7 +1265,7 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         # 0235's film_price, and 0239 on 0236's: off before them, on again after them.
         with psycopg.connect(db.dsn) as connection:
             sec_db.take_off_0259_params(connection)
-        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0275, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
                                     sec_db.ROLLBACK_0215, sec_db.ROLLBACK_0208, sec_db.ROLLBACK_0198, sec_db.ROLLBACK_0196,
                                     sec_db.ROLLBACK_0192])
     sec_db.apply_files(db.dsn, [path, path])

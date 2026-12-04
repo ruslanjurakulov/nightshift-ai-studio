@@ -15,6 +15,16 @@ export const aiChatEn = {
   researchWatching: "Your message is saved. An answer isn’t available yet. Studio checks for it while this tab is open.",
   researchCheckingOnReconnect: "Studio couldn’t confirm the send. It will check the same request when the connection is available.",
   researchAnswerUnavailable: "The earlier message is saved. This conversation has no saved answer for it.",
+  /** Why a turn got no answer (migration 0275's closed codes), by remedy. The model and its provider are never named here. */
+  failed: {
+    transient: "Nightshift AI couldn’t answer just now. Try again in a minute.",
+    timeout: "Nightshift AI took too long to answer. Try again in a minute, or ask something shorter.",
+    operator: "Nightshift AI isn’t working because of a problem on our side, with the account at the AI provider it runs on. The Nightshift team needs to check it; contact support if it continues.",
+    interrupted: "The answer was interrupted before it was saved. Ask again.",
+    unknown: "Nightshift AI couldn’t answer this message. Try again; contact support if it keeps happening.",
+    model_failing: "Too many of your answers failed on our side today, so Nightshift AI is paused for you for now. None of them used a turn. Try again later; contact support if it continues.",
+    notCharged: "This didn’t use a turn.",
+  },
   researchContext: {
     openCurrent: "View current data",
     openCurrentContext: "for {category} (opens in a new tab)",

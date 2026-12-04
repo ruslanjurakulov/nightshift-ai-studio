@@ -34,6 +34,8 @@ export function dbRefusal(error: { code?: string; message?: string; details?: st
   }
   if (code === "chat_plan_required") return brainJson({ error: "chat_plan_required" }, 402);
   if (code === "chat_unavailable") return brainJson({ error: "unavailable" }, 503);
+  // 0275: the person's own ceiling on forgiven failures (none of them cost a turn); the remedy is to wait, never to upgrade.
+  if (code === "chat_model_failing") return brainJson({ error: "chat_model_failing" }, 503);
   if (code === "message_too_long" || code === "invalid_params") return brainJson({ error: code }, 400);
   if (code === "session_closed") return brainJson({ error: "session_closed" }, 409);
   if (code === "duplicate_request") {

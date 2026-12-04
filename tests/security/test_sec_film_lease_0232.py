@@ -31,6 +31,7 @@ import pytest
 from psycopg import sql
 
 import sec_db
+import sec_brain_m1_0275 as m1
 import sec_film_lease_0232 as lease
 import test_sec_series_tables as st
 from sec_db import as_superuser, user
@@ -353,14 +354,16 @@ def test_a_crashed_plan_gives_its_unused_turns_back_at_expiry_and_the_ones_it_to
     s.rows("update public.ai_chat_calls set created_at = now() - interval '200 seconds' where id = any(%s::uuid[]) returning 1", [calls])
     # The four it never took are back the moment it expired, with nothing run; the two it took stay counted (pending is charged).
     assert reserved(s, w.org) == 0 and used(s, w.org) == base + 2
-    # The next plan in the workspace runs the sweep: the dead lease is recorded and its pending calls are failures, still counted.
+    # The next plan in the workspace runs the sweep: the dead lease is recorded and its pending calls are failures with unknown
+    # tokens. 0275 (a failure never costs a turn): a vendor_error with no reported output is not charged, so the two calls the dead
+    # plan took stop counting once swept (before 0275 they stayed counted).
     _, next_ = plan(s, w.alice, b, w.film_b, 3)
     assert next_.ok, next_
     row = lease_row(s, w.film_a)
     assert row[1:6] == (6, 2, 4, "failed", "expired"), row
     outcomes = s.rows("select outcome, tokens_in, tokens_out from public.ai_chat_calls where id = any(%s::uuid[])", [calls])
     assert outcomes == [("vendor_error", None, None)] * 2, outcomes
-    assert used(s, w.org) == base + 2 and reserved(s, w.org) == 3
+    assert used(s, w.org) == base + (2 if not sec_db.has_0275(s) else 0) and reserved(s, w.org) == 3
 
 
 def test_an_expired_plan_of_a_film_is_taken_over_by_the_next_press_on_it(w):
@@ -587,8 +590,9 @@ def md5_of(c, sig):
 
 
 def test_the_lab_holds_0232s_bodies_and_the_ones_it_relies_on(conn):
+    # 0275 (a failure never costs a turn) sits on 0232's ai_chat_reserve_turn and 0226's ai_chat_plan_begin: its body there.
     for sig, _was, now_ in lease.GUARD:
-        assert md5_of(conn, sig) == now_, sig
+        assert md5_of(conn, sig) in (now_, m1.REPLACED.get(sig)), sig
 
 
 def test_0232_refuses_a_database_with_0211s_bodies_and_says_apply_0226_first(conn):
@@ -608,6 +612,7 @@ def test_0232_refuses_a_database_with_0211s_bodies_and_says_apply_0226_first(con
 
 def test_0232_refuses_a_body_it_was_not_written_on(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0275(c)  # 0275 sits on two of 0232's bodies (0232's guard and rollback refuse them)
         c.execute("create or replace function public.ai_chat_plan_state(p_session uuid) returns jsonb language plpgsql stable "
                   "security definer set search_path = public, pg_temp as $$ begin return null; end $$")
         with pytest.raises(psycopg.Error) as e:
@@ -626,6 +631,7 @@ select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(arr
 
 def test_a_replay_changes_nothing(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0275(c)  # 0275 sits on two of 0232's bodies (0232's guard and rollback refuse them)
         before = c.execute(SNAPSHOT).fetchone()[0]
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -635,6 +641,7 @@ def test_a_replay_changes_nothing(conn):
 
 def test_the_rollback_puts_the_earlier_bodies_back_then_0232_applies_again(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0275(c)  # 0275 sits on two of 0232's bodies; put_back_0232 below puts it back on too
         grants = {sig: c.execute("select proacl::text from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0]
                   for sig, *_ in lease.GUARD}
         sec_db.take_off_0232(c)
@@ -644,14 +651,16 @@ def test_the_rollback_puts_the_earlier_bodies_back_then_0232_applies_again(conn)
         assert c.execute("select to_regprocedure('public.ai_chat_film_plan_begin(uuid, uuid, integer)') is null").fetchone()[0]
         assert c.execute("select to_regclass('public.ai_chat_film_plan_leases') is null").fetchone()[0]
         sec_db.put_back_0232(c)
+        assert sec_db.has_0275(c)
         for sig, _was, now_ in lease.GUARD:
-            assert md5_of(c, sig) == now_, sig
+            assert md5_of(c, sig) in (now_, m1.REPLACED.get(sig)), sig
             assert c.execute("select proacl::text from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0] == grants[sig], sig
         c.rollback()
 
 
 def test_the_rollback_refuses_a_body_that_is_not_0232s(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0275(c)  # 0275 sits on two of 0232's bodies (0232's guard and rollback refuse them)
         c.execute("create or replace function public.ai_chat_quota(p_org uuid) returns jsonb language sql stable "
                   "security definer set search_path = public, pg_temp as $$ select '{}'::jsonb $$")
         with pytest.raises(psycopg.Error) as e:
@@ -678,6 +687,7 @@ def test_each_replaced_body_is_the_earlier_one_with_only_marked_0232_lines_added
     assert conn.execute("select pg_get_constraintdef(oid) from pg_constraint where conname = 'ai_chat_film_plan_leases_reserved_check'"
                         ).fetchone()[0] == "CHECK (((reserved >= 1) AND (reserved <= 15)))"
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0275(c)  # the bodies as 0232 wrote them, not as 0275 changed them since
         sigs = tuple(lease.REPLACED)
         src = lambda sig: c.execute("select prosrc from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0]  # noqa: E731
         now_ = {sig: src(sig) for sig in sigs}

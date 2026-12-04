@@ -110,6 +110,25 @@ describe("read-only recovery of a first send", () => {
     expect(missing.status).toBe(503);
     expect(await missing.json()).toEqual({ error: "not_enabled" });
   });
+
+  // 0275: why an unanswered first send has no answer, so the panel can name the remedy and offer a Retry that is free.
+  it.each([
+    [{ state: "unanswered", session: S1, reason: "timeout", charged: false }, { state: "unanswered", session: S1, reason: "timeout", charged: false }],
+    [{ state: "unanswered", session: S1, reason: "interrupted", charged: false }, { state: "unanswered", session: S1, reason: "interrupted", charged: false }],
+    [{ state: "unanswered", session: S1, reason: "vendor_auth", charged: false }, { state: "unanswered", session: S1, reason: "vendor_auth", charged: false }],
+    // A billed failure: the database charged it, and the panel will not say otherwise.
+    [{ state: "unanswered", session: S1, reason: "vendor_error", charged: true }, { state: "unanswered", session: S1, reason: "vendor_error", charged: true }],
+    // A word the panel has no copy for (or text that is not a code) is dropped, never shown.
+    [{ state: "unanswered", session: S1, reason: "Error: boom at 10.0.0.1", charged: false }, { state: "unanswered", session: S1, charged: false }],
+    // Answered or pending carry neither: there is nothing to explain.
+    [{ state: "answered", session: S1, reason: null, charged: null }, { state: "answered", session: S1 }],
+    [{ state: "pending", session: S1, reason: null, charged: true }, { state: "pending", session: S1 }],
+    // Before 0275: state and session only, as before.
+    [{ state: "unanswered", session: S1 }, { state: "unanswered", session: S1 }],
+  ])("research reasons: %j → %j", async (row, want) => {
+    s.attempt.mockResolvedValue({ data: row, error: null });
+    expect(await (await get("?channel=c1&attempt=press-first")).json()).toEqual(want);
+  });
 });
 
 describe("who may ask", () => {

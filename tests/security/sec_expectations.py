@@ -943,3 +943,8 @@ FUNCTIONS.update({
     "import_film_editor_cut": USER,
     "get_editor_film_source": USER,
 })
+
+# Migration 0275 (a failure never costs a Nightshift AI turn, and says why): tests/security/sec_brain_m1_0275.py
+import sec_brain_m1_0275  # noqa: E402
+
+sec_brain_m1_0275.extend(TABLES, FUNCTIONS)

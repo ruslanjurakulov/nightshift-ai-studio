@@ -7,6 +7,7 @@ import { MODEL_ID, pickFilmModel, type OnSaleModel, type PickedModel } from "@/l
 import { FILM_PLAN_KEY, SOURCE_MAX, filmChapters, filmPlanTurns, filmSlots, readFilmOutline, unsafeFilm, type FilmPlanSource, type FilmPlanTurns } from "@/lib/brain/film-plan";
 import { FILM_OUTLINE_SYSTEM_PROMPT, filmOutlineDataBlock } from "@/lib/brain/prompt";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
+import { failureCode, labelFailure } from "@/lib/server/brain/call-failure";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf, type FilmCatalogue } from "@/lib/server/brain/clip";
 import { writeStoryboard } from "@/lib/server/brain/plan";
@@ -523,6 +524,13 @@ export async function planFilm(args: {
         }
         const outcome = llm.error === "not_configured" ? "not_configured" : llm.error === "output_too_long" ? "output_too_long" : "vendor_error";
         await finish(outcome, outcome === "not_configured" ? null : llm.tokensIn, outcome === "not_configured" ? null : llm.tokensOut);
+        if (outcome === "vendor_error") {
+          // 0275: the call's closed code, and whether the database charged it: the quota shown drops it only on that word.
+          const labelled = await labelFailure(supabase, r.call_id, failureCode(llm.error));
+          if (labelled.state === "labelled" && !labelled.charged && quota) quota = { ...quota, used: Math.max(0, quota.used - 1) };
+          return fail(llm.error, { error: "plan_failed", reason: llm.error, step: null,
+                                   ...(labelled.state === "labelled" ? { charged: labelled.charged } : {}) }, 502);
+        }
         return fail(llm.error, { error: "plan_failed", reason: llm.error, step: null }, 502);
       }
       const read = readFilmOutline(llm.text, film, chapters, ready.slots, claimNames);

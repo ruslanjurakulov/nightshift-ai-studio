@@ -5,6 +5,7 @@ import { PLAN, mergePlan, outlineText, planRequestId, planWindows, readWindow, r
 import { PLAN_SYSTEM_PROMPT, planDataBlock } from "@/lib/brain/prompt";
 import { PLAN_CALL_TIMEOUT_MS, callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
 import { brainJson, dbRefusal } from "@/lib/server/brain/session";
+import { failureCode, labelFailure } from "@/lib/server/brain/call-failure";
 import type { StreamWindowPart } from "@/lib/brain/stream-events";
 
 /**
@@ -157,8 +158,13 @@ export async function writeStoryboard(run: PlanRun): Promise<PlanResult> {
           await finish("vendor_refused", llm.tokensIn, llm.tokensOut);
           return { ok: false, kind: "content_refused" };
         }
-        await finish(llm.error === "not_configured" ? "not_configured" : llm.error === "output_too_long" ? "output_too_long" : "vendor_error",
-                     llm.error === "not_configured" ? null : llm.tokensIn, llm.error === "not_configured" ? null : llm.tokensOut);
+        const outcome = llm.error === "not_configured" ? "not_configured" : llm.error === "output_too_long" ? "output_too_long" : "vendor_error";
+        await finish(outcome, llm.error === "not_configured" ? null : llm.tokensIn, llm.error === "not_configured" ? null : llm.tokensOut);
+        if (outcome === "vendor_error") {
+          // 0275: the call's closed code; the quota shown leaves it out only when the database says it was not charged.
+          const labelled = await labelFailure(run.supabase, r.call_id, failureCode(llm.error));
+          if (labelled.state === "labelled" && !labelled.charged) forgiven += 1;
+        }
         return { ok: false, kind: "failed", reason: llm.error };
       }
       const read = readWindow(llm.text, w, refs, run.limits, echo, promptOf, run.claimNames ?? [], rules, allowed);

@@ -17,6 +17,15 @@ export const aiChatUz: AiChatDictionary = {
   researchWatching: "Xabaringiz saqlandi. Varaq ochiq turganda Studio javob tayyor boʻlganini tekshirib turadi.",
   researchCheckingOnReconnect: "Studio xabar qabul qilinganini tasdiqlay olmadi. Aloqa tiklansa, shu soʻrovni avtomatik tekshiradi.",
   researchAnswerUnavailable: "Avvalgi xabar saqlangan. Shu suhbatda uning javobi saqlanmagan.",
+  failed: {
+    transient: "Nightshift AI hozir javob bera olmadi. Bir daqiqadan keyin qayta urinib koʻring.",
+    timeout: "Nightshift AI juda uzoq javob berdi. Bir daqiqadan keyin qayta urinib koʻring yoki qisqaroq soʻrang.",
+    operator: "Nightshift AI bizning tomonimizdagi muammo sababli ishlamayapti: u ishlaydigan AI provayderidagi hisobda muammo bor. Buni Nightshift jamoasi tekshirishi kerak; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
+    interrupted: "Javob saqlanishidan oldin uzilib qoldi. Qayta soʻrang.",
+    unknown: "Nightshift AI bu xabarga javob bera olmadi. Qayta urinib koʻring; takrorlansa, qoʻllab-quvvatlash xizmatiga yozing.",
+    model_failing: "Bugun javoblaringizning juda koʻpi bizning tomonimizda muvaffaqiyatsiz boʻldi, shuning uchun Nightshift AI siz uchun hozircha toʻxtatildi. Ularning hech biri xabar sarflamadi. Keyinroq urinib koʻring; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
+    notCharged: "Bu xabar sarflanmadi.",
+  },
   researchContext: {
     openCurrent: "Joriy maʼlumotni koʻrish",
     openCurrentContext: "({category}, yangi varaqda ochiladi)",

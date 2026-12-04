@@ -3599,3 +3599,51 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## A failure never costs a Nightshift AI turn, and says why (0275, provisional)
+
+0275 (`0275_ai_chat_failure_forgiveness.sql`) applies the owner's standing rule: a failure on our side or the vendor's never costs
+the user. Measured read-only before the file: one of five `ai_chat_calls` rows ended `vendor_error` with no output and took the
+person's turn; 0199's `ai_chat_used` forgave only `not_sent`, `not_configured`, `vendor_refused` and `refused`, and the Free trial and
+the person's own daily count forgave nothing. Nothing stored why a call failed. Vendors do not bill an errored or blocked request
+either ([billing FAQ](https://aistudio.google.com/docs/billing)).
+
+- **One predicate**, `ai_chat_call_charged(outcome, tokens_out, created_at)` (stable, internal). Not charged: 0199's four forgiven
+  outcomes; `vendor_error` with `coalesce(tokens_out, 0) = 0`; `pending` older than 600 s (an orphan of a crashed or killed
+  request). 600 s is twice the turn and film routes' `maxDuration` of 300 s, since the self-hosted server does not enforce it. The
+  clock is the database's `now()` against the column default `created_at`; nothing a caller sends shortens it. The predicate is
+  computed, never stored: a late finish is judged again by its outcome.
+- **Where it counts**: `ai_chat_used`, `ai_chat_trial_left`, the person's charged and held counts in `ai_chat_reserve_turn`,
+  `user_left` in `ai_chat_plan_begin`, the person's charged count in `ai_chat_film_plan_begin`. The platform's `global_daily` still
+  counts every row. On the Free trial `not_sent`, `vendor_refused` and `refused` stay counted, as Breach on 0199 pinned (a refusal
+  is a paid call; a `not_sent` made by hand stores a message).
+- **A ceiling on what is forgiven**: `ai_chat_forgiven_by(user)` (internal, `user_id` only: every conversation, workspace and
+  channel) at or over `per_user_daily` refuses the turn `chat_model_failing` (NS503, `failed=N limit=M`). Without it a member could
+  reserve and finish their own calls by RPC without end and use up the platform's limit.
+- **Why it failed**: `ai_chat_calls.error_code`, a closed set (`vendor_auth`, `vendor_quota`, `vendor_rate_limited`,
+  `vendor_unavailable`, `timeout`, `model_not_found`, `vendor_region`, `vendor_error`, `fake_vendor_unflagged`) allowed only on a
+  `vendor_error` row. `ai_chat_call_failure(call, code)` (authenticated) sets it once, on the caller's own call, after the finish and
+  within 15 minutes of it; it refuses `call_not_found`, `call_not_failed`, `call_already_labeled`, `call_label_expired` and
+  `invalid_params`, and answers the database's `charged` verdict. `ai_chat_finish_turn` is not touched.
+- **The research lookup** (`brain_private.ai_chat_research_attempt`, 0261's body): adds `reason` (the code, `interrupted` for an
+  orphan, else the outcome) and `charged`; an orphaned pending call reads `unanswered`, never `pending` for good. The public wrapper
+  and its grants are 0261's.
+- **Six bodies replaced**, each the earlier one verbatim plus inserted lines that open with a `-- 0275` comment (md5 guard: the
+  earlier body or 0275's own): `ai_chat_used` fe5ef9dd… -> f1c1d2f8…, `ai_chat_trial_left` ec3fc5ff… -> 344a135d…,
+  `ai_chat_reserve_turn` 3a54f4b6… (0232) -> a39a8e7d…, `ai_chat_plan_begin` 2002d73e… (0226) -> e6d9b654…,
+  `ai_chat_film_plan_begin` 74360697… (0232) -> f5f40f2c…, `brain_private.ai_chat_research_attempt` 718cb9c9… (0261) -> dd954848….
+- **The app**: the turn route, the plan step and the film route label a `vendor_error` call right after finishing it, and log a
+  failed label by its refusal word only (the turn goes on: the forgiveness does not depend on the code). The turn route answers
+  `model_failed` with the code as `reason`, the database's `charged`, and the quota re-read from `ai_chat_quota` after the finish.
+  Before 0275 the function is missing (PGRST202 / 42883): the call is still finished `vendor_error`, `charged` is null, and nothing
+  claims the turn was free. The panel words each code by its remedy (en / ru / uz): try again in a minute, a problem on our side
+  (no Retry), or interrupted; "this didn't use a turn" only when the database said so.
+- **No backslash** in the file or its rollback (`ai_chat_reserve_turn` goes through EXECUTE with the `<0275:backslash>` token).
+- **Publishing, prices and credits**: untouched (CLAUDE.md rules 2 and 3).
+- **Replay.** The file replays onto itself. Re-running 0199 or 0261 applies silently and puts an older body back (apply 0275 again).
+  Re-running 0226 or 0232 fails loudly: take 0275 out with its rollback first. The lab's `take_off_0232` takes 0275 off first and
+  `put_back_0232` puts it back (`tests/security/test_sec_brain_m1_0275.py`).
+- **Requires** 0199, 0211, 0226, 0232 and 0261.
+- **Undo.** [`docs/sql/rollback_0275_ai_chat_failure_forgiveness.sql`](sql/rollback_0275_ai_chat_failure_forgiveness.sql)
+  (owner-applied): the six earlier bodies back verbatim with their grants; the three functions, the constraint and the
+  `error_code` column dropped (the recorded codes go with it; outcomes, tokens and times stay).
