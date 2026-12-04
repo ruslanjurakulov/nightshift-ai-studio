@@ -224,9 +224,16 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        self.assertEqual(LAB.rindex("ON_0124 = "), LAB.index(last), "nothing is appended to ON_0124 after 0265")
+        # Any later assignment, "=" or "+=", would put something after 0265.
+        self.assertEqual([m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M)][-1], LAB.index(last),
+                         "nothing is appended to ON_0124 after 0265")
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
+        # Exactly one append per list (ON_0156, ON_0139, ON_0124). Counted on the append form: the bare quoted name also
+        # appears in ON_0139's de-duplicating filter and in MIGRATION_0265's path, which are not appends.
+        appended = re.findall(r'^(ON_0\d+) = .*, "0265_preview_price_by_image_size\.sql"\)$', LAB, re.M)
+        self.assertEqual(sorted(appended), ["ON_0124", "ON_0139", "ON_0156"])
+        self.assertEqual(LAB.count(', "0265_preview_price_by_image_size.sql")'), 3)
 
     def test_the_docs_describe_it(self):
         self.assertIn("(0265)", DOCS)
