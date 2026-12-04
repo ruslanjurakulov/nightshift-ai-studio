@@ -211,7 +211,7 @@
 .acct-switch-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .acct-switch-nm { font-size: 0.9rem; font-weight: 600; }
 .acct-switch-hint { font-size: 0.75rem; color: var(--color-muted); }
-/* The tick beside the account a person is in: the selection lime. */
+/* The tick beside the account a person is in: the selection colour. */
 .acct-switch-check { color: var(--ds-focus); display: inline-flex; }
 .acct-switch-err { margin: 0; padding: 0 0.25rem; font-size: 0.75rem; color: var(--color-warn); }
 
@@ -657,7 +657,7 @@
   color: var(--color-fg);
   background: var(--color-panel-2);
 }
-/* A chosen filter is a person's mark: the selection lime (SYSTEM.md §4), with the words in the text colour. */
+/* A chosen filter is a person's mark: the selection colour (SYSTEM.md §4), with the words in the text colour. */
 .oc-audit-present .oa-chip[aria-pressed="true"] {
   border-color: var(--ds-focus);
   color: var(--color-fg);

@@ -977,7 +977,7 @@
 }
 .oc-detail .oa-card, .oc-detail .oa-kpi { background: var(--oc-panel-glass, var(--oc-surface)); border-radius: 10px; }
 .oc-detail .oa-note[data-tone="warn"], .oc-detail .oa-badge[data-tone="warn"] { color: var(--color-warn); }
-/* The current one is a place (blue); a pressed one is a person's choice, the selection lime (SYSTEM.md §4). */
+/* The current one is a place; a pressed one is a person's choice, the selection colour (SYSTEM.md §4). */
 .oc-detail .oa-chip[aria-current="true"] {
   color: var(--color-fg);
   background: color-mix(in srgb, var(--color-primary) 22%, var(--oc-surface));

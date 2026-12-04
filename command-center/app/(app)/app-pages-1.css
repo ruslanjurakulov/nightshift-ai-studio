@@ -44,7 +44,7 @@
   width: 64px;
   height: 36px;
   border-radius: 6px;
-  background: radial-gradient(120% 100% at 20% 0%, color-mix(in srgb, var(--ns-act) 24%, transparent), transparent 60%), var(--ns-film);
+  background: var(--ns-film);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ns-on-film) 10%, transparent);
   color: var(--ns-on-film);
 }

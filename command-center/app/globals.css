@@ -459,7 +459,7 @@
    hairline colour. There the default moves into the lowest layer, where anything that names a colour wins; the app
    keeps exactly the rule it had.
    The --ds-* controls (app/tokens.css, also in @layer components) are carved out the same way, wherever they sit: their
-   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's lime, the spinner's open ring) are the point of them.
+   edges (a field's 3:1 edge, an invalid field's red, a chosen chip's selection colour, the spinner's open ring) are the point of them.
    So are the adopted primitives' (components/ui/primitives.css, effects.css): a dialog's 3:1 edge, the slider thumb's
    accent ring, the beam's transparent track. */
 :where(*:not(.st):not(.st *):not(.ds-btn, .ds-input, .ds-chip, .ds-toggle, .ds-tip, .ds-spinner, .ui-dialog, .ui-sheet, .ui-popover, .ui-command-surface, .ui-tabs-list, .ui-command-input-row, .ui-slider-thumb, .fx-beam)) {
@@ -1783,7 +1783,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
    interlocked keys; the pressed one is lit. The Studio composer's own look: the
    shared components' .ns-seg and .ns-chip, below, are drawn from --ds-* instead,
    and the two lists were split so that restyle could not move the composer. Only
-   the composer's selection moved with it: lime, a person's mark, one selection
+   the composer's selection moved with it: the selection colour, a person's mark, one selection
    colour across the app (docs/design/SYSTEM.md §4). */
 .studio-seg {
   display: inline-flex;
@@ -1847,8 +1847,8 @@ html:has(.lp-root) { scroll-behavior: smooth; }
    Drawn from --ds-* only (docs/design/SYSTEM.md §3–§5, app/tokens.css), so
    they read the same with or without the ds-skin remap. Edges: a control's own
    edge is --ds-border-strong (3:1); a readout's is the hairline. Selection is a
-   person's mark, lime: the chosen key's own edge plus --ds-glow-select, and a
-   lamp that fills. Focus is lime too, so it differs by SHAPE: a 3px ring drawn
+   person's mark, the selection colour: the chosen key's own edge plus --ds-glow-select,
+   and a lamp that fills. Focus is the same colour, so it differs by SHAPE: a 3px ring drawn
    2px outside the key (below), never the key's own edge — a focused, chosen
    key shows both, and neither reads as the other. Blue is never a selection. */
 .ns-seg {
@@ -1920,7 +1920,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   border-radius: var(--ds-r-chip);
 }
 /* Focused AND chosen: the select glow would fill the 2px gap between the key and the ring (in dark: ring, 1px gap, the glow's
-   1px spread, the edge, read as one lime band). While the ring is drawn, the mark is the key's own edge alone. */
+   1px spread, the edge, read as one band of the selection colour). While the ring is drawn, the mark is the key's own edge alone. */
 .ns-chip:is([aria-pressed="true"], [role="radio"][aria-checked="true"]):focus-visible { box-shadow: none; }
 .ns-chip[data-radio][data-on="true"]:has(:focus-visible) { box-shadow: none; }
 .ns-seg > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]):focus-visible { box-shadow: inset 0 0 0 1px var(--ds-focus); }
@@ -2399,7 +2399,7 @@ html:has(.lp-root) { scroll-behavior: smooth; }
   border-radius: 50%;
   background: var(--color-muted);
 }
-/* On is a person's choice: the selection lime, and the thumb in the ink made for it (#16120a was 2.9:1 on light lime). */
+/* On is a person's choice: the selection colour, and the thumb in the ink made for it (#16120a was 2.9:1 on the public light lime). */
 .usage-switch[data-on="true"] { border-color: var(--ds-focus); }
 .usage-switch[data-on="true"] .usage-switch-lamp { border-color: var(--ds-focus); background: var(--ds-focus); }
 .usage-switch[data-on="true"] .usage-switch-lamp::after { left: 21px; background: var(--ds-on-select); }
@@ -2480,12 +2480,12 @@ html:has(.lp-root) { scroll-behavior: smooth; }
 /* A readout chip is not a key: no hover, a normal-height line on a phone, and the hairline, not a control's 3:1 edge. */
 .ns-chip[data-plain="true"] { cursor: default; min-height: 32px; border-color: var(--ds-border); }
 .ns-chip[data-plain="true"]:hover { color: var(--ds-text-2); background: var(--ds-surface-2); }
-/* lit: the chosen one, so the person's lime mark. warn: needs attention, the warning colour. Words still say which. */
+/* lit: the chosen one, so the person's mark in the selection colour. warn: needs attention, the warning colour. Words still say which. */
 .ns-chip[data-tone="lit"],
 .ns-chip[data-plain="true"][data-tone="lit"]:hover { color: var(--ds-focus); border-color: var(--ds-focus); }
 .ns-chip[data-tone="warn"],
 .ns-chip[data-plain="true"][data-tone="warn"]:hover { color: var(--ds-warning); border-color: var(--ds-warning); }
-/* status: a good state that nobody chose (approved, ready, a bonus): the success colour, never the selection lime. */
+/* status: a good state that nobody chose (approved, ready, a bonus): the success colour, never the selection colour. */
 .ns-chip[data-tone="status"],
 .ns-chip[data-plain="true"][data-tone="status"]:hover { color: var(--ds-success); border-color: var(--ds-success); }
 .ns-chip[data-tone] > .ns-chip-count { color: inherit; }

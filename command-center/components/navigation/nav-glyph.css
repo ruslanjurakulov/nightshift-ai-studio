@@ -11,11 +11,11 @@
 
 /* ── The bars and rails that show the glyphs, in mono ──────────────────────
    The phone bar shows glyphs only (the names stay in the links for screen readers and voice control), centred in a 56px
-   key; the current one sits in the grey capsule (--ds-accent-soft, through the plate) and is the filled white weight. */
+   key; the current one sits in the grey capsule (the shared plate, components/motion: the current tab's icon is always its
+   host, so no rule here paints a second capsule) and is the filled white weight. */
 .ds-skin .ns-tabbar { background: var(--ds-bg); border-top-color: var(--ds-border); }
 .ds-skin .ns-tab { justify-content: center; min-height: 3.5rem; padding-bottom: 0; }
 .ds-skin .ns-tab-icon { height: 2.5rem; width: 3.5rem; border-radius: 999px; }
-.ds-skin .ns-tab[aria-current] .ns-tab-icon:not(.ns-plate-host) { background: var(--ds-accent-soft); }
 /* The rail's current section: the capsule alone, no coloured bar at its edge. */
 .ds-skin .side-link[data-active="true"] { background: var(--ds-select-soft); }
 .ds-skin .side-link[data-active="true"]::before { content: none; }

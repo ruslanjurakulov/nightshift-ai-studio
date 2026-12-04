@@ -9,7 +9,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
  * rests on colour alone. Without `pressed` it is a plain action chip.
  *
  * Drawn from the --ds-* tokens (app/globals.css, docs/design/SYSTEM.md): a
- * pressed chip carries the person's lime mark, the same selection colour as
+ * pressed chip carries the person's mark in the selection colour, the same as
  * the Studio's .studio-chip, whose other declarations are its own.
  */
 export function Chip({
@@ -27,9 +27,9 @@ export function Chip({
   /** A readout, not a key: drawn as a chip but not a button (a count of what is attached). */
   plain?: boolean;
   /**
-   * `lit`: the current or chosen one (the lime selection mark), and only that. `warn`: needs attention (the warning colour).
-   * `status`: a good state that is not a choice (approved, ready, a bonus): the success colour, so lime keeps meaning "a person
-   * chose this". Words still say what it is.
+   * `lit`: the current or chosen one (the selection colour), and only that. `warn`: needs attention (the warning colour).
+   * `status`: a good state that is not a choice (approved, ready, a bonus): the success colour, so the selection colour keeps
+   * meaning "a person chose this". Words still say what it is.
    */
   tone?: "lit" | "warn" | "status";
   /** A real count beside the name (references attached, results in a filter). */

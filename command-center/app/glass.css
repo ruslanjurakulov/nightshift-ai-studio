@@ -81,8 +81,8 @@
   --glass-danger-edge-hi: #e0806f;
   --glass-danger-edge-lo: #8a2414;
   --glass-danger-glow: 0 1px 2px rgb(120 30 15 / 0.25), 0 8px 20px -8px rgb(185 52 31 / 0.5);
-  /* The chosen one of a set (a pressed chip, the current tab): the person's lime mark (--ds-focus, app/tokens.css) in
-     the glass. It was amber, and under the app's lime edge that read as a second selection colour. */
+  /* The chosen one of a set (a pressed chip, the current tab): the person's mark, the selection colour (--ds-focus,
+     app/tokens.css), in the glass. It was amber, and beside the app's selection edge that read as a second selection colour. */
   --glass-select: color-mix(in srgb, var(--ds-focus) 18%, rgb(255 255 255 / 0.78));
 }
 

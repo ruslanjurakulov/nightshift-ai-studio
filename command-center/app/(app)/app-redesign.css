@@ -179,7 +179,7 @@ body .app-shell.atmos {
 .btn-sky.is-quiet:hover:where(:not(:disabled, [aria-disabled="true"])) { color: var(--color-fg); border-color: var(--ns-act); }
 .btn-quiet:hover { border-color: var(--ns-act); background: var(--ns-act-soft); }
 
-/* A selected key in a segmented switch is a tab, not a second primary: raised, with the person's lime mark. The
+/* A selected key in a segmented switch is a tab, not a second primary: raised, with the person's selection mark. The
    composer's keep their line under the key; the shared switch (.ns-seg) takes the mark as its own edge and the select
    glow (docs/design/SYSTEM.md §4), which the 3px focus ring outside it can never be mistaken for. */
 .studio-seg > button[aria-pressed="true"] {
@@ -260,6 +260,15 @@ body .app-shell.atmos {
    (0,3,0) and after the .ns-open desk above, so it wins over both. */
 :root.ds-skin .ns-desk { border-color: var(--ds-border); box-shadow: var(--ns-lift); }
 :root.ds-skin .ns-desk::before { content: none; }
+/* The same lit hairline on the other lit surfaces (the Studio's surface, the command palette, the boundary desk): none in mono. */
+.ds-skin :is(.studio-surface, .g3-pal, .g5-boundary-desk)::before { content: none; }
+.ds-skin :is(.studio-surface, .g3-pal) { border-color: var(--ds-border); box-shadow: var(--ns-lift); }
+/* Pointer targets behind the login are 44px at every width (the owner's iOS reference; they were 40 on a desktop): the rail's
+   rows, a panel's back and close keys, and the top bars' icon keys (bell, theme, account, language, search). min-* so a
+   Tailwind size utility on the key cannot take it back under 44. */
+.ds-skin .side-link { min-height: 2.75rem; }
+.ds-skin :is(.sheet-close, .nav-back) { width: 2.75rem; height: 2.75rem; }
+.ds-skin :is(.cv-appbar-tools, .shell-topbar) .btn-sky.pill { min-height: 2.75rem; min-width: 2.75rem; }
 @media (min-width: 640px) {
   .ns-open .panel.ns-desk,
   .ns-open .ns-desk { padding: 32px; }

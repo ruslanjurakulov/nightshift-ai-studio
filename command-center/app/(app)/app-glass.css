@@ -245,7 +245,7 @@
 }
 
 /* ── 4. Chosen and lit states ──────────────────────────────────────────────── */
-/* A pressed chip / a chosen radio chip: lime glass, lime edge (a person's mark), the lamp still fills (on is never colour alone). */
+/* A pressed chip / a chosen radio chip: selection-coloured glass and edge (a person's mark), the lamp still fills (on is never colour alone). */
 :where(body:has(.app-shell)) .studio-chip[aria-pressed="true"],
 :where(body:has(.app-shell)) .ns-chip[aria-pressed="true"],
 :where(body:has(.app-shell)) .ns-chip[role="radio"][aria-checked="true"],
@@ -370,7 +370,7 @@
     border-color: var(--g-edge);
     box-shadow: var(--g-ring), var(--g-shadow);
   }
-  /* A chosen chip keeps its lime edge under the pointer: the edge says "on". */
+  /* A chosen chip keeps its selection edge under the pointer: the edge says "on". */
   :where(body:has(.app-shell)) .studio-chip[aria-pressed="true"]:hover:not(:disabled):not([data-plain]):not([aria-disabled="true"]):not([data-disabled="true"]) {
     --g-edge-hi: var(--ds-focus);
     --g-edge-lo: var(--ds-focus);
@@ -571,7 +571,7 @@
     0 0 0 1px var(--glass-edge-hi),
     var(--glass-shadow);
 }
-/* The shared switch's plate: the person's lime mark is its own edge, with the select glow (SYSTEM.md §4); the focus
+/* The shared switch's plate: the person's selection mark is its own edge, with the select glow (SYSTEM.md §4); the focus
    ring is the 3px one 2px outside the key, so the two never read as each other. */
 :where(body:has(.app-shell)) .ns-seg > button[aria-pressed="true"],
 :where(body:has(.app-shell)) .ns-seg > button[aria-checked="true"],
@@ -740,16 +740,13 @@
 }
 
 /* ── Mono (behind the login, owner 4 Dec 2026) ─────────────────────────────────
-   The glass tokens are flat under the skin (app/tokens.css: no gloss, no rim, no frost). The tinted keys set their rims and
-   gloss as literals above, so they are flattened here too: the primary is the plain white key (black on paper), the
-   destructive confirm the plain danger key, each with its one edge. (0,2,0) beats the (0,1,0) recipe rules above. */
-.ds-skin :is(.btn-primary, .studio-cta, .ns-price-button, .btn-sky.is-solid, .ns-tab-create, .btn-danger) {
+   The glass tokens are flat under the skin (app/tokens.css: no gloss, no rim, and --glass-blur 0 with --glass-saturate 100%,
+   so the frost above draws nothing). The tinted keys set their rims and gloss as literals above, so they are flattened here
+   too: the primary is the plain white key (black on paper), the destructive confirm the plain danger key, each with its one
+   edge. :where(.ds-skin *) adds no weight; the :is() list's (0,2,0) beats the (0,1,0) recipe rules above. */
+:where(body:has(.app-shell)) :is(.btn-primary, .studio-cta, .ns-price-button, .btn-sky.is-solid, .ns-tab-create, .btn-danger):where(.ds-skin *) {
   --g-gloss: transparent;
   --g-rim-hi: transparent;
   --g-rim-lo: transparent;
   --g-sheen-on: transparent;
-}
-.ds-skin :is(.btn-primary, .btn-quiet, .btn-danger, .btn-sky, .shell-pill, .ns-chip, .studio-chip, .ns-price-button, .studio-cta, .ns-tab-create, .ns-seg, .studio-seg) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
