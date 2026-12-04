@@ -251,7 +251,11 @@ export function ChatShell({
         {headerAction}
       </header>
 
-      <section className="chat-thread" aria-label={l.ai}>
+      <section
+        className={contained ? "chat-thread scroll-focus" : "chat-thread"}
+        aria-label={l.ai}
+        tabIndex={contained ? 0 : undefined}
+      >
         <div role="log" aria-live="polite" className="chat-log">
           {empty ? (
             <div className="chat-empty">
