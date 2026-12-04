@@ -6,7 +6,7 @@ import type { CreditLot } from "@/lib/plans";
 import type { PlanRead } from "@/lib/server/plans";
 import { ErrorState } from "@/components/ReadError";
 import { EmptyState } from "@/components/ui";
-import "./credit-lots.css";
+import "./credit-records.css";
 
 /** The workspace's credit lots in spend order, followed by spent and expired lots. */
 export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { state: "unsupported" }> }) {
@@ -15,7 +15,7 @@ export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { st
   const date = new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" });
 
   return (
-    <section className="panel credit-lots flex flex-col gap-3 p-5 sm:p-6" aria-labelledby="lots-title">
+    <section className="panel credit-records flex flex-col gap-3 p-5 sm:p-6" aria-labelledby="lots-title">
       <h2 id="lots-title" className="t-section" tabIndex={-1}>
         {p.lotsTitle}
       </h2>
@@ -27,13 +27,13 @@ export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { st
           {read.value.length === 0 ? (
             <EmptyState>{p.lotsEmpty}</EmptyState>
           ) : (
-            <ul className="credit-lot-list" role="list">
+            <ul className="credit-record-list" role="list">
               {read.value.map((lot) => {
                 // The spend query excludes expired lots before the expiry job settles the balance.
                 const available = lot.expired ? 0 : lot.remaining - lot.held;
                 return (
-                  <li key={lot.id} className="credit-lot-row" data-lot-id={lot.id}>
-                    <div className="credit-lot-source">
+                  <li key={lot.id} className="credit-record-row" data-lot-id={lot.id}>
+                    <div className="credit-record-summary">
                       <h3 className="text-sm font-semibold" data-lot-source>{p.source[lot.source]}</h3>
                       <dl>
                         <dt>{p.colExpires}</dt>
@@ -47,7 +47,7 @@ export function CreditLots({ read }: { read: Exclude<PlanRead<CreditLot[]>, { st
                         </dd>
                       </dl>
                     </div>
-                    <dl className="credit-lot-amounts">
+                    <dl className="credit-record-values">
                       <div>
                         <dt>{p.colRemaining}</dt>
                         <dd className="font-semibold" data-lot-available>{formatCredits(available, locale)}</dd>

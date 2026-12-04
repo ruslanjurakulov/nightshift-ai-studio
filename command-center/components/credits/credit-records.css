@@ -1,13 +1,13 @@
-.credit-activity {
-  container: credit-activity / inline-size;
+.credit-records {
+  container: credit-records / inline-size;
   min-inline-size: 0;
 }
 
-.credit-activity-list {
+.credit-record-list {
   display: grid;
 }
 
-.credit-activity-row {
+.credit-record-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
   gap: .75rem 1.5rem;
@@ -16,41 +16,45 @@
   overflow-wrap: anywhere;
 }
 
-.credit-activity-row:first-child {
+.credit-record-row:first-child {
   border-top: 0;
 }
 
-.credit-activity-description {
+.credit-record-summary {
   display: grid;
   align-content: start;
   gap: .25rem;
 }
 
-.credit-activity-row dt {
+.credit-record-row dt {
   color: var(--color-muted);
   font-size: .75rem;
 }
 
-.credit-activity-row dd {
+.credit-record-row dd {
   margin: .125rem 0 0;
   font-size: .875rem;
   font-variant-numeric: tabular-nums;
 }
 
-.credit-activity-values {
+.credit-record-values {
   display: grid;
   align-content: start;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   gap: .625rem .875rem;
 }
 
-@container credit-activity (max-width: 38rem) {
-  .credit-activity-list {
+.credit-lot-expired {
+  color: var(--color-warn);
+}
+
+@container credit-records (max-width: 38rem) {
+  .credit-record-list {
     gap: .75rem;
   }
 
-  .credit-activity-row,
-  .credit-activity-row:first-child {
+  .credit-record-row,
+  .credit-record-row:first-child {
     grid-template-columns: minmax(0, 1fr);
     padding: .75rem;
     border: 1px solid var(--color-border);
