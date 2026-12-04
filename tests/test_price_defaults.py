@@ -37,6 +37,8 @@ EARLIER_SEEDS = (
     SQL / "prices_corrections_2026_10_01.sql",
     MIGRATIONS / "0030_paid_downloads.sql",
     MIGRATIONS / "0070_video_price_variants.sql",
+    # 0274: Lyria 3.5's one track, the owner's price (S6), written by the migration that exempts music from job_minimum.
+    MIGRATIONS / "0274_music_price_exempt_from_minimum.sql",
 )
 
 UNIT_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")  # credit_prices_unit_check
@@ -190,7 +192,6 @@ UNPRICED_ON_PURPOSE = {
     "model_seedance_2_5_edit_second": "registry: ByteDance first-party, registry-only (Character Studio sells it through migration 0137's own price table, never credit_prices) and terms-gated (written_consent_required); unpriced until BytePlus authorises resale in writing",
     "model_sonilo_music_second": "registry: Sonilo first-party, synced dark since 0228 (hidden; the database knows music) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
     "model_sonilo_video_music_second": "registry: Sonilo first-party, registry-only (the database has no video_music capability yet) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
-    "model_google_lyria_3_5_request": "registry: Google Lyria 3.5 (Gemini API, paid tier, '$0.08 per song'), terms-gated (terms_review_required: 18+, available regions, Google APIs Terms 4(a)) and synced dark since 0228 (music in the database, quantity 1 per request; the row is hidden); unpriced until a paid probe passes, a vocal-activity check exists and the owner signs the legal text (S6, BR-L-210)",
     "model_grounded_image_1_0_image": "registry: Meta Muse Image first-party, terms-gated (terms_review_required: no requester-country signal for the Geographic Use Policy, the 18+ gate first, ToS 7 bars Meta names) and unpriced; not on sale",
     "model_ideogram_4_5_image": "registry: Ideogram 4.5, an operator-only trial (0139 operator_preview, priced by 0153 at the vendor's list per tier, an estimate the owner read 2026-11-13); nothing on sale, the owner sets the price",
     "model_ideogram_4_5_image_low": "registry: Ideogram 4.5, an operator-only trial (0139 operator_preview, priced by 0153 at the vendor's list per tier, an estimate the owner read 2026-11-13); nothing on sale, the owner sets the price",

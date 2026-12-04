@@ -167,22 +167,37 @@ class RegistryEntryTests(unittest.TestCase):
         google_models = geo[geo.index("export const GOOGLE_MODELS"):]
         self.assertIn(f'"{LYRIA}"', google_models[:google_models.index("];")])
 
-    def test_the_price_is_unconfirmed_and_no_credit_price_row_exists_so_a_quote_is_refused(self):
+    def test_only_0274_prices_it_and_at_the_owners_24_credits(self):
+        # The owner's decision (S6, relayed by Atlas): one track sells at 24 credits, written by migration 0274 alone (and taken out
+        # by its rollback). Any other file that names the unit would be a second opinion on the price, or a price written before
+        # the decision; 0228 names it only to check, read-only, and must never write it.
         p = self.e.raw["pricing"]
         self.assertEqual((p["unit"], p["confirmed"]), ("request", False))
         self.assertEqual(self.e.credit_unit, "model_google_lyria_3_5_request")
+        allowed = {"supabase/migrations/0274_music_price_exempt_from_minimum.sql",
+                   "docs/sql/rollback_0274_music_price_exempt_from_minimum.sql"}
         hits = []
         for folder in ("supabase/migrations", "docs/sql", "deploy", "command-center/lib", "command-center/app"):
             for path in (ROOT / folder).rglob("*"):
                 if path.is_file() and path.suffix in (".sql", ".ts", ".tsx", ".json", ".yml", ".txt"):
                     text = path.read_text(errors="ignore")
+                    rel = str(path.relative_to(ROOT))
                     if path.name.startswith("0228_"):
-                        # 0228 names the unit only to check, read-only, that no price exists: it must never write one.
                         if re.search(rf"insert[^;]*\b{self.e.credit_unit}\b", text, re.IGNORECASE | re.S):
-                            hits.append(str(path.relative_to(ROOT)))
-                    elif re.search(rf"\b{self.e.credit_unit}\b", text):
-                        hits.append(str(path.relative_to(ROOT)))
-        self.assertEqual(hits, [], "a credit_prices row would make Lyria priced before the probe and the owner's sign-off")
+                            hits.append(rel)
+                    elif rel not in allowed and re.search(rf"\b{self.e.credit_unit}\b", text):
+                        hits.append(rel)
+        self.assertEqual(hits, [], "only 0274 writes Lyria's credit price")
+        # 8 credits a request with margin 2.0: creative_price sells it at 8 x (1 + 2.0) = 24, and nothing else names a figure.
+        sql = (ROOT / "supabase/migrations/0274_music_price_exempt_from_minimum.sql").read_text()
+        self.assertRegex(sql, r"values \('model_google_lyria_3_5_request', 8, 2\.0,")
+
+    def test_it_needs_no_plan_entitlement(self):
+        # 0274 opens it to every plan. The file can only say so with null (its schema allows null or models_<output>:<tier>), the
+        # sync copies the column, and every reader takes null as 'any': a premium entitlement here would put it back behind a plan.
+        self.assertIsNone(self.e.entitlement)
+        (row,) = [row for row in reg.sync_rows(list(self.r.values())) if row["id"] == LYRIA]
+        self.assertIsNone(row["entitlement"])
 
     def test_no_duration_is_offered_because_lyria_has_no_duration_field(self):
         # 0036 sells music by duration_s and creative_price refuses a length the entry does not list: an empty list can never be

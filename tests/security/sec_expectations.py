@@ -949,3 +949,9 @@ FUNCTIONS.update({
 import sec_music_job_path_0267  # noqa: E402
 
 sec_music_job_path_0267.extend(TABLES, FUNCTIONS)
+
+# Migration 0274 (music exempt from job_minimum, Lyria 3.5 priced at 24 credits; S6): no new table or function; creative_price and
+# create_creative_job keep 0228's and 0231's grants. tests/security/sec_music_price_0274.py
+import sec_music_price_0274  # noqa: E402
+
+sec_music_price_0274.extend(TABLES, FUNCTIONS)
