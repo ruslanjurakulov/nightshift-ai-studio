@@ -159,6 +159,9 @@
 .brain-reading, .brain-inline-stat { font-size: .86rem; }
 .brain-inline-stat span { color: var(--brain-muted); overflow-wrap: anywhere; }
 .brain-inline-stat strong { font-variant-numeric: tabular-nums; }
+.brain-growth .brain-inline-stat { flex-wrap: wrap; align-items: baseline; }
+.brain-growth .brain-inline-stat > span { flex: 1 1 min(100%, 8ch); }
+.brain-growth .brain-inline-stat strong { flex: none; max-width: 100%; margin-inline-start: auto; }
 .brain-status, .brain-chip {
   padding: 3px 8px;
   border: 1px solid var(--brain-edge);
