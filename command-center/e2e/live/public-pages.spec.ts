@@ -43,6 +43,7 @@ const test = base.extend<{ readonlyGuard: void }>({
       const url = new URL(request.url());
       const method = request.method();
       // Fulfil the app's exact anonymous telemetry POST in the browser. It never reaches the server.
+      // Deliberately exact (same origin, this path, no query): any other POST, even a near-miss, is blocked and fails the run.
       if (method === "POST" && url.origin === ORIGIN && url.pathname === PAGE_VIEW_ENDPOINT && !url.search) {
         return route.fulfill({ status: 204 });
       }
@@ -98,7 +99,7 @@ async function visit(page: Page, pg: PageCase, lang: Lang) {
   page.on("requestfailed", requestFailed);
   page.on("response", responseReceived);
   try {
-    const response = await page.goto(url, { waitUntil: "networkidle" });
+    const response = await page.goto(url, { waitUntil: "load" });
     expect(response?.status(), "document status").toBe(pg.status);
     await expect(page).toHaveURL(BASE_URL + (pg.redirectTo ?? pg.path));
     const source = response?.request().redirectedFrom();
