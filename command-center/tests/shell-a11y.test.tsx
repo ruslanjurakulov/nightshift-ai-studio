@@ -100,6 +100,14 @@ describe("section tabs: the current tab is scrolled into view", () => {
     expect(scrollTo).toHaveBeenCalledWith({ left: 100 + 400 - 320 + 8, behavior: "smooth" });
   });
 
+  it("also reveals the section link for a page within that section", () => {
+    mm(false);
+    const { nav, scrollTo } = strip([0, 320], [350, 510]);
+    nav.firstElementChild?.setAttribute("aria-current", "location");
+    revealCurrentTab(nav, false);
+    expect(scrollTo).toHaveBeenCalledWith({ left: 298, behavior: "auto" });
+  });
+
   it("scrolls left when the tab starts before the edge", () => {
     mm(false);
     const { nav, scrollTo } = strip([0, 320], [-60, 40]);

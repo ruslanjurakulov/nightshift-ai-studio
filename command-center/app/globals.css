@@ -1164,7 +1164,22 @@ option {
   justify-content: center;
   border-radius: var(--ns-r-key);
 }
+/* Keep each bottom navigation target inside its column, even when rem sizes increase. */
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab {
+  min-width: 0;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab > span {
+  max-inline-size: 100%;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab:focus-visible {
+  outline-offset: -3px;
+}
 .ns-tab[aria-current="page"] .ns-tab-icon { color: var(--ns-amber-ink); background: var(--ns-select); }
+.owner-tool-nav-mobile .side-link {
+  max-inline-size: calc(100vw - 2rem);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* The account's initial where a tab has its glyph: the same circle and indigo
    ink as the sidebar card's, 24px. The selected tab keeps the amber plate and
    gains an amber ring, so the tab reads as selected without a new colour. */
