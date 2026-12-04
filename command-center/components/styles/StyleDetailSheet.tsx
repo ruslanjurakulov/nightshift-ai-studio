@@ -9,6 +9,7 @@ import { Button } from "@/components/ds/Button";
 import { StyleTile } from "@/components/styles/StyleTile";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/Sheet";
 import { focusWasLost } from "@/components/ui/returnFocus";
+import styles from "./StyleDetailSheet.module.css";
 
 export type SheetBusy = "add" | "use" | null;
 
@@ -70,6 +71,7 @@ export function StyleDetailSheet({
         ref={sheetRef}
         side="auto"
         closeLabel={null}
+        className={styles.sheet}
         // The palette, colours and direction are the content; no separate description names it.
         aria-describedby={undefined}
         style={{ "--ui-sheet-w": "672px" } as CSSProperties}
@@ -85,7 +87,7 @@ export function StyleDetailSheet({
           </SheetClose>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5">
+        <div className={`${styles.body} flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5`}>
           <div className="ns-frame">
             <div className="ns-frame-media">
               <StyleTile style={style} label={ts.previewLabel} className="aspect-[4/3] w-full sm:aspect-[16/7]" />
