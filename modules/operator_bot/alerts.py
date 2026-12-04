@@ -24,8 +24,9 @@ words and SQLSTATEs only; "never recorded" is not an alert and never reads as fi
 
 The film spend watch rides the same kind (the paid test film's hard cap, docs/studio/S2_LIVE_TEST.md): per film with an
 open or recently settled segment, the KNOWN vendor dollars of its takes (a recorded usd_estimate, else quantity x the
-registry's figure, labelled an estimate) against NIGHTSHIFT_FILM_SPEND_WARN_USD (warn, ``film:spend:<film>:<line>``)
-and NIGHTSHIFT_FILM_SPEND_STOP_USD (critical, the same key with the stop line, naming runbook step 6's stop ladder), and
+registry's figure, labelled an estimate), plus what its failed calls would cost if the vendor billed what was asked (said
+apart from the known dollars, never relabelling them; analysis.film_spend_watched), against
+NIGHTSHIFT_FILM_SPEND_WARN_USD (warn, ``film:spend:<film>:<line>``) and NIGHTSHIFT_FILM_SPEND_STOP_USD (critical, the same key with the stop line, naming runbook step 6's stop ladder), and
 a warning ``film:spend_unrecorded:<film>`` when a line has no dollar figure at all, because the cap cannot be watched
 for it. Each once. It only reads: a person stops the film.
 
@@ -443,10 +444,30 @@ SPEND_BASIS_KEYS = {"recorded": "film.spend_recorded", "estimated": "film.spend_
 
 
 def spend_basis(lang: str, film: dict) -> views.Raw:
-    """How a film's dollars were arrived at, plus the lines that have none (never counted as 0)."""
+    """How a film's known dollars were arrived at, the failed calls kept apart from them (with what they would cost if the
+    vendor billed what was asked), and the lines that have no figure (never counted as 0)."""
     basis = t(lang, SPEND_BASIS_KEYS.get(film.get("basis"), "film.spend_nothing_known"))
+    failed = film.get("failed_estimate_usd")
+    if failed is not None:
+        basis += t(lang, "film.spend_failed_calls", n=film.get("failed_calls") or 0, usd=views.num(lang, failed, 2))
     extra = t(lang, "film.spend_unknown_lines", n=film["unknown"]) if film.get("unknown") else ""
     return views.Raw(basis + extra)
+
+
+def spend_judged(lang: str, film: dict) -> views.Raw:
+    """The words before "at or above the line": the lines are judged on the known dollars plus the failed calls' estimate
+    (analysis.film_spend_watched), so when there are failed calls that total is said, not only the known sum printed before."""
+    if film.get("failed_estimate_usd") is None:
+        return views.Raw(t(lang, "film.spend_judged_known"))
+    return views.Raw(t(lang, "film.spend_judged_with_failed", n=film.get("failed_calls") or 0,
+                       total=views.num(lang, analysis.film_spend_watched(film), 2)))
+
+
+def spend_watched_total(lang: str, film: dict) -> views.Raw:
+    """What a film was ranked by, when it is more than its known dollars (its failed calls' estimate added)."""
+    if film.get("failed_estimate_usd") is None:
+        return views.Raw("")
+    return views.Raw(t(lang, "film.spend_watched_total", total=views.num(lang, analysis.film_spend_watched(film), 2)))
 
 
 def _film_spend_alerts(ops: OperatorSources, now: datetime, lang: str) -> list[Alert]:
@@ -465,12 +486,14 @@ def _film_spend_alerts(ops: OperatorSources, now: datetime, lang: str) -> list[A
         if not fid:
             continue
         common = dict(film=_fid(fid), org=_fid(f.get("org_id")), usd=views.num(lang, f["usd"], 2),
-                      basis=spend_basis(lang, f), warn=views.num(lang, warn, 2), stop=views.num(lang, stop, 2))
-        if f["usd"] >= stop:
+                      basis=spend_basis(lang, f), judged=spend_judged(lang, f), warn=views.num(lang, warn, 2),
+                      stop=views.num(lang, stop, 2))
+        watched = analysis.film_spend_watched(f)
+        if watched >= stop:
             # CRITICAL: the next take could cross the owner's hard cap. The watch stops nothing: a person does.
             out.append(Alert("film", f"film:spend:{fid}:{usd_line(stop)}", "critical",
                              t(lang, "alert.film_spend_stop", **common)))
-        elif f["usd"] >= warn:
+        elif watched >= warn:
             out.append(Alert("film", f"film:spend:{fid}:{usd_line(warn)}", "warn",
                              t(lang, "alert.film_spend_warn", **common)))
         if f.get("unknown"):
