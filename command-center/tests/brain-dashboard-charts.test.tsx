@@ -97,7 +97,7 @@ describe("Brain charts use measured amounts", () => {
   it("keeps recent video headers and a single set of accessible values", () => {
     render(<I18nProvider locale="en">
       <BrainDashboard read={{ state: "ok", facts }} channel={{ state: "not_enabled" }}
-        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} researchHref={null} />
+        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} researchHref={null} videoHrefs={{}} />
     </I18nProvider>);
     const table = screen.getByRole("table", { name: "Recent workspace videos" });
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
