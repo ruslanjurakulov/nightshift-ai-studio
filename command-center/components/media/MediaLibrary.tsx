@@ -545,6 +545,7 @@ export function MediaLibrary({
       <button
         type="button"
         aria-disabled={retryingCurrentView || undefined}
+        aria-busy={retryingCurrentView || undefined}
         onClick={(event) => void retryRead(event.currentTarget)}
         className="btn-quiet min-h-11"
       >
@@ -1126,7 +1127,8 @@ export function MediaLibrary({
             <Images className="size-6" strokeWidth={1.5} />
           </span>
           <p className="m-0 max-w-[46ch] text-sm font-light leading-relaxed text-[var(--color-muted)]">{tm.empty}</p>
-          {notice && noticeLine}
+          {/* Always mounted (sr-only while empty): a live region added with its text is often not announced. */}
+          {noticeLine}
           <div className="flex flex-wrap items-center justify-center gap-3">
             {/* The other way in: what is made in Create lands here. Never a dead end, even where nothing can be uploaded. */}
             <Link href={channelPath("/create")} className={`${canUpload ? "btn-quiet" : "btn-primary"} inline-flex min-h-11 items-center px-4 text-sm`} data-testid="library-empty-create">

@@ -116,6 +116,14 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     expect(container.querySelector("[data-library-skeleton]")).toBeNull();
   });
 
+  it("keeps the empty library's live region on screen before any message, so the first one is announced", () => {
+    const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib([])} />));
+    const empty = container.querySelector("[data-library-empty]") as HTMLElement;
+    const live = empty.querySelector('[data-library-notice][role="status"]');
+    expect(live).not.toBeNull();
+    expect(live?.textContent).toBe("");
+  });
+
   it("a failed first read is an error, not an empty library", async () => {
     fetchMock.mockImplementationOnce(() => json({ error: "read_failed" }, 502));
     const { container } = render(withI18n(<MediaLibrary orgId={ORG} />));
@@ -131,6 +139,7 @@ describe("loading: a skeleton until the list arrives, never an empty state", () 
     retry.focus();
     fireEvent.click(retry);
     expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(retry.getAttribute("aria-busy")).toBe("true");
     expect(container.querySelector("[data-library-empty]")).toBeNull();
     await act(async () => {
       resolve(new Response(JSON.stringify(lib([asset("image", "recovered.png", 1)])), { status: 200 }));
