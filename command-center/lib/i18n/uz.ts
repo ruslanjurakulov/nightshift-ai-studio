@@ -4642,6 +4642,7 @@ export const uz: Dictionary = {
     noSigning: "Bu serverda oldindan koʻrish oʻchirilgan: MEDIA_URL_SECRET oʻrnatilmagan. Fayllar saqlanadi, lekin koʻrsatilmaydi.",
     noOrg: "Mediatekadan foydalanish uchun tashkilot oching yoki yarating.",
     readFailed: "Mediatekani hozir oʻqib boʻlmadi. Qayta urinish uchun sahifani yangilang.",
+    listReadFailed: "Mediatekani yuklab boʻlmadi.",
     empty: "Hozircha boʻsh. Rasm, video, audio fayl yoki subtitr yoʻlagini yuklang.",
     emptyCreate: "«Yaratish» boʻlimida biror narsa yarating",
     upload: "Fayl yuklash",
