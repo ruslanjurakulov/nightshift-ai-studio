@@ -1,5 +1,7 @@
 import "server-only";
 import { cache } from "react";
+import { readAgeState } from "@/lib/server/age";
+import { adultLock } from "@/lib/age";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
@@ -17,16 +19,27 @@ import { hideBlockedModelsHere } from "@/lib/server/geo";
  */
 export function creativeDb(supabase: SupabaseClient): CreativeDb {
   return {
-    async rpc(fn, args) {
-      const { data, error } = await supabase.rpc(fn, args);
+    async rpc(fn, args, headers) {
+      let call = supabase.rpc(fn, args);
+      for (const [k, v] of Object.entries(headers ?? {})) call = call.setHeader(k, v);
+      const { data, error } = await call;
       return { data, error };
     },
     async readJob(id) {
-      const { data, error } = await supabase.from("creative_jobs").select(JOB_COLUMNS).eq("id", id).maybeSingle();
+      // A Film Studio take's job (payer 'film', migration 0171) is the film's record, not a generation the person made here: it
+      // has no price of its own (the film's hold pays) and is cancelled with its film, so it reads as missing, like 0198's
+      // cancel_creative_job answers it.
+      const { data, error } = await supabase
+        .from("creative_jobs")
+        .select(JOB_COLUMNS)
+        .eq("id", id)
+        .neq("payer", "film")
+        .maybeSingle();
       return { data, error };
     },
     async listJobs(orgId, limit, capabilities) {
-      let query = supabase.from("creative_jobs").select(JOB_COLUMNS).eq("org_id", orgId);
+      // Never a film take's job: it would read as a 0-credit generation (rule 5) and offer a Cancel that is not the person's.
+      let query = supabase.from("creative_jobs").select(JOB_COLUMNS).eq("org_id", orgId).neq("payer", "film");
       // A Studio desk asks for its own tools: filtered in the query, so its newest
       // jobs are not crowded out of the page by another desk's.
       if (capabilities && capabilities.length > 0) query = query.in("capability", [...capabilities]);
@@ -41,6 +54,9 @@ export function creativeDb(supabase: SupabaseClient): CreativeDb {
         .select("started_at,finished_at")
         .eq("org_id", orgId)
         .eq("status", "completed")
+        // Not a film take's job: its time is not one generation's. A narration voices every scene in one job, and a clip's job
+        // runs on through the last-frame extraction and the library store, so either would stretch this model's estimate.
+        .neq("payer", "film")
         .not("started_at", "is", null)
         .not("finished_at", "is", null)
         .or(`routed_model.eq."${model}",and(routed_model.is.null,requested_model.eq."${model}")`)
@@ -53,14 +69,14 @@ export function creativeDb(supabase: SupabaseClient): CreativeDb {
 
 /** Signed in, and a client to act as them — or the answer to send instead. */
 export async function creativeSession(): Promise<
-  { ok: true; db: CreativeDb; defaultOrg: string | null } | { ok: false; result: CreativeResult }
+  { ok: true; db: CreativeDb; defaultOrg: string | null; userId: string } | { ok: false; result: CreativeResult }
 > {
   const user = await getUser();
   if (!user) return { ok: false, result: { status: 401, body: { error: "unauthorized" } } };
   const supabase = await createClient();
   if (!supabase) return { ok: false, result: { status: 503, body: { error: "not_configured" } } };
   const org = await getOrgContext();
-  return { ok: true, db: creativeDb(supabase), defaultOrg: org.current?.id ?? null };
+  return { ok: true, db: creativeDb(supabase), defaultOrg: org.current?.id ?? null, userId: user.id };
 }
 
 /**
@@ -71,7 +87,7 @@ export async function creativeSession(): Promise<
  * or a failed read is "nothing to pick", never a crash.
  */
 export async function loadStudioModels(orgId: string | null = null): Promise<StudioModel[]> {
-  return withLocks((await readStudioModels()) ?? [], orgId);
+  return withStudioModelLocks((await readStudioModels()) ?? [], orgId);
 }
 
 /**
@@ -80,7 +96,7 @@ export async function loadStudioModels(orgId: string | null = null): Promise<Stu
  * organization (or on a failed read) a `paid` model is not shown locked (unknown is not a refusal), while a plan-tier model is
  * refused for everyone and is shown so. The tool-availability marks read readStudioModels without locks, as before.
  */
-async function withLocks(models: StudioModel[], orgId: string | null): Promise<StudioModel[]> {
+export async function withStudioModelLocks(models: StudioModel[], orgId: string | null): Promise<StudioModel[]> {
   if (models.length === 0) return models;
   let purchased: boolean | null = null;
   if (orgId && models.some((m) => m.entitlement === "paid")) {
@@ -91,8 +107,11 @@ async function withLocks(models: StudioModel[], orgId: string | null): Promise<S
       purchased = null;
     }
   }
+  // 0192: a model whose maker's terms are 18+ is locked "for adults only" until this person confirmed they are 18 or older. Read only
+  // when such a model is listed; unknown (no migration, a failed read) is not a refusal, and the quote still decides.
+  const age = models.some((m) => m.adultOnly) ? await readAgeState() : "unknown";
   return models.map((m) => {
-    const lock = modelLock(m.entitlement, purchased);
+    const lock = modelLock(m.entitlement, purchased, m.preview) ?? adultLock(m, age);
     return lock ? { ...m, lock } : m;
   });
 }

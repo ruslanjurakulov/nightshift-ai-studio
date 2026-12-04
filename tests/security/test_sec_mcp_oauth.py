@@ -104,6 +104,9 @@ def db():
     d = Db(sec_db.build(admin, name))
     d.su("insert into auth.users (id, email) values (%s,'a@d3.io'),(%s,'b@d3.io'),(%s,'f@d3.io'),(%s,'op@d3.io')",
          [UA, UB, UF, UOP])
+    # 0196: a video run spends on Google, and these people make them: they have answered 18+, as real ones do.
+    with psycopg.connect(d.dsn, autocommit=True) as c:
+        sec_db.attest_adults(c, UA, UB, UF, UOP)
     d.su("insert into public.organizations (id, name, slug) values (%s,'A','org-a-d3'),(%s,'B','org-b-d3'),(%s,'F','org-f-d3'),(%s,'P','org-p-d3')",
          [ORG_A, ORG_B, ORG_F, ORG_P])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@d3.io','owner'),(%s,%s,'b@d3.io','owner'),"
@@ -523,8 +526,13 @@ def test_authorize_requires_pkce_s256_and_a_well_formed_challenge(db):
 def test_unknown_scopes_are_dropped_and_empty_means_all_offered(db):
     cid = client(db)
     assert begin(db, UA, cid, scope="videos:read nonsense admin")[0]["scopes"] == ["videos:read"]
-    assert sorted(begin(db, UA, cid, scope=None)[0]["scopes"]) == ["videos:create", "videos:publish", "videos:read"]
-    assert sorted(begin(db, UA, cid, scope="offline_access")[0]["scopes"]) == ["videos:create", "videos:publish", "videos:read"]
+    # Asking for nothing (or nothing known) is 0093's three. 0191's studio:create spends credits on generations, so it is granted
+    # only to a client that asks for it by name, never by default (Lens on 0191).
+    three = ["videos:create", "videos:publish", "videos:read"]
+    assert sorted(begin(db, UA, cid, scope=None)[0]["scopes"]) == three
+    assert sorted(begin(db, UA, cid, scope="offline_access")[0]["scopes"]) == three
+    if (sec_db.MIGRATIONS / "0191_mcp_oauth_creative.sql").exists():
+        assert "studio:create" in begin(db, UA, cid, scope="videos:read studio:create")[0]["scopes"]
 
 
 def test_the_consent_screen_data_names_the_workspace_and_the_limits(db):
@@ -852,8 +860,9 @@ def test_publishing_with_a_token_works_and_never_needs_the_apis_idempotency_tabl
 def test_parallel_publishes_of_one_video_to_one_target_make_one_live_request(db):
     # Without an idempotency key the unique index on live requests is the only guard: 8 parallel
     # calls (a retry storm) leave one queued request and answer the rest already_sending.
-    db.su("insert into public.videos (video_id, channel_id, title, slug, review_state, published_at, publish_state) "
-          "values ('vid-pub','chan-a','VP','sl-pub','approved', now(), 'uploaded')")
+    # 0205: an uploaded video carries the gate's stored verdict (0112 videos.gate_verdict), the one publish_request_refusal reads.
+    db.su("insert into public.videos (video_id, channel_id, title, slug, review_state, published_at, publish_state, gate_verdict) "
+          "values ('vid-pub','chan-a','VP','sl-pub','approved', now(), 'uploaded', '{\"allowed\": true, \"blocks\": []}'::jsonb)")
     db.su("insert into public.system_events (event_key, event, ts, video_id, channel_id) values ('pub-ok','publish.allowed', now(), 'vid-pub','chan-a')")
     db.su("insert into public.channels (channel_id, name, niche, status, org_id, agent_config, credential_ref) values "
           "('chan-a2','A2','tech','ACTIVE',%s,'{}','{\"verified_at\":\"2026-09-01\"}')", [ORG_A])
@@ -1240,6 +1249,25 @@ def test_replaying_the_migration_twice_changes_nothing(db):
     c = connect(db, UA)
     before = (db.su("select count(*) from public.oauth_grants")[0][0], db.su("select count(*) from public.oauth_tokens")[0][0],
               db.su("select pepper from public.oauth_settings")[0][0])
+    # 0192 (the adult gate) sits on 0094's oauth_create_video, 0147's api_create_video and 0170's api_request_download. 0093 has no
+    # drift guard and would silently put its own oauth_create_video back; 0147 and 0170 refuse. Off first, on again last.
+    adult = sec_db.MIGRATION_0192.exists()
+    if adult:
+        # 0196 sits on 0192's video bodies and 0198 on its film bodies, and 0192's rollback refuses them: off first, on again after.
+        # 0219 sits on 0192's (and 0191's) Studio doors, which 0192's rollback refuses: off first, on again last.
+        # 0215 sits on 0198's start_film and film_claim_segment, and 0198's rollback refuses it: off before 0198, on after it.
+        # 0208 sits on 0196's reroute_creative_job: off before 0196, on after it. 0218 sits on 0208's creative_price: off
+        # before 0208, on after it. 0224 sits on 0218's creative_price: off before 0218, on after it,
+        # and 0228 on 0224's: off before 0224, on after it.
+        # 0226 sits on 0093's api_begin, 0094's reserve_credits and request_download, 0147's oauth_ctx and 0192's bodies, and calls
+        # 0215's is_org_spender: off first of all, on again last. 0235 sits on 0218's film_price and 0215's film_resume_precheck,
+        # whose rollbacks refuse it: off before them, on again after them; 0236 sits on
+        # 0235's film_price, and 0239 on 0236's: off before them, on again after them.
+        with psycopg.connect(db.dsn) as connection:
+            sec_db.take_off_0259_params(connection)
+        sec_db.apply_files(db.dsn, [sec_db.ROLLBACK_0239, sec_db.ROLLBACK_0236, sec_db.ROLLBACK_0235, sec_db.ROLLBACK_0232, sec_db.ROLLBACK_0231, sec_db.ROLLBACK_0226, sec_db.ROLLBACK_0228, sec_db.ROLLBACK_0224, sec_db.ROLLBACK_0219, sec_db.ROLLBACK_0218,
+                                    sec_db.ROLLBACK_0215, sec_db.ROLLBACK_0208, sec_db.ROLLBACK_0198, sec_db.ROLLBACK_0196,
+                                    sec_db.ROLLBACK_0192])
     sec_db.apply_files(db.dsn, [path, path])
     after = (db.su("select count(*) from public.oauth_grants")[0][0], db.su("select count(*) from public.oauth_tokens")[0][0],
              db.su("select pepper from public.oauth_settings")[0][0])
@@ -1264,6 +1292,14 @@ def test_replaying_the_migration_twice_changes_nothing(db):
         sec_db.apply_files(db.dsn, [download])
         assert db.su("select position('video.download_request' in prosrc) > 0 from pg_proc "
                      "where oid = 'public.api_request_download(text,text,text,text,text,text)'::regprocedure")[0][0] is True
+    if adult:
+        # 0094 sits on 0093's oauth_create_video, and 0192 on 0094's: 0094 again (it has no guard and changes nothing else that
+        # 0093 replaced), then 0192.
+        sec_db.apply_files(db.dsn, [sec_db.MIGRATIONS / "0094_extra_credits_toggle.sql", sec_db.MIGRATION_0192,
+                                    sec_db.MIGRATION_0196, sec_db.MIGRATION_0198, sec_db.MIGRATION_0208,
+                                    sec_db.MIGRATION_0215, sec_db.MIGRATION_0218, sec_db.MIGRATION_0219, sec_db.MIGRATION_0224, sec_db.MIGRATION_0228,
+                                    sec_db.MIGRATION_0226, sec_db.MIGRATION_0231, sec_db.MIGRATION_0235, sec_db.MIGRATION_0236, sec_db.MIGRATION_0239, sec_db.MIGRATION_0259, sec_db.MIGRATION_0260])
+        assert db.su("select to_regprocedure('public.film_adult_refusals(uuid, uuid)') is not null")[0][0] is True
 
 
 # ── Lens-386A: PKCE is checked by the database, a limit of 0 is read-only for the operator too,

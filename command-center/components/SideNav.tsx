@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Ellipsis } from "lucide-react";
+import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
+import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { ICONS } from "@/components/navigation/navIcons";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { ALL_SECTIONS, CUSTOMER_RAIL, HOME, OPERATOR_TABS, navGroupsFor, operatorTabCurrent, tabsFor, type NavKey, type OperatorTab } from "@/lib/navigation";
+import { ALL_SECTIONS, customerTabbar, HOME, NIGHTSHIFT_AI_ENTRY, OPERATOR_TABS, navGroupsFor, operatorTabCurrent, tabsFor, type NavKey, type OperatorTab } from "@/lib/navigation";
 import { CustomerSidebar } from "@/components/shell/CustomerSidebar";
 import { useShell } from "@/components/shell/ShellContext";
 import { type AccountPlan } from "@/lib/account";
-import { Avatar } from "@/components/account/Avatar";
 import { nav as MNav } from "motion/react-m";
 import { Plate, SharedLayout } from "@/components/motion/SharedLayout";
+import { OwnerSectionLinks } from "@/components/owner-console/OwnerSectionLinks";
+import { legacyOwnerSection, type OwnerPrimaryKey } from "@/lib/owner-console/nav";
 
 /**
  * The app's primary navigation, as a left rail — icon + label, grouped.
@@ -42,8 +45,11 @@ export function useIsActive() {
   const pathname = usePathname();
   const section = "/" + pathname.split("/").slice(2).join("/");
   const group = tabsFor(pathname.split("/")[2] ?? "")?.rail;
-  return (href: string, key?: NavKey) =>
-    section === href || section.startsWith(href + "/") || (key !== undefined && key === group);
+  return (href: string, key?: NavKey) => {
+    // A rail entry can carry a query (Projects is /studio?shelf=projects): the section path has none, so match its path.
+    const bare = href.split("?")[0];
+    return section === bare || section.startsWith(bare + "/") || (key !== undefined && key === group);
+  };
 }
 
 function NavList({ operator, onNavigate }: { operator: boolean; onNavigate?: () => void }) {
@@ -92,11 +98,13 @@ function NavList({ operator, onNavigate }: { operator: boolean; onNavigate?: () 
  */
 export function SideNav({
   operator = false,
+  ownerMenu = false,
   email = null,
   avatarV = null,
   plan = null,
 }: {
   operator?: boolean;
+  ownerMenu?: boolean;
   /** For the customer sidebar's user card. */
   email?: string | null;
   /** The photo's version (avatar_v), or null for none. */
@@ -105,30 +113,21 @@ export function SideNav({
 }) {
   const pathname = usePathname();
   const path = useChannelPath();
-  // On Nightshift Studio the sidebar steps back to a 76px icon rail, so the canvas gets the width (one workspace).
   const studio = pathname === path("/studio");
+  if (operator && ownerMenu && !studio) return <OwnerToolNavigation section={legacyOwnerSection(pathname)} />;
   return (
     <>
-      {studio ? (
-        <StudioRail operator={operator} />
-      ) : (
-      <>
-      {/* Desktop rail. z-30 keeps it above a section panel's scrim (z-0) so the
-          nav stays bright and clickable while a panel is open — clicking a
-          section jumps straight there instead of the scrim closing to home. */}
-      {operator ? (
+      {operator && studio ? (
+        <StudioRail />
+      ) : operator ? (
         <aside className="sticky top-[72px] z-30 hidden h-[calc(100dvh-72px)] w-[236px] shrink-0 overflow-y-auto border-r border-[var(--color-border)] px-3 py-5 lg:block">
-          <NavList operator={operator} />
+          <NavList operator />
         </aside>
       ) : (
         <CustomerSidebar email={email} avatarV={avatarV} plan={plan} />
       )}
-      </>
-      )}
 
-      {/* A customer's phone: the five destinations as a bottom tab bar, Studio in
-          the middle and raised — where the thumb is, as phone apps do. */}
-      {!operator && <BottomBar email={email} avatarV={avatarV} />}
+      {!operator && <BottomBar />}
 
       {/* The owner's phone: the same bottom-bar idea, with the owner's five destinations. */}
       {operator && <OperatorBottomBar />}
@@ -136,32 +135,44 @@ export function SideNav({
   );
 }
 
-/**
- * The Studio's rail (the prototype's): the daily destinations as icon + short label, 76px wide, the current one marked
- * with the amber bar. The operator's ends in Admin (the page listing every section); a customer's is their five
- * destinations. From `lg` up; below that the bottom tab bar is the rail.
- */
-function StudioRail({ operator }: { operator: boolean }) {
+function OwnerToolNavigation({ section }: { section: OwnerPrimaryKey | null }) {
+  const { t } = useI18n();
+  const links = <OwnerSectionLinks nav={t.ownerConsole.nav} current={section} className="side-link whitespace-nowrap" detailed />;
+  return (
+    <>
+      <aside className="sticky top-[72px] z-30 hidden h-[calc(100dvh-72px)] w-[236px] shrink-0 overflow-y-auto border-r border-[var(--color-border)] px-3 py-5 lg:block">
+        <nav aria-label={t.ownerConsole.navLabel} data-owner-tool-nav><ul className="flex flex-col gap-0.5" role="list">{links}</ul></nav>
+      </aside>
+      <nav aria-label={t.ownerConsole.navLabel} data-owner-tool-nav className="overflow-x-auto border-b border-[var(--color-border)] px-2 py-1 lg:hidden">
+        <ul className="flex w-max gap-1" role="list">{links}</ul>
+      </nav>
+    </>
+  );
+}
+
+/** Compact operator shortcuts while working on the Studio canvas. */
+function StudioRail() {
   const { t } = useI18n();
   const path = useChannelPath();
   const isActive = useIsActive();
+  const current = useCustomerCurrent();
+  const { features } = useShell();
   const r = t.studioCanvas.rail;
-  const items: { href: string; key: NavKey; label: string }[] = operator
-    ? [
-        { href: HOME, key: "command", label: r.command },
-        { href: "/studio", key: "studio", label: r.studio },
-        { href: "/inbox", key: "inbox", label: r.inbox },
-        { href: "/analytics", key: "analytics", label: r.analytics },
-      ]
-    : CUSTOMER_RAIL.map((i) => ({ href: i.href, key: i.key, label: i.key in r ? r[i.key as keyof typeof r] : t.nav[i.key] }));
+  const items: { href: string; key: NavKey; label: string }[] = [
+    { href: HOME, key: "command", label: r.command },
+    { href: "/studio", key: "studio", label: r.studio },
+    ...(features.aiChat ? [{ ...NIGHTSHIFT_AI_ENTRY, label: r.nightshiftAi }] : []),
+    { href: "/inbox", key: "inbox", label: r.inbox },
+    { href: "/analytics", key: "analytics", label: r.analytics },
+  ];
   return (
-    <nav aria-label={r.label} className={operator ? "cv-rail is-operator" : "cv-rail"} data-studio-rail="">
-      <Link href={path(items[0].href)} className="cv-rail-logo" aria-label={t.brand.name} title={t.brand.name}>
+    <nav aria-label={r.label} className="cv-rail is-operator" data-studio-rail="">
+      <Link href={path(HOME)} className="cv-rail-logo" aria-label={t.brand.name} title={t.brand.name}>
         N
       </Link>
       {items.map(({ href, key, label }) => {
         const Icon = ICONS[key];
-        const active = isActive(href, key);
+        const active = key === "nightshiftAi" ? current === key : !(key === "studio" && current === "nightshiftAi") && isActive(href, key);
         return (
           <Link key={href} href={path(href)} aria-current={active ? "page" : undefined} title={t.nav[key]}>
             <Icon aria-hidden className="size-5" strokeWidth={1.8} />
@@ -170,40 +181,20 @@ function StudioRail({ operator }: { operator: boolean }) {
         );
       })}
       <span className="cv-rail-sp" />
-      {operator && (
-        <Link href={path(ALL_SECTIONS)} title={t.nav.allSections}>
-          <Ellipsis aria-hidden className="size-5" strokeWidth={1.8} />
-          <span className="cv-rail-label">{r.admin}</span>
-        </Link>
-      )}
+      <Link href={path(ALL_SECTIONS)} title={t.nav.allSections}>
+        <Ellipsis aria-hidden className="size-5" strokeWidth={1.8} />
+        <span className="cv-rail-label">{r.admin}</span>
+      </Link>
     </nav>
   );
 }
 
-/** Bottom order: Home, Channels, Studio (centre), Credits, Settings. Videos are a shelf of Studio now. */
-const BOTTOM_ORDER: readonly NavKey[] = ["home", "channels", "studio", "credits", "settings"];
-
-/**
- * The Settings tab is the account, as a profile tab is on Instagram: the
- * photo in a circle where the other tabs have a glyph, or the account's
- * initial when there is no photo (a neutral person when there is no e-mail).
- * The circle is decoration: the tab is still named "Settings", and neither
- * the e-mail nor the photo is in its name or title.
- */
-function AccountAvatar({ email, avatarV, active }: { email: string | null; avatarV: number | null; active: boolean }) {
-  return (
-    <span aria-hidden className={active ? "ns-tab-avatar is-current" : "ns-tab-avatar"}>
-      <Avatar email={email} version={avatarV} size={24} className="size-full!" />
-    </span>
-  );
-}
-
-function BottomBar({ email, avatarV }: { email: string | null; avatarV: number | null }) {
+function BottomBar() {
   const { t } = useI18n();
-  const isActive = useIsActive();
+  const current = useCustomerCurrent();
   const path = useChannelPath();
-  const items = navGroupsFor(false)[0]?.items ?? [];
-  const ordered = BOTTOM_ORDER.map((k) => items.find((i) => i.key === k)).filter((i) => i !== undefined);
+  const ordered = customerTabbar(useShell().features);
+  const pathname = usePathname();
   return (
     <SharedLayout id="customer-tabbar">
       {/* layoutRoot: the bar is fixed to the viewport, so the tab plate measures
@@ -213,31 +204,22 @@ function BottomBar({ email, avatarV }: { email: string | null; avatarV: number |
         aria-label={t.nav.menu}
         className="ns-tabbar fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className="mx-auto grid max-w-[520px] grid-cols-5 items-end px-2 pt-1">
+        <ul className="mx-auto grid max-w-[520px] auto-cols-fr grid-flow-col items-end px-2 pt-1">
           {ordered.map(({ href, key }) => {
-            const active = isActive(href, key);
+            const active = current === key;
             const Icon = ICONS[key];
-            const centre = key === "studio";
+            const label = t.nav[key];
+            const shortLabel = key === "studio" || key === "nightshiftAi" || key === "brain" ? t.studioCanvas.rail[key] : label;
             return (
-              <li key={key} className="flex justify-center">
-                <Link href={path(href)} aria-current={active ? "page" : undefined} className="ns-tab">
-                  {centre ? (
-                    // Studio, standing proud of the bar where the thumb is: the lit key.
-                    <span className="ns-tab-create">
-                      <Icon aria-hidden className="size-[22px]" strokeWidth={2.1} />
-                    </span>
-                  ) : (
-                    // The selection tint is one plate that slides to the tab you tap.
-                    <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>
-                      {active && <Plate id="tab-current" className="is-tab" />}
-                      {key === "settings" ? (
-                        <AccountAvatar email={email} avatarV={avatarV} active={active} />
-                      ) : (
-                        <Icon aria-hidden className="size-[19px]" strokeWidth={active ? 2.2 : 1.8} />
-                      )}
-                    </span>
-                  )}
-                  <span className="truncate">{centre ? t.shell.hubTab : t.nav[key]}</span>
+              <li key={key} className="flex min-w-0 justify-center">
+                <Link href={path(href)} onNavigate={key === "nightshiftAi" ? revealHiddenStudioAi : undefined}
+                  aria-current={active ? (pathname === path(href.split("?")[0]) ? "page" : "location") : undefined}
+                  className="ns-tab w-full min-w-0" aria-label={label}>
+                  <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>
+                    {active && <Plate id="tab-current" className="is-tab" />}
+                    <Icon aria-hidden className="size-[19px]" strokeWidth={active ? 2.2 : 1.8} />
+                  </span>
+                  <span className="truncate">{shortLabel}</span>
                 </Link>
               </li>
             );
@@ -258,7 +240,10 @@ function OperatorBottomBar() {
   const { t } = useI18n();
   const pathname = usePathname();
   const path = useChannelPath();
+  const { features } = useShell();
+  const studioCurrent = useCustomerCurrent();
   const current = operatorTabCurrent("/" + pathname.split("/").slice(2).join("/"));
+  const showAi = features.aiChat && pathname === path("/studio");
   const label: Record<OperatorTab["key"], string> = {
     home: t.ownerShell.tabHome,
     studio: t.ownerShell.tabStudio,
@@ -274,18 +259,22 @@ function OperatorBottomBar() {
         data-operator-tabbar=""
         className="ns-tabbar fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className="mx-auto grid max-w-[520px] grid-cols-5 items-end px-1 pt-1">
-          {OPERATOR_TABS.map(({ href, key, icon }) => {
-            const active = current === key;
+        <ul className="mx-auto grid max-w-[520px] auto-cols-fr grid-flow-col items-end px-1 pt-1">
+          {(showAi ? [
+            ...OPERATOR_TABS.slice(0, 2),
+            { ...NIGHTSHIFT_AI_ENTRY, key: "nightshiftAi", icon: "nightshiftAi" } as const,
+            ...OPERATOR_TABS.slice(2),
+          ] : OPERATOR_TABS).map(({ href, key, icon }) => {
+            const active = studioCurrent === "nightshiftAi" ? key === "nightshiftAi" : current === key;
             const Icon = icon === "sections" ? Ellipsis : ICONS[icon];
             return (
-              <li key={key} className="flex justify-center">
+              <li key={key} className="flex min-w-0 justify-center">
                 <Link href={path(href)} aria-current={active ? "page" : undefined} className="ns-tab w-full min-w-0">
                   <span className={active ? "ns-tab-icon ns-plate-host" : "ns-tab-icon"}>
                     {active && <Plate id="tab-current" className="is-tab" />}
                     <Icon aria-hidden className="size-[19px]" strokeWidth={active ? 2.2 : 1.8} />
                   </span>
-                  <span className="max-w-full truncate px-0.5">{label[key]}</span>
+                  <span className="max-w-full truncate px-0.5">{key === "nightshiftAi" ? t.studioCanvas.rail.nightshiftAi : label[key]}</span>
                 </Link>
               </li>
             );

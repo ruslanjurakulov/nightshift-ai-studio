@@ -17,6 +17,7 @@ import { cookies, headers } from "next/headers";
 import { FRAME_SRC_HEADER, VIEW_COOKIE, isFrameRequest, parseViewChoice, viewportWidthFor } from "@/lib/view-mode";
 import { ViewFrame } from "@/components/view-mode/ViewFrame";
 import { EmbedBridge } from "@/components/view-mode/EmbedBridge";
+import { DS_SKIN_CLASS, skinOnFor } from "@/lib/skin";
 
 export const metadata: Metadata = {
   title: "Nightshift Command Center",
@@ -31,7 +32,8 @@ export const metadata: Metadata = {
   // An explicit `icons` object also replaces Next's auto-generated links, so app/apple-icon.png is not linked on its
   // own: `apple` must be listed, or iOS "Add to Home Screen" finds no apple-touch-icon and draws a letter tile.
   icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/favicon.ico", sizes: "32x32" }],
+    // The SVG is cached as immutable. Bump its URL when the artwork changes.
+    icon: [{ url: "/icon.svg?v=2", type: "image/svg+xml" }, { url: "/favicon.ico", sizes: "32x32" }],
     apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
@@ -68,8 +70,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // cannot live in a frame leave it.
   const inFrame = isFrameRequest(requestHeaders.get("sec-fetch-dest"));
 
+  // ds-skin: the signed-in app in the approved navy/neon look (app/tokens.css). The public site has none, so it looks as it did
+  // before 20 November (owner, 2026-11-22). Decided from the middleware's header (lib/skin.ts) so the first paint is right;
+  // components/shell/AppSkin.tsx keeps it right across client navigation, which never re-renders this layout.
+  const skin = skinOnFor(requestHeaders) ? DS_SKIN_CLASS : undefined;
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} className={skin} suppressHydrationWarning>
       <head>
         {/* Apply the saved theme before first paint — prevents a flash of the
             wrong theme. Must run synchronously, ahead of the body. */}

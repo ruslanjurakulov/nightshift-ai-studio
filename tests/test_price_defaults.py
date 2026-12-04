@@ -56,6 +56,18 @@ EXPECTED_ESTIMATES = {
 
 #: Chargeable units left without a price ON PURPOSE, each with the reason.
 UNPRICED_ON_PURPOSE = {
+    # S10 (2026-11-20): hidden until a probe passes; the owner sets these rows in the database only (0194 / 0195 open a model
+    # only once its rows exist), so no price file in the repository names them.
+    "model_openai_gpt_image_2_6_sunburst_image": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_sunburst_image_low": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_sunburst_image_medium": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_sunburst_image_high": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_flare_image": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_flare_image_low": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_flare_image_medium": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_image_2_6_flare_image_high": "priced in the database only (S10); hidden until then",
+    "model_anthropic_claude_sonnet_5_5_request": "priced in the database only (S10); hidden until then",
+    "model_openai_gpt_6_luna_request": "priced in the database only (S10); hidden until then",
     "video_minute": "held back (Lens-380): publishes the public rate and starts paid runs; owner applies when ready",
     "reply_draft": "held back (Lens-380): the comment inbox is the last deploy step",
     "scene_regenerate": "held back (Lens-380): the worker and 0076/0085 first",
@@ -106,6 +118,7 @@ UNPRICED_ON_PURPOSE = {
     "model_ltx_2_3_fast_second_4k": "registry: first-party, terms-gated (terms_review_required: only consumer terms exist for Krea; the LTX licence bars resale or similar models) and unpriced; the owner prices it only after a person has settled the terms",
     "model_luma_uni_1_image": "registry: Luma first-party, terms-gated (written_consent_required, as Ray 3.2) and unpriced; the owner prices it only after Luma authorises resale in writing",
     "model_luma_uni_1_max_image": "registry: Luma first-party, terms-gated (written_consent_required, as Ray 3.2) and unpriced; the owner prices it only after Luma authorises resale in writing",
+    "model_grok_imagine_video_edit_second": "xAI edit: provider billing and SaaS terms are still under review",
     "model_generic_video_edit_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",
     "model_generic_video_reframe_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",
     "model_generic_video_remove_bg_second": "registry: video op (0100), unverified and gated; the owner sets a price when a probe has proven it",
@@ -149,7 +162,7 @@ UNPRICED_ON_PURPOSE = {
     "model_gemini_omni_1_1_flash_second_720p": "registry: Google first-party (Interactions API), terms-gated (terms_review_required: the Gemini API 18+ and consumer-use clauses and Google APIs Terms 4(a) are for the owner's lawyer) and unpriced; the owner prices it only after that",
     "model_gemini_omni_1_1_flash_second_1080p": "registry: Google first-party (Interactions API), terms-gated (terms_review_required: the Gemini API 18+ and consumer-use clauses and Google APIs Terms 4(a) are for the owner's lawyer) and unpriced; the owner prices it only after that",
     "model_gemini_omni_1_1_flash_second_4k": "registry: Google first-party (Interactions API), terms-gated (terms_review_required: the Gemini API 18+ and consumer-use clauses and Google APIs Terms 4(a) are for the owner's lawyer) and unpriced; the owner prices it only after that",
-    "model_gemini_nano_banana_2_1_image": "registry: Google first-party (Interactions API), terms-gated (terms_review_required: the Gemini API 18+ and consumer-use clauses and Google APIs Terms 4(a) are for the owner's lawyer) and unpriced; the owner prices it only after that",
+    "model_gemini_nano_banana_2_1_image": "registry: Google first-party (Interactions API); the owner cleared the Gemini API 18+ and consumer-use clauses on 2026-11-28 (terms_notes, migration 0238), Google APIs Terms 4(a) stays open (web_only), and it is unpriced and hidden: the owner prices it",
     "model_vidu_q3_pro_second": "registry: Vidu first-party, terms-gated (terms_review_required: Terms of Use clause 4 bars selling 'the Vidu-related technology' without Vidu's prior consent) and unpriced; the owner prices it only after Vidu has confirmed in writing",
     "model_vidu_q3_pro_second_540p": "registry: Vidu first-party, terms-gated (terms_review_required: Terms of Use clause 4 bars selling 'the Vidu-related technology' without Vidu's prior consent) and unpriced; the owner prices it only after Vidu has confirmed in writing",
     "model_vidu_q3_pro_second_720p": "registry: Vidu first-party, terms-gated (terms_review_required: Terms of Use clause 4 bars selling 'the Vidu-related technology' without Vidu's prior consent) and unpriced; the owner prices it only after Vidu has confirmed in writing",
@@ -175,8 +188,9 @@ UNPRICED_ON_PURPOSE = {
     "model_pika_pikaframes_second_1080p": "registry: Pika first-party, terms-gated (terms_review_required: ToS 5 bars resale outside the Plan, 7 requires visible attribution and lets Pika train on anonymised content) and unpriced; the owner prices it only after a person has decided",
     "model_kling_4_0_omni_edit_second": "registry: Kling first-party, registry-only (Character Studio sells it through migration 0137's own price table, never credit_prices) and terms-gated (terms_review_required: Terms of API Paid Service 3.3); unpriced until Kling answers in writing",
     "model_seedance_2_5_edit_second": "registry: ByteDance first-party, registry-only (Character Studio sells it through migration 0137's own price table, never credit_prices) and terms-gated (written_consent_required); unpriced until BytePlus authorises resale in writing",
-    "model_sonilo_music_second": "registry: Sonilo first-party, registry-only (the database has no music capability yet) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
-    "model_sonilo_video_music_second": "registry: Sonilo first-party, registry-only (the database has no music capability yet) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
+    "model_sonilo_music_second": "registry: Sonilo first-party, synced dark since 0228 (hidden; the database knows music) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
+    "model_sonilo_video_music_second": "registry: Sonilo first-party, registry-only (the database has no video_music capability yet) and terms-gated (terms_review_required: ToS 4 bars a competing product, 12.2 needs written consent for uses not expressly allowed, and uploads train Sonilo's models with no opt-out) and unpriced; the owner prices it only after Sonilo has answered in writing",
+    "model_google_lyria_3_5_request": "registry: Google Lyria 3.5 (Gemini API, paid tier, '$0.08 per song'), terms-gated (terms_review_required: 18+, available regions, Google APIs Terms 4(a)) and synced dark since 0228 (music in the database, quantity 1 per request; the row is hidden); unpriced until a paid probe passes, a vocal-activity check exists and the owner signs the legal text (S6, BR-L-210)",
     "model_grounded_image_1_0_image": "registry: Meta Muse Image first-party, terms-gated (terms_review_required: no requester-country signal for the Geographic Use Policy, the 18+ gate first, ToS 7 bars Meta names) and unpriced; not on sale",
     "model_ideogram_4_5_image": "registry: Ideogram 4.5, an operator-only trial (0139 operator_preview, priced by 0153 at the vendor's list per tier, an estimate the owner read 2026-11-13); nothing on sale, the owner sets the price",
     "model_ideogram_4_5_image_low": "registry: Ideogram 4.5, an operator-only trial (0139 operator_preview, priced by 0153 at the vendor's list per tier, an estimate the owner read 2026-11-13); nothing on sale, the owner sets the price",
@@ -349,16 +363,19 @@ class PriceDefaultsFile(unittest.TestCase):
         self.assertIn("'scene_regenerate_clip_' ||", (MIGRATIONS / "0076_scene_regenerate.sql").read_text())
 
     def test_quality_tiers_match_what_the_registry_sells(self):
-        # The gated, unpriced grok tiers and the operator-only Ideogram 4.5 trial are not ones the registry SELLS; every other
-        # tier must still be priced.
+        # The gated, unpriced grok tiers, the operator-only Ideogram 4.5 trial and the hidden GPT Image 2.6 tiers (priced in the
+        # database only, S10) are not ones the registry SELLS; every other tier must still be priced.
         tiers = {u for u, _ in _registry_units().items() if re.search(r"_image_(low|medium|high)$", u)} \
-            - {u for u in UNPRICED_ON_PURPOSE if u.startswith(("model_grok_imagine_", "model_ideogram_4_5_"))}
+            - {u for u in UNPRICED_ON_PURPOSE
+               if u.startswith(("model_grok_imagine_", "model_ideogram_4_5_", "model_openai_gpt_image_2_6_"))}
         all_tiers = {u for u, _ in _registry_units().items() if re.search(r"_image_(low|medium|high)$", u)}
         self.assertEqual(all_tiers - tiers, {"model_grok_imagine_image_2_0_image_low",
                                              "model_grok_imagine_image_2_0_image_medium",
                                              "model_ideogram_4_5_image_low", "model_ideogram_4_5_image_medium",
-                                             "model_ideogram_4_5_image_high"},
-                         "only the gated grok tiers and the Ideogram 4.5 trial may be left out of the sold-tier check")
+                                             "model_ideogram_4_5_image_high",
+                                             *(f"model_openai_gpt_image_2_6_{v}_image_{q}" for v in ("sunburst", "flare")
+                                               for q in ("low", "medium", "high"))},
+                         "only the gated grok tiers, the Ideogram 4.5 trial and the hidden GPT Image 2.6 tiers may be left out")
         self.assertEqual(len(tiers), 9)
         self.assertTrue(tiers <= {r["unit"] for r in self.rows})
 

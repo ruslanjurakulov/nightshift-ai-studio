@@ -381,8 +381,13 @@ def test_save_and_archive_are_refused_once_the_film_has_left_draft(db, a, status
     db.su("update public.films set status = %s where id = %s", [status, fid])
     assert err(lambda: db.save(a.editor, fid, 1, {"title": "Too late"}))[:2] == ("NS409", "film_not_editable")
     assert err(lambda: db.save(a.owner, fid, 1, {"scenes": scenes(1)}))[:2] == ("NS409", "film_not_editable")
-    assert err(lambda: db.archive(a.owner, fid))[:2] == ("NS409", "film_not_editable")
     assert db.read(a.viewer, fid)["editable"] is False
+    if status in ("paused", "cancelled"):
+        # 0215 (switch-on gate G1): a film that stopped (paused) or was stopped (cancelled) may be put away; nothing else may.
+        assert db.archive(a.owner, fid)["film"]["status"] == "archived"
+        assert [e[0] for e in db.events(fid)] == ["created", "archived"]
+        return
+    assert err(lambda: db.archive(a.owner, fid))[:2] == ("NS409", "film_not_editable")
     assert [e[0] for e in db.events(fid)] == ["created"]
 
 
@@ -488,7 +493,7 @@ def test_two_creates_at_once_with_one_key_make_one_film(db, a):
     ({"title": ""}, "invalid_params", "title must not be empty"),
     ({"title": "​⁠ "}, "invalid_params", "title must not be empty"),
     ({"title": "t" * 121}, "invalid_params", "title"),
-    ({"target_seconds": 59}, "invalid_params", "target_seconds"),
+    ({"target_seconds": 9}, "invalid_params", "target_seconds"),  # 0198: a film targets 10-1200 s (0166 said 60)
     ({"target_seconds": 1201}, "invalid_params", "target_seconds"),
     ({"source_text": "s" * 2001}, "invalid_params", "at most 2000"),
     ({"language": "de"}, "invalid_params", "language"),
@@ -720,6 +725,9 @@ def test_archived_films_count_toward_the_organizations_total_of_five_hundred(db)
 
 @pytest.mark.parametrize("bucket,limit", [("create", 30), ("save", 240), ("archive", 60)])
 def test_each_film_call_is_rate_limited_in_the_database_per_person(db, a, bucket, limit):
+    # The allowance is spent in this hour's window and the next call is its own transaction: across the hour it would start a fresh
+    # window and go through (sec_db.one_rate_window; the same shape failed test_start_is_rate_limited_in_the_database at the hour).
+    sec_db.one_rate_window(db.dsn, 3600)
     fid = db.create(a.editor, a.org)["film"]["id"]
     calls = {"create": lambda who: db.create(who, a.org),
              "save": lambda who: db.save(who, fid, 1, {"title": "Rate"}),
@@ -805,7 +813,9 @@ AUTH_COLUMNS = {
                    "error_code", "error", "created_at", "updated_at", "finished_at",
                    # 0171 grants the take's money on purpose: the line the person confirmed and what it was charged.
                    "segment_id", "credit_unit", "unit_credits", "quantity", "minimum_credits", "confirmed_credits", "charged_credits",
-                   "charge_basis", "output_seconds"},
+                   "charge_basis", "output_seconds",
+                   # 0246 grants a running take's vendor percent and status word: no prompt, error, task id or money can be in them.
+                   "progress", "vendor_state", "progress_at"},
     "film_events": {"id", "film_id", "org_id", "scene_id", "actor", "actor_role", "event", "detail", "created_at"},
 }
 
@@ -953,12 +963,15 @@ def test_reapplying_the_migration_changes_nothing(db, a):
 def test_the_migration_refuses_a_body_or_a_table_that_is_not_its_own(db):
     text = MIGRATION.read_text(encoding="utf-8")
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        # 0198 replaces 0166's film_limits (10-second films), which 0166's guard refuses: off first, inside the transaction.
+        sec_db.take_off_0198(c)
         c.execute("create or replace function public.film_is_editable(p_status text) returns boolean "
                   "language sql immutable set search_path = public, pg_temp as $$ select true $$")
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
         assert "film_is_editable(text) with a body that is not this file's" in str(e.value)
         c.rollback()
+        sec_db.take_off_0198(c)
         c.execute("alter table public.film_events rename column actor_role to role_of_actor")
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
@@ -989,8 +1002,19 @@ def test_the_rollback_refuses_while_films_exist_then_takes_everything_out_and_01
         c.rollback()
         sec_db.take_off_0171(c)
         c.execute(_rollback_text(override=True))
-        gone = c.execute("select count(*) from pg_class where relnamespace = 'public'::regnamespace and relname like 'film%'").fetchone()[0]
-        assert gone == 0
+        # 0257 disables the handoff before 0171 is removed and retains the independent Editor's source and request records.
+        # Exempt only those two relations and their indexes from the Film catalog check.
+        remaining = c.execute("""
+            select r.relname from pg_class r
+            left join pg_index i on i.indexrelid = r.oid
+            join pg_class owner on owner.oid = coalesce(i.indrelid, r.oid)
+            where r.relnamespace = 'public'::regnamespace and r.relname like 'film%'
+              and owner.relname not in ('film_editor_cuts', 'film_editor_import_requests')
+        """).fetchall()
+        assert remaining == []
+        assert c.execute("select to_regclass('public.film_editor_cuts') is not null, "
+                         "to_regclass('public.film_editor_import_requests') is not null, "
+                         "to_regprocedure('public.get_film_editor_cut(uuid,uuid,uuid)') is null").fetchone() == (True, True, True)
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         assert c.execute("select count(*) from public.films").fetchone()[0] == 0
         assert c.execute("select has_function_privilege('authenticated', 'public.save_film(uuid, integer, jsonb)', 'execute')").fetchone()[0]

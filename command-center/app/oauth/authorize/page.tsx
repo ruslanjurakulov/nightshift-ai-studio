@@ -7,7 +7,6 @@ import { isSupabaseConfigured } from "@/lib/config";
 import { getUser } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
 import { fmt } from "@/lib/i18n/core";
-import { NotConfigured } from "@/components/NotConfigured";
 import { AppName, withParts } from "@/components/oauth/AppName";
 import { ConsentForm } from "@/components/oauth/ConsentForm";
 import { OAuthNotice, OAuthShell } from "@/components/oauth/OAuthShell";
@@ -40,9 +39,16 @@ type Raw = Record<string, string | string[] | undefined>;
  * /oauth/decision with a single-use secret made here, for this person.
  */
 export default async function AuthorizePage({ searchParams }: { searchParams: Promise<Raw> }) {
-  if (!isSupabaseConfigured) return <NotConfigured />;
-  const raw = await searchParams;
   const { t, locale } = await getDictionary();
+  // Not the app's <NotConfigured />: that is client code on the full dictionary, which this public page would then ship
+  // to every visitor (and which cannot render under the public slice this page is given).
+  if (!isSupabaseConfigured)
+    return (
+      <OAuthShell title={t.notConfigured.title}>
+        <OAuthNotice tone="warn">{t.notConfigured.badge}</OAuthNotice>
+      </OAuthShell>
+    );
+  const raw = await searchParams;
   const o = t.oauth;
 
   const user = await getUser();
@@ -107,7 +113,12 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   }
 
   const where = describeRedirect(view.redirectUri);
-  const scopeText: Record<string, string> = { "videos:read": o.scopeRead, "videos:create": o.scopeCreate, "videos:publish": o.scopePublish };
+  const scopeText: Record<string, string> = {
+    "videos:read": o.scopeRead,
+    "videos:create": o.scopeCreate,
+    "videos:publish": o.scopePublish,
+    "studio:create": o.scopeStudio,
+  };
   return (
     <OAuthShell title={withParts(o.title, { app: <AppName name={view.clientName} /> })}>
       <p className="st-body mt-3 [overflow-wrap:anywhere]">{withParts(o.lead, { app: <AppName name={view.clientName} /> })}</p>
@@ -134,7 +145,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         <section className="fl-card" aria-labelledby="oauth-can">
           <h2 id="oauth-can" className="fl-q">{o.canTitle}</h2>
           <ul className="flex flex-col gap-3">
-            {view.scopes.map((s) => (
+            {view.scopes.filter((s) => s !== "studio:create").map((s) => (
               <li key={s} className="flex items-start gap-3 text-base leading-snug">
                 <Check aria-hidden className="mt-0.5 size-5 shrink-0 text-[var(--color-ok)]" />
                 <span>{scopeText[s] ?? s}</span>
@@ -145,7 +156,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
             <strong className="font-semibold text-[var(--ns-text)]">{o.cannotTitle}</strong> {o.cannot}
           </p>
           {/* Free can approve since 0147: say up front that credits, not the plan, are what this app's videos need. */}
-          {!view.exempt && view.scopes.includes("videos:create") && <p className="fl-hint">{o.creditsNote}</p>}
+          {!view.exempt && (view.scopes.includes("videos:create") || view.scopes.includes("studio:create")) && <p className="fl-hint">{o.creditsNote}</p>}
         </section>
 
       <ConsentForm
@@ -154,7 +165,10 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         locale={locale}
         defaultLimit={view.defaultLimit}
         maxLimit={view.maxLimit}
+        offerStudio={view.scopes.includes("studio:create")}
         text={{
+          studioOptIn: o.studioOptIn,
+          studioOnly: o.studioOnly,
           limitLabel: o.limitLabel,
           limitHint: fmt(o.limitHint, { max: new Intl.NumberFormat(locale).format(view.maxLimit) }),
           limitInvalid: fmt(o.limitInvalid, { max: new Intl.NumberFormat(locale).format(view.maxLimit) }),
@@ -169,6 +183,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
           sessionEnded: o.sessionEnded,
           tooManyConnections: o.tooManyConnections,
           tooManyToday: o.tooManyToday,
+          notAMember: o.notAMember,
         }}
       />
       </div>

@@ -68,6 +68,8 @@ export const PUBLIC_PAGE_PATHS = [
   "/terms",
   // The Refund Policy (lib/public-paths.ts REFUND_PATH).
   "/refund",
+  // The data deletion instructions (lib/public-paths.ts DATA_DELETION_PATH).
+  "/data-deletion",
   // The referral programme's terms (lib/public-paths.ts REFERRAL_PATH).
   "/referral",
   // Trust and safety (lib/public-paths.ts TRUST_PATH).
@@ -87,6 +89,10 @@ export const FONT_FILES = [
   "/fonts/onest-latin-ext-v1.woff2",
   "/fonts/onest-cyrillic-v1.woff2",
   "/fonts/onest-cyrillic-ext-v1.woff2",
+  "/fonts/unbounded-latin-v1.woff2",
+  "/fonts/unbounded-latin-ext-v1.woff2",
+  "/fonts/unbounded-cyrillic-v1.woff2",
+  "/fonts/unbounded-cyrillic-ext-v1.woff2",
 ] as const;
 
 /** The subset that cannot collide with the media file route's own headers. */

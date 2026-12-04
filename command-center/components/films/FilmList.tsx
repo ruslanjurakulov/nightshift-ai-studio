@@ -9,12 +9,13 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { STUDIO_PROJECTS } from "@/lib/navigation";
-import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
+import { filmStudioStrings } from "@/lib/i18n/film-studio";
+import { lengthText as lengthFor } from "@/components/films/lengthText";
 import {
   CREATE_LIMITS,
   FILM_ASPECTS,
   FILM_LANGUAGES,
-  TARGET_MINUTES,
+  TARGET_SECONDS,
   clock,
   filmsApi,
   newIdempotencyKey,
@@ -25,6 +26,19 @@ import {
   type SourceKind,
 } from "@/lib/films";
 import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
+import "./films.css";
+
+// Browser UI preference only: no project IDs, records or draft content.
+const PROJECTS_VIEW_KEY = "ns.studio.projects.view.v1";
+type ProjectsView = "open" | "archived";
+function rememberedProjectsView(): ProjectsView {
+  try { return window.localStorage.getItem(PROJECTS_VIEW_KEY) === "archived" ? "archived" : "open"; }
+  catch { return "open"; }
+}
+function rememberProjectsView(view: ProjectsView) {
+  try { window.localStorage.setItem(PROJECTS_VIEW_KEY, view); }
+  catch { /* A blocked browser preference never blocks the list. */ }
+}
 
 export type FilmListInitial = { state: "ok"; films: FilmListItem[] } | { state: "not_available" } | { state: "failed" };
 
@@ -56,22 +70,35 @@ export function FilmList({
   const { locale } = useI18n();
   const t = filmStudioStrings(locale);
   const path = useChannelPath();
-  const [view, setView] = useState<"open" | "archived">("open");
+  const [view, setView] = useState<ProjectsView>("open");
   const [state, setState] = useState<FilmListInitial | { state: "loading" } | { state: "error"; error: FilmError }>(initial);
   const [composing, setComposing] = useState(false);
   const newKey = useRef<HTMLButtonElement>(null);
 
-  const load = useCallback(async (which: "open" | "archived") => {
+  const listRequest = useRef(0);
+  const load = useCallback(async (which: ProjectsView) => {
+    const request = ++listRequest.current;
     setState({ state: "loading" });
     const r = await filmsApi().list(which === "archived");
+    if (request !== listRequest.current) return;
     if (r.ok) setState({ state: "ok", films: r.data });
     else if (r.error === "not_available") setState({ state: "not_available" });
     else setState({ state: "error", error: r.error });
   }, []);
 
-  const pick = (which: "open" | "archived") => {
+  useEffect(() => {
+    if (initial.state === "not_available") return;
+    const remembered = rememberedProjectsView();
+    if (remembered === "archived") {
+      setView(remembered);
+      void load(remembered);
+    }
+  }, [initial.state, load]);
+
+  const pick = (which: ProjectsView) => {
     if (which === view) return;
     setView(which);
+    rememberProjectsView(which);
     void load(which);
   };
 
@@ -113,15 +140,13 @@ export function FilmList({
       {!canEdit && <FilmNote tone="human" text={t.list.readOnly} />}
 
       {composing && canEdit && (
-        <NewProject
-          t={t}
+        <NewFilmProject
           channel={channel}
           onCancel={() => {
             setComposing(false);
             requestAnimationFrame(() => newKey.current?.focus());
           }}
           onCreated={() => setComposing(false)}
-          hrefFor={(id) => path(`${STUDIO_PROJECTS}/${id}`)}
         />
       )}
 
@@ -193,26 +218,26 @@ const charCount = (s: string) => [...s].length;
  * after a lost answer makes one draft), and dropped as soon as anything in the form changes (so a changed request is never refused
  * as a conflict of the old one).
  */
-function NewProject({
-  t,
+export function NewFilmProject({
+  initialTopic = "",
   channel,
   onCancel,
   onCreated,
-  hrefFor,
 }: {
-  t: FilmStudioDictionary;
+  initialTopic?: string;
   channel: { id: string; name: string } | null;
-  onCancel: () => void;
+  onCancel: (source: string) => void;
   onCreated: () => void;
-  hrefFor: (id: string) => string;
 }) {
   const { locale } = useI18n();
+  const t = filmStudioStrings(locale);
+  const path = useChannelPath();
   const router = useRouter();
   const id = useId();
-  const [kind, setKind] = useState<SourceKind>("topic");
-  const [source, setSource] = useState("");
+  const [kind, setKind] = useState<SourceKind>(() => charCount(initialTopic) > CREATE_LIMITS.max_topic_chars ? "script" : "topic");
+  const [source, setSource] = useState(initialTopic);
   const [title, setTitle] = useState("");
-  const [minutes, setMinutes] = useState<number>(5);
+  const [seconds, setSeconds] = useState<number>(300);
   const [language, setLanguage] = useState<FilmLanguage>((FILM_LANGUAGES as readonly string[]).includes(locale) ? (locale as FilmLanguage) : "en");
   const [aspect, setAspect] = useState<FilmAspect>("16:9");
   const [busy, setBusy] = useState(false);
@@ -249,14 +274,16 @@ function NewProject({
       title: title.trim(),
       language,
       aspect,
-      target_seconds: minutes * 60,
+      target_seconds: seconds,
       channel_id: channel?.id ?? null,
       idem: idem.current,
     });
+    // A workspace change unmounts the composer while its draft request can still finish.
+    if (!first.current) return;
     if (r.ok) {
       idem.current = null;
       onCreated();
-      router.push(hrefFor(r.data.film.id));
+      router.push(path(`${STUDIO_PROJECTS}/${r.data.film.id}`));
       return;
     }
     setBusy(false);
@@ -326,10 +353,10 @@ function NewProject({
         </div>
         <div className="fs-field">
           <label htmlFor={`${id}-len`}>{t.create.lengthLabel}</label>
-          <select id={`${id}-len`} className="ns-field" value={minutes} onChange={(e) => changed(setMinutes)(Number(e.target.value))}>
-            {TARGET_MINUTES.map((m) => (
-              <option key={m} value={m}>
-                {fmt(t.create.minutes, { n: m })}
+          <select id={`${id}-len`} className="ns-field" value={seconds} onChange={(e) => changed(setSeconds)(Number(e.target.value))}>
+            {TARGET_SECONDS.map((s) => (
+              <option key={s} value={s}>
+                {lengthFor(t, s)}
               </option>
             ))}
           </select>
@@ -367,7 +394,7 @@ function NewProject({
         <button type="submit" className="btn-primary min-h-11 px-4 text-sm" disabled={busy} aria-disabled={busy || undefined} data-testid="fs-create">
           {busy ? t.create.submitting : t.create.submit}
         </button>
-        <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={onCancel} disabled={busy}>
+        <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => onCancel(source)} disabled={busy}>
           {t.create.cancel}
         </button>
         <span className="fs-small">{t.create.spendsNothing}</span>

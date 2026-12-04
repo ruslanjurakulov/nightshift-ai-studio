@@ -1,6 +1,8 @@
+import { ownerToolFromChannelUrl } from "@/lib/owner-console/tool-routes";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { SideNav } from "@/components/SideNav";
+import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
 import { NeuralBackdrop } from "@/components/NeuralBackdrop";
 import { Header } from "@/components/Header";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -42,11 +44,14 @@ import { AppProviders } from "@/components/AppProviders";
 import { getDictionary, getLocale } from "@/lib/i18n/server";
 import { MotionProvider } from "@/components/motion/MotionProvider";
 import { FlashNotice } from "@/components/account/FlashNotice";
+import { AppSkin } from "@/components/shell/AppSkin";
 import { SkipLink } from "@/components/shell/SkipLink";
 import { adsFactoryEnabled } from "@/lib/adsFactory/flag";
 import { characterStudioEnabled } from "@/lib/characterStudio/model";
-import { filmStudioListed, filmStudioMode } from "@/lib/server/films";
+import { filmStudioListed, filmStudioMode, filmStudioViewerOn } from "@/lib/server/films";
 import { ShellOffsets } from "@/components/shell/ShellOffsets";
+import { OWNER_MODE_COOKIE, ownerFrame } from "@/lib/owner-mode";
+import { isPlatformOwner } from "@/lib/server/owner-view";
 import { GlassPointer } from "@/components/ui/GlassPointer";
 import "./app-redesign.css";
 import "./app-pages-1.css";
@@ -121,6 +126,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Strict `enforce`: an admin with no authenticator opens only /security. Only a path KNOWN to be elsewhere is
   // redirected (an unknown path is never a reason to loop), and the middleware already did the same for requests it saw.
   if (mfa === "enrol_only" && path && !isEnrolOnlyPath(path)) redirect(ENROL_PATH);
+  // Owner mode (lib/owner-mode.ts): which frame the operator is DRAWN in. The cookie counts only once the server said
+  // "operator"; the role and MFA decisions above still govern access.
+  // The account switcher (User / Owner) is the platform OWNER's: an admin who is not the owner has no Owner account, and a
+  // customer is never asked (no lookup). Decided by the database's own answer (lib/server/owner-view), never by the cookie.
+  const ownerAccount = operator ? await isPlatformOwner() : false;
+  const frame = ownerFrame(operator, (await cookies()).get(OWNER_MODE_COOKIE)?.value, ownerAccount);
+  const ownerCommand = ownerAccount && frame && mfa !== "enrol_only";
+  if (path && ownerCommand) {
+    const detail = ownerToolFromChannelUrl(path, headerStore.get(SEARCH_HEADER) ?? "");
+    if (detail) redirect(detail);
+  }
   const { t: tt } = await getDictionary();
   if (path) {
     const to = appRedirect({
@@ -139,7 +155,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // The customer sidebar's width is a per-browser preference (a cookie mirrored from localStorage), read here so the
   // first frame is already the right width.
   const sidebarCollapsed = isSidebarCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);
-
   // Credits in the header, for an organization that pays. The operator's own
   // (default) organization is exempt and shows none; so does a database
   // without migration 0020 — never a made-up zero.
@@ -151,6 +166,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // When the balance was read, so the header's live store (lib/credits-live) never trades a fresher reading of its own for this one.
   let creditsReadAt: string | null = null;
   let plan: AccountPlan | null = null;
+  // Film Studio under `on` is listed by the open workspace's own switch (org_film_settings, 0198), in the every-channel roll-up too:
+  // the pages and routes behind the entry check that workspace. Started here beside the reads below; it never rejects (an unknown
+  // switch is "off").
+  const filmMode = filmStudioMode();
+  const filmOrgOnRead = filmStudioViewerOn(filmMode);
   // Which Studio tools have a model on sale (lib/server/tool-availability.ts): the sidebar, the desk bar, Home and Presets mark the
   // rest "Not available yet" instead of linking to a form that has nothing to pick. Started here so it runs beside the credit reads
   // below (it never rejects: a failure is "unknown"); one read, shared with the page (React cache).
@@ -171,11 +191,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     plan = { kind: "exempt" };
   }
   const tools = await toolsRead;
+  const filmOrgOn = await filmOrgOnRead;
   // The DB-IP credit (docs/GEO_BLOCK.md), once for the whole signed-in app: since the availability marks above, every page's shell is
   // shaped by the country filter (readStudioModels -> hideBlockedModelsHere), not only the few pages that drew it. It renders nothing
   // while no model has a country list.
   const geo = (
-    <div className="mt-10">
+    // app-geo-credit: on a full-height screen (the Studio canvas) it is a small right-aligned line under the page, not a stray one
+    // at its foot (components/studio-canvas/studio-canvas.css).
+    <div className="app-geo-credit mt-10">
       <GeoAttribution label={tt.create.geoAttribution} />
     </div>
   );
@@ -199,13 +222,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       scope={scope}
       email={email}
       avatarV={avatarV}
-      operator={operator}
+      operator={frame}
       plan={plan}
     />
   );
 
   return (
     <AppProviders locale={await getLocale()}>
+      <AppSkin />
       <FlashNotice />
       <SessionEndedBar />
       {/* The motion kit's engine for the signed-in app (docs/design/MOTION.md):
@@ -214,8 +238,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <MotionProvider>
       <NavigationProvider channelNames={channelNames}>
         {/* The optional sections' switches are read HERE, on the server, per request: the navigation lists Ads only while its switch is on. */}
-        <ShellProvider operator={operator} features={{ adsFactory: adsFactoryEnabled(), characterStudio: characterStudioEnabled(), filmStudio: filmStudioListed(filmStudioMode(), operator) }} tools={tools}>
-        <SidebarProvider initialCollapsed={!operator && sidebarCollapsed}>
+        {/* Drawn as the account in view: the owner's User account lists only what a customer's would (Film Studio's admins-only
+            beta included); every page and route still checks the real role. */}
+        <ShellProvider operator={frame} ownerSwitch={ownerAccount} features={{ adsFactory: adsFactoryEnabled(), characterStudio: characterStudioEnabled(), filmStudio: filmStudioListed(filmMode, frame, filmOrgOn), aiChat: aiChatOpenFor(org.supported ? org.current?.id : null, aiChatEnv()) }} tools={tools}>
+        <SidebarProvider initialCollapsed={!frame && sidebarCollapsed}>
           <div className="app-shell atmos relative flex min-h-svh flex-col">
             {/* First stop in the tab order: past the sidebar, the top bar and the tab bar to the page. */}
             <SkipLink />
@@ -223,12 +249,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {/* One delegated listener for every glass key's pointer highlight (app-glass.css). */}
             <GlassPointer />
             <NeuralBackdrop dim />
-            {operator ? (
+            {frame ? (
               <div className="relative z-10 flex min-h-svh flex-col">
                 <AdminMfaBanner action={operator ? mfa : "allow"} t={tt.mfa} path={path} />
                 {header}
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                  <SideNav operator />
+                  <SideNav operator ownerMenu={ownerCommand} />
                   {/* The operator's phone has its bottom tab bar too (SideNav): the page keeps its end above it. */}
                   <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
                 </div>
@@ -241,12 +267,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="relative z-10 flex min-h-svh">
                 <SideNav email={email} avatarV={avatarV} plan={plan} />
                 <div className="flex min-w-0 flex-1 flex-col">
+                  {/* The operator in the customer's frame (Owner mode off) still gets the second-factor banner. */}
+                  {operator && <AdminMfaBanner action={mfa} t={tt.mfa} path={path} />}
                   {header}
                   <main id="main" tabIndex={-1} className="pad-page pad-page-tabbar min-w-0 flex-1 focus:outline-none">{children}{geo}</main>
                 </div>
               </div>
             )}
-            <CommandPalette scope={scope} operator={operator} />
+            <CommandPalette scope={scope} operator={frame} ownerCommand={ownerCommand} />
             <ScrollToTop dock />
             <InstallHint />
             <PendingSweep />

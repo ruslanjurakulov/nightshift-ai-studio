@@ -5,7 +5,10 @@ import Link from "next/link";
 import { ArrowUp, AtSign, ChevronDown, Clock, Languages, Lock, Maximize2, MonitorPlay, Plus, RectangleHorizontal, Settings2, X, type LucideIcon } from "lucide-react";
 import { DESK_TOOLS, pictureToolFor, type MediaDesk } from "@/lib/creative/desks";
 import { ATTACH_ACCEPT } from "@/lib/site/pending-attachment";
+import { AUTO_MODEL, sameVideoCut, type ClipReturnTarget } from "@/lib/creative/improve";
+import { CutJobStatus } from "@/components/studio/CutJobStatus";
 import { Timecode } from "@/components/ui/Timecode";
+import { pendingSegmentPress, readSegmentPress, segmentPressInput } from "@/lib/creative/segmentPress";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
@@ -17,7 +20,10 @@ import { TOOL_ICONS } from "@/components/studio/toolIcons";
 import { useModelPrices, useSoundPrices, useTierPrices } from "@/components/studio/useModelPrices";
 import { useStyleKits } from "@/components/studio/useStyleKits";
 import { PlanUpsellDialog } from "@/components/studio/PlanUpsellDialog";
+import { RightsAcknowledgementDialog, type RightsAckState } from "@/components/studio/RightsAcknowledgementDialog";
+import { inputSubjects, parseRefusalDetail, parseStatus, type MissingAcknowledgement, type RightsSubjectKey } from "@/lib/rights-acknowledgement";
 import { ChannelDnaHint } from "@/components/studio/ChannelDnaHint";
+import { VoiceCatalog } from "@/components/studio/VoiceCatalog";
 import "@/components/create/flow.css";
 import { PriceButton } from "@/components/ui/PriceButton";
 import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
@@ -38,9 +44,11 @@ import {
   blockedReason,
   buildParams,
   canQuote,
+  coerceJobs,
   defaultDescribeLanguage,
   durationsFor,
   effectiveQuality,
+  effectiveImageSize,
   entitlementReason,
   effectiveSound,
   errorAction,
@@ -75,6 +83,7 @@ import {
   type DubLanguage,
   type ExpandAspect,
   type ImageQuality,
+  type ImageSize,
   type ModelLock,
   type QuoteState,
   routedLine,
@@ -82,6 +91,7 @@ import {
   upscaleTargetsFor,
   type RelightLook,
   type StudioCapability,
+  type StudioJob,
   type StudioModel,
   type StudioPrefill,
   type UpscaleFactor,
@@ -135,6 +145,8 @@ export function GeneratePanel({
   orgId,
   models,
   initial = null,
+  editorContext,
+  onCutAccepted,
   defaultStyleKitId = null,
   dna = null,
   sourceRequest = null,
@@ -155,12 +167,17 @@ export function GeneratePanel({
   onePerQuote = false,
   onQuote,
   onPressing,
+  appendRequest = null,
+  onAppended,
+  verb = null,
 }: {
   /**
    * The tools this form may offer, narrower than its desk's (the Studio canvas: an Image → Video node is i2v only, so no tab
    * may turn it into a clip from words). One tool draws no tab row. Prices, the hold and the create call are unchanged.
    */
   only?: readonly StudioCapability[];
+  editorContext?: { project: string; target: ClipReturnTarget };
+  onCutAccepted?: (job: StudioJob, replay: boolean) => void;
   /**
    * One create per quote in the panel layout too (the composer always has it): after a job is created from a quote, the key waits for a
    * fresh quote (words or a setting changed). The Studio canvas's inspector sets it: a second press must not start a second paid job.
@@ -177,6 +194,15 @@ export function GeneratePanel({
    * pressing too. Unlike onSubmittingChange, an unmount never reports false while the POST is still in flight.
    */
   onPressing?: (pressing: boolean) => void;
+  /**
+   * Words to add to the end of the prompt, once per nonce (the Create screen's Director presets). Only the words change: the
+   * quote asks again for the new words as for any typing, and nothing is sent until the priced press.
+   */
+  appendRequest?: { nonce: number; text: string } | null;
+  /** Told whether an append request's words went in (false: they would have passed the tool's limit, so nothing changed). */
+  onAppended?: (ok: boolean) => void;
+  /** The action's own word on the price key ("Create" on the Create screen): `word`, and `priced` with {n} for its name. */
+  verb?: { word: string; priced: string } | null;
   /**
    * Told on each change the person makes to the form after it mounted (the words, the tool, the model, any setting): the page never
    * swaps a box the person has touched (StudioHome's attachment). Unlike onDraftChange, never on the mount itself.
@@ -282,6 +308,8 @@ export function GeneratePanel({
   // the pick and its price; the press sends both back. Off = the picked model, exactly.
   // A link may start it on ("Improve with AI" with Auto picked); it only counts where Auto is offered (`routed` below).
   const [auto, setAuto] = useState(initial?.auto === true);
+  // The tool the form came with: the model it brought was asked for that tool only, so on another tab there is nothing to say about it.
+  const prefillCap = useRef(initial?.capability);
   const [sourceId, setSourceId] = useState<string | null>(initial?.sourceId ?? null);
   const [factor, setFactor] = useState<UpscaleFactor>(initial?.factor ?? 2);
   // A retried job keeps its own choice (even "none"); a fresh form starts from the channel's look.
@@ -305,6 +333,8 @@ export function GeneratePanel({
   );
   // 0060: the picture's render quality; null = not picked, so the model's default (medium) applies.
   const [quality, setQuality] = useState<ImageQuality | null>(initial?.quality ?? null);
+  // 0208: the picture size, for a model priced by size; the model's smallest until one is picked (shown, never implied).
+  const [imageSize, setImageSize] = useState<ImageSize | null>(null);
   // 0070: a clip's soundtrack; null = not picked, so the model's default (silent) applies.
   const [sound, setSound] = useState<boolean | null>(initial?.audio ?? null);
   // What the person has set, as asked (not the effective values, which also move when the models or the style kits load): a change
@@ -332,29 +362,57 @@ export function GeneratePanel({
   }, [submitting]);
   // A box that unmounts mid-press (never by the page's own swap: it waits) is not pressing any more.
   useEffect(() => () => submittingRef.current?.(false), []);
-  const [notice, setNotice] = useState<{ kind: "ok" } | { kind: "error"; code: CreativeError; detail?: string } | null>(null);
+  const [notice, setNotice] = useState<
+    | { kind: "ok" | "unconfirmed" }
+    | { kind: "cut"; input: string; replay: boolean; job: StudioJob | null }
+    | { kind: "error"; code: CreativeError; detail?: string }
+    | null
+  >(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const changeRef = useRef<HTMLButtonElement>(null);
   const generateRef = useRef<HTMLButtonElement>(null);
   const [upsell, setUpsell] = useState<{ refusal: Refusal; open: boolean } | null>(null);
+  // 0174: the rights acknowledgement step (null = closed), and the press it holds: the model and the quote the person pressed
+  // with, and which input each subject is. The job starts with exactly these once every input is acknowledged.
+  const [rightsAck, setRightsAck] = useState<RightsAckState | null>(null);
+  const ackPress = useRef<{ model: string; pressed: QuoteState; params: Record<string, unknown>; subjects: { key: RightsSubjectKey; id: string }[] } | null>(null);
   const tabRefs = useRef<Partial<Record<StudioCapability, HTMLButtonElement | null>>>({});
   const filePicker = useRef<HTMLInputElement>(null);
 
   // The models of this kind, the ones this organization can buy first (modelLock: the database refuses the others for it).
+  const sourceRange = capability === "video_edit" && sourceId === initial?.sourceId ? initial?.sourceRange : undefined;
+  const editorCut = sourceRange ? initial?.editorCut : undefined;
   const available = useMemo(() => {
     const all = modelsFor(models, capability);
+    if (sourceRange) {
+      const seconds = Math.ceil((sourceRange[1] - sourceRange[0]) / 1000);
+      return all.filter(m => !m.preview && !m.lock && m.maxSourceSeconds != null && seconds <= m.maxSourceSeconds);
+    }
     return [...all.filter((m) => !m.lock), ...all.filter((m) => m.lock)];
-  }, [models, capability]);
+  }, [models, capability, sourceRange]);
   const usable = available.filter((m) => !m.lock);
   // Auto is offered where there is a choice to make (the router never picks a model the database refuses this organization).
-  const autoOffered = usable.length > 1;
+  const autoOffered = !sourceRange && usable.length > 1;
   const routed = auto && autoOffered;
   // A model the form came with that the owner switched off: nothing is picked for the person (0124).
-  const pickedOff = model !== "" && unavailable.includes(model) && !available.some((m) => m.id === model);
+  const pickedOff = model !== "" && (!!sourceRange || unavailable.includes(model)) && !available.some((m) => m.id === model);
   // The picked model if it can make this kind, else the first this organization can buy (never a locked one just because its
   // name sorts first), else the first at all (then its lock is named).
   const effectiveModel = pickedOff ? "" : available.some((m) => m.id === model) ? model : ((usable[0] ?? available[0])?.id ?? "");
   const current = available.find((m) => m.id === effectiveModel) ?? null;
+  // A model the form came with (a sample's "Try this prompt", a catalog link, a retried job) that this workspace is not offered for
+  // this tool at all: an unknown or delisted id, an operator preview on a customer's page, a model of another kind. (A model only
+  // locked for this organization IS in `available`: it is taken and its lock named.) The owner's decision (22 Nov): open on the
+  // default model AND say which one — the form used to take the default without a word, so the person was quoted for model Y after
+  // clicking a sample made with X (CLAUDE.md #4, no silent fallback). Auto and a switched-off model have their own words.
+  const modelGone =
+    !routed &&
+    capability === prefillCap.current &&
+    model !== "" &&
+    model !== AUTO_MODEL &&
+    !pickedOff &&
+    current !== null &&
+    !available.some((m) => m.id === model);
   // Why the picked model cannot be bought here: no price is asked (the database would refuse it), the reason is named instead.
   const locked: ModelLock | null = !routed && current?.lock ? current.lock : null;
   // Model ids -> the names the picker shows, for Auto's pick.
@@ -380,6 +438,8 @@ export function GeneratePanel({
   const effectiveLook = capability !== "relight" ? null : look && looks.includes(look) ? look : null;
   // A tier only for a picture tool on a model that sells tiers; another model never gets one.
   const effectiveQ = !routed && takesQuality(capability) ? effectiveQuality(current, quality) : null;
+  // A size only for a picture tool on a model priced by size; another model never gets one.
+  const effectiveSize = !routed && takesQuality(capability) ? effectiveImageSize(current, imageSize) : null;
   // A soundtrack choice only for a video tool on a model that sells it; another model never gets one.
   const effectiveSnd = !routed && takesSound(capability) ? effectiveSound(current, sound) : null;
   // The shapes, lengths and resolutions come from the picked model's own spec (Auto: every model's that this organization can
@@ -424,6 +484,8 @@ export function GeneratePanel({
     duration: effectiveSeconds,
     resolution: effectiveRes,
     sourceId,
+    sourceRange,
+    editorCut,
     factor,
     styleKitId: effectiveStyle,
     voiceId,
@@ -435,6 +497,7 @@ export function GeneratePanel({
     describeLanguage,
     quality: effectiveQ,
     audio: effectiveSnd,
+    imageSize: effectiveSize,
     noAspect: shapeless,
   };
   const params = useMemo(
@@ -446,6 +509,8 @@ export function GeneratePanel({
         duration: effectiveSeconds,
         resolution: effectiveRes,
         sourceId,
+        sourceRange,
+        editorCut,
         factor,
         styleKitId: effectiveStyle,
         voiceId,
@@ -457,13 +522,14 @@ export function GeneratePanel({
         describeLanguage,
         quality: effectiveQ,
         audio: effectiveSnd,
+        imageSize: effectiveSize,
         noAspect: shapeless,
       }),
-    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, shapeless],
+    [capability, prompt, effectiveAspect, effectiveSeconds, effectiveRes, sourceId, sourceRange, editorCut, factor, effectiveStyle, voiceId, targetLanguage, effectiveEnd, effectiveTarget, effectiveShape, effectiveLook, describeLanguage, effectiveQ, effectiveSnd, effectiveSize, shapeless],
   );
   const paramsKey = JSON.stringify(params);
   // A price is asked for only once the form is complete (the picture, the words).
-  const ready = canQuote(form);
+  const ready = canQuote(form, current);
 
   // The phone's sticky Generate dock would cover the length chips on the first view;
   // it rests in the flow until the page is scrolled, then sticks above the tab bar.
@@ -498,6 +564,8 @@ export function GeneratePanel({
           signal: ctrl.signal,
         });
         const body = (await res.json().catch(() => ({}))) as { quote?: Record<string, unknown>; error?: unknown; detail?: unknown };
+        // An obsolete response can finish decoding after the next quote arrived.
+        if (ctrl.signal.aborted) return;
         const credits = body.quote?.credits;
         const pick = routed ? routedPick(body.quote, modelNames) : null;
         if (res.ok && typeof credits === "number" && Number.isFinite(credits) && (!routed || pick))
@@ -520,6 +588,23 @@ export function GeneratePanel({
 
   // "Use as picture": applied once per request, never on the mount that a
   // template or Try again caused (that request was already used or cleared).
+  const appliedAppend = useRef(appendRequest?.nonce ?? 0);
+  const onAppendedRef = useRef(onAppended);
+  onAppendedRef.current = onAppended;
+  useEffect(() => {
+    if (!appendRequest || appendRequest.nonce === appliedAppend.current) return;
+    appliedAppend.current = appendRequest.nonce;
+    const add = appendRequest.text.trim();
+    if (!add) return;
+    // Never past the tool's own limit: words that do not fit are not added, and the page is told so (never "added").
+    const next = prompt.trim() ? `${prompt.trimEnd()}, ${add}` : add;
+    const fits = next.length <= wordsMax(capability);
+    if (fits) setPrompt(next);
+    onAppendedRef.current?.(fits);
+    // Only a new request applies: the words typed since are read, not watched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appendRequest]);
+
   const appliedSource = useRef(sourceRequest?.nonce ?? 0);
   useEffect(() => {
     if (!sourceRequest || sourceRequest.nonce === appliedSource.current) return;
@@ -562,7 +647,7 @@ export function GeneratePanel({
     selectedId: effectiveModel,
     params: sheetParams,
     // Each model at ITS shape, length and resolution (the ones it would be sent if picked).
-    settingsFor: sheetSettings,
+    settingsFor: withSizes(sheetSettings, takesQuality(capability) ? available.map((m) => [m.id, effectiveImageSize(m, imageSize)]) : []),
     // Each model is priced at ITS tier: a model without tiers is asked without one.
     // Likewise its soundtrack: a model that offers no choice is asked without one.
     soundFor: takesSound(capability) ? Object.fromEntries(available.map((m) => [m.id, effectiveSound(m, sound)])) : undefined,
@@ -609,10 +694,26 @@ export function GeneratePanel({
 
   // One press at a time, even when two arrive before React re-renders (a double Enter, a double tap).
   const pressing = useRef(false);
+  const pendingSegments = useRef(new Map<string, string>());
+  const [pendingInput, setPendingInput] = useState<string | null>(null);
+  const currentInput = sourceRange && effectiveModel && quote.status === "ready"
+    ? segmentPressInput(orgId, effectiveModel, params, quote.credits) : null;
+  useEffect(() => {
+    if (!currentInput) return;
+    let active = true;
+    void readSegmentPress(currentInput, pendingSegments.current).then(({ key }) => {
+      if (active && key) setPendingInput(currentInput);
+    });
+    return () => { active = false; };
+  }, [currentInput]);
+  const recovering = !!currentInput && currentInput === pendingInput;
+
+  const retryingEdit = recovering && !submitting && (!notice || notice.kind === "unconfirmed");
+
   // The composer's one send per quote: the quote a job was created with is spent. Enter or the key
   // sends again only after the words or a setting changed, which asks a fresh quote (a new object).
   const [spent, setSpent] = useState<QuoteState | null>(null);
-  const quoteSpent = (composer || onePerQuote) && spent !== null && spent === quote;
+  const quoteSpent = (composer || onePerQuote || !!sourceRange) && spent !== null && spent === quote;
 
   const quoteRef = useRef(onQuote);
   quoteRef.current = onQuote;
@@ -620,17 +721,46 @@ export function GeneratePanel({
   const pressingRef = useRef(onPressing);
   pressingRef.current = onPressing;
 
+  /**
+   * 0174: the database refused the job because this person has not acknowledged an input of this model (nothing was held).
+   * Ask it which of this press's inputs are still missing, so one dialog covers them all; if that question fails, ask about
+   * the one the refusal named, which the database itself asked for.
+   */
+  async function askRights(model: string, subjects: { key: RightsSubjectKey; id: string }[], refused: MissingAcknowledgement) {
+    const subjectKeys = Object.fromEntries(subjects.map((s) => [s.id, s.key]));
+    setRightsAck({ phase: "checking" });
+    let missing: MissingAcknowledgement[] = [refused];
+    try {
+      const q = new URLSearchParams({ org_id: orgId, model, subjects: subjects.map((s) => s.id).join(",") });
+      const res = await fetch(`/api/creative/acknowledgements?${q.toString()}`, { cache: "no-store" });
+      const status = res.ok ? parseStatus(await res.json().catch(() => null)) : null;
+      if (status && status.missing.some((m) => m.kind === refused.kind && m.subject === refused.subject)) missing = status.missing;
+    } catch {
+      // The refusal's own pair stands.
+    }
+    setRightsAck({ phase: "ask", missing, subjectKeys });
+  }
+
   async function generate() {
-    if (quote.status !== "ready" || submitting || !ready || quoteSpent || pressing.current) return;
+    if (quote.status !== "ready" || submitting || !ready || quoteSpent || pressing.current || rightsAck) return;
     // Auto sends back the model its quote named; otherwise the picked model.
     const pressModel = routed ? quote.routed?.model : effectiveModel;
     if (!pressModel) return;
-    const pressed = quote;
+    await startJob(pressModel, quote, params);
+  }
+
+  /** The job itself, for the model, the quote and the settings the person pressed with (the ones the dialog asked about). */
+  async function startJob(pressModel: string, pressed: QuoteState, pressParams: Record<string, unknown>) {
+    if (pressed.status !== "ready" || pressing.current) return;
     pressing.current = true;
     pressingRef.current?.(true);
     setSubmitting(true);
     setNotice(null);
     try {
+      const input = capability === "video_edit" && pressParams.source_range_ms
+        ? segmentPressInput(orgId, pressModel, pressParams, pressed.credits) : null;
+      const pending = input ? await pendingSegmentPress(input, pendingSegments.current) : null;
+      if (input) setPendingInput(input);
       const res = await fetch("/api/creative/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -639,26 +769,54 @@ export function GeneratePanel({
           capability,
           model: pressModel,
           ...(routed ? { mode: "auto" } : {}),
-          params,
-          idempotency_key: newIdempotencyKey(),
+          params: pressParams,
+          idempotency_key: pending?.key ?? newIdempotencyKey(),
           // The price the person saw on the button: the ceiling, never more.
-          max_credits: quote.credits,
+          max_credits: pressed.credits,
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; job?: { id?: unknown } };
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: unknown; replay?: boolean; job?: { id?: unknown } };
       if (res.ok) {
-        setNotice({ kind: "ok" });
-        if (composer || onePerQuote) setSpent(pressed);
+        // A truncated success response can follow a committed hold. Leave the press replayable
+        // until the server identifies the job, including after the user reloads this page.
+        if (pending && !(typeof body?.job?.id === "string" && body.job.id.trim())) {
+          setNotice({ kind: "unconfirmed" });
+          return;
+        }
+        pending?.clear();
+        setPendingInput(null);
+        if (input) {
+          const [job] = coerceJobs([body.job]);
+          const accepted = job && sameVideoCut(job, pressParams) ? job : null;
+          setNotice({ kind: "cut", input, replay: body.replay === true, job: accepted });
+          if (accepted) onCutAccepted?.(accepted, body.replay === true);
+        } else {
+          setNotice({ kind: "ok" });
+        }
+        if (composer || onePerQuote || sourceRange) setSpent(pressed);
         onCreated?.(typeof body.job?.id === "string" ? { id: body.job.id } : null);
         // The hold was just placed: the header's credits (and the short-of-credits check below) read it now, not on the next page.
         void refreshCredits(orgId);
       } else {
         const code = asCreativeError(body.error);
         const detail = typeof body.detail === "string" ? body.detail : undefined;
+        // 0174: the model needs this person to take responsibility for an input first. The database refused before pricing or
+        // holding anything; the dialog asks, records, and this same press (model, price, settings) is sent again.
+        const refused = code === "acknowledgement_required" ? parseRefusalDetail(detail) : null;
+        if (refused) {
+          const subjects = inputSubjects(pressParams);
+          ackPress.current = { model: pressModel, pressed, params: pressParams, subjects };
+          void askRights(pressModel, subjects, refused);
+          return;
+        }
         setNotice({ kind: "error", code, ...(detail ? { detail } : {}) });
         if (code === "price_changed" || code === "route_changed") setRequote((n) => n + 1);
         // The balance this page knew was not the database's: read it again.
-        if (code === "insufficient_credits") void refreshCredits(orgId);
+        if (code === "insufficient_credits") {
+          pending?.clear();
+          setPendingInput(null);
+          void refreshCredits(orgId);
+        }
         // A model no plan opens gets no plan dialog (it would offer plans that do not open it): the sentence says so.
         // Under Auto the hand-picked model is not the one refused: only the database's sentence tells.
         const noOffer =
@@ -666,7 +824,8 @@ export function GeneratePanel({
         if (plans && isUpsellCode(code) && !noOffer) setUpsell({ refusal: refusalFrom(code, body), open: true });
       }
     } catch {
-      setNotice({ kind: "error", code: "failed" });
+      setNotice(capability === "video_edit" && pressParams.source_range_ms
+        ? { kind: "unconfirmed" } : { kind: "error", code: "failed" });
     } finally {
       pressing.current = false;
       pressingRef.current?.(false);
@@ -685,13 +844,13 @@ export function GeneratePanel({
   // how many are missing and opens the top-ups instead of pressing into a refusal. The database's 402 stays the backstop.
   const live = useLiveCredits(orgId);
   const shortBy =
-    quote.status === "ready" && !submitting && live && quote.credits > live.available ? quote.credits - live.available : null;
+    quote.status === "ready" && !submitting && !recovering && !(sourceRange && quoteSpent) && live && quote.credits > live.available ? quote.credits - live.available : null;
   const isVoice = capability === "tts";
   const sourced = needsSource(capability);
   const recorded = needsRecording(capability);
   const filmed = needsVideo(capability);
-  const words = promptRule(capability);
-  const blocked = blockedReason(form, !!effectiveModel);
+  const words = promptRule(capability, current);
+  const blocked = blockedReason(form, !!effectiveModel, current);
   // An AI edit tool nobody sells yet (no proven, priced model): the plain truth, not a generic "no model".
   const blockedText = pickedOff
     ? t.modelSwitch.studio.offBody
@@ -699,6 +858,9 @@ export function GeneratePanel({
       ? fmt(t.gen.noLength, { model: current.displayName })
       : blocked === "no_model" && isAiEdit(capability)
       ? t.gen.notAvailableYet
+      : blocked === "need_words" && current && promptRule(capability) === "optional"
+      ? // Optional for the kind, required by this model (registry inputs.prompt_required): say which model and what it needs.
+        fmt(t.gen.blocked.need_motion_words, { model: current.displayName })
       : blocked
         ? t.gen.blocked[blocked]
         : null;
@@ -969,6 +1131,29 @@ export function GeneratePanel({
       ? models.find((m) => m.id === quote.routed?.model)?.attribution
       : undefined
     : current?.attribution;
+  // Only a name the models list gives is used: an id the list does not know has nothing honest to be called, so the line names none.
+  // The default is always named: on the video desk the model block is folded away, so this line is the only place it shows.
+  const goneName = modelGone ? modelNames.get(model) : undefined;
+  const goneText =
+    modelGone && current
+      ? goneName
+        ? fmt(t.gen.modelGoneNamed, { model: goneName, default: current.displayName })
+        : fmt(t.gen.modelGone, { default: current.displayName })
+      : "";
+  // One live region per layout, always mounted (a region added with its text already in it is often not read); empty, it takes no
+  // room. The prompt and the price key point at it while it has text, so it is read where focus lands.
+  const goneNote = (
+    <p
+      id="gen-model-gone"
+      role="status"
+      aria-live="polite"
+      className={goneText ? "text-xs text-[var(--color-muted)]" : "sr-only"}
+      data-testid="gen-model-gone"
+    >
+      {goneText}
+    </p>
+  );
+  const goneRef = goneText ? " gen-model-gone" : "";
   // The model: what will make it, how fast, how good — and a way to change it.
   const modelBlock = pickedOff ? (
     <div className="studio-field flex items-center gap-3 p-3" data-testid="gen-model-off">
@@ -1045,6 +1230,9 @@ export function GeneratePanel({
           data-testid="gen-auto"
           onClick={() => {
             setAuto((a) => !a);
+            // Auto is the person's choice of model: the default they were shown becomes the model, so turning Auto off again does
+            // not bring back the note about a model they already moved on from.
+            setModel((m) => (available.some((x) => x.id === m) ? m : effectiveModel));
             edited();
           }}
           className="studio-chip tap press shrink-0 font-medium"
@@ -1205,6 +1393,8 @@ export function GeneratePanel({
         compact
         media="video"
         maxSeconds={current?.maxSourceSeconds ?? null}
+        cutSource={capability === "video_edit" && initial?.sourceId && initial.sourceRange
+          ? { id: initial.sourceId, range: initial.sourceRange } : undefined}
         onChange={(id) => {
           setSourceId(id);
           edited();
@@ -1212,7 +1402,7 @@ export function GeneratePanel({
         libraryHref={path("/library")}
       />
       <span className="text-xs text-[var(--color-muted)]">
-        {capability === "video_upscale" ? t.gen.videoUpscaleNote : t.gen.videoOpNotes[capability as "video_edit" | "video_reframe" | "video_remove_bg"]}
+        {sourceRange ? fmt(t.improveAi.segment, { start: sourceRange[0] / 1000, end: sourceRange[1] / 1000 }) : capability === "video_upscale" ? t.gen.videoUpscaleNote : t.gen.videoOpNotes[capability as "video_edit" | "video_reframe" | "video_remove_bg"]}
       </span>
     </div>
   ) : null;
@@ -1259,7 +1449,7 @@ export function GeneratePanel({
     pickVoice(STUDIO_VOICES[to].id);
     castRefs.current[to]?.focus();
   }
-  const voiceBlock =
+  const builtInVoices =
     capability === "voice_change" || capability === "tts" ? (
       arrange === "voice" ? (
         // The booth's cast: every voice as a row, one picked (the same ids the select offers).
@@ -1317,6 +1507,14 @@ export function GeneratePanel({
         </div>
       )
     ) : null;
+  // Speech picks from the account's own voices, by character; the standard list above stays as what is offered
+  // while that list is loading or cannot be read. The voice changer keeps the standard list.
+  const voiceBlock =
+    capability === "tts" ? (
+      <VoiceCatalog value={voiceId} onPick={pickVoice} label={t.gen.ttsVoiceLabel} builtIn={builtInVoices} />
+    ) : (
+      builtInVoices
+    );
 
   const dubLangBlock =
     capability === "dub" ? (
@@ -1372,6 +1570,7 @@ export function GeneratePanel({
             maxLength={wordsMax(capability)}
             autoFocus={initial !== null}
             placeholder={t.gen.promptPh[capability]}
+            aria-describedby={goneText ? "gen-model-gone" : undefined}
             className={`${arrange === "voice" && isVoice ? "desk-script " : ""}${isVoice ? "" : "studio-shot "}min-h-[104px] w-full resize-none bg-transparent px-3 pb-2 pt-3 text-base leading-relaxed text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus-visible:outline-none sm:text-[14px]`}
           />
           {settings && settingsInField && <div className="px-2 pb-2">{settings}</div>}
@@ -1446,6 +1645,35 @@ export function GeneratePanel({
           })}
         </div>
         <span className="text-xs text-[var(--color-muted)]">{t.gen.qualityNote}</span>
+      </div>
+    ) : null;
+
+  // 0208: the picked model's sizes; the price of the picked one is the quote's (the database's), never a number from here.
+  const sizes: readonly ImageSize[] = takesQuality(capability) && !locked ? (current?.imageSizes ?? []) : [];
+  const imageSizeBlock =
+    sizes.length > 0 && effectiveSize ? (
+      <div className="flex flex-col gap-2" data-testid="gen-size">
+        <span className="studio-label" id="gen-size-label">
+          {t.gen.sizeLabel}
+        </span>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="gen-size-label">
+          {sizes.map((z) => (
+            <button
+              key={z}
+              type="button"
+              data-testid={`gen-size-${z}`}
+              aria-pressed={effectiveSize === z}
+              onClick={() => {
+                setImageSize(z);
+                edited();
+              }}
+              className="studio-chip"
+            >
+              {z}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-[var(--color-muted)]">{t.gen.sizeNote}</span>
       </div>
     ) : null;
 
@@ -1543,11 +1771,21 @@ export function GeneratePanel({
       </div>
     ) : null;
 
+  const cutReceipt = notice?.kind === "cut" && notice.input === currentInput ? notice : null;
+  const trackingCut = !!cutReceipt?.job && quoteSpent;
+
   // What the press will do, or why it cannot: the same words under the panel's key and the composer's.
   const status = (
     <p id="gen-status" className={`min-h-[18px] text-xs${arrange || composer ? "" : " text-center"}`} aria-live="polite">
       {notice?.kind === "ok" ? (
         <span className="text-[var(--color-ok)]">{t.gen.started}</span>
+      ) : cutReceipt ? (
+        <span>
+          {cutReceipt.replay ? t.improveAi.editRecovered : !cutReceipt.job && t.gen.started}
+          {cutReceipt.job && <>{" "}<CutJobStatus key={cutReceipt.job.id} id={cutReceipt.job.id} initial={cutReceipt.job} context={editorContext} /></>}
+        </span>
+      ) : retryingEdit ? (
+        <span>{t.improveAi.retryUnconfirmed}</span>
       ) : locked || entReason ? (
         // A model this organization cannot buy: why, in words that match what the database does — not a red failure.
         <span className="text-[var(--color-muted)]" data-testid="gen-locked" data-lock={locked ?? entReason ?? undefined}>
@@ -1608,7 +1846,7 @@ export function GeneratePanel({
       className={`ns-price-button${size === "md" ? " sc-send" : ""}`}
       data-size={size}
       data-testid="gen-need-credits"
-      aria-describedby="gen-status"
+      aria-describedby={`gen-status${goneRef}`}
       aria-label={
         live && quote.status === "ready"
           ? fmt(t.gen.needMoreLabel, { cost: formatCredits(quote.credits, locale), available: formatCredits(live.available, locale) })
@@ -1628,12 +1866,26 @@ export function GeneratePanel({
     </Link>
   );
 
+  // The price key's name: the tool's own sentence, or the page's verb ("Create · 12 credits") once the server priced it.
+  const actionVerb = retryingEdit ? { word: t.improveAi.retryEdit, priced: t.improveAi.retryEditPriced } : verb;
+  const keyName =
+    actionVerb && capability !== "describe"
+      ? quote.status === "ready"
+        ? fmt(actionVerb.priced, { n: formatCredits(quote.credits, locale), unit: creditUnit(quote.credits, locale, t.shell.creditUnit) })
+        : quote.status === "quoting"
+          ? t.gen.quoting
+          : actionVerb.word
+      : generateLabel(t, quote, locale, capability);
+  const sendLabel = submitting ? t.gen.starting
+    : quote.status === "quoting" ? t.gen.quoting
+    : capability === "describe" ? t.gen.describe : (actionVerb?.word ?? t.gen.generate);
+
   const dockBlock = (
     <div className="studio-dock flex flex-col gap-2" data-testid="gen-dock" data-at-top={dockAtTop ? "true" : undefined}>
       {/* The price key (components/ui/PriceButton): the action and the
           database's quote as two legends; its name is the same sentence.
           Short of credits, the same key opens the top-ups and says how many are missing. */}
-      {shortBy !== null && quote.status === "ready" ? (
+      {trackingCut ? null : shortBy !== null && quote.status === "ready" ? (
         shortKey("lg")
       ) : (
       <PriceButton
@@ -1641,17 +1893,9 @@ export function GeneratePanel({
         disabled={disabled}
         onClick={generate}
         aria-busy={submitting || quote.status === "quoting"}
-        aria-describedby="gen-status"
-        aria-label={submitting ? t.gen.starting : generateLabel(t, quote, locale, capability)}
-        label={
-          submitting
-            ? t.gen.starting
-            : quote.status === "quoting"
-              ? t.gen.quoting
-              : capability === "describe"
-                ? t.gen.describe
-                : t.gen.generate
-        }
+        aria-describedby={`gen-status${goneRef}`}
+        aria-label={submitting ? t.gen.starting : keyName}
+        label={sendLabel}
         credits={!submitting && quote.status === "ready" ? quote.credits : null}
         unit={quote.status === "ready" ? creditUnit(quote.credits, locale, t.shell.creditUnit) : undefined}
         locale={locale}
@@ -1683,6 +1927,22 @@ export function GeneratePanel({
           }}
           onClose={() => setSheetOpen(false)}
           returnTo={changeRef}
+        />
+      )}
+
+      {rightsAck && (
+        <RightsAcknowledgementDialog
+          state={rightsAck}
+          onAcknowledged={() => {
+            const p = ackPress.current;
+            setRightsAck(null);
+            ackPress.current = null;
+            if (p) void startJob(p.model, p.pressed, p.params);
+          }}
+          onClose={() => {
+            setRightsAck(null);
+            ackPress.current = null;
+          }}
         />
       )}
 
@@ -1768,6 +2028,9 @@ export function GeneratePanel({
               data-testid="gen-auto"
               onClick={() => {
                 setAuto((a) => !a);
+                // Auto is the person's choice of model: the default they were shown becomes the model, so turning Auto off again does
+                // not bring back the note about a model they already moved on from.
+                setModel((m) => (available.some((x) => x.id === m) ? m : effectiveModel));
                 edited();
               }}
               className="studio-chip tap press font-medium"
@@ -1794,14 +2057,6 @@ export function GeneratePanel({
       modelFacts,
       dnaBlock,
     ].filter(Boolean);
-    const sendLabel = submitting
-      ? t.gen.starting
-      : quote.status === "quoting"
-        ? t.gen.quoting
-        : capability === "describe"
-          ? t.gen.describe
-          : t.gen.generate;
-
     return (
       <section className="studio-surface sc-composer" aria-labelledby="gen-title" data-testid="composer" data-capability={capability}>
         {title}
@@ -1847,7 +2102,7 @@ export function GeneratePanel({
                   maxLength={wordsMax(capability)}
                   autoFocus={autoFocusPrompt ?? initial !== null}
                   placeholder={t.gen.promptPh[capability]}
-                  aria-describedby="gen-status sc-enter-hint"
+                  aria-describedby={`gen-status${trackingCut ? "" : " sc-enter-hint"}${goneRef}`}
                   className="sc-input"
                 />
               </>
@@ -1950,7 +2205,7 @@ export function GeneratePanel({
             )}
             {composerExtra}
           </div>
-          {shortBy !== null && quote.status === "ready" ? (
+          {trackingCut ? null : shortBy !== null && quote.status === "ready" ? (
             shortKey("md")
           ) : (
           <PriceButton
@@ -1958,8 +2213,8 @@ export function GeneratePanel({
             disabled={disabled}
             onClick={generate}
             aria-busy={submitting || quote.status === "quoting"}
-            aria-describedby="gen-status"
-            aria-label={submitting ? t.gen.starting : generateLabel(t, quote, locale, capability)}
+            aria-describedby={`gen-status${goneRef}`}
+            aria-label={submitting ? t.gen.starting : keyName}
             label={<span className="sc-send-word">{sendLabel}</span>}
             credits={!submitting && quote.status === "ready" ? quote.credits : null}
             unit={quote.status === "ready" ? creditUnit(quote.credits, locale, t.shell.creditUnit) : undefined}
@@ -1973,10 +2228,10 @@ export function GeneratePanel({
         {attachNote && <div className="sc-foot sc-attach-note">{attachNote}</div>}
         <div className="sc-foot">
           {status}
-          <span id="sc-enter-hint" className="sc-hint">
-            {th.enterHint}
-          </span>
+          {!trackingCut && <span id="sc-enter-hint" className="sc-hint">{th.enterHint}</span>}
         </div>
+        {/* The model's facts are folded away here; the pill shows the default's name, so why it is not the asked one is said under the box. */}
+        <div className={goneText ? "sc-foot" : undefined}>{goneNote}</div>
         {snapText && (
           // The composer folds its settings away: the change is said under the box, where it is seen.
           <div className="sc-foot">
@@ -2014,6 +2269,8 @@ export function GeneratePanel({
               </div>
             )}
             {promptBlock}
+            {/* Outside the fold: a note inside a closed <details> would be the silent swap again. */}
+            {goneNote}
             {/* The defaults are sensible (the channel's look, the best model for the shot): sound, look and
                 model stay one tap away, folded, so the first view is the shot, its length and the price. */}
             <details className="fl-more" data-testid="gen-more">
@@ -2052,6 +2309,7 @@ export function GeneratePanel({
               {voiceBlock}
               {dubLangBlock}
               {modelBlock}
+              {goneNote}
               {dockBlock}
             </div>
           </>,
@@ -2086,6 +2344,7 @@ export function GeneratePanel({
               </div>
               <div className="desk-bench-go">
                 {modelBlock}
+                {goneNote}
                 {dockBlock}
               </div>
             </>,
@@ -2113,7 +2372,9 @@ export function GeneratePanel({
             {promptBlock}
             {styleBlock}
             {qualityBlock}
+            {imageSizeBlock}
             {modelBlock}
+            {goneNote}
           </>,
         )}
         {dockBlock}
@@ -2131,6 +2392,7 @@ export function GeneratePanel({
         "flex flex-col gap-4",
         <>
           {modelBlock}
+          {goneNote}
           {sourceBlock}
           {describeLangBlock}
           {endFrameBlock}
@@ -2141,6 +2403,7 @@ export function GeneratePanel({
           {lookBlock}
           {promptBlock}
           {qualityBlock}
+          {imageSizeBlock}
           {soundBlock}
           {styleBlock}
         </>,
@@ -2149,4 +2412,18 @@ export function GeneratePanel({
       {dialogs}
     </section>
   );
+}
+
+/**
+ * 0208: each model's own size merged into the sheet's per-model settings: a model priced by size is asked at its effective size, and
+ * every other model with the key left out (null), so the form's size never reaches a model that is not sold by size.
+ */
+function withSizes(
+  settings: Record<string, Record<string, string | number | null>> | undefined,
+  sizes: Array<[string, ImageSize | null]>,
+): Record<string, Record<string, string | number | null>> | undefined {
+  if (sizes.length === 0) return settings;
+  const out: Record<string, Record<string, string | number | null>> = { ...(settings ?? {}) };
+  for (const [id, size] of sizes) out[id] = { ...(out[id] ?? {}), image_size: size };
+  return out;
 }

@@ -46,8 +46,8 @@ afterEach(() => {
 // ── the hook against a scroll box with real-looking geometry ─────────────────
 
 /** A 1000px window whose strip is 1000 x zoom + 500px (the 44px-a-clip minimum makes it wider than zoom x window). */
-function Probe({ total, playhead, out }: { total: number; playhead: number; out: { view?: TimelineView; el?: HTMLDivElement } }) {
-  const view = useTimelineView({ total, playhead });
+function Probe({ total, playhead, playing = false, out }: { total: number; playhead: number; playing?: boolean; out: { view?: TimelineView; el?: HTMLDivElement } }) {
+  const view = useTimelineView({ total, playhead, playing });
   out.view = view;
   useEffect(() => {
     out.view = view;
@@ -104,6 +104,26 @@ describe("zoom keeps its anchor even when the playhead is off-screen", () => {
     expect(el.scrollLeft).toBeCloseTo(expected, 3);
   });
 
+  it("lets a running preview continue while browsing and follows again after Locate or a paused seek", () => {
+    const out: { view?: TimelineView; el?: HTMLDivElement } = {};
+    const probe = (time: number, playing: boolean) => <Probe total={100} playhead={time} playing={playing} out={out} />;
+    const { rerender } = render(probe(0, true));
+    const el = out.el!;
+    act(() => out.view!.followPlayback(false));
+    el.scrollLeft = 450;
+    rerender(probe(1, true));
+    expect(el.scrollLeft).toBe(450);
+    act(() => out.view!.followPlayback(true));
+    rerender(probe(2, true));
+    expect(el.scrollLeft).toBeLessThan(450);
+    act(() => out.view!.followPlayback(false));
+    el.scrollLeft = 450;
+    rerender(probe(2, false));
+    expect(el.scrollLeft).toBe(450);
+    rerender(probe(3, false));
+    expect(el.scrollLeft).toBeLessThan(450);
+  });
+
   it("a playhead that MOVES out of the window is still brought back", () => {
     const out: { view?: TimelineView; el?: HTMLDivElement } = {};
     const { rerender } = render(<Probe total={100} playhead={0} out={out} />);
@@ -112,6 +132,16 @@ describe("zoom keeps its anchor even when the playhead is off-screen", () => {
     el.scrollLeft = 0;
     rerender(<Probe total={100} playhead={95} out={out} />);
     expect(el.scrollLeft).toBeGreaterThan(0);
+  });
+
+  it("reveals a cut beyond the viewport at Fit when minimum clip widths cause overflow", () => {
+    const out: { view?: TimelineView; el?: HTMLDivElement } = {};
+    const { rerender } = render(<Probe total={100} playhead={0} out={out} />);
+    expect(out.view!.zoom).toBe(1);
+    rerender(<Probe total={100} playhead={95} out={out} />);
+    expect(out.el!.scrollLeft).toBeGreaterThan(425);
+    rerender(<Probe total={100} playhead={0} out={out} />);
+    expect(out.el!.scrollLeft).toBe(0);
   });
 
   it("several wheel events in one frame accumulate (the next starts from the zoom the last one set)", () => {
@@ -252,14 +282,17 @@ describe("the single-key shortcuts belong to the editor", () => {
   });
 });
 
-describe("S cuts the clip under the playhead, not a stale selection", () => {
-  it("with clip 1 still selected and the playhead inside clip 2, S splits clip 2", () => {
+describe("S splits inside the selected clip", () => {
+  it("waits for clip 2 to be selected before splitting it under the playhead", () => {
     mount();
     setPlayhead("4");
     key("s"); // clips: 0-4, 4-10
     expect(clipButtons()).toHaveLength(2);
     fireEvent.click(clipButtons()[0]); // clip 1 is the selection
     setPlayhead("7");
+    key("s");
+    expect(clipButtons()).toHaveLength(2);
+    fireEvent.click(clipButtons()[1]);
     key("s");
     expect(clipButtons()).toHaveLength(3);
     expect(clipButtons()[1].getAttribute("aria-label")).toContain("0:03.0");

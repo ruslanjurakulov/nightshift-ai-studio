@@ -92,7 +92,9 @@ for (const [name, url, state] of PAGES)
           let overlap = [];
           let dockPos = null;
           let scrollEnd = null;
-          let start = null;
+          const views = [...document.querySelectorAll('[data-testid="fs-project-views"] a')]
+            .filter((link) => link.getBoundingClientRect().width > 0)
+            .map((link) => link.getAttribute("href"));
           if (dock) {
             const dr = dock.getBoundingClientRect();
             dockPos = getComputedStyle(dock).position;
@@ -109,12 +111,9 @@ for (const [name, url, state] of PAGES)
             }
             const sc = document.querySelector(".fs-board-scroll");
             if (sc && getComputedStyle(sc).overflowY !== "visible") scrollEnd = { scrollBottom: sc.getBoundingClientRect().bottom, dockTop: dr.top };
-            const s = dock.querySelector(".fs-start");
-            const q = dock.querySelector(".fs-dock-quote");
-            start = { disabled: s ? s.disabled : null, digits: q ? /\d/.test(q.textContent) : null };
           }
           const styled = !!root && getComputedStyle(root).getPropertyValue("--fs-violet-a").trim().toLowerCase() === "#5546d1";
-          return { overflow: out.slice(0, 5), small: small.slice(0, 5), overlap, dockPos, scrollEnd, start, hasRoot: !!root, styled };
+          return { overflow: out.slice(0, 5), small: small.slice(0, 5), overlap, dockPos, scrollEnd, views, hasRoot: !!root, styled };
         });
         log(m.hasRoot, tag, "section rendered");
         log(m.styled, tag, "its stylesheet loaded");
@@ -124,7 +123,7 @@ for (const [name, url, state] of PAGES)
           log(m.overlap.length === 0, tag, "the dock covers no scene", m.overlap.join(" "));
           if (m.scrollEnd) log(m.scrollEnd.scrollBottom <= m.scrollEnd.dockTop + 0.5, tag, "the board ends above the dock", JSON.stringify(m.scrollEnd));
           if (phone) log(m.dockPos === "static" || m.dockPos === "relative", tag, "the phone dock is in the flow", m.dockPos);
-          log(m.start?.disabled === true && m.start?.digits === false, tag, "Start is off and the quote shows no number", JSON.stringify(m.start));
+          log(["live", "timeline"].every((view) => m.views.includes(`/night-owl/studio?view=${view}&film=${FILM}`)), tag, "project opens in Live and Timeline", JSON.stringify(m.views));
         }
         await page.screenshot({ path: path.join(OUT, `${name}-${width}-${theme}-${lang}.png`), fullPage: phone });
         await ctx.close();

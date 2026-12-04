@@ -1,8 +1,9 @@
 "use client";
 
+import { downloadRefusal, libraryDownloadUrl, type DownloadRefusal } from "@/lib/libraryDownload";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight, AudioLines, Check, Clapperboard, Copy, CopyPlus, Download, ExternalLink, Film, FolderOpen, ImagePlus, Play, ScanText, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, AudioLines, Check, Clapperboard, Copy, CopyPlus, Download, ExternalLink, Film, FolderOpen, ImagePlus, Loader2, Play, ScanText, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { Timecode } from "@/components/ui/Timecode";
 import { ContactSheet, Frame } from "@/components/ui/ContactSheet";
@@ -16,7 +17,7 @@ import { useModelDurations } from "@/components/studio/useModelDurations";
 import { clockOffset, nextClockOffset } from "@/lib/creative/progress";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { editorAddHref } from "@/lib/creative/improve";
+import { completedCutHref, editorAddHref, type ClipReturnTarget } from "@/lib/creative/improve";
 import type { CreativeError } from "@/lib/creative/operations";
 import { deskFor, deskHref } from "@/lib/creative/desks";
 import { registryName } from "@/lib/creative/model-names";
@@ -109,7 +110,12 @@ export function elapsedSeconds(iso: string, now: number): number | null {
  * On a desk (`capabilities`) only that desk's tools are listed, in the desk's
  * own layout (`variant`); the reads, the polling and every action are the same.
  */
-export function JobFeed({
+export function JobFeed(props: Parameters<typeof ScopedJobFeed>[0]) {
+  // A different feed must not display the previous organization's or desk's cached jobs.
+  return <ScopedJobFeed key={JSON.stringify([props.orgId, props.capabilities ?? []])} {...props} />;
+}
+
+function ScopedJobFeed({
   orgId,
   models = [],
   refreshKey = 0,
@@ -125,6 +131,7 @@ export function JobFeed({
   limit = FEED_SHOWN,
   onLoaded,
   project = null,
+  returnTarget = null,
   onAnimate,
   onEnhance,
   download = false,
@@ -166,6 +173,7 @@ export function JobFeed({
   limit?: number;
   /** An editor project the person came from ("Improve with AI"): a finished result links back with it offered as "Add to project". */
   project?: string | null;
+  returnTarget?: ClipReturnTarget | null;
 }) {
   const { t, locale, fmt } = useI18n();
   const path = useChannelPath();
@@ -181,6 +189,8 @@ export function JobFeed({
   // The server's clock minus this browser's, from the feed's own answers: the rows' times are the database's.
   const [skew, setSkew] = useState(0);
   const seq = useRef(0);
+  const readRetryPending = useRef(false);
+  const [retryingRead, setRetryingRead] = useState(false);
   const capabilityKey = capabilities ? capabilities.join(",") : "";
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
@@ -210,9 +220,11 @@ export function JobFeed({
       const only = capabilityKey ? `&capability=${encodeURIComponent(capabilityKey)}` : "";
       const res = await fetch(`/api/creative/jobs?org_id=${encodeURIComponent(orgId)}${only}`, { cache: "no-store" });
       const receivedAt = Date.now();
-      const body = (await res.json().catch(() => ({}))) as { jobs?: unknown; error?: unknown };
+      const body = (await res.json()) as { jobs?: unknown; error?: unknown };
       if (mine !== seq.current) return;
       if (res.ok) {
+        // A partial server response is a failed read, not evidence that cached jobs disappeared.
+        if (!Array.isArray(body?.jobs)) throw new Error("Feed response could not be read");
         const list = coerceJobs(body.jobs);
         setJobs(list);
         const working = new Set(list.filter((j) => isActiveStatus(j.status)).map((j) => j.id));
@@ -230,7 +242,7 @@ export function JobFeed({
         setState("ok");
         onLoadedRef.current?.(list);
       } else {
-        setState(body.error === "creative_unavailable" ? "unavailable" : "failed");
+        setState(body?.error === "creative_unavailable" ? "unavailable" : "failed");
         setJobs((j) => j ?? []);
       }
     } catch {
@@ -246,6 +258,7 @@ export function JobFeed({
 
   useEffect(() => {
     void load();
+    return () => { seq.current += 1; };
   }, [load, refreshKey]);
 
   const active = state !== "unavailable" && (jobs ?? []).some((j) => isActiveStatus(j.status));
@@ -319,7 +332,8 @@ export function JobFeed({
   );
   const chip = "studio-chip tap";
   // Square keys on the picture: named for screen readers and on hover; 44px on a phone.
-  const onMedia = "studio-on-media tap-icon press grid size-9 place-items-center rounded-[var(--ns-r-key)] max-sm:size-11";
+  // 44 px on any touch screen (a tablet is wider than `sm` and still a finger), 36 px under a mouse.
+  const onMedia = "studio-on-media tap-icon press grid size-9 place-items-center rounded-[var(--ns-r-key)] max-sm:size-11 pointer-coarse:size-11";
 
   // The one shown large on a monitor or a light table (featuredJob below).
   const featured = variant === "monitor" || variant === "table" ? featuredJob(shown, featuredId) : null;
@@ -481,6 +495,12 @@ export function JobFeed({
   function resultActions(job: StudioJob, className = "studio-card-actions absolute bottom-2 right-2 z-10 flex gap-1.5"): ReactNode {
     const { done, href, kind } = look(job);
     if (!done || kind === "text") return null;
+    const segment = job.capability === "video_edit" && job.params.source_range_ms !== undefined;
+    const cutHref = completedCutHref(job, project, returnTarget);
+    const target = job.capability !== "video_edit" && returnTarget?.source === job.params.source_asset_id ? returnTarget : null;
+    const projectHref = cutHref ?? (project && isSendKind(kind) && job.result_asset_ids[0]
+      ? editorAddHref(project, job.result_asset_ids[0], target, segment) : null);
+    const projectAction = cutHref ? t.improveAi.reviewOriginalCut : t.improveAi.addToProject;
     const asSource = onUseAsSource ? sourceFromJob(job) : null;
     const toDescribe = onDescribe ? sourceFromJob(job) : null;
     // Animate and Enhance start from the finished picture itself, not from what it was made from.
@@ -537,23 +557,23 @@ export function JobFeed({
             <Sparkles aria-hidden className="size-4" />
           </button>
         )}
-        {project && isSendKind(kind) && job.result_asset_ids[0] && editorAddHref(project, job.result_asset_ids[0]) && (
+        {projectHref && (
           // A full load into the editor's project page: it must get its own Permissions-Policy (lib/editor-nav.ts).
           <a
-            href={path(editorAddHref(project, job.result_asset_ids[0]) as string)}
+            href={path(projectHref)}
             className={`${onMedia} !w-auto gap-1.5 px-2.5 text-xs font-semibold`}
-            aria-label={t.improveAi.addToProject}
-            title={t.improveAi.addToProject}
+            aria-label={projectAction}
+            title={projectAction}
             data-testid="add-to-project"
           >
             <Clapperboard aria-hidden className="size-4" />
-            <span className="max-sm:sr-only">{t.improveAi.addToProject}</span>
+            <span className="max-sm:sr-only">{projectAction}</span>
           </a>
         )}
         {isSendKind(kind) && job.result_asset_ids[0] && (
           <SendToEditor orgId={orgId} assetId={job.result_asset_ids[0]} kind={kind} variant="icon" className={onMedia} />
         )}
-        {saveId && <DownloadKey assetId={saveId} fallbackHref={href} className={onMedia} />}
+        {saveId && <DownloadKey assetId={saveId} className={onMedia} />}
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer" className={onMedia} aria-label={t.gen.open} title={t.gen.open}>
             <ExternalLink aria-hidden className="size-4" />
@@ -580,6 +600,10 @@ export function JobFeed({
           data-testid="describe-text"
         >
           {description.text}
+        </p>
+        {/* Model text that nobody checked: said so under every description (Anthropic Commercial Terms D.3, AUP disclosure). */}
+        <p className="text-xs text-[var(--color-muted)]" data-testid="describe-ai-note">
+          {t.gen.aiWrittenNote}
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={`${chip} gap-1.5`} onClick={() => void copy(job.id, description.text)}>
@@ -616,6 +640,9 @@ export function JobFeed({
     const reasonInFrame = outputKind(job.capability) !== "text";
     return (
       <>
+        {job.status === "cancelled" && (job.capability === "t2v" || job.capability === "i2v") && (
+          <p className="text-xs text-[var(--color-muted)]" role="status">{t.gen.videoCancellationUnknown}</p>
+        )}
         {job.capability === "dub" && isDubLanguage(job.params.target_language) && (
           <p className="text-sm leading-snug text-[var(--color-fg)]" lang={job.params.target_language}>
             → {t.gen.languages[job.params.target_language]}
@@ -853,7 +880,7 @@ export function JobFeed({
   const rest = featured ? shown.filter((j) => j.id !== featured.id) : shown;
 
   return (
-    <section className="@container flex min-w-0 flex-col gap-3" aria-labelledby="gen-feed-title" data-variant={variant}>
+    <section className="@container flex min-w-0 flex-col gap-3" aria-labelledby="gen-feed-title" aria-busy={loading} data-variant={variant}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="gen-feed-title" className="ns-eyebrow">
           {heading}
@@ -869,10 +896,25 @@ export function JobFeed({
       </div>
 
       {state === "unavailable" ? (
-        <p className="studio-field p-4 text-sm text-[var(--color-muted)]">{t.gen.unavailable}</p>
+        <p className="studio-field p-4 text-sm text-[var(--color-muted)]" role="status">{t.gen.unavailable}</p>
       ) : (
         <>
-          {state === "failed" && <p className="text-xs text-[var(--color-warn)]">{t.gen.loadFailed}</p>}
+          {state === "failed" && (
+            <div className="flex items-center gap-3">
+              <p className="text-xs text-[var(--color-warn)]">{t.gen.loadFailed}</p>
+              <button type="button" className={chip} disabled={retryingRead} aria-busy={retryingRead}
+                onClick={async () => {
+                  // A read failure must recover the existing jobs, never prefill a new generation.
+                  if (readRetryPending.current) return;
+                  readRetryPending.current = true;
+                  setRetryingRead(true);
+                  try { await load(); }
+                  finally { readRetryPending.current = false; setRetryingRead(false); }
+                }}>
+                {retryingRead ? t.gen.feedLoading : t.gen.reloadFeed}
+              </button>
+            </div>
+          )}
           {loading &&
             (variant === "takes" || variant === "log" ? (
               <div className="flex flex-col gap-2" aria-busy="true" aria-label={t.gen.feedLoading}>
@@ -950,46 +992,54 @@ export function JobFeed({
 
 /**
  * Download one result: the ORIGINAL file, never the library's view copy (a video's view copy is the 480p
- * proxy). Its signed link lives ten minutes, so it is asked for when the key is pressed (GET /api/media/{id},
- * read as the member), not when the card was drawn. When the library cannot sign one, the result's own link
- * opens in a new tab: the page, and whatever is typed in the composer, stay where they are.
+ * proxy), through its stable session-checked address (GET /api/library/{id}/download?variant=original,
+ * docs/EXPORT_DOWNLOADS.md). One ranged byte is asked first, so a refusal shows as the key's failed state
+ * instead of a saved file holding an error. There is no fallback: the provider's own link is a different file
+ * that can expire, and handing it out under "Download" would be a quiet substitute.
  */
-function DownloadKey({ assetId, fallbackHref, className }: { assetId: string; fallbackHref: string | null; className: string }) {
+function DownloadKey({ assetId, className }: { assetId: string; className: string }) {
   const { t } = useI18n();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  // Why it failed, in the words the library uses (signed out, gone, not served here): "Try again" fits only some of them.
+  const [refusal, setRefusal] = useState<DownloadRefusal | null>(null);
   async function save() {
     if (state === "busy") return;
+    const url = libraryDownloadUrl(assetId, "original");
+    const fail = (r: DownloadRefusal) => {
+      setRefusal(r);
+      setState("failed");
+    };
+    if (!url) return fail("not_found");
     setState("busy");
-    let url: string | null = null;
-    let name = "";
+    setRefusal(null);
     try {
-      const res = await fetch(`/api/media/${encodeURIComponent(assetId)}`, { cache: "no-store" });
-      const body = (await res.json().catch(() => ({}))) as { urls?: Record<string, unknown>; asset?: { name?: unknown } };
-      const original = body.urls?.original;
-      // Only our own signed file route: a download never leaves the origin.
-      if (res.ok && typeof original === "string" && original.startsWith("/api/media/file/")) url = original;
-      if (typeof body.asset?.name === "string") name = body.asset.name;
-    } catch {
-      url = null;
-    }
-    if (url) {
+      const res = await fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store", credentials: "same-origin" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+        return fail(downloadRefusal(res.status, body.error));
+      }
+      await res.body?.cancel().catch(() => {});
       const a = document.createElement("a");
       a.href = url;
-      a.download = name;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setState("idle");
-    } else if (fallbackHref) {
-      window.open(fallbackHref, "_blank", "noopener,noreferrer");
-      setState("idle");
-    } else setState("failed");
+    } catch {
+      fail("failed");
+    }
   }
-  const label = state === "failed" ? t.studioHome.actions.downloadFailed : t.studioHome.actions.download;
+  const label =
+    state === "failed"
+      ? refusal && refusal !== "failed"
+        ? t.assetDownload.errors[refusal]
+        : t.studioHome.actions.downloadFailed
+      : t.studioHome.actions.download;
   return (
     <button
       type="button"
-      className={className}
+      // A failure is said in words on the card, not only in a tooltip a phone never shows: the key widens to hold them.
+      className={state === "failed" ? `${className} !inline-flex !w-auto max-w-[16rem] items-center gap-1.5 px-2.5 text-left text-xs font-semibold` : className}
       onClick={() => void save()}
       aria-label={label}
       title={label}
@@ -997,7 +1047,22 @@ function DownloadKey({ assetId, fallbackHref, className }: { assetId: string; fa
       data-testid="result-download"
       data-state={state}
     >
-      {state === "failed" ? <TriangleAlert aria-hidden className="size-4" /> : <Download aria-hidden className="size-4" />}
+      {state === "failed" ? (
+        <>
+          <TriangleAlert aria-hidden className="size-4 shrink-0" />
+          <span aria-hidden className="min-w-0 break-words" data-testid="result-download-reason">
+            {label}
+          </span>
+        </>
+      ) : state === "busy" ? (
+        <Loader2 aria-hidden className="size-4 motion-safe:animate-spin" />
+      ) : (
+        <Download aria-hidden className="size-4" />
+      )}
+      {/* The reason is said, not only shown in a tooltip a phone never has. */}
+      <span role="status" aria-live="polite" className="sr-only">
+        {state === "failed" ? label : ""}
+      </span>
     </button>
   );
 }
