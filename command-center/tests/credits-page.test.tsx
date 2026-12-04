@@ -32,7 +32,7 @@ import { pluralForm } from "../components/credits/Equivalents";
 
 vi.mock("server-only", () => ({}));
 
-const state = vi.hoisted(() => ({ client: null as unknown }));
+const state = vi.hoisted(() => ({ client: null as unknown, role: "owner" }));
 
 vi.mock("@/lib/config", () => ({ isSupabaseConfigured: true, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "x" }));
 vi.mock("@/lib/i18n/server", async () => {
@@ -61,7 +61,7 @@ vi.mock("@/lib/orgs-server", () => ({
   getOrgContext: async () => ({
     supported: true,
     orgs: [],
-    current: { id: "org-1", name: "Org", is_default: false, role: "owner" },
+    current: { id: "org-1", name: "Org", is_default: false, role: state.role },
   }),
 }));
 
@@ -326,6 +326,7 @@ describe("credits page: clear, honest, terms before buying", () => {
   const has = (html: string, text: string) => html.includes(esc(text));
 
   beforeEach(() => {
+    state.role = "owner";
     vi.stubEnv("NEXT_PUBLIC_PADDLE_CLIENT_TOKEN", "test_abcdefghijkl");
     vi.stubEnv("NEXT_PUBLIC_PADDLE_ENV", "sandbox");
     vi.stubEnv("NEXT_PUBLIC_PADDLE_PLAN_PRO", "pri_abcdefghij12");
@@ -373,6 +374,15 @@ describe("credits page: clear, honest, terms before buying", () => {
     expect(html.match(/Merchant of Record/g)?.length).toBe(1);
     expect(has(html, en.credits.enforcedOff)).toBe(false);
     expect(has(html, en.credits.pricesTitle)).toBe(false);
+  });
+
+  it.each([
+    ["owner", true], ["admin", true], ["editor", false], ["viewer", false],
+  ] as const)("shows the applicable Usage link to a workspace %s", async (role, canChange) => {
+    state.role = role;
+    const html = renderToStaticMarkup(await load());
+    expect(has(html, en.usage.fromCredits.hint)).toBe(canChange);
+    expect(has(html, en.usage.fromCredits.readOnlyHint)).toBe(!canChange);
   });
 
   it("shows the recorded spendable amount when top-up credits are switched off", async () => {

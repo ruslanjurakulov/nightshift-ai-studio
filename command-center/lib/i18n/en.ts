@@ -3671,6 +3671,7 @@ export const en = {
     fromCredits: {
       title: "Plan allowance and extra credits",
       hint: "See how much of your plan credits you have used, and choose what happens when they run out.",
+      readOnlyHint: "See how much of your plan you have used and whether extra credits are enabled.",
       open: "Open Usage",
     },
     plan: {
