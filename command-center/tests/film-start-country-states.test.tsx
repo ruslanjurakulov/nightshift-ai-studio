@@ -102,6 +102,17 @@ describe("FilmCreateButton", () => {
     expect(requote).not.toHaveBeenCalled();
   });
 
+  it("country_unverified: the support link sits beside Try again (its sentence says to contact support: Sentinel S4)", async () => {
+    answers = [{ ok: false, reason: "country_unverified" }];
+    const { key } = mount();
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(studioTimelineEn.startFailed.country_unverified));
+    const support = screen.getByRole("link", { name: studioTimelineEn.create.support });
+    // No NEXT_PUBLIC_CONTACT_EMAIL in tests: the site's own contact block, never a dead end.
+    expect(support.getAttribute("href")).toBe("/terms#contact-details");
+    expect(key()!.textContent).toBe(studioTimelineEn.create.tryAgain);
+  });
+
   it.each(Object.keys(DICTS))("%s: country_blocked leaves only the support link focused, and nothing re-quotes or starts", async (lang) => {
     locale = lang;
     const c = DICTS[lang as keyof typeof DICTS];
@@ -132,7 +143,7 @@ describe("AssemblePanel", () => {
     await waitFor(() => expect(screen.getByTestId("assemble-amount").textContent).toMatch(/16/));
     fireEvent.click(key);
     fireEvent.click(await screen.findByTestId("assemble-confirm-key"));
-    await waitFor(() => expect(screen.getByTestId("assemble-note").textContent).toBe(studioTimelineEn.startFailed[reason as "country_blocked"]));
+    await waitFor(() => expect(screen.getByTestId("assemble-note-text").textContent).toBe(studioTimelineEn.startFailed[reason as "country_blocked"]));
     return key;
   }
 
@@ -141,5 +152,50 @@ describe("AssemblePanel", () => {
     await waitFor(() => expect(document.activeElement).toBe(key));
     expect(key.disabled).toBe(false);
     expect(starts).toHaveLength(1);
+  });
+
+  it("country_unverified: a press reopens the confirmation of the SAME quote, and the second start sends its key and quote_id again", async () => {
+    const key = await refusedWith("country_unverified");
+    expect(screen.getByTestId("assemble-support").getAttribute("href")).toBe("/terms#contact-details");
+    expect(screen.queryByTestId("assemble-open-ai")).toBeNull();
+    // The key still shows the quote's credits, never "Get the price".
+    expect(screen.getByTestId("assemble-amount").textContent).toMatch(/16/);
+    const quoted = quotes;
+    answers = [{ ok: true, replayed: false }];
+    fireEvent.click(key);
+    fireEvent.click(await screen.findByTestId("assemble-confirm-key"));
+    await waitFor(() => expect(starts).toHaveLength(2));
+    expect(quotes).toBe(quoted);
+    // start_film returned before the hold and wrote no segment under that key, so the same key is the same press, not a replay.
+    expect(starts[1]).toEqual(starts[0]);
+  });
+
+  it("country_blocked: the key is disabled, and the note links to support and to Nightshift AI", async () => {
+    const key = await refusedWith("country_blocked");
+    expect(key.disabled).toBe(true);
+    expect(screen.getByTestId("assemble-support").getAttribute("href")).toBe("/terms#contact-details");
+    expect(screen.getByTestId("assemble-support").textContent).toBe(studioTimelineEn.create.support);
+    expect(screen.getByTestId("assemble-open-ai").getAttribute("href")).toBe("/synthetic-channel/brain");
+    expect(screen.getByTestId("assemble-open-ai").textContent).toBe(studioTimelineEn.openAi);
+    const quoted = quotes;
+    fireEvent.click(key);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(quotes).toBe(quoted);
+    expect(starts).toHaveLength(1);
+  });
+
+  it("a refusal that spends its quote (price_changed) still asks for a new price, with no country links (BR-790-02)", async () => {
+    answers = [{ ok: false, reason: "price_changed" }];
+    const key = mount();
+    fireEvent.click(key);
+    await waitFor(() => expect(screen.getByTestId("assemble-amount").textContent).toMatch(/16/));
+    fireEvent.click(key);
+    fireEvent.click(await screen.findByTestId("assemble-confirm-key"));
+    await waitFor(() => expect(screen.getByTestId("assemble-note-text").textContent).toBe(studioTimelineEn.startFailed.price_changed));
+    expect(screen.queryByTestId("assemble-support")).toBeNull();
+    expect(key.disabled).toBe(false);
+    const quoted = quotes;
+    fireEvent.click(key);
+    await waitFor(() => expect(quotes).toBe(quoted + 1));
   });
 });

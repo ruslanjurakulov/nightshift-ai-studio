@@ -9,6 +9,12 @@ import { studioTimelineRu } from "../lib/i18n/studio-timeline/ru";
 import { studioTimelineUz } from "../lib/i18n/studio-timeline/uz";
 import { coerceStart } from "../lib/studio/timeline";
 import { startReasonText, startRemedy } from "../lib/studio/useFilmStart";
+// Static, not awaited inside a test: a cold dynamic import of the dictionaries took most of the 5 s timeout under a full run.
+import { refusalText } from "../lib/brain/film-plan-view";
+import { filmStudioEn } from "../lib/i18n/film-studio/en";
+import { filmStudioRu } from "../lib/i18n/film-studio/ru";
+import { filmStudioUz } from "../lib/i18n/film-studio/uz";
+import { CONTACT_HREF, supportHref } from "../lib/legal";
 
 const LOCALES = { en: studioTimelineEn, ru: studioTimelineRu, uz: studioTimelineUz };
 const WORDS = ["country_unverified", "country_blocked"] as const;
@@ -41,11 +47,7 @@ describe("0266: the Timeline names a country refusal of the start", () => {
 });
 
 describe("0266 / Pixel M2: the Brain's film plan says the same remedies", () => {
-  it("country_unverified: VPN or proxy, reload, then support, retryable; country_blocked: another model or support, no retry", async () => {
-    const { refusalText } = await import("../lib/brain/film-plan-view");
-    const { filmStudioEn } = await import("../lib/i18n/film-studio/en");
-    const { filmStudioRu } = await import("../lib/i18n/film-studio/ru");
-    const { filmStudioUz } = await import("../lib/i18n/film-studio/uz");
+  it("country_unverified: VPN or proxy, reload, then support, retryable; country_blocked: another model or support, no retry", () => {
     for (const d of [filmStudioEn, filmStudioRu, filmStudioUz]) {
       const w = d.canvas.ai;
       const unv = refusalText(w, 451, { error: "country_unverified" });
@@ -55,8 +57,19 @@ describe("0266 / Pixel M2: the Brain's film plan says the same remedies", () => 
       const blk = refusalText(w, 451, { error: "country_blocked" });
       expect(blk.text).toBe(w.region);
       expect(blk.retry).toBe(false);
+      // Both sentences say "contact support", so both carry the link to it (Sentinel S3); another refusal does not.
+      expect(unv.support).toBe(true);
+      expect(blk.support).toBe(true);
+      expect(refusalText(w, 403, { error: "forbidden" }).support).toBeUndefined();
     }
     expect(filmStudioEn.canvas.ai.region).toMatch(/another model/);
     expect(filmStudioEn.canvas.ai.regionUnverified).toMatch(/contact support/);
+  });
+});
+
+describe("lib/legal supportHref: the one address every 'contact support' link uses", () => {
+  it("is the configured address as mailto, else the site's own contact block (never no way on)", () => {
+    expect(supportHref({ contactEmail: "help@example.com" })).toBe("mailto:help@example.com");
+    expect(supportHref({ contactEmail: null })).toBe(CONTACT_HREF);
   });
 });

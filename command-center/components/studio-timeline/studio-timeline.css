@@ -118,7 +118,10 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-facts dd { margin: 0; font-weight: 600; }
 .tl-if { border-top: 1px solid var(--rule); padding: 12px 16px; background: var(--console); }
 
-.tl-assemble { display: grid; gap: 6px; }
+/* No gap: the status line is always in the page (it must be live before its first message), so a gap would leave 6px under the
+   key while it is empty. The space comes with a message instead. Never display:none on :empty, which takes the live region away. */
+.tl-assemble { display: grid; gap: 0; }
+.tl-assemble > .tl-note:not(:empty) { margin-top: 6px; }
 .tl-price { display: flex; align-items: stretch; height: 48px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--grad); color: #fff; font-weight: 600; }
 .tl-price span { display: flex; align-items: center; padding: 0 16px; }
 .tl-price span:first-child { flex: 1; justify-content: center; }
@@ -274,6 +277,8 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
   .tl-assemble.is-compact .tl-note { position: absolute; left: 12px; right: 12px; bottom: 76px; z-index: 8; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--rule); }
   /* The status line stays in the page when it is empty (it must be live before its first message), but draws nothing. */
   .tl-assemble.is-compact .tl-note:empty { padding: 0; border: 0; background: none; }
+  /* Anchored by bottom, out of the flow: the message margin above means nothing here. */
+  .tl-assemble.is-compact > .tl-note:not(:empty) { margin-top: 0; }
 }
 
 .tl-plan-body { overflow-y: auto; padding: 1.25rem; display: grid; gap: 0.875rem; overflow-wrap: anywhere; }

@@ -9,7 +9,7 @@ import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
 import { CHAT_GATE_REMEDY, type ChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
 
 const SUPPORT = "help@example.test";
-vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" } }));
+vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" }, CONTACT_HREF: "/terms#contact-details", supportHref: () => "mailto:help@example.test" }));
 
 /**
  * The panel's plan-step states (S1_GAPS G2) and the model gate's refusals, in #900's shell. What would break without these: a stored

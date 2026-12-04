@@ -19,6 +19,7 @@ import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
 import { CommandPalette, ShortcutsHelp, type CanvasCommand } from "@/components/films/CanvasOverlays";
 import { useFilmProject, type FilmProject } from "@/components/films/useFilmProject";
 import { costText, readCheck, refusalText, setsText, type PlanCheck, type Refusal } from "@/lib/brain/film-plan-view";
+import { supportHref } from "@/lib/legal";
 
 const isField = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -1064,6 +1065,11 @@ export function AiWriter({
               {alertR.signIn && (
                 <a className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={loginHref()} data-testid="fs-ai-signin">
                   {w.signIn}
+                </a>
+              )}
+              {alertR.support && (
+                <a className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={supportHref()} data-testid="fs-ai-support">
+                  {w.contactSupport}
                 </a>
               )}
             </div>

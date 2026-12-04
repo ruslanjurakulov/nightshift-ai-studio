@@ -49,7 +49,8 @@ it("after country_blocked the Assemble key asks for no new price", async () => {
   await waitFor(() => expect(screen.getByTestId("assemble-amount").textContent).toMatch(/16/));
   fireEvent.click(key);
   fireEvent.click(await screen.findByTestId("assemble-confirm-key"));
-  await waitFor(() => expect(screen.getByTestId("assemble-note").textContent).toBe(c.startFailed.country_blocked));
+  // The note's sentence, without the support and Nightshift AI links that now follow it.
+  await waitFor(() => expect(screen.getByTestId("assemble-note-text").textContent).toBe(c.startFailed.country_blocked));
   const before = quotes;
   fireEvent.click(key);
   await new Promise((r) => setTimeout(r, 20));

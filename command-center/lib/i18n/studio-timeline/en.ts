@@ -161,12 +161,14 @@ export const studioTimelineEn = {
     cap_exceeded: "This project costs more than the workspace allows. Nothing was held.",
     acknowledgement_required: "A model of this project asks you to confirm your rights to one of its pictures (an uploaded frame, a reference, a character or the style kit). Confirm it once in the Studio (generate with that picture on a model that asks), or choose another model. Nothing was held.",
     // 0266: the server could not confirm the visitor's country, or the country may not use a model of this project.
-    country_unverified: "One of this project's models can only be used in supported regions, and we could not confirm yours. Nothing was held. Turn off any VPN or proxy and reload the page, then try again; contact support if this keeps happening.",
+    country_unverified: "One of this project's models can only be used in supported regions, and we could not confirm yours. Turn off any VPN or proxy and reload the page, then try again; contact support if this keeps happening. Nothing was held.",
     country_blocked: "One of this project's models is not available in your region. Its models are chosen when the film is planned: plan the film again in Nightshift AI with another model, or contact support. Nothing was held.",
     other: "The server did not start the project. Nothing was held.",
   },
   startNoAnswer: "No answer from the server. The start may have gone through: pressing again repeats the same start and never charges twice.",
   addCredits: "Add credits",
+  // 0266 country_blocked: a project's models are chosen when the film is planned, so the way on is planning it again there.
+  openAi: "Open Nightshift AI",
   notAdmin: "Only a workspace admin can start a paid project.",
   notEditable: "This project is {status}: it is not priced again.",
   quoteFailed: "The price could not be read. Nothing was held.",

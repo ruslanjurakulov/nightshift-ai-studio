@@ -30,8 +30,9 @@ export type PlanCheck =
 /**
  * A refusal as the panel says it. `retry`: pressing again (or checking again) can change it. `check`: it cannot be pressed past, but
  * it changes by itself in time (today's cap), so Check again is offered (Pixel 9). `signIn`: the remedy is signing in again.
+ * `support`: the sentence names support as a way on, so the panel shows the link to it (0266's region refusals: Sentinel S3).
  */
-export interface Refusal { text: string; retry: boolean; check?: boolean; signIn?: boolean }
+export interface Refusal { text: string; retry: boolean; check?: boolean; signIn?: boolean; support?: boolean }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -49,7 +50,7 @@ export function refusalText(w: AiWords, status: number, body: Record<string, unk
   return r;
 }
 
-function words(w: AiWords, status: number, body: Record<string, unknown>, via: "get" | "post"): { text: string; retry: boolean } {
+function words(w: AiWords, status: number, body: Record<string, unknown>, via: "get" | "post"): { text: string; retry: boolean; support?: boolean } {
   const e = typeof body.error === "string" ? body.error : "";
   const reason = typeof body.reason === "string" ? body.reason : "";
   if (status === 404) return { text: w.off, retry: false };
@@ -59,9 +60,9 @@ function words(w: AiWords, status: number, body: Record<string, unknown>, via: "
     case "adult_only_service": return { text: w.minor, retry: false };
     case "adult_attestation_required": return { text: w.confirmAge, retry: false };
     case "age_unavailable": return { text: w.ageUnreadable, retry: true };
-    case "country_blocked": return { text: w.region, retry: false };
+    case "country_blocked": return { text: w.region, retry: false, support: true };
     // 0266 / Pixel M2: a country that could not be confirmed is most often a VPN or a proxy: turn it off, reload, try again.
-    case "country_unverified": return { text: w.regionUnverified, retry: true };
+    case "country_unverified": return { text: w.regionUnverified, retry: true, support: true };
     case "film_not_editable": return { text: w.readOnly, retry: false };
     case "film_has_scenes": return { text: w.hasScenes, retry: false };
     case "content_refused": return { text: w.contentRefused, retry: false };

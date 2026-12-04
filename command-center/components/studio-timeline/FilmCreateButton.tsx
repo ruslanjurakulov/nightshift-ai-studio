@@ -6,7 +6,7 @@ import { PriceButton } from "@/components/ui/PriceButton";
 import { formatCredits } from "@/lib/credits";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { CONTACT_HREF, LEGAL } from "@/lib/legal";
+import { supportHref as supportAddress } from "@/lib/legal";
 import { pluralForm } from "@/lib/plural";
 import type { FilmQuote } from "@/lib/studio/timeline";
 import {
@@ -80,7 +80,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
   const dicts: ReasonDictionaries = { create: k, startFailed: c.startFailed };
   const reasonText = (word: string | null) => startReasonText(word, dicts);
   const billing = path("/billing");
-  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF;
+  const supportHref = supportAddress();
   const unit = (n: number) => pluralForm(k.unit, n, locale);
 
   const supportLink = (variant: "primary" | "secondary" | "quiet") => (
@@ -136,8 +136,9 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
       case "wait":
         return { key: { label: k.tryAgain }, actions: [] };
       case "retry":
-        // 0266: the quote is still good (the country could not be confirmed): the key confirms the same quote again.
-        return { key: { label: k.tryAgain }, actions: [] };
+        // 0266: the quote is still good (the country could not be confirmed): the key confirms the same quote again, and support
+        // is beside it for when it keeps happening (the sentence says to contact support, so the way to is on screen: Sentinel S4).
+        return { key: { label: k.tryAgain }, actions: [supportLink("secondary")] };
       case "fix_and_requote":
         if (fixHref) return { key: null, actions: [fixLink(word), smallKey("again", k.checkAgain, recheck, "secondary", cooling)] };
         return { key: { label: k.getNewPrice }, actions: [] };
