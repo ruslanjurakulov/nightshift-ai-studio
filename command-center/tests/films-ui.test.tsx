@@ -272,6 +272,25 @@ describe("the canvas", () => {
     ]);
   });
 
+  it("Escape keeps the project from the confirmation, and a refused archive returns focus to Archive instead of the page body", async () => {
+    answer = (url, method) => (method === "POST" ? { status: 503, body: { error: "rate_limit_unavailable" } } : { status: 200, body: { film: filmJson() } });
+    canvas();
+    const opener = screen.getByRole("button", { name: t.canvas.archive });
+    const confirm = () => within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle }));
+
+    fireEvent.click(opener);
+    fireEvent.keyDown(confirm().getByRole("button", { name: t.canvas.archiveNo }), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(calls).toEqual([]);
+
+    fireEvent.click(opener);
+    fireEvent.click(confirm().getByRole("button", { name: t.canvas.archiveYes }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByTestId("fs-archived")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("a stale save says someone else changed it, overwrites nothing, stops autosave, and loads the latest on request", async () => {
     answer = (url, method) =>
       method === "PATCH" ? { status: 409, body: { error: "film_changed" } } : { status: 200, body: { film: filmJson({ title: "Their title", version: 5 }) } };

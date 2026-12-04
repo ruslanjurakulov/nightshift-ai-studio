@@ -446,6 +446,34 @@ describe("the desktop panels: pointer", () => {
     expect(document.activeElement).toBe(focused);
   });
 
+  it("a link focused by the mouse (Chrome focuses on mousedown) does not pin a hover panel: hover still switches and leaving still closes", () => {
+    vi.useFakeTimers();
+    // jsdom treats every focus as :focus-visible; a browser does not for a mouse press, which is the case pinned here.
+    const real = Element.prototype.matches;
+    const matches = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+      return selector === ":focus-visible" ? false : real.call(this, selector);
+    });
+    try {
+      renderShell();
+      const studio = trigger("Studio");
+      enter(studio);
+      act(() => vi.advanceTimersByTime(OPEN_DELAY_MS));
+      act(() => links(studio)[0].focus());
+      const solutions = trigger("Solutions");
+
+      enter(solutions);
+      expect(openTriggers()).toEqual([solutions]);
+
+      act(() => links(solutions)[0].focus());
+      enter(frame());
+      leave(frame());
+      act(() => vi.advanceTimersByTime(CLOSE_DELAY_MS));
+      expect(openTriggers()).toEqual([]);
+    } finally {
+      matches.mockRestore();
+    }
+  });
+
   it("a click on the trigger the hover already opened keeps it open (pinned: leaving no longer closes it)", () => {
     vi.useFakeTimers();
     renderShell();

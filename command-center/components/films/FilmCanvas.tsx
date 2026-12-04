@@ -275,14 +275,14 @@ export function CanvasView({
       } else if (e.key === "?" && !isField(e.target) && !palette) {
         e.preventDefault();
         setHelp(true);
-      } else if (e.key === "Escape" && sheet && !palette && !help) {
+      } else if (e.key === "Escape" && sheet && !palette && !help && !archiveAsk) {
         e.preventDefault();
         closeSheet();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [save, undo, redo, readOnly, palette, help, sheet, closeSheet]);
+  }, [save, undo, redo, readOnly, palette, help, sheet, closeSheet, archiveAsk]);
 
   // Unsaved work is never lost without a question.
   useEffect(() => {
@@ -464,7 +464,19 @@ export function CanvasView({
               </nav>
               <StationTrack t={t} film={view.film} />
               {archiveAsk && !readOnly && (
-                <div className="fs-confirm" role="alertdialog" aria-labelledby={`${ids}-arch`} aria-describedby={`${ids}-arch-b`}>
+                <div
+                  className="fs-confirm"
+                  role="alertdialog"
+                  aria-labelledby={`${ids}-arch`}
+                  aria-describedby={`${ids}-arch-b`}
+                  // Escape is "keep it", the same as the safe button; not while the archive request is in flight (its
+                  // buttons are disabled then too), so the question cannot vanish under an answer already given.
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape" || p.archiving) return;
+                    e.preventDefault();
+                    keepProject();
+                  }}
+                >
                   <h2 id={`${ids}-arch`} className="fs-h3">
                     {t.canvas.archiveTitle}
                   </h2>
@@ -479,8 +491,11 @@ export function CanvasView({
                       type="button"
                       className="btn-primary min-h-11 px-4 text-sm"
                       onClick={async () => {
-                        await p.archive();
+                        const ok = await p.archive();
                         setArchiveAsk(false);
+                        // A refused archive leaves the project editable and its Archive button in place: focus goes back
+                        // there instead of to the page body with the removed confirmation.
+                        if (!ok) archiveOpener.current?.focus({ preventScroll: true });
                       }}
                       disabled={p.archiving}
                     >
