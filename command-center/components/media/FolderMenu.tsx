@@ -18,16 +18,27 @@ export const FolderMenu = forwardRef<
   const items = useRef<Array<HTMLButtonElement | null>>([]);
   const skipRestoreFocus = useRef(false);
 
+  function focusItem(menu: HTMLDivElement, item: HTMLButtonElement | undefined) {
+    if (!item) return;
+    item.focus({ preventScroll: true });
+    // Move only the menu's scrollbar; scrolling the page also moves its anchor.
+    const top = menu.getBoundingClientRect().top + menu.clientTop;
+    const bottom = top + menu.clientHeight;
+    const bounds = item.getBoundingClientRect();
+    if (bounds.top < top) menu.scrollTop -= top - bounds.top;
+    else if (bounds.bottom > bottom) menu.scrollTop += bounds.bottom - bottom;
+  }
+
   function onMenuKey(e: KeyboardEvent<HTMLDivElement>) {
     const list = items.current.filter((x): x is HTMLButtonElement => Boolean(x));
     const at = list.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const next = (at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
-      list[next]?.focus();
+      focusItem(e.currentTarget, list[next]);
     } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
-      list[e.key === "Home" ? 0 : list.length - 1]?.focus();
+      focusItem(e.currentTarget, list[e.key === "Home" ? 0 : list.length - 1]);
     } else if (e.key === "Tab") {
       // Continue the page's tab order from the trigger, since the menu is portaled.
       skipRestoreFocus.current = true;
