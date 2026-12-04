@@ -42,7 +42,7 @@ export function SendTestAlert() {
         type="button"
         onClick={send}
         disabled={state === "sending"}
-        className="btn-primary text-sm disabled:opacity-40"
+        className="btn-primary min-w-0 max-w-full text-sm [overflow-wrap:anywhere] disabled:opacity-40"
       >
         {state === "sending" ? t.alerts.sending : t.alerts.sendTest}
       </button>
