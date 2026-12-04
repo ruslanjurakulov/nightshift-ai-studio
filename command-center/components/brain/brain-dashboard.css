@@ -159,6 +159,11 @@
 .brain-reading strong { overflow-wrap: anywhere; }
 .brain-figure, .brain-tools, .brain-growth, .brain-inset { display: grid; gap: 6px; min-width: 0; }
 .brain-figure { grid-template-columns: minmax(0, 1fr); }
+.brain-channel-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 12px;
+}
 .brain-inset { padding: 10px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-surface); }
 .brain-reading, .brain-inline-stat { font-size: .86rem; }
 .brain-inline-stat span { color: var(--brain-muted); overflow-wrap: anywhere; }

@@ -83,7 +83,7 @@ export const brainDashEn = {
     questions: "Questions",
     openResearchPlan: "Plan from channel research",
     researchPrompt: "Use the available YouTube data for this channel to suggest three video ideas. Explain which evidence supports each idea and when it was collected, if that date is known. Tell me where the evidence is insufficient.",
-    topVideos: "Top videos",
+    topRecentUploads: "Most viewed recent uploads",
     themes: "What commenters talk about",
     refresh: "Ask for fresh numbers",
     refreshing: "Fresh numbers are on their way…",

@@ -281,7 +281,7 @@ function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
                   <span className="text-xs text-[var(--color-muted)]">{fmt(tc.dataThrough, { date: date(read.analytics.dataThrough) })}</span>
                 ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="brain-channel-figures">
                 <Figure label={tc.views} value={missing(read.analytics.views)} />
                 <Figure label={tc.minutesWatched} value={missing(read.analytics.minutesWatched)} />
               </div>
@@ -300,8 +300,8 @@ function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
           ) : <Note>{c.noAnalytics}</Note>}
           {read.topUploads.length ? (
             <div className="flex flex-col gap-1">
-              <div className="t-label">{tc.topVideos}</div>
-              <ol className="brain-ranking brain-channel-ranking">
+              <div id="brain-channel-uploads-title" className="t-label">{tc.topRecentUploads}</div>
+              <ol className="brain-ranking brain-channel-ranking" role="list" aria-labelledby="brain-channel-uploads-title">
                 {read.topUploads.map((v) => (
                   <li key={v.videoId}>
                     <div className="brain-ranking-label">

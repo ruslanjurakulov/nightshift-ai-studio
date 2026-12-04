@@ -33,6 +33,31 @@ const facts = coerceFacts({
 })!;
 
 describe("Brain charts use measured amounts", () => {
+  it("labels the recent upload ranking and leaves an unmeasured view count out of the bars", () => {
+    const channel = coerceChannel("science", {
+      status: "ok",
+      data: {
+        analytics: { views: null, estimated_minutes_watched: 1135363180 },
+        recent_videos: [
+          { video_id: "pending", title: "Waiting for a reading" },
+          { video_id: "known", title: "City at night", view_count: 263800146, privacy_status: "unlisted" },
+        ],
+      },
+    }, null);
+    const navigation = { researchHref: null, videoHrefs: {} };
+    render(<I18nProvider locale="en">
+      <BrainDashboard read={{ state: "ok", facts }} channel={channel}
+        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} {...navigation} />
+    </I18nProvider>);
+    const ranking = within(screen.getByRole("list", { name: "Most viewed recent uploads" }));
+    const [measured, pending] = ranking.getAllByRole("listitem");
+    expect(within(measured).getByText("263,800,146 views")).toBeTruthy();
+    expect(within(measured).getByText("unlisted")).toBeTruthy();
+    expect(within(pending).getByText("unknown")).toBeTruthy();
+    expect(pending.querySelector(".brain-bar")).toBeNull();
+    expect(screen.getByText("1,135,363,180")).toBeTruthy();
+  });
+
   it("shows a refund below zero and ranks only videos with a measured view count", () => {
     const { container } = render(<I18nProvider locale="en"><BrainActivity facts={facts} /></I18nProvider>);
     const refund = container.querySelector<HTMLElement>('.brain-credit-column span[data-refund="true"]');
