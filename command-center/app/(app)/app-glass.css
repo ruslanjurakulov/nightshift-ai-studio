@@ -738,3 +738,18 @@
     backdrop-filter: none;
   }
 }
+
+/* ── Mono (behind the login, owner 4 Dec 2026) ─────────────────────────────────
+   The glass tokens are flat under the skin (app/tokens.css: no gloss, no rim, no frost). The tinted keys set their rims and
+   gloss as literals above, so they are flattened here too: the primary is the plain white key (black on paper), the
+   destructive confirm the plain danger key, each with its one edge. (0,2,0) beats the (0,1,0) recipe rules above. */
+.ds-skin :is(.btn-primary, .studio-cta, .ns-price-button, .btn-sky.is-solid, .ns-tab-create, .btn-danger) {
+  --g-gloss: transparent;
+  --g-rim-hi: transparent;
+  --g-rim-lo: transparent;
+  --g-sheen-on: transparent;
+}
+.ds-skin :is(.btn-primary, .btn-quiet, .btn-danger, .btn-sky, .shell-pill, .ns-chip, .studio-chip, .ns-price-button, .studio-cta, .ns-tab-create, .ns-seg, .studio-seg) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

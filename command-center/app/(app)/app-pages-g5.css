@@ -314,6 +314,8 @@ select.ns-field { padding-right: 12px; }
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%);
 }
+/* Behind the login (mono): no washes and no grid. /welcome itself is public, has no ds-skin and keeps its room. */
+.ds-skin .g5-welcome::before { background: none; }
 .g5-welcome-in { width: 100%; max-width: 64rem; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 32px; flex: 1; }
 @media (min-width: 768px) { .g5-welcome-in { padding: 28px 32px 64px; gap: 48px; } }
 .g5-welcome-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }

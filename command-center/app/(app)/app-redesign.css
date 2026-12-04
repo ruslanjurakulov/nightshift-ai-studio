@@ -31,6 +31,11 @@ body .app-shell.atmos {
   mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
 }
 
+/* Mono (behind the login): no washes and no grid on the page ground. The tokens above are transparent under the skin
+   (tokens.css), and the layer itself is not drawn, so a later token change cannot bring the grid back. */
+.ds-skin .app-shell main::before { content: none; }
+.ds-skin body .app-shell.atmos { background: var(--color-bg); }
+
 /* ── Slug line and page header ─────────────────────────────────────────────── */
 .ns-slug {
   display: flex;
@@ -251,6 +256,10 @@ body .app-shell.atmos {
   padding: 24px;
   box-shadow: var(--ns-lift), 0 36px 90px -44px var(--ns-lit-glow);
 }
+/* Mono (behind the login): the desk is a flat surface with the hairline every card has; no lit edge, no tinted border.
+   (0,3,0) and after the .ns-open desk above, so it wins over both. */
+:root.ds-skin .ns-desk { border-color: var(--ds-border); box-shadow: var(--ns-lift); }
+:root.ds-skin .ns-desk::before { content: none; }
 @media (min-width: 640px) {
   .ns-open .panel.ns-desk,
   .ns-open .ns-desk { padding: 32px; }

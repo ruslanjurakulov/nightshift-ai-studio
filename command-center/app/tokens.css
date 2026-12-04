@@ -520,9 +520,17 @@
   --backdrop-base: var(--ds-bg);
   --veil-rgb: var(--ds-veil-rgb);
   --backdrop-dim: color-mix(in srgb, var(--ds-bg) 62%, transparent);
-  --ns-grid: color-mix(in srgb, var(--ds-text) 4.5%, transparent);
-  --grid-line: color-mix(in srgb, var(--ds-text) 3.5%, transparent);
+  /* The page ground's faint 48px grid (app-redesign.css main::before, .grid-bg): none in mono, the ground is the ground. The
+     Studio canvas keeps its own working dot grid (--dot, studio-canvas.css .cv-stage), which is a tool, not decoration. */
+  --ns-grid: transparent;
+  --grid-line: transparent;
   --ns-lamp-off: var(--ds-border-strong);
+  /* Film (a frame's rebate, the channel mark, a stage waiting for its picture) is black in both themes, so what is printed on
+     it is a fixed light grey, not a theme role: --ds-text-2 turns dark grey on paper and would vanish on the black. The edge
+     print was the old amber (#ffa940) and showed as orange tile headers in the Library. #aeaeb2 is 9.0:1 on #000. */
+  --ns-film: #000000;
+  --ns-on-film: #ffffff;
+  --ns-edge-print: #aeaeb2;
   --color-idle: var(--ds-muted);
   --shell-bg: var(--ds-surface-1);
   --shell-border: var(--ds-border);
@@ -550,6 +558,21 @@
   --glass-danger-glow: var(--ds-elev-1);
   --glass-sheen: transparent;
   --glass-select: var(--ds-select-soft);
+  /* The quiet glass key (app/glass.css, app/(app)/app-glass.css) is a flat key in mono: surface-1 with the hairline, no
+     specular band, no two-tone rim, no frosted backdrop. A chip keeps its own >= 3:1 edge (app-glass.css .ns-chip). */
+  --glass-tint: var(--ds-surface-1);
+  --glass-tint-hover: var(--ds-surface-2);
+  --glass-tint-strong: var(--ds-surface-1);
+  --glass-solid: var(--ds-surface-1);
+  --glass-gloss: transparent;
+  --glass-rim-hi: transparent;
+  --glass-rim-lo: transparent;
+  --glass-edge-hi: var(--ds-border);
+  --glass-edge-lo: var(--ds-border);
+  --glass-blur: 0px;
+  --glass-saturate: 100%;
+  --glass-shadow: 0 0 0 0 transparent;
+  --glass-shadow-hover: 0 0 0 0 transparent;
   /* The public site's product stage, where the app shows one: a dark box in either theme, in the app's grey. */
   --nx-stage: #1c1c1e;
   --nx-stage-edge: rgb(255 255 255 / 0.1);
