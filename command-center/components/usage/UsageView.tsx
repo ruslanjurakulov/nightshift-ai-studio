@@ -128,7 +128,7 @@ function PlanCredits({ summary, allowance, nowMs }: { summary: UsageSummary; all
           <p className="text-sm font-light text-[var(--color-muted)]">{u.plan.lead}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <Chip plain tone="lit">
+          <Chip plain>
             {planName}
           </Chip>
           {status && summary.subscription?.status !== "active" && (
@@ -333,7 +333,7 @@ function FreePlan({ summary, gaps, canUpgrade }: { summary: UsageSummary; gaps: 
           </h2>
           <p className="text-sm font-light text-[var(--color-muted)]">{u.free.lead}</p>
         </div>
-        <Chip plain tone="lit" className="shrink-0">
+        <Chip plain className="shrink-0">
           {summary.plan?.name ?? t.common.unknown}
         </Chip>
       </div>

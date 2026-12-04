@@ -6,7 +6,7 @@
  */
 import { formatUsdOwner } from "../lib/number-format";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatNumber } from "@/lib/number-format";
+import { formatNumber, formatSignificant } from "@/lib/number-format";
 import { formatCredits } from "@/lib/credits";
 import { formatTimecode } from "@/components/ui/Timecode";
 
@@ -57,5 +57,22 @@ describe("formatUsdOwner (the owner's dollar figures)", () => {
     expect(formatUsdOwner(0.0002, "uz")).toBe("<$0,001");
     expect(formatUsdOwner(0.0002, "ru")).toBe("<0,001\u00a0$");
     expect(formatUsdOwner(0.0005, "en")).toBe("$0.001");
+  });
+});
+
+// The owner's Models hub and price editor printed significant-digit figures through Intl: Node wrote Uzbek "3,9", Chromium
+// "3.9", and the hub hydrated with React #418. Pinned with Intl taken away, as above.
+describe("formatSignificant", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("rounds to significant digits by table, with the language's separators", () => {
+    vi.stubGlobal("Intl", undefined);
+    expect(formatSignificant(3.9, "uz", 8)).toBe("3,9");
+    expect(formatSignificant(3.9, "en", 8)).toBe("3.9");
+    expect(formatSignificant(0.0081234, "ru", 3)).toBe("0,00812");
+    expect(formatSignificant(123456, "en", 4)).toBe("123,500");
+    expect(formatSignificant(1234.5678, "uz", 6)).toBe("1 234,57");
+    expect(formatSignificant(-0.5, "en", 3)).toBe("-0.5");
+    expect(formatSignificant(0, "en", 3)).toBe("0");
+    expect(formatSignificant(Number.NaN, "en", 3)).toBe("—");
   });
 });
