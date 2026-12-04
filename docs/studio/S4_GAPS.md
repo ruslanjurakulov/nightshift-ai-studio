@@ -259,6 +259,12 @@ vCPU. This time the container was shared with other test runs (load average 5.5 
 - The words the child returned are byte-identical to the in-process call's, compared over three pairs. The child
   passes Whisper the decoded samples instead of the path. That is what `transcribe` does with a path itself
   (`log_mel_spectrogram` calls `load_audio` at 16 kHz), so the output is the same.
+- Breach then found that `load_audio` auto-detects the demuxer (BR-L-217): a file the library took as mp3 could be
+  read as an ffconcat script. The child now decodes with its own ffmpeg command instead: the demuxer of the row's
+  mime, `-protocol_whitelist file`, the library's decoder threads and address-space limit. It converts the PCM as
+  `load_audio` does. On the same synthetic files, the decoded sample arrays are byte-identical to `load_audio`'s:
+  180 s gives 2,880,000 samples and 600 s gives 9,600,000, with equal sha256. Whisper therefore gets the same input
+  as before.
 - The wall times here measure the shared host, not the change. The unloaded figure stays the one above (31 s). The
   child adds a torch import and one extra sha256 of 139 MB; that overhead was not measured on an idle host. The
   slowest loaded run (412 s) used 21 % of the 1,920 s budget.
