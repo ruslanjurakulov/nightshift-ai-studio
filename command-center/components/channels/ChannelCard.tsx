@@ -227,7 +227,7 @@ export function ChannelCard({
   }
 
   async function saveNiche() {
-    if (nicheBusy || !canEdit) return;
+    if (nicheBusy || pending || !canEdit) return;
     const value = niche.trim();
     if (!value) {
       setNicheFeedback("empty");
@@ -406,11 +406,16 @@ export function ChannelCard({
               value={niche}
               onChange={(event) => { setNiche(event.target.value); setNicheFeedback(null); }}
               maxLength={500}
-              disabled={nicheBusy}
+              readOnly={nicheBusy}
               className="ns-field min-w-0 flex-1"
               placeholder={t.channels.nichePlaceholder}
             />
-            <button type="submit" className="btn-quiet" disabled={nicheBusy || pending}>
+            <button
+              type="submit"
+              className="btn-quiet aria-disabled:opacity-50"
+              aria-disabled={nicheBusy || pending || undefined}
+              aria-busy={nicheBusy || undefined}
+            >
               {nicheBusy ? t.channels.saving : t.channels.save}
             </button>
           </form>
