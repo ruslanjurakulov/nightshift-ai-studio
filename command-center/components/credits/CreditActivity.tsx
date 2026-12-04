@@ -6,7 +6,7 @@ import { formatCredits, movesBalance, type CreditTransaction } from "@/lib/credi
 import { txnLabel, type TxnLabel } from "@/lib/account";
 import { ErrorState } from "@/components/ReadError";
 import { EmptyState } from "@/components/ui";
-import "./credit-activity.css";
+import "./credit-records.css";
 
 const PAGE = 20;
 
@@ -40,7 +40,7 @@ export function CreditActivity({ rows, showRefs = false }: { rows: CreditTransac
   }
 
   return (
-    <section className="panel credit-activity flex flex-col gap-3 p-5 sm:p-6" aria-labelledby="activity-title">
+    <section className="panel credit-records flex flex-col gap-3 p-5 sm:p-6" aria-labelledby="activity-title">
       <h2 id="activity-title" className="t-section" tabIndex={-1}>
         {cp.activityTitle}
       </h2>
@@ -50,15 +50,15 @@ export function CreditActivity({ rows, showRefs = false }: { rows: CreditTransac
         <EmptyState>{t.credits.ledgerEmpty}</EmptyState>
       ) : (
         <>
-          <ul id={listId} ref={list} className="credit-activity-list" role="list">
+          <ul id={listId} ref={list} className="credit-record-list" role="list">
             {rows.slice(0, shown).map((row) => {
               const moves = movesBalance(row.kind);
               const positive = moves && row.amount > 0;
               const created = new Date(row.createdAt);
 
               return (
-                <li key={row.id} className="credit-activity-row" data-transaction-id={row.id}>
-                  <div className="credit-activity-description">
+                <li key={row.id} className="credit-record-row" data-transaction-id={row.id}>
+                  <div className="credit-record-summary">
                     <h3 className="text-sm font-semibold" tabIndex={-1}>{label(txnLabel(row))}</h3>
                     {Number.isFinite(created.getTime()) ? (
                       <time className="text-xs text-[var(--color-muted)]" dateTime={row.createdAt}>{date.format(created)}</time>
@@ -72,7 +72,7 @@ export function CreditActivity({ rows, showRefs = false }: { rows: CreditTransac
                       </dl>
                     )}
                   </div>
-                  <dl className="credit-activity-values">
+                  <dl className="credit-record-values">
                     <div>
                       <dt>{t.credits.colAmount}</dt>
                       <dd
