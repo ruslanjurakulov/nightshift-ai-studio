@@ -65,7 +65,7 @@ describe("Brand look workspace permissions", () => {
     const dashboard = (characters: number) => (
       <I18nProvider locale="en"><BrainDashboard
         read={{ state: "ok", facts: { ...facts, memory: { characters, styleKits: 0, brandDomains: 0 } } }}
-        channel={{ state: "no_channel" }} renderedAt="2026-12-03T12:00:00Z" canRefresh={canEdit} activeProject={null} researchHref={null}
+        channel={{ state: "no_channel" }} renderedAt="2026-12-03T12:00:00Z" canRefresh={canEdit} activeProject={null} researchHref={null} videoHrefs={{}}
       /></I18nProvider>
     );
     const page = render(dashboard(0));
