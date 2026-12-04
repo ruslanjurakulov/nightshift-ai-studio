@@ -102,8 +102,21 @@ describe("an unprefixed localized page", () => {
     expect(localeRoute(visit({}))).toEqual({ kind: "serve", path: "/pricing", locale: "en", rewrite: false, rememberAs: null });
   });
 
-  it("never redirects a router fetch, a prefetch or a non-GET", () => {
-    expect(localeRoute(visit({ cookie: "ru", navigation: false }))).toMatchObject({ kind: "serve", locale: "en" });
+  it("never redirects a router fetch, a prefetch or a non-GET: it serves the URL in the cookie's language", () => {
+    // The signed-in app's <Link href="/pricing"> is a soft navigation under a Russian root layout: an English body there
+    // mixed two languages on one screen.
+    expect(localeRoute(visit({ cookie: "ru", navigation: false }))).toEqual({
+      kind: "serve",
+      path: "/pricing",
+      locale: "ru",
+      rewrite: false,
+      rememberAs: null,
+    });
+    expect(localeRoute(visit({ pathname: "/", cookie: "uz", navigation: false }))).toMatchObject({ kind: "serve", locale: "uz", rewrite: false });
+    // No cookie (a crawler, a first fetch), an English or a junk one: English, whatever the browser prefers.
+    expect(localeRoute(visit({ navigation: false, acceptLanguage: "ru" }))).toMatchObject({ kind: "serve", locale: "en" });
+    expect(localeRoute(visit({ cookie: "en", navigation: false }))).toMatchObject({ kind: "serve", locale: "en" });
+    expect(localeRoute(visit({ cookie: "xx", navigation: false }))).toMatchObject({ kind: "serve", locale: "en" });
   });
 
   it("signed in, / and /studio are the app's: left to the gate", () => {
@@ -119,6 +132,11 @@ describe("everything else is not the language routing's", () => {
       expect(localeRoute(visit({ pathname, cookie: "ru", acceptLanguage: "ru" }))).toEqual({ kind: "none" });
     },
   );
+
+  // Both normalise to "/", and the 307 built from them was `Location: ///`, which `new URL` rejects (a 500).
+  it.each(["//", "///", "//pricing", "//ru/pricing", "//en"])("%s → none, never a redirect to a protocol-relative URL", (pathname) => {
+    expect(localeRoute(visit({ pathname, cookie: "ru", acceptLanguage: "ru" }))).toEqual({ kind: "none" });
+  });
 });
 
 describe("appendVary", () => {

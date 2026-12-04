@@ -37,6 +37,9 @@ export interface LocaleRequest {
 }
 
 export function localeRoute(req: LocaleRequest): LocaleRoute {
+  // `//` and `///` normalise to `/`, and a Location built from them (`///`) is a protocol-relative URL that `new URL`
+  // rejects (a 500 under test). Next collapses them before middleware in production; a language URL never starts so.
+  if (req.pathname.startsWith("//")) return { kind: "none" };
   const { locale: prefix, path } = splitLocalePath(req.pathname);
 
   if (prefix === "en") {
@@ -70,6 +73,13 @@ export function localeRoute(req: LocaleRequest): LocaleRoute {
     if (wanted && wanted !== "en") {
       return { kind: "redirect", status: 307, location: `${localeHref(wanted, req.pathname)}${req.search}`, personal: true };
     }
+  }
+  // A router fetch (a soft navigation or prefetch, e.g. the signed-in app's `<Link href="/pricing">`) keeps the root
+  // layout, which carries `<html lang>` and the provider's dictionary: answering it in English under a Russian layout
+  // mixed the two. It is served in the cookie's language, as every public page was before language URLs. A crawler
+  // sends no cookie and still gets English; a document load of this URL is the redirect above.
+  if (!req.navigation && req.cookie && req.cookie !== "en" && isLocale(req.cookie)) {
+    return { kind: "serve", path: req.pathname, locale: req.cookie, rewrite: false, rememberAs: null };
   }
   return { kind: "serve", path: req.pathname, locale: "en", rewrite: false, rememberAs: null };
 }

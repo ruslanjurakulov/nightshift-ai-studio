@@ -179,10 +179,16 @@ describe("no redirect loop, and the language 307s are never shared", () => {
     }
   });
 
-  it("a router fetch (prefetch, RSC) of an unprefixed page is English whatever the cookie: the language follows the URL", async () => {
+  // Changed with the soft-navigation fix: a router fetch keeps the root layout, so it is answered in the cookie's
+  // language (never redirected, never rewritten, no cookie written). Only a real cookie value counts; no cookie is English.
+  it("a router fetch (prefetch, RSC) of an unprefixed page is never redirected and follows the cookie, not a header", async () => {
     const res = await get("/pricing", { RSC: "1", "Next-Router-Prefetch": "1", cookie: "chronos_locale=ru" });
     expect(res.headers.get("location")).toBeNull();
-    expect(forwarded(res, LOCALE_HEADER)).toBe("en");
+    expect(forwarded(res, LOCALE_HEADER)).toBe("ru");
+    const junk = await get("/pricing", { RSC: "1", cookie: "chronos_locale=RU-ru", "x-nightshift-locale": "uz" });
+    expect(forwarded(junk, LOCALE_HEADER)).toBe("en");
+    const none = await get("/pricing", { RSC: "1", "accept-language": "ru", "x-nightshift-locale": "ru" });
+    expect(forwarded(none, LOCALE_HEADER)).toBe("en");
   });
 });
 

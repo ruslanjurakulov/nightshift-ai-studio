@@ -27,6 +27,18 @@ export function writeLocaleCookie(next: Locale) {
 }
 
 /**
+ * `path` under `locale`'s prefix whether or not it has a language URL (`/xyz` → `/ru/xyz`, English unprefixed): only
+ * for leaving a prefixed 404, where localeHref would drop the prefix and land on the English 404 or a sign-in page.
+ * Same-origin: `path` comes from this page's own pathname, with any run of leading slashes cut to one.
+ */
+function prefixedPath(locale: Locale, path: string): string {
+  // `/ru//evil.example` splits to `//evil.example`, which as English would be a protocol-relative URL to another host.
+  const own = path.replace(/^\/+/, "/");
+  if (locale === "en") return own;
+  return `/${locale}${own === "/" ? "" : own}`;
+}
+
+/**
  * How the switcher leaves a page for its other-language URL: a full document load, not router.push. Measured on a
  * production build (docs/studio/S7_LOCALE_URLS.md §6): `/ru/pricing` and `/pricing` are the same route behind the
  * middleware's rewrite, so a soft navigation reused the segments the router already held (the header's prefetch of
@@ -64,9 +76,12 @@ export function PublicI18nProvider({
     (next: Locale) => {
       setPending(next);
       writeLocaleCookie(next);
-      // On a localized page the URL, not the cookie, says the language, so a refresh would answer in the old one.
-      const { path } = splitLocalePath(window.location.pathname);
-      if (isLocalizedPath(path)) localeNavigation.assign(`${localeHref(next, path)}${window.location.search}${window.location.hash}`);
+      // On a localized page the URL, not the cookie, says the language, so a refresh would answer in the old one. So
+      // does a language prefix over a page that has none (`/ru/xyz`, the 404 in Russian): the prefix is swapped there too.
+      const { search, hash } = window.location;
+      const { locale: prefix, path } = splitLocalePath(window.location.pathname);
+      if (isLocalizedPath(path)) localeNavigation.assign(`${localeHref(next, path)}${search}${hash}`);
+      else if (prefix) localeNavigation.assign(`${prefixedPath(next, path)}${search}${hash}`);
       else router.refresh();
     },
     [router],

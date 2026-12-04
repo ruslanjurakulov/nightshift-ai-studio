@@ -114,10 +114,26 @@ describe("language URLs", () => {
     expect(vary(res)).toEqual(expect.arrayContaining(["cookie", "accept-language"]));
   });
 
-  it("a router fetch or prefetch (Sec-Fetch-Mode: cors) is never redirected", async () => {
-    const res = await get("/pricing", { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", rsc: "1", cookie: `${LOCALE_COOKIE}=ru` });
+  it("a router fetch or prefetch (Sec-Fetch-Mode: cors) is never redirected, and is answered in the cookie's language", async () => {
+    // A soft navigation keeps the root layout (lang, dictionary): an English body under a Russian layout mixed the two.
+    const fetchHeaders = { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", rsc: "1" };
+    const res = await get("/pricing", { ...fetchHeaders, cookie: `${LOCALE_COOKIE}=ru` });
     expect(res.headers.get("location")).toBeNull();
-    expect(forwarded(res, LOCALE_HEADER)).toBe("en");
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
+    expect(forwarded(res, LOCALE_HEADER)).toBe("ru");
+    expect(setCookies(res).some((c) => c.startsWith(`${LOCALE_COOKIE}=`))).toBe(false);
+    // Without a cookie (a crawler's fetch) it stays English, whatever Accept-Language says.
+    const bare = await get("/pricing", { ...fetchHeaders, "accept-language": "ru" });
+    expect(forwarded(bare, LOCALE_HEADER)).toBe("en");
+  });
+
+  it("// and /// are not language URLs: no redirect to a protocol-relative Location", async () => {
+    for (const p of ["//", "///"]) {
+      // Absolute, so the request's pathname is the doubled slash itself (a relative "//" would read as a host).
+      const res = await get(`https://nightshift.test${p}`, { ...NAV, cookie: `${LOCALE_COOKIE}=ru` });
+      expect(res.headers.get("location") ?? "", p).not.toMatch(/^(https:\/\/nightshift\.test)?\/\//);
+      expect(forwarded(res, LOCALE_HEADER), p).toBeNull();
+    }
   });
 
   it("/en/pricing is a 308 to /pricing", async () => {

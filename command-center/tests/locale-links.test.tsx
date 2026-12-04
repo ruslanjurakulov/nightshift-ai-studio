@@ -92,6 +92,33 @@ describe("the language switcher", () => {
     expect(nav.refresh).toHaveBeenCalledTimes(1);
     expect(assign).not.toHaveBeenCalled();
   });
+
+  // A refresh there answered from the URL's prefix again: the Russian 404 stayed Russian after choosing English.
+  it("on a prefixed 404 (/ru/xyz) swaps the prefix and loads it, query and hash kept", () => {
+    window.history.replaceState(null, "", "/ru/xyz?a=1#b");
+    render(withProvider("ru", <Switch to="en" />));
+    act(() => screen.getByRole("button").click());
+    expect(assign).toHaveBeenCalledWith("/xyz?a=1#b");
+    expect(nav.refresh).not.toHaveBeenCalled();
+    cleanup();
+    assign.mockReset();
+    window.history.replaceState(null, "", "/uz/chronos/videos");
+    render(withProvider("uz", <Switch to="ru" />));
+    act(() => screen.getByRole("button").click());
+    expect(assign).toHaveBeenCalledWith("/ru/chronos/videos");
+  });
+
+  it("never leaves the site from a prefixed 404 whose path starts with a second slash", () => {
+    window.history.replaceState(null, "", "/ru//evil.example/x");
+    render(withProvider("ru", <Switch to="en" />));
+    act(() => screen.getByRole("button").click());
+    expect(assign).toHaveBeenCalledWith("/evil.example/x");
+    cleanup();
+    assign.mockReset();
+    render(withProvider("ru", <Switch to="uz" />));
+    act(() => screen.getByRole("button").click());
+    expect(assign).toHaveBeenCalledWith("/uz/evil.example/x");
+  });
 });
 
 describe("the page-view beacon", () => {
