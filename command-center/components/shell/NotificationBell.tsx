@@ -276,7 +276,7 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
 
   // A failed or stale read, or a count without a number, is shown as unknown, never as an empty bell.
   const countUnknown = load === "error" || load === "stale" || (load === "ready" && unread === null);
-  const badge = countUnknown ? "!" : badgeText(unread ?? 0);
+  const badge = countUnknown ? "!" : unread === null ? null : badgeText(unread);
   const label = countUnknown
     ? t.notifications.bellUnreadUnknown
     : unread !== null && unread > 0

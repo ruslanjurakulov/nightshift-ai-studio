@@ -107,18 +107,12 @@ async function readYoutubeAccounts(): Promise<{
   const tokens = await fetchTokenStatuses();
   const tokenRows = tokens.available ? tokens.rows : null;
   const verifiedChannels = new Set(tokenRows?.map((token) => token.channel_id));
-  // A Vault row is conclusive. A channel without one relies on the legacy credential read; when that read failed,
-  // or channel_token_status failed (a Vault-only channel has no health row to fall back on), the answer is unknown,
-  // never "not connected".
-  const hasHealth = (id: string) =>
-    !credentialsReadFailed && credentials.some((r) => r.channel_id === id && r.provider === "youtube");
-  const unavailableChannelIds = channels
-    .filter((channel) => {
-      if (verifiedChannels.has(channel.channel_id)) return false;
-      if (credentialsReadFailed) return true;
-      return tokens.readFailed && !hasHealth(channel.channel_id);
-    })
-    .map((channel) => channel.channel_id);
+  // A Vault row is conclusive. A channel without one relies on the legacy credential read. When either read failed the
+  // answer is unknown, never "not connected": a failed channel_token_status read leaves no Vault row to trust, and a
+  // health row cannot stand in for it (a customer channel's Vault row overrides whatever its health row says).
+  const unavailableChannelIds = credentialsReadFailed || tokens.readFailed
+    ? channels.filter((channel) => !verifiedChannels.has(channel.channel_id)).map((channel) => channel.channel_id)
+    : [];
   return {
     accounts: youtubeAccounts(channels, credentials, tokenRows),
     unavailableChannelIds,

@@ -73,8 +73,9 @@ describe("readConnectedAccountDetails: YouTube", () => {
     );
     tokenStatuses.mockResolvedValue({ available: false, readFailed: true, rows: [] });
     const details = await readConnectedAccountDetails();
-    // The Vault-only channel has no health row: its connection is unknown, not "not connected".
-    expect(details.unavailableYoutubeChannelIds).toEqual(["UC_vault"]);
+    // Neither is "not connected": the Vault-only channel has nothing else to go on, and a health row cannot stand in
+    // for a Vault row that might say revoked.
+    expect(details.unavailableYoutubeChannelIds).toEqual(["UC_vault", "UC_legacy"]);
   });
 
   it("keeps a missing 0022 (no readFailed) as the legacy credential answer", async () => {
