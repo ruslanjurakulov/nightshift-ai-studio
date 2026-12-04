@@ -182,7 +182,9 @@ FILM_HUNKS = [
 HUNKS = {"creative_params_problem": PARAMS_HUNKS, "creative_price": PRICE_HUNKS, "film_price": FILM_HUNKS}
 #: 0228 (music per request, S6) replaces creative_params_problem and creative_price on purpose, with one marked hunk each on 0218's
 #: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. Every other later file must not.
-REVIEWED_REPLACERS = ("0228_music_per_request_price.sql",)
+#: 0273 (the vendor balance guard) patches 0228's creative_price in place with one marked hunk after the owner's switch, behind an md5
+#: guard; tests/test_vendor_balance_guard.py recomputes that body from 0228's and pins that nothing else changes.
+REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0273_vendor_balance_guard.sql")
 LATER = sorted(p.name for p in MIG.glob("*.sql") if p.name[:4] > "0218" and p.name not in REVIEWED_REPLACERS)
 
 
