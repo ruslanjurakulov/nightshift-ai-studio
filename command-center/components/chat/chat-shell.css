@@ -6,33 +6,35 @@
    (--glass-tint is white at 0.55 there) under the shell's white legend, and measured 2.4:1 (Pixel on #900). So the glass, the
    edges, the hover and the focus colours a nested key reads are set to the dark values too, and the shell reads the same in both.
 
-   Contrast, measured: --color-fg #f4f4f5 on #000 19.1:1, --color-muted #a1a1aa 8.2:1 (7.7:1 on the drawer's #0b0b0d);
-   the white legend on a hovered quiet key, worst case over a #121214 card, 8.5:1. --chat-edge #71717a is the edge of every
-   control and field (WCAG 1.4.11 asks 3:1): 4.35:1 on #000, 3.87:1 on a #121214 card, 3.60:1 on the composer pill, 3.24:1 on
-   the #232327 bubble. --chat-focus #8ab4ff 10.0:1 on #000. */
+   Mono (owner, 4 Dec 2026): the app's black, #1c1c1e and #2c2c2e, white words, no coloured glow, a white focus ring.
+   Contrast, computed (tests/chat-shell-contrast.test.tsx): --color-fg #fff on #000 21:1, --color-muted #98989d 7.3:1 on #000;
+   the white legend on a hovered quiet key, worst case over a #1c1c1e card, well over 4.5:1. --chat-edge #7c7c80 is the edge of
+   every control and field whose boundary matters (WCAG 1.4.11 asks 3:1; the iOS hairline, white at 0.10, is 1.7:1 and cannot be
+   the only edge of a field): 5.05:1 on #000, 4.09:1 on the #1c1c1e pill and cards, 3.35:1 on the #2c2c2e bubble.
+   --chat-focus #fff 21:1 on #000, a 2px ring 2px outside, where the selected state is a filled grey key: shape, not hue. */
 
 .chat-shell,
 .chat-frame {
-  --chat-edge: #71717a;
-  --chat-focus: #8ab4ff;
+  --chat-edge: #7c7c80;
+  --chat-focus: #ffffff;
   --color-bg: #000;
-  --color-fg: #f4f4f5;
-  --color-muted: #a1a1aa;
-  --color-panel: #121214;
-  --color-panel-2: #232327;
+  --color-fg: #ffffff;
+  --color-muted: #98989d;
+  --color-panel: #1c1c1e;
+  --color-panel-2: #2c2c2e;
   --color-border: var(--chat-edge);
-  --color-hover: #1d1d21;
-  --studio-field: #121214;
+  --color-hover: #2c2c2e;
+  --studio-field: #1c1c1e;
   --ns-rule-strong: var(--chat-edge);
-  --ns-key-hi: #2a2a2f;
-  --ns-hover: #1d1d21;
+  --ns-key-hi: #3a3a3c;
+  --ns-hover: #2c2c2e;
   --ns-act: var(--chat-focus);
-  --ns-act-soft: rgb(138 180 255 / 0.14);
+  --ns-act-soft: rgb(255 255 255 / 0.1);
   --ns-focus: var(--chat-focus);
   --glass-tint: rgb(255 255 255 / 0.06);
   --glass-tint-hover: rgb(255 255 255 / 0.1);
   --glass-tint-strong: rgb(255 255 255 / 0.12);
-  --glass-solid: #232327;
+  --glass-solid: #2c2c2e;
   --glass-gloss: rgb(255 255 255 / 0.08);
   --glass-rim-hi: rgb(255 255 255 / 0.14);
   --glass-rim-lo: rgb(0 0 0 / 0.35);
@@ -58,27 +60,12 @@
 /* A Studio card nested in the chat (a question, a scenario, the plan) is edged like a control, never a 1.1:1 shade on black. */
 .chat-shell .studio-field { border-color: var(--chat-edge); }
 
-/* ── the glow: idle is deep blue at the bottom; while an answer is on its way a green-teal aurora fades in and drifts ── */
+/* ── the glow: none in mono (owner, 4 Dec 2026). The layers stay in the markup and paint nothing: "an answer is on its way" is the
+   typing dots and the busy send key, never a coloured light. ── */
 .chat-glow { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 .chat-glow span { position: absolute; inset: 0; will-change: opacity, transform; transition: opacity 900ms ease; }
-.chat-glow-idle {
-  background:
-    radial-gradient(120% 55% at 50% 112%, rgb(37 70 190 / 0.55), transparent 70%),
-    radial-gradient(70% 35% at 15% 105%, rgb(60 40 170 / 0.3), transparent 70%);
-}
-.chat-glow-think {
-  opacity: 0;
-  background:
-    radial-gradient(110% 55% at 35% 108%, rgb(16 185 129 / 0.45), transparent 70%),
-    radial-gradient(90% 50% at 80% 104%, rgb(20 184 166 / 0.4), transparent 70%),
-    radial-gradient(60% 30% at 50% 100%, rgb(56 189 248 / 0.25), transparent 70%);
-}
-.chat-shell[data-state="thinking"] .chat-glow-idle { opacity: 0.35; }
-.chat-shell[data-state="thinking"] .chat-glow-think { opacity: 1; animation: chat-aurora 6s ease-in-out infinite alternate; }
-@keyframes chat-aurora {
-  from { transform: translate3d(-4%, 0, 0) scale(1); }
-  to { transform: translate3d(4%, -3%, 0) scale(1.08); }
-}
+.chat-glow-idle,
+.chat-glow-think { background: none; }
 
 /* ── header ── */
 .chat-head {
@@ -109,22 +96,20 @@
 .chat-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.25rem; min-height: 40dvh; text-align: center; }
 .chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.375rem; }
 .chat-starters .btn-quiet { min-height: 44px; max-width: 100%; padding-inline: 0.75rem; font-size: 0.8125rem; }
-.chat-greeting {
+/* Two centred lines, the reference's greeting: the hello in white, then what to do in the secondary grey (rgb 235 235 245 at
+   0.6 on #000: 6.4:1). Plain colour, no gradient fill, so forced colours need no rule of their own. */
+.chat-hello { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; }
+.chat-greeting,
+.chat-greeting-sub {
   margin: 0;
-  font-size: clamp(1.9rem, 7vw, 2.75rem);
+  font-size: clamp(1.5rem, 5.5vw, 2rem);
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.2;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
-  background: linear-gradient(90deg, #8ab4ff, #c4b5fd 55%, #f4f4f5);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--color-fg);
 }
-/* Forced colours drop the gradient fill: the greeting must not vanish with it. */
-@media (forced-colors: active) {
-  .chat-greeting { background: none; color: CanvasText; }
-}
+.chat-greeting-sub { color: rgb(235 235 245 / 0.6); }
 .chat-turn { display: flex; flex-direction: column; gap: 1rem; }
 .chat-msg { display: flex; gap: 0.75rem; min-width: 0; }
 .chat-msg-you { justify-content: flex-end; }
@@ -143,7 +128,7 @@
    fold shadow, which must be black under a white N. The glow is a static drop-shadow, so it needs no reduced-motion rule.
    27px ~ the first answer line (16px x 1.65), so the N sits level with it. */
 .chat-empty-mark, .chat-avatar { color: #fff; --ns-fold: #000; }
-.chat-empty-mark { --wm-h: clamp(60px, 8vw, 72px); filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.22)); }
+.chat-empty-mark { --wm-h: clamp(48px, 7vw, 60px); }
 .chat-avatar { --wm-h: 27px; flex-shrink: 0; margin-top: 0; }
 .chat-ai-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.6rem; }
 .chat-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 1rem; }
@@ -151,7 +136,7 @@
 .chat-note { margin: 0; font-size: 0.85rem; color: var(--color-muted); }
 
 .chat-typing { display: flex; align-items: center; gap: 0.35rem; min-height: 1.75rem; }
-.chat-typing span { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: #5eead4; animation: chat-dot 1.2s ease-in-out infinite; }
+.chat-typing span { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--color-muted); animation: chat-dot 1.2s ease-in-out infinite; }
 .chat-typing span:nth-child(2) { animation-delay: 0.15s; }
 .chat-typing span:nth-child(3) { animation-delay: 0.3s; }
 @keyframes chat-dot { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
@@ -205,19 +190,21 @@
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  padding: 0.75rem 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+  /* 16px from the screen's edges on a phone, as in the reference. */
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
 }
+/* The pill: 52px tall on one line (a 40px send key and 6px around it), its radius half that, so one line is a full stadium and
+   a longer question keeps the same 26px corners as it grows. */
 .chat-pill {
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;
-  padding: 0.4rem 0.4rem 0.4rem 1.1rem;
+  min-height: 52px;
+  padding: 5px 5px 5px 1.1rem;
   border: 1px solid var(--color-border);
-  border-radius: 1.75rem;
-  background: rgb(28 28 32 / 0.92);
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-radius: 26px;
+  background: #1c1c1e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
 }
 .chat-pill:focus-within { border-color: var(--chat-focus); outline: 2px solid var(--chat-focus); outline-offset: 1px; }
 .chat-input {
@@ -240,7 +227,7 @@
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
 .chat-counter { align-self: center; font-size: 0.75rem; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .chat-counter:empty { display: none; }
-.chat-counter[data-full] { color: #fbbf24; font-weight: 600; }
+.chat-counter[data-full] { color: var(--ds-warning); font-weight: 600; }
 .chat-send {
   display: inline-grid;
   place-items: center;
@@ -249,13 +236,16 @@
   height: 2.5rem;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: #f4f4f5;
+  background: #fff;
   color: #000;
   cursor: pointer;
 }
-.chat-send:hover:not(:disabled) { background: #fff; }
+.chat-send:hover:not(:disabled) { background: #e5e5ea; }
 /* Disabled is a different button, not a faded one: a hollow ring with a muted arrow, so "can't send yet" reads at a glance. */
 .chat-send:disabled { background: transparent; border-color: var(--color-border); color: var(--color-muted); cursor: not-allowed; }
+/* An empty box has nothing to send: the white key appears with the first character, as in the reference. Its place is kept, so
+   the box does not jump; it is disabled while empty, so neither a pointer nor the keyboard can reach it. */
+.chat-send[data-empty] { visibility: hidden; }
 .chat-act:focus-visible,
 .chat-send:focus-visible,
 .chat-shell .btn-quiet:focus-visible {
@@ -272,7 +262,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chat-glow span { transition: none; }
-  .chat-shell[data-state="thinking"] .chat-glow-think { animation: none; }
   .chat-typing span { animation: none; opacity: 0.8; }
   .chat-act[data-tip]::after { transition: none; }
 }
@@ -287,5 +276,5 @@
 .chat-shell[data-contained] { min-height: 0; height: 100%; }
 .chat-shell[data-contained] .chat-thread { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .chat-shell[data-contained] .chat-empty { min-height: 0; }
-.chat-shell[data-contained] .chat-greeting { font-size: clamp(1.6rem, 5vw, 2.25rem); }
+.chat-shell[data-contained] :is(.chat-greeting, .chat-greeting-sub) { font-size: clamp(1.35rem, 4.5vw, 1.75rem); }
 .chat-shell[data-contained] .chat-keys { display: none; }

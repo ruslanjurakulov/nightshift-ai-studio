@@ -50,16 +50,17 @@ export const PLANNING_POLL_MS = 5000;
 /** After this many minutes of "planning" the page says it is taking longer than usual. */
 export const SLOW_AFTER_MINUTES = 10;
 
-const CHIP_TONE: Partial<Record<ChipKey, "lit" | "warn">> = {
+const CHIP_TONE: Partial<Record<ChipKey, "lit" | "warn" | "status">> = {
   refused: "warn",
   needs_confirm: "warn",
   unpriced: "warn",
   unavailable: "warn",
   failed: "warn",
   cancelled: "warn",
-  ready: "lit",
-  storyboard: "lit",
-  video: "lit",
+  // An episode's state, not a person's choice: the success colour (lime is the selection mark).
+  ready: "status",
+  storyboard: "status",
+  video: "status",
 };
 
 /**
