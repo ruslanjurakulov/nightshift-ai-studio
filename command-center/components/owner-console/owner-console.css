@@ -211,7 +211,8 @@
 .acct-switch-tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .acct-switch-nm { font-size: 0.9rem; font-weight: 600; }
 .acct-switch-hint { font-size: 0.75rem; color: var(--color-muted); }
-.acct-switch-check { color: var(--ns-amber, var(--color-primary)); display: inline-flex; }
+/* The tick beside the account a person is in: the selection colour. */
+.acct-switch-check { color: var(--ds-focus); display: inline-flex; }
 .acct-switch-err { margin: 0; padding: 0 0.25rem; font-size: 0.75rem; color: var(--color-warn); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -336,7 +337,8 @@
 .oc-content { min-width: 0; }
 .oc-desktop-top { display: none; }
 .oc-context { display: flex; align-items: center; gap: .6rem; min-width: 0; font-weight: 600; }
-.oc-context svg { color: var(--color-ok); flex: none; }
+/* The shield beside the console's name is its mark, not a state (aria-hidden, no words): the text colour, not green (mono). */
+.oc-context svg { color: var(--color-fg); flex: none; }
 .oc-owner-name { margin: 0; font-size: .88rem; font-weight: 600; }
 .oc-owner-mark { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; border-radius: .55rem; background: var(--color-accent-soft); color: var(--color-primary); }
 .oc-foot { flex-direction: row; align-items: center; padding: .65rem; border: 1px solid var(--color-border); border-radius: .7rem; background: var(--workspace-panel, var(--color-panel)); }
@@ -346,12 +348,6 @@
 .oc-link[aria-current="page"], .acct-switch[data-compact="true"] .acct-switch-row[aria-current="true"] {
   background: var(--color-active);
   box-shadow: inset 0 0 0 1px var(--color-border);
-}
-:root:not([data-theme="light"]) .oc-root .oc-link[aria-current="page"],
-:root:not([data-theme="light"]) .oc-root .acct-switch[data-compact="true"] .acct-switch-row[aria-current="true"] {
-  background: linear-gradient(114deg, #663bb0, #42286c);
-  color: #fbf7ff;
-  box-shadow: inset 0 0 0 1px #bb98fd62, 0 5px 22px -10px #9962ff;
 }
 .oc-page { max-width: 112rem; padding: clamp(.85rem, 1.55vw, 1.55rem); gap: 1rem; padding-bottom: 2.75rem; }
 .oc-head { align-items: center; min-height: 3.4rem; }
@@ -376,7 +372,7 @@
 .oc-readout-item dt { color: var(--color-muted); }
 .oc-readout-item dd { display: grid; gap: .3rem; margin: 0; font-variant-numeric: tabular-nums; }
 .oc-readout-track { height: .45rem; background: var(--color-panel-2); border-radius: 999px; overflow: hidden; }
-.oc-readout-track > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--color-primary-dim), var(--color-primary)); }
+.oc-readout-track > span { display: block; height: 100%; border-radius: inherit; background: var(--color-primary); }
 .oc-readout-item[data-tone="ok"] .oc-readout-track > span { background: var(--color-ok); }
 .oc-readout-item[data-tone="warn"] .oc-readout-track > span { background: var(--color-warn); }
 .oc-readout-item[data-tone="fail"] .oc-readout-track > span { background: var(--color-fail); }
@@ -415,13 +411,17 @@
   .oc-dashboard-grid-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+/* A plot's parts in steps of one grey (mono): each part is named in its legend with its value, so the shade only groups, it
+   never carries the meaning alone. Mixed from the text colour into the card, so the ramp turns over on paper. The steps are
+   the chart series' (Charts.tsx SERIES_MIX): every one >= 3:1 on its card in both themes (the old 24% step was 1.9:1 on
+   #1c1c1e), light and dark alternating so neighbouring segments of a ring differ by >= 1.7:1 (tests/ds-mono.test.tsx). */
 .oc-root {
-  --oc-plot-1: #a276ff;
-  --oc-plot-2: #44cdb4;
-  --oc-plot-3: #7f9df8;
-  --oc-plot-4: #ec81bb;
-  --oc-plot-5: #efb966;
-  --oc-plot-6: var(--color-muted);
+  --oc-plot-1: var(--ds-text);
+  --oc-plot-2: color-mix(in srgb, var(--ds-text) 46%, var(--ds-surface-1));
+  --oc-plot-3: color-mix(in srgb, var(--ds-text) 72%, var(--ds-surface-1));
+  --oc-plot-4: color-mix(in srgb, var(--ds-text) 50%, var(--ds-surface-1));
+  --oc-plot-5: color-mix(in srgb, var(--ds-text) 86%, var(--ds-surface-1));
+  --oc-plot-6: color-mix(in srgb, var(--ds-text) 60%, var(--ds-surface-1));
 }
 .oc-readout-ring-layout {
   display: grid;
@@ -465,12 +465,13 @@
   --oa-rule: var(--color-border);
   --oa-ink: var(--color-fg);
   --oa-dim: var(--color-muted);
-  --oa-series-1: #7951d4;
-  --oa-series-2: #14866f;
-}
-:root[data-theme="dark"] .oc-revenue-chart {
-  --oa-series-1: #b290ff;
-  --oa-series-2: #54deb3;
+  /* The same ramp as .oa (owner-analytics.css), against this card's own ink and surface, in both themes. */
+  --oa-series-1: var(--oa-ink);
+  --oa-series-2: color-mix(in srgb, var(--oa-ink) 46%, var(--oa-surface));
+  --oa-series-3: color-mix(in srgb, var(--oa-ink) 72%, var(--oa-surface));
+  --oa-series-4: color-mix(in srgb, var(--oa-ink) 50%, var(--oa-surface));
+  --oa-series-5: color-mix(in srgb, var(--oa-ink) 86%, var(--oa-surface));
+  --oa-series-6: color-mix(in srgb, var(--oa-ink) 60%, var(--oa-surface));
 }
 .oc-chart-head { display: flex; justify-content: space-between; align-items: center; gap: .65rem; flex-wrap: wrap; }
 .oc-chart-head h2 { display: inline-flex; align-items: center; gap: .45rem; }
@@ -483,14 +484,6 @@
 .oc-revenue-chart .oa-tooltip { color: var(--color-fg); }
 @media (min-width: 800px) {
   .oc-dashboard-grid-primary:has(> .oc-revenue-chart) { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
-}
-@media (min-width: 64rem) {
-  :root[data-theme="dark"] .oc-desktop-top {
-    background: radial-gradient(ellipse at 50% -40%, #723bd39c, transparent 59%), var(--workspace-sheen);
-  }
-  :root[data-theme="dark"] .oc-side {
-    background: linear-gradient(150deg, transparent 50%, #7447bd2e 68%, #266f6c2b 78%, transparent 88%), var(--color-panel);
-  }
 }
 
 .oc-root #owner-safety {
@@ -665,10 +658,11 @@
   color: var(--color-fg);
   background: var(--color-panel-2);
 }
+/* A chosen filter is a person's mark: the selection colour (SYSTEM.md §4), with the words in the text colour. */
 .oc-audit-present .oa-chip[aria-pressed="true"] {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--color-accent-soft);
+  border-color: var(--ds-focus);
+  color: var(--color-fg);
+  background: var(--ds-select-soft);
 }
 .oc-audit-card .oc-table-controls { align-self: start; width: min(100%, 34rem); }
 .oc-audit-card .oc-table td:not(:first-child) { overflow-wrap: anywhere; }

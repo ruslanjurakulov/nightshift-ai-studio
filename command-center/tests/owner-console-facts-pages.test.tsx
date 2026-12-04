@@ -14,7 +14,7 @@ import { uz } from "../lib/i18n/uz";
 import type { OwnerFacts } from "../lib/owner-console/facts-types";
 import { resolvePeriod } from "../lib/owner-analytics/period";
 import type { PlanLine } from "../lib/owner-analytics/payment-plan";
-import { healthView, peopleView, num, channelNeedsLook } from "../lib/owner-console/facts-view";
+import { healthView, peopleView, num, channelNeedsLook, channelsNeedingLook } from "../lib/owner-console/facts-view";
 import { whyText } from "../components/owner-console/OwnerFacts";
 
 vi.mock("server-only", () => ({}));
@@ -257,6 +257,66 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toContain(en.ownerConsole.facts.health.noWorkers);
   });
 
+  it("health: a channel whose failure or held count was not read is listed as unknown, never as 0 or clear", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.channels = [
+      { channel_id: "ch-q", name: "Quiet", youtube: { token_stored: true, credential_status: "connected" } },
+    ];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    const hz = en.ownerConsole.facts.health;
+    const list = out.split(`aria-label="${hz.channelWatch}"`)[1]?.split("</ul>")[0] ?? "";
+    expect(list).toContain("Quiet");
+    expect(list).toContain(`${hz.colFail24} · ${en.ownerConsole.facts.tag.unknown}`);
+    expect(list).toContain(`${hz.colHeld} · ${en.ownerConsole.facts.tag.unknown}`);
+    expect(list).not.toMatch(/· 0</);
+    expect(out).not.toContain(hz.channelsClear);
+  });
+
+  it("health: four unknown channels never push a channel with known failures off the incident card", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    const unread = (id: string) => ({ channel_id: id, name: `Unread ${id}`, youtube: { token_stored: true, credential_status: "connected" } });
+    f.health.value.channels = [
+      unread("u1"), unread("u2"), unread("u3"), unread("u4"),
+      { channel_id: "red", name: "Broken", failure_events_24h: 7, held_videos: 0, youtube: { token_stored: true, credential_status: "connected" } },
+    ];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    const hz = en.ownerConsole.facts.health;
+    const list = out.split(`aria-label="${hz.channelWatch}"`)[1]?.split("</ul>")[0] ?? "";
+    expect(list.indexOf("Broken")).toBeGreaterThan(-1);
+    expect(list.indexOf("Broken")).toBeLessThan(list.indexOf("Unread u1"));
+    expect(list).toContain(`${hz.colFail24} · 7`);
+    expect(list).not.toContain("Unread u4");
+    expect(out).toContain(hz.moreFlagged.replace("{n}", "1"));
+  });
+
+  it("the overflow note exists in every language with its count", () => {
+    for (const t of [en, ru, uz]) expect(t.ownerConsole.facts.health.moreFlagged).toContain("{n}");
+  });
+
+  it("health: only channels whose counts were read and are zero can make the list clear", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.channels = [
+      { channel_id: "ch-a", name: "Alpha", failure_events_24h: 0, held_videos: 0, youtube: { token_stored: true, credential_status: "connected" } },
+    ];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    expect(out).toContain(en.ownerConsole.facts.health.channelsClear);
+  });
+
+  it("the unknown label for a channel count exists in every language", () => {
+    for (const t of [en, ru, uz]) {
+      expect(t.ownerConsole.facts.tag.unknown.length).toBeGreaterThan(0);
+      expect(t.ownerConsole.facts.health.colFail24.length).toBeGreaterThan(0);
+      expect(t.ownerConsole.facts.health.colHeld.length).toBeGreaterThan(0);
+    }
+    expect(new Set([en, ru, uz].map((t) => t.ownerConsole.facts.tag.unknown)).size).toBe(3);
+  });
+
   it("health: a truncated 30-day job trend retains the 7-day choice and removes its CSV", async () => {
     const { period } = resolvePeriod("30d", new Date(AS_OF));
     s.load = { ok: true, facts: facts(), jobsTrend: { series: null, period, truncated: true } };
@@ -290,6 +350,22 @@ describe("reading the facts", () => {
     expect(channelNeedsLook({ ...base, credentialStatus: "expired" })).toBe(true);
     expect(channelNeedsLook({ ...base, tokenStored: false })).toBe(true);
     expect(channelNeedsLook({ ...base, rejected: true })).toBe(true);
+    // an unread count is unknown, not 0: the channel cannot be called clear
+    expect(channelNeedsLook({ ...base, failures24h: null })).toBe(true);
+    expect(channelNeedsLook({ ...base, held: null })).toBe(true);
+  });
+
+  it("orders flagged channels: known failures (most first), held, credential, then unknown counts", () => {
+    const base = { name: null, status: null, lastRunAt: null, failures24h: 0, failures7d: 0, held: 0, tokenStored: true, credentialStatus: "connected", credentialCheckedAt: null, rejected: false };
+    const order = channelsNeedingLook([
+      { ...base, id: "unknown", failures24h: null },
+      { ...base, id: "clear" },
+      { ...base, id: "cred", credentialStatus: "expired" },
+      { ...base, id: "held", held: 2 },
+      { ...base, id: "fail-1", failures24h: 1 },
+      { ...base, id: "fail-9", failures24h: 9 },
+    ]).map((c) => c.id);
+    expect(order).toEqual(["fail-9", "fail-1", "held", "cred", "unknown"]);
   });
 
   it("reads a refusal after the last check as rejected, whatever the credential row still says", () => {

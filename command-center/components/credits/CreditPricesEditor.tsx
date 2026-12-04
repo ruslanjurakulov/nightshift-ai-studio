@@ -15,6 +15,7 @@ import { ownerFailureText } from "@/lib/owner-rpc-text";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { relativeTime } from "@/lib/format";
+import { formatSignificant } from "@/lib/number-format";
 import {
   SPECIAL_UNITS,
   chargePerUnit,
@@ -296,7 +297,9 @@ export function CreditPricesEditor({
 
   // Figures as the operator set them, never rounded to a cent: 0.008 credits a
   // character must not read 0.01. Six significant digits hide float noise only.
-  const figure = (n: number, digits = 8) => new Intl.NumberFormat(locale, { maximumSignificantDigits: digits }).format(n);
+  // By table, not Intl: the owner's hub renders this on the server, and Node's Uzbek "3,9" against a browser's "3.9" made
+  // React throw the server HTML away (lib/number-format.ts).
+  const figure = (n: number, digits = 8) => formatSignificant(n, locale, digits);
   const marginOf = (u: string, m: number) =>
     isFlatUnit(u) ? t.credits.flatUnit : `${m ? "+" : ""}${formatCredits(m * 100, locale)}%`;
   const marginText = (p: CreditPrice) => marginOf(p.unit, p.margin);
