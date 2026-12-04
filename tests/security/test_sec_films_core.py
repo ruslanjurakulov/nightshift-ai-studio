@@ -56,8 +56,8 @@ MODELS = [
     ("seedance-lab", "acme", "video.acme", ["i2v"], "model_seedance_lab_second"),
     ("vid-sd-adapter", "acme", "video.seedance2", ["i2v"], "model_vid_sd_adapter_second"),
     ("vid-sd-vendor", "acme", "video.acme", ["i2v"], "model_vid_sd_vendor_second"),
-    # ByteDance, but not Seedance: a Seedream key-frame model must never be refused as Seedance. One is sellable (accepted), one
-    # is held by its terms gate like the real Seedream entries (refused as not on sale, under its own word).
+    # ByteDance, but not Seedance: a Seedream key-frame model is refused as ByteDance (0277), never as Seedance. One is sellable (the
+    # state a registry change could reach), one is held by its terms gate like the real Seedream entries; both are refused.
     ("seedream-lab", "bytedance", "image.seedream", ["t2i"], "model_seedream_lab_image"),
     ("seedream-gated", "bytedance", "image.seedream", ["t2i"], "model_seedream_gated_image"),
 ]
@@ -705,12 +705,13 @@ def test_a_channel_voice_needs_the_film_to_have_a_channel(db, a):
     assert db.save(a.editor, fid, 1, {"channel_id": None, "voice": None})["film"]["channel_id"] is None
 
 
-def test_a_seedream_key_frame_model_is_not_refused_as_seedance(db, a):
-    """L9: Seedance is refused by name, adapter or vendor model, never by vendor: a ByteDance image model is judged like any other."""
+def test_a_seedream_key_frame_model_is_refused_as_bytedance_not_as_seedance(db, a):
+    """L9, as 0277 changed it: a ByteDance image model is no longer judged like any other (ByteDance models are not offered in Film
+    Studio, docs/MIGRATIONS.md 0219 and 0277), but it is still not called Seedance: the refusal names the vendor, sellable or not."""
     fid = db.create(a.editor, a.org)["film"]["id"]
-    assert db.save(a.editor, fid, 1, {"keyframe_model": "seedream-lab"})["film"]["keyframe_model"] == "seedream-lab"
-    code, word, detail = err(lambda: db.save(a.editor, fid, 2, {"keyframe_model": "seedream-gated"}))
-    assert (code, word) == ("NS400", "model_not_available") and "Seedance" not in detail
+    for model in ("seedream-lab", "seedream-gated"):
+        code, word, detail = err(lambda: db.save(a.editor, fid, 1, {"keyframe_model": model}))
+        assert (code, word) == ("NS400", "model_not_offered") and "ByteDance" in detail and "Seedance" not in detail, model
 
 
 # ── storage abuse (M1): every way to grow the database is bounded ───────────
@@ -813,7 +814,9 @@ AUTH_COLUMNS = {
                    "error_code", "error", "created_at", "updated_at", "finished_at",
                    # 0171 grants the take's money on purpose: the line the person confirmed and what it was charged.
                    "segment_id", "credit_unit", "unit_credits", "quantity", "minimum_credits", "confirmed_credits", "charged_credits",
-                   "charge_basis", "output_seconds"},
+                   "charge_basis", "output_seconds",
+                   # 0246 grants a running take's vendor percent and status word: no prompt, error, task id or money can be in them.
+                   "progress", "vendor_state", "progress_at"},
     "film_events": {"id", "film_id", "org_id", "scene_id", "actor", "actor_role", "event", "detail", "created_at"},
 }
 
@@ -1000,8 +1003,19 @@ def test_the_rollback_refuses_while_films_exist_then_takes_everything_out_and_01
         c.rollback()
         sec_db.take_off_0171(c)
         c.execute(_rollback_text(override=True))
-        gone = c.execute("select count(*) from pg_class where relnamespace = 'public'::regnamespace and relname like 'film%'").fetchone()[0]
-        assert gone == 0
+        # 0257 disables the handoff before 0171 is removed and retains the independent Editor's source and request records.
+        # Exempt only those two relations and their indexes from the Film catalog check.
+        remaining = c.execute("""
+            select r.relname from pg_class r
+            left join pg_index i on i.indexrelid = r.oid
+            join pg_class owner on owner.oid = coalesce(i.indrelid, r.oid)
+            where r.relnamespace = 'public'::regnamespace and r.relname like 'film%'
+              and owner.relname not in ('film_editor_cuts', 'film_editor_import_requests')
+        """).fetchall()
+        assert remaining == []
+        assert c.execute("select to_regclass('public.film_editor_cuts') is not null, "
+                         "to_regclass('public.film_editor_import_requests') is not null, "
+                         "to_regprocedure('public.get_film_editor_cut(uuid,uuid,uuid)') is null").fetchone() == (True, True, True)
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         assert c.execute("select count(*) from public.films").fetchone()[0] == 0
         assert c.execute("select has_function_privilege('authenticated', 'public.save_film(uuid, integer, jsonb)', 'execute')").fetchone()[0]

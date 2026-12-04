@@ -19,15 +19,20 @@ from __future__ import annotations
 
 import copy
 import logging
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from modules import creative_worker as cw
 from modules import film_orchestrator as fo
+from modules import credits as credit_rules
+from modules import media_library as ml
 
 ORG = "0a000000-0000-4000-8000-00000000000a"
 FILM = "0f000000-0000-4000-8000-00000000000f"
@@ -69,6 +74,8 @@ class FakeDb:
         self.settles = []
         self.failed = []
         self.off_sale = set()
+        self.registry = {}
+        self.switched_off = set()
         self.sale_down = False
 
     @staticmethod
@@ -226,10 +233,15 @@ class FakeDb:
         return [m for m in ("img-key", "vid-clip", "tts-a") if m not in self.off_sale]
 
     def model_switched_on(self, model):
-        return True
+        self.calls.append(("model_switched_on", model))
+        return model not in self.switched_off
 
     def registry_row(self, model):
-        raise AssertionError("a film take never reads a registry row: Film Studio sells no operator preview")
+        # 0235: only a take of the operator's own exempt organization may ask about an operator preview; a customer's never does.
+        self.calls.append(("registry_row", model))
+        if self.seg["org_id"] != credit_rules.DEFAULT_ORG_ID:
+            raise AssertionError("a customer organization's take read a registry row: previews are the exempt organization's only")
+        return self.registry.get(model)
 
     def count(self, name):
         return sum(1 for c in self.calls if c[0] == name)
@@ -262,6 +274,9 @@ class FakeMedia:
         return out
 
     def duration(self, path):
+        return 2.0
+
+    def narration_duration(self, path, scene_seconds):
         return 2.0
 
     def narration_mix(self, clips, out):
@@ -396,11 +411,31 @@ class TakeKinds(unittest.TestCase):
 
     def test_a_narration_that_does_not_fit_its_scene_fails_whole_and_names_the_fix(self):
         h = Harness()
-        h.media.duration = lambda path: 9.9  # 0.25 + 9.9 + 0.25 > the 8 s scene B
+        h.media.narration_duration = lambda path, scene_seconds: 9.9  # The voice and margins exceed scene B.
         h.run()
         fails = [f for f in h.db.failed if f[0] == "narration"]
         self.assertEqual(fails[0][2], "bad_request")
         self.assertIn("shorten its narration", fails[0][3])
+
+
+class NarrationAudioTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and ml.find_tools(), "requires native Linux FFmpeg tools")
+    def test_mp3_measures_the_same_speech_as_the_mixed_narration_file(self):
+        tools = ml.find_tools()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            voice = root / "voice.mp3"
+            subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(voice)], check=True, capture_output=True)
+            media = fo.Media(None, root, tools)
+            # Some ffprobe versions subtract MP3 gapless padding from the container duration.
+            # Both must time the narration from real decoded samples, even when that header is wrong.
+            with mock.patch.object(media, "duration", side_effect=AssertionError("used container duration")):
+                self.assertEqual(media.narration_duration(voice, 8), 2)
+                self.assertEqual(media.narration_duration(voice, 1), 1)
+            mixed = media.narration_mix([(voice, 0.25), (voice, 10.25)], root / "mixed.m4a")
+            self.assertGreaterEqual(media.duration(mixed), 12.25)
+            self.assertAlmostEqual(media.duration(mixed), 12.25, places=3)
 
 
 class NoFallback(unittest.TestCase):
@@ -658,6 +693,44 @@ class Assembly(unittest.TestCase):
         h = Harness(assemble=bad)
         h.run()
         self.assertEqual(h.db.settles, ["render_failed"])
+
+    def test_a_completed_film_without_an_editable_cut_is_named_not_folded_into_a_plain_success(self):
+        # film_assembly completes the film when 0257 refuses its cut (snapshot_invalid). If the orchestrator dropped `editor`, every
+        # film could lose "Open in editor" after a timeline-format change and the worker would report nothing but "completed".
+        def refused(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+            return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, recorded=True, editor="snapshot_invalid",
+                                   detail="no editable cut (snapshot_invalid): Studio offers the film's download, not Open in editor")
+
+        h = Harness(assemble=refused)
+        with self.assertLogs("film_worker", level=logging.ERROR) as logs:
+            out = h.run()
+        self.assertEqual(h.db.settles, ["completed"])
+        self.assertEqual(out.editor, "snapshot_invalid")
+        line = next(m for m in logs.output if "editable cut" in m)
+        self.assertIn(SEG, line)
+        self.assertIn("editor=snapshot_invalid", line)
+
+    def test_a_recorded_editable_cut_or_an_assembly_that_does_not_say_logs_no_error(self):
+        for editor in ("recorded", None):
+            with self.subTest(editor=editor):
+                def fine(seg, **k):
+                    h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+                    return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, detail=None, recorded=True, editor=editor)
+
+                h = Harness(assemble=fine)
+                with self.assertNoLogs("film_worker", level=logging.ERROR):
+                    out = h.run()
+                self.assertEqual((h.db.settles, out.editor), (["completed"], editor))
+
+    def test_a_failed_assembly_carries_no_editor_state(self):
+        def bad(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], False, None)
+            return SimpleNamespace(ok=False, asset_id=None, reason="render_failed", detail=None, recorded=True, editor="not_built")
+
+        h = Harness(assemble=bad)
+        out = h.run()
+        self.assertEqual((h.db.settles, out.editor), (["render_failed"], None))
 
     def test_without_the_assembly_module_the_failure_is_recorded_then_settled(self):
         h = Harness()

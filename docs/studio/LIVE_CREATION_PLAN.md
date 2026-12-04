@@ -22,6 +22,20 @@ Rules that do not bend (CLAUDE.md):
 - an unknown progress is never a percentage (rule 5);
 - a configured model or voice that is unavailable stops the run, and nothing is silently swapped (rule 4).
 
+### Watching the edit after a topic
+
+The owner's three screen recordings show a portrait edit, a phone-app advert and a watch reveal. In each one the editor keeps the picture monitor and the layered timeline on screen while the picture changes. This is the viewing experience for the Studio workspace.
+
+| Action or event | What the person should see |
+| --- | --- |
+| Send a topic and pick a scenario | The server's proposals appear beside the conversation. A choice starts one plan. Checked shots appear as their chapters arrive. |
+| Confirm the server quote | The same workspace begins showing the run. The first available frame or playable clip appears before the finished film. Collapsing the AI panel keeps the edit on screen. |
+| A shot or sound arrives | The corresponding piece updates at its position on the time ruler. Planned lengths are identified. A file can be previewed once the current user can read it. |
+| Play or inspect a landed shot | The monitor and the playhead refer to the same shot. An incoming update preserves a person's manual selection. A mute or playback choice stays under their control. |
+| Assemble the film | The picture monitor can show the private master when its media is available. Percentages come from an actual reported measurement. A preview of individual shots is labelled as such until the rendered master arrives. |
+
+For an acceptance recording, start on the ordinary Studio page, enter a topic, and show the picture and tracks changing in that same project. An isolated worker and sample footage can exercise the sequence without a provider charge. Label the recording as a fixture. Record real provider, transport and timing measurements separately.
+
 ## 1. What a person sees, second by second
 
 Times are targets for a 9-shot, ~45 s film.

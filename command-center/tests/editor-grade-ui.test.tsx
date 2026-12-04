@@ -317,7 +317,9 @@ describe("the preview shows the clip being graded", () => {
   it("moving a slider of a clip that is not under the playhead brings the playhead to it", () => {
     mount(twoClips(), VIDEO);
     expect(Number(playhead().value)).toBe(0);
-    fireEvent.click(clipButtons()[1]); // select clip 2; the playhead stays at 0
+    fireEvent.click(clipButtons()[1]); // Selecting the second shot brings its picture into view.
+    expect(Number(playhead().value)).toBe(3);
+    fireEvent.change(playhead(), { target: { value: "0" } });
     expect(Number(playhead().value)).toBe(0);
     expect(video().style.filter).toBe("");
     set(brightness(), 0.2);
