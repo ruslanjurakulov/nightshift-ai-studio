@@ -189,6 +189,7 @@ export default async function CreditsPage() {
   const offersPlans = !exempt && Boolean(summary) && planAccess === "allowed";
   // Unknown (an unread summary, or 0094 not applied) is not "off": nothing is claimed then.
   const extraOff = usageRead.state === "ok" && !usageRead.value.extraEnabled;
+  const spendableNow = account && usageRead.state === "ok" && extraOff ? usageRead.value.spendableNow : undefined;
   // The purchase history (0157): an owner/admin's, whenever Dodo sells here, even with nothing on sale today (past purchases
   // and their invoices stay theirs). The function refuses anyone else; it is not even asked for them.
   const showHistory = dodoMode && dodoCfg !== null && !exempt && Boolean(org.current.role && atLeast(org.current.role, "admin"));
@@ -206,11 +207,17 @@ export default async function CreditsPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          <BalanceHero split={split} rates={rates} offers={{ plans: offersPlans, packs: offersPacks }} extraOff={extraOff} />
+          <BalanceHero
+            split={split}
+            rates={rates}
+            offers={{ plans: offersPlans, packs: offersPacks }}
+            extraOff={extraOff}
+            spendableNow={spendableNow}
+          />
           {usageRead.state !== "unsupported" && <UsageLinkCard />}
           {balanceUnknown && (
             <div className="panel p-5 sm:p-6">
-              <ErrorState compact message={t.credits.readFailed} retryFocusId="main" />
+              <ErrorState compact message={t.credits.readFailed} retryFocusId="balance-title" />
             </div>
           )}
         </div>

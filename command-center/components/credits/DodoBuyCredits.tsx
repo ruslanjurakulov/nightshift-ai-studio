@@ -141,7 +141,7 @@ export function DodoBuyCredits({
     packValidMonths === undefined ? cp.packTermsBase : packValidMonths === null ? cp.packTermsNever : fmt(cp.packTermsMonths, { months: packValidMonths });
 
   return (
-    <section id="topups" className="panel flex scroll-mt-7 flex-col gap-5 p-5 sm:p-6" aria-labelledby="topups-title" data-provider="dodo">
+    <section id="topups" tabIndex={-1} className="panel flex scroll-mt-7 flex-col gap-5 p-5 sm:p-6" aria-labelledby="topups-title" data-provider="dodo">
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="topups-title" className="t-section">

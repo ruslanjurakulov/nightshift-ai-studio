@@ -88,6 +88,13 @@ describe("Timecode", () => {
     expect(document.querySelector(".ns-tc")?.textContent).toBe("—");
   });
 
+  it("can wrap at grouping marks without splitting the fractional group", () => {
+    const { container } = render(<Timecode value={100170100.23} locale="uz" wrapGroups />);
+    expect(container.querySelector(".ns-tc")?.textContent).toBe("100\u00a0170\u00a0100,23");
+    expect(container.querySelectorAll("wbr")).toHaveLength(2);
+    expect(screen.getByText("100,23").className).toBe("whitespace-nowrap");
+  });
+
   it("puts the unit after the figure and can carry a spoken form", () => {
     render(<Timecode value={65} format="duration" label="1 minute 5 seconds" />);
     expect(screen.getByText("1 minute 5 seconds").className).toBe("sr-only");
