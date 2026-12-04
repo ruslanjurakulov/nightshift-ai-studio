@@ -30,8 +30,12 @@ export interface Series {
   projected?: boolean;
 }
 
-/** Categorical hues on the navy canvas, in fixed order. Identity follows the series key's position, never its rank. */
-export const SERIES_COLORS = ["#2f8bff", "#ff4fa3", "#c8ff2e", "#33d6ff", "#ffd23f", "#3dff8a"];
+/**
+ * Categorical greys on the black canvas (mono, owner 4 Dec 2026), in fixed order: light and dark alternate so neighbours differ
+ * most, and every step keeps >= 3:1 on the #1c1c1e card (the darkest, #7c7c80, 4.1:1). A series is named in its legend, so the
+ * shade only tells lines apart. Identity follows the series key's position, never its rank.
+ */
+export const SERIES_COLORS = ["#ffffff", "#aeaeb2", "#7c7c80", "#e5e5ea", "#c7c7cc", "#98989d"];
 
 export interface ChartLabels {
   unknown: string;
@@ -425,8 +429,8 @@ export function CohortHeatmap({
                   <td
                     key={i}
                     className="oa-num oa-heat-cell"
-                    // Capped at 62% blue so the ink on the fullest cell keeps at least 4.5:1.
-                    style={{ background: `color-mix(in srgb, #2f8bff ${Math.round(10 + v * 52)}%, transparent)` }}
+                    // White at most 32% over the card, so the white ink on the fullest cell keeps at least 4.5:1 (5.9:1).
+                    style={{ background: `color-mix(in srgb, #ffffff ${Math.round(6 + v * 26)}%, transparent)` }}
                     title={`${r.label} · ${monthLabel(i)}: ${percent(v)}`}
                   >
                     {percent(v)}

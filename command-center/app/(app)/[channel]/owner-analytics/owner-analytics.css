@@ -1,16 +1,18 @@
-/* Owner analytics hub. Navy/neon on the brand canvas in both themes: this is a presentation surface, and an investor
-   room is dark more often than not. Numbers are tabular so columns line up while they change. */
+/* Owner analytics hub. Dark in both themes — a presentation surface, and an investor room is dark more often than not — in the
+   signed-in app's mono (owner, 4 Dec 2026): black, greys, white; green and red only on a delta that also shows its sign.
+   Numbers are tabular so columns line up while they change. */
 .oa {
-  --oa-canvas: #070a14;
-  --oa-surface: #0d1220;
-  --oa-raised: #131a2c;
-  --oa-rule: rgba(148, 170, 220, 0.14);
-  --oa-ink: #eef2ff;
-  --oa-dim: #9aa6c4;
-  --oa-blue: #2f8bff;
-  --oa-lime: #c8ff2e;
-  --oa-bad: #ff6b6b;
-  --oa-good: #3dff8a;
+  --oa-canvas: #000000;
+  --oa-surface: #1c1c1e;
+  --oa-raised: #2c2c2e;
+  --oa-rule: rgba(255, 255, 255, 0.1);
+  --oa-ink: #ffffff;
+  --oa-dim: #98989d;
+  /* The names keep their jobs: --oa-blue a bar's fill and the focus ring, --oa-lime "chosen". Both white now. */
+  --oa-blue: #ffffff;
+  --oa-lime: #ffffff;
+  --oa-bad: #ff6961;
+  --oa-good: #30d158;
   font-family: "Onest", ui-sans-serif, system-ui, sans-serif;
   color: var(--oa-ink);
   background: var(--oa-canvas);
@@ -47,7 +49,7 @@
   transition: transform 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .oa-chip:active { transform: scale(0.97); }
-.oa-chip[aria-pressed="true"], .oa-chip[aria-current="true"] { color: var(--oa-canvas); background: var(--oa-lime); border-color: var(--oa-lime); }
+.oa-chip[aria-pressed="true"], .oa-chip[aria-current="true"] { color: var(--oa-ink); background: rgba(255, 255, 255, 0.12); border-color: var(--oa-lime); }
 .oa-chip:focus-visible, .oa button:focus-visible, .oa a:focus-visible, .oa svg:focus-visible, .oa input:focus-visible {
   outline: 2px solid var(--oa-blue); outline-offset: 2px;
 }
@@ -68,7 +70,7 @@
   display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; padding: 1px 6px; border-radius: 999px;
   border: 1px solid var(--oa-rule); color: var(--oa-dim);
 }
-.oa-badge[data-tone="warn"] { color: #ffd23f; border-color: rgba(255, 210, 63, 0.35); }
+.oa-badge[data-tone="warn"] { color: #ffd60a; border-color: rgba(255, 214, 10, 0.35); }
 
 .oa-card { background: var(--oa-surface); border: 1px solid var(--oa-rule); border-radius: 14px; padding: 14px; min-width: 0; display: grid; gap: 10px; }
 /* A card is a grid: without this a child with an unwrappable table header widens the card past a phone screen. */
@@ -77,7 +79,7 @@
 .oa-cols { display: grid; gap: 16px; }
 @media (min-width: 1024px) { .oa-cols { grid-template-columns: 1fr 1fr; } }
 .oa-note { font-size: 0.8125rem; color: var(--oa-dim); }
-.oa-note[data-tone="warn"] { color: #ffd23f; }
+.oa-note[data-tone="warn"] { color: #ffd60a; }
 .oa-empty { color: var(--oa-dim); font-size: 0.85rem; padding: 24px 0; text-align: center; }
 
 .oa-export { display: flex; gap: 6px; }
@@ -125,14 +127,14 @@
 .oa th, .oa td { padding: 6px 8px; border-bottom: 1px solid var(--oa-rule); text-align: left; white-space: nowrap; }
 .oa th { color: var(--oa-dim); font-weight: 500; }
 .oa td.oa-num, .oa th.oa-num { text-align: right; }
-.oa tr[data-focus] td { background: rgba(47, 139, 255, 0.12); }
+.oa tr[data-focus] td { background: rgba(255, 255, 255, 0.08); }
 .oa-heat td.oa-heat-cell { text-align: center; color: var(--oa-ink); }
 .oa-heat td.oa-heat-na { background: transparent; }
 
 .oa-skeleton { background: linear-gradient(90deg, var(--oa-surface), var(--oa-raised), var(--oa-surface)); background-size: 200% 100%; border-radius: 12px; animation: oa-shimmer 1.4s linear infinite; }
 @keyframes oa-shimmer { to { background-position: -200% 0; } }
 
-.oa-present-banner { background: rgba(200, 255, 46, 0.1); color: var(--oa-lime); border: 1px solid rgba(200, 255, 46, 0.3); border-radius: 10px; padding: 6px 10px; font-size: 0.8125rem; }
+.oa-present-banner { background: rgba(255, 255, 255, 0.06); color: var(--oa-ink); border: 1px solid var(--oa-rule); border-radius: 10px; padding: 6px 10px; font-size: 0.8125rem; }
 
 .oa-slider { display: grid; gap: 4px; font-size: 0.8125rem; }
 .oa-slider input[type="range"] { width: 100%; accent-color: var(--oa-lime); }

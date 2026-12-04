@@ -1,42 +1,5 @@
-/* The Owner Command palette also applies to its dialogs rendered outside the shell. */
-:root.ds-skin:has(.oc-root[data-dashboard]):not([data-theme="light"]) {
-  --ds-bg: #0c0a15;
-  --ds-surface-1: #151125;
-  --ds-surface-2: #1c1630;
-  --ds-surface-3: #2a213e;
-  --ds-border: #36294f;
-  --ds-border-strong: #756394;
-  --ds-text: #f3efff;
-  --ds-text-2: #c5b8dc;
-  --ds-muted: #a99cbe;
-  --ds-accent: #bfa0ff;
-  --ds-accent-hover: #d5bdff;
-  --ds-accent-solid: #6c3bd6;
-  --ds-accent-solid-hover: #7648df;
-  --ds-accent-soft: #a67bff29;
-  --ds-select: #c6a8ff;
-  --ds-select-soft: #a67bff30;
-  --ds-on-select: #170e29;
-  --ds-focus: #c6a8ff;
-  --ds-success: #57e5b0;
-  --ds-hover: #c5a6ff13;
-  --ds-scrim: #090610c7;
-  --ds-veil-rgb: 12, 10, 21;
-  --ds-elev-1: 0 1px 2px #07051180;
-  --ds-elev-2: 0 8px 24px -12px #080511cc;
-  --ds-glow-accent: 0 0 0 1px #bd95ff63, 0 8px 24px -8px #9354fc85;
-  --ds-glow-select: 0 0 0 1px #c6a8ff80, 0 0 18px -2px #a87bff56;
-  --ns-lit-glow: #9d66ee80;
-  --glass-primary: #6c3bd6;
-  --glass-primary-edge-hi: #a27bec;
-  --glass-primary-edge-lo: #45228d;
-  --glass-primary-glow: 0 8px 20px -8px #9354fc85;
-  --glass-sheen: #ba98ff14;
-  --glow-primary: #9a62ec38;
-  --atmos-1: #9a62ec19;
-  --workspace-panel: linear-gradient(150deg, #1d1630, #131020 72%);
-}
-
+/* The owner console has no palette of its own: it is the signed-in app's mono (app/tokens.css, owner 4 Dec 2026), the violet
+   override that stood here (and reached its dialogs through :root:has()) is gone. */
 .oc-root[data-dashboard] {
   --oc-gap: .5rem;
   --oc-canvas: var(--color-bg);
@@ -46,16 +9,12 @@
   --oc-rule: var(--color-border);
 }
 :root:not([data-theme="light"]) .oc-root[data-dashboard] {
-  --oc-canvas: #0c0e20;
-  --oc-rail: #0c0b1c;
-  --oc-surface: #14182d;
-  --oc-surface-raised: #22213c;
-  --oc-rule: #4a4071;
-  --oc-panel-glass: radial-gradient(ellipse at 4% -45%, #3d3565 0%, transparent 70%), linear-gradient(122deg, #201e3a, #14182f 59%, #1b1c39);
-  background:
-    radial-gradient(ellipse at 79% 117%, #6128af36, transparent 39%),
-    radial-gradient(ellipse at 53% -28%, #6c3cc26c, transparent 59%),
-    var(--oc-canvas);
+  --oc-canvas: var(--ds-bg);
+  --oc-rail: var(--ds-bg);
+  --oc-surface: var(--ds-surface-1);
+  --oc-surface-raised: var(--ds-surface-2);
+  --oc-rule: var(--ds-border);
+  background: var(--oc-canvas);
 }
 .oc-root[data-dashboard] .oc-page { gap: var(--oc-gap); padding-block-end: 1.25rem; }
 .oc-root[data-dashboard] .oc-stack { gap: var(--oc-gap); }
@@ -66,7 +25,7 @@
   border-color: var(--oc-rule);
   border-radius: .55rem;
   background: var(--oc-panel-glass, var(--oc-surface));
-  box-shadow: inset 0 1px 0 rgb(189 150 255 / 8%), 0 3px 12px rgb(0 0 0 / 14%);
+  box-shadow: var(--ds-elev-1);
 }
 .oc-root[data-dashboard] .oc-card { padding: .75rem; gap: .55rem; }
 .oc-root[data-dashboard] :is(.oc-card, .oc-owner-tools) .oc-h2 { margin: 0; font-size: .9rem; font-weight: 650; }
@@ -163,18 +122,6 @@
     background: var(--oc-rail);
     gap: .38rem;
   }
-  :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-side::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    pointer-events: none;
-    inset: 44% -72% -7% -45%;
-    transform: rotate(-24deg);
-    background:
-      radial-gradient(ellipse 91% 30% at 65% 66%, #43237633 61%, #6036ac44 67%, #764cf830 69%, #895cfca3 71%, #6a43b419 76%, transparent 83%),
-      radial-gradient(ellipse 93% 53% at 27% 55%, transparent 64%, #31549e52 70%, #4ffacfda 71%, #3daec96e 74%, transparent 79%);
-    mask-image: linear-gradient(transparent 22%, black 46%, black 78%, transparent 94%);
-  }
   .oc-root[data-dashboard] .oc-side .oc-link { min-height: 34px; font-size: .77rem; }
   .oc-root[data-dashboard] .oc-brand { min-height: 39px; }
   .oc-root[data-dashboard] .oc-desktop-top {
@@ -183,12 +130,6 @@
     padding: .25rem .85rem;
     border-color: var(--oc-rule);
     background: var(--oc-panel-glass, var(--oc-surface));
-  }
-  :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-desktop-top {
-    background:
-      linear-gradient(41deg, transparent 42%, #6233ae45 46%, #7c40fa96 49%, #d4aaffdd 50%, #7548ed69 51%, transparent 62%) 40% 0 / 37% 100% no-repeat,
-      radial-gradient(ellipse at 42% -90%, #7849dc99, transparent 63%),
-      var(--oc-panel-glass);
   }
   .oc-root[data-dashboard] .oc-desktop-top .oc-context {
     color: var(--color-fg);
@@ -206,11 +147,10 @@
   }
   .oc-root[data-dashboard] .oc-side [aria-current="page"],
   .oc-root[data-dashboard] .acct-switch-row[aria-current="true"] {
-    box-shadow: inset 0 0 10px #c091ff70, 0 2px 14px -4px #8f47f7;
-  }
-  :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-side [aria-current="page"],
-  :root:not([data-theme="light"]) .oc-root[data-dashboard] .acct-switch-row[aria-current="true"] {
-    background: linear-gradient(108deg, #753edd, #4a288e);
+    /* The chosen page is the grey capsule with white words (mono), never a lit violet bar. */
+    box-shadow: none;
+    background: var(--ds-select-soft);
+    color: var(--ds-text);
   }
   .oc-root[data-dashboard] .oc-rail-utilities { margin-block-start: auto; }
   .oc-root[data-dashboard] .oc-rail-utilities + .oc-foot { margin-block-start: 0; }
@@ -396,12 +336,12 @@
 }
 .oc-root[data-dashboard] .oc-readout-bars dd > :first-child { grid-column: 2; }
 .oc-root[data-dashboard] .oc-readout-track > span {
-  box-shadow: inset 0 1px 0 #ffffff50, 0 0 5px #9868ec64;
+  box-shadow: none;
 }
 .oc-root[data-dashboard] .oc-readout-ring {
-  box-shadow: 0 0 17px #b488ff34, inset 0 0 0 1px #d1abff55;
+  box-shadow: inset 0 0 0 1px var(--ds-border);
 }
-.oc-root[data-dashboard] .oc-readout-ring > span { box-shadow: 0 0 9px #130d26aa; }
+.oc-root[data-dashboard] .oc-readout-ring > span { box-shadow: none; }
 .oc-root[data-dashboard] .oc-metric-tiles {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.7rem), 1fr));
 }
@@ -514,10 +454,10 @@
 .oc-finance-statement .oc-table [data-tone="fail"] .oc-val { color: var(--color-fail); }
 .oc-finance-statement .oc-table [data-tone="ok"] .oc-val { color: var(--color-ok); }
 :root:not([data-theme="light"]) .oc-root[data-dashboard] .oc-provider-watch a[target="_blank"] {
-  border-color: #976aff;
-  background: linear-gradient(130deg, #8153ed, #5632bb);
-  color: #fff;
-  box-shadow: 0 2px 11px #7845df64;
+  border-color: var(--ds-accent-solid);
+  background: var(--ds-accent-solid);
+  color: var(--ds-on-accent);
+  box-shadow: none;
 }
 @media (min-width: 75rem) {
   .oc-root[data-dashboard] .oc-finance-summary {
@@ -584,9 +524,6 @@
   .oc-ledger-grid .oc-metric-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-:root:not([data-theme="light"]) .oc-root[data-dashboard] .oa-trend-line {
-  filter: drop-shadow(0 0 2.5px #a379f794);
-}
 
 .oc-root[data-dashboard] .oc-provider-forecast {
   display: grid;
@@ -790,7 +727,7 @@
 .oc-page-search .oc-link { min-height: 44px; }
 .oc-page-search .oc-search-result { display: grid; align-content: center; gap: 2px; }
 .oc-search-result small { color: var(--color-muted); font-size: .72rem; }
-.oc-page-search::backdrop { background: rgb(8 6 17 / 62%); }
+.oc-page-search::backdrop { background: var(--ds-scrim); }
 .oc-root[data-dashboard] .oc-vendor-mark {
   display: grid;
   place-items: center;
@@ -798,8 +735,8 @@
   aspect-ratio: 1;
   border-radius: .48rem;
   border: 1px solid var(--oc-rule);
-  background: linear-gradient(128deg, #692d75, #372751);
-  color: #fff3ff;
+  background: var(--ds-surface-2);
+  color: var(--ds-text);
   font-size: 1rem;
   font-weight: 700;
 }
@@ -1034,7 +971,7 @@
   border: 1px solid var(--oc-rule);
   border-radius: 10px;
   background: var(--oc-panel-glass, var(--oc-surface));
-  box-shadow: inset 0 1px 0 rgb(189 150 255 / 8%);
+  box-shadow: var(--ds-elev-1);
 }
 .oc-detail .section-open .section-head { margin-bottom: 9px; }
 .oc-detail .g4 .ns-desk:has(.g4-figures) { padding: 0; gap: 8px; border: 0; background: none; box-shadow: none; }

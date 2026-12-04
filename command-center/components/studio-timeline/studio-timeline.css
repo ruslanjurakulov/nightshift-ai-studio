@@ -1,33 +1,25 @@
 /*
  * Nightshift Studio's Timeline. Ported from docs/studio/prototype/studio-timeline-prototype.html under a `tl-` prefix, on the canvas's
- * tokens (`.cv-root` in ../studio-canvas/studio-canvas.css): navy ground, electric blue for the machine, lime for a person's selection,
- * one neon per track. A draft block is dashed (a plan, not a picture); an empty lane says why it is empty; meters rest at zero.
+ * tokens (`.cv-root` in ../studio-canvas/studio-canvas.css): mono behind the login (owner, 4 Dec 2026) — black ground, grey clips, a white
+ * edge for a person's selection, each track one step of grey and named in its header. A draft block is dashed (a plan, not a picture); an empty lane says why it is empty; meters rest at zero.
  */
 .tl-root {
   --lib-w: clamp(150px, 22%, 280px);
   --insp-w: clamp(175px, 25%, 340px);
   --hdr-w: 236px;
   --mix-w: 172px;
-  --t-video: #2f8bff;
-  --t-narr: #3dff8a;
-  --t-music: #ffd23f;
-  --t-sfx: #ff4fa3;
-  --t-amb: #33d6ff;
-  --t-cap: #ffd23f;
-  /* The selection is the app's one lime (app/tokens.css), which follows the theme itself: #406a00 on paper, not a second green. */
+  /* Tracks in steps of the text colour (mono): every lane says its name in its header, so the shade only groups. Mixed from
+     --ds-text, so the steps turn over on paper; the darkest step keeps >= 3:1 on the lane as a clip's edge. */
+  --t-video: var(--ds-text);
+  --t-narr: color-mix(in srgb, var(--ds-text) 82%, var(--ds-surface-1));
+  --t-music: color-mix(in srgb, var(--ds-text) 70%, var(--ds-surface-1));
+  --t-sfx: color-mix(in srgb, var(--ds-text) 60%, var(--ds-surface-1));
+  --t-amb: color-mix(in srgb, var(--ds-text) 60%, var(--ds-surface-1));
+  --t-cap: color-mix(in srgb, var(--ds-text) 82%, var(--ds-surface-1));
+  /* The selection is the app's one selection colour (app/tokens.css), which follows the theme itself. */
   --sel: var(--ds-focus);
   --sel-soft: var(--ds-select-soft);
-  --play: #ff3b4e;
-}
-:root[data-theme="light"] .tl-root {
-  --t-video: #1f6fe5; --t-narr: #0a7a3a; --t-music: #8a6d00; --t-sfx: #c2186f; --t-amb: #0a7fa0; --t-cap: #8a6d00;
-  --play: #d1182e;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .tl-root {
-    --t-video: #1f6fe5; --t-narr: #0a7a3a; --t-music: #8a6d00; --t-sfx: #c2186f; --t-amb: #0a7fa0; --t-cap: #8a6d00;
-    --play: #d1182e;
-  }
+  --play: var(--ds-text);
 }
 
 /* Fit the editor between the actual workspace header and the app navigation, including when titles wrap. */
@@ -85,7 +77,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-video, .tl-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--film); }
 .tl-draftscreen { position: absolute; inset: 14px; display: grid; place-content: center; gap: 6px; text-align: center; border: 1.5px dashed color-mix(in srgb, var(--t-video) 55%, transparent); border-radius: 10px; color: #c9d6ee; padding: 12px; }
 .tl-draftscreen.is-shot { border-style: solid; border-color: var(--rule); }
-.tl-draftscreen span { font-size: 13px; color: #8fa3c4; }
+.tl-draftscreen span { font-size: 13px; color: rgb(235 235 245 / 0.6); }
 .tl-sc { position: absolute; left: 10px; top: 10px; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 12px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-cap { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); max-width: 90%; padding: 4px 10px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 14px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-vmeta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 10px; margin: 0; color: var(--dim); font-size: 13px; }
@@ -93,7 +85,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-live-scene:hover, .tl-live-scene:focus-visible { text-decoration: underline; }
 .tl-trans { display: flex; justify-content: center; gap: 6px; }
 .tl-tkey { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; border: 1px solid var(--rule); background: var(--key); color: var(--text); }
-.tl-tkey.is-play { background: var(--grad); color: #fff; border-color: transparent; }
+.tl-tkey.is-play { background: var(--grad); color: var(--ds-on-accent); border-color: transparent; }
 .tl-tkey[aria-pressed="true"]:not(.is-play) { border-color: var(--sel); color: var(--sel); background: var(--sel-soft); }
 .tl-tkey:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -120,10 +112,10 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-if { border-top: 1px solid var(--rule); padding: 12px 16px; background: var(--console); }
 
 .tl-assemble { display: grid; gap: 6px; }
-.tl-price { display: flex; align-items: stretch; height: 48px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--grad); color: #fff; font-weight: 600; }
+.tl-price { display: flex; align-items: stretch; height: 48px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--grad); color: var(--ds-on-accent); font-weight: 600; }
 .tl-price span { display: flex; align-items: center; padding: 0 16px; }
 .tl-price span:first-child { flex: 1; justify-content: center; }
-.tl-price span:last-child { border-left: 1px solid rgb(255 255 255 / 0.25); font-weight: 500; }
+.tl-price span:last-child { border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent); font-weight: 500; }
 .tl-price:disabled { opacity: 0.6; cursor: not-allowed; }
 .tl-note { margin: 0; font-size: 12px; color: var(--dim); }
 .tl-note a { color: var(--run-hi); font-weight: 600; }
@@ -132,7 +124,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-confirm-card h2 { margin: 0; font-size: 18px; }
 .tl-confirm-card p { margin: 0; color: var(--dim); font-size: 14px; }
 .tl-confirm-keys { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.tl-confirm-keys .is-primary { background: var(--grad); color: #fff; border-color: transparent; }
+.tl-confirm-keys .is-primary { background: var(--grad); color: var(--ds-on-accent); border-color: transparent; }
 
 /* the tools row */
 .tl-trow { display: grid; grid-template-columns: var(--hdr-w) minmax(0, 1fr) var(--mix-w); align-items: center; border-bottom: 1px solid var(--rule); background: var(--console); min-width: 0; }
@@ -150,12 +142,12 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-hdrs { border-right: 1px solid var(--rule); background: var(--console); display: grid; grid-template-rows: 30px repeat(6, minmax(44px, 1fr)); min-height: 0; }
 .tl-hgap { border-bottom: 1px solid var(--rule); display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--dim); }
 .tl-th { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 10px; border-bottom: 1px solid var(--rule); min-height: 0; min-width: 0; }
-.tl-id { width: 26px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #050811; background: var(--c); flex: none; }
+.tl-id { width: 26px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--ds-bg); background: var(--c); flex: none; }
 .tl-tn { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-ms { display: inline-flex; gap: 8px; }
 .tl-ms button { width: 32px; height: 32px; padding: 0; border-radius: 6px; border: 1px solid var(--rule); background: var(--key); font-size: 11px; font-weight: 700; color: var(--dim); display: grid; place-items: center; }
 .tl-ms button.on-m { color: #050811; background: var(--tally); border-color: transparent; }
-.tl-ms button.on-s { color: #050811; background: var(--t-music); border-color: transparent; }
+.tl-ms button.on-s { color: var(--ds-bg); background: var(--t-music); border-color: transparent; }
 .tl-ms button.on-l { color: var(--sel); border-color: var(--sel); }
 .tl-ms button:disabled { opacity: 0.35; cursor: not-allowed; }
 /* The 28px M/S/lock keys get a 40px hit area without growing the header row. */
@@ -169,11 +161,11 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-ruler:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .tl-tick { position: absolute; bottom: 0; width: 1px; height: 8px; background: var(--rule-strong); }
 .tl-tick i { position: absolute; bottom: 10px; left: 3px; font-style: normal; font-size: 11px; color: var(--dim); white-space: nowrap; }
-.tl-lane { position: relative; border-bottom: 1px solid var(--rule); background-image: linear-gradient(90deg, rgb(120 170 255 / 0.05) 1px, transparent 1px); background-size: 80px 100%; min-height: 0; }
+.tl-lane { position: relative; border-bottom: 1px solid var(--rule); background-image: linear-gradient(90deg, color-mix(in srgb, var(--ds-text) 5%, transparent) 1px, transparent 1px); background-size: 80px 100%; min-height: 0; }
 .tl-lane-empty { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--faint); white-space: nowrap; pointer-events: none; }
 /* pan-x: a finger on any clip scrolls the timeline sideways (Lens H3); reordering on touch is the Move keys, never a swipe. */
-.tl-clip { position: absolute; top: 5px; bottom: 5px; border-radius: 7px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); background: color-mix(in srgb, var(--c) 22%, var(--key)); box-shadow: 0 0 14px -6px var(--c); cursor: pointer; touch-action: pan-x; user-select: none; }
-.tl-clip.is-v1 { background: linear-gradient(180deg, rgb(47 139 255 / 0.35), rgb(47 139 255 / 0.12)), var(--film); }
+.tl-clip { position: absolute; top: 5px; bottom: 5px; border-radius: 7px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); background: color-mix(in srgb, var(--c) 22%, var(--key)); box-shadow: none; cursor: pointer; touch-action: pan-x; user-select: none; }
+.tl-clip.is-v1 { background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05)), var(--film); }
 .tl-clip.is-v1.is-draft { background: color-mix(in srgb, var(--c) 7%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); box-shadow: none; }
 /* Shot, but its footage cannot fill the slot: the assembly will refuse it (scene_too_short). */
 .tl-clip.is-v1.is-short { border: 1.5px dashed var(--tally); box-shadow: none; }
@@ -182,12 +174,12 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-clip.is-c1 .tl-lb { top: 50%; transform: translateY(-50%); font-weight: 500; color: var(--c); text-shadow: none; }
 /* Selected: the clip's own inner edge, drawn on an overlay above the thumbnails and the label, so no state rule can take it away.
    A trimmed or draft V1 clip (.is-v1.is-short / .is-draft, (0,3,0), box-shadow: none) showed no selection at all when the mark was
-   the clip's own box-shadow, and the thumbnails (inset 18px 0 0) painted over an inset edge. The edge is the bright lime (the dark
-   theme's --ds-select) in both themes, because the V1 clips are navy in both: #406a00 (light --sel) is 1.95:1 on the clip's top, #c8ff2e
-   10.6:1. Its own dark ink 1px inside keeps it apart from a pale picture. Outside the clip: a 2px --sel-soft band and the --sel glow;
+   the clip's own box-shadow, and the thumbnails (inset 18px 0 0) painted over an inset edge. The edge is white in both themes,
+   because the V1 clips are film-black in both (mono): white is 15.6:1 on the clip's top (white at 14% over #000, about #242424),
+   where paper's black --sel would be 1.3:1. Its own black ink 1px inside keeps it apart from a pale picture. Outside the clip: a 2px --sel-soft band, no glow;
    not an outline: that is the keyboard's 3px ring, 2px off the clip, and the band goes while the ring is drawn. */
-.tl-root { --tl-mark: #c8ff2e; --tl-mark-ink: #0a1200; }
-.tl-root .tl-lane .tl-clip.is-sel { box-shadow: 0 0 0 2px var(--sel-soft), 0 0 18px -6px var(--sel); z-index: 3; }
+.tl-root { --tl-mark: #ffffff; --tl-mark-ink: #000000; }
+.tl-root .tl-lane .tl-clip.is-sel { box-shadow: 0 0 0 2px var(--sel-soft); z-index: 3; }
 .tl-root .tl-lane .tl-clip.is-sel::after {
   content: "";
   position: absolute;
