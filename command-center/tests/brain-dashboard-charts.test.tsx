@@ -250,6 +250,16 @@ describe("Brain channel monitoring", () => {
     },
   );
 
+  it("checks an accepted request without claiming to have numbers before the first reading", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "queued" })));
+    const view = render(dashboard({ state: "no_data", channelId: "science", fetchedAt: null, remedy: null }));
+    await act(async () => { fireEvent.click(refreshButton()); });
+    view.rerender(dashboard({ state: "failed", channelId: "science" }));
+    expect(screen.getByRole("button", { name: "Check request status" })).toBeTruthy();
+    expect(screen.queryByText(/Showing the last available reading/)).toBeNull();
+    expect(screen.queryByText("Last reading")).toBeNull();
+  });
+
   it("unlocks within the same visit at the retry time returned by the server", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({

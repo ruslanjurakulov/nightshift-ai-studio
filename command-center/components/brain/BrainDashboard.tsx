@@ -267,7 +267,7 @@ function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
       </div>
       {readInterrupted ? (
         <StateBlock compact tone="warn" role="status" data-channel-stale actions={canRefresh ? undefined : <ReadRetryButton retryFocusId="main" />}>
-          {tc.readInterrupted}
+          {read.state === "ok" ? tc.readInterrupted : td.readFailed}
         </StateBlock>
       ) : refreshing ? <Note>{tc.refreshing}</Note> : null}
       {read.state === "ok" ? (
