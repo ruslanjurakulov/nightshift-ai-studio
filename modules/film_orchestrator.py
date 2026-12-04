@@ -790,7 +790,9 @@ class FilmOrchestrator:
         try:
             return self._make(seg, take, tj, job, lease, scene)
         except _TakeFailed as f:
-            return self._fail(tid, job, f.code, f.message, f.units_done)
+            out = self._fail(tid, job, f.code, f.message, f.units_done)
+            # Switched off before the send: its retry is left unstarted, as when film_take_job refuses.
+            return "film_studio_off" if f.code == "film_studio_off" else out
         finally:
             lease.job_id = None
             shutil.rmtree(self.out_dir / str(seg["id"]) / tid, ignore_errors=True)
@@ -841,6 +843,11 @@ class FilmOrchestrator:
         if tj.get("submit_started"):
             # The paid call may have reached the vendor: it is never made again (0171 plans the retry, charged once).
             raise _TakeFailed("worker_lost", "the worker stopped during the provider call; it is never submitted twice")
+        # film_take_job checked the switch when it made the job, but 0124's advance_creative_job('submitting') checks only the
+        # model switch: an org switched off in between would still be sent (Probe on #1013). Asked again right before the paid
+        # call; the window left between this read and 'submitting' closes only when the database checks it (BR-0198-01).
+        if not self.db.studio_on_for(str(seg["org_id"])):
+            raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent")
         if kind == "narration":
             return self._narration(seg, take, tj, job, request, adapter, work, lease)
         request = without_unused_sound(request, adapter, scene)
