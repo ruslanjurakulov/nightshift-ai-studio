@@ -441,6 +441,7 @@ function ExtraCredits({
           confirmLabel: cs.extraOnConfirm,
           tone: "primary",
           typeToConfirm: cs.extraOnWord,
+          focusTitleWhenCancelClipped: true,
           details: [
             {
               label: cs.dExtraBalance,

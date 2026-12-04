@@ -187,6 +187,7 @@ export function SecurityBoard() {
           : t.ownerSafety.factorUnverifiedBody,
       confirmLabel: t.security.remove,
       typeToConfirm: last ? t.ownerSafety.factorLastWord : undefined,
+      focusTitleWhenCancelClipped: true,
       successMessage: t.ownerSafety.factorRemoved,
       run: async () => {
         const { error: e } = await supabase.auth.mfa.unenroll({ factorId: factor.id });

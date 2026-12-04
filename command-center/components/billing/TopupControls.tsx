@@ -105,6 +105,7 @@ export function PayPanel({ p, suggested, onDone }: { p: ProviderView; suggested:
       message: t.ownerSafety.topupBody,
       confirmLabel: t.ownerSafety.topupConfirm,
       tone: "primary",
+      focusTitleWhenCancelClipped: true,
       details: [
         { label: t.ownerSafety.dProvider, value: p.name },
         { label: t.ownerSafety.dAmount, value: shown },
@@ -248,6 +249,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
       message: t.ownerSafety.topupBody,
       confirmLabel: t.ownerSafety.topupConfirm,
       tone: "primary",
+      focusTitleWhenCancelClipped: true,
       details: [
         { label: t.ownerSafety.dProvider, value: item.name },
         { label: t.ownerSafety.dAmount, value: shown },
