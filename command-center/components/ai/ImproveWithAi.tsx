@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowRight, ArrowUp, Sparkles } from "lucide-react";
 import { LibraryDialog } from "@/components/media/LibraryDialog";
 import { SendDialog } from "@/components/editor/SendToEditor";
@@ -13,6 +13,7 @@ import {
   AUTO_MODEL,
   improveAvailable,
   improveHref,
+  type ClipReturnTarget,
   improveModels,
   improvePromptMax,
   improveTools,
@@ -21,6 +22,8 @@ import {
   type ImproveKind,
   type ImproveTool,
 } from "@/lib/creative/improve";
+
+type ProjectSave = { save: () => Promise<void>; saving: boolean; error: string | null };
 
 /**
  * "Improve with AI" on a file: one button and the panel it opens, wherever the file is shown — a library tile, the
@@ -52,7 +55,11 @@ export function ImproveWithAi({
   models = null,
   orgId,
   project,
+  returnTarget,
+  projectSave,
+  durationS,
   onCaptions,
+  onLocalColor,
   variant = "button",
   className,
   onOpenChange,
@@ -68,8 +75,12 @@ export function ImproveWithAi({
   orgId?: string;
   /** An editor project the person is working in: carried to the Studio so the result can be added back. */
   project?: string | null;
+  returnTarget?: ClipReturnTarget;
+  projectSave?: ProjectSave;
+  durationS?: number | null;
   /** In the editor: Captions jump to the Captions panel of this project. */
   onCaptions?: () => void;
+  onLocalColor?: (from: HTMLElement) => void;
   /** "icon": a round icon button for a tile's corner; "button": a labelled button. */
   variant?: "icon" | "button";
   className?: string;
@@ -132,10 +143,17 @@ export function ImproveWithAi({
           available={available}
           models={models}
           project={project}
+          returnTarget={returnTarget}
+          projectSave={projectSave}
+          durationS={durationS}
           captionsWay={captionsWay}
           opener={opener}
           afterClose={landing}
           onClose={() => setOpen(false)}
+          onLocalColor={onLocalColor ? () => {
+            landing.current = () => { if (opener.current) onLocalColor(opener.current); };
+            setOpen(false);
+          } : undefined}
           onCaptions={() => {
             if (captionsWay === "here") {
               // The captions panel takes focus once the dialog has gone (LibraryDialog afterClose): called now, the dialog's
@@ -174,10 +192,14 @@ function ImprovePanel({
   available,
   models,
   project,
+  returnTarget,
+  projectSave,
+  durationS,
   captionsWay,
   opener,
   afterClose,
   onClose,
+  onLocalColor,
   onCaptions,
 }: {
   assetId: string;
@@ -186,11 +208,15 @@ function ImprovePanel({
   available: readonly string[] | null;
   models: readonly StudioModel[] | null;
   project?: string | null;
+  returnTarget?: ClipReturnTarget;
+  projectSave?: ProjectSave;
+  durationS?: number | null;
   captionsWay: "here" | "send" | null;
   opener: React.RefObject<HTMLButtonElement | null>;
   afterClose: React.RefObject<(() => void) | null>;
   onClose: () => void;
   onCaptions: () => void;
+  onLocalColor?: () => void;
 }) {
   const { t, fmt } = useI18n();
   const path = useChannelPath();
@@ -199,12 +225,24 @@ function ImprovePanel({
   const ids = useId();
   const firstFocus = useRef<HTMLInputElement>(null);
   const sendRef = useRef<HTMLAnchorElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const [savePressed, setSavePressed] = useState(false);
+  useEffect(() => {
+    if (savePressed && !projectSave) {
+      sendRef.current?.focus();
+      setSavePressed(false);
+    }
+  }, [projectSave, savePressed]);
 
+  const editSeconds = returnTarget && durationS != null && returnTarget.outS <= durationS
+    ? Math.ceil((Math.round(returnTarget.outS * 1000) - Math.round(returnTarget.inS * 1000)) / 1000)
+    : returnTarget ? null : durationS;
   const rows = improveTools(kind).filter((tool) => tool !== "captions" || captionsWay !== null);
   /** Whether a tool can be opened here: sold, and (when the list is known) with at least one model to run it. */
   const isOpen = (tool: ImproveTool) => {
+    if (tool === "video_edit" && (models === null || !available?.includes(tool))) return false;
     if (!improveAvailable(tool, available)) return false;
-    const list = improveModels(models, tool);
+    const list = improveModels(models, tool, editSeconds);
     return list === null || !isStudioTool(tool) || list.models.length > 0;
   };
   const [tool, setTool] = useState<ImproveTool>(() => rows.find(isOpen) ?? rows[0]!);
@@ -212,13 +250,13 @@ function ImprovePanel({
   const [prompt, setPrompt] = useState("");
 
   const toolOpen = isOpen(tool);
-  const list = improveModels(models, tool);
+  const list = improveModels(models, tool, editSeconds);
   const choices = list ? [...(list.auto ? [AUTO_MODEL] : []), ...list.models.map((m) => m.id)] : [];
   // The Studio starts on its first model (GeneratePanel's effectiveModel): so does this, until another is picked.
   const model = list && toolOpen ? (choices.includes(modelPick) ? modelPick : (list.models[0]?.id ?? "")) : "";
   const words = improveWords(tool);
   const missingWords = words === "required" && prompt.trim() === "";
-  const href = toolOpen && isStudioTool(tool) ? improveHref(tool, assetId, project, { model: model || null, prompt }) : null;
+  const href = toolOpen && isStudioTool(tool) ? improveHref(tool, assetId, project, { model: model || null, prompt, target: returnTarget }) : null;
   const canSend = href !== null && !missingWords;
   const toolLabel = tx.tools[tool].label;
 
@@ -228,7 +266,8 @@ function ImprovePanel({
     e.preventDefault();
     if (e.repeat || !canSend) return;
     // The same link the key is: a client move in the app, a full load out of the editor (lib/editor-nav, useFullLoadLinks).
-    sendRef.current?.click();
+    if (projectSave) saveRef.current?.click();
+    else sendRef.current?.click();
   }
 
   const modelName = (m: StudioModel) => (m.preview ? fmt(tp.preview, { name: m.displayName }) : m.beta ? fmt(tp.beta, { name: m.displayName }) : m.displayName);
@@ -275,7 +314,7 @@ function ImprovePanel({
                 />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-sm font-semibold text-[var(--color-fg)]">{copy.label}</span>
-                  <span className="text-xs text-[var(--color-muted)]">{copy.hint}</span>
+                  <span className="text-xs text-[var(--color-muted)]">{r === "video_edit" && returnTarget ? fmt(tx.segment, { start: returnTarget.inS, end: returnTarget.outS }) : copy.hint}</span>
                   {ok && r === "captions" && captionsWay === "send" ? <span className="text-xs text-[var(--color-muted)]">{tx.inEditor}</span> : null}
                   {!ok ? <span className="text-xs text-[var(--color-warn)]">{tx.unavailable}</span> : null}
                 </span>
@@ -283,6 +322,11 @@ function ImprovePanel({
             );
           })}
         </fieldset>
+        {onLocalColor && !isOpen("video_edit") && (
+          <button type="button" onClick={onLocalColor} className="btn-quiet min-h-11 justify-center text-sm">
+            {tx.localColor}
+          </button>
+        )}
 
         {tool === "captions" ? (
           <button
@@ -354,9 +398,16 @@ function ImprovePanel({
                 />
                 <div className="flex items-center justify-between gap-3">
                   <span id={`${ids}-hint`} className="text-xs text-[var(--color-muted)] max-sm:sr-only">
-                    {tp.enterHint}
+                    {projectSave ? "" : tp.enterHint}
                   </span>
-                  {canSend ? (
+                  {projectSave && canSend ? (
+                    <button type="button" ref={saveRef} disabled={projectSave.saving}
+                      onClick={() => { setSavePressed(true); void projectSave.save(); }}
+                      className="btn-primary ml-auto min-h-11 shrink-0 gap-2 text-sm"
+                      data-testid="improve-save">
+                      {projectSave.saving ? t.editor.saving : t.editor.save}
+                    </button>
+                  ) : canSend ? (
                     <Link
                       ref={sendRef}
                       href={path(href as string)}
@@ -389,6 +440,9 @@ function ImprovePanel({
           </>
         )}
 
+        {projectSave && canSend && <p className="m-0 text-sm" role="status">
+          {savePressed && projectSave.error ? projectSave.error : tx.saveBeforePrice}
+        </p>}
         <p className="m-0 text-xs leading-relaxed text-[var(--color-muted)]">{tp.note}</p>
       </div>
     </LibraryDialog>

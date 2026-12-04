@@ -36,14 +36,20 @@ export interface FilmCreateButtonProps {
   requote?: () => Promise<FilmQuote | null>;
   /** Where a started project's progress is, when onStarted does not navigate there itself: shown as "Open progress". */
   progressHref?: string;
-  /** A model is down: let the person pick another (it is never swapped automatically). Without it, the way forward is support. */
+  /** The caller shows the progress itself, beside this button (Nightshift AI's Plan column): once started, the note says so and no
+   *  key leads away to another page. `progressHref` is still the way on for a project that had already been started. */
+  inPlace?: boolean;
+  /** Open the caller’s model picker when a saved model is unavailable. */
   onChooseAnother?: () => void;
   /**
    * The project editor. A refusal the person fixes in the project (model_not_set, prompt_missing…) then links there as its primary
    * way forward, with "Check again" beside it; without it, "Check again" alone loops on the same answer (S1).
    */
   fixHref?: string;
+  modelSettingsHref?: string;
   className?: string;
+  /** Lets a companion view return focus to this quote or its blocked-state explanation. */
+  onReviewTarget?: (element: HTMLElement | null, priced: boolean) => void;
 }
 
 const VOICE_LANGUAGE_WORDS: readonly string[] = ["voice_language_unsupported", "voice_language_unknown"];
@@ -54,7 +60,7 @@ const FOCUS_RING ="focus-visible:outline focus-visible:outline-2 focus-visible:o
  * it. It only calls the routes and stops (rule 3), shows no number the server did not answer (rule 5), and every refusal and every
  * blocked reason names one way forward (rule 6). The states live in useFilmStart; this file only says them.
  */
-export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHref, onChooseAnother, fixHref, className }: FilmCreateButtonProps) {
+export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHref, inPlace = false, onChooseAnother, fixHref, modelSettingsHref, className, onReviewTarget }: FilmCreateButtonProps) {
   const { t, fmt, locale: rawLocale } = useI18n();
   const locale = rawLocale ?? "en";
   const c = t.studioTimeline;
@@ -63,6 +69,13 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
   const { state, slow, cooling, canResume, press, confirm, cancel, recheck } = useFilmStart({ filmId, quote, requote, onStarted });
   const noteId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const priceRef = useRef<HTMLButtonElement>(null);
+  const priced = state.at === "idle" && !state.quote.exempt;
+  useEffect(() => {
+    if (!onReviewTarget || state.at === "started") return;
+    onReviewTarget(state.at === "idle" ? priceRef.current : rootRef.current, priced);
+    return () => onReviewTarget(null, false);
+  }, [onReviewTarget, priced, state.at]);
 
   const dicts: ReasonDictionaries = { create: k, startFailed: c.startFailed };
   const reasonText = (word: string | null) => startReasonText(word, dicts);
@@ -90,12 +103,14 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     onChooseAnother ? <ProviderUnavailable key="provider" provider="" onChooseAnother={onChooseAnother} compact /> : (
       <div key="provider" className="flex flex-col gap-2">
         <ProviderUnavailable provider="" compact />
-        {supportLink(secondary ? "secondary" : "primary")}
+        {modelSettingsHref ? (
+          <Link href={modelSettingsHref} className={keyClass(secondary ? "secondary" : "primary")}>{k.openToFix}</Link>
+        ) : supportLink(secondary ? "secondary" : "primary")}
       </div>
     );
 
-  const fixLink = () => (
-    <Link key="fix" href={fixHref ?? ""} className={keyClass("primary")} data-primary>
+  const fixLink = (word: string) => (
+    <Link key="fix" href={modelSettingsHref && ["model_not_set", "voice_not_set", "channel_voice_not_priced", ...VOICE_LANGUAGE_WORDS].includes(word) ? modelSettingsHref : (fixHref ?? "")} className={keyClass("primary")} data-primary>
       {k.openToFix}
     </Link>
   );
@@ -124,7 +139,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
         // 0244: the quote is still good (the country could not be confirmed): the key confirms the same quote again.
         return { key: { label: k.tryAgain }, actions: [] };
       case "fix_and_requote":
-        if (fixHref) return { key: null, actions: [fixLink(), smallKey("again", k.checkAgain, recheck, "secondary", cooling)] };
+        if (fixHref) return { key: null, actions: [fixLink(word), smallKey("again", k.checkAgain, recheck, "secondary", cooling)] };
         return { key: { label: k.getNewPrice }, actions: [] };
       case "requote":
         return { key: { label: k.getNewPrice }, actions: [] };
@@ -156,6 +171,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     if (r.kind === "not_admin") return c.notAdmin;
     // A model that is down is said by ProviderUnavailable, beside the list.
     if (r.kind === "unpriced") {
+      if (r.needsClipModel) return k.clipModelNeeded;
       if (isProviderDown(r.word)) return null;
       const text = reasonText(r.word) ?? k.unpriced.other;
       // The database names what it checked ("Eleven v3 does not speak Uzbek"): shown under the reason for a voice's language, where
@@ -211,7 +227,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
           if (fixHref && r.kind === "unpriced" && r.word !== null && startRemedy(r.word) === "fix_and_requote") {
             if (seen.has("fix")) continue;
             seen.add("fix");
-            actions.unshift(<span key="fix" className="flex flex-col gap-2">{fixLink()}{smallKey("recheck", k.checkAgain, recheck, "secondary")}</span>);
+            actions.unshift(<span key="fix" className="flex flex-col gap-2">{fixLink(r.word)}{smallKey("recheck", k.checkAgain, recheck, "secondary")}</span>);
             continue;
           }
           if (seen.has(rem)) continue;
@@ -234,8 +250,8 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
       note = slow ? k.stillWorking : null;
       break;
     case "started":
-      note = state.replayed ? c.replayed : k.startedNote;
-      if (progressHref) actions = [<Link key="progress" href={progressHref} className={keyClass("primary")} data-primary>{k.openProgress}</Link>];
+      note = inPlace ? k.startedInPlace : state.replayed ? c.replayed : k.startedNote;
+      if (progressHref && !inPlace) actions = [<Link key="progress" href={progressHref} className={keyClass("primary")} data-primary>{k.openProgress}</Link>];
       break;
     case "refused":
     case "requote_failed": {
@@ -308,6 +324,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     <div ref={rootRef} tabIndex={-1} className={["flex min-w-0 max-w-full flex-col gap-2 rounded-md", FOCUS_RING, className].filter(Boolean).join(" ")} data-testid="film-create" data-state={state.at}>
       {key && (
         <PriceButton
+          ref={priceRef}
           label={key.label}
           credits={key.credits ?? null}
           unit={typeof key.credits === "number" ? unit(key.credits) : undefined}

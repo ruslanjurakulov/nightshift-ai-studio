@@ -11,6 +11,10 @@ import {
 } from "@/lib/owner-analytics/period";
 import { crc32, neutralize, sheetName, toCsv, toXlsx } from "@/lib/owner-analytics/export";
 
+import { jobsSeriesTable } from "@/lib/owner-analytics/kpis";
+import { coerceJobRows } from "@/lib/owner-analytics/people";
+import { en } from "@/lib/i18n/en";
+
 // 2026-11-20 20:30 UTC is already 2026-11-21 01:30 in Tashkent.
 const LATE = new Date("2026-11-20T20:30:00Z");
 
@@ -105,4 +109,22 @@ describe("owner analytics export", () => {
     expect(sheetName("x".repeat(40))).toHaveLength(31);
     expect(sheetName("")).toBe("Sheet1");
   });
+});
+
+it("exports job outcomes by calendar day without counting open or internal jobs by default", () => {
+  const { period } = resolvePeriod("7d", LATE);
+  const jobs = coerceJobRows([
+    { day: "2026-11-21", status: "completed", jobs: 4 },
+    { day: "2026-11-21", status: "failed", jobs: 2 },
+    { day: "2026-11-21", status: "cancelled", jobs: 1 },
+    { day: "2026-11-21", status: "expired", jobs: 1 },
+    { day: "2026-11-21", status: "running", jobs: 12 },
+    { day: "2026-11-21", status: "completed", jobs: 8, internal: true },
+    { day: "2026-11-14", status: "completed", jobs: 21 },
+  ]);
+  const customer = jobsSeriesTable(en.ownerAnalytics, jobs, period, false, false);
+  expect(customer.rows).toHaveLength(7);
+  expect(customer.rows[0]).toEqual(["2026-11-15", 0, 0]);
+  expect(customer.rows.at(-1)).toEqual(["2026-11-21", 4, 4]);
+  expect(jobsSeriesTable(en.ownerAnalytics, jobs, period, true, true).rows.at(-1)).toEqual(["2026-11-21", 12, 4]);
 });

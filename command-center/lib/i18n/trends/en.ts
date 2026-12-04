@@ -1,6 +1,7 @@
 /** The Trends gallery (migration 0183, /trends): ready formats that open Create prefilled. */
 export const trendsEn = {
   title: "Trends",
+  templatesLabel: "Templates",
   subtitle: "Ready formats for short videos and posts. Pick one and Create opens with it. You only replace the words in {braces}.",
   note: "Nothing is charged or started on this page. Create shows the price and asks you to confirm.",
   filterLabel: "Category",

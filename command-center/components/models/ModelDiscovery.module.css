@@ -529,6 +529,7 @@
 
 .views {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
   border-radius: var(--ns-r-key);
@@ -540,6 +541,8 @@
   align-items: center;
   min-height: 36px;
   padding: 0 14px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border-radius: var(--ns-r-chip);
   font-size: var(--ns-t-ui);
   font-weight: 500;
@@ -548,6 +551,14 @@
 .views a[aria-current="page"] {
   color: var(--studio-cta-fg);
   background: var(--studio-cta-bg);
+}
+:global(.oc-detail) .views {
+  border-color: var(--oc-rule);
+  background: var(--oc-panel-glass, var(--oc-surface));
+}
+:global(.oc-detail) .views a[aria-current="page"] {
+  color: var(--color-fg);
+  background: color-mix(in srgb, var(--color-primary) 26%, var(--oc-surface));
 }
 @media (pointer: coarse), (max-width: 40rem) {
   .views a {

@@ -8,6 +8,7 @@ import { fmt } from "@/lib/i18n";
 import {
   canRetryDownload,
   downloadRefusal,
+  exportSubtitleUrl,
   libraryDownloadUrl,
   type DownloadRefusal,
 } from "@/lib/libraryDownload";
@@ -37,6 +38,7 @@ export function AssetDownloads({
   assetId,
   preview,
   captions = false,
+  captionExportId,
   width = null,
   height = null,
   compact = false,
@@ -47,6 +49,8 @@ export function AssetDownloads({
   preview: "ready" | "missing" | "none";
   /** Offer the SRT of the export's captions. */
   captions?: boolean;
+  /** Pin the subtitle to this finished export when used by the editor. */
+  captionExportId?: string;
   width?: number | null;
   height?: number | null;
   /** Smaller buttons, for a card. */
@@ -62,8 +66,8 @@ export function AssetDownloads({
 
   const originalUrl = libraryDownloadUrl(assetId, "original");
   const previewUrl = libraryDownloadUrl(assetId, "preview");
-  const captionsUrl = libraryDownloadUrl(assetId, "captions");
-  if (!originalUrl || !previewUrl || !captionsUrl) return null;
+  const captionsUrl = captionExportId ? exportSubtitleUrl(assetId, captionExportId, "srt") : libraryDownloadUrl(assetId, "captions");
+  if (!originalUrl || !previewUrl) return null;
 
   async function save(kind: Kind) {
     const url = kind === "original" ? originalUrl : captionsUrl;
@@ -154,7 +158,7 @@ export function AssetDownloads({
             {td.preview}
           </button>
         ) : null}
-        {captions ? (
+        {captions && captionsUrl ? (
           <button
             ref={keys.captions}
             type="button"

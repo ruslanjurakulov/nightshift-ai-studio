@@ -11,9 +11,46 @@ export const aiChatEn = {
   quotaReservedPlain: "{used} of {limit} messages today (this workspace), and {reserved} more held by a storyboard being written; what it does not need comes back within minutes",
   factsNone: "This channel has no statistics, competitor or comment data yet, so these ideas come from the topic alone.",
   factsUnknown: "The channel's data could not be read this time, so these ideas come from the topic alone.",
+  researchAnswerPending: "Your message is saved. An answer isn’t available yet. Check again to read the same conversation.",
+  researchWatching: "Your message is saved. An answer isn’t available yet. Studio checks for it while this tab is open.",
+  researchCheckingOnReconnect: "Studio couldn’t confirm the send. It will check the same request when the connection is available.",
+  researchAnswerUnavailable: "The earlier message is saved. This conversation has no saved answer for it.",
+  researchContext: {
+    openCurrent: "View current data",
+    openCurrentContext: "for {category} (opens in a new tab)",
+    title: "Channel data shared with AI",
+    channel: "Channel analytics",
+    competitors: "Competitor data",
+    comments: "Comment themes",
+    youtube: "YouTube",
+    nightshift: "Nightshift",
+    preview: {
+      title: "Research available for this draft",
+      loading: "Checking channel research…",
+      unavailable: "Channel research could not be checked.",
+      empty: "No usable channel research is available right now.",
+      recheck: "Nightshift AI reads the current records again when you send.",
+      openResearch: "Open channel research",
+      newTab: "(opens in a new tab)",
+    },
+    latestSnapshot: "Latest snapshot",
+    lastComment: "Latest comment in the sample",
+    unknownDate: "Date unavailable",
+    refreshing: "A refresh was in progress",
+  },
   scenarioFacts: "{len} · scenes: {scenes} · characters: {characters}",
   outlineFacts: "{len} · chapters: {chapters} · characters: {characters}",
   planWriting: "Writing the storyboard, chapter by chapter. This can take a minute or two. Nothing is priced until every chapter is written.",
+  /** The streamed plan (LIVE_CREATION_PLAN §3.1): counted from the chapters the server has really finished, never a timer. */
+  planProgress: "{n} of {total} chapters written.",
+  planAllWritten: "All chapters written: {total}.",
+  /** The stream was cut; the plan goes on on the server and is followed through its lease. */
+  planConnectionLost: "Connection lost; still writing on the server, following it…",
+  planSaving: "Saving the storyboard…",
+  planPricing: "Asking for the film's price…",
+  /** The label on text the server has already checked; shown before the price, never as a final, chosen plan. */
+  planWritten: "Written",
+  planChapter: "Chapter {n}: {title}",
   planCost: "Choosing this uses about {about} of your {limit} messages today to write the storyboard (at most {at_most} if a chapter has to be asked again); {left}.",
   /** Counts said with their own plural (Probe M3: "1 are left"); {n} is the number. */
   messageCount: { one: "{n} message", few: "{n} messages", many: "{n} messages", other: "{n} messages" },
@@ -103,8 +140,15 @@ export const aiChatEn = {
   openFilm: "Open the film",
   /** The shared chat shell (components/chat/ChatShell.tsx): the same look as the owner's Nightshift AI. */
   shell: {
+    resize: "Resize Nightshift AI panel",
+    panelWidth: "{n} pixels",
+    collapse: "Collapse Nightshift AI",
+    expand: "Expand Nightshift AI",
     greeting: "Hello, {name}",
     greetingNoName: "Hello",
+    starters: "Start with an editable brief",
+    productDemo: "Product demo",
+    productBrief: "Show how [product] solves a problem, from the first use to the result.",
     newChat: "New chat",
     label: "Your message to Nightshift AI",
     placeholder: "Describe the video you want",
@@ -285,6 +329,8 @@ export const aiChatEn = {
     plan_over_cap_person: "This is your own daily limit, counted across all your workspaces.",
     plan_over_cap_trial: "To be sure it can finish, writing this storyboard needs at least {needed}, and your free trial has {left}. It was not started and nothing was used. Choose a plan to write it.",
   },
+  handoffFailed: "The film started, but this conversation could not record it, so a refresh may not find it here.",
+  handoffRetry: "Try again",
 };
 
 export type AiChatDictionary = typeof aiChatEn;

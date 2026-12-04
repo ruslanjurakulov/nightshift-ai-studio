@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import { usePathname } from "next/navigation";
 import { ALL_CHANNELS_SLUG, channelPath } from "@/lib/channels";
+import { ownerToolAt, ownerToolHref } from "@/lib/owner-console/tool-routes";
 
 /**
  * The channel the current URL is about, read from the URL itself.
@@ -13,7 +14,7 @@ import { ALL_CHANNELS_SLUG, channelPath } from "@/lib/channels";
  */
 export function useChannelSlug(): string {
   const pathname = usePathname();
-  return pathname.split("/")[1] || ALL_CHANNELS_SLUG;
+  return ownerToolAt(pathname) ? ALL_CHANNELS_SLUG : pathname.split("/")[1] || ALL_CHANNELS_SLUG;
 }
 
 /**
@@ -24,8 +25,13 @@ export function useChannelSlug(): string {
  */
 export function useChannelPath(): (section: string) => string {
   const slug = useChannelSlug();
+  const ownerTool = ownerToolAt(usePathname());
   // Stable while the channel is: effects that key off this (the palette's
   // hotkey listener) then re-register only when the channel actually changes,
   // not on every render.
-  return useCallback((section: string) => channelPath(slug, section), [slug]);
+  return useCallback((section: string) => {
+    const href = section.startsWith("/") ? section : "/" + section;
+    const ownerHref = ownerTool ? ownerToolHref(href) : href;
+    return ownerHref !== href ? ownerHref : channelPath(slug, href);
+  }, [slug, ownerTool]);
 }
