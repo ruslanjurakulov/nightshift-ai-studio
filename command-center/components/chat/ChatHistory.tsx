@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Menu, MoreHorizontal, PanelLeftClose, PanelLeftOpen, SquarePen, X } from "lucide-react";
 // The frame's dark tokens (the ones a nested .btn-quiet reads) are declared with the shell's, in one block.
 import "./chat-shell.css";
@@ -254,7 +254,7 @@ export function ChatHistoryFrame({
     (actionTriggers.current.get(id) ?? newChat.current)?.focus();
   }, [editing, items]);
 
-  function onActionsKey(event: KeyboardEvent<HTMLDivElement>, id: string) {
+  function onActionsKey(event: ReactKeyboardEvent<HTMLDivElement>, id: string) {
     const { key } = event;
     if (menu !== id) {
       if (key === "ArrowDown" || key === "ArrowUp") {
