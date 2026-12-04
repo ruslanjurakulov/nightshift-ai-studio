@@ -209,6 +209,8 @@ describe("Brain channel monitoring", () => {
   });
 
   it("keeps an acknowledged request and its focused control through a temporary read failure", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const send = vi.fn(async () => Response.json({ status: "queued" }));
     vi.stubGlobal("fetch", send);
     const good = coerceChannel("science", {
@@ -227,6 +229,8 @@ describe("Brain channel monitoring", () => {
     const check = screen.getByRole("button", { name: "Check request status" });
     expect(check).toBe(original);
     expect(check).toBe(document.activeElement);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(router.refresh).toHaveBeenCalledOnce();
     await act(async () => { fireEvent.click(check); });
     expect(router.refresh).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledOnce();
