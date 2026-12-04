@@ -158,7 +158,7 @@ describe("saving an existing channel's niche", () => {
     await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
     expect(document.activeElement).toBe(submit);
     expect(h.writes).toHaveLength(2);
-    expect(submit.getAttribute("aria-disabled")).toBeNull();
+    await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull());
   });
 });
 
