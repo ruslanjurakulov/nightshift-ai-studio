@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, ChevronDown } from "lucide-react";
+import type { Locale } from "@/lib/i18n/core";
 import { isCurrentPage, menuHref } from "@/lib/public-menu-href";
 import type { NavEntry, NavGroup, NavGroupId, PublicSection } from "@/lib/public-nav";
 
@@ -29,6 +30,8 @@ interface MenuState {
   groups: NavGroup[];
   entries: NavEntry[];
   current: PublicSection;
+  /** The page's language (PublicShell), for menuHref. */
+  locale: Locale;
   pathname: string;
   openId: NavGroupId | null;
   /** The last panel opened: kept drawn while the frame fades out, so closing does not blank it first. */
@@ -63,7 +66,17 @@ const canHover = () => typeof window !== "undefined" && typeof window.matchMedia
  * bar, as a child of the header itself, so the frame spans the header's full width and overlays the page without moving it.
  * Only one panel is open at a time.
  */
-export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; current: PublicSection; children: React.ReactNode }) {
+export function MegaMenu({
+  entries,
+  current,
+  locale,
+  children,
+}: {
+  entries: NavEntry[];
+  current: PublicSection;
+  locale: Locale;
+  children: React.ReactNode;
+}) {
   const groups = useMemo(() => entries.filter((e): e is NavGroup => e.kind === "group"), [entries]);
   const pathname = usePathname() ?? "";
   const uid = useId();
@@ -223,6 +236,7 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       groups,
       entries,
       current,
+      locale,
       pathname,
       openId,
       shownId,
@@ -237,7 +251,7 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       hoverLeave,
       frameEnter,
     }),
-    [groups, entries, current, pathname, openId, shownId, ids, open, close, toggle, hoverEnter, hoverLeave, frameEnter],
+    [groups, entries, current, locale, pathname, openId, shownId, ids, open, close, toggle, hoverEnter, hoverLeave, frameEnter],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -287,7 +301,7 @@ export function MegaNav({ label }: { label: string }) {
           return (
             <Link
               key={e.href}
-              href={menuHref(e.href)}
+              href={menuHref(m.locale, e.href)}
               aria-current={e.section && e.section === m.current ? "page" : undefined}
               onKeyDown={(ev) => {
                 if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
@@ -371,7 +385,7 @@ export function MegaNav({ label }: { label: string }) {
           const c = g.columns[0];
           const href = c?.href ?? c?.links[0]?.href;
           return href ? (
-            <a key={g.id} href={menuHref(href)} className="st-mm-nojs">
+            <a key={g.id} href={menuHref(m.locale, href)} className="st-mm-nojs">
               {g.label}
             </a>
           ) : null;
@@ -498,7 +512,7 @@ function Panel({ group, shown }: { group: NavGroup; shown: boolean }) {
             {c.href ? (
               <Link
                 id={titleId}
-                href={menuHref(c.href)}
+                href={menuHref(m.locale, c.href)}
                 className="st-mm-title"
                 data-link="true"
                 aria-current={isCurrentPage(c.href, m.pathname) ? "page" : undefined}
@@ -518,7 +532,7 @@ function Panel({ group, shown }: { group: NavGroup; shown: boolean }) {
               {c.links.map((l) => (
                 <li key={l.href}>
                   <Link
-                    href={menuHref(l.href)}
+                    href={menuHref(m.locale, l.href)}
                     className="st-mm-link"
                     aria-current={isCurrentPage(l.href, m.pathname) ? "page" : undefined}
                     onClick={() => m.close(false)}

@@ -429,7 +429,7 @@ describe("17 custom 404 page", () => {
       const html = await htmlOf("@/app/not-found", {}, locale);
       const n = dictionaries[locale].site.notFound;
       expect(html).toContain(n.title);
-      expect(html).toContain('href="/"');
+      expect(html).toContain(`href="${localeHref(locale, "/")}"`);
       expect(html.match(/<h1[\s>]/g) ?? []).toHaveLength(1);
     }
   });
