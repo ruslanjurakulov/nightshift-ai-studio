@@ -15,7 +15,7 @@ A row is never deleted. It moves to `fixed` or `wontfix` with a reason.
 | critical | 0 | 0 | 0 |
 | high | 3 | 16 | 0 |
 | medium | 10 | 34 | 1 |
-| low | 33 | 90 | 2 |
+| low | 34 | 90 | 2 |
 | info | 44 | 23 | 17 |
 
 ## Findings
