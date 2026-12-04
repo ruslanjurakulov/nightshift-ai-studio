@@ -3878,6 +3878,7 @@ export const en = {
       video_reframe: "",
       video_remove_bg: "",
     },
+    promptPhRequired: "Describe the motion: slow push in, leaves drifting (this model needs words)",
     toolsLabel: "Start from a picture",
     optional: "optional",
     sourceLabel: "Picture",
@@ -3991,6 +3992,7 @@ export const en = {
     snapAuto: "No model here makes {from} — set to {to}.",
     snapModelDefault: "its own default",
     noLength: "{model} offers no clip length here, so it cannot be priced. Pick another model.",
+    noLengthAtResolution: "{model} makes no clip length for this tool at {res}. Choose another resolution.",
     // A requested model this workspace is not offered for this tool (owner decision 22 Nov): the default is taken and named, never swapped silently.
     modelGone: "The requested model isn't offered for this tool here, so {default} is selected.",
     modelGoneNamed: "{model} isn't offered for this tool here, so {default} is selected.",

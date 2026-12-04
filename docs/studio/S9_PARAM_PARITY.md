@@ -142,6 +142,8 @@ registry data, and every reader uses the same field: the worker's `ModelEntry.pr
 | G8 (new) | `inputs.voice_required: ["tts"]` (the ElevenLabs speech adapter declares `voice_required_capabilities`) | elevenlabs speech x4 | `invalid_params`: "<model> speaks in a voice of the account: name voice_id (20 letters and digits, from the voice list)". Film: `voice_not_set` |
 | BR-0272-01 (new) | none: the blank test itself | every model | blank words (white space and zero-width characters only, the worker's `is_blank`): `prompt_required` where listed, else `invalid_params` "prompt is required: …" when a prompt is sent, and "region N: words are required" for a region edit. The database had tested blank with `btrim()`, which removes U+0020 only |
 
+Where the refusal word lands: the web route answers `prompt_required` (422). `/v1/creative` and MCP answer 400 `invalid_params` with the database's sentence in `detail` (`api_creative_refusal` maps every NS400 word it does not name to `invalid_params`), the same as 0218's words. The remedy reaches the caller either way.
+
 - **A wrongly typed rule field** (present, wrong JSON type) refuses as `model_not_sellable` ("registry row is malformed") and raises
   in the worker. It is never read as "no rule".
 - **G7, data rather than narrowing.** Narrowing LTX Fast to 6, 8 and 10 s would have dropped 12 to 20 s at 720p and 1080p, which

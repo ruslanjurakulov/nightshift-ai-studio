@@ -15,7 +15,7 @@
  * tests/geo-route-around.test.ts pins the ranking against the SQL's text.
  */
 import type { CreativeDb, CreativeResult, GenerationInput } from "@/lib/creative/operations";
-import { quote, WORDLESS_CAPABILITIES } from "@/lib/creative/operations";
+import { isBlankWords, quote, WORDLESS_CAPABILITIES } from "@/lib/creative/operations";
 
 export type RoutedMode = "auto" | "cheap" | "fast" | "quality";
 
@@ -105,8 +105,8 @@ export async function missingWords(
   params: Record<string, unknown>,
 ): Promise<CreativeResult | null> {
   if (!model) return null;
-  // Invisible characters (zero-width spaces, BOM) are not words: trim() leaves them, so they are removed first.
-  if (typeof params.prompt === "string" && params.prompt.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim() !== "") return null;
+  // Invisible characters are not words: the one blank test the quote, the worker and the form share (0272, isBlankWords).
+  if (typeof params.prompt === "string" && !isBlankWords(params.prompt)) return null;
   const sellable = await sellableFor(db, capability);
   const m = sellable?.find((x) => x.id === model);
   if (!m || !m.wordsRequired.includes(capability)) return null;
@@ -121,7 +121,7 @@ export async function missingWords(
 export function wordsNotTaken(capability: string, params: Record<string, unknown>): CreativeResult | null {
   if (!WORDLESS_CAPABILITIES.includes(capability)) return null;
   const words = params.prompt;
-  if (typeof words !== "string" || words.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").trim() === "") return null;
+  if (typeof words !== "string" || isBlankWords(words)) return null;
   return { status: 422, body: { error: "prompt_not_taken", detail: `${capability} takes no prompt` } };
 }
 

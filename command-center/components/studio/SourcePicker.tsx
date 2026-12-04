@@ -39,6 +39,7 @@ export function SourcePicker({
   cutSource,
   label,
   well = false,
+  required = false,
 }: {
   /** On the Image and Enhance desks: the chosen picture lies large on the light table, not as a thumbnail. */
   well?: boolean;
@@ -55,6 +56,8 @@ export function SourcePicker({
   cutSource?: CutSource;
   /** The list's accessible name when a form has two pickers (an animation's end frame). */
   label?: string;
+  /** The tool cannot be priced without a choice here (Pikaframes' end frame, 0272): said to assistive tech, not only in text. */
+  required?: boolean;
 }) {
   const { t } = useI18n();
   const g = t.gen;
@@ -180,7 +183,7 @@ export function SourcePicker({
       {state === "ready" && images.length > 0 && (
         <ul
           className={`grid max-h-[260px] grid-cols-4 gap-2 overflow-y-auto${compact ? "" : " sm:grid-cols-6"}`}
-          role="radiogroup" aria-label={label ?? g.sourceLabel}>
+          role="radiogroup" aria-label={label ?? g.sourceLabel} aria-required={required || undefined}>
           {images.map((img) => {
             const on = img.id === value;
             return (

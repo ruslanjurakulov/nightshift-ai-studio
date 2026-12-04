@@ -464,7 +464,10 @@ export function GeneratePanel({
   const effectiveSeconds = snapSeconds(duration, lengths);
   // A model whose spec lists no clip length at all cannot be sold a clip (0159 refuses every length): no price is asked for a
   // stand-in length, the reason is named instead.
-  const noLength = clip && !routed && !!current && statesLengths(current) && lengthsFor(current, capability).length === 0;
+  const noLength = clip && !routed && !!current && statesLengths(current) && lengthsFor(current, capability, shownRes).length === 0;
+  // Pixel: the model makes this tool's clips, just not at the resolution shown (LTX Fast's 12-20 s at 1440p or 4k). The remedy is
+  // another resolution, not another model, so the line says which.
+  const noLengthAtRes = noLength && !!current && lengthsFor(current, capability).length > 0 && !!shownRes;
   // What was asked for (a retried job, a link, a setting kept from another model) and is NOT what will be sent: said in one line,
   // never changed silently (CLAUDE.md #4).
   const snapped: Array<[string, string]> = [];
@@ -857,6 +860,8 @@ export function GeneratePanel({
   // An AI edit tool nobody sells yet (no proven, priced model): the plain truth, not a generic "no model".
   const blockedText = pickedOff
     ? t.modelSwitch.studio.offBody
+    : noLengthAtRes && current && shownRes
+      ? fmt(t.gen.noLengthAtResolution, { model: current.displayName, res: resolutionLabel(shownRes) })
     : noLength && current
       ? fmt(t.gen.noLength, { model: current.displayName })
       : blocked === "no_model" && isAiEdit(capability)
@@ -1362,6 +1367,7 @@ export function GeneratePanel({
             value={endFrameId}
             compact
             label={t.gen.endFrameLabel}
+            required={endNeeded}
             onChange={(id) => {
               setEndFrameId(id);
               edited();
@@ -1388,7 +1394,8 @@ export function GeneratePanel({
         </button>
       )}
       <span className="text-xs text-[var(--color-muted)]">
-        {endNeeded && current ? fmt(t.gen.endFrameRequiredNote, { model: current.displayName }) : t.gen.endFrameNote}
+        {/* Pixel: while the end picture is missing the status line already says to choose it; once chosen, this says why it stays. */}
+        {endNeeded ? (current && endFrameId ? fmt(t.gen.endFrameRequiredNote, { model: current.displayName }) : null) : t.gen.endFrameNote}
       </span>
     </div>
   ) : null;
@@ -1578,7 +1585,7 @@ export function GeneratePanel({
             rows={isVoice ? (arrange === "voice" ? 10 : 6) : isAiEdit(capability) ? 2 : 4}
             maxLength={wordsMax(capability)}
             autoFocus={initial !== null}
-            placeholder={t.gen.promptPh[capability]}
+            placeholder={promptRule(capability, current) === "required" && capability === "i2v" ? t.gen.promptPhRequired : t.gen.promptPh[capability]}
             aria-describedby={goneText ? "gen-model-gone" : undefined}
             className={`${arrange === "voice" && isVoice ? "desk-script " : ""}${isVoice ? "" : "studio-shot "}min-h-[104px] w-full resize-none bg-transparent px-3 pb-2 pt-3 text-base leading-relaxed text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus-visible:outline-none sm:text-[14px]`}
           />
@@ -2110,7 +2117,7 @@ export function GeneratePanel({
                   rows={3}
                   maxLength={wordsMax(capability)}
                   autoFocus={autoFocusPrompt ?? initial !== null}
-                  placeholder={t.gen.promptPh[capability]}
+                  placeholder={promptRule(capability, current) === "required" && capability === "i2v" ? t.gen.promptPhRequired : t.gen.promptPh[capability]}
                   aria-describedby={`gen-status${trackingCut ? "" : " sc-enter-hint"}${goneRef}`}
                   className="sc-input"
                 />
