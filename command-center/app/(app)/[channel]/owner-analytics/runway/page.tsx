@@ -5,8 +5,15 @@ import { RunwayVolume } from "@/components/owner-analytics/RunwayVolume";
 import { RetryButton } from "@/components/owner-analytics/Controls";
 import { readRunway } from "@/lib/server/owner-runway";
 import { providerRunways } from "@/lib/owner-analytics/runway";
-import { runwayModelsTable, runwayProvidersTable } from "@/lib/owner-analytics/runway-tables";
+import {
+  RUNWAY_MODEL_FORMATS,
+  RUNWAY_PROVIDER_FORMATS,
+  type RunwayColumnFormat,
+  runwayModelsTable,
+  runwayProvidersTable,
+} from "@/lib/owner-analytics/runway-tables";
 import { fill, int, num, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
+import { HubLink } from "@/components/models-hub/HubLink";
 import "../owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +36,14 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
   const money$ = (n: number) => usd(n, locale);
   const days = (n: number) => num(n, locale, 1);
   const n$ = (n: number) => int(n, locale);
+  const kinds: Record<Exclude<RunwayColumnFormat, undefined>, (n: number) => string> = {
+    usd: money$,
+    count: n$,
+    units: (n) => num(n, locale, 2),
+    days,
+  };
+  // Each table's formats live beside its columns (runway-tables.ts), so a column added there cannot shift these.
+  const formatsOf = (list: readonly RunwayColumnFormat[]) => list.map((k) => (k ? kinds[k] : undefined));
   const empty = rows.filter((r) => r.status === "empty").map((r) => r.name);
   const low = rows.filter((r) => r.status === "low").map((r) => r.name);
   const anyRead = !(data.topupsUnread && data.balancesUnread && data.studioUnread && data.probesUnread && data.pipelineUnread);
@@ -92,7 +107,7 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
           id="oa-runway-providers"
           unknownText={d.unknown}
           emptyText={d.runwayNoProviders}
-          format={[undefined, undefined, money$, undefined, money$, money$, money$, money$, money$, days, undefined, undefined]}
+          format={formatsOf(RUNWAY_PROVIDER_FORMATS)}
         />
       </section>
 
@@ -110,8 +125,10 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
           id="oa-runway-models"
           unknownText={d.unknown}
           emptyText={d.runwayNoModels}
-          format={[undefined, undefined, n$, n$, (n) => num(n, locale, 2), undefined, n$, money$, undefined, undefined, undefined]}
+          format={formatsOf(RUNWAY_MODEL_FORMATS)}
         />
+        {/* Owner-only page (access === "owner" above): every model's price, balance and failures together. */}
+        <HubLink label={ctx.t.modelsHub.links.hub} />
       </section>
     </HubFrame>
   );

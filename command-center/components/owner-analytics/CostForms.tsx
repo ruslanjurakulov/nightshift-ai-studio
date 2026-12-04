@@ -142,11 +142,12 @@ export function DeleteCost({ id }: { id: number }) {
   );
 }
 
-export function BalanceForm() {
+/** `provider` pre-fills the provider (the Models hub opens it for the selected model's vendor); the owner can still change it. */
+export function BalanceForm({ provider: initialProvider = "" }: { provider?: string } = {}) {
   const { t } = useI18n();
   const d = t.ownerAnalytics;
   const { post, pending, error } = usePost("/api/owner-analytics/balance", d.balanceFailed, d.balanceInvalid);
-  const [provider, setProvider] = useState("");
+  const [provider, setProvider] = useState(initialProvider);
   const [metric, setMetric] = useState("credits");
   const [unit, setUnit] = useState("credits");
   const [remaining, setRemaining] = useState("");

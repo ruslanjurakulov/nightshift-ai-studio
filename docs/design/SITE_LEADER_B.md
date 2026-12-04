@@ -1,4 +1,7 @@
-# Site, second pass: what makes Krea's site feel calm and premium, and what we took
+# Site, second pass: what makes Leader B's site feel calm and premium, and what we took
+
+Leader letters follow `S5_BENCHMARK.md`; the mapping to real products is deliberately not written in this repository,
+and the leader's own wording is paraphrased, not quoted.
 
 > **Superseded in part (round 7b and after).** The pictures this document describes as AI-generated stills, the clips made from them and the drawn light over them are gone: the public pages now show credited Pexels stock photos and footage, labelled as examples (`SITE_ENGAGE_7B.md`, `SITE_ENGAGE_8.md`, `MEDIA_CREDITS.md`). Read what follows as history; the layout, type, motion and honesty rules it records still apply unless a later round says otherwise.
 
@@ -9,46 +12,46 @@ the radii) and `ATELIER_CONCEPTS.md` (the earlier landing concepts). Code: `comp
 copy in `lib/i18n/site/{en,ru,uz}.ts`. Pinned by `tests/public-pages.test.tsx`,
 `tests/site-next-css.test.ts`, `tests/site-copy.test.ts`.
 
-The owner, after the type overhaul: "Yes, do it: look at Krea, what an excellent design." So the
+The owner, after the type overhaul, pointed at Leader B's site as the design bar. So the
 public pages (landing, pricing, solutions, sign in, sign up) were brought to that bar, in our own
 identity: the folded N on its black tile, amber, Onest, original copy and drawn product states.
-Nothing of Krea's was copied: not a word, not an asset, not its palette (Krea is black, white and
+Nothing of Leader B's was copied: not a word, not an asset, not its palette (it is black, white and
 one blue; we are warm neutrals and amber).
 
 ## 1. Research (public pages only, no login, third-party scripts blocked)
 
 Method: `curl` with `Accept: text/html` and Chromium (`/opt/pw-browsers`) through the session
 proxy, trusting only the proxy's CA (SPKI pin, verification never disabled). 390 and 1280 px.
-Measured with computed styles; screenshots in `design-inbox/site-krea/research/` (not committed;
-the ones that matter are described below). Also looked at Higgsfield, Linear and Vercel for contrast.
-`krea.ai/image`, `/video` are the signed-out app itself (a sidebar and an empty canvas), `/enhance`
-is a 404: the marketing surface is the home, pricing, `/mcp` and the docs.
+Measured with computed styles; screenshots kept outside the repository (not committed;
+the ones that matter are described below). Also looked at Leader A and two non-competing software sites
+(a project tracker and a hosting platform) for contrast. Leader B's image and video pages are the signed-out
+app itself (a sidebar and an empty canvas): the marketing surface is the home, pricing, its MCP page and the docs.
 
-### Krea home (`/`)
+### Leader B home
 
 | Aspect | What it does (measured) |
 | :-- | :-- |
-| Hero, phone 390x844 | Header 68px (logo tile, white pill "Sign up for free", dark pill "Log in", menu). A small "New" pill, **one** H1 (36px, weight 400, line 37.8, set in three lines, centred), one 18px line, **two** buttons stacked (white pill 48px, ghost pill 50px). The product (a monitor with the app on it, a dark photographic desk) shows behind the buttons and is cut by the fold. First frame: message + CTA + a hint of the product. |
+| Hero, phone 390x844 | Header 68px (logo tile, a white sign-up pill, a dark log-in pill, menu). A small badge pill, **one** H1 (36px, weight 400, line 37.8, set in three lines, centred), one 18px line, **two** buttons stacked (white pill 48px, ghost pill 50px). The product (a monitor with the app on it, a dark photographic desk) shows behind the buttons and is cut by the fold. First frame: message + CTA + a hint of the product. |
 | Hero, desktop | Same, H1 60/63, the monitor with the app UI centred under the buttons. One idea per frame. |
-| Rhythm | Dark hero, then an abrupt switch to white for the rest. Sections are 80-128px apart. Headlines: 36px phone, **72px desktop**, weight 600, tight; two-line statements ("Dead simple UI. No tutorials needed."). Body 16, secondary text grey. |
-| How the product is shown | A bento grid of tiles, each one idea (a number, a word, an image): "22K pixels upscaling", "64+ models", "Train". Tiles are 16-24px radius, tone-on-tone, no borders. A looping muted video inside the use-case block. |
-| Social proof | Logo strip of partner names, one big number ("Trusted by over 30,000,000 users"). We have neither and must not invent either. |
-| Pricing on the home | A segmented Monthly / Yearly toggle with a "-40%" badge, three plan cards, one featured card in colour, "For teams" cards, then a compare table behind a picker. |
-| Pricing page | 15,200px tall on desktop, 7,800 on phone: gradient hero, plans as a horizontal swipe row on phone, slider for compute, compare plans collapsed into four accordions, FAQ as one card per question, "Still have questions?" with one button. |
-| Type | One grotesque (Suisse Intl), weights 400/450/500/600, normal tracking at body sizes, -1.2px on 48px. No capitals, no mono outside code. |
+| Rhythm | Dark hero, then an abrupt switch to white for the rest. Sections are 80-128px apart. Headlines: 36px phone, **72px desktop**, weight 600, tight; short two-line statements. Body 16, secondary text grey. |
+| How the product is shown | A bento grid of tiles, each one idea (a number, a word, an image). Tiles are 16-24px radius, tone-on-tone, no borders. A looping muted video inside the use-case block. |
+| Social proof | Logo strip of partner names, one big user-count claim. We have neither and must not invent either. |
+| Pricing on the home | A segmented Monthly / Yearly toggle with a yearly-discount badge, three plan cards, one featured card in colour, "For teams" cards, then a compare table behind a picker. |
+| Pricing page | 15,200px tall on desktop, 7,800 on phone: gradient hero, plans as a horizontal swipe row on phone, slider for compute, compare plans collapsed into four accordions, FAQ as one card per question, a closing contact prompt with one button. |
+| Type | One neutral grotesque, weights 400/450/500/600, normal tracking at body sizes, -1.2px on 48px. No capitals, no mono outside code. |
 | CTA | White pill on black; 48px phone. A ghost pill beside it. One filled button per view. |
 | Motion | 10-12 CSS animations running on the home (marquee of model logos, a carousel, hover lifts), a muted autoplay video. Header hides on scroll down (700ms). Nothing is loud. |
-| Footer | Six link columns, a prompt row "Ask ... about Krea", the legal line. |
+| Footer | Six link columns, an ask-an-assistant prompt row, the legal line. |
 
 ### Contrast
 
 | Site | What stands out | What we avoid |
 | :-- | :-- | :-- |
-| Higgsfield | Neon lime CTA, a mosaic of media tiles in the first frame, many nav items with "New"/"Top" badges. Energetic, busy. | The opposite of calm: ten places to click above the fold. |
-| Linear | Dark, tiny nav, one headline at 64px / weight 510, the product UI as the hero image. Late-loading content. | A black page with a product screenshot as the only idea. |
-| Vercel | Left-aligned 64px / weight 400 headline, one black button, one white, one object, then a logo strip. | Nothing; the discipline is the point: one object, one button. |
+| Leader A | Neon lime CTA, a mosaic of media tiles in the first frame, many nav items with "New"/"Top" badges. Energetic, busy. | The opposite of calm: ten places to click above the fold. |
+| A project tracker | Dark, tiny nav, one headline at 64px / weight 510, the product UI as the hero image. Late-loading content. | A black page with a product screenshot as the only idea. |
+| A hosting platform | Left-aligned 64px / weight 400 headline, one black button, one white, one object, then a logo strip. | Nothing; the discipline is the point: one object, one button. |
 
-### What makes Krea feel premium and calm (the short list)
+### What makes Leader B feel premium and calm (the short list)
 
 1. **One idea per frame**, set big (60-72px headlines) with 100px of air around it.
 2. **One filled button** per view; the second is a ghost.
@@ -77,7 +80,7 @@ is a 404: the marketing surface is the home, pricing, `/mcp` and the docs.
 ### Landing (`/`)
 
 One idea per section, in the order a visitor asks the questions. The owner then sent five phone
-screenshots of Krea's `/mcp` page ("build our public pages in this style"); what fit was folded in as the
+screenshots of Leader B's MCP page, asking for our public pages in that style; what fit was folded in as the
 capability sections below (a label pill, a two-line headline, a grey paragraph, one black button, and a card
 that shows the capability as a short exchange).
 
@@ -156,7 +159,7 @@ Real Chromium (chromium-1194), production builds of `main` and of this branch bu
 URL pointed at the repo's read-only visual-QA fake, display prices `$10 / $45 / $160` for the packs and `$19 / $49`
 for the plans), 5 pages (landing, pricing, solutions, sign in, sign up) x 360 / 390 / 1280 x light and dark x en, ru,
 uz = **90 states per side**. Screenshots: `before/` and `after/` here (a selection, named `<page>-<width>-<theme>-<lang>.webp`;
-the full set of 180 full-page captures and the scripts are in `design-inbox/site-krea/`), `contact-*.webp` are
+the full set of 180 full-page captures and the scripts are kept outside the repository), `contact-*.webp` are
 before / after side by side, `after/stage-*.webp` are the four states of the hero picture.
 
 | Check | Before | After |
@@ -205,9 +208,9 @@ My own score against `design-rubric.md` (an independent scorer has not seen it y
 | 9 | Polish (5) | 4 | Motion used once and on purpose; the 404 and the loading states were not touched |
 | | Total | **92** | |
 
-Against Krea: ahead on the clarity of what the product does and on trust that is true (a checked table of claims);
+Against Leader B: ahead on the clarity of what the product does and on trust that is true (a checked table of claims);
 behind on visual richness (their hero is photographic and their tiles carry real renders; ours are flat drawings,
-by rule) and on the amount of proof (they have millions of users; we have none to show and say none).
+by rule) and on the amount of proof (they show a large user count; we have none to show and say none).
 
 Risks:
 
