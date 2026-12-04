@@ -487,7 +487,7 @@ def test_a_step_that_makes_no_file_cannot_feed_the_next_one(db):
     wf, run, out = start_ok(db, o)
     job = db.steps(run)[0][2]
     db.worker(job, charge=4)
-    # A legacy job could have completed without attaching a file before 0242.
+    # A legacy job could have completed without attaching a file before 0268.
     db.su("update public.creative_jobs set result_asset_ids = '{}' where id = %s", [job])
     out = db.advance(o.editor, run)
     assert out["steps"][1]["error_code"] == "missing_output" and out["run"]["status"] == "failed"

@@ -3599,3 +3599,16 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## 0268 — Charge a paid media generation only after library delivery
+
+Apply [0268](../supabase/migrations/0268_creative_delivery_settlement.sql) in one SQL Editor transaction after 0126 (it refuses any `finish_creative_job` body other than 0126's or its own, and re-applies cleanly). Deploy the creative worker of the same commit with it; the order between them does not matter.
+
+Until now, when the creative worker could not copy a finished image, video or audio file into the workspace's library, the job still completed and the hold was captured, with the file left only in the worker's scratch folder where nobody in the workspace could open it. `finish_creative_job` now captures for a credit-paid media job only when every result attached to it (0046's `attach_creative_job_assets`) is this job's generated asset in this workspace. Otherwise the job ends `delivery_failed` and the whole hold is released in the same transaction. The worker retries a failed library copy from the same files and asset ids, keeps a delivery checkpoint so a reclaimed job finishes from the saved files instead of polling or paying again, and refuses to start a new media generation when it has no writable library (`NIGHTSHIFT_MEDIA_DIR`), before any provider is called.
+
+- **Unchanged.** Describe and captions results, film takes (payer `film`), every failure path, region-edit pricing (0126) and rows already terminal. Previously completed jobs are not recalculated.
+- **A member's delete.** A result a member deletes after it reached the library and before settlement is still charged: it was delivered and could be downloaded. Only a result that never reached the library is released.
+- **Studio.** `delivery_failed` reads as the existing "something went wrong on our side" reason, with the credits shown as returned.
+- **Numbering.** 0268, assigned at integration (first drafted as 0242). 0262 is reserved by other work. The numbering tests of 0127, 0131 and 0133 list it as reviewed.
+- **Verify.** The read-only query at the end of the file: the body md5 is `d807fb8aaf183577fa02c0b2f6c9c22d`, security definer with `search_path = public, pg_temp`, executable by `service_role` only.
+- **Rollback.** [rollback_0268](sql/rollback_0268_creative_delivery_settlement.sql) puts 0126's body back byte for byte (md5 `6af709d6345f32e8eef6e9dd64d04c44`). Run it before rolling back or replaying 0126. Afterwards an older worker that reports success without a library copy is charged again, so run it only with this commit's worker or with the creative worker stopped.

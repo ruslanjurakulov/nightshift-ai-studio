@@ -1,30 +1,32 @@
--- 0242: settle a paid media generation only after its result is available in the library.
--- A successful provider call is insufficient to complete the job or capture credits. The worker attaches the result ids with
--- 0046's attach_creative_job_assets after registering their files. This check runs under the existing account and job locks, and
--- locks the result rows against deletion until settlement. If delivery failed, the existing failure path releases the hold in the
--- same transaction. It also protects old workers that still report success when library delivery failed.
--- Text and caption results, the no-region-applied outcome, film settlement, and previous terminal rows keep their existing paths.
--- Apply as one transaction. The migration only changes 0126's finish_creative_job body and leaves its service-only grant in place.
+-- rollback_0268_creative_delivery_settlement.sql — takes migration 0268 (settle a paid media job only after library delivery) out again.
+-- OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent.
+--
+-- WHEN YOU NEED IT. If 0268 fails jobs it should settle, or before the rollback (or a replay) of 0126: 0126 and its rollback refuse a
+-- finish_creative_job body that is not 0126's own.
+-- WHAT COMES BACK, byte for byte (md5 of prosrc with white space folded): finish_creative_job 0126's 6af709d6345f32e8eef6e9dd64d04c44, with
+--   its grant unchanged (service_role only; CREATE OR REPLACE keeps it).
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if the live body is neither 0268's (d807fb8aaf183577fa02c0b2f6c9c22d) nor 0126's. 1. Puts 0126's
+--   body back. 2. Asserts it.
+-- Afterwards a credit-paid media job whose result never reached the library is charged again when an older worker reports success. Run
+--   this only with a worker that refuses to report success without attached results (modules/creative_worker.py after 0268), or with
+--   the creative worker stopped.
+
+begin;
 set local lock_timeout = '5s';
 
 do $$
 declare
-  body_hash text;
+  h text;
 begin
-  if to_regprocedure('public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)') is null then
-    raise exception '0242 needs finish_creative_job; apply 0126_region_edit_run.sql first';
-  end if;
-  if to_regclass('public.media_assets') is null then
-    raise exception '0242 needs media_assets; apply 0038_media_assets.sql first';
-  end if;
-  select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) into body_hash
+  select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) into h
     from pg_proc where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure;
-  if body_hash is null or body_hash not in ('6af709d6345f32e8eef6e9dd64d04c44', '357c5fecd14307ad0104b009de995081') then
-    raise exception '0242 found an unexpected finish_creative_job body (%); check 0126 before applying', body_hash;
+  if h is null or h not in ('d807fb8aaf183577fa02c0b2f6c9c22d', '6af709d6345f32e8eef6e9dd64d04c44') then
+    raise exception 'rollback_0268 found a finish_creative_job body that is neither 0268''s nor 0126''s (%); read it first', h;
   end if;
 end
 $$;
 
+-- 0126's body, verbatim.
 create or replace function public.finish_creative_job(
   p_job uuid, p_worker text, p_ok boolean,
   p_charge numeric default null, p_result jsonb default null,
@@ -40,7 +42,6 @@ declare
   -- 0126: a region edit is settled per region (below).
   n_regions integer;
   n_applied integer;
-  n_deliverable integer;
 begin
   if not public.credits_trusted_caller() then
     raise exception 'creative jobs are finished by the platform''s worker only' using errcode = '42501';
@@ -116,24 +117,6 @@ begin
     raise exception 'a charge of % is not within the hold of %', charge, j.quoted_credits
       using errcode = '22023';
   end if;
-  -- 0242: a paid media generation is only complete when all of its attached results are live in this workspace's library.
-  -- Describe and captions deliver through their own result shapes; film takes settle through the film worker.
-  if j.kind = 'generate' and j.payer = 'credits' and j.capability not in ('describe', 'captions') then
-    select count(*) into n_deliverable
-      from (
-        select a.id from public.media_assets a
-         where a.id = any(j.result_asset_ids) and a.org_id = j.org_id and a.source = 'generated'
-           and a.provenance ->> 'job_id' = j.id::text and a.deleted_at is null and a.purged_at is null
-         order by a.id
-         for share
-      ) delivered;
-    if n_deliverable = 0 or n_deliverable <> cardinality(j.result_asset_ids) then
-      perform public.creative_end_locked(p_job, 'failed', 'delivery_failed',
-        'the result could not be saved to the media library; nothing was charged');
-      select * into j from public.creative_jobs where id = p_job;
-      return public.creative_job_json(j);
-    end if;
-  end if;
   if j.payer = 'credits' and j.credit_ref is not null
      and exists (select 1 from public.credit_reservations where job_id = j.credit_ref) then
     -- 0 when the hold is no longer open (it expired): the job still completes,
@@ -151,3 +134,18 @@ begin
   return public.creative_job_json(j);
 end
 $$;
+
+do $$
+begin
+  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+       where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure)
+     is distinct from '6af709d6345f32e8eef6e9dd64d04c44'
+     or has_function_privilege('anon', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
+     or not has_function_privilege('service_role', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE') then
+    raise exception 'rollback_0268 did not restore 0126''s finish_creative_job';
+  end if;
+end
+$$;
+
+commit;

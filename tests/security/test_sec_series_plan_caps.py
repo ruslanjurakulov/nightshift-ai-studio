@@ -738,9 +738,9 @@ def _build_in_order(order):
     name = f"ns_series_caps_order_{uuid.uuid4().hex[:8]}"
     dsn = sec_db.create_database(admin, name)
     try:
-        # Apply dependants of the four migrations after every permutation. 0242 requires 0126's exact settlement body.
+        # Apply dependants of the four migrations after every permutation. 0268 requires 0126's exact settlement body.
         late_files = (*(n for n in sec_db.ON_0125 if n not in sec_db.ON_0124), *sec_db.ON_0124,
-                      "0242_creative_delivery_settlement.sql")
+                      "0268_creative_delivery_settlement.sql")
         late = tuple(f"{n}_" for n in order) + late_files
         sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(late)])
         by_num = {f.name[:4]: f for f in sec_db.migration_files()}

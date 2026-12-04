@@ -771,7 +771,7 @@ def _fresh(admin, label):
     name = f"ns_region_{label}_{uuid.uuid4().hex[:6]}"
     dsn = sec_db.create_database(admin, name)
     # Replaying and removing 0126 requires its own historical settlement body.
-    sec_db.apply_files(dsn, [path for path in sec_db.build_sequence() if path.name != "0242_creative_delivery_settlement.sql"])
+    sec_db.apply_files(dsn, [path for path in sec_db.build_sequence() if path.name != "0268_creative_delivery_settlement.sql"])
     return name, Db(dsn)
 
 
