@@ -583,7 +583,12 @@ html:has(.oc-root) { scroll-padding-top: calc(var(--oc-sticky-height, 0px) + 8px
 .oc-table-search { flex: 1 1 14rem; }
 .oc-table-search svg { flex-shrink: 0; color: var(--color-muted); }
 .oc-status-filter { position: relative; flex: 1 1 8rem; }
-.oc-status-filter select { appearance: none; padding-inline-end: 1.4rem; }
+.oc-status-filter select {
+  appearance: none;
+  padding-inline-end: 1.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .oc-status-filter::after {
   content: "";
   position: absolute;
