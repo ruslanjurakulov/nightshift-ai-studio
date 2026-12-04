@@ -20,11 +20,13 @@ import { studioHubEn } from "./studio-hub/en";
 import { studioCanvasEn } from "./studio-canvas/en";
 import { studioTimelineEn } from "./studio-timeline/en";
 import { studioLiveEn } from "./studio-live/en";
+import { liveNodesEn } from "./live-nodes/en";
 import { ownerSafetyEn } from "./owner-safety/en";
 import { confirmSheetsEn } from "./confirm-sheets/en";
 import { ownerRpcEn } from "./owner-rpc/en";
 import { marketingEn } from "./marketing/en";
 import { modelSwitchEn } from "./model-switch/en";
+import { modelsHubEn } from "./models-hub/en";
 import { modelBudgetEn } from "./model-budget/en";
 import { planFinderEn } from "./plan-finder/en";
 import { billingLedgerEn } from "./billing-ledger/en";
@@ -101,11 +103,13 @@ export const en = {
   studioCanvas: studioCanvasEn,
   studioTimeline: studioTimelineEn,
   studioLive: studioLiveEn,
+  liveNodes: liveNodesEn,
   ownerSafety: ownerSafetyEn,
   confirmSheets: confirmSheetsEn,
   ownerRpc: ownerRpcEn,
   marketing: marketingEn,
   modelSwitch: modelSwitchEn,
+  modelsHub: modelsHubEn,
   studioHome: studioHomeEn,
   landingHome: homeEn,
   modelBudget: modelBudgetEn,
@@ -2716,6 +2720,9 @@ export const en = {
     identity: "Identity",
     name: "Name",
     niche: "Niche",
+    nicheHint: "Used to keep scheduled topics on theme.",
+    nichePlaceholder: "e.g. AI tools and video production",
+    nicheRequired: "Enter a niche before saving.",
     id: "Channel ID",
     idHint: "Lowercase letters, digits and dashes. Permanent — it keys this channel's data.",
     status: "Status",
@@ -2842,6 +2849,7 @@ export const en = {
     pause: "Pause",
     activate: "Activate",
     saving: "Saving…",
+    save: "Save",
     saved: "Saved",
     saveFailed: "Could not save",
     comparisonNote: "Only comparable figures are shown. Views are blank where no video of that channel has a metrics snapshot yet — that is unknown, not zero.",
@@ -3852,7 +3860,7 @@ export const en = {
     subtitle: "Describe it, see the price, generate. Credits are held while it works and charged only when it succeeds.",
     kindLabel: "What to make",
     toolRowLabel: "Tools",
-    kinds: { t2i: "Image", t2v: "Video", tts: "Voice", sfx: "Sound", music: "Music", edit: "Edit", i2v: "Animate", upscale: "Upscale", remove_bg: "Remove background", voice_change: "Change voice", dub: "Dub / translate", video_upscale: "Upscale video", describe: "Describe", captions: "Captions", expand: "Extend picture", relight: "Relight", erase: "Erase object", video_edit: "Edit video", video_reframe: "Reframe video", video_remove_bg: "Remove video background" },
+    kinds: { t2i: "Image", t2v: "Video", tts: "Voice", sfx: "Sound effect", music: "Music", edit: "Edit", i2v: "Animate", upscale: "Upscale", remove_bg: "Remove background", voice_change: "Change voice", dub: "Dub / translate", video_upscale: "Upscale video", describe: "Describe", captions: "Captions", expand: "Extend picture", relight: "Relight", erase: "Erase object", video_edit: "Edit video", video_reframe: "Reframe video", video_remove_bg: "Remove video background" },
     promptLabel: "Describe it",
     voiceTextLabel: "Words to speak",
     promptPh: {
@@ -3873,6 +3881,7 @@ export const en = {
       video_edit: "What to change — make the scene look like dusk, keep the people and the motion",
       video_reframe: "",
       video_remove_bg: "",
+      sfx: "A heavy wooden door creaking open, then a soft thud",
     },
     toolsLabel: "Start from a picture",
     optional: "optional",
@@ -3893,6 +3902,7 @@ export const en = {
     looks: { soft: "Soft", warm: "Warm", cool: "Cool", golden_hour: "Golden hour", dramatic: "Dramatic", studio: "Studio" },
     lookOrWords: "Or describe the light below. Your words replace the chosen light.",
     opWords: { expand: "What the new areas show", relight: "Describe the light", erase: "What to erase", video_edit: "What to change" },
+    soundWords: { sfx: "Describe the sound" },
     expandNote: "The picture is extended to the shape you pick and the new edges are filled in. The result is saved to your Library as a new version. The price is the same for every shape.",
     relightNote: "Only the light and the shadows change. Pick a light or describe it. The result is saved to your Library as a new version.",
     eraseNote: "Name one object. It is taken out and the space is filled in; nothing to draw. The result is saved to your Library as a new version.",
@@ -3985,6 +3995,8 @@ export const en = {
     snapAuto: "No model here makes {from} — set to {to}.",
     snapModelDefault: "its own default",
     noLength: "{model} offers no clip length here, so it cannot be priced. Pick another model.",
+    noSoundLength: "{model} offers no sound length here, so it cannot be quoted.",
+    noSoundLengthAuto: "No model here offers a sound length, so it cannot be quoted.",
     // A requested model this workspace is not offered for this tool (owner decision 22 Nov): the default is taken and named, never swapped silently.
     modelGone: "The requested model isn't offered for this tool here, so {default} is selected.",
     modelGoneNamed: "{model} isn't offered for this tool here, so {default} is selected.",
@@ -4048,7 +4060,7 @@ export const en = {
     dismiss: "Dismiss",
     cancel: "Cancel",
     cancelling: "Cancelling…",
-    tabs: { t2i: "Image", t2v: "Video", tts: "Voice", edit: "Edit", i2v: "Animate", upscale: "Upscale", remove_bg: "Cut out", voice_change: "Change voice", dub: "Dub / translate", video_upscale: "Upscale video", describe: "Describe", expand: "Extend", relight: "Relight", erase: "Erase", video_edit: "Edit video", video_reframe: "Reframe", video_remove_bg: "Video cut-out" },
+    tabs: { t2i: "Image", t2v: "Video", tts: "Voice", edit: "Edit", i2v: "Animate", upscale: "Upscale", remove_bg: "Cut out", voice_change: "Change voice", dub: "Dub / translate", video_upscale: "Upscale video", describe: "Describe", expand: "Extend", relight: "Relight", erase: "Erase", video_edit: "Edit video", video_reframe: "Reframe", video_remove_bg: "Video cut-out", sfx: "Sound effect" },
     modelChange: "Change",
     modelChangeLabel: "Change model",
     blocked: {
@@ -5018,6 +5030,7 @@ export const en = {
       video_edit: "Edit video",
       video_reframe: "Reframe video",
       video_remove_bg: "Cut out video",
+      sfx: "Sound effect",
     },
     toolFrom: {
       t2i: "from a description",
@@ -5037,6 +5050,7 @@ export const en = {
       video_edit: "change it by typing",
       video_reframe: "another shape, no cropping",
       video_remove_bg: "background taken out",
+      sfx: "a short sound, from words",
     },
     voiceStyles: {
       "pNInz6obpgDQGcFmaJgB": "deep, narration",
@@ -5293,6 +5307,9 @@ export const en = {
     burnedNote: "Captions are burned into the picture when you export the video. The preview is approximate.",
     cuesHeading: "Captions ({n})",
     noCues: "No captions yet. Make a transcript, then put the captions on the video.",
+    searchCues: "Find a caption",
+    searchMatches: "Matching captions · {n}",
+    visitCue: "Go to caption {n} at {time}",
     cueText: "Caption {n}",
     cueStart: "From (seconds)",
     cueEnd: "Until (seconds)",
@@ -5624,7 +5641,7 @@ export const en = {
       fitLabel: "Fit the timeline to the window",
       zoomLevel: "Zoom {pct}%",
       snap: "Snap",
-      snapDesc: "When on, a trim handle snaps to the edges of clips, texts and sounds and to the playhead. The playhead snaps to those edges too.",
+      snapDesc: "The playhead and trim handles snap to clip, text and sound edges and to personal markers. A trim handle also snaps to the playhead.",
       shortcuts: "Shortcuts",
       shortcutsTitle: "Keyboard shortcuts",
       shortcutsNote: "These keys work unless the text cursor is in a text field. On a Mac, use Cmd instead of Ctrl.",
@@ -5635,7 +5652,7 @@ export const en = {
       keyShift: "Shift",
       keyCtrl: "Ctrl",
       scPlay: "Play or pause",
-      scSplit: "Split the clip at the playhead",
+      scSplit: "Split the selected clip at the playhead",
       scRemove: "Remove the selected clip, text, sound or overlay",
       scNudge: "Move the playhead one frame back or forward",
       scNudgeBig: "Move the playhead one second back or forward",
@@ -5649,6 +5666,7 @@ export const en = {
     speedValue: "{x}×",
     sound: "Keep the clip's sound",
     split: "Split at playhead",
+    splitSelectionHint: "Select a video clip and move the playhead inside it to split.",
     splitHint: "Move the playhead inside this clip to split it there.",
     moveEarlier: "Move earlier",
     moveLater: "Move later",
@@ -6285,5 +6303,39 @@ export const en = {
       invalid: "That connection would make the workflow invalid.",
     },
     handle: "Port",
+  },
+  editorMusic: {
+    open: "Make music",
+    title: "Make music for this video",
+    close: "Close Make music",
+    promptLabel: "Describe the music for this video",
+    promptPh: "Warm acoustic guitar and soft piano, calm and hopeful, slow pace",
+    promptHint: "Name the instruments, the mood and the pace in plain words. Instrumental only: no singing and no lyrics.",
+    disclosure: "Your description is sent to the music model's maker to make the track.",
+    synthId: "Google marks every track it makes with an inaudible SynthID watermark.",
+    model: "Music model",
+    madeWith: "Made with {model}",
+    make: "Make music",
+    makePriced: "Make music · {n} credits",
+    needWords: "Describe the music first; then its price is shown.",
+    confirm: "Make this track for {n} credits? The credits are held while it is made and charged only if it succeeds.",
+    confirmGo: "Make it · {n} credits",
+    back: "Back",
+    working: "Making the music…",
+    elapsed: "Working for {now}",
+    workingNote: "This can take a few minutes. Closing this panel does not stop it: the finished track goes to your library.",
+    reading: "Reading the finished track…",
+    failed: "The music was not made, and nothing was added to the timeline.",
+    unreadable: "The music was made, but its file could not be read here. Find it in your library and add it with Add music or sound.",
+    full: "The timeline has no room for another sound. Remove one, then make music.",
+    fullAfter: "The track is ready, but the timeline has no room for another sound. It is in your library: remove a sound, then add it with Add music or sound.",
+    noSubstitute: "Nothing else is used to make the music instead.",
+    lost: "The music this page was waiting for can no longer be found, so nothing was added. If it was finished, the track is in your library.",
+    pending: "Music for this project is still being made.",
+    pendingShow: "Show",
+    signedOut: "Your session ended, so this page can no longer check on the music. Sign in again; the track will be in your library once it is made.",
+    stalled: "The music is taking longer than usual, or this page cannot reach the server. It may still finish: check your library later.",
+    addNow: "Add it now",
+    tryAgain: "Try again",
   },
 };

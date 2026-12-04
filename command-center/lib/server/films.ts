@@ -7,13 +7,16 @@ import { getOrgContext } from "@/lib/orgs-server";
 import { parseJsonCapped } from "@/lib/server/json-body";
 import { rateRefusal, takeWebRate, type RateRule } from "@/lib/server/web-rate";
 import {
+  CREATE_LIMITS,
   FILM_LIST_COLUMNS,
+  FILM_LIST_LIMIT,
   coerceFilmList,
   coerceFilmView,
   mapFilmDbError,
   parseFilmId,
   type FilmError,
   type FilmListItem,
+  type FilmListScope,
   type FilmView,
 } from "@/lib/films";
 
@@ -242,17 +245,18 @@ export async function currentFilmOrg(): Promise<{ id: string; role: string } | n
   return ctx.current ? { id: ctx.current.id, role: ctx.current.role } : null;
 }
 
-export const FILM_LIST_LIMIT = 100;
+export { FILM_LIST_LIMIT };
 
 export type FilmListRead = { ok: true; films: FilmListItem[] } | { ok: false; error: "not_available" | "read_failed" };
 
 /** The workspace's projects, newest change first: the open ones, or the archived ones. A failed read is said, never an empty list. */
-export async function listFilms(supabase: Client, orgId: string, archived: boolean): Promise<FilmListRead> {
+export async function listFilms(supabase: Client, orgId: string, archived: boolean, scope: FilmListScope = "recent"): Promise<FilmListRead> {
   if (!parseFilmId(orgId)) return { ok: false, error: "read_failed" };
   try {
     let q = supabase.from("films").select(FILM_LIST_COLUMNS).eq("org_id", orgId);
     q = archived ? q.eq("status", "archived") : q.neq("status", "archived");
-    const { data, error } = await q.order("updated_at", { ascending: false }).limit(FILM_LIST_LIMIT);
+    const limit = scope === "all" ? CREATE_LIMITS.max_films_total : FILM_LIST_LIMIT;
+    const { data, error } = await q.order("updated_at", { ascending: false }).limit(limit);
     if (error) return { ok: false, error: mapFilmDbError(error).error === "not_available" ? "not_available" : "read_failed" };
     return { ok: true, films: coerceFilmList(data) };
   } catch {

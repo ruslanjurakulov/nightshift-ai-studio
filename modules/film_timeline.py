@@ -237,6 +237,9 @@ class Cut:
     srt: Optional[str]              # the sidecar, when captions_mode is sidecar or both
     #: The clip-sound stem and the ducks around it (None: the film plays no shot's own sound). Part of the hash.
     sound: Optional[dict] = None
+    #: Cues on the film clock, including a sidecar-only cut, and dialogue regions before the mix merges them.
+    caption_cues: Tuple[dict, ...] = ()
+    dialogue_regions: Tuple[dict, ...] = ()
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -505,6 +508,7 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
     v_clips: List[dict] = []
     stem: List[dict] = []                       # the shown shots whose own sound goes into the clip stem
     dialogue_ms: List[Tuple[int, int]] = []     # the speech regions of the dialogue scenes that play
+    dialogue_regions: List[dict] = []
     scene_plans: List[dict] = []
     starts: List[int] = []
     cursor = 0
@@ -602,7 +606,10 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
         if speaks:
             # The lines fall inside the scene, clear of its lead and tail, as a narration segment does; S6's
             # lines[].start_s/end_s will narrow this once a scene carries them.
-            dialogue_ms.append((cursor + _ms(NARRATION_LEAD_S), cursor + slot - _ms(NARRATION_TAIL_S)))
+            first = cursor + _ms(NARRATION_LEAD_S)
+            last = cursor + slot - _ms(NARRATION_TAIL_S)
+            dialogue_ms.append((first, last))
+            dialogue_regions.append({"scene_id": _id(sc.get("id")), "start_s": _s(first), "end_s": _s(last)})
         shown = {id(u[0]) for u in used}
         scene_plans.append({"scene_id": _id(sc.get("id")), "number": n, "start_s": _s(cursor),
                             "end_s": _s(cursor + slot), "transition_in": tr, "shots": shot_plans,
@@ -809,7 +816,8 @@ def build_cut(film: Mapping, scenes: Sequence[Mapping], takes: Sequence[Mapping]
                      "sidecar": wants and mode in ("sidecar", "both"), **({"layout": layout} if wants else {})},
     }
     srt = srt_text(film_cues) if wants and mode in ("sidecar", "both") else None
-    return Cut(doc=doc, sha256=cut_hash(doc, sound), length_s=_s(cursor), plan=plan, srt=srt, sound=sound)
+    return Cut(doc=doc, sha256=cut_hash(doc, sound), length_s=_s(cursor), plan=plan, srt=srt, sound=sound,
+               caption_cues=tuple(film_cues), dialogue_regions=tuple(dialogue_regions))
 
 
 __all__ = ["CAPTION_MODES", "CHAIN_SKIP_S", "CLIP_SOUND_IN_CUT", "CLIP_SOUND_STATUSES", "CROSSFADE_S", "Cut", "DIP_S", "FORMAT_VERSION",

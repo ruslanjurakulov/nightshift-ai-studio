@@ -20,11 +20,13 @@ import { studioHubRu } from "./studio-hub/ru";
 import { studioCanvasRu } from "./studio-canvas/ru";
 import { studioTimelineRu } from "./studio-timeline/ru";
 import { studioLiveRu } from "./studio-live/ru";
+import { liveNodesRu } from "./live-nodes/ru";
 import { ownerSafetyRu } from "./owner-safety/ru";
 import { confirmSheetsRu } from "./confirm-sheets/ru";
 import { ownerRpcRu } from "./owner-rpc/ru";
 import { marketingRu } from "./marketing/ru";
 import { modelSwitchRu } from "./model-switch/ru";
+import { modelsHubRu } from "./models-hub/ru";
 import { modelBudgetRu } from "./model-budget/ru";
 import { planFinderRu } from "./plan-finder/ru";
 import { billingLedgerRu } from "./billing-ledger/ru";
@@ -90,11 +92,13 @@ export const ru: Dictionary = {
   studioCanvas: studioCanvasRu,
   studioTimeline: studioTimelineRu,
   studioLive: studioLiveRu,
+  liveNodes: liveNodesRu,
   ownerSafety: ownerSafetyRu,
   confirmSheets: confirmSheetsRu,
   ownerRpc: ownerRpcRu,
   marketing: marketingRu,
   modelSwitch: modelSwitchRu,
+  modelsHub: modelsHubRu,
   studioHome: studioHomeRu,
   landingHome: homeRu,
   modelBudget: modelBudgetRu,
@@ -2696,6 +2700,9 @@ export const ru: Dictionary = {
     identity: "Идентичность",
     name: "Название",
     niche: "Ниша",
+    nicheHint: "Помогает держать запланированные темы в рамках канала.",
+    nichePlaceholder: "например: AI-инструменты и видеопроизводство",
+    nicheRequired: "Введите нишу перед сохранением.",
     id: "ID канала",
     idHint: "Строчные буквы, цифры и дефисы. Неизменяемый — по нему хранятся данные канала.",
     status: "Статус",
@@ -2822,6 +2829,7 @@ export const ru: Dictionary = {
     pause: "Пауза",
     activate: "Активировать",
     saving: "Сохранение…",
+    save: "Сохранить",
     saved: "Сохранено",
     saveFailed: "Не удалось сохранить",
     comparisonNote: "Показаны только сопоставимые величины. Просмотры пусты там, где ни у одного видео канала ещё нет снимка метрик — это неизвестно, а не ноль.",
@@ -3832,7 +3840,7 @@ export const ru: Dictionary = {
     subtitle: "Опишите, посмотрите цену, создайте. Кредиты резервируются на время работы и списываются, только если всё получилось.",
     kindLabel: "Что создать",
     toolRowLabel: "Инструменты",
-    kinds: { t2i: "Изображение", t2v: "Видео", tts: "Голос", sfx: "Звук", music: "Музыка", edit: "Изменить", i2v: "Оживить", upscale: "Увеличить", remove_bg: "Убрать фон", voice_change: "Сменить голос", dub: "Дубляж / перевод", video_upscale: "Улучшить видео", describe: "Описать", captions: "Субтитры", expand: "Расширить картинку", relight: "Изменить свет", erase: "Стереть объект", video_edit: "Изменить видео", video_reframe: "Изменить формат видео", video_remove_bg: "Убрать фон с видео" },
+    kinds: { t2i: "Изображение", t2v: "Видео", tts: "Голос", sfx: "Звуковой эффект", music: "Музыка", edit: "Изменить", i2v: "Оживить", upscale: "Увеличить", remove_bg: "Убрать фон", voice_change: "Сменить голос", dub: "Дубляж / перевод", video_upscale: "Улучшить видео", describe: "Описать", captions: "Субтитры", expand: "Расширить картинку", relight: "Изменить свет", erase: "Стереть объект", video_edit: "Изменить видео", video_reframe: "Изменить формат видео", video_remove_bg: "Убрать фон с видео" },
     promptLabel: "Опишите",
     voiceTextLabel: "Текст для озвучки",
     promptPh: {
@@ -3853,6 +3861,7 @@ export const ru: Dictionary = {
       video_edit: "Что изменить — пусть сцена выглядит как закат, люди и движение остаются",
       video_reframe: "",
       video_remove_bg: "",
+      sfx: "Тяжёлая деревянная дверь со скрипом открывается, затем глухой стук",
     },
     toolsLabel: "Начать с картинки",
     optional: "необязательно",
@@ -3873,6 +3882,7 @@ export const ru: Dictionary = {
     looks: { soft: "Мягкий", warm: "Тёплый", cool: "Холодный", golden_hour: "Золотой час", dramatic: "Драматичный", studio: "Студийный" },
     lookOrWords: "Или опишите свет ниже. Ваши слова заменят выбранный свет.",
     opWords: { expand: "Что в новых краях", relight: "Опишите свет", erase: "Что стереть", video_edit: "Что изменить" },
+    soundWords: { sfx: "Опишите звук" },
     expandNote: "Картинка расширяется до выбранного формата, новые края дорисовываются. Результат сохранится в библиотеке как новая версия. Цена одинакова для любого формата.",
     relightNote: "Меняются только свет и тени. Выберите свет или опишите его. Результат сохранится в библиотеке как новая версия.",
     eraseNote: "Назовите один объект: он убирается, а место дорисовывается; рисовать ничего не нужно. Результат сохранится в библиотеке как новая версия.",
@@ -3965,6 +3975,8 @@ export const ru: Dictionary = {
     snapAuto: "Здесь ни одна модель не делает {from} — выбрано {to}.",
     snapModelDefault: "её значение по умолчанию",
     noLength: "{model} не предлагает здесь ни одной длины клипа, поэтому цену не назвать. Выберите другую модель.",
+    noSoundLength: "{model} не предлагает здесь ни одной длины звука, поэтому цену не назвать.",
+    noSoundLengthAuto: "Ни одна модель здесь не предлагает длину звука, поэтому цену не назвать.",
     modelGone: "Запрошенная модель недоступна для этого инструмента — выбрана {default}.",
     modelGoneNamed: "Модель {model} недоступна для этого инструмента — выбрана {default}.",
     // Ссылка публичного примера «картинка в видео» (lib/site/sample-source.ts): его исходная картинка кладётся в библиотеку как источник формы.
@@ -4027,7 +4039,7 @@ export const ru: Dictionary = {
     dismiss: "Скрыть",
     cancel: "Отменить",
     cancelling: "Отменяем…",
-    tabs: { t2i: "Изображение", t2v: "Видео", tts: "Голос", edit: "Изменить", i2v: "Оживить", upscale: "Увеличить", remove_bg: "Вырезать", voice_change: "Сменить голос", dub: "Дубляж / перевод", video_upscale: "Улучшить видео", describe: "Описать", expand: "Расширить", relight: "Свет", erase: "Стереть", video_edit: "Правка видео", video_reframe: "Формат видео", video_remove_bg: "Фон видео" },
+    tabs: { t2i: "Изображение", t2v: "Видео", tts: "Голос", edit: "Изменить", i2v: "Оживить", upscale: "Увеличить", remove_bg: "Вырезать", voice_change: "Сменить голос", dub: "Дубляж / перевод", video_upscale: "Улучшить видео", describe: "Описать", expand: "Расширить", relight: "Свет", erase: "Стереть", video_edit: "Правка видео", video_reframe: "Формат видео", video_remove_bg: "Фон видео", sfx: "Звуковой эффект" },
     modelChange: "Сменить",
     modelChangeLabel: "Сменить модель",
     blocked: {
@@ -4994,6 +5006,7 @@ export const ru: Dictionary = {
       video_edit: "Изменить видео",
       video_reframe: "Формат видео",
       video_remove_bg: "Вырезать видео",
+      sfx: "Звуковой эффект",
     },
     toolFrom: {
       t2i: "по описанию",
@@ -5013,6 +5026,7 @@ export const ru: Dictionary = {
       video_edit: "словами",
       video_reframe: "другой формат без обрезки",
       video_remove_bg: "фон убирается",
+      sfx: "короткий звук, по описанию",
     },
     voiceStyles: {
       "pNInz6obpgDQGcFmaJgB": "низкий, для озвучки",
@@ -5269,6 +5283,9 @@ export const ru: Dictionary = {
     burnedNote: "Субтитры вшиваются в картинку при экспорте видео. Предпросмотр приблизительный.",
     cuesHeading: "Субтитры ({n})",
     noCues: "Субтитров пока нет. Сделайте расшифровку, затем добавьте субтитры на видео.",
+    searchCues: "Найти субтитр",
+    searchMatches: "Найдено субтитров · {n}",
+    visitCue: "Перейти к субтитру {n} в {time}",
     cueText: "Субтитр {n}",
     cueStart: "С (секунды)",
     cueEnd: "До (секунды)",
@@ -5599,7 +5616,7 @@ export const ru: Dictionary = {
       fitLabel: "Вписать таймлайн в окно",
       zoomLevel: "Масштаб {pct}%",
       snap: "Привязка",
-      snapDesc: "Когда включена, маркер обрезки прилипает к краям клипов, текстов и звуков и к курсору. Курсор тоже прилипает к этим краям.",
+      snapDesc: "Курсор и края обрезки привязываются к границам клипов, текста и звука, а также к личным меткам. Края обрезки также привязываются к курсору.",
       shortcuts: "Горячие клавиши",
       shortcutsTitle: "Горячие клавиши",
       shortcutsNote: "Клавиши работают, если каретка не в текстовом поле. На Mac вместо Ctrl используйте Cmd.",
@@ -5610,7 +5627,7 @@ export const ru: Dictionary = {
       keyShift: "Shift",
       keyCtrl: "Ctrl",
       scPlay: "Воспроизвести или поставить на паузу",
-      scSplit: "Разделить клип по курсору",
+      scSplit: "Разделить выбранный клип по курсору",
       scRemove: "Удалить выбранный клип, текст, звук или наложение",
       scNudge: "Сдвинуть курсор на кадр назад или вперёд",
       scNudgeBig: "Сдвинуть курсор на секунду назад или вперёд",
@@ -5624,6 +5641,7 @@ export const ru: Dictionary = {
     speedValue: "{x}×",
     sound: "Оставить звук клипа",
     split: "Разделить по курсору",
+    splitSelectionHint: "Выберите видеоклип и поставьте курсор внутри него для разделения.",
     splitHint: "Поставьте курсор внутрь этого клипа, чтобы разделить его.",
     moveEarlier: "Переместить раньше",
     moveLater: "Переместить позже",
@@ -6258,5 +6276,39 @@ export const ru: Dictionary = {
       invalid: "Это соединение сделает процесс некорректным.",
     },
     handle: "Порт",
+  },
+  editorMusic: {
+    open: "Создать музыку",
+    title: "Музыка для этого видео",
+    close: "Закрыть «Создать музыку»",
+    promptLabel: "Опишите музыку для этого видео",
+    promptPh: "Тёплая акустическая гитара и мягкое фортепиано, спокойно и светло, медленный темп",
+    promptHint: "Назовите инструменты, настроение и темп простыми словами. Только инструментальная музыка: без пения и без текста песни.",
+    disclosure: "Ваше описание отправляется создателю музыкальной модели, чтобы сделать трек.",
+    synthId: "Google помечает каждый созданный трек неслышимым водяным знаком SynthID.",
+    model: "Музыкальная модель",
+    madeWith: "Создаёт {model}",
+    make: "Создать музыку",
+    makePriced: "Создать музыку · {n} кредитов",
+    needWords: "Сначала опишите музыку — затем появится цена.",
+    confirm: "Создать этот трек за {n} кредитов? Кредиты резервируются, пока он создаётся, и списываются, только если всё получилось.",
+    confirmGo: "Создать · {n} кредитов",
+    back: "Назад",
+    working: "Музыка создаётся…",
+    elapsed: "Идёт {now}",
+    workingNote: "Это может занять несколько минут. Если закрыть панель, создание не остановится: готовый трек появится в вашей библиотеке.",
+    reading: "Читаем готовый трек…",
+    failed: "Музыка не создана, на таймлайн ничего не добавлено.",
+    unreadable: "Музыка создана, но её файл не удалось прочитать здесь. Найдите его в библиотеке и добавьте кнопкой «Добавить музыку или звук».",
+    full: "На таймлайне нет места для ещё одного звука. Удалите один, затем создайте музыку.",
+    fullAfter: "Трек готов, но на таймлайне нет места для ещё одного звука. Он в вашей библиотеке: удалите звук, затем добавьте трек кнопкой «Добавить музыку или звук».",
+    noSubstitute: "Ничем другим музыка вместо этого не создаётся.",
+    lost: "Музыку, которую ждала эта страница, больше не найти, поэтому ничего не добавлено. Если трек был готов, он в вашей библиотеке.",
+    pending: "Музыка для этого проекта ещё создаётся.",
+    pendingShow: "Показать",
+    signedOut: "Сеанс завершился, и страница больше не может проверить музыку. Войдите снова: готовый трек появится в вашей библиотеке.",
+    stalled: "Музыка создаётся дольше обычного, или страница не может связаться с сервером. Она ещё может быть готова: загляните в библиотеку позже.",
+    addNow: "Добавить сейчас",
+    tryAgain: "Попробовать снова",
   },
 };

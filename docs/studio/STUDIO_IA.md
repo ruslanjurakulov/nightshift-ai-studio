@@ -1,12 +1,28 @@
 # Nightshift Studio: information architecture
 
+## Customer navigation, 28 November 2026
+
+The customer sidebar and phone bar expose the same product destinations. Home is available through the desktop wordmark and the phone's Home link. The workspace's chat setting controls the Nightshift AI entry.
+
+| Destination | What people come here to do | Where the related work lives |
+| --- | --- | --- |
+| Nightshift AI | Discuss an idea, choose a scenario and plan with the assistant | The conversation opens beside the Studio canvas. |
+| Nightshift Studio | Create or edit media | Canvas, Create, Projects, Library and Templates have direct links. The canvas project menu retains specialist tools such as brand looks, styles, Ads and Character Studio according to availability. |
+| Nightshift Brain | Understand what is happening in a workspace or channel | The dashboard shows channel facts, spending, projects and memory. Channels opens channel management. Research opens for the selected channel. |
+
+Library holds reusable source files and outputs. Projects opens editable work. The project summary in Brain answers what the workspace has made. Credits and Settings remain account controls.
+
+In Studio, the control beside New chat collapses the assistant and expands the canvas. The Nightshift AI button above the canvas opens the same conversation again, including an unsent draft or a reply still arriving.
+
+The earlier canvas proposal follows below.
+
 Status: proposal, 2026-11-14. Prototype: the prototype (kept outside the repo) (one file, mock data).
 Screenshots: `research/studio-canvas/`. Builds on `research/film-design.md` ("2200": violet is the machine,
 amber is a person's mark, light only from real state, the dock never covers content), `docs/FILM_STUDIO.md`
 and migration `0166_films_core.sql`. The competitor benchmark (`studio-benchmark.md`) did not exist when this
 landed while this was being written and is folded in: §7a maps its 25 must-beat items onto the canvas. Also
-used: `studio-bench/` (Krea Nodes and Higgsfield Canvas help pages) and the buzzy.now ad frames
-(`buzzy/frame_01..18.png`).
+used: `studio-bench/` (the node and canvas help pages of Leaders B and A, letters as in
+`docs/design/S5_BENCHMARK.md`) and Leader D's ad frames (kept outside the repository).
 
 The owner's complaint: *"buni qara hammasi hozir har joyda ular bitta joyda umuman bir biriga aloqasi yo'qdek"*.
 Everything is in a different place, and nothing looks related to anything else.
@@ -70,7 +86,7 @@ shows that path. The autopilot's run (Pipeline) and its storyboard (Videos) are 
   | `recipe` | a saved workflow (0073) | the person; its steps are the nodes |
 
 - **Canvas and Timeline are two views of the same project.** Selecting a block on the timeline selects
-  the same node, and the same inspector opens. Toggling never reloads or loses the selection. (Buzzy
+  the same node, and the same inspector opens. Toggling never reloads or loses the selection. (Leader D
   shows canvas and timeline as separate screens; we keep them one object.)
 - **Edges are data, not drawing.** Every line is a stored input relation, as below. Drawing a line
   writes that relation, and it is free and rate-limited like any save. A line never starts a job.

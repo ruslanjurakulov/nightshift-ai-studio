@@ -5,20 +5,19 @@ name: Frontend
 # whenever they forgot. This runs the same three checks the Python suite's
 # counterpart runs for the bot.
 #
-# Scoped by path in both directions: Tests ignores `command-center/**` and this
-# one runs on nothing else, so a frontend change never pays for the Python suite
-# and a Python change never pays for npm install.
+# On pull requests, scoped by path in both directions: Tests ignores
+# `command-center/**` and this one runs on nothing else, so a frontend change
+# never pays for the Python suite and a Python change never pays for npm install.
+# On main both run for every commit (deploy_web.yml waits for both).
 
 on:
   push:
     # main only — see tests.yml. On a PR branch, `push` and `pull_request` would
     # otherwise both fire on the same SHA and run the identical suite twice.
+    # On main it runs for EVERY commit, with no path filter: deploy_web.yml deploys
+    # a commit only after this workflow (and tests.yml) succeeded for that exact
+    # commit, and a run skipped by a filter is not a pass (#1064 shipped red).
     branches: [main]
-    paths:
-      - "command-center/**"
-      - ".github/workflows/frontend.yml"
-      # command-center/lib/creative/model-names.ts is a twin of the registry's names; its test reads this file.
-      - "schemas/model_registry.json"
   pull_request:
     branches: [main]
     paths:
@@ -28,11 +27,13 @@ on:
       - "schemas/model_registry.json"
   workflow_dispatch:
 
-# A second push supersedes the first: only the newest commit on a branch is
-# worth minutes, and cancelling the older run is what keeps the queue short.
+# A second push to a PR branch supersedes the first: only the newest commit there
+# is worth minutes. Never on main: every main commit needs its own verdict, because
+# deploy_web.yml deploys a commit only once this workflow succeeded for it, and a
+# cancelled run is not a pass.
 concurrency:
-  group: frontend-${{ github.ref }}
-  cancel-in-progress: true
+  group: frontend-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'latest' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Least privilege (BR-S-001): nothing in this workflow calls the GitHub API or
 # pushes, so the job token can only read the repository.

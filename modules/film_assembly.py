@@ -5,7 +5,7 @@ memory limit; the measured assembly peaks at 572 MB in one ffmpeg and 535 MB ano
 mark being reclaimable page cache, docs/FILM_ASSEMBLY_MEASUREMENT.md) holds the segment's lease for its whole
 life. When every take is terminal it calls ``film_begin_assembly`` (0171: ``assembly_status`` planned →
 running) and then :func:`assemble_segment` here, on the same lease and with its heartbeat still running. From
-there until ``film_record_assembly`` everything is this module's; the worker settles afterwards. The contract is
+there through recording the result everything is this module's; the worker settles afterwards. The contract is
 written out in docs/studio/NIGHTSHIFT_AI.md ("Assembly handoff").
 
 Why it is shaped this way
@@ -27,6 +27,8 @@ Why it is shaped this way
   that go into the cut are cached per narration file (Whisper at temperature 0, read back on a retry), so a
   retry computes the same cut, finds the file a crashed attempt registered and records it without rendering
   again. A retry after the record is answered by 0171 once only: no double charge.
+* **Editable source.** ``film_record_editor_assembly`` records the completed master and its original timeline,
+  caption cues, and chosen takes in the same transaction. The original completion RPC supports older schemas.
 * **No silent quality fallback (CLAUDE.md rule 4).** A missing or unfinished clip, captions asked for and not
   producible (a word the narration's segments do not place included), too little disk for the fast
   intermediates, a render that used ``render_backend``'s compact (second lossy generation) encode anyway, an
@@ -57,13 +59,15 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from modules import editor_export
+from modules import film_editor_snapshot
 from modules import film_mix
 from modules import film_timeline as ft
 from modules import media_library as ml
@@ -87,11 +91,28 @@ DURATION_TOLERANCE_S = 0.12
 #: The review copy (the library's 480p proxy) must fit one object of the Supabase free tier
 #: (CLAUDE.md "Known ceilings": 50 MB), so it can be copied to the previews bucket as it is.
 REVIEW_COPY_MAX_BYTES = 50 * 1000 * 1000
+#: What the review copy is encoded to fit, below REVIEW_COPY_MAX_BYTES: crf 28 alone is constant quality, so its size
+#: follows the footage, and real AI clips gave 49.37 MB for a 10-minute 16:9 film (98.7 % of the ceiling; cross-fades
+#: about 1.28 times more, so ~63 MB expected), which failed a paid, rendered film over its preview
+#: (docs/studio/S4_GAPS.md G2). 5 MB of headroom is for the mp4 container and the VBV's overshoot of its average.
+REVIEW_TARGET_BYTES = 45 * 1000 * 1000
+#: The review copy's AAC rate (media_library.proxy_command, -b:a 96k), taken off the budget before the video's cap.
+REVIEW_AUDIO_KBPS = 96
+#: The lowest video cap: a guard only. At film_timeline.MAX_FILM_S (600 s) the cap is 504 kb/s, so no film reaches it;
+#: it stops a length the timeline someday allows from asking libx264 for an unwatchable preview.
+REVIEW_MIN_VIDEO_KBPS = 150
+#: The highest video cap. The length formula alone gives 35,904 kb/s at 10 s, and x264 sizes the H.264 level it tags
+#: from the VBV: Lens measured level 4.1 at 10 s and 6.2 at 1 s, which some phones refuse to decode (3.0 without a cap
+#: or at 504). 2,500 kb/s is far above what crf 28 spends at 480p, so a short film's copy is still crf's, and the tag
+#: stays at 3.0/3.1.
+REVIEW_MAX_VIDEO_KBPS = 2500
 #: Free space the work folder needs, per second of film, on top of the fast intermediates (the render_backend
 #: figure for 1080p scaled by the frame's pixels): the output (measured 4.95 Mb/s at 1080p) and the library's
 #: copy of it with its proxy. Measured use was 3.8 MB/s against 9 asked (docs/FILM_ASSEMBLY_MEASUREMENT.md);
 #: the headroom is for detailed real footage and for a neighbour writing to the same volume meanwhile.
 OUTPUT_MB_PER_S = 1.0
+#: The longest dropped caption word kept on the master's provenance (marked with an ellipsis when cut).
+DROPPED_WORD_CHARS = 40
 #: The sound's intermediates (film_mix: 32-bit float WAV, 48 kHz stereo): film_mix.WAV_MB_PER_S each, as many as exist at once
 #: (film_mix.sound_files_on_disk: two, or the stem's chunks and the stem while they are joined).
 #: At most this many ids in one PostgREST ``in.(...)`` (a 60-scene film's request line stays far under 8 KB).
@@ -155,6 +176,11 @@ class AssemblyOutcome:
     segment: Optional[dict] = None        # film_record_assembly's answer, or the segment as read back
     #: The master loudness pass's report (film_mix), also on the master's provenance; None without sound.
     loudness: Optional[dict] = None
+    #: Whether the editable cut (0257) was stored with the master: "recorded", or the named reason it was not, which is also
+    #: why Studio shows the finished film's download without "Open in editor" (its read answers editor_snapshot_missing):
+    #: "snapshot_invalid" (the database refused the cut this worker built), "not_built" (the worker could not build one),
+    #: "unsupported" (a database without 0257). None when this call did not complete the film (unknown here, not "recorded").
+    editor: Optional[str] = None
 
 
 # ── the flag ─────────────────────────────────────────────────────────────────
@@ -456,6 +482,16 @@ class AssemblyStore:
         return self._call("film_record_assembly", {"p_segment": segment_id, "p_worker": worker, "p_ok": bool(ok),
                                                    "p_result_asset": asset_id}) or {}
 
+    def record_editor(self, segment_id: str, worker: str, asset_id: str, snapshot: dict) -> Optional[dict]:
+        """Complete a master and its editable snapshot in one database transaction."""
+        return self._call("film_record_editor_assembly", {"p_segment": segment_id, "p_worker": worker,
+                                                          "p_master": asset_id, "p_snapshot": snapshot}, missing_ok=True)
+
+    def assembly_progress(self, segment_id: str, worker: str, pct: Optional[float]) -> bool:
+        """0246: the running assembly's measured percent. False when it is not this worker's running assembly."""
+        return self._call("film_segment_assembly_progress", {"p_segment": segment_id, "p_worker": worker,
+                                                             "p_progress": pct}, missing_ok=True) is True
+
     def discard_unrecorded(self, segment_id: str, asset_id: str) -> int:
         return int(self._call("film_discard_unrecorded_assembly", {"p_segment": segment_id, "p_asset": asset_id}) or 0)
 
@@ -514,14 +550,117 @@ def probe_output(ffprobe: str, path: Path) -> Probed:
 
 
 def render_strict(norm, resolver, out: str, *, ffmpeg: str, workdir: str, jobs: int, timeout_s: float,
-                  timings: render_backend.RenderTimings, audio: Optional[Sequence] = None) -> str:
+                  timings: render_backend.RenderTimings, audio: Optional[Sequence] = None,
+                  progress: Optional[Callable[[float], None]] = None) -> str:
     """The editor's render (timeline_render.render) with its timings kept, so the caller can see which segment
     encode was used: render_backend falls back to the compact one without raising (Lens L2). ``audio``: the
-    film's mastered sound (film_mix), muxed in place of the editor's own mix of the document's tracks."""
+    film's mastered sound (film_mix), muxed in place of the editor's own mix of the document's tracks. ``progress``: the
+    render's measured percent (render_backend.RenderProgress)."""
     spec = timeline_render.to_render_spec(norm, resolver, out)
     if audio is not None:
         spec = replace(spec, audio_tracks=list(audio))
-    return render_backend.render(spec, ffmpeg=ffmpeg, workdir=workdir, jobs=jobs, timeout_s=timeout_s, timings=timings)
+    return render_backend.render(spec, ffmpeg=ffmpeg, workdir=workdir, jobs=jobs, timeout_s=timeout_s, timings=timings,
+                                 progress=progress)
+
+
+#: The assembly's percent (0246's film_segment_assembly_progress) is written at most once per this many seconds, and only
+#: when it moved by a whole point. Why 10: a render of a few minutes reports a figure every second (ffmpeg -progress), the
+#: live view wants a moving bar, and one row update every 10 s is nothing next to the render itself.
+ASSEMBLY_PROGRESS_SECONDS = 10.0
+
+
+class AssemblyProgress:
+    """Throttles the render's percent into film_segment_assembly_progress. Reporting only: a failed write is logged by its
+    type and the render goes on; a database without 0246 (the function missing: None from a missing_ok call) is fine."""
+
+    def __init__(self, store: "AssemblyStore", segment_id: str, worker: str, *, clock: Callable[[], float] = time.monotonic,
+                 every: float = ASSEMBLY_PROGRESS_SECONDS):
+        self._store, self._seg, self._worker, self._clock, self._every = store, segment_id, worker, clock, float(every)
+        self._last: Optional[float] = None
+        self._at: Optional[float] = None
+        self._lock = threading.Lock()
+
+    def __call__(self, pct: float) -> None:
+        with self._lock:
+            now = self._clock()
+            if self._last is not None and (abs(pct - self._last) < 1.0 and pct < 100.0):
+                return
+            if self._at is not None and now - self._at < self._every and pct < 100.0:
+                return
+            self._at, self._last = now, pct
+        try:
+            self._store.assembly_progress(self._seg, self._worker, pct)
+        except Exception as e:  # noqa: BLE001 — reporting only
+            logger.warning("segment %s: assembly progress not recorded (%s)", self._seg, type(e).__name__)
+
+
+class AssemblyMeter:
+    """The assembly's percent, measured in media seconds, never estimated from wall time. Every ffmpeg pass of the sound
+    (film_mix: each stem chunk, the join, the premaster, the loudness measure and the loudness pass) runs over the film's L
+    seconds once, and the render over them twice (render_backend.RenderProgress), so the work is (S + 2) x L seconds for the
+    S sound passes film_mix plans, and the percent is the share done. A pass that reports no out_time adds nothing until it
+    has finished (no share is guessed); before film_mix has said how many passes it runs, there is no percent at all; and
+    100 is said only when the render has said it, which it does only after its last ffmpeg exited 0."""
+
+    def __init__(self, report: Callable[[float], None], length_s: float):
+        self._report, self._len = report, float(length_s)
+        self._steps: Optional[int] = None
+        self._mix: dict = {}
+        self._render = 0.0
+        self._lock = threading.Lock()
+
+    # film_mix's side
+    def plan(self, steps: int) -> None:
+        with self._lock:
+            self._steps = max(0, int(steps))
+        self._emit()
+
+    def at(self, step: int, seconds: float) -> None:
+        with self._lock:
+            if 0 <= seconds <= self._len:
+                self._mix[step] = max(self._mix.get(step, 0.0), float(seconds))
+        self._emit()
+
+    def step_done(self, step: int) -> None:
+        with self._lock:
+            self._mix[step] = self._len
+        self._emit()
+
+    def mix_finished(self) -> None:
+        """The sound is ready: every planned pass is behind it (a silent mix skips the loudness pass, which is then no work)."""
+        with self._lock:
+            if self._steps is None:
+                self._steps = 0
+            for k in range(self._steps):
+                self._mix[k] = self._len
+        self._emit()
+
+    # the render's side (render_backend.RenderProgress's percent)
+    def render(self, pct: float) -> None:
+        with self._lock:
+            self._render = float(pct)
+        self._emit()
+
+    def percent(self) -> Optional[float]:
+        with self._lock:
+            if self._steps is None or not self._len > 0:
+                return None
+            total = (self._steps + 2) * self._len
+            done = sum(self._mix.values()) + self._render / 100.0 * 2 * self._len
+            render_said_100 = self._render >= 100.0
+        pct = round(100.0 * done / total, 2)
+        if pct >= 100.0:
+            return 100.0 if render_said_100 else None
+        return pct if pct >= 0 else None
+
+    def _emit(self) -> None:
+        pct = self.percent()
+        if pct is None:
+            return
+        try:
+            self._report(pct)
+        except Exception as e:  # noqa: BLE001 — reporting only
+            logger.warning("assembly progress not reported (%s)", type(e).__name__)
 
 
 def _latest_completed(takes: Sequence[Mapping], kind: str) -> Optional[Mapping]:
@@ -655,10 +794,52 @@ def clients_from(db) -> tuple:
     return AssemblyStore(media), media
 
 
+def _record_completed(store: AssemblyStore, segment: str, worker: str, result: Mapping) -> Tuple[dict, str]:
+    """Record the completed master, with its editable cut when the database takes it. Answers (record, editor state).
+
+    A refused or missing editable cut does not fail the film, on evidence: film_record_assembly (0171) charges the
+    assembly by the length of the master file, and that file was rendered, probed and registered before this point;
+    snapshot_invalid (0257) is about the timeline the worker describes (its takes, clip ids, caption cues), never about
+    the MP4. Failing here would refund and discard a film that plays, to protect an extra the price does not include.
+    What the person gets is the film and its download; Studio's read of the cut answers editor_snapshot_missing, so it
+    shows that note and never offers "Open in editor" (FilmEditorHandoff). What must not happen is that nobody learns
+    why: the refusal is a disagreement between this worker and the database, so it is logged as an error with the
+    segment, and carried on the outcome by name; the orchestrator logs it again with the segment's outcome (the settle word stays
+    "completed"). The worker's log is the only signal until a durable film_events record exists."""
+    snapshot = result.get("editor_snapshot")
+    record_editor = getattr(store, "record_editor", None)
+    if snapshot is None:
+        state = "not_built"
+    elif record_editor is None:
+        state = "unsupported"
+    else:
+        try:
+            recorded = record_editor(segment, worker, result["asset_id"], snapshot)
+        except DbRefused as e:
+            if e.word != "snapshot_invalid":
+                raise
+            state = "snapshot_invalid"
+        else:
+            if recorded is not None:
+                return recorded, "recorded"
+            # An older database can record the master without the new snapshot RPC.
+            state = "unsupported"
+    if state == "unsupported":
+        logger.warning("film assembly %s: this database has no film_record_editor_assembly (0257); the film completes "
+                       "without an editable cut", segment)
+    else:
+        why = ("refused by the database (snapshot_invalid): this worker and the database disagree about the cut"
+               if state == "snapshot_invalid" else
+               "not built (the cut could not be described, or a reused master no longer matches its saved sidecar)")
+        logger.error("film assembly %s: editable cut %s. The film completes and Studio offers its download, not "
+                     "'Open in editor'; report this segment so the cause is fixed", segment, why)
+    return store.record(segment, worker, True, result["asset_id"]), state
+
+
 def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tools: ml.Tools,
                      db=None, store: Optional[AssemblyStore] = None, media: Optional[ml.MediaStore] = None,
                      deps: Optional[Deps] = None) -> AssemblyOutcome:
-    """Assemble one segment whose ``assembly_status`` is running, and record the outcome with 0171.
+    """Assemble one running segment and record its outcome on the current lease.
 
     The film worker calls it as ``assemble_segment(segment, worker_id=..., db=<FilmRest>, media_root=..., tools=...)``
     (modules/film_orchestrator.py); tests pass ``store`` and ``media`` instead. Returns the outcome. A decision is always
@@ -695,12 +876,14 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
                            media_root=Path(media_root), tools=tools, deps=deps, registered=registered)
         sha = result["sha"]
         try:
-            rec = store.record(seg_id, worker_id, True, result["asset_id"])
+            rec, editor = _record_completed(store, seg_id, worker_id, result)
         except DbRefused as e:
             if e.word == "lease_lost":
                 raise _LeaseLost() from None
             raise AssemblyFailed("store_failed", f"the database refused the film ({e.word}): retry the assembly") from None
-        logger.info("film assembly %s: completed (%s, %s s)", seg_id, result["asset_id"], result["length_s"])
+        logger.info("film assembly %s: completed (%s, %s s, %s)", seg_id, result["asset_id"], result["length_s"],
+                    f"review copy video capped at {result.get('review_maxrate_kbps')} kb/s" if result["rendered"]
+                    else "an earlier attempt's file, reused")
         dw = result.get("dropped_words") or []
         notes = []
         if dw:
@@ -710,10 +893,12 @@ def assemble_segment(segment: Mapping, *, worker_id: str, media_root: Path, tool
         loud = result.get("loudness")
         if loud and loud.get("mode") != "linear":
             notes.append(loudness_note(loud))
+        if editor != "recorded":
+            notes.append(f"no editable cut ({editor}): Studio offers the film's download, not Open in editor")
         return AssemblyOutcome(True, asset_id=result["asset_id"], cut_sha256=sha, recorded=True,
                                detail="; ".join(notes) or None,
                                captions_asset_id=result.get("captions_asset_id"), rendered=result["rendered"],
-                               dropped_words=tuple(dw), segment=rec, loudness=loud)
+                               dropped_words=tuple(dw), segment=rec, loudness=loud, editor=editor)
     except _LeaseLost:
         return _lost(store, seg_id, registered)
     except AssemblyDisabled:
@@ -758,6 +943,8 @@ def _lost(store: AssemblyStore, seg_id: str, registered: Sequence[str]) -> Assem
 
 def _fail(store: AssemblyStore, seg_id: str, worker: str, reason: str, detail: str, sha: Optional[str],
           registered: Sequence[str]) -> AssemblyOutcome:
+    # No discard here: 0171 film_record_assembly(false) soft-deletes every file whose provenance names the segment
+    # (film_discard_assets), the master and its captions included, in the same transaction.
     logger.warning("film assembly %s: failed (%s): %s", seg_id, reason, detail)
     try:
         rec = store.record(seg_id, worker, False, None)
@@ -769,6 +956,35 @@ def _fail(store: AssemblyStore, seg_id: str, worker: str, reason: str, detail: s
             return AssemblyOutcome(False, reason=reason, detail=detail, cut_sha256=sha)
         raise
     return AssemblyOutcome(False, reason=reason, detail=detail, cut_sha256=sha, recorded=True, segment=rec)
+
+
+def _editor_snapshot(
+    cut: ft.Cut, segment_id: str, vtt_id: Optional[str], narration_take: Optional[Mapping],
+) -> Optional[dict]:
+    try:
+        return film_editor_snapshot.build_snapshot(
+            cut, mix_format=MIX_FORMAT, vtt_asset_id=vtt_id,
+            narration_take_id=(narration_take or {}).get("id"),
+        )
+    except (KeyError, TypeError, ValueError) as e:
+        logger.warning("film assembly %s: editable cut could not be built (%s)", segment_id, type(e).__name__)
+        return None
+
+
+def _same_registered_cut(previous: Mapping, expected: Mapping, srt: Optional[str], vtt_id: Optional[str], media_root: Path) -> bool:
+    if any(previous.get(key) != value for key, value in expected.items()) or previous.get("captions_asset_id") != vtt_id:
+        return False
+    if vtt_id is None:
+        return True
+    if not srt:
+        return False
+    # The sidecar text is outside the picture/sound hash. Confirm that these
+    # re-derived cues describe the VTT the original attempt actually stored.
+    try:
+        with ml.asset_file(media_root, vtt_id, "original").open("rb") as f:
+            return f.read(ml.CAPTION_MAX_BYTES + 1) == vtt_text(srt).encode("utf-8")
+    except OSError:
+        return False
 
 
 def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, *, store: AssemblyStore,
@@ -851,6 +1067,8 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
     width, height = norm["width"], norm["height"]
     aid = master_asset_id(seg_id, sha)
     vtt_id = captions_asset_id(seg_id, sha) if cut.srt else None
+    prov = {"film_segment_id": seg_id, "film_id": film_id, "film_version": segment.get("film_version"),
+            "cut_sha256": sha, "cut_format": ft.FORMAT_VERSION, "mix_format": MIX_FORMAT, "tool": "film_assembly"}
 
     # Idempotent per cut: a crashed attempt that registered this very file hands it in instead of a new render.
     prev = {ml.canonical_id(r["id"]): r for r in store.assets(org, [aid])}.get(aid)
@@ -859,8 +1077,10 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
         _check_master(prev, media_root, aid, cut.length_s)
         # The loudness it was recorded with goes on the outcome, as on a fresh render (never "not measured" for a measured file).
         loud = _as_dict(prev_prov.get("sound")).get("master_loudness")
+        snapshot = (_editor_snapshot(cut, seg_id, vtt_id, narr_take)
+                    if _same_registered_cut(prev_prov, prov, cut.srt, vtt_id, media_root) else None)
         return {"asset_id": aid, "sha": sha, "length_s": cut.length_s, "rendered": False, "captions_asset_id": vtt_id,
-                "loudness": loud if isinstance(loud, dict) else None}
+                "loudness": loud if isinstance(loud, dict) else None, "editor_snapshot": snapshot}
     # A master an earlier mix registered under this id is not this mix's: it is rendered again, never handed in.
 
     need = disk_needed_mb(width, height, cut.length_s, len((cut.sound or {}).get("stem") or []))
@@ -882,16 +1102,18 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
     started = time.monotonic()
     # The sound first, audio only, on the same budget: a premix or loudness failure costs seconds, not a render.
     try:
-        mixed = deps.mix(norm, cut, resolver, ffmpeg=tools.ffmpeg, workdir=str(work), timeout_s=budget)
+        meter = AssemblyMeter(AssemblyProgress(store, seg_id, worker), cut.length_s)
+        mixed = deps.mix(norm, cut, resolver, ffmpeg=tools.ffmpeg, workdir=str(work), timeout_s=budget, progress=meter)
     except film_mix.MixFailed as e:
         raise AssemblyFailed(e.reason, e.detail) from None
+    meter.mix_finished()
     if mixed.loudness:
         logger.info("film assembly %s: sound mastered (%s, %d stem shot(s), %s)", seg_id, mixed.loudness["status"],
                     mixed.stem_shots, mixed.timings)
     try:
         deps.render(norm, resolver, str(out), ffmpeg=tools.ffmpeg, workdir=str(work), jobs=1,
                     timeout_s=max(1.0, budget - (time.monotonic() - started)), timings=timings,
-                    audio=mixed.tracks)
+                    audio=mixed.tracks, progress=meter.render)
     except render_backend.RenderTimeout:
         raise AssemblyFailed("render_timed_out", f"the render ran past its {budget:.0f} s limit: retry when the "
                              "server is less busy") from None
@@ -922,15 +1144,15 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
     if not store.heartbeat(seg_id, worker):
         raise _LeaseLost()
 
-    prov = {"film_segment_id": seg_id, "film_id": film_id, "film_version": segment.get("film_version"),
-            "cut_sha256": sha, "cut_format": ft.FORMAT_VERSION, "tool": "film_assembly"}
     if dropped_words:
         # Recorded on the film itself (its library row), so "we dropped these" survives into what a person reads. At most
-        # 50 listed (0038 caps provenance at 16 KB); the count is always the whole number.
-        prov["captions_dropped_words"] = {"count": len(dropped_words), "words": dropped_words[:50],
+        # 50 listed, each word's text at most DROPPED_WORD_CHARS: 0038 caps provenance at 16 KB, and a hallucinated
+        # "word" has no length limit, so 50 long ones would fail the store of a paid film. The count is always the
+        # whole number.
+        listed = [{**w, "word": _clip_word(w.get("word"))} for w in dropped_words[:50]]
+        prov["captions_dropped_words"] = {"count": len(dropped_words), "words": listed,
                                           "reason": "outside every scene's narration: a transcription artefact"}
     # The film's QC record a person reads (its library row, shown on the finished film), as the dropped caption words are.
-    prov["mix_format"] = MIX_FORMAT
     prov["sound"] = sound_record(cut, mixed)
     if vtt_id:
         vtt = work / "captions.vtt"
@@ -942,9 +1164,14 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
             raise AssemblyFailed("store_failed", "the captions are not this workspace's file after storing them: retry "
                                  "the assembly")
         prov["captions_asset_id"] = vtt_id
+    # The review copy is capped for the 50 MB object ceiling (S4_GAPS.md G2), and the row says so: a preview encoded
+    # below crf 28's choice is recorded, not silent (rule 5). The master itself is untouched.
+    cap = review_maxrate_kbps(cut.length_s)
+    prov["review_copy"] = {"video_maxrate_kbps": cap, "target_bytes": REVIEW_TARGET_BYTES}
     stored = _store(lambda: deps.store_file(out, asset_id=aid, org_id=org, store=media, media_root=media_root,
                                             tools=tools, expect_kind="video", source="generated",
-                                            original_name="film.mp4", provenance=prov), "film")
+                                            original_name="film.mp4", provenance=prov,
+                                            proxy_maxrate_kbps=cap), "film")
     registered.append(aid)
     if ml.canonical_id(stored.get("id")) != aid:
         raise AssemblyFailed("store_failed", "the library recorded another file: retry the assembly")
@@ -955,7 +1182,8 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
                              "(deleted meanwhile?): retry the assembly")
     _check_master(row, media_root, aid, cut.length_s)
     return {"asset_id": aid, "sha": sha, "length_s": cut.length_s, "rendered": True, "captions_asset_id": vtt_id,
-            "dropped_words": dropped_words, "loudness": mixed.loudness}
+            "dropped_words": dropped_words, "review_maxrate_kbps": cap, "loudness": mixed.loudness,
+            "editor_snapshot": _editor_snapshot(cut, seg_id, vtt_id, narr_take)}
 
 
 def sound_record(cut: ft.Cut, mixed: film_mix.Mixed) -> dict:
@@ -998,6 +1226,33 @@ def _store(fn: Callable[[], dict], what: str) -> dict:
         raise
 
 
+def _clip_word(text) -> str:
+    text = str(text or "")
+    return text if len(text) <= DROPPED_WORD_CHARS else text[:DROPPED_WORD_CHARS - 1] + "\u2026"
+
+
+def review_maxrate_kbps(length_s: float) -> int:
+    """The review copy's video cap (kb/s) for a film of ``length_s``: what fits REVIEW_TARGET_BYTES with the sound,
+    never below REVIEW_MIN_VIDEO_KBPS nor above REVIEW_MAX_VIDEO_KBPS. Only the preview is capped; the master is
+    encoded as it always was. crf still governs below the cap, so a short film's review copy is in practice what it was
+    before (S4_GAPS.md G2)."""
+    # As strict as proxy_command's cap: a number, never a bool or a string ("600" would hide a caller passing a raw
+    # row value where the cut's own length belongs).
+    if isinstance(length_s, bool) or not isinstance(length_s, (int, float)):
+        raise ValueError(f"a review copy's length is a number of seconds, not {length_s!r}")
+    secs = float(length_s)
+    if not math.isfinite(secs) or secs <= 0:
+        raise ValueError(f"a review copy needs a positive, finite length, not {length_s!r}")
+    # The bound this buys (VBV): video <= cap x T + bufsize (2 x cap, spent at most once), plus AAC 96k x T, plus the
+    # container. At 600 s: (504 x 600 + 1008) kb + 96 x 600 kb = 361.0 Mb = 45.13 MB, plus the mp4 boxes, which grow
+    # with the frame count (measured 86 KB for 110 s of a 480p copy, so about 0.47 MB at 600 s): about 45.6 MB, under
+    # the 50 MB REVIEW_COPY_MAX_BYTES. So no re-encode loop: a copy above 50 MB is a fault to report.
+    rate = REVIEW_TARGET_BYTES * 8 / secs / 1000
+    if not math.isfinite(rate):  # a subnormal length: the division is inf, and math.floor(inf) is an OverflowError
+        raise ValueError(f"a review copy needs a length a film can have, not {length_s!r}")
+    return min(REVIEW_MAX_VIDEO_KBPS, max(REVIEW_MIN_VIDEO_KBPS, math.floor(rate) - REVIEW_AUDIO_KBPS))
+
+
 def _check_master(row: Mapping, media_root: Path, aid: str, length_s: float) -> None:
     """What 0171 charges by and the review copy, checked before the record so a refusal names its remedy."""
     if row.get("source") not in (None, "generated"):
@@ -1011,13 +1266,29 @@ def _check_master(row: Mapping, media_root: Path, aid: str, length_s: float) -> 
                              "assembly")
     variants = row.get("variants") or []
     proxy = ml.asset_file(media_root, aid, "proxy")
+    # Neither refusal says "retry": a recorded failure is terminal (0171 film_begin_assembly takes only a planned
+    # assembly, and nothing resets a failed one), and x264 is deterministic, so the same cut gives the same copy.
     if "proxy" not in variants or not proxy.is_file():
-        raise AssemblyFailed("review_copy_missing", "the 480p review copy could not be made: retry the assembly")
-    if proxy.stat().st_size > REVIEW_COPY_MAX_BYTES:
-        raise AssemblyFailed("review_copy_too_large", f"the 480p review copy is {proxy.stat().st_size // 1_000_000} MB, "
-                             "above the 50 MB a review object may be: shorten the film")
+        raise AssemblyFailed("review_copy_missing", "the film rendered, but its 480p review copy could not be made (the "
+                             "worker's log names the encoder's exit): report it (re-assembling the same cut gives the "
+                             "same result)")
+    size = proxy.stat().st_size
+    if size > REVIEW_COPY_MAX_BYTES:
+        # The last guard: the copy is capped to fit (bound in review_maxrate_kbps), so reaching this is a fault, not the
+        # film being too long. The film is fine; shortening it is the wrong remedy (S4_GAPS.md G2). The cap is named only
+        # when this row records one: a master stored before the cap, picked up again after a crash, was not capped.
+        # Only a positive int is named: provenance is jsonb, and anything else (a string, a float, a nested object)
+        # is not a cap this code wrote.
+        prov = row.get("provenance")
+        rc = prov.get("review_copy") if isinstance(prov, Mapping) else None
+        cap = rc.get("video_maxrate_kbps") if isinstance(rc, Mapping) else None
+        at = f" at the {cap} kb/s cap" if type(cap) is int and cap > 0 else ""
+        # Rounded up, so a copy one byte over never reads "50.00 MB, above the 50 MB".
+        raise AssemblyFailed("review_copy_too_large", f"the film rendered, but its 480p review copy came out "
+                             f"{math.ceil(size / 1e4) / 100:.2f} MB{at}, above the 50 MB a review object may be: report "
+                             "it (re-assembling the same cut gives the same copy)")
 
 
 __all__ = ["AssemblyDisabled", "AssemblyFailed", "AssemblyOutcome", "AssemblyStore", "clients_from", "DbRefused", "DbUnavailable", "Deps", "REASONS",
            "assemble_segment", "cached_words", "loudness_note", "sound_record", "MIX_FORMAT", "prune_word_cache", "captions_asset_id", "cues_from_words", "disk_needed_mb", "enabled",
-           "master_asset_id", "render_strict", "store_caption", "vtt_text", "whisper_words"]
+           "master_asset_id", "render_strict", "review_maxrate_kbps", "store_caption", "vtt_text", "whisper_words"]

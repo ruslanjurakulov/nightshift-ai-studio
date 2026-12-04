@@ -1,0 +1,23 @@
+.tc-seek { display: inline-block; vertical-align: middle; max-width: 100%; }
+.tc-seek-open, .tc-seek-apply {
+  min-height: 44px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.tc-seek-open { border: 0; padding: 0 3px; font: inherit; text-decoration: underline dotted; text-underline-offset: 4px; }
+.tc-seek-open:disabled { cursor: default; text-decoration: none; }
+.tc-seek-row { display: inline-flex; align-items: center; gap: 2px; }
+.tc-seek-input {
+  box-sizing: content-box;
+  width: 11ch;
+  min-height: 42px;
+  padding: 0 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-panel);
+  color: var(--color-fg);
+  font: 16px/1.2 monospace;
+}
+.tc-seek-apply { display: inline-grid; place-items: center; min-width: 44px; }
+.tc-seek-error { display: block; max-width: 22ch; white-space: normal; font: 0.8125rem/1.4 var(--font-sans); color: var(--color-fg); }

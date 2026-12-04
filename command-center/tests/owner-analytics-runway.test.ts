@@ -65,7 +65,19 @@ describe("provider runway", () => {
     const at = iso(NOW - 2 * 3600_000);
     const r = minimax(data({ balances: [{ provider: "minimax", metric: "usd", remaining: 20, total: null, unit: "usd", tier: null, resets_at: null, source: "api", checked_at: at }] }));
     expect(r.checkedAt).toBe(at);
-    expect(r.ledger.remaining.kind).toBe("reported");
+    expect(r.ledger.remaining).toMatchObject({ kind: "reported", usd: 20 });
+    expect(r.leftUsd).toBe(20);
+    expect(r.left).toBe(20);
+    // Whose reading it is reaches the Models hub, which says it in words (rule 5).
+    expect(r.leftSource).toBe("api");
+    const typed = minimax(data({ balances: [{ provider: "minimax", metric: "usd", remaining: 20, total: null, unit: "usd", tier: null, resets_at: null, source: "manual", checked_at: at }] }));
+    expect(typed.leftSource).toBe("manual");
+  });
+
+  it("names top-ups minus spend as the ledger's estimate, never as a reading", () => {
+    const r = minimax(data({ topups: [{ provider: "minimax", amount_usd: 45, paid_at: iso(NOW - 10 * DAY) }] }));
+    expect(r.ledger.remaining.kind).toBe("estimate");
+    expect(r.leftSource).toBe("ledger");
   });
 
   it("leaves the runway unknown when a cost has no price, instead of counting it as free", () => {

@@ -181,8 +181,10 @@ FILM_HUNKS = [
 
 HUNKS = {"creative_params_problem": PARAMS_HUNKS, "creative_price": PRICE_HUNKS, "film_price": FILM_HUNKS}
 #: 0228 (music per request, S6) replaces creative_params_problem and creative_price on purpose, with one marked hunk each on 0218's
-#: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. Every other later file must not.
-REVIEWED_REPLACERS = ("0228_music_per_request_price.sql",)
+#: and 0224's bodies; tests/test_music_per_request_migration.py pins that it changes nothing else. 0265 (operator preview priced by
+#: picture size, S10) replaces creative_price on 0228's body with two marked hunks; tests/test_preview_price_by_image_size_migration.py
+#: pins that it changes nothing else. Every other later file must not.
+REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0265_preview_price_by_image_size.sql")
 LATER = sorted(p.name for p in MIG.glob("*.sql") if p.name[:4] > "0218" and p.name not in REVIEWED_REPLACERS)
 
 
@@ -215,6 +217,11 @@ class CreativePromptLimitsMigration(unittest.TestCase):
                     # 0224 replaces it with this file's body plus its one line, the body this file's own 0224 branch writes
                     # (tests/test_dated_credit_price_migration.py pins both).
                     self.assertIn("'59c5c289009a874af043c534b29934ee', 'ea2b58e88fe34ae18b261e5a0fbef435'", text)
+                    continue
+                if f == "0239_film_keyframe_refs_quote.sql" and name == "film_price":
+                    # 0239 replaces 0236's film_price (this file's plus 0235's and 0236's hunks) with its own hunks, and refuses any
+                    # other base (tests/test_film_keyframe_refs_quote_migration.py undoes them back to 0236's body).
+                    self.assertIn("('public.film_price(public.films)', 'af0fb80cce8e92fd2360aa6d5366a942',", text)
                     continue
                 if f == "0235_film_operator_preview.sql" and name == "film_price":
                     # 0235 replaces it with this file's body plus its marked check calls, and refuses any other base
@@ -293,7 +300,8 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         ts = (ROOT / "command-center" / "lib" / "creative" / "operations.ts").read_text(encoding="utf-8")
         keys = re.findall(r'^\s+"(\w+)",$', ts[ts.index("export const PARAM_KEYS = ["):ts.index("] as const;", ts.index("PARAM_KEYS"))], re.M)
         known = re.findall(r"'(\w+)'", pp[pp.index("known    constant text[] := array["):pp.index("];", pp.index("known    constant"))])
-        self.assertEqual(sorted(known), sorted(keys + ["regions", "region_feather"]))
+        # Later video-edit migrations validate these two optional parameters separately.
+        self.assertEqual(set(known) | {"source_range_ms", "editor_cut"}, set(keys) | {"regions", "region_feather"})
         self.assertLessEqual(len("unknown parameter (99); allowed: " + ", ".join(known)), 300, "api_creative_refusal keeps 300")
         self.assertIn("array_to_string(array_remove(known, 'seed'), ', ')", pp, "seed is never offered as allowed")
 
@@ -366,14 +374,17 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         # 0218 closes the list, or is followed only by 0219 (which refuses to apply without it), 0224 (on its creative_price), 0228 (on
         # 0224's creative_price and 0218's creative_params_problem) and 0230 (which refuses to apply without 0208, out and back with
         # it), in this order: 0218, 0219, 0224, 0228, 0230;
-        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), last.
+        # and 0238 (which refuses to apply without 0230's gate) after 0230; then 0235 (on 0218's film_price), 0236 (on 0235's), 0239 (on 0236's) and 0277 (on 0235's check), last.
+        # 0265 (on 0228's creative_price) is put back after the segment hunks, on its own line after this list.
         self.assertRegex(on_0124, r'"0218_creative_prompt_limits\.sql"(,\s*(#[^\n]*\s*)*"0219_oauth_creative_operator_models\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0224_dated_credit_price\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0228_music_per_request_price\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0230_geo_gate_allow_list\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0238_country_list_sale_needs_allow_list\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0235_film_operator_preview\.sql")?'
-                                  r'(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?$')
+                                  r'(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?'
+                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?'
+                                  r'(,\s*(#[^\n]*\s*)*"0277_film_no_bytedance\.sql")?$')
         # 0218 before 0224 in every list both are in (0224 sits on 0218's creative_price; put back in this order).
         self.assertLess(on_0124.index('"0218_creative_prompt_limits.sql"'), on_0124.index('"0224_dated_credit_price.sql"'))
         self.assertLess(LAB.index("ON_0156 = (*ON_0156, MIGRATION_0218.name)"),
