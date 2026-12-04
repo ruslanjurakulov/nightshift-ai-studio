@@ -76,14 +76,19 @@ describe("the grid", () => {
 
   it("narrows by search and says how many are left; an empty result can be cleared", () => {
     render(ui());
-    fireEvent.change(screen.getByRole("searchbox", { name: ts.searchLabel }), { target: { value: "risograph" } });
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: ts.searchLabel });
+    fireEvent.change(search, { target: { value: "risograph" } });
     expect(screen.getByText(fmt(ts.count, { n: 1, total: STYLE_LIBRARY.length }))).toBeTruthy();
     expect(tile("Two-colour risograph")).toBeTruthy();
     expect(screen.queryByRole("button", { name: fmt(ts.open, { name: "Linocut" }) })).toBeNull();
 
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzzz nothing" } });
+    fireEvent.change(search, { target: { value: "zzzz nothing" } });
     expect(screen.getByText(ts.noMatch)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: ts.clear })[0]);
+    const clearEmpty = screen.getAllByRole("button", { name: ts.clear })[1];
+    clearEmpty.focus();
+    fireEvent.click(clearEmpty);
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("");
     expect(screen.getByText(fmt(ts.count, { n: STYLE_LIBRARY.length, total: STYLE_LIBRARY.length }))).toBeTruthy();
   });
 
@@ -102,8 +107,11 @@ describe("the grid", () => {
     const both = STYLE_LIBRARY.filter((s) => s.tags.includes("kids") && s.tags.includes("shorts"));
     expect(screen.getByText(fmt(ts.count, { n: both.length, total: STYLE_LIBRARY.length }))).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: ts.clear }));
+    const clearFilter = screen.getByRole("button", { name: ts.clear });
+    clearFilter.focus();
+    fireEvent.click(clearFilter);
     expect(kids.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: ts.searchLabel }));
     expect(screen.getByText(fmt(ts.count, { n: STYLE_LIBRARY.length, total: STYLE_LIBRARY.length }))).toBeTruthy();
   });
 });

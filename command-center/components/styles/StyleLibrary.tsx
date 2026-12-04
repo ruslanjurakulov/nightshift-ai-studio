@@ -43,6 +43,7 @@ export function StyleLibrary({
   const router = useRouter();
   const path = useChannelPath();
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [tags, setTags] = useState<StyleTag[]>([]);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -63,6 +64,13 @@ export function StyleLibrary({
 
   function toggleTag(tag: StyleTag) {
     setTags((cur) => (cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag]));
+  }
+
+  function clear() {
+    setQuery("");
+    setTags([]);
+    searchRef.current?.focus({ preventScroll: true });
+    searchRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
   }
 
   function show(style: LibraryStyle) {
@@ -157,6 +165,7 @@ export function StyleLibrary({
           </label>
           <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--color-muted)]" />
           <input
+            ref={searchRef}
             id={searchId}
             type="search"
             value={query}
@@ -182,10 +191,7 @@ export function StyleLibrary({
           {filtered && (
             <button
               type="button"
-              onClick={() => {
-                setQuery("");
-                setTags([]);
-              }}
+              onClick={clear}
               className="tap-link g2-link"
             >
               {ts.clear}
@@ -199,10 +205,7 @@ export function StyleLibrary({
           <p className="g2-none">{ts.noMatch}</p>
           <button
             type="button"
-            onClick={() => {
-              setQuery("");
-              setTags([]);
-            }}
+            onClick={clear}
             className="btn-quiet"
           >
             {ts.clear}
