@@ -154,7 +154,10 @@ class AiChatSaveSheetsMigration(unittest.TestCase):
         # Lens L3: ai_chat_finish_turn locks its call, then updates the conversation. Taking the conversations first and the calls'
         # ACCESS EXCLUSIVE (the outcome CHECK's ALTER) later could deadlock with a turn finishing during the apply.
         sql = code(TEXT)
-        calls = sql.index("lock table public.ai_chat_calls in share row exclusive mode;")
+        # ACCESS EXCLUSIVE from the start: SHARE ROW EXCLUSIVE does not conflict with finish_turn's FOR UPDATE (ROW SHARE), so a
+        # turn could take its call row and then wait on the conversation while the apply waits to upgrade for the ALTER.
+        self.assertNotIn("lock table public.ai_chat_calls in share row exclusive mode", sql)
+        calls = sql.index("lock table public.ai_chat_calls in access exclusive mode;")
         sessions = sql.index("lock table public.ai_chat_sessions in share row exclusive mode;")
         self.assertLess(calls, sessions)
         self.assertLess(sessions, sql.index("alter table public.ai_chat_calls"))

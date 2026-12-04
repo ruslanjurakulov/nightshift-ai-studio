@@ -273,12 +273,14 @@ describe("every paid call ends, on every error path", () => {
 
 describe("Lens L5: the invalid_film_link remedy ('choose the scenario again') has to rewrite the link", () => {
   const quiet = (t: string) => ({ title: t, duration_s: 30, visual_prompt: "v", speech: "none" });
-  const choose = (step = "proposing") => {
-    state.session = { ...state.session!, slots: FULL_SHORT, step, brief: {} };
-    state.payload = { scenarios: [scen({ scenes: [quiet("a"), quiet("b")] }), scen()] };
+  const choose = (step = "proposing", brief: unknown = {}, index = 0) => {
+    state.session = { ...state.session!, slots: FULL_SHORT, step, brief };
+    state.payload = { scenarios: [scen({ scenes: [quiet("a"), quiet("b")] }), scen({ title: "Y", idea: "Other", scenes: [quiet("c"), quiet("d")] })] };
     state.savedScenes = [{ id: "dddddddd-0000-4000-8000-000000000901", position: 0 }, { id: "dddddddd-0000-4000-8000-000000000902", position: 1 }];
-    return post({ action: "choose", session: SESSION, index: 0 });
+    return post({ action: "choose", session: SESSION, index });
   };
+  /** The BRIEF the last choice saved (ai_chat_save_brief), as the row now holds it. */
+  const savedBrief = () => (called("ai_chat_save_brief").at(-1)![1] as { p_brief: unknown }).p_brief;
 
   it("the first choice's refused link is said by name (precondition)", async () => {
     state.sheetsAnswer = { data: null, error: { code: "NS400", message: "invalid_film_link" } };
@@ -288,15 +290,33 @@ describe("Lens L5: the invalid_film_link remedy ('choose the scenario again') ha
   it("choosing again, the draft now holding its storyboard, writes the film link", async () => {
     state.sheetsAnswer = { data: null, error: { code: "NS400", message: "invalid_film_link" } };
     await choose();
+    // With 0276 the row never got the link: its trigger keeps the BRIEF's copy out, and the writer refused it.
+    const { film_link: _link, ...stored } = savedBrief() as Record<string, unknown>;
     // The same draft (create_film_draft is idempotent on its key), its scenes saved by the first choice.
     state.draftScenes = [{ id: "dddddddd-0000-4000-8000-000000000901", position: 0 }, { id: "dddddddd-0000-4000-8000-000000000902", position: 1 }];
     state.sheetsAnswer = { data: { ref_sheets: [], film_link: null }, error: null };
     rpc.mockClear();
     // The first choice saved the BRIEF as ready before its link was refused: the second choice starts from there.
-    const again = await choose("ready");
+    const again = await choose("ready", stored);
     expect(again.status).toBe(200);
     expect(called("save_film")).toHaveLength(0); // the hasScenes branch: nothing written over
     const links = called("ai_chat_save_sheets").map((c) => (c[1] as { p_film_link: unknown }).p_film_link);
     expect(links).toEqual([expect.objectContaining({ film_id: FILM })]);
+  });
+
+  it("choosing X, then Y whose draft already has scenes, never links Y's film to the BRIEF that still holds X (Lens on L5)", async () => {
+    state.sheetsAnswer = { data: null, error: { code: "NS400", message: "invalid_film_link" } };
+    await choose();
+    const { film_link: _link, ...x } = savedBrief() as Record<string, unknown>;
+    expect((x as { title?: string }).title).toBe("T");
+    // Y's draft already carries a storyboard: the hasScenes branch re-prices it and writes no BRIEF, so the row still holds X.
+    state.draftScenes = [{ id: "dddddddd-0000-4000-8000-000000000903", position: 0 }, { id: "dddddddd-0000-4000-8000-000000000904", position: 1 }];
+    state.sheetsAnswer = { data: { ref_sheets: [], film_link: null }, error: null };
+    rpc.mockClear();
+    const y = await choose("ready", x, 1);
+    expect(y.status).toBe(200);
+    expect(called("save_film")).toHaveLength(0);
+    expect(called("ai_chat_save_brief")).toHaveLength(0);
+    expect(called("ai_chat_save_sheets")).toHaveLength(0);
   });
 });

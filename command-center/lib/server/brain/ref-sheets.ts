@@ -307,6 +307,11 @@ export async function saveSheets(c: SheetCtx, sheets: RefSheet[], base: readonly
  * base as another request's, stored meanwhile (sheet_changed); naming the row's view where the server itself dropped them keeps a
  * retry after a failure or a new look from reading as stale, while a view only ADDED to (a finished job's picture) stays the shown
  * one, so a view the person did not touch still merges by the further state (an approval another tab saved is kept).
+ * One consequence, safe on purpose: an untouched view whose key currentSheets dropped (a create that never reached the database)
+ * is sent without its key against the row's view with it, so it counts as the caller's change and the key goes from the row. That
+ * loses nothing: viewKey is deterministic (session, view, attempt, request), so the next make of that view asks under the same key
+ * and the job, if one exists after all, is replayed by its idempotency key, never charged twice. (A failed job's key goes the
+ * same way: its hold was refunded, and the next attempt has its own key.)
  */
 function readBase(c: SheetCtx, shown: readonly RefSheet[]): RefSheet[] {
   const row = c.session.brief.ref_sheets;

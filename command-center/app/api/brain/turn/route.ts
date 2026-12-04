@@ -575,11 +575,19 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
       // Nothing is written: the conversation's BRIEF and the film are left as they are (Lens L3: a re-price takes no lease). Except
       // the film link (Lens L5): when the one this conversation keeps is missing or names another film (its write was refused after
       // the first choice's save, or it predates the link), choosing again is the remedy invalid_film_link names, so it is rebuilt
-      // here from the draft as create_film_draft read it (0166 film_read, scenes in position order). Only on a ready plan, the one
-      // step the writer takes it on; a storyboard the person changed since no longer pairs scene for scene, and is left to attach
-      // to say so (storyboard_changed) rather than linked by position.
+      // here from the draft as create_film_draft read it (0166 film_read, scenes in position order). Only when the storyboard being
+      // re-priced IS the one the stored BRIEF holds (same title, idea and scenes) on a ready plan: this branch writes no BRIEF, so a
+      // link to another outline's draft would pair the stored BRIEF's characters and sheets with that film (scene ids are
+      // positional, s1..sN). Pairing is by position, exactly as the first choice's link: a storyboard reordered in the project
+      // editor since, with the same number of scenes, is linked in the new order's positions, not refused; one whose scene count
+      // changed gets no link (filmLinkOf answers null) and attach says not_this_film.
       const kept = readFilmLink((s.brief as { film_link?: unknown } | null)?.film_link);
-      if (s.step === "ready" && (!kept || kept.film_id !== f.id)) {
+      const inBrief = s.step === "ready" ? readScenario(s.brief, slots) : null;
+      // The draft's models are written into the stored scenes after the choice (clip_model, keyframe_model): not the storyboard.
+      const story = (list: readonly Record<string, unknown>[]) => JSON.stringify(list.map((sc) => ({ ...sc, clip_model: null, keyframe_model: null })));
+      const sameOutline = !!inBrief && inBrief.title === chosen.title && inBrief.idea === chosen.idea
+        && story(inBrief.scenes as unknown as Record<string, unknown>[]) === story(planned.scenes as unknown as Record<string, unknown>[]);
+      if (sameOutline && (!kept || kept.film_id !== f.id)) {
         const rebuilt = filmLinkOf(f.id, brief.scenes ?? [], cd);
         if (rebuilt) {
           const linked = await saveFilmLink(supabase, s.id, rebuilt);

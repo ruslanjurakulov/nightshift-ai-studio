@@ -125,8 +125,8 @@
 --   only let the update through or raise, and a raise rolls the call record back with it. ai_chat_calls_outcome_check (0199's, or
 --   this file's on a replay) gains 'brief_too_large', a paid outcome counted like every other but the four 0199 forgives.
 --
--- LOCKS. The apply takes ai_chat_calls, then ai_chat_sessions, in SHARE ROW EXCLUSIVE before anything else (the order
---   ai_chat_finish_turn takes their rows in; Lens L3). The writer: one row lock, the conversation's, taken first; then reads only
+-- LOCKS. The apply takes ai_chat_calls in ACCESS EXCLUSIVE (the mode its CHECK's ALTER needs), then ai_chat_sessions in SHARE ROW
+--   EXCLUSIVE, before anything else (the order ai_chat_finish_turn takes their rows in; Lens L3). The writer: one row lock, the conversation's, taken first; then reads only
 --   (films, film_scenes). 0232's order (workspace advisory lock,
 --   conversation row, leases, calls, person) is kept: nothing here takes an advisory lock or a lease.
 --
@@ -161,12 +161,14 @@ begin
     raise exception '0276 needs 0199 (ai_chat_sessions): apply 0199_studio_ai_chat.sql first';
   end if;
   -- The counts below and the ALTERs after them see the same rows (DB L5): no conversation is written in between. Calls first,
-  -- then conversations (Lens L3): ai_chat_finish_turn locks its call row and then updates the conversation, so taking the
-  -- conversations first and the calls' ACCESS EXCLUSIVE (its CHECK below) later could deadlock with a turn finishing meanwhile.
+  -- in ACCESS EXCLUSIVE, the mode the outcome CHECK's ALTER below needs anyway, then conversations (Lens L3): ai_chat_finish_turn
+  -- locks its call row (FOR UPDATE, ROW SHARE on the table, which SHARE ROW EXCLUSIVE does not conflict with) and then updates
+  -- the conversation. Holding anything weaker on the calls while waiting on the conversations, and upgrading later, could
+  -- deadlock with a turn finishing meanwhile; taking the final mode first makes such a turn wait for the apply instead.
   if to_regclass('public.ai_chat_calls') is null then
     raise exception '0276 needs 0199 (ai_chat_calls): apply 0199_studio_ai_chat.sql first';
   end if;
-  lock table public.ai_chat_calls in share row exclusive mode;
+  lock table public.ai_chat_calls in access exclusive mode;
   lock table public.ai_chat_sessions in share row exclusive mode;
   if to_regprocedure('public.is_org_member(uuid, text)') is null or to_regprocedure('public.creative_refuse(text, text, text)') is null then
     raise exception '0276 needs is_org_member (0018) and creative_refuse (0036)';

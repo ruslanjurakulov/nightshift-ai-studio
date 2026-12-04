@@ -3643,8 +3643,9 @@ the older list. A lost approval cannot be recovered.
   views list is dropped, otherwise only its unreadable views are, and a bad field reads as its default; of two stored sheets with
   one key the LAST is kept, as the app's merge keeps it. Only where that drops nothing held: a repair or a duplicate that would lose
   a picture, a job, a job's key or an approval is refused `invalid_stored_sheets` (DB L4), never dropped. Pre-apply count of stored
-  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_calls`, then `ai_chat_sessions` (share row
-  exclusive, the order `ai_chat_finish_turn` takes their rows in; Lens L3) before its counts and ALTERs (DB L5).
+  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_calls` (access exclusive, the mode its CHECK's
+  ALTER needs: share row exclusive does not conflict with `ai_chat_finish_turn`'s FOR UPDATE), then `ai_chat_sessions` (share row
+  exclusive), the order `ai_chat_finish_turn` takes their rows in (Lens L3), before its counts and ALTERs (DB L5).
 - **The sheets have their own size budget** (Breach BR-SW-08). 0199's CHECK counted the whole BRIEF against 262144 bytes; with the
   trigger putting the stored sheets back, a 75 KB turn plus 191 KB of accepted sheets broke it inside `ai_chat_finish_turn` (raw
   23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0276 replaces
@@ -3672,7 +3673,7 @@ the older list. A lost approval cannot be recovered.
   re-read, merge and whole-BRIEF save; the turn route's BRIEF still carries the sheets and the link (`carrySheets`), which is what
   keeps them on such a database (with 0276 the trigger overrules that carry, so it stays harmless). 0276's refusals reach the panel
   by name: shape refusals 422, `plan_not_ready` (with its step), `session_closed` and `film_conversation` 409.
-- **Locks**: the apply takes `ai_chat_calls` then `ai_chat_sessions` (share row exclusive) first. The writer: the conversation's
+- **Locks**: the apply takes `ai_chat_calls` (access exclusive) then `ai_chat_sessions` (share row exclusive) first. The writer: the conversation's
   row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
 - **Publishing, privacy, credits**: untouched (CLAUDE.md rules 2 and 3).
 - **Replay.** Replays onto itself (create or replace; the trigger dropped and created). Re-running 0199 leaves it on. 0199's rollback
