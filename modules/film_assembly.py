@@ -777,10 +777,6 @@ def clients_from(db) -> tuple:
     return AssemblyStore(media), media
 
 
-#: Why a completed film has no editable cut, in the words AssemblyOutcome.editor carries (see there).
-EDITOR_UNAVAILABLE = ("snapshot_invalid", "not_built", "unsupported")
-
-
 def _record_completed(store: AssemblyStore, segment: str, worker: str, result: Mapping) -> Tuple[dict, str]:
     """Record the completed master, with its editable cut when the database takes it. Answers (record, editor state).
 
