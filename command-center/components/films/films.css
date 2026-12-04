@@ -140,7 +140,9 @@
 .fs-cell[data-drop]::before { content: ""; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--fs-amber); }
 .fs-cell[data-drop="before"]::before { left: -9px; }
 .fs-cell[data-drop="after"]::before { right: -9px; }
-.fs-cell-edit { display: inline-grid; place-items: center; width: 28px; height: 28px; margin: -6px -2px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ns-text-dim); cursor: pointer; }
+/* The pencil stays 28px so the caption row keeps its height; its press target is 44 (::before), over the caption around it. */
+.fs-cell-edit { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: -6px -2px -6px 0; border: 0; border-radius: 8px; background: transparent; color: var(--ns-text-dim); cursor: pointer; }
+.fs-cell-edit::before { content: ""; position: absolute; inset: -8px; }
 .fs-cell-edit:hover { background: var(--ns-hover); color: var(--ns-text); }
 .fs-inline { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; cursor: auto; }
 .fs-inline .ns-field { font-size: 14px; min-height: 40px; }
@@ -221,7 +223,7 @@
 .fs-ruler { position: relative; height: 20px; font-size: 13px; color: var(--ns-text-dim); font-variant-numeric: tabular-nums; }
 .fs-ruler span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .fs-ruler span:first-child { transform: none; }
-.fs-strip { display: flex; gap: 3px; height: 52px; padding: 9px 3px; border-radius: 8px; background:
+.fs-strip { display: flex; gap: 3px; height: 62px; padding: 9px 3px; border-radius: 8px; background:
     radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.14) 1.4px, transparent 2px) 3px 1px / 10px 6px repeat-x,
     radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.14) 1.4px, transparent 2px) 3px calc(100% - 1px) / 10px 6px repeat-x,
     var(--fs-film); }
@@ -273,7 +275,7 @@
   .fs-cell-title { font-size: 14px; }
   .fs-dock { border-top: 0; border-radius: var(--ns-r-sheet); border: 1px solid var(--ns-rule); background: var(--ns-console); }
   .fs-tl-body { grid-template-columns: 64px minmax(0, 1fr); }
-  .fs-strip { height: 46px; padding: 8px 2px; }
+  .fs-strip { height: 60px; padding: 8px 2px; }
 }
 @media (max-width: 380px) {
   .fs-edge .fs-dur-long { display: none; }

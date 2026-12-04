@@ -582,3 +582,63 @@ describe("the smaller mono findings", () => {
     for (const d of [en, ru, uz]) expect(JSON.stringify(d)).not.toMatch(/O'zbek/);
   });
 });
+
+describe("the last mono findings (Pixel, final round)", () => {
+  // Strip comments so a rule cannot pass by being described rather than written.
+  const css = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("a finished V1 clip is flat film black and its duration is the on-film grey, not paper's --dim (2.8:1 on black)", () => {
+    const tl = css("components/studio-timeline/studio-timeline.css");
+    expect(tl).toMatch(/\.tl-clip\.is-v1 \{ background: var\(--film\); \}/);
+    expect(tl).not.toMatch(/\.tl-clip\.is-v1 \{[^}]*linear-gradient/);
+    expect(tl).toContain(".tl-clip.is-v1:not(.is-draft):not(.is-short) .tl-dur { color: #aeaeb2; }");
+    // A trimmed clip keeps its tally colour: the grey rule names .is-short out instead of outranking it.
+    expect(tl).toContain(".tl-clip.is-v1.is-short .tl-dur { color: var(--tally); font-weight: 600; }");
+  });
+
+  it("the account sheet is drawn above the top bar, its Close key is 44x44, its heading draws no ring when focused for reading", () => {
+    const menu = read("components/account/AccountMenu.tsx");
+    expect(menu).toContain('data-account-sheet=""');
+    expect(menu).toMatch(/aria-label=\{t\.account\.close\}\s*className="btn-sky is-quiet pill inline-flex size-11 /);
+    expect(menu).toMatch(/tabIndex=\{-1\} data-reading-focus=""/);
+    // Both bars are sticky z-30 and the top bar comes later: the sidebar rises a step only while it holds the sheet.
+    expect(read("components/shell/CustomerSidebar.tsx")).toContain("has-[[data-account-sheet]]:z-40");
+    const globals = css("app/globals.css");
+    expect(globals).toMatch(/\[tabindex="-1"\]:focus:not\(:focus-visible\),\s*\[data-reading-focus\]:focus \{ outline: none; \}/);
+    // Keyboard rings stay on for everything else.
+    expect(globals).toMatch(/:focus-visible \{\s*outline: 3px solid var\(--ns-focus\);/);
+  });
+
+  it("no studio tab label breaks inside a word (Shablonla/r at 360 in Uzbek): the row scrolls instead", () => {
+    const nav = css("components/navigation/studio-workspace-nav.css");
+    expect(nav).not.toMatch(/overflow-wrap:\s*anywhere|word-break/);
+    expect(nav).toMatch(/\.studio-workspace-bar\[data-single-mode\] \{[^}]*overflow-x: auto;/);
+    expect(nav).toMatch(/\.studio-workspace-bar\[data-single-mode\] \.studio-workspace-link \{[^}]*white-space: nowrap;/);
+  });
+
+  it("the owner's figure cards are padded on every side, outranking the app row's zeroed first column", () => {
+    expect(css("components/owner-console/owner-dashboard.css")).toContain(
+      ".oc-detail .g4 .g4-figures[data-cols] > *:nth-child(n) { margin-top: 0; padding: 12px; }",
+    );
+  });
+
+  it("the last targets under 44 behind the login reach 44", () => {
+    const oc = css("components/owner-console/owner-dashboard.css");
+    expect(oc).toMatch(/\.oc-icon-control \{[^}]*inline-size: 2\.75rem;\s*block-size: 2\.75rem;/);
+    expect(oc).toContain(".oc-root[data-dashboard] .oc-side .oc-link { min-height: 44px;");
+    expect(oc).toContain(".oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-row { min-height: 44px; }");
+    const canvas = css("components/studio-canvas/studio-canvas.css");
+    expect(canvas).toMatch(/\.cv-deck \.cv-seg button \{[^}]*width: 44px;/);
+    expect(canvas).toContain(".cv-deck .cv-seg button::before { content: \"\"; position: absolute; inset: -5px 0; }");
+    expect(canvas).toContain(".cv-unavailable button::before { content: \"\"; position: absolute; inset: calc((100% - 44px) / 2) 0; }");
+    const films = css("components/films/films.css");
+    // 62 - 2 x 9 and 60 - 2 x 8: the scene blocks are 44 tall on desktop and phone.
+    expect(films).toMatch(/\.fs-strip \{[^}]*height: 62px; padding: 9px 3px;/);
+    expect(films).toContain(".fs-strip { height: 60px; padding: 8px 2px; }");
+    expect(films).toContain(".fs-cell-edit::before { content: \"\"; position: absolute; inset: -8px; }");
+    // 59 x 0.75 (the phone's least fit zoom) = 44 on the glass.
+    const ab = css("components/agent-builder/agent-builder.module.css");
+    expect(ab).toMatch(/@media\(max-width:540px\)\{\s*\.nudge\{display:grid;grid-template-columns:1fr 1fr\}\s*\.nudge button\{min-height:59px\}\s*\.node \.nodeRemove\{min-width:59px;min-height:59px;/);
+    expect(read("components/agent-builder/AgentBuilder.tsx")).toContain("const FIT_NARROW = { ...FIT, minZoom: 0.75 };");
+  });
+});

@@ -1369,6 +1369,12 @@ option {
    outside, the box's own overflow — or its card's — would clip it away. */
 .scroll-focus:focus-visible { outline-offset: -2px; }
 
+/* A heading a sheet moves focus to on open (tabIndex=-1) is where reading starts, not a control: no key acts on it, and its
+   3px ring was clipped by the top bar at 1440 and touched the line under it at 360. Programmatic focus on any tabIndex=-1
+   target draws no ring; keyboard rings on controls are untouched. */
+[tabindex="-1"]:focus:not(:focus-visible),
+[data-reading-focus]:focus { outline: none; }
+
 /* ── Touch targets ──────────────────────────────────────────────────────────
    One rule for "big enough for a thumb": 44px. It applies on any touch device
    and on any phone-width viewport (a narrow desktop window has the same

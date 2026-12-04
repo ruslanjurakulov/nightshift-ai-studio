@@ -449,15 +449,15 @@ describe("the timeline's selected clip shows its mark in every state, bright on 
     const css = read("components/studio-timeline/studio-timeline.css");
     expect([...css.matchAll(/--tl-mark:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#ffffff"]);
     expect([...css.matchAll(/--tl-mark-ink:\s*([^;]+);/g)].map((m) => m[1])).toEqual(["#000000"]);
-    expect(css).toContain(".tl-clip.is-v1 { background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05)), var(--film); }");
-    // The V1 clip's top: white at 0.14 over the film #000, about #242424. Paper's black --sel would be 1.3:1 there.
+    // Flat film black since the last mono round (the white gloss is gone). Paper's black --sel would be invisible on it.
+    expect(css).toContain(".tl-clip.is-v1 { background: var(--film); }");
     const lum = (hex: string) => {
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const ratio = (x: string, y: string) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
-    expect(ratio("#ffffff", "#242424")).toBeGreaterThan(3);
-    expect(ratio("#000000", "#242424")).toBeLessThan(3);
+    expect(ratio("#ffffff", "#000000")).toBeGreaterThan(3);
+    expect(ratio("#000000", "#000000")).toBeLessThan(3);
   });
 });
 

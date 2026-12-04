@@ -165,7 +165,8 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-lane-empty { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--faint); white-space: nowrap; pointer-events: none; }
 /* pan-x: a finger on any clip scrolls the timeline sideways (Lens H3); reordering on touch is the Move keys, never a swipe. */
 .tl-clip { position: absolute; top: 5px; bottom: 5px; border-radius: 7px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); background: color-mix(in srgb, var(--c) 22%, var(--key)); box-shadow: none; cursor: pointer; touch-action: pan-x; user-select: none; }
-.tl-clip.is-v1 { background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05)), var(--film); }
+/* Flat film black: the white gloss read as a lit plastic key in mono, and a finished shot is a frame, not a button. */
+.tl-clip.is-v1 { background: var(--film); }
 .tl-clip.is-v1.is-draft { background: color-mix(in srgb, var(--c) 7%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 75%, transparent); box-shadow: none; }
 /* Shot, but its footage cannot fill the slot: the assembly will refuse it (scene_too_short). */
 .tl-clip.is-v1.is-short { border: 1.5px dashed var(--tally); box-shadow: none; }
@@ -175,7 +176,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 /* Selected: the clip's own inner edge, drawn on an overlay above the thumbnails and the label, so no state rule can take it away.
    A trimmed or draft V1 clip (.is-v1.is-short / .is-draft, (0,3,0), box-shadow: none) showed no selection at all when the mark was
    the clip's own box-shadow, and the thumbnails (inset 18px 0 0) painted over an inset edge. The edge is white in both themes,
-   because the V1 clips are film-black in both (mono): white is 15.6:1 on the clip's top (white at 14% over #000, about #242424),
+   because the V1 clips are film-black in both (mono): white is 21:1 on the clip (flat #000, no gloss),
    where paper's black --sel would be 1.3:1. Its own black ink 1px inside keeps it apart from a pale picture. Outside the clip: a 2px --sel-soft band, no glow;
    not an outline: that is the keyboard's 3px ring, 2px off the clip, and the band goes while the ring is drawn. */
 .tl-root { --tl-mark: #ffffff; --tl-mark-ink: #000000; }
@@ -199,6 +200,9 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-lb { position: absolute; left: 6px; top: 3px; right: 6px; z-index: 2; font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgb(0 0 0 / 0.6); }
 .tl-clip.is-v1:not(.is-draft) .tl-lb { color: #fff; }
 .tl-dur { position: absolute; left: 6px; bottom: 3px; font-size: 11px; color: var(--dim); }
+/* On a finished V1 clip the duration sits on film black in both themes, where paper's --dim (#545458) is 2.8:1. The label's
+   on-film grey instead: #aeaeb2 is 9.5:1 on #000. A trimmed clip keeps its tally (.is-short), a draft keeps the lane's --dim. */
+.tl-clip.is-v1:not(.is-draft):not(.is-short) .tl-dur { color: #aeaeb2; }
 .tl-wave { position: absolute; left: 0; right: 0; bottom: 2px; width: 100%; height: 60%; }
 .tl-wave path { fill: var(--c); opacity: 0.75; }
 .tl-actor { position: absolute; left: 4px; bottom: -22px; z-index: 6; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; color: #050811; white-space: nowrap; }

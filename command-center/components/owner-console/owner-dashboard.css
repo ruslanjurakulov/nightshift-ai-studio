@@ -119,7 +119,8 @@
     background: var(--oc-rail);
     gap: .38rem;
   }
-  .oc-root[data-dashboard] .oc-side .oc-link { min-height: 34px; font-size: .77rem; }
+  /* 44, not 34: the owner works this rail with a trackpad as often as a mouse, and every press target behind the login is 44. */
+  .oc-root[data-dashboard] .oc-side .oc-link { min-height: 44px; font-size: .77rem; }
   .oc-root[data-dashboard] .oc-brand { min-height: 39px; }
   .oc-root[data-dashboard] .oc-desktop-top {
     min-height: 3.3rem;
@@ -134,7 +135,7 @@
     font-weight: 650;
   }
   .oc-root[data-dashboard] .oc-desktop-top .oc-context svg { color: var(--color-fg); }
-  .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-row { min-height: 36px; }
+  .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-row { min-height: 44px; }
   .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-nm { font-size: .78rem; }
   .oc-root[data-dashboard] .oc-page { padding: .46rem 1.03rem .9rem; }
   .oc-root[data-dashboard] .oc-h1 { font-size: 1.34rem; }
@@ -684,8 +685,9 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  inline-size: 2.12rem;
-  block-size: 2.12rem;
+  /* 2.75rem (44px): at 2.12rem the search, bell and account keys were 34px targets. */
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
   padding: 0;
   border: 1px solid var(--oc-rule);
   border-radius: .54rem;
@@ -959,6 +961,10 @@
   background: var(--oc-panel-glass, var(--oc-surface));
 }
 .oc-detail .g4 .g4-figures > *:nth-child(odd) { background: var(--oc-panel-glass, var(--oc-surface)); }
+/* The app's figure row zeroes the first column's left padding (.g4 .g4-figures > *:first-child, and odd children at
+   data-cols="2", (0,4,0)), which left the owner's first card with its label on the card's edge. A card is padded on all
+   sides; :nth-child(n) is here only to outrank those rules (0,5,0) without !important. */
+.oc-detail .g4 .g4-figures[data-cols] > *:nth-child(n) { margin-top: 0; padding: 12px; }
 .oc-detail .g4 .g4-figures .t-figure { font-size: clamp(1.15rem, 2vw, 1.65rem); }
 .oc-detail .oa {
   --oa-canvas: var(--oc-canvas);

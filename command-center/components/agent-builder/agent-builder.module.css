@@ -106,6 +106,13 @@
 .nudge button{flex:1;min-width:40px;min-height:40px;border:1px solid var(--ds-border-strong);border-radius:8px;background:var(--ds-surface-2);color:var(--ds-text);cursor:pointer;padding:4px;}
 .nudge button:focus-visible{outline:2px solid var(--ds-focus);}
 @media(max-width:540px){.flow{height:480px}}
+/* A phone fits the board at no less than 0.75 (FIT_NARROW), which drew the 40px move keys at 32x30 and Remove at 40x33. At 59px
+   (44 / 0.75) they are 44 on the glass: the four move keys go two by two, so the card stays 220 wide. */
+@media(max-width:540px){
+  .nudge{display:grid;grid-template-columns:1fr 1fr}
+  .nudge button{min-height:59px}
+  .node .nodeRemove{min-width:59px;min-height:59px;margin:-16px -12px -16px 0}
+}
 
 .hiddenInput{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;}
 
