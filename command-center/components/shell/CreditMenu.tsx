@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, History, Plus } from "lucide-react";
+import { ArrowUpRight, History, Wallet } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
@@ -88,7 +88,7 @@ export function CreditMenu({
         data-stale={stale ? "true" : undefined}
         className="shell-pill"
       >
-        {/* The balance as a meter (IDENTITY.md): lit = free to spend, hatched =
+        {/* The balance as a meter (IDENTITY.md): lit = balance after holds, hatched =
             held for running work. The button's name already says the number. */}
         <span aria-hidden className="hidden sm:contents">
           <Meter value={amount} held={account.reserved} segments={8} label={t.shell.creditsMenu} />
@@ -125,7 +125,7 @@ export function CreditMenu({
                 <Timecode value={amount} locale={locale} />
               </span>
               <span className="text-xs text-[var(--color-muted)]">
-                {unit} {t.shell.available}
+                {unit} {t.shell.afterHolds}
               </span>
             </p>
             <Meter
@@ -134,7 +134,7 @@ export function CreditMenu({
               size="lg"
               segments={16}
               label={t.shell.creditsMenu}
-              valueText={`${shown} ${unit} ${t.shell.available}`}
+              valueText={`${shown} ${unit} ${t.shell.afterHolds}`}
             />
             {account.reserved > 0 && (
               <p className="text-xs text-[var(--color-muted)]">
@@ -149,9 +149,9 @@ export function CreditMenu({
           </dl>
 
           <div className="flex flex-col gap-1 border-t border-[var(--color-border)] pt-3">
-            <Link href={path("/credits")} onClick={close} className="btn-primary w-full">
-              <Plus aria-hidden className="size-4" strokeWidth={2.25} />
-              {t.shell.addCredits}
+            <Link href={path("/credits")} onClick={close} className="btn-primary w-full whitespace-normal text-center">
+              <Wallet aria-hidden className="size-4 shrink-0" strokeWidth={2.25} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.shell.viewSpendableCredits}</span>
             </Link>
             <Link href={path("/usage")} onClick={close} className="shell-link justify-between">
               <span className="flex items-center gap-2.5">

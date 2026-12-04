@@ -363,7 +363,7 @@ describe("credit pill and menu", () => {
 
   it("shows the formatted balance and opens a labelled popover with the balance and plan", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
-    const pill = screen.getByRole("button", { name: /1,240 credits available/ });
+    const pill = screen.getByRole("button", { name: /Balance after holds is 1,240 credits/ });
     expect(pill.textContent).toContain("1,240");
     expect(pill.getAttribute("aria-haspopup")).toBe("dialog");
     fireEvent.click(pill);
@@ -375,6 +375,19 @@ describe("credit pill and menu", () => {
     expect(dialog.textContent).toContain("60");
   });
 
+  it.each(["en", "ru", "uz"] as const)("labels unreserved pack credits and links to the usable amount in %s", (locale) => {
+    // With 500 in top-up packs, holdings zero and packs switched off, the account has 500 and a new run can use zero.
+    const t = dictionaries[locale].shell;
+    render(withI18n(<CreditMenu account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const unit = creditUnit(500, locale, t.creditUnit);
+    const open = t.creditsOpen.replace("{n}", "500").replace("{unit}", unit);
+    fireEvent.click(screen.getByRole("button", { name: open }));
+    const menu = within(screen.getByRole("dialog"));
+    expect(menu.getByText(`${unit} ${t.afterHolds}`)).toBeTruthy();
+    expect(menu.getByRole("meter").getAttribute("aria-valuetext")).toBe(`500 ${unit} ${t.afterHolds}`);
+    expect(menu.getByRole("link", { name: t.viewSpendableCredits }).getAttribute("href")?.split("#")[0]).toBe("/chronos/credits");
+  });
+
   it("offers only links to the Credits page — no payment form, no card, no checkout", () => {
     render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
     fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
@@ -382,7 +395,7 @@ describe("credit pill and menu", () => {
     expect(dialog.querySelectorAll("button, form, input, iframe, select, textarea")).toHaveLength(0);
     const hrefs = Array.from(dialog.querySelectorAll("a")).map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(["/chronos/credits", "/chronos/usage"]);
-    expect(within(dialog).getByRole("link", { name: en.shell.addCredits })).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: en.shell.viewSpendableCredits })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: en.shell.usage })).toBeTruthy();
     // Nothing that could open a checkout is even imported.
     const src = readFileSync(path.join(process.cwd(), "components/shell/CreditMenu.tsx"), "utf8");
@@ -500,7 +513,7 @@ describe("shell copy", () => {
       for (const s of strings) expect(s.trim().length, loc).toBeGreaterThan(0);
       expect(strings.join(" ")).not.toMatch(/paddle|stripe|openai|google|eleven|runway|kling|fal\b|replicate/i);
     }
-    expect(dictionaries.ru.shell.addCredits).not.toBe(en.shell.addCredits);
+    expect(dictionaries.ru.shell.viewSpendableCredits).not.toBe(en.shell.viewSpendableCredits);
     expect(dictionaries.uz.shell.gWork).not.toBe(en.shell.gWork);
   });
 });
