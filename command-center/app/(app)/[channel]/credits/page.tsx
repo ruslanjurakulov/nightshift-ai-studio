@@ -233,7 +233,7 @@ export default async function CreditsPage() {
       )}
 
       {!exempt && summaryFailed && (
-        <section id="plans" className="panel flex scroll-mt-7 flex-col gap-2 p-5 sm:p-6" aria-labelledby="plan-title">
+        <section id="plans" tabIndex={-1} className="panel flex scroll-mt-7 flex-col gap-2 p-5 sm:p-6" aria-labelledby="plan-title">
           <h2 id="plan-title" className="t-section">
             {t.plans.panelTitle}
           </h2>

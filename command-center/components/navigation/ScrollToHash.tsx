@@ -40,7 +40,7 @@ export function ScrollToHash() {
       // After the frame, so the router's own scroll (to the top, when it found nothing) has already happened.
       frame = window.requestAnimationFrame(() => {
         el.scrollIntoView({ block: "start" });
-        if (el.tagName === "H1" && el.getAttribute("tabindex") === "-1") el.focus({ preventScroll: true });
+        if (el.getAttribute("tabindex") === "-1") el.focus({ preventScroll: true });
       });
       observer.disconnect();
     };
