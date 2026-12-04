@@ -12,7 +12,7 @@ export const assetDownloadEn = {
   captions: "Subtitles (SRT)",
   webvtt: "Subtitles (WebVTT)",
   /** A film master's "no captions": it has no export, so the export's sentence would name the wrong thing. */
-  noFilmCaptions: "This film has no subtitle file of its own to download.",
+  noFilmCaptions: "This film has no subtitle file to download.",
   checking: "Preparing…",
   newTab: "(opens in a new tab)",
   retry: "Try again",
