@@ -1,14 +1,16 @@
 .brain-hub {
-  --brain-ink: light-dark(#221a36, #f1edff);
-  --brain-muted: light-dark(#5d526e, #bcb3d3);
-  --brain-panel: light-dark(#fff, #17172d);
-  --brain-surface: light-dark(#f5f0ff, #111225);
-  --brain-edge: light-dark(#d7cbe8, #453659);
-  --brain-violet: light-dark(#6635ac, #bd9cff);
-  --brain-green: light-dark(#087452, #53e0ad);
-  --brain-pink: light-dark(#a32e60, #ff97be);
-  --brain-blue: light-dark(#285fbe, #8ebcff);
-  --brain-warn: light-dark(#845300, #ffd083);
+  /* Mono (owner, 4 Dec 2026): the app's black, greys and white. The names keep their jobs; violet, pink and blue are the text
+     colour now, so a panel's lit corner is a faint white, and green and the warning colour remain only where they say a state. */
+  --brain-ink: var(--ds-text);
+  --brain-muted: var(--ds-text-2);
+  --brain-panel: var(--ds-surface-1);
+  --brain-surface: var(--ds-bg);
+  --brain-edge: var(--ds-border);
+  --brain-violet: var(--ds-text);
+  --brain-green: var(--ds-success);
+  --brain-pink: var(--ds-text);
+  --brain-blue: var(--ds-text);
+  --brain-warn: var(--ds-warning);
   --brain-accent: var(--brain-violet);
   display: grid;
   gap: 14px;

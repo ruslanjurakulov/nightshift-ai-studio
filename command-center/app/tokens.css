@@ -291,7 +291,7 @@
    grey (#8e8e93, 4.3:1 on surface-2) to white (13.9:1): that change, not the fill, is the state a reader can see.
 
    Contrast, computed (tests/ds-mono.test.ts):
-   dark  — --ds-text-2, rgb(235 235 245 / 0.6), composited: 6.36 on #000, 5.94 on #1c1c1e, 5.29 on #2c2c2e, 4.58 on #3a3a3c.
+   dark  — --ds-text-2, rgb(235 235 245 / 0.6), composited: 6.36 on #000, 5.95 on #1c1c1e, 5.27 on #2c2c2e, 4.59 on #3a3a3c.
            --ds-muted #98989d: 7.31 / 5.93 / 4.85 (3.95 on #3a3a3c, the pressed/tooltip step, where only --ds-text sits).
            The brief's text-3 (white-grey at 0.30) is 2.3–2.5:1 and fails AA as words, so placeholders and captions use --ds-muted.
            --ds-border-strong #7c7c80 (a field's or key's edge where the boundary matters): 5.05 / 4.09 / 3.35.
@@ -467,8 +467,9 @@
   --ns-act: var(--ds-accent);
   --ns-act-ink: var(--ds-accent);
   --ns-act-soft: var(--ds-accent-soft);
-  --ns-warm: var(--ds-select-soft);
-  --ns-cool: var(--ds-accent-soft);
+  /* The page's warm and cool corner washes (app-redesign.css): none in mono. */
+  --ns-warm: transparent;
+  --ns-cool: transparent;
   --ns-hover: var(--ds-hover);
   --ns-select: var(--ds-select-soft);
   --ns-scrim: var(--ds-scrim);
@@ -509,6 +510,8 @@
   --glow-primary: transparent;
   --atmos-1: transparent;
   --atmos-2: transparent;
+  /* The night footage behind the app (NeuralBackdrop): the ground is flat black in mono. */
+  --backdrop-video-display: none;
   --backdrop-glow: none;
   --cta-sheen: none;
   --cta-glow: none;
