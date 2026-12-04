@@ -3543,6 +3543,7 @@ export const uz: Dictionary = {
     copied: "Nusxalandi",
     copyFailed: "Nusxalab boʻlmadi. Havolani bosib turing va qoʻlda nusxalang.",
     share: "Ulashish",
+    shareFailed: "Havolani ulashib boʻlmadi. Uni nusxalab yuborishingiz mumkin.",
     telegram: "Telegram",
     shareText: "Men Nightshift’da video qilaman. Mening havolam orqali qoʻshiling:",
     statsLabel: "Sizning takliflaringiz",
