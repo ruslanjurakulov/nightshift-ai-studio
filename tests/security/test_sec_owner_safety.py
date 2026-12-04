@@ -28,8 +28,8 @@ from psycopg import sql
 from sec_db import ANON, SERVICE, REPO, Session, as_superuser, take_off_0233
 
 MIGRATION = REPO / "supabase" / "migrations" / "0107_owner_safety.sql"
-FINANCE_MFA = REPO / "supabase" / "migrations" / "0256_legacy_finance_mfa.sql"
-FINANCE_MFA_ROLLBACK = REPO / "docs" / "sql" / "rollback_0256_legacy_finance_mfa.sql"
+FINANCE_MFA = REPO / "supabase" / "migrations" / "0271_legacy_finance_mfa.sql"
+FINANCE_MFA_ROLLBACK = REPO / "docs" / "sql" / "rollback_0271_legacy_finance_mfa.sql"
 GOOD = "A reason that is long enough"
 
 OWNER_FUNCTIONS = {  # name -> a call with harmless arguments
@@ -451,6 +451,87 @@ def test_the_legacy_finance_gate_replay_and_rollback(conn):
         t.conn.execute("\n".join(line for line in rollback.splitlines() if line.strip() not in ("begin;", "commit;")))
         assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(0,)]
         assert "admin_aal_ok" not in t.sup("select prosrc from pg_proc where oid = 'public.grant_credits(uuid,numeric,text)'::regprocedure")[0][0]
+        # The rollback's own end-state check and the forward drift guard agree on 0020's body: 0271 applies again on top of it.
+        t.conn.execute(FINANCE_MFA.read_text(encoding="utf-8"))
+        assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(3,)]
+
+
+def finance_verify_block() -> str:
+    """0271's commented Verify query, uncommented, exactly as an owner would paste it."""
+    text = FINANCE_MFA.read_text(encoding="utf-8")
+    block = text[text.index("-- Verify (the SQL editor"):].splitlines()[1:]
+    return "\n".join(line[len("--   "):] for line in block if line.startswith("--   "))
+
+
+def test_the_legacy_finance_verify_block_reads_true_in_the_lab(conn):
+    # The fingerprints in the header and the Verify block are the live body's, not a guess.
+    with tx(conn) as t:
+        row = t.sup(finance_verify_block())[0]
+        assert len(row) == 4 and all(v is True for v in row), row
+
+
+def test_the_legacy_finance_migration_refuses_a_grant_credits_it_did_not_expect(conn):
+    # A later file that changed grant_credits must not be silently overwritten with 0020's body plus a gate.
+    with tx(conn) as t:
+        t.sup("create or replace function public.grant_credits(p_org uuid, p_amount numeric, p_note text default null) "
+              "returns numeric language sql security definer set search_path = public, pg_temp as $$ select 0::numeric $$")
+        out = t.s.run(FINANCE_MFA.read_text(encoding="utf-8"))
+        assert not out.ok and "neither 0020's body nor 0271's" in out.error, out
+        rollback = FINANCE_MFA_ROLLBACK.read_text(encoding="utf-8")
+        out = t.s.run("\n".join(ln for ln in rollback.splitlines() if ln.strip() not in ("begin;", "commit;")))
+        assert not out.ok and "neither 0271's body nor 0020's" in out.error, out
+
+
+def test_the_legacy_finance_migration_refuses_when_the_permissive_price_policies_are_gone(conn):
+    # Restrictive policies alone admit no row: applied over a table without 0020's write policies the price list would just close.
+    with tx(conn) as t:
+        t.sup("drop policy credit_prices_update on public.credit_prices")
+        out = t.s.run(FINANCE_MFA.read_text(encoding="utf-8"))
+        assert not out.ok and "three permissive write policies" in out.error, out
+
+
+def test_rolling_back_0107_alone_stops_while_0271_uses_its_gate(conn):
+    # rollback_0107 says to take 0271 out first; without that it must fail whole, never leave a policy calling a missing function.
+    body = re.sub(r"(?m)^(begin|commit);$", "", (REPO / "docs" / "sql" / "rollback_0107_owner_safety.sql").read_text(encoding="utf-8"))
+    with tx(conn) as t:
+        roster_open(t)
+        out = t.s.run(body)
+        assert not out.ok and out.sqlstate == "2BP01", out  # dependent_objects_still_exist
+        assert t.sup("select to_regprocedure('public.admin_aal_ok()') is not null") == [(True,)]
+
+
+def test_with_the_gate_on_a_non_administrator_still_gets_the_role_refusal_not_the_mfa_answer(conn, sc):
+    with tx(conn) as t:
+        gate_on(t)
+        factors(t, sc.alice.actor, 2)
+        before = balance(t, sc.alice.org)
+        for extra, aal in ((None, None), (aal2(1), "aal2")):
+            out = t.as_(sc.alice.actor, extra=extra, aal=aal).run("select public.grant_credits(%s, 1, 'self')", [sc.alice.org])
+            assert not out.ok and out.sqlstate == "42501" and out.error == "only a platform owner or admin may grant credits", out
+        assert balance(t, sc.alice.org) == before
+
+
+def test_a_refused_legacy_grant_names_the_remedy(conn, sc):
+    with tx(conn) as t:
+        gate_on(t)
+        factors(t, sc.operator, 2)
+        t.as_(sc.operator)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege) as refused:
+            with t.conn.transaction():
+                t.conn.execute("select public.grant_credits(%s, 1, 'aal1')", [sc.bob.org])
+        assert refused.value.diag.message_primary == "mfa_required"
+        assert "authenticator code" in (refused.value.diag.message_hint or "")
+
+
+def test_with_the_gate_on_an_aal1_administrator_still_reads_the_price_list(conn, sc):
+    # Only the writes ask the gate: the Credits page still renders for a password-only administrator.
+    with tx(conn) as t:
+        gate_on(t)
+        factors(t, sc.operator, 2)
+        everything = t.sup("select count(*) from public.credit_prices")[0][0]
+        assert everything > 0
+        assert t.as_(sc.operator).value("select count(*) from public.credit_prices") == everything
+        assert t.as_(sc.operator).value("select public.admin_aal_ok()") is False
 
 
 def test_the_owner_function_family_only_reads_with_the_gate_off(conn, sc):

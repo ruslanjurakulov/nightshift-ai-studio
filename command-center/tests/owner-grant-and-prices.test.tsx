@@ -197,6 +197,46 @@ describe("CreditPricesEditor", () => {
     expect(h.toast).not.toHaveBeenCalled();
   });
 
+  it("a zero-row delete refused by the database MFA gate asks for a fresh code, not a different account", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    h.rpc.mockResolvedValueOnce({ data: false, error: null });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(h.rpc).toHaveBeenCalledWith("admin_aal_ok");
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerRpc.err.mfa_required);
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a delete whose row count did not come back is not called a success or a refusal", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: null, status: 200 });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.serverError);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [false, en.ownerRpc.err.mfa_required],
+    [true, en.ownerTruth.forbidden],
+  ])("a price save refused by row-level security names the remedy the gate gives (admin_aal_ok %s)", async (aalOk, text) => {
+    h.upsert.mockResolvedValueOnce({
+      error: { code: "42501", message: 'new row violates row-level security policy for table "credit_prices"' },
+      status: 403,
+    });
+    h.rpc.mockResolvedValueOnce({ data: aalOk, error: null });
+    show();
+    fireEvent.change(screen.getByPlaceholderText(en.credits.unitPh), { target: { value: "video_minute" } });
+    fireEvent.change(screen.getByPlaceholderText(en.credits.ratePh), { target: { value: "21" } });
+    fireEvent.change(screen.getByPlaceholderText(en.credits.marginPh), { target: { value: "2" } });
+    await tap(screen.getByRole("button", { name: en.credits.savePrice }));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceSaveConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(text);
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+
   it("saving shows old → new for the rate and the charge, writes only on confirm, and once on a double tap", async () => {
     let done: (v: { error: null }) => void = () => {};
     h.upsert.mockImplementation(() => new Promise((r) => (done = r)));

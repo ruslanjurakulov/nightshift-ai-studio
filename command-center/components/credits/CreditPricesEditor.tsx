@@ -93,6 +93,17 @@ export function CreditPricesEditor({
     return unitMeaning(u, t.credits.unitMeaning, unitMeanings) ?? u;
   }
 
+  /**
+   * A refused direct write, in words that name the fix. With 0107's database gate on, 0271's restrictive policies refuse a
+   * password-only administrator's price write, and row-level security only says "not allowed" (a refused delete removes nothing
+   * and says nothing at all). Re-typing the authenticator code fixes that and nothing else does, so ask the gate itself; when the
+   * question cannot be answered the plain refusal stands rather than a guess.
+   */
+  async function refusalText(supabase: NonNullable<ReturnType<typeof createClient>>): Promise<string> {
+    const { data, error: e } = await supabase.rpc("admin_aal_ok");
+    return !e && data === false ? t.ownerRpc.err.mfa_required : t.ownerTruth.forbidden;
+  }
+
   async function save() {
     if (busy) return;
     if (rpc) return saveViaServer(rpc.maxRatio);
@@ -128,7 +139,10 @@ export function CreditPricesEditor({
       run: async () => {
         const { error: e, status } = await supabase.from("credit_prices").upsert(row, { onConflict: "unit" });
         if (e?.code === DATED_PRICE_SQLSTATE) return t.ownerRpc.err.dated_price_scheduled;
-        return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
+        if (!e) return true;
+        const kind = supabaseFailureKind(e, status);
+        if (kind === "forbidden") return refusalText(supabase);
+        return operatorFailureText(t, { kind, data: {} }, t.ownerTruth.serverError);
       },
     });
     setBusy(false);
@@ -159,9 +173,16 @@ export function CreditPricesEditor({
       successMessage: fmt(t.ownerSafety.priceDeleted, { name }),
       run: async () => {
         const { error: e, status, count } = await supabase.from("credit_prices").delete({ count: "exact" }).eq("unit", p.unit);
-        if (e) return operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError);
-        // A row filtered out by RLS can answer successfully without deleting anything.
-        return count === 1 ? true : t.ownerTruth.forbidden;
+        if (e) {
+          const kind = supabaseFailureKind(e, status);
+          if (kind === "forbidden") return refusalText(supabase);
+          return operatorFailureText(t, { kind, data: {} }, t.ownerTruth.serverError);
+        }
+        if (count === 1) return true;
+        // Row-level security refuses a delete by matching no row, with no error: zero rows is a refusal, not a success.
+        // No count at all is an answer we did not get, so it is not called either.
+        if (count === 0) return refusalText(supabase);
+        return t.ownerTruth.serverError;
       },
     });
     setBusy(false);

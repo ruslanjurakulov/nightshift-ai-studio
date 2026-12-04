@@ -3600,13 +3600,29 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
-## 0256 — Database MFA for legacy credit grants and price writes
+## 0271 — Database MFA for legacy credit grants and price writes
 
-`grant_credits` and the `credit_prices` write policies use 0107's `admin_aal_ok()` for signed-in administrators.
-With the database gate enabled, an enrolled administrator needs `aal2` and a current authenticator code under
-0107's freshness rules. The switch and enrolment rules remain in [Admin MFA](security/ADMIN_MFA.md).
-The trusted service-key and SQL-editor grant path keeps its existing privileges. Accepted writes continue to use
-the credit ledger and the price history and security-event triggers.
-
-Apply 0256 in one transaction after 0020, 0084 and 0107. Apply [the rollback](sql/rollback_0256_legacy_finance_mfa.sql)
-before rolling back 0107. The PostgreSQL coverage is in `tests/security/test_sec_owner_safety.py`.
+- **Why.** With 0107's database gate on, the owner functions refused a password-only (`aal1`) administrator, but the two
+  writes the Credits page still makes straight from the browser did not: `grant_credits` (0020, uncapped) and the
+  `credit_prices` insert/update/delete policies asked only `is_platform_admin()` (BR-S-026).
+- **Change.** `grant_credits` keeps 0020's body with one added check after the role check: a signed-in administrator is
+  refused `mfa_required` (SQLSTATE 42501, the remedy in HINT) unless `admin_aal_ok()`. The trusted path (service key, SQL
+  editor) never asks the gate, and a non-administrator still gets 0020's refusal first. `credit_prices` gets three
+  RESTRICTIVE policies for `authenticated` (`credit_prices_insert_mfa`, `_update_mfa`, `_delete_mfa`); 0020's permissive
+  policies still decide who may write, these add how fresh the second factor must be. The owner functions and the service
+  key bypass row-level security and are unaffected. Reads are untouched.
+- **Dormant until the gate is on.** With `admin_aal2_required` false (the default until `enable_admin_mfa()`) nothing changes.
+  0107's lockout rules are kept: an account with no verified factor is never refused, and the break-glass
+  (`update public.owner_security_settings set admin_aal2_required = false;` in the SQL editor) is not gated.
+- **The Credits page.** A refused legacy grant reads "type your authenticator code again". A refused price save or delete
+  (row-level security only says "not allowed", and a refused delete removes zero rows without an error) asks
+  `admin_aal_ok()` and shows the same remedy when the gate is the reason.
+- **Apply** in one transaction after 0020, 0107 (and 0018). The file refuses, changing nothing, when `grant_credits` is
+  neither 0020's body nor 0271's (drift guard) or when 0020's three permissive write policies are missing. Its Verify
+  query reads true on every column.
+- **Rollback.** [rollback_0271](sql/rollback_0271_legacy_finance_mfa.sql) puts 0020's body back and drops the three policies,
+  with the same drift guard. Run it before `rollback_0107_owner_safety.sql`: while 0271's policies use `admin_aal_ok()`,
+  0107's rollback fails at that drop and commits nothing.
+- **Tests.** `tests/security/test_sec_owner_safety.py` (the gate table for grants and price writes, the trusted paths, a
+  non-administrator's refusal, the HINT, reads, replay, both drift refusals, the Verify block, the rollback order),
+  `command-center/tests/owner-grant-and-prices.test.tsx`.
