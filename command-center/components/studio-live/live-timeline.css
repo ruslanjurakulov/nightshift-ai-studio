@@ -1,6 +1,6 @@
 .lt-root {
   --lt-label-width: 108px;
-  --lt-accent: var(--ll-accent, #408cf0);
+  --lt-accent: var(--ll-accent, var(--ds-accent));
   min-width: 0;
   container-type: inline-size;
   color: var(--text);
@@ -102,12 +102,16 @@
 
 button.lt-piece { cursor: pointer; }
 .lt-piece[data-state="pending"], .lt-piece[data-state="skipped"], .lt-piece[data-state="unknown"] { --lt-piece-color: var(--dim); }
-.lt-piece[data-state="working"], .lt-piece[data-state="retried"] { --lt-piece-color: var(--caution, #bd7a13); }
-.lt-piece[data-state="failed"] { --lt-piece-color: var(--ns-fail, #d05163); }
-.lt-audio .lt-piece[data-state="landed"] { --lt-piece-color: #348568; }
-.lt-music { --lt-piece-color: #9868d7; }
+/* Mono: working is the text colour (the machine's), a retry the warning colour, a failure the danger colour; each piece also
+   says its state in its label. Audio and music are the media grey: their rows are labelled, so type is never hue alone.
+   (The failure rule read an --ns-fail that no file declares, so it always fell back to a fixed red.) */
+.lt-piece[data-state="working"] { --lt-piece-color: var(--run, var(--ds-text)); }
+.lt-piece[data-state="retried"] { --lt-piece-color: var(--caution, var(--ds-warning)); }
+.lt-piece[data-state="failed"] { --lt-piece-color: var(--tally, var(--ds-danger)); }
+.lt-audio .lt-piece[data-state="landed"] { --lt-piece-color: var(--p-audio, var(--ds-type-audio)); }
+.lt-music { --lt-piece-color: var(--p-audio, var(--ds-type-audio)); }
 .lt-piece[data-planned="true"], .lt-piece[data-basis="requested"] { border-style: dashed; }
-/* Chosen: the selection lime as the piece's inner edge (1-3px in from the border edge). A ring outside a piece would be cut by
+/* Chosen: the selection colour as the piece's inner edge (1-3px in from the border edge). A ring outside a piece would be cut by
    the scroller (.lt-scroll clips) and run under the sticky track label at the start, so the keyboard's ring sits inside, 4-6px
    in: a 1px gap from the edge, so the two differ by shape, and at most 1px into the text box (it starts 5px in). It stays 2px: a 3px
    ring would have to reach 7px in, 2px over the text. */

@@ -65,12 +65,12 @@
   align-items: flex-start;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 1px solid #a16207;
+  border: 1px solid var(--ds-warning);
   border-radius: 0.8rem;
   background: var(--color-panel);
   font-size: 0.9rem;
 }
-.ns-ai-problem-ic { flex-shrink: 0; margin-top: 0.2rem; color: #fbbf24; }
+.ns-ai-problem-ic { flex-shrink: 0; margin-top: 0.2rem; color: var(--ds-warning); }
 /* In the status slot, which is already framed: no second border inside it (Pixel minor on the age state). */
 .ns-ai-problem--bare { padding: 0; border: 0; background: none; }
 

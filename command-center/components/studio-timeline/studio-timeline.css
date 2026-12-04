@@ -75,7 +75,7 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-screen[data-empty] { position: static; overflow: visible; }
 @container (max-height: 150px) { .tl-draftscreen span { display: none; } }
 .tl-video, .tl-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--film); }
-.tl-draftscreen { position: absolute; inset: 14px; display: grid; place-content: center; gap: 6px; text-align: center; border: 1.5px dashed color-mix(in srgb, var(--t-video) 55%, transparent); border-radius: 10px; color: #c9d6ee; padding: 12px; }
+.tl-draftscreen { position: absolute; inset: 14px; display: grid; place-content: center; gap: 6px; text-align: center; border: 1.5px dashed color-mix(in srgb, var(--t-video) 55%, transparent); border-radius: 10px; color: #ffffff; padding: 12px; }
 .tl-draftscreen.is-shot { border-style: solid; border-color: var(--rule); }
 .tl-draftscreen span { font-size: 13px; color: rgb(235 235 245 / 0.6); }
 .tl-sc { position: absolute; left: 10px; top: 10px; padding: 2px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 12px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

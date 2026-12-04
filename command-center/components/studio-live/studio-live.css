@@ -25,7 +25,7 @@
 .lv-board .lv-card { pointer-events: all; cursor: pointer; }
 .lv-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; font-size: 14px; }
 .lv-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lv-card.is-working { position: relative; overflow: hidden; border-color: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent), 0 0 18px -6px var(--run-glow); transform: translateY(-1px); }
+.lv-card.is-working { position: relative; overflow: hidden; border-color: var(--run); box-shadow: 0 0 0 3px color-mix(in srgb, var(--run) 22%, transparent); transform: translateY(-1px); }
 /* Working: a slow light sweep over the card, driven only by the real status class. */
 .lv-card.is-working::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--run) 18%, transparent) 50%, transparent 70%);

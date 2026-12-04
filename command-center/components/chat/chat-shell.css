@@ -227,7 +227,7 @@
 .chat-input:focus, .chat-input:focus-visible { outline: none; }
 .chat-counter { align-self: center; font-size: 0.75rem; color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .chat-counter:empty { display: none; }
-.chat-counter[data-full] { color: #ffd60a; font-weight: 600; }
+.chat-counter[data-full] { color: var(--ds-warning); font-weight: 600; }
 .chat-send {
   display: inline-grid;
   place-items: center;

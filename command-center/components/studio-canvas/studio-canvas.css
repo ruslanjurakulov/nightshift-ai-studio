@@ -1,8 +1,9 @@
 /*
  * Nightshift Studio's canvas. Ported from docs/studio/prototype/studio-canvas-prototype.html: the same rules under a
  * `cv-` prefix (the app already has `.node`, `.seg`, `.pill`…), with its tokens at the top of this file, scoped to the Studio.
- * White light = the machine is working, a white edge on a grey capsule = a person's mark (mono, 4 Dec 2026; the token names still say violet and amber: same jobs);
- * light is emitted only by real state (a wire glows only while a node on it is working). Fixed chrome is layout, never laid over the work: the deck is its own row, the map keeps a
+ * Mono (4 Dec 2026): working and chosen are the same white, so they are told apart by SHAPE, never by hue: working is a wire's moving
+ * dashes (.cv-flowline), a breathing lamp with its word and a travelling edge on a working tile; chosen is the selection ring on a
+ * grey capsule (.is-sel). Nothing glows (the token names still say violet and amber: same jobs). Fixed chrome is layout, never laid over the work: the deck is its own row, the map keeps a
  * corner that Fit leaves empty, and the Library is glass over the board's edge so the board keeps its width.
  */
 
@@ -11,8 +12,8 @@
    Studio's surfaces (the canvas, its bar, its rail, and `.cv-tok`: what the canvas portals over the app). They live here, not
    in app/globals.css, whose theme tests count each app token's declarations.
    Mono (owner, 4 Dec 2026): every name points at the app's --ds-* roles, so the canvas is the same black, greys and white as
-   the rest of the signed-in app and follows its light theme with no block of its own here. "Working" is white light on a
-   wire, "chosen" a white edge on a grey capsule; colour is left to success, warning and danger, each with its words. */
+   the rest of the signed-in app and follows its light theme with no block of its own here. "Working" is a wire's moving dashes,
+   "chosen" the selection ring on a grey capsule (shape, not hue); colour is left to success, warning and danger, each with its words. */
 .cv-root,
 .cv-appbar,
 .cv-rail,
@@ -83,8 +84,8 @@
   --ns-act-ink: var(--violet-ink);
   --ns-act-soft: var(--violet-soft);
   --ns-focus: var(--ds-focus);
-  --ns-lit-edge: var(--run-glow);
-  --ns-lit-glow: var(--run-glow);
+  --ns-lit-edge: var(--ds-accent-solid);
+  --ns-lit-glow: transparent;
   --ns-console: var(--console);
   --ns-key: var(--key);
   --ns-key-hi: var(--key-hi);
@@ -365,16 +366,16 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 .cv-strip b { color: var(--text); font-weight: 600; }
 .cv-strip-warn { color: var(--caution); }
 
-/* lamps: a filled lamp for a real state, a ring for idle, violet breathing only while a job works */
+/* lamps: a filled lamp for a real state, a ring for idle, breathing only while a job works; each beside its word, no glow */
 .cv-lampw { display: inline-flex; align-items: center; gap: 7px; min-width: 0; color: var(--dim); }
 .cv-lamp-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-lamp { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--lamp-off); }
-.cv-lamp.is-ok { background: var(--go); box-shadow: 0 0 8px color-mix(in srgb, var(--go) 60%, transparent); }
-.cv-lamp.is-run { background: var(--run); box-shadow: 0 0 10px var(--run-glow); }
+.cv-lamp.is-ok { background: var(--go); }
+.cv-lamp.is-run { background: var(--run); }
 .cv-lamp.is-live { animation: cv-breathe 1.6s ease-in-out infinite alternate; }
 .cv-lamp.is-fail { background: var(--tally); }
-/* --amber is the canvas's lime (line 32), the selection's colour: a warning, a step that needs a person, and a drag in progress
-   take their own colours, so lime on the canvas only ever means "a person chose this". */
+/* --amber is the canvas's selection colour (the tokens above): a warning, a step that needs a person, and a drag in progress
+   take their own shapes and colours, so the selection colour on the canvas only ever means "a person chose this". */
 .cv-lamp.is-warn { background: transparent; border: 2px solid var(--ds-warning); }
 .cv-lamp.is-idle { background: transparent; border: 2px solid var(--lamp-off); }
 @keyframes cv-breathe { from { opacity: 0.55; } to { opacity: 1; } }
@@ -403,19 +404,8 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
   background: var(--nebula);
   opacity: 0.7;
 }
-/* While something is actually working, the top of the board glows violet. */
-.cv-stage::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 220px;
-  z-index: 1;
-  pointer-events: none;
-  background: radial-gradient(60% 100% at 50% 0%, var(--violet-light), transparent 70%);
-  opacity: calc(var(--busy) * 0.5);
-  transition: opacity var(--d-scene) var(--ease);
-}
-.cv-stage.is-busy { --busy: 1; }
+/* While something works the board does not glow (mono): the working wire's moving dashes, the node's breathing lamp and its
+   status words beside it (parts.tsx Lamp) say so. .is-busy stays on the stage for tests and tools that read it. */
 .cv-stage[data-hand="true"] { cursor: grab; }
 .cv-stage[data-panning="true"] { cursor: grabbing; }
 .cv-flowboard { position: absolute !important; inset: 0; z-index: 0; background: transparent !important; }
@@ -468,14 +458,14 @@ main:has([data-studio-canvas]) > .app-geo-credit p { font-size: 11px; line-heigh
 }
 .cv-node:focus-visible { outline: 3px solid var(--ds-focus); outline-offset: 3px; }
 .cv-node.s-working,
-.cv-node.s-queued { box-shadow: 0 0 0 1px var(--violet-light), 0 26px 50px -16px var(--violet-light), var(--lift-2); }
+.cv-node.s-queued { box-shadow: 0 0 0 1px var(--violet-light), var(--lift-2); }
 .cv-node.s-failed { border-color: color-mix(in srgb, var(--tally) 60%, transparent); }
 .cv-node.s-needs { border-color: color-mix(in srgb, var(--ds-warning) 70%, transparent); }
 .cv-node.s-closed { opacity: 0.78; }
-/* Selected: a person's mark, the app's one selection lime (--ds-focus, app/tokens.css; SYSTEM.md §4): the card's own edge,
-   a soft band and the select glow. The focus ring is drawn outside it with a gap, so the two differ by shape. */
+/* Selected: a person's mark, the app's selection colour (--ds-focus, app/tokens.css; SYSTEM.md §4): the card's own edge and a
+   soft band. The focus ring is drawn outside it with a gap, so the two differ by shape. */
 .cv-node.is-sel { border-color: var(--ds-focus); box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--ds-glow-select), var(--lift-2); }
-.cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), 0 26px 50px -16px var(--violet-light); }
+.cv-node.is-sel.s-working { box-shadow: 0 0 0 1px var(--ds-focus), 0 0 0 6px var(--ds-select-soft), var(--lift-2); }
 .cv-node.is-dragging { z-index: 5; cursor: grabbing; box-shadow: 0 0 0 1px var(--ds-accent), var(--lift-3); }
 .cv-node.is-drop { border-color: var(--ds-accent); outline: 2px dashed var(--ds-accent); outline-offset: 4px; }
 /* The title bar is the handle. */
@@ -1071,7 +1061,7 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 }
 .cv-fcard.is-sel { border-color: var(--ds-focus); box-shadow: var(--ds-glow-select); }
 .cv-fcard.s-working,
-.cv-fcard.s-queued { box-shadow: 0 0 0 1px var(--violet-light), 0 10px 26px -12px var(--violet-light); }
+.cv-fcard.s-queued { box-shadow: 0 0 0 1px var(--violet-light); }
 .cv-fcard.s-failed { border-color: color-mix(in srgb, var(--tally) 60%, transparent); }
 .cv-fcard .cv-lampw { align-items: flex-start; }
 .cv-fcard .cv-lamp { margin-top: 4px; }
@@ -1303,23 +1293,23 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 .cv-tok,
 .cv-appbar,
 .cv-rail {
-  /* The design system's type colours (docs/design/SYSTEM.md, S5's --ds-type-*), with its values as the fallback until those tokens
-     load here. Behind the login they are one grey (mono): a lane says its type in words, never by hue alone. */
-  --ln-video: var(--ds-type-video, #ff4fa3);
-  --ln-video-ink: #2a0016;
-  --ln-audio: var(--ds-type-audio, #3dff8a);
-  --ln-audio-ink: #04210f;
+  /* The design system's type colours (docs/design/SYSTEM.md, --ds-type-*). Behind the login they are one grey (mono): a lane
+     says its type in words, never by hue alone. Black words on the grey pill (8.4:1 on #aeaeb2). */
+  --ln-video: var(--ds-type-video);
+  --ln-video-ink: #000000;
+  --ln-audio: var(--ds-type-audio);
+  --ln-audio-ink: #000000;
   --ln-ground: color-mix(in srgb, var(--film) 55%, var(--console));
   /* A key's or a dock's edge (WCAG 1.4.11, 3:1): the app's --ds-border-strong (mono #7c7c80: 5.05:1 on #000, 4.09:1 on
      #1c1c1e, 3.35:1 on #2c2c2e); the hairline --rule (1.2:1) stays for dividers, which are not controls. */
   --edge: var(--ds-border-strong);
 }
 :root[data-theme="light"] :is(.cv-root, .cv-tok, .cv-appbar, .cv-rail) {
-  --ln-video: var(--ds-type-video, #b0105f); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio, #076b36); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
+  --ln-video: var(--ds-type-video); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) :is(.cv-root, .cv-tok, .cv-appbar, .cv-rail) {
-    --ln-video: var(--ds-type-video, #b0105f); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio, #076b36); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
+    --ln-video: var(--ds-type-video); --ln-video-ink: #ffffff; --ln-audio: var(--ds-type-audio); --ln-audio-ink: #ffffff; --ln-ground: var(--console); --edge: var(--ds-border-strong);
   }
 }
 /* The translated dock key pushed the page sideways when Nightshift AI narrowed the board. */
@@ -1583,10 +1573,9 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
   pointer-events: none;
 }
 @keyframes cv-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-/* Just wired: the pill grows in from its start, with a short glow in its track's colour. */
-.cv-pill.is-new { transform-origin: left center; animation: cv-seg-in 520ms var(--ease) both, cv-seg-glow 1200ms ease-out both; }
+/* Just wired: the pill grows in from its start (no glow in mono). */
+.cv-pill.is-new { transform-origin: left center; animation: cv-seg-in 520ms var(--ease) both; }
 @keyframes cv-seg-in { from { opacity: 0; transform: scaleX(0.4); } to { opacity: 1; transform: none; } }
-@keyframes cv-seg-glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ln) 70%, transparent); } 40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ln) 35%, transparent), 0 0 22px 2px color-mix(in srgb, var(--ln) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .cv-lane-empty { position: absolute; left: 20px; right: 20px; top: calc(var(--ruler-h) + var(--tv-h) / 2); margin: 0; transform: translateY(-50%); color: var(--dim); font-size: 13px; pointer-events: none; }
 /* The card's name, flying from the card to where its segment lands (portalled; JS skips it under reduced motion). */
 .cv-fly {
@@ -1674,17 +1663,5 @@ textarea.cv-inp { min-height: 96px; resize: vertical; line-height: 1.45; }
 @keyframes cv-finish-in { from { opacity: 0; } }
 @keyframes cv-result-in { from { opacity: 0; scale: 1.04; filter: blur(6px); } }
 
-/* The empty studio: the first question sits on a slow wash of the machine's blue through the media hues (AnimatedGradient). */
-.cv-empty-glow {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  translate: -50% -55%;
-  width: min(820px, 92%);
-  aspect-ratio: 16 / 9;
-  border-radius: 50%;
-  filter: blur(64px);
-  opacity: 0.7;
-  pointer-events: none;
-}
+/* The empty studio: the first question sits on the flat ground (mono: no wash behind it). */
 .cv-empty > .cv-ecard { position: relative; }
