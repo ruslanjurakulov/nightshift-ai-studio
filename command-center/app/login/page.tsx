@@ -11,6 +11,7 @@ import { GoogleButton } from "@/components/auth/GoogleButton";
 import { useGoogleEnabled } from "@/components/auth/google-enabled-context";
 import { safeLoginReturn, studioNext } from "@/lib/safe-redirect";
 import { clearAllDrafts } from "@/lib/create-draft";
+import { clearAllResearchDrafts } from "@/lib/brain/research-draft";
 import { applyPendingHandle, type HandleClient } from "@/lib/handles";
 import { retryInviteJoin } from "@/lib/friend-invites";
 import { FORGOT_PASSWORD_PATH } from "@/lib/public-paths";
@@ -39,6 +40,7 @@ export default function LoginPage() {
   // Whoever arrives here — signed out, session expired, or switching accounts — leaves no create draft behind in this tab.
   useEffect(() => {
     clearAllDrafts();
+    clearAllResearchDrafts();
   }, []);
 
   // /auth/callback sends a failed confirmation link here with a fixed code.

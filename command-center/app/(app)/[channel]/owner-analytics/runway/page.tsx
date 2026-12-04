@@ -1,5 +1,6 @@
-import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
+import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
+import { Bars } from "@/components/owner-analytics/DrillChart";
 import { RunwayVolume } from "@/components/owner-analytics/RunwayVolume";
 import { RetryButton } from "@/components/owner-analytics/Controls";
 import { readRunway } from "@/lib/server/owner-runway";
@@ -35,8 +36,27 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
 
   return (
     <HubFrame ctx={ctx} section="runway">
-      <p className="oa-note">{fill(d.runwayAsOf, { when: tashkentDateTime(new Date(nowMs).toISOString()) })} · {d.runwayMethod}</p>
-      <p className="oa-note">{d.runwayFromNow}</p>
+      <p className="oa-note">{fill(d.runwayAsOf, { when: tashkentDateTime(new Date(nowMs).toISOString()) })} · {d.runwayFromNow}</p>
+      {rows.length > 0 && (
+        <>
+          <div className="oa-grid-kpi">
+            <Kpi label={d.runwayProviders} value={rows.length} format={n$} ctx={ctx} />
+            <Kpi label={d.runwayLow} value={low.length} format={n$} ctx={ctx} />
+            <Kpi label={d.runwayEmpty} value={empty.length} format={n$} ctx={ctx} />
+          </div>
+          <div className="oa-cols">
+            <section className="oa-card">
+              <h2>{d.runwayLeft}</h2>
+              <Bars unit="usd" data={rows.map((r) => ({ key: r.id, label: r.name, value: r.left }))} />
+            </section>
+            <section className="oa-card">
+              <h2>{d.runwayBurn7d}</h2>
+              <Bars unit="usd" data={rows.map((r) => ({ key: r.id, label: r.name, value: r.perDay7d }))} />
+            </section>
+          </div>
+        </>
+      )}
+      <p className="oa-note">{d.runwayMethod}</p>
       {empty.length > 0 && (
         <p className="oa-note" data-tone="warn" role="status">
           {fill(d.runwayEmptyNote, { names: empty.join(", ") })}
