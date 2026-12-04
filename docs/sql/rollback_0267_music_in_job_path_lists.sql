@@ -1,4 +1,4 @@
--- rollback_0250_music_in_job_path_lists.sql — takes migration 0250 (music known to sellable_models, on the web only) out again.
+-- rollback_0267_music_in_job_path_lists.sql — takes migration 0267 (music known to sellable_models, on the web only) out again.
 -- OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent.
 --
 -- WHAT COMES BACK: 0192's sellable_models and 0188's api_creative_model_ok (861978aa7b3d2d072433a9f6f8d7e857 comment-cut,
@@ -8,8 +8,8 @@
 --   candidates), a routed music job's worker failover raises 22023, and the API answers a music call invalid_params. An exact
 --   Studio music job is quoted, held and run as before (that path prices through creative_price, which 0228 owns).
 -- WHAT IS KEPT: everything else. 0228's checks and functions, the grants (authenticated and service_role, as 0192's), every row.
--- WHAT IT DOES: 0. REFUSES (changes nothing) if sellable_models is neither 0250's body nor 0192's, or api_creative_model_ok neither
---   0250's nor 0188's (a later file changed it: take that out first). 1. REFUSES, naming them, while any music model is beta or ga:
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if sellable_models is neither 0267's body nor 0192's, or api_creative_model_ok neither
+--   0267's nor 0188's (a later file changed it: take that out first). 1. REFUSES, naming them, while any music model is beta or ga:
 --   with it on sale, the rollback would bring back the dead end above (routed quotes find nothing, the worker's failover raises
 --   22023). Take them off sale (availability hidden) first. 2. Puts both earlier bodies back. 3. Asserts the end state.
 -- EMERGENCY PROCEDURE, in this order and never the other way round (Atlas, 28 Nov):
@@ -32,12 +32,12 @@ begin
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.sellable_models(text, text)');
   if h is null or h <> all (array['58c81cd592628820d3bd348353e6a5a8', '85aaba9a2ec82dc7f276dd2135b4c7cf']) then
-    raise exception 'rollback 0250: sellable_models() is neither 0250''s body nor 0192''s (md5 %): a later file changed it; take that file out first', h;
+    raise exception 'rollback 0267: sellable_models() is neither 0267''s body nor 0192''s (md5 %): a later file changed it; take that file out first', h;
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.api_creative_model_ok(text, text)');
   if h is null or h <> all (array['ab087bc94fd3b9337f94d8dbea5b56ea', '861978aa7b3d2d072433a9f6f8d7e857']) then
-    raise exception 'rollback 0250: api_creative_model_ok() is neither 0250''s body nor 0188''s (md5 %): a later file changed it; take that file out first', h;
+    raise exception 'rollback 0267: api_creative_model_ok() is neither 0267''s body nor 0188''s (md5 %): a later file changed it; take that file out first', h;
   end if;
   select string_agg(id || ' (' || availability || ')', ', ' order by id) into onsale
     from public.model_registry where 'music' = any (capabilities) and availability in ('beta', 'ga');
@@ -46,10 +46,10 @@ begin
    where j.capability = 'music' and j.mode <> 'exact'
      and j.status in ('queued', 'running', 'provider_pending', 'processing', 'rendering');
   if inflight is not null then
-    raise notice 'rollback 0250: routed music jobs still in flight (their worker failover raises 22023 once 0250 is out): %', inflight;
+    raise notice 'rollback 0267: routed music jobs still in flight (their worker failover raises 22023 once 0267 is out): %', inflight;
   end if;
   if onsale is not null then
-    raise exception 'rollback 0250: these music models are on sale, and without 0250 routing finds none of them and a failover raises 22023: %. Take them off sale (availability hidden) first', onsale;
+    raise exception 'rollback 0267: these music models are on sale, and without 0267 routing finds none of them and a failover raises 22023: %. Take them off sale (availability hidden) first', onsale;
   end if;
 end $$;
 
@@ -170,16 +170,16 @@ do $$
 begin
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
        where p.oid = 'public.sellable_models(text, text)'::regprocedure) is distinct from '85aaba9a2ec82dc7f276dd2135b4c7cf' then
-    raise exception 'rollback 0250 end state: sellable_models() is not 0192''s body';
+    raise exception 'rollback 0267 end state: sellable_models() is not 0192''s body';
   end if;
   if has_function_privilege('anon', 'public.sellable_models(text, text)', 'EXECUTE')
      or not has_function_privilege('authenticated', 'public.sellable_models(text, text)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.sellable_models(text, text)', 'EXECUTE') then
-    raise exception 'rollback 0250 end state: sellable_models() grants are not 0192''s';
+    raise exception 'rollback 0267 end state: sellable_models() grants are not 0192''s';
   end if;
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
        where p.oid = 'public.api_creative_model_ok(text, text)'::regprocedure) is distinct from '861978aa7b3d2d072433a9f6f8d7e857' then
-    raise exception 'rollback 0250 end state: api_creative_model_ok() is not 0188''s body';
+    raise exception 'rollback 0267 end state: api_creative_model_ok() is not 0188''s body';
   end if;
 end $$;
 

@@ -944,8 +944,8 @@ FUNCTIONS.update({
     "get_editor_film_source": USER,
 })
 
-# Migration 0250 (sellable_models knows music; S6): no new table or function; sellable_models keeps 0192's grants.
-# tests/security/sec_music_job_path_0250.py
-import sec_music_job_path_0250  # noqa: E402
+# Migration 0267 (sellable_models knows music; S6): no new table or function; sellable_models keeps 0192's grants.
+# tests/security/sec_music_job_path_0267.py
+import sec_music_job_path_0267  # noqa: E402
 
-sec_music_job_path_0250.extend(TABLES, FUNCTIONS)
+sec_music_job_path_0267.extend(TABLES, FUNCTIONS)

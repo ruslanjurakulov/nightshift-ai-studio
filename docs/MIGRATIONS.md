@@ -3600,10 +3600,10 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
-## sellable_models knows `music`: the last closed capability list on the job path (0250)
+## sellable_models knows `music`: the last closed capability list on the job path (0267)
 
-0250 (`0250_music_in_job_path_lists.sql`, stream S6) is **live on apply**. It replaces two functions, writes no row, changes no
-grant and puts nothing on sale.
+0267 (`0267_music_in_job_path_lists.sql`, stream S6; written as 0250, renumbered 0267 by Atlas before it was applied anywhere)
+is **live on apply**. It replaces two functions, writes no row, changes no grant and puts nothing on sale.
 
 - **Evidence** (measured in a PG16 lab with every migration through 0238). After 0228, `sellable_models` (0192's body) still raised
   22023 "unknown capability music". With a music model lit and priced:
@@ -3636,26 +3636,31 @@ grant and puts nothing on sale.
   (`test_sec_breach_mcp_studio_0162.py` pins the new answer). The public route still answers 400 first: `music` is not in
   `API_CREATIVE_CAPABILITIES`.
 - **Guard.** 0230's comment-cut fingerprint (`--` comments cut, then white space folded). It accepts only the earlier body or
-  0250's own (a replay is a no-op), and otherwise refuses, naming the drift. No backslash.
-  - `sellable_models`: 0192's `85aaba9a2ec82dc7f276dd2135b4c7cf` -> 0250's `58c81cd592628820d3bd348353e6a5a8` (folded only
-    `40f61462ddae2fc0e83a0956f4d8b75b` -> `c6320684517e3487a8f536105d2d25a2`).
-  - `api_creative_model_ok`: 0188's `861978aa7b3d2d072433a9f6f8d7e857` -> 0250's `ab087bc94fd3b9337f94d8dbea5b56ea` (folded only
-    `cbe9f5d42dcdcfddb604d4a30c2f80ae` -> `38d1ab91f7a18f4ff6fe10dbf642e3da`).
-- **Order.** Apply by hand after 0228, 0230 and 0238. It needs only 0192's body; without 0228 it sells nothing (a NOTICE says so).
-  A replay of 0192 refuses while 0250 is on (0192's guard), and so do 0124's, 0125's and 0188's. A replay of an older file that
+  0267's own (a replay is a no-op), and otherwise refuses, naming the drift. No backslash.
+  - `sellable_models`: 0192's `85aaba9a2ec82dc7f276dd2135b4c7cf` -> 0267's `58c81cd592628820d3bd348353e6a5a8` (folded only
+    `40f61462ddae2fc0e83a0956f4d8b75b` -> `e4040a0a94977fb14be017c3b10bf6e8`).
+  - `api_creative_model_ok`: 0188's `861978aa7b3d2d072433a9f6f8d7e857` -> 0267's `ab087bc94fd3b9337f94d8dbea5b56ea` (folded only
+    `cbe9f5d42dcdcfddb604d4a30c2f80ae` -> `4a7edfa9ade9213224ca2608972df698`).
+- **Premise re-read on main through 0261.** No file after 0192 replaces `sellable_models`, and none after 0188 replaces
+  `api_creative_model_ok` (0235 calls `sellable_models`, it does not replace it), so 0267 is still written on those two bodies.
+  The header's sweep lists the bodies 0235 to 0261 changed (0235/0236/0239's film bodies, 0259/0260's in-place hunks in
+  `creative_params_problem` and the source functions) with their new md5s; none of them gained or lost a capability list.
+- **Order.** Apply by hand after 0228, 0230 and 0238 and after every file through 0261 (the latest replacers of both functions
+  are 0192 and 0188, already live). It needs only those two bodies; without 0228 it sells nothing (a NOTICE says so).
+  A replay of 0192 refuses while 0267 is on (0192's guard), and so do 0124's, 0125's and 0188's. A replay of an older file that
   replaces `sellable_models` without a guard (0035 to 0100) puts an older body back: apply the chain after it again, ending with
-  0192 and then 0250.
-- **Undo.** `docs/sql/rollback_0250_music_in_job_path_lists.sql` (owner-applied): refuses a body that is neither 0250's nor the
-  earlier one, **refuses, naming them, while any music model is beta or ga** (without 0250 routing finds none of them and the
+  0192 and then 0267.
+- **Undo.** `docs/sql/rollback_0267_music_in_job_path_lists.sql` (owner-applied): refuses a body that is neither 0267's nor the
+  earlier one, **refuses, naming them, while any music model is beta or ga** (without 0267 routing finds none of them and the
   worker's failover raises 22023: take them off sale first), and puts 0192's and 0188's bodies back verbatim.
-- **Owner step.** Apply 0250 in the SQL editor (one transaction), then run the Verify query at the end of the file: every column
-  reads true.
+- **Owner step.** Apply 0267 in the SQL editor (one transaction), after 0228, 0230, 0238 and everything through 0261 are live,
+  then run the Verify query at the end of the file: every column reads true. Nothing named 0250 exists to apply.
 - **Defence in depth (BR-S6-06).** The registry validator requires `api_exposure: web_only` on a music entry
   (`tests/test_music_web_only_registry.py`), and the public API's `quoteCreative` / `createCreative` refuse a capability outside
   `API_CREATIVE_CAPABILITIES` (music, captions) with 400 `capability_not_supported` before the database is asked
   (`command-center/tests/api-creative.test.ts`).
-- **Tests.** `tests/test_music_job_path_lists_migration.py` (static) and `tests/security/test_sec_music_job_path_0250.py` (a real
+- **Tests.** `tests/test_music_job_path_lists_migration.py` (static) and `tests/security/test_sec_music_job_path_0267.py` (a real
   PostgreSQL, with the red half: on 0192's body the same failover raises 22023), and Breach's
-  `tests/security/test_sec_breach_music_0250.py` (BR-S6-06 and the rest of its attacks). Contract `tests/security/sec_music_job_path_0250.py`.
-  `sec_db.rollback_0250_on_sale` measures the old behaviour with a music model on sale (the rollback itself refuses that).
-  `sec_db.take_off_0192` takes 0250 off first, and `put_back_0192` puts it back last.
+  `tests/security/test_sec_breach_music_0267.py` (BR-S6-06 and the rest of its attacks). Contract `tests/security/sec_music_job_path_0267.py`.
+  `sec_db.rollback_0267_on_sale` measures the old behaviour with a music model on sale (the rollback itself refuses that).
+  `sec_db.take_off_0192` takes 0267 off first, and `put_back_0192` puts it back last.

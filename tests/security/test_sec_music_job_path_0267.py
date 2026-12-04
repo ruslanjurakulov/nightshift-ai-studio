@@ -1,7 +1,7 @@
-"""Migration 0250, in a real database: sellable_models knows `music`, so a music model the owner opened is listed, quoted, held, claimed
+"""Migration 0267, in a real database: sellable_models knows `music`, so a music model the owner opened is listed, quoted, held, claimed
 and failed over like any other, and nothing else changes.
 
-Before 0250, sellable_models (0192's body) raised 22023 "unknown capability music". route_model catches that as "no candidates", so a
+Before 0267, sellable_models (0192's body) raised 22023 "unknown capability music". route_model catches that as "no candidates", so a
 routed music quote answered no_model_available with a model on sale; reroute_creative_job (the worker's failover, 0208) does not catch
 it, so a routed music job's failover raised in the worker. The exact path never asks sellable_models and was already sold.
 
@@ -11,16 +11,16 @@ CHECK apply to it; `lab-song-a` and `lab-song-b` are plain per-request models (n
 real google-lyria-3.5 entry is untouched: its entitlement and its adults-only mark are other files' gates (0156, 0192), left out here.
 
 What would break, and which test says so:
-  0250 is not the live body                                                  test_the_live_body_is_0250s
+  0267 is not the live body                                                  test_the_live_body_is_0267s
   music raises, or lists something, while nothing is on sale                 test_music_is_known_and_empty_while_nothing_is_sellable
   a lit music model is not listed, or reaches the API / MCP (web_only)       test_a_lit_music_model_is_listed_on_the_web_only
   a music quote, hold or worker claim fails                                  test_a_music_job_is_quoted_held_and_claimed
   a routed music quote finds no model, a failover raises                     test_a_routed_music_job_is_routed_and_failed_over
-  without 0250 the failover raises 22023 (the red half of the proof)         test_without_0250_the_failover_raises_and_the_route_finds_nothing
+  without 0267 the failover raises 22023 (the red half of the proof)         test_without_0267_the_failover_raises_and_the_route_finds_nothing
   the API answers music as an unknown capability                             test_the_api_answers_music_as_not_sold_there
   video_music or video_character_swap become known anywhere                  test_video_music_and_character_swap_stay_unknown
   the rollback does not restore 0192's body byte for byte, or a drift passes  test_rollback_and_replay, test_the_guards_refuse_a_drifted_body
-  the lab chain leaves 0250 on under a replay of 0192                         test_the_lab_chain_takes_0250_off_with_0192
+  the lab chain leaves 0267 on under a replay of 0192                         test_the_lab_chain_takes_0267_off_with_0192
   a backslash in the files (the live apply path rewrites them)               test_the_files_carry_no_backslash
 
 Runs in its own scratch database (it commits). Nothing calls a provider.
@@ -38,11 +38,11 @@ import pytest
 
 import sec_db
 
-ORG = "aaaaaaaa-0000-0000-0000-000000000250"
+ORG = "aaaaaaaa-0000-0000-0000-000000000267"
 U_A = str(uuid.UUID(int=0x250A))
 U_OWN = str(uuid.UUID(int=0x250F))
 #: A lab-only key (never a real one).
-KEY = "lab-only-geo-claim-key-0250-not-a-secret-xxxxxxxx"
+KEY = "lab-only-geo-claim-key-0267-not-a-secret-xxxxxxxx"
 SONG = {"prompt": "a calm solo piano piece"}
 SM = "public.sellable_models(text, text)"
 OK = "public.api_creative_model_ok(text, text)"
@@ -122,7 +122,7 @@ def db():
     name = f"ns_music250_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
     d.su("insert into auth.users (id, email) values (%s,'a@x.io'), (%s,'own@x.io')", [U_A, U_OWN])
-    d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0250')", [ORG])
+    d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0267')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@x.io','owner')", [ORG, U_A])
     d.su("insert into public.app_members (user_id, email, role) values (%s,'own@x.io','owner')", [U_OWN])
     d.su("select public.grant_credits(%s, 1000, 'test')", [ORG])
@@ -183,10 +183,10 @@ def routed_job(db, worker):
     return job["id"]
 
 
-def test_the_live_body_is_0250s(db):
+def test_the_live_body_is_0267s(db):
     with psycopg.connect(db.dsn) as c:
-        assert sec_db.cut_md5(c, SM) == sec_db.SELLABLE_MODELS_0250
-        assert sec_db.has_0250(c)
+        assert sec_db.cut_md5(c, SM) == sec_db.SELLABLE_MODELS_0267
+        assert sec_db.has_0267(c)
 
 
 def test_music_is_known_and_empty_while_nothing_is_sellable(db):
@@ -248,12 +248,12 @@ def test_a_routed_music_job_is_routed_and_failed_over(db):
         drain(db, "m250-w2")
 
 
-def test_without_0250_the_failover_raises_and_the_route_finds_nothing(db):
-    """Red then green: 0192's body (the rollback) brings back the finding; 0250 again takes it away."""
+def test_without_0267_the_failover_raises_and_the_route_finds_nothing(db):
+    """Red then green: 0192's body (the rollback) brings back the finding; 0267 again takes it away."""
     jid = routed_job(db, "m250-w3")
     try:
         with psycopg.connect(db.dsn, autocommit=False) as c:
-            sec_db.rollback_0250_on_sale(c)                              # the rollback refuses while music is on sale
+            sec_db.rollback_0267_on_sale(c)                              # the rollback refuses while music is on sale
             assert sec_db.cut_md5(c, SM) == sec_db.SELLABLE_MODELS_0192
             c.execute("savepoint s")
             as_role(c, "service_role")
@@ -266,7 +266,7 @@ def test_without_0250_the_failover_raises_and_the_route_finds_nothing(db):
             assert st == "NS400" and "no_model_available" in msg, (st, msg)
             c.execute("rollback to savepoint s")
             c.rollback()
-        # Green: the same job, on 0250's body, fails over.
+        # Green: the same job, on 0267's body, fails over.
         moved = db.act("service_role", None, "select public.reroute_creative_job(%s, 'm250-w3', 'unreachable')", [jid])[0][0]
         assert moved and moved["model"] == SONG_B, moved
     finally:
@@ -276,7 +276,7 @@ def test_without_0250_the_failover_raises_and_the_route_finds_nothing(db):
 def test_the_api_answers_music_as_not_sold_there(db):
     assert db.su("select public.api_creative_model_ok('music', %s)", [LYRIA]) == [(False,)]
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        sec_db.rollback_0250_on_sale(c)
+        sec_db.rollback_0267_on_sale(c)
         st, msg = raised(lambda: c.execute("select public.api_creative_model_ok('music', %s)", [LYRIA]))
         assert st == "22023" and "unknown capability music" in msg, (st, msg)
         c.rollback()
@@ -321,17 +321,17 @@ def prosrc(c, sig=SM):
 
 
 def test_rollback_and_replay(db):
-    mig = sec_db.MIGRATION_0250.read_text(encoding="utf-8")
+    mig = sec_db.MIGRATION_0267.read_text(encoding="utf-8")
     with psycopg.connect(db.dsn, autocommit=False) as c:
         live, live_ok = prosrc(c), prosrc(c, OK)
         c.execute(mig)                                                   # a replay changes nothing
         assert (prosrc(c), prosrc(c, OK)) == (live, live_ok)
         c.execute("update public.model_registry set availability = 'hidden' where 'music' = any (capabilities)")
-        c.execute(strip_tx(sec_db.ROLLBACK_0250))
+        c.execute(strip_tx(sec_db.ROLLBACK_0267))
         assert prosrc(c) == _body_0192()                                 # 0192's body, byte for byte
         assert prosrc(c, OK) == _body_0188_ok()                          # and 0188's api_creative_model_ok
         assert sec_db.cut_md5(c, SM) == sec_db.SELLABLE_MODELS_0192
-        c.execute(strip_tx(sec_db.ROLLBACK_0250))                        # twice: harmless
+        c.execute(strip_tx(sec_db.ROLLBACK_0267))                        # twice: harmless
         assert prosrc(c) == _body_0192()
         for role, want in (("anon", False), ("authenticated", True), ("service_role", True)):
             assert c.execute("select has_function_privilege(%s, %s, 'EXECUTE')", [role, SM]).fetchone()[0] is want, role
@@ -341,17 +341,17 @@ def test_rollback_and_replay(db):
 
 
 def test_the_rollback_refuses_while_a_music_model_is_on_sale(db):
-    """Without 0250 a music model on sale is a dead end again (routed quotes find nothing, the failover raises 22023): the rollback
+    """Without 0267 a music model on sale is a dead end again (routed quotes find nothing, the failover raises 22023): the rollback
     names the models and changes nothing until they are off sale."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         live = prosrc(c)
-        st, msg = raised(lambda: c.execute(strip_tx(sec_db.ROLLBACK_0250)))
-        assert "rollback 0250: these music models are on sale" in msg, msg
+        st, msg = raised(lambda: c.execute(strip_tx(sec_db.ROLLBACK_0267)))
+        assert "rollback 0267: these music models are on sale" in msg, msg
         for m, level in ((LYRIA, "ga"), (SONG_A, "beta"), (SONG_B, "beta")):
             assert f"{m} ({level})" in msg, msg
         c.rollback()
     with psycopg.connect(db.dsn) as c:
-        assert prosrc(c) == live and sec_db.has_0250(c)
+        assert prosrc(c) == live and sec_db.has_0267(c)
 
 
 def test_the_rollback_names_routed_music_jobs_still_in_flight(db):
@@ -362,7 +362,7 @@ def test_the_rollback_names_routed_music_jobs_still_in_flight(db):
         with psycopg.connect(db.dsn, autocommit=False) as c:
             notices = []
             c.add_notice_handler(lambda d: notices.append(d.message_primary or ""))
-            sec_db.rollback_0250_on_sale(c)
+            sec_db.rollback_0267_on_sale(c)
             text = " ".join(notices)
             assert "routed music jobs still in flight" in text and jid in text, notices
             c.rollback()
@@ -380,11 +380,11 @@ def test_the_guards_refuse_a_drifted_body(db):
                   "verified_at timestamptz, credit_unit text, entitlement text, credits_per_unit numeric, margin numeric, spec jsonb) "
                   "language plpgsql stable security definer set search_path = public, pg_temp as $body$" + drifted + "$body$")
         c.execute("savepoint s")
-        st, msg = raised(lambda: c.execute(sec_db.MIGRATION_0250.read_text(encoding="utf-8")))
-        assert "0250 found a sellable_models() that is neither 0192's body nor 0250's" in msg, msg
+        st, msg = raised(lambda: c.execute(sec_db.MIGRATION_0267.read_text(encoding="utf-8")))
+        assert "0267 found a sellable_models() that is neither 0192's body nor 0267's" in msg, msg
         c.execute("rollback to savepoint s")
-        st, msg = raised(lambda: c.execute(strip_tx(sec_db.ROLLBACK_0250)))
-        assert "rollback 0250: sellable_models() is neither 0250's body nor 0192's" in msg, msg
+        st, msg = raised(lambda: c.execute(strip_tx(sec_db.ROLLBACK_0267)))
+        assert "rollback 0267: sellable_models() is neither 0267's body nor 0192's" in msg, msg
         c.execute("rollback to savepoint s")
         assert prosrc(c) == drifted                                      # nothing of either refused file was written
         c.rollback()
@@ -406,19 +406,19 @@ def bare():
             sec_db.drop_database(admin, name)
 
 
-def test_the_lab_chain_takes_0250_off_with_0192(bare):
+def test_the_lab_chain_takes_0267_off_with_0192(bare):
     for name in ("ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        assert seq.index("0192_adult_attestation.sql") < seq.index(sec_db.MIGRATION_0250.name), name
+        assert seq.index("0192_adult_attestation.sql") < seq.index(sec_db.MIGRATION_0267.name), name
         assert seq[-1] == "0238_country_list_sale_needs_allow_list.sql", name
     with psycopg.connect(bare.dsn, autocommit=False) as c:
-        sec_db.take_off_0192(c)                                          # 0250 first, then 0192's rollback
-        assert not sec_db.has_0250(c) and not sec_db.has_0192(c)
-        sec_db.put_back_0192(c)                                          # 0192, the files on it, then 0250 again
-        assert sec_db.has_0192(c) and sec_db.has_0250(c)
+        sec_db.take_off_0192(c)                                          # 0267 first, then 0192's rollback
+        assert not sec_db.has_0267(c) and not sec_db.has_0192(c)
+        sec_db.put_back_0192(c)                                          # 0192, the files on it, then 0267 again
+        assert sec_db.has_0192(c) and sec_db.has_0267(c)
         c.rollback()
 
 
 def test_the_files_carry_no_backslash():
-    for f in (sec_db.MIGRATION_0250, sec_db.ROLLBACK_0250):
+    for f in (sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267):
         assert chr(92) not in f.read_text(encoding="utf-8"), f.name

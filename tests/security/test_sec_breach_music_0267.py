@@ -1,6 +1,6 @@
-"""Breach on migration 0250 (sellable_models knows `music`), in a throwaway lab database.
+"""Breach on migration 0267 (sellable_models knows `music`), in a throwaway lab database.
 
-0250 makes a lit music model visible to everything that asks sellable_models for 'music': the router (route_model 0196), the
+0267 makes a lit music model visible to everything that asks sellable_models for 'music': the router (route_model 0196), the
 worker's failover (reroute_creative_job 0208) and the API's exact and routed doors (api_creative_model_ok 0188, creative_route_quote
 0196). Before it those callers saw 22023, which every one of them turned into a refusal. These tests try to make that new reach
 sell, route or fail over to a music model that must not be sold, leak what sellable_models must not show, cross capabilities in a
@@ -17,8 +17,8 @@ What would break, and which test says so:
   a failover moves a music job to a picture model, or a picture job to a music model       test_failover_never_crosses_capabilities
   a member writes the platform's failover list                                             test_a_member_cannot_write_the_failover_list
   video_music or video_character_swap reach any door                                       test_registry_only_capabilities_reach_no_door
-  0250 changes 0192's settings (definer, search_path, volatility, ACL, owner, defaults)    test_0250_keeps_0192s_function_settings_exactly
-  a re-apply of 0250 or its rollback keeps an ALTERed security setting                     test_reapply_and_rollback_restore_definer_and_search_path
+  0267 changes 0192's settings (definer, search_path, volatility, ACL, owner, defaults)    test_0267_keeps_0192s_function_settings_exactly
+  a re-apply of 0267 or its rollback keeps an ALTERed security setting                     test_reapply_and_rollback_restore_definer_and_search_path
   a body whose `--` comments differ passes the guard (expected: comments are not code)    test_the_guard_ignores_comments_only
   THE API SELLS MUSIC when a music row is not marked web_only (FAILING: a hole)            test_the_api_never_sells_music_whatever_api_exposure_says
   THE API ROUTER PICKS MUSIC the same way (FAILING: a hole)                                test_the_api_router_never_picks_music
@@ -38,12 +38,12 @@ import pytest
 
 import sec_db
 
-ORG = "aaaaaaaa-0000-0000-0000-0000000b0250"
+ORG = "aaaaaaaa-0000-0000-0000-0000000b0267"
 U_A = str(uuid.UUID(int=0xB250A))     # owner of ORG, no adult attestation
 U_OWN = str(uuid.UUID(int=0xB250F))   # the platform owner
 U_MINOR = str(uuid.UUID(int=0xB250C))  # a member who said they are under 18
-KEY = "lab-only-geo-claim-key-b0250-not-a-secret-xxxxxxxx"
-API_KEY_HASH = hashlib.sha256(b"breach-0250-lab-key").hexdigest()
+KEY = "lab-only-geo-claim-key-b0267-not-a-secret-xxxxxxxx"
+API_KEY_HASH = hashlib.sha256(b"breach-0267-lab-key").hexdigest()
 SONG = {"prompt": "a calm solo piano piece"}
 PIC = {"prompt": "a lighthouse at dusk"}
 SM = "public.sellable_models(text, text)"
@@ -133,7 +133,7 @@ def db():
     name = f"ns_breach250_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
     d.su("insert into auth.users (id, email) values (%s,'a@b.io'), (%s,'own@b.io'), (%s,'kid@b.io')", [U_A, U_OWN, U_MINOR])
-    d.su("insert into public.organizations (id, name, slug) values (%s,'B','org-breach-0250')", [ORG])
+    d.su("insert into public.organizations (id, name, slug) values (%s,'B','org-breach-0267')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@b.io','owner'), (%s,%s,'kid@b.io','admin')",
          [ORG, U_A, ORG, U_MINOR])
     d.su("insert into public.app_members (user_id, email, role) values (%s,'own@b.io','owner')", [U_OWN])
@@ -387,19 +387,19 @@ def _settings(c):
                      "from pg_proc where oid = %s::regprocedure", [SM]).fetchone()
 
 
-def test_0250_keeps_0192s_function_settings_exactly(db):
+def test_0267_keeps_0192s_function_settings_exactly(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         live = _settings(c)
         assert live[0] is True and live[1] == ["search_path=public, pg_temp"] and live[2] == "s", live
         assert live[3] == "{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}", live[3]
-        sec_db.rollback_0250_on_sale(c)                                 # 0192's body and settings, as the rollback writes them
+        sec_db.rollback_0267_on_sale(c)                                 # 0192's body and settings, as the rollback writes them
         assert sec_db.cut_md5(c, SM) == sec_db.SELLABLE_MODELS_0192
         assert _settings(c) == live
         c.rollback()
 
 
 def test_reapply_and_rollback_restore_definer_and_search_path(db):
-    mig = sec_db.MIGRATION_0250.read_text(encoding="utf-8")
+    mig = sec_db.MIGRATION_0267.read_text(encoding="utf-8")
     with psycopg.connect(db.dsn, autocommit=False) as c:
         want = _settings(c)
         for path in (mig, None):
@@ -408,7 +408,7 @@ def test_reapply_and_rollback_restore_definer_and_search_path(db):
             c.execute("alter function public.sellable_models(text, text) set search_path = pg_temp, public")
             c.execute("grant execute on function public.sellable_models(text, text) to anon")
             if path is None:
-                sec_db.rollback_0250_on_sale(c)                         # the rollback refuses while music is on sale
+                sec_db.rollback_0267_on_sale(c)                         # the rollback refuses while music is on sale
             else:
                 c.execute(path)
             assert _settings(c) == want, (path or "rollback")[:40]
@@ -417,7 +417,7 @@ def test_reapply_and_rollback_restore_definer_and_search_path(db):
 
 def test_the_guard_ignores_comments_only(db):
     """The fingerprint cuts `--` comments and folds white space, by design. This pins that a CODE change still fails, and that the
-    cut cannot be abused: the 0250 body holds no `--` inside a string literal, so no code hides behind a cut."""
+    cut cannot be abused: the 0267 body holds no `--` inside a string literal, so no code hides behind a cut."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         src = c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [SM]).fetchone()[0]
         # A small lexer (plpgsql: '...' literals with '' escapes, -- line comments, no dollar quotes inside this body).
@@ -439,7 +439,7 @@ def test_the_guard_ignores_comments_only(db):
 
 
 def test_the_api_never_sells_music_whatever_api_exposure_says(db):
-    """BR-S6-06 regression pin (Breach found it red on 0250's first body; fixed in the same PR). A music row whose api_exposure is
+    """BR-S6-06 regression pin (Breach found it red on 0267's first body; fixed in the same PR). A music row whose api_exposure is
     'any' (or absent, which reads as 'any') must never be listed, quoted, held or queued for an API key. Held in the database:
     sellable_models refuses music on every surface but 'web', as it does captions, and api_creative_model_ok excludes it. Held
     again in modules/model_registry.py (a music entry needs api_exposure exactly web_only) and in lib/api/operations.ts (quote and
@@ -482,10 +482,10 @@ def test_the_api_router_never_picks_music(db):
         c.rollback()
 
 
-def test_before_0250_the_api_refused_music(db):
-    """The red half of the API finding: on 0192's body (the rollback) the same key, model and row are refused, so 0250 opened it."""
+def test_before_0267_the_api_refused_music(db):
+    """The red half of the API finding: on 0192's body (the rollback) the same key, model and row are refused, so 0267 opened it."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        sec_db.rollback_0250_on_sale(c)                                 # the rollback refuses while music is on sale
+        sec_db.rollback_0267_on_sale(c)                                 # the rollback refuses while music is on sale
         c.execute("update public.model_registry set availability = 'beta' where id = %s", [API_SONG])
         become(c, "anon")
         q = c.execute("select public.api_creative_quote(%s, 'music', %s, %s::jsonb, null)", [API_KEY_HASH, API_SONG, json.dumps(SONG)]).fetchone()[0]

@@ -1,4 +1,4 @@
--- 0250_music_in_job_path_lists.sql — sellable_models knows `music`: the last closed capability list on the creative job path that
+-- 0267_music_in_job_path_lists.sql — sellable_models knows `music`: the last closed capability list on the creative job path that
 -- did not. Stream S6; number assigned by Atlas.
 --
 -- *** LIVE ON APPLY. *** It changes NO answer for any capability but music, and puts nothing on sale. It replaces two functions and
@@ -19,18 +19,20 @@
 --       - api_creative_model_ok / api_creative_models (0188, 0162) answered a music call with 22023 read as invalid_params, the
 --         word for a capability that does not exist. Music is web_only (Lyria's registry entry; the API list leaves it out), so the
 --         right answer there is "not sold through the API".
---   * BR-S6-06 (Breach, on 0250's first draft): knowing music on every surface let sellable_models('music', 'api') list a music row
+--   * BR-S6-06 (Breach, on 0267's first draft): knowing music on every surface let sellable_models('music', 'api') list a music row
 --     whose api_exposure is 'any' or absent (absent reads as 'any'), and api_creative_quote / api_creative_create, exact and routed
 --     (creative_route_quote, route_model), quoted, held and queued it for an API key. The 22023 had kept music off the API by
 --     accident; the public route checks API_CREATIVE_CAPABILITIES only on its model list. Fixed here the way 0072/0192 keep
 --     captions off the API and MCP: an early return for p_capability = 'music' off the web, and the same row filter for the full list
---     (p_capability null). Reproduced by tests/security/test_sec_breach_music_0250.py.
+--     (p_capability null). Reproduced by tests/security/test_sec_breach_music_0267.py.
 --   * The exact (Studio) path never asks sellable_models: quote_creative_job and create_creative_job price through creative_price,
 --     so an exact music job was already quoted, held and claimed. The task brief said "every music job would fail"; that is true of
 --     routed jobs and the failover, not of exact ones.
 --
 -- SWEEP (every closed capability list on the job path, read from the LIVE body: the last migration that replaces each function on
 --   main; md5 is the comment-cut fingerprint 0230 introduced, folded-only in brackets where 0192's or 0228's guards pin that one).
+--   Re-read on main through 0261 (2026-12-04, when this file was renumbered 0250 -> 0267): no file after 0192 replaces
+--   sellable_models and none after 0188 replaces api_creative_model_ok; the bodies 0235-0261 changed are listed with their new md5.
 --   MUST ADD music (changed here):
 --     sellable_models(text, text)             0192  85aaba9a2ec82dc7f276dd2135b4c7cf [40f61462ddae2fc0e83a0956f4d8b75b]
 --       its `not in (...)` list of known capabilities; raised 22023 for music (above). Music is web only here (BR-S6-06).
@@ -38,7 +40,8 @@
 --       its "temporarily off" branch excludes captions by name; music joins it (below).
 --   ALREADY KNOW music (unchanged):
 --     creative_capability_supported(text)     0100  c727aa5796222618ff0654aa04dcbb7d  `in (...)` names music
---     creative_params_problem(text, jsonb)    0228  ec909e6459c3d5affdd717cf4354d9d7  timed list names music
+--     creative_params_problem(text, jsonb)    0260  8f99a10031b2fb302b14b60fa7ec5411  timed list names music (0228's body, which
+--       0259 and 0260 patch in place with their source_range_ms / editor_cut hunks; the capability lists are 0228's)
 --     creative_price(uuid, text, text, jsonb) 0228  1a684c0853ea1851223265336c09cc85  per-request music hunk
 --     creative_quantity(text, jsonb)          0126  eeda25b45fc0da93b0971cd45bb929ad  timed list names music
 --     model_registry_capabilities_check, model_probe_runs_capability_check (CHECKs)  0228  name music
@@ -67,37 +70,41 @@
 --       (and by blocked_countries, which Lyria has), so they answer not_offered before sellable_models is asked.
 --     api_creative_model_ok's sale answer asks sellable_models for 'api', which after this file never lists music (BR-S6-06):
 --       the exact API path (api_creative_quote / api_creative_create) refuses it as not sold through the API.
---     film_check_model 0166 6b3aae8fcd8468604c644b7d6e10e0a5, film_model_problem 0171 d828ee349aa5da3aa05ea9db4d8f1b94, film_price
---       0218 beff044dd6641ed67aa929a485c57108, film_precheck 0171 ff4fa7e8a6386420f32ab6a3a85a778c, film_resume_precheck 0215
---       aa7275ed5e8520af52cabd03c2f930d8, film_take_job 0198 19a8f09549092d04cdf7af1de227f209, film_apply_settings 0166
---       da20b967d1e104486a33544ee5356fef, film_save_scenes 0166 c6045cea06548b16ac903f8d689e35d0: a film's takes are key frames
+--     film_check_model 0166 6b3aae8fcd8468604c644b7d6e10e0a5 and its four-argument overload 0235 b547b632310f33701104ccf333587005,
+--       film_model_problem 0171 d828ee349aa5da3aa05ea9db4d8f1b94 and 0235's 48d25f5cb4f21b9cea72658968d9c952, film_price 0239
+--       defddb6c87978e7cf6512bf391981401, film_precheck 0235 e29d0d123d8b3014469ebedbcdd5093c, film_resume_precheck 0235
+--       fe5da2ba58ed9dc6d7ba424a9e601911, film_take_job 0198 19a8f09549092d04cdf7af1de227f209, film_apply_settings 0239
+--       c570792e14b10d26bc15d9e69473c7a0, film_save_scenes 0239 c20c032f035cdc4c3cbc1130c0f8b985: a film's takes are key frames
 --       (t2i, edit), clips (i2v) and narration (tts) only; a film has no music take.
 --     creative_style_problem 0048 28ff9cf051008d83031e90bad82ef0a2, creative_job_style 0187 3326de2c6784917f93ee37e4a037ce18: a
 --       look steers pictures and clips (t2i, t2v, edit, i2v), not a song.
---     creative_source_problem 0100 1fc78429317768f393293a0bdb3f66fa, creative_job_source 0052 9f9902e9db308314890d0a3c75abf470:
+--     creative_source_problem 0100 1fc78429317768f393293a0bdb3f66fa, creative_job_source 0259 26b8bffb9eb4bfd542ebbbb4d009db92
+--       (a wrapper over creative_job_source_checked, 0052's body 9f9902e9db308314890d0a3c75abf470), creative_job_segment_source 0259
+--       80f0117356ce722762baea680b849919 (video_edit only), creative_source_seconds 0260 2d1f17824a7be0b441b20eedb80c57a7 (no list):
 --       music takes no input file; anything not listed has no source to check.
 --     workflow_makes_picture / workflow_takes_picture 0073 (9af722d2d16503fc4d55b8a0be4d7bb9 / 9e191800bfd00671129285ee766cd339):
 --       which steps make or take a picture; a song is neither.
 --     ai_chat_set_model 0199 e20b91784ca19561a47b1a8688ba87c2: the chat's model is a describe model.
 --   STAY UNKNOWN: the two registry-only capabilities (REGISTRY_ONLY_CAPABILITIES in modules/capabilities/base.py, the video
 --     soundtrack and the character swap). This file does not name them (tests/test_sonilo.py keeps every migration from
---     doing so); sellable_models still raises 22023 for both (tests/security/test_sec_music_job_path_0250.py).
+--     doing so); sellable_models still raises 22023 for both (tests/security/test_sec_music_job_path_0267.py).
 --
 -- CHANGE. sellable_models: 0192's body, with `'music'` appended to its list of known capabilities, and two marked hunks that keep
 --   music to the web (the captions pattern). api_creative_model_ok: 0188's body, `p_capability <> 'captions'` widened to
 --   `not in ('captions', 'music')`. Nothing else.
 -- REPLACES (drift guard: md5 of prosrc with every `--` comment cut to the end of its line, chr(10) or chr(13), then white space
 --   folded, 0230's fingerprint; the pattern is written [-][-] so that no literal in this file holds two dashes in a row):
---   sellable_models(text, text) 0192's 85aaba9a2ec82dc7f276dd2135b4c7cf -> 0250's 58c81cd592628820d3bd348353e6a5a8.
---   (Folded only: 40f61462ddae2fc0e83a0956f4d8b75b -> c6320684517e3487a8f536105d2d25a2.) No migration after 0192 replaces it.
---   api_creative_model_ok(text, text) 0188's 861978aa7b3d2d072433a9f6f8d7e857 -> 0250's ab087bc94fd3b9337f94d8dbea5b56ea.
---   (Folded only: cbe9f5d42dcdcfddb604d4a30c2f80ae -> 38d1ab91f7a18f4ff6fe10dbf642e3da.) No migration after 0188 replaces it.
---   A replay of 0250 is a no-op. A replay of 0192, 0188, 0125 or 0124 refuses (their guards); a replay of an older file that
---   replaces sellable_models (0035 to 0100) puts an older body back: apply the chain after it again, ending with 0192 and 0250.
--- ORDER. Apply after 0228, 0230 and 0238 (as numbered). Needs only 0192's body; on a database without 0228 the registry still
---   refuses a music row, so listing music here sells nothing (a NOTICE says so).
+--   sellable_models(text, text) 0192's 85aaba9a2ec82dc7f276dd2135b4c7cf -> 0267's 58c81cd592628820d3bd348353e6a5a8.
+--   (Folded only: 40f61462ddae2fc0e83a0956f4d8b75b -> e4040a0a94977fb14be017c3b10bf6e8.) No migration after 0192 replaces it.
+--   api_creative_model_ok(text, text) 0188's 861978aa7b3d2d072433a9f6f8d7e857 -> 0267's ab087bc94fd3b9337f94d8dbea5b56ea.
+--   (Folded only: cbe9f5d42dcdcfddb604d4a30c2f80ae -> 4a7edfa9ade9213224ca2608972df698.) No migration after 0188 replaces it.
+--   A replay of 0267 is a no-op. A replay of 0192, 0188, 0125 or 0124 refuses (their guards); a replay of an older file that
+--   replaces sellable_models (0035 to 0100) puts an older body back: apply the chain after it again, ending with 0192 and 0267.
+-- ORDER. Apply after 0228, 0230 and 0238, and after every file through 0261 (as numbered; renumbered from 0250, never applied
+--   under that number). Needs only 0192's sellable_models and 0188's api_creative_model_ok, the latest replacers of both on main;
+--   on a database without 0228 the registry still refuses a music row, so listing music here sells nothing (a NOTICE says so).
 -- No backslash anywhere in this file (0219's header: the live apply path once rewrote backslash escapes inside SQL text).
--- Rollback: docs/sql/rollback_0250_music_in_job_path_lists.sql (owner-applied; refuses while a music model is on sale, else puts
+-- Rollback: docs/sql/rollback_0267_music_in_job_path_lists.sql (owner-applied; refuses while a music model is on sale, else puts
 --   0192's and 0188's bodies back and asserts them).
 
 -- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1).
@@ -108,25 +115,25 @@ declare
   h text;
 begin
   if to_regprocedure('public.sellable_models(text, text)') is null then
-    raise exception '0250 needs 0035 (sellable_models) and 0192 (its live body): apply them first';
+    raise exception '0267 needs 0035 (sellable_models) and 0192 (its live body): apply them first';
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = 'public.sellable_models(text, text)'::regprocedure;
   if h is null or h <> all (array['85aaba9a2ec82dc7f276dd2135b4c7cf', '58c81cd592628820d3bd348353e6a5a8']) then
-    raise exception '0250 found a sellable_models() that is neither 0192''s body nor 0250''s (md5 %): a migration after 0192 changed it, or an older one was replayed over it; read the live body first', h;
+    raise exception '0267 found a sellable_models() that is neither 0192''s body nor 0267''s (md5 %): a migration after 0192 changed it, or an older one was replayed over it; read the live body first', h;
   end if;
   select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc p
    where p.oid = to_regprocedure('public.api_creative_model_ok(text, text)');
   if h is null or h <> all (array['861978aa7b3d2d072433a9f6f8d7e857', 'ab087bc94fd3b9337f94d8dbea5b56ea']) then
-    raise exception '0250 found an api_creative_model_ok() that is neither 0188''s body nor 0250''s (md5 %): a migration after 0188 changed it, or an older one was replayed over it; read the live body first', h;
+    raise exception '0267 found an api_creative_model_ok() that is neither 0188''s body nor 0267''s (md5 %): a migration after 0188 changed it, or an older one was replayed over it; read the live body first', h;
   end if;
   if position('''music''' in coalesce(pg_get_constraintdef((select oid from pg_constraint
                                                              where conname = 'model_registry_capabilities_check')), '')) = 0 then
-    raise notice '0250: model_registry_capabilities_check does not list music (0228 is not applied): no music row can exist, so this file sells nothing until 0228 is applied';
+    raise notice '0267: model_registry_capabilities_check does not list music (0228 is not applied): no music row can exist, so this file sells nothing until 0228 is applied';
   end if;
 end $$;
 
--- 0192's sellable_models, with music known on the web and on no other surface (0250's lines are marked).
+-- 0192's sellable_models, with music known on the web and on no other surface (0267's lines are marked).
 create or replace function public.sellable_models(p_capability text default null, p_surface text default 'web')
   returns table (
     id text, display_name text, provider text, capabilities text[], availability text,
@@ -141,7 +148,7 @@ begin
      and p_capability not in ('t2i', 'edit', 't2v', 'i2v', 'tts', 'sfx', 'upscale', 'remove_bg',
                               'voice_change', 'dub', 'video_upscale', 'describe', 'captions',
                               'expand', 'relight', 'erase', 'video_edit', 'video_reframe', 'video_remove_bg',
-                              -- 0250: 0228 lets a registry row, a probe and a price name music. Left out here, a routed music quote
+                              -- 0267: 0228 lets a registry row, a probe and a price name music. Left out here, a routed music quote
                               -- found no model and a worker failover raised 22023 (unknown capability).
                               'music') then
     raise exception 'unknown capability %', p_capability using errcode = '22023';
@@ -154,7 +161,7 @@ begin
   if p_capability = 'captions' and p_surface <> 'web' then
     return;
   end if;
-  -- 0250 (BR-S6-06): music is a web tool, as captions are. Before 0250 the 22023 above kept it off the API and MCP by accident;
+  -- 0267 (BR-S6-06): music is a web tool, as captions are. Before 0267 the 22023 above kept it off the API and MCP by accident;
   -- once known, a music row whose api_exposure is 'any' (or absent, which reads as 'any') would be quoted, held and queued for an
   -- API key. No surface but the web lists it, whatever the registry row says.
   if p_capability = 'music' and p_surface <> 'web' then
@@ -221,7 +228,7 @@ begin
        and (p_surface = 'web' or coalesce(m.spec ->> 'api_exposure', 'any') = 'any'
             or (p_surface = 'mcp' and m.spec ->> 'api_exposure' = 'web_mcp'))
        and (p_surface = 'web' or not ('captions' = any (m.capabilities)))
-       -- 0250 (BR-S6-06): nor a music row in the API's or MCP's full list (p_capability null), as captions above.
+       -- 0267 (BR-S6-06): nor a music row in the API's or MCP's full list (p_capability null), as captions above.
        and (p_surface = 'web' or not ('music' = any (m.capabilities)))
      order by m.provider, m.id;
 end
@@ -230,7 +237,7 @@ $$;
 revoke all on function public.sellable_models(text, text) from public, anon;
 grant execute on function public.sellable_models(text, text) to authenticated, service_role;
 
--- 0188's api_creative_model_ok, with music kept out of its "temporarily off" word (0250's line is marked): a music model the owner
+-- 0188's api_creative_model_ok, with music kept out of its "temporarily off" word (0267's line is marked): a music model the owner
 -- switched off would otherwise answer an API key "temporarily unavailable", the word for a model the API sells.
 create or replace function public.api_creative_model_ok(p_capability text, p_model text) returns boolean
   language plpgsql stable security definer set search_path = public, pg_temp as $$
@@ -243,7 +250,7 @@ begin
                     and r.availability in ('beta', 'ga') and r.verified_at is not null
                     -- 0188: only a model the API would otherwise sell ('any') gets the "temporarily off" word here.
                     and coalesce(r.spec ->> 'api_exposure', 'any') = 'any'
-                    -- 0250 (BR-S6-06): nor music, which no surface but the web sells (sellable_models).
+                    -- 0267 (BR-S6-06): nor music, which no surface but the web sells (sellable_models).
                     and p_capability not in ('captions', 'music')) then
     perform public.creative_refuse('model_temporarily_off', format('%s is temporarily unavailable', p_model));
   end if;
@@ -263,34 +270,34 @@ declare
 begin
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
        where p.oid = 'public.sellable_models(text, text)'::regprocedure) is distinct from '58c81cd592628820d3bd348353e6a5a8' then
-    raise exception '0250 end state: sellable_models() is not 0250''s body';
+    raise exception '0267 end state: sellable_models() is not 0267''s body';
   end if;
   if not (select prosecdef and proconfig = array['search_path=public, pg_temp'] from pg_proc
            where oid = 'public.sellable_models(text, text)'::regprocedure) then
-    raise exception '0250 end state: sellable_models() is not SECURITY DEFINER with a pinned search_path';
+    raise exception '0267 end state: sellable_models() is not SECURITY DEFINER with a pinned search_path';
   end if;
   if has_function_privilege('anon', 'public.sellable_models(text, text)', 'EXECUTE')
      or not has_function_privilege('authenticated', 'public.sellable_models(text, text)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.sellable_models(text, text)', 'EXECUTE') then
-    raise exception '0250 end state: sellable_models() grants are not 0192''s (authenticated and service_role only)';
+    raise exception '0267 end state: sellable_models() grants are not 0192''s (authenticated and service_role only)';
   end if;
   if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc p
        where p.oid = 'public.api_creative_model_ok(text, text)'::regprocedure) is distinct from 'ab087bc94fd3b9337f94d8dbea5b56ea' then
-    raise exception '0250 end state: api_creative_model_ok() is not 0250''s body';
+    raise exception '0267 end state: api_creative_model_ok() is not 0267''s body';
   end if;
   if not (select prosecdef and proconfig = array['search_path=public, pg_temp'] from pg_proc
            where oid = 'public.api_creative_model_ok(text, text)'::regprocedure)
      or has_function_privilege('anon', 'public.api_creative_model_ok(text, text)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.api_creative_model_ok(text, text)', 'EXECUTE')
      or has_function_privilege('service_role', 'public.api_creative_model_ok(text, text)', 'EXECUTE') then
-    raise exception '0250 end state: api_creative_model_ok() is not 0188''s definer function closed to every API role';
+    raise exception '0267 end state: api_creative_model_ok() is not 0188''s definer function closed to every API role';
   end if;
   -- BR-S6-06: no music row on the API's or MCP's list, by capability or in the full list, whatever its api_exposure says.
   if exists (select 1 from public.sellable_models(null, 'api') x where 'music' = any (x.capabilities))
      or exists (select 1 from public.sellable_models(null, 'mcp') x where 'music' = any (x.capabilities))
      or exists (select 1 from public.sellable_models('music', 'api'))
      or exists (select 1 from public.sellable_models('music', 'mcp')) then
-    raise exception '0250 end state: sellable_models() lists a music model off the web';
+    raise exception '0267 end state: sellable_models() lists a music model off the web';
   end if;
   -- Music is known on every surface (each call raised 22023 before this file); a name nobody registered still is not.
   select count(*) into n from public.sellable_models('music', 'web');
@@ -303,20 +310,20 @@ begin
     st := '22023';
   end;
   if st <> '22023' then
-    raise exception '0250 end state: sellable_models() answered a capability nobody registered instead of refusing it as unknown';
+    raise exception '0267 end state: sellable_models() answered a capability nobody registered instead of refusing it as unknown';
   end if;
 end $$;
 
--- Verify (the SQL editor, after applying; every column should read true. Where 0250 is not on, music_is_known raises 22023
+-- Verify (the SQL editor, after applying; every column should read true. Where 0267 is not on, music_is_known raises 22023
 -- unknown capability music instead):
 --   select
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
---        from pg_proc where oid = 'public.sellable_models(text,text)'::regprocedure) = '58c81cd592628820d3bd348353e6a5a8' as sellable_is_0250s,
+--        from pg_proc where oid = 'public.sellable_models(text,text)'::regprocedure) = '58c81cd592628820d3bd348353e6a5a8' as sellable_is_0267s,
 --     (select count(*) from public.sellable_models('music', 'web')) >= 0 as music_is_known,
 --     position('''music''' in pg_get_constraintdef((select oid from pg_constraint where conname = 'model_registry_capabilities_check'))) > 0 as registry_knows_music,
 --     has_function_privilege('authenticated', 'public.sellable_models(text,text)', 'EXECUTE') as members_can_list,
 --     not has_function_privilege('anon', 'public.sellable_models(text,text)', 'EXECUTE') as anon_cannot_list,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
---        from pg_proc where oid = 'public.api_creative_model_ok(text,text)'::regprocedure) = 'ab087bc94fd3b9337f94d8dbea5b56ea' as model_ok_is_0250s,
+--        from pg_proc where oid = 'public.api_creative_model_ok(text,text)'::regprocedure) = 'ab087bc94fd3b9337f94d8dbea5b56ea' as model_ok_is_0267s,
 --     not exists (select 1 from public.sellable_models(null, 'api') x where 'music' = any (x.capabilities)) as no_music_on_the_api,
 --     not exists (select 1 from public.sellable_models(null, 'mcp') x where 'music' = any (x.capabilities)) as no_music_on_mcp;

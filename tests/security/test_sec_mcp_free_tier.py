@@ -47,7 +47,7 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0231 (cancel audit) asks for 0226: off before it.
 # 0239 (a film's key frame quoted the way it is made) sits on 0236's film_price and 0235's callers, and both rollbacks refuse it: off first.
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
-LATER = [(sec_db.MIGRATION_0250, sec_db.ROLLBACK_0250),  # 0250 sits on 0192's sellable_models, which 0192's rollback refuses
+LATER = [(sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267),  # 0267 sits on 0192's sellable_models, which 0192's rollback refuses
          (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),
          (sec_db.MIGRATION_0235, sec_db.ROLLBACK_0235),

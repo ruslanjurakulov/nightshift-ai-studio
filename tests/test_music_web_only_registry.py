@@ -1,6 +1,6 @@
 """A music entry in schemas/model_registry.json is web_only (BR-S6-06), as captions and the picture and video ops are.
 
-0250's sellable_models lists music on the web only, whatever a row's api_exposure says; this is the registry's half of the same rule,
+0267's sellable_models lists music on the web only, whatever a row's api_exposure says; this is the registry's half of the same rule,
 so that an entry which claims the developer API ('any') or our connector ('web_mcp') for music fails validation before any sync.
 """
 

@@ -567,7 +567,7 @@ def _cross_errors(models: Sequence[Mapping]) -> List[str]:
             # fetch the result, so the registry never offers them to the API.
             errors.append(_err(mid, "captions are a web tool: api_exposure must be web_only"))
         if music_exposure_refused(m):
-            # BR-S6-06: music is a web tool. 0250's sellable_models lists music on the web only, whatever this field says; the
+            # BR-S6-06: music is a web tool. 0267's sellable_models lists music on the web only, whatever this field says; the
             # registry says the same. Exactly web_only: read with .get, so a missing key is refused here too and no default
             # (the database reads an absent api_exposure as 'any') can ever widen music, even if the schema stops requiring it.
             errors.append(_err(mid, "music is a web tool: api_exposure must be web_only"))

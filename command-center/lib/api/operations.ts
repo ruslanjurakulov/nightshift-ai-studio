@@ -472,7 +472,7 @@ export function parseCreativeBody(
 
 /**
  * A capability the Studio knows and the API does not sell (captions, music), refused before the database is asked. The parse above
- * accepts the Studio's whole list; the database refuses these too (0072 for captions, 0250 for music, BR-S6-06), but a 400 here
+ * accepts the Studio's whole list; the database refuses these too (0072 for captions, 0267 for music, BR-S6-06), but a 400 here
  * names the API's own list instead of a model that "is not available".
  */
 function refuseOffApiCapability(capability: string): ApiResult | null {
