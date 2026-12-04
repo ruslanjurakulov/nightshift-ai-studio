@@ -67,6 +67,7 @@ export const addCreditsUz: AddCreditsDictionary = {
     limit: "Oxirgi 100 ta toʻlov koʻrsatilgan.",
     download: "Yuklab olish",
     preparing: "Tayyorlanmoqda…",
+    downloadStarted: "Hisob-faktura yuklana boshladi.",
     invoiceError: {
       rate_limited: "Dodo daqiqasiga bir necha marta hisob-faktura beradi. Bir daqiqadan keyin qayta urinib koʻring.",
       not_found: "Dodo bu toʻlov uchun hali hisob-faktura bermagan. Keyinroq urinib koʻring yoki toʻlov chekidagi havoladan foydalaning.",
