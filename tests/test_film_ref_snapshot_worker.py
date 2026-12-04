@@ -23,6 +23,11 @@ def snap(name, description, refs):
     return {"name": name, "description": description, "refs": list(refs)}
 
 
+def kitsnap(description, refs, kid=KIT):
+    """The style kit as film_ref_snapshot writes it (0264)."""
+    return {"id": kid, "description": description, "refs": list(refs) if isinstance(refs, (list, tuple)) else refs}
+
+
 def _parsed(style, prompt):
     return cs.parse_answer(style, org_id=style["org_id"], kit_id=KIT if style.get("kit") else None, prompt=prompt)
 
@@ -31,7 +36,8 @@ class Restrict(unittest.TestCase):
     def test_a_picture_added_after_start_is_left_out_and_the_order_is_the_live_one(self):
         inputs = _parsed(answer(kit_=kit(refs=(R[0], R[1], R[2], R[3])), characters=[char(HERO, "hero", "red scarf", [R[4], R[5]])]),
                          "@hero at the door")
-        out = cs.restrict(inputs, {"kit": [R[2], R[0], R[1]], "characters": {HERO: snap("hero", "red scarf", [R[4]])}},
+        out = cs.restrict(inputs, {"kit": kitsnap(inputs.kit.description, [R[2], R[0], R[1]]),
+                                   "characters": {HERO: snap("hero", "red scarf", [R[4]])}},
                           prompt="@hero at the door")
         self.assertEqual([r.asset_id for r in out.kit.references], [R[0], R[1], R[2]])
         self.assertEqual([r.asset_id for r in out.characters[0].references], [R[4]])
@@ -48,6 +54,19 @@ class Restrict(unittest.TestCase):
         out = cs.restrict(inputs, {"kit": None, "characters": {HERO: snap("hero", "red scarf", [R[0]])}}, prompt="@hero at the door")
         self.assertEqual(out.characters[0].description, "red scarf")
         self.assertIn("@hero: red scarf\n", cs.compose_prompt("@hero at the door", out, cs.pick_references(out, 0)))
+
+    def test_the_kit_description_sent_is_the_one_priced_not_one_lengthened_after_start(self):
+        inputs = _parsed(answer(kit_=kit(description="cold blue dusk " * 40)), "a lighthouse")
+        out = cs.restrict(inputs, {"kit": kitsnap("cold blue dusk", [R[0], R[1], R[2]]), "characters": {}}, prompt="a lighthouse")
+        self.assertEqual(out.kit.description, "cold blue dusk")
+        self.assertIn("Look: cold blue dusk\n", cs.compose_prompt("a lighthouse", out, cs.pick_references(out, 0)))
+
+    def test_a_kit_that_is_not_the_one_snapshotted_refuses_the_take_by_name(self):
+        inputs = _parsed(answer(kit_=kit()), "a lighthouse")
+        for at_start in (kitsnap("warm", [R[0]], kid=HERO), None):  # another kit in its place; or none at Start
+            with self.subTest(at_start=at_start), self.assertRaises(cs.StyleProblem) as cm:
+                cs.restrict(inputs, {"kit": at_start, "characters": {}}, prompt="a lighthouse")
+            self.assertEqual(str(cm.exception), cs.KIT_GONE)
 
     def test_a_character_renamed_since_start_refuses_the_take_rather_than_dropping_it(self):
         # Renamed: creative_job_style finds no character called hero any more, so the live answer has none.
@@ -78,7 +97,10 @@ class Restrict(unittest.TestCase):
                     {"kit": [R[0]], "characters": {HERO: "x"}}, {"kit": None, "characters": {HERO: [R[3]]}},
                     {"kit": None, "characters": {HERO: {"name": "hero", "description": None, "refs": [R[3]]}}},
                     {"kit": None, "characters": {HERO: {"name": "hero", "description": "d", "refs": "x"}}},
-                    {"kit": None, "characters": {"not-an-id": snap("hero", "d", [R[3]])}}):
+                    {"kit": None, "characters": {"not-an-id": snap("hero", "d", [R[3]])}},
+                    {"kit": {"id": KIT, "description": None, "refs": [R[0]]}, "characters": {}},
+                    {"kit": {"id": "x", "description": "d", "refs": [R[0]]}, "characters": {}},
+                    {"kit": kitsnap("d", "x"), "characters": {HERO: snap("hero", "d", [R[3]])}}):
             with self.subTest(bad=bad), self.assertRaises(cs.StyleProblem):
                 cs.restrict(inputs, bad, prompt="@hero")
 
@@ -94,7 +116,7 @@ class FilmTakeUsesTheSnapshot(unittest.TestCase):
     def test_a_kit_picture_added_after_start_is_not_sent(self):
         orch, adapter, _ = self.orchestrator(answer(kit_=kit(description="warm", refs=(R[0], R[1], R[2]))))
         tj, req = self.take(0, {"style_kit_id": KIT, "prompt": "a lighthouse"})
-        tj["style_refs"] = {"kit": [R[0], R[1]], "characters": {}}
+        tj["style_refs"] = {"kit": kitsnap("warm", [R[0], R[1]]), "characters": {}}
         out = orch._inputs(req, tj, adapter, self.root / "work")
         self.assertEqual([f.read_bytes() for f in out.reference_files], [kr.PNG + R[0].encode(), kr.PNG + R[1].encode()])
         self.assertEqual(out.style["references"], 2)
@@ -105,6 +127,22 @@ class FilmTakeUsesTheSnapshot(unittest.TestCase):
         tj["style_refs"] = {"kit": None, "characters": {HERO: snap("hero", "red scarf", [R[3]])}}
         out = orch._inputs(req, tj, adapter, self.root / "work")
         self.assertEqual([f.read_bytes() for f in out.reference_files], [kr.PNG + R[3].encode()])
+
+    def test_a_kit_deleted_after_start_fails_the_take_by_name_before_the_paid_call(self):
+        orch, adapter, _ = self.orchestrator(answer(kit_=None))  # creative_job_style no longer finds the film's kit
+        tj, req = self.take(0, {"style_kit_id": KIT, "prompt": "a lighthouse"})
+        tj["style_refs"] = {"kit": kitsnap("warm", [R[0]]), "characters": {}}
+        with self.assertRaises(fo._TakeFailed) as cm:
+            orch._inputs(req, tj, adapter, self.root / "work")
+        self.assertEqual(cm.exception.code, "bad_request")
+        self.assertIn("the style kit was deleted or replaced since the film was started", cm.exception.message)
+        self.assertIn("once the film has stopped, start it again or resume it", cm.exception.message)
+
+    def test_a_kit_creative_job_style_no_longer_finds_is_named_for_a_started_film_only(self):
+        gone = {"ok": False, "problem": cs.NO_SUCH_KIT}
+        self.assertTrue(cs.kit_gone(gone, KIT, {"kit": kitsnap("warm", [R[0]]), "characters": {}}))
+        self.assertFalse(cs.kit_gone(gone, KIT, None))  # a Studio job keeps 0048's own sentence
+        self.assertFalse(cs.kit_gone({"ok": False, "problem": "something else"}, KIT, {"kit": None, "characters": {}}))
 
     def test_a_character_renamed_after_start_fails_the_take_before_the_paid_call(self):
         orch, adapter, _ = self.orchestrator(answer(characters=[]))  # nobody is called hero any more
@@ -129,7 +167,7 @@ class FilmTakeUsesTheSnapshot(unittest.TestCase):
     def test_an_undescribed_kit_left_with_no_picture_it_was_started_with_is_refused_by_name_not_sent_as_nothing(self):
         orch, adapter, _ = self.orchestrator(answer(kit_=kit(description="", refs=(R[0], R[1], R[2]))))
         tj, req = self.take(0, {"style_kit_id": KIT, "prompt": "a lighthouse"})
-        tj["style_refs"] = {"kit": [R[5]], "characters": {}}  # its one snapshotted picture was deleted since
+        tj["style_refs"] = {"kit": kitsnap("", [R[5]]), "characters": {}}  # its one snapshotted picture was deleted since
         with self.assertRaises(fo._TakeFailed) as cm:
             orch._inputs(req, tj, adapter, self.root / "work")
         self.assertIn("the style kit has no description", cm.exception.message)

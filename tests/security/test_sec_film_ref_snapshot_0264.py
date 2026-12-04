@@ -142,7 +142,8 @@ def test_the_snapshot_is_the_worker_keys_alone_and_written_only_when_the_film_is
     q = db.quote(a.editor, fid)
     assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
     snap = db.su("select ref_snapshot from public.films where id = %s", [fid])[0][0]
-    assert snap["style"] == {"kit": [str(x) for x in kit_assets], "characters": {}}, snap
+    assert snap["style"] == {"kit": {"id": kit, "description": "cold blue dusk", "refs": [str(x) for x in kit_assets]},
+                             "characters": {}}, snap
     for role in ("anon", "authenticated"):
         assert db.su("select has_column_privilege(%s, 'public.films', 'ref_snapshot', 'SELECT')", [role])[0][0] is False
 
@@ -225,3 +226,43 @@ def test_a_snapshotted_character_carries_its_id_name_description_and_pictures(db
     assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
     assert db.su("select ref_snapshot -> 'style' -> 'characters' from public.films where id = %s", [fid])[0][0] == {
         cid: {"name": "keeper", "description": "an old keeper", "refs": pics}}
+
+
+# ── the style kit, kept as M1 keeps a character: its id and its words at Start ─
+
+def _kit_film(db, a, description="cold blue dusk"):
+    kit, pics = style_kit(db, a, 3, description=description)
+    fid = db.film(a, settings={**SETTINGS, "keyframe_model": "img-key", "style_kit_id": kit})
+    q = db.quote(a.editor, fid)
+    assert db.start(a.admin, fid, q["quote_id"]).get("ok") is True
+    return kit, pics, fid
+
+
+def test_the_kit_description_sent_is_the_one_priced_not_one_lengthened_after_start(db, models, a, tmp_path, monkeypatch):
+    """Before: the worker composed 'Look: ...' from the live kit, so a description lengthened after Start reached the vendor (or
+    refused the take after the hold) although film_price had counted the short one."""
+    kit, pics, fid = _kit_film(db, a)
+    db.one("authenticated", a.editor, "select public.save_style_kit(%s::uuid, %s::uuid, 'Lab kit', %s, %s::uuid[])",
+           [a.org, kit, "cold blue dusk, long shadows, heavy film grain, " * 20, pics])
+    _take, tj = _first_keyframe_job(db, a, fid)
+    req = _style_request(db, a, tj, "img-key", tmp_path, monkeypatch)
+    assert "Look: cold blue dusk\n" in req.prompt and "film grain" not in req.prompt, (
+        f"HOLE: the take sends the kit description edited after Start: {req.prompt!r}")
+
+
+def test_a_kit_deleted_after_start_refuses_the_take_by_name_and_charges_nothing(db, models, a, tmp_path, monkeypatch):
+    kit, _pics, fid = _kit_film(db, a)
+    db.su("delete from public.style_kit_references where kit_id = %s", [kit])
+    db.su("delete from public.style_kits where id = %s", [kit])
+    take, tj = _first_keyframe_job(db, a, fid)
+    assert tj.get("ok") is True, tj
+    with pytest.raises(fo._TakeFailed) as e:
+        _style_request(db, a, tj, "img-key", tmp_path, monkeypatch)
+    assert e.value.code == "bad_request" and e.value.message.startswith("the style kit was deleted or replaced since the film was"), (
+        f"the take is refused without naming what changed and the remedy: {e.value.message!r}")
+    retry = db.fail(take, fo.failure_kind(e.value.code), code=e.value.code).get("retry_take_id")
+    if retry:
+        db.begin(retry)
+        db.fail(retry, fo.failure_kind(e.value.code), code=e.value.code)
+    status, charged = db.su("select status, charged_credits from public.film_takes where id = %s", [take])[0]
+    assert status in ("failed", "superseded") and charged == 0, (status, charged)

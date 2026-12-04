@@ -3665,7 +3665,10 @@ refuses to apply without them. Main's 0246-0261 touch neither body it replaces.
   its name and description (`{id: {name, description, refs}}`, Lens M1): the worker sends the description that was priced, not
   one edited after Start, and a take whose `@name` the snapshot gave to a character that no longer answers to it (renamed, or
   deleted and made again under the same name, a new id) is refused by name ("once the film has stopped, start it again or resume it": either re-prices and
-  re-snapshots), never sent without it. An `@name` no character had at Start is left out, as it was then; the snapshot spans
+  re-snapshots), never sent without it. The style kit is kept the same way (`{id, description, refs}`): a key frame sends the
+  kit description that was priced, never one lengthened after Start, and a kit deleted or replaced since is refused by name
+  ("the style kit was deleted or replaced since the film was started", with the same remedy) before the paid call, charged 0;
+  `film_ref_snapshot` is a helper, so no replaced body or md5 changes. An `@name` no character had at Start is left out, as it was then; the snapshot spans
   every scene, so a snapshotted character a take does not mention is not a problem. A film queued before 0264 has no
   snapshot and reads the pictures live, as 0198 did: that fallback is about the film's history, not quality. Unit tests:
   `tests/test_film_ref_snapshot_worker.py`. *Residual (named, not closed)*: a picture or description saved in the instant between

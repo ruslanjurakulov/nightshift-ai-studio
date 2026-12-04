@@ -121,7 +121,9 @@
 --     A character is snapshotted with its name and description too (Lens M1, rule 4): the worker sends the description priced, not one
 --     edited after Start, and a take whose @name no longer names the snapshotted character (renamed, or deleted and made again under
 --     the same name: a new id) is refused by name with the remedy (the refused take stops the film; starting it again, or resuming it once it made something, re-prices and re-snapshots), never sent
---     without it. A spoken clip's take records the prompt with its lines (film_clip_prompt) as prompt_final (rule 5).
+--     without it. The style kit is snapshotted with its id and description too: a key frame sends the kit description that was priced,
+--     never one lengthened after Start, and a kit deleted or replaced since is refused by name before the paid call (charged 0).
+--     A spoken clip's take records the prompt with its lines (film_clip_prompt) as prompt_final (rule 5).
 --     RESIDUAL (named, not closed): a picture or description saved in the instant between film_price and the queue UPDATE inside one
 --     start_film (or start_film_resume) call lands in the snapshot unpriced. It fails closed: the worker's B5 count still refuses more
 --     pictures than the model takes, and its prompt-limit check a guide over the limit, before the provider call. Closing it needs
@@ -1162,7 +1164,7 @@ revoke all on function public.film_price(public.films) from public, anon, authen
 -- ───────────────────────────────────────────────────────────────────────────
 alter table public.films add column if not exists ref_snapshot jsonb;
 comment on column public.films.ref_snapshot is
-  'Migration 0264: the reference pictures the film was last queued with (start_film, start_film_resume), written by the films_ref_snapshot trigger: {"scenes": {scene id: [film_take_job''s reference asset ids, in its order]}, "style": {"kit": [asset ids] | null, "characters": {character id: {"name", "description", "refs": [asset ids]}}}}. film_take_job sends a key frame these and hands the worker "style"; null = queued before 0264 (read live, as 0198 did). Internal: no API role reads it.';
+  'Migration 0264: the reference pictures the film was last queued with (start_film, start_film_resume), written by the films_ref_snapshot trigger: {"scenes": {scene id: [film_take_job''s reference asset ids, in its order]}, "style": {"kit": {"id", "description", "refs": [asset ids]} | null, "characters": {character id: {"name", "description", "refs": [asset ids]}}}}. film_take_job sends a key frame these and hands the worker "style"; null = queued before 0264 (read live, as 0198 did). Internal: no API role reads it.';
 revoke all (ref_snapshot) on public.films from public, anon, authenticated;
 
 -- What film_take_job (0198) reads at take time, read at the moment the film is queued. "scenes": every scene's reference pictures
@@ -1171,7 +1173,9 @@ revoke all (ref_snapshot) on public.films from public, anon, authenticated;
 -- any scene's visual prompt names, each as all of its pictures in position order; creative_job_style still decides which of them
 -- are live and readable, and the worker keeps only these (creative_style.restrict). A character is kept with its name and its
 -- description as priced: the worker sends that description, not one edited after Start, and refuses a take whose @name no longer
--- names the snapshotted character (renamed, or deleted and made again: a new id) rather than leave it out of the take.
+-- names the snapshotted character (renamed, or deleted and made again: a new id) rather than leave it out of the take. The kit is
+-- kept the same way, with its id and description: a key frame sends the kit's words that were priced, and a kit that is no longer
+-- the one snapshotted is refused by name before the paid call.
 create or replace function public.film_ref_snapshot(p_film public.films) returns jsonb
   language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object(
@@ -1187,10 +1191,11 @@ create or replace function public.film_ref_snapshot(p_film public.films) returns
         from public.film_scenes s where s.film_id = p_film.id), '{}'::jsonb),
     'style', jsonb_build_object(
       -- null: the film names no kit (or one no longer its organization's, which the quote refused).
-      'kit', (select coalesce(jsonb_agg(kr.asset_id order by kr.position) filter (where kr.asset_id is not null), '[]'::jsonb)
+      'kit', (select jsonb_build_object('id', k.id, 'description', coalesce(k.description, ''),
+                       'refs', coalesce(jsonb_agg(kr.asset_id order by kr.position) filter (where kr.asset_id is not null), '[]'::jsonb))
                 from public.style_kits k left join public.style_kit_references kr on kr.kit_id = k.id and kr.org_id = p_film.org_id
                where k.id = p_film.style_kit_id and k.org_id = p_film.org_id
-               group by k.id),
+               group by k.id, k.description),
       'characters', coalesce((
         select jsonb_object_agg(c.id::text, jsonb_build_object('name', c.name, 'description', coalesce(c.description, ''),
                  'refs', coalesce((select jsonb_agg(cr.asset_id order by cr.position) from public.character_references cr

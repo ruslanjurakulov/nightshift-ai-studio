@@ -1291,6 +1291,8 @@ class CreativeWorker:
             # leave the job to be re-claimed until its attempts run out.
             raise _Refused("style_unavailable", "style kits and characters cannot be used for generations "
                                                 "on this deployment yet") from None
+        if cs.kit_gone(info, request.params.get("style_kit_id"), snapshot):
+            raise _Refused("style_unavailable", cs.KIT_GONE)  # a started film's kit, deleted since Start (migration 0264)
         if not isinstance(info, dict) or info.get("ok") is not True:
             problem = info.get("problem") if isinstance(info, dict) else None
             raise _Refused("style_unavailable", str(problem or "the style kit cannot be used"))
