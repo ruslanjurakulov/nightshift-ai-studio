@@ -40,8 +40,9 @@ export function BalanceHero({
   const cp = t.credits;
   const p = t.creditsPage;
   const available = spendableNow ?? split.available;
-  const meterFits = available !== null && (split.total === null
-    || Math.round(available * 100) + Math.round((split.held ?? 0) * 100) <= Math.round(split.total * 100));
+  // An unread held amount would be drawn as none held (a fully lit ladder): no meter until it is known.
+  const meterFits = available !== null && split.held !== null && (split.total === null
+    || Math.round(available * 100) + Math.round(split.held * 100) <= Math.round(split.total * 100));
   const figure = (n: number | null) => <Timecode value={n} locale={locale} unknown={t.common.unknown} wrapGroups />;
   const spoken = (n: number | null) => (n === null ? t.common.unknown : formatCredits(n, locale));
   const expiry = (source: "plan" | "pack" | "other", at: string | null | undefined) => {
