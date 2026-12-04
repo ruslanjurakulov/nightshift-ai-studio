@@ -89,6 +89,8 @@ export const brainDashEn = {
     refreshCheck: "Check request status",
     refreshChecking: "Checking status…",
     refreshCheckPaused: "Automatic checks have paused. The request is still waiting for a confirmed result.",
+    readInterrupted: "Could not refresh channel data. Showing the last available reading.",
+    lastReading: "Last reading",
     lag: "Public counters (subscribers, views) update within minutes. YouTube Analytics (watch time, growth) runs about 48 hours behind.",
     waiting: "Channel numbers appear once your YouTube channel is connected and the first reading has run.",
     notConnected: "Connect your YouTube channel to see its numbers here.",

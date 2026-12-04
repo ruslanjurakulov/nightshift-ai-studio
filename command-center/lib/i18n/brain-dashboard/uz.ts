@@ -85,6 +85,8 @@ export const brainDashUz: BrainDashDictionary = {
     refreshCheck: "Soʻrov holatini tekshirish",
     refreshChecking: "Holat tekshirilmoqda…",
     refreshCheckPaused: "Avtomatik tekshiruv toʻxtadi. Soʻrov natijasi hali tasdiqlanmagan.",
+    readInterrupted: "Kanal maʼlumotlarini yangilab boʻlmadi. Oxirgi oʻqilgan raqamlar koʻrsatilmoqda.",
+    lastReading: "Oxirgi oʻqish",
     lag: "Ochiq hisoblagichlar (obunachilar, koʻrishlar) daqiqalarda yangilanadi. YouTube Analytics (koʻrish vaqti, oʻsish) taxminan 48 soat orqada boradi.",
     waiting: "YouTube kanalingiz ulanib, birinchi oʻqish oʻtgach, kanal raqamlari shu yerda chiqadi.",
     notConnected: "Raqamlarni shu yerda koʻrish uchun YouTube kanalingizni ulang.",

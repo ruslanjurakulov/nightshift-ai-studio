@@ -120,11 +120,12 @@ const REFRESH_POLL_MS = 15_000;
 const REFRESH_POLL_LIMIT = 20;
 
 /** Queue one request. While it runs, read the dashboard again without making any more requests to the worker. */
-function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
+function RefreshKey({ channelId, canRefresh, refreshing, revision, readInterrupted }: {
   channelId: string;
   canRefresh: boolean;
   refreshing: boolean;
   revision: string | null;
+  readInterrupted: boolean;
 }) {
   const { t, locale } = useI18n();
   const tc = t.brainDash.channel;
@@ -138,7 +139,7 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   const nextAt = result.state === "recent" ? result.nextAt : null;
 
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || readInterrupted) return;
     setGaveUp(false);
     let checks = 0;
     const timer = setInterval(() => {
@@ -150,7 +151,7 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
       if (document.visibilityState === "visible") router.refresh();
     }, REFRESH_POLL_MS);
     return () => clearInterval(timer);
-  }, [pending, router]);
+  }, [pending, readInterrupted, router]);
 
   useEffect(() => {
     if (nextAt === null) return;
@@ -191,15 +192,15 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   }
   // Below editor the route refuses (S10's 42501), so the key is not offered; the sentence says who can ask.
   if (!canRefresh) return <p className="m-0 text-xs text-[var(--color-muted)]">{tc.refreshForbidden}</p>;
-  const checkOnly = pending && gaveUp;
-  const cannotAsk = (state === "recent" && nextAt !== null) || state === "busy" ||
+  const checkOnly = readInterrupted || (pending && gaveUp);
+  const cannotAsk = (state === "recent" && nextAt !== null) ||
     state === "limit" || state === "forbidden" || state === "not_connected";
-  const blocked = checking || (pending ? !checkOnly : cannotAsk);
   const loading = checking || state === "busy";
+  const blocked = loading || (!checkOnly && (pending || cannotAsk));
   const bad = state === "failed" || state === "limit" || state === "forbidden" || state === "not_connected";
   const next = nextAt === null ? null : formatDayTime(new Date(nextAt), locale);
   const message =
-    checkOnly ? tc.refreshCheckPaused
+    checkOnly && pending ? tc.refreshCheckPaused
     : state === "asked" && !refreshing ? tc.refreshAsked
     : state === "recent" ? (next ? fmt(tc.refreshRecentUntil, { time: next }) : tc.refreshRecent)
     : state === "not_connected" ? tc.notConnected
@@ -251,7 +252,13 @@ function RetryKey() {
   );
 }
 
-function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRead; now: number; canRefresh: boolean; researchHref: string | null }) {
+function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
+  read: ChannelRead;
+  now: number;
+  canRefresh: boolean;
+  researchHref: string | null;
+  readInterrupted: boolean;
+}) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tc = td.channel;
@@ -263,7 +270,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
   const refreshing = read.state === "refreshing" || (read.state === "ok" && read.refreshing === true);
   const revision = ("requestFinishedAt" in read ? read.requestFinishedAt : null) ?? fetchedAt;
   const missing = (v: number | null) => (v === null ? <Missing>{td.unknown}</Missing> : n(v));
-  const attention = read.state === "failed" || read.state === "not_connected" || read.state === "budget_exhausted" ||
+  const attention = readInterrupted || read.state === "failed" || read.state === "not_connected" || read.state === "budget_exhausted" ||
     read.state === "not_enabled" || ("remedy" in read && read.remedy !== null);
   const status = attention ? c.attention : refreshing ? c.updating : read.state === "ok" ? c.ready : read.state === "pick_channel" ? c.choose : c.waiting;
   const tone = attention ? "warn" : refreshing ? "pending" : read.state === "ok" ? "ok" : "idle";
@@ -282,7 +289,11 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
         <strong dir="auto">{read.state === "ok" && read.title ? read.title : tc.title}</strong>
         <Fetched iso={fetchedAt} now={now} />
       </div>
-      {refreshing && <Note>{tc.refreshing}</Note>}
+      {readInterrupted ? (
+        <StateBlock compact tone="warn" role="status" data-channel-stale actions={canRefresh ? undefined : <RetryKey />}>
+          {tc.readInterrupted}
+        </StateBlock>
+      ) : refreshing ? <Note>{tc.refreshing}</Note> : null}
       {read.state === "ok" ? (
         <>
           <div className="brain-inline-stat"><span>{tc.videoCount}</span><strong>{missing(read.videoCount)}</strong></div>
@@ -388,7 +399,14 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
           </Link>
         )}
         {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" && (
-          <RefreshKey key={channelId} channelId={channelId} canRefresh={canRefresh} refreshing={refreshing} revision={revision} />
+          <RefreshKey
+            key={channelId}
+            channelId={channelId}
+            canRefresh={canRefresh}
+            refreshing={refreshing}
+            revision={revision}
+            readInterrupted={readInterrupted}
+          />
         )}
       </div>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tc.lag}</p>
@@ -635,6 +653,13 @@ export function BrainDashboard({
   const td = t.brainDash;
   const path = useChannelPath();
   const now = useNow(renderedAt);
+  const [lastChannelRead, setLastChannelRead] = useState(channel);
+  const channelStale = channel.state === "failed" && channel.channelId !== undefined &&
+    (lastChannelRead.state === "ok" || lastChannelRead.state === "no_data" || lastChannelRead.state === "refreshing") &&
+    lastChannelRead.channelId === channel.channelId;
+  // Replace the snapshot for every conclusive read, including access loss and channel changes.
+  if (!channelStale && lastChannelRead !== channel) setLastChannelRead(channel);
+  const displayedChannel = channelStale ? lastChannelRead : channel;
   // The channel's numbers come from their own reader, so a failed or missing facts read never hides them.
   const factsState =
     read.state === "ok" ? null : (
@@ -668,14 +693,14 @@ export function BrainDashboard({
   const facts = read.state === "ok" ? read.facts : null;
   return (
     <div className="brain-dashboard" data-brain-state={read.state}>
-      <BrainOverview facts={facts} channel={channel} />
+      <BrainOverview facts={facts} channel={displayedChannel} channelStale={channelStale} />
       <div className="brain-layout">
         <div className="brain-stack">
           {facts ? <><BrainActivity facts={facts} /><ProjectsCard facts={facts} /></> : factsState}
           {activeProject}
         </div>
         <div className="brain-stack">
-          <ChannelCard read={channel} now={now} canRefresh={canRefresh} researchHref={researchHref} />
+          <ChannelCard read={displayedChannel} now={now} canRefresh={canRefresh} researchHref={researchHref} readInterrupted={channelStale} />
           {facts && <><CreditsCard facts={facts} now={now} /><MemoryCard facts={facts} /></>}
         </div>
       </div>
