@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrainDashboard } from "@/components/brain/BrainDashboard";
 import { PresetGallery } from "@/components/studio/PresetGallery";
@@ -37,6 +37,26 @@ describe("Brand look workspace permissions", () => {
     expect(screen.queryByText(t.currentBadge)).toBeNull();
     fireEvent.click(apply);
     expect(await screen.findByText(t.currentBadge)).toBeTruthy();
+  });
+
+  it("retains focus and ignores repeat presses while saving and after a preset is applied", async () => {
+    let finish!: (result: { data: { channel_id: string }; error: null }) => void;
+    readBack.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const t = dictionaries.en.studio;
+    render(<I18nProvider locale="en"><PresetGallery canEdit channelId="science" currentStyle="" agentConfig={{}} /></I18nProvider>);
+    const apply = screen.getAllByRole("button", { name: t.applyBtn })[0];
+    apply.focus();
+    act(() => { apply.click(); apply.click(); });
+    expect(document.activeElement).toBe(apply);
+    expect(apply.hasAttribute("disabled")).toBe(false);
+    expect(apply.getAttribute("aria-busy")).toBe("true");
+    expect(apply.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => { finish({ data: { channel_id: "science" }, error: null }); });
+    expect(apply.textContent).toBe(t.applied);
+    expect(apply.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(apply);
+    fireEvent.click(apply);
+    expect(readBack).toHaveBeenCalledTimes(1);
   });
 
   it.each([false, true])("offers the applicable Memory action with and without saved styles (can edit = %s)", (canEdit) => {
