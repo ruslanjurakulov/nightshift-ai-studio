@@ -88,6 +88,7 @@
 /* A card is a grid: without this a child with an unwrappable table header widens the card past a phone screen. */
 .oa-card > * { min-width: 0; }
 .oa-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.oa-card-head > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .oa-cols { display: grid; gap: 16px; }
 @media (min-width: 1024px) { .oa-cols { grid-template-columns: 1fr 1fr; } }
 .oa-note { font-size: 0.8125rem; color: var(--oa-dim); }
