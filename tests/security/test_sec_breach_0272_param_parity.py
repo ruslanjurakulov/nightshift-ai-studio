@@ -3,13 +3,13 @@
 0272 states six adapter rules in the registry and refuses them in creative_price before the hold. This file attacks the seams between
 that hunk and the worker's own reading (ModelEntry.problems, the adapters' _spec_problems), with an ordinary member's session.
 
-FINDING BR-0272-01 (open, medium): a prompt made only of Unicode white space ("　", "\t", " ", " ", " " ...) on any
+FINDING BR-0272-01 (medium, FIXED in 44ba4f85c; the tests stay as pins): a prompt made only of Unicode white space ("　", "\t", " ", " ", " " ...) on any
 model WITHOUT inputs.prompt_required. creative_params_problem tests blank with btrim(), which removes only U+0020; 0272's white-space
 class runs only for prompt_required models. The quote and create_creative_job accept and hold; ModelEntry.problems then refuses the job
 before the vendor call ("prompt is empty", bad_request, charged 0). The S9 grid's "blank_prompt" case always carries a zero-width
 character, which str.strip() keeps, so the worker accepted it too and the grid never saw this. Reachable through the web Studio,
 /v1/creative and MCP (all call creative_price), and through Film key frames and narration (film_price tests btrim(...) = '' only).
-test_br_0272_01_* below FAILS until creative_price refuses a white-space-only prompt for every capability that is not PROMPT_OPTIONAL.
+test_br_0272_01_* below failed until creative_price refused a white-space-only prompt for every capability that is not PROMPT_OPTIONAL.
 
 Everything else here is a passing pin: an attack that held, kept held.
 
@@ -260,3 +260,220 @@ def test_the_largest_params_are_refused_quickly(blab):
     t = time.monotonic()
     assert quote(blab, "minimax-h3", "i2v", params) is not None
     assert time.monotonic() - t < 2.0
+
+
+# ══ Re-attack of the fix round (44ba4f85c): Film's clip length and narration voice, the region loop, the malformed-row refusal,
+#    the owner and transaction guards. Every test below is a passing pin: each attack held. ═══════════════════════════════════════
+
+import test_sec_films_money as fm  # noqa: E402
+from test_sec_param_parity_film import spec_of, _clip_lines  # noqa: E402
+
+db = fm.db  # Film's own lab (module fixture): Film on, lab models sold
+a = fm.a
+
+_LIMITS = {"max_prompt_chars": 2000, "max_concurrent_per_org": 1}
+
+
+def _film_held_ok(q):
+    """A Film quote is either refused (nothing can be started from it) or every clip line it priced is a length the creative quote
+    sells: what start_film holds for is what the worker will take."""
+    return q["quote_id"] is None or all(r is None for *_x, r in _clip_lines(q))
+
+
+def test_film_clip_length_from_the_capability_list_that_the_flat_list_does_not_have_is_refused_not_held(db, a):
+    """A registry slip: durations_s_by_capability.i2v names 7 s, the flat durations_s does not. Film picks 7; creative_price (0159's
+    flat check) refuses that line, so the film is not priced and nothing is held."""
+    with spec_of(db, "vid-clip", {"limits": {**_LIMITS, "durations_s_by_capability": {"i2v": [5, 7]}}}):
+        fid = db.film(a, scenes=[{**fm.SCENES[0], "planned_seconds": 7}])
+        q = db.quote(a.editor, fid)
+        assert q["quote_id"] is None and q["refusals"], q["lines"]
+
+
+def test_film_clip_length_follows_the_films_own_resolution_and_the_line_is_priced_at_it(db, a):
+    """No clip resolution: the film's (films.resolution) narrows the lengths, and the line is priced with that same resolution, so
+    the planner and creative_price read one key."""
+    with spec_of(db, "vid-clip", {"resolutions": ["720p", "1080p"], "default_resolution": "1080p",
+                                  "limits": {**_LIMITS, "durations_s_by_resolution": {"720p": [5]}}}):
+        fid = db.film(a, settings={**fm.SETTINGS, "resolution": "720p"}, scenes=[{**fm.SCENES[0], "planned_seconds": 10}])
+        assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "720p"
+        q = db.quote(a.editor, fid)
+        assert fm.reasons(q) == {"scene_too_long_for_model"}, q["refusals"]
+        db.save(a.editor, fid, db.version(fid), {"scenes": [{**fm.SCENES[0], "planned_seconds": 10, "shot_count": 2}]})
+        q = db.quote(a.editor, fid)
+        clips = [ln for ln in q["lines"] if ln["line"] in ("clip", "extend")]
+        assert [(ln["duration_s"], ln["params"].get("resolution")) for ln in clips] == [(5, "720p"), (5, "720p")], clips
+        assert _film_held_ok(q)
+
+
+def test_film_clip_resolution_tricks_never_price_a_length_the_model_does_not_make_there(db, a):
+    with spec_of(db, "vid-clip", {"resolutions": ["720p", "1080p"], "default_resolution": "720p",
+                                  "limits": {**_LIMITS, "durations_s_by_resolution": {"1080p": [5]}}}):
+        for res in ("1080P", "1080p ", "", "4k", "１０８０p"):
+            try:
+                fid = db.film(a, scenes=[{**fm.SCENES[0], "planned_seconds": 10, "clip_params": {"resolution": res}}])
+            except Exception as e:  # save_film refuses a resolution the clip model does not list: nothing to quote
+                assert "resolution" in str(e), (res, e)
+                continue
+            q = db.quote(a.editor, fid)
+            assert _film_held_ok(q), (res, _clip_lines(q))
+            assert q["quote_id"] is None, (res, "a resolution the model does not list was priced", _clip_lines(q))
+
+
+def test_film_clip_with_a_malformed_resolution_rule_is_refused_not_read_as_no_rule(db, a):
+    with spec_of(db, "vid-clip", {"resolutions": ["720p", "1080p"], "default_resolution": "720p",
+                                  "limits": {**_LIMITS, "durations_s_by_resolution": {"720p": "5"}}}):
+        fid = db.film(a, scenes=[{**fm.SCENES[0], "planned_seconds": 10}])
+        q = db.quote(a.editor, fid)
+        assert q["quote_id"] is None and "model_not_sellable" in fm.reasons(q), q["refusals"]
+
+
+def test_a_valid_rule_row_never_trips_the_malformed_refusal_in_film(db, a):
+    """Every rule field present and well typed: the clip and the narration are priced."""
+    with spec_of(db, "vid-clip", {"aspect_ratios_by_capability": {"i2v": ["16:9", "9:16", "1:1"]},
+                                  "inputs": {"image_refs_max": 0, "prompt_required": [], "voice_required": [],
+                                             "end_frame_required": False},
+                                  "limits": {**_LIMITS, "durations_s_by_capability": {"i2v": [5, 10]},
+                                             "durations_s_by_resolution": {"720p": [5, 10]}}}), \
+         spec_of(db, "tts-a", {"inputs": {"image_refs_max": 0, "voice_required": ["tts"]}}):
+        fid = db.film(a, settings={**fm.SETTINGS, "voice": {**fm.VOICE, "voice_id": "A" * 20}})
+        q = db.quote(a.editor, fid)
+        assert q["quote_id"] is not None, q["refusals"]
+
+
+@pytest.mark.parametrize("voice", ["A" * 19, "A" * 21, "A" * 19 + "-", "A" * 19 + "_", "voice_lab_1"])
+def test_film_narration_voice_tricks_never_slip_past_voice_not_set(db, a, voice):
+    """film_apply_settings lets 1-64 of [A-Za-z0-9_-]; only 20 letters and digits are a voice of the account. (A trailing newline,
+    a number or a non-string voice_id is refused by film_apply_settings itself: voice.voice_id must be a string of that class.)"""
+    with spec_of(db, "tts-a", {"inputs": {"image_refs_max": 0, "voice_required": ["tts"]}}):
+        fid = db.film(a, settings={**fm.SETTINGS, "voice": {**fm.VOICE, "voice_id": voice}})
+        q = db.quote(a.editor, fid)
+        narration = [ln for ln in q["lines"] if ln["line"] == "narration"]
+        assert [ln.get("reason") for ln in narration] == ["voice_not_set"] and q["quote_id"] is None, narration
+
+
+def test_film_voice_id_cannot_be_a_number_or_carry_a_newline(db, a):
+    fid = db.film(a)
+    for v in (12345678901234567890, "A" * 20 + "\n", ["A" * 20]):
+        with pytest.raises(Exception, match="voice_id"):
+            db.save(a.editor, fid, db.version(fid), {"voice": {**fm.VOICE, "voice_id": v}})
+
+
+# ── the region loop (the nested block with a shadowed p_params) ─────────────────────────────────────────────────────────────────
+
+def _region(i, words):
+    r = {"id": f"r{i}", "name": f"R{i}", "rect": {"x": 0, "y": 0, "w": 32, "h": 32}}
+    if words is not _MISSING:
+        r["prompt"] = words
+    return r
+
+
+_MISSING = object()
+
+
+@pytest.mark.parametrize("blank", ["　", " ​ ", "⁠﻿", "", " ", _MISSING, None, 5, ["x"], {"x": "y"}],
+                         ids=["U3000", "zw", "wj+bom", "empty", "space", "missing", "null", "number", "array", "object"])
+def test_every_region_with_no_words_is_refused_before_anything_is_held(blab, blank):
+    for regions, n in (([_region(1, blank)], 1), ([_region(1, "dusk"), _region(2, blank)], 2),
+                       ([_region(1, blank), _region(2, "dusk")], 1)):
+        q = quote(blab, "openai-gpt-image-2", "edit", {"source_asset_id": blab.assets["image"], "regions": regions})
+        assert q is not None and q[1] == "invalid_params" and q[2].startswith(f"region {n}:"), (regions, q)
+
+
+@pytest.mark.parametrize("bad", [None, "x", 5, [], [[]], {"r1": {"prompt": "　"}}])
+def test_regions_that_are_not_a_list_of_objects_are_refused(blab, bad):
+    regions = bad if not isinstance(bad, list) or not bad else bad
+    q = quote(blab, "openai-gpt-image-2", "edit", {"source_asset_id": blab.assets["image"], "regions": regions})
+    if bad == []:
+        # No regions is no region edit: the request is the model's own plain edit, with no words to edit by.
+        assert q is not None, q
+    else:
+        assert q is not None and q[1] == "invalid_params", (bad, q)
+
+
+def test_valid_regions_with_real_words_are_quoted(blab):
+    regions = [_region(1, "dusk"), _region(2, "a calm sea")]
+    assert quote(blab, "openai-gpt-image-2", "edit", {"source_asset_id": blab.assets["image"], "regions": regions}) is None
+
+
+def test_a_white_space_top_level_prompt_on_a_region_edit_is_refused(blab):
+    params = {"source_asset_id": blab.assets["image"], "regions": [_region(1, "dusk")], "prompt": "　"}
+    q = quote(blab, "openai-gpt-image-2", "edit", params)
+    assert q is not None and q[1] == "invalid_params", q
+
+
+def test_many_regions_with_the_last_blank_are_refused_quickly(blab):
+    regions = [_region(i, "dusk") for i in range(1, 200)] + [_region(200, "　")]
+    t = time.monotonic()
+    q = quote(blab, "openai-gpt-image-2", "edit", {"source_asset_id": blab.assets["image"], "regions": regions})
+    assert q is not None and q[1] == "invalid_params", q
+    assert time.monotonic() - t < 2.0
+
+
+# ── the malformed-row refusal: who can write a row, and whether a real row trips it ───────────────────────────────────────────
+
+def test_no_member_can_write_a_registry_row(blab):
+    for role in ("anon", "authenticated"):
+        assert blab.su("select has_table_privilege(%s, 'public.model_registry', 'INSERT') "
+                       "or has_table_privilege(%s, 'public.model_registry', 'UPDATE')", [role, role])[0][0] is False, role
+        assert blab.su("select has_function_privilege(%s, 'public.sync_model_registry(jsonb)', 'EXECUTE')", [role])[0][0] is False
+    bad = blab.refused(lambda: blab.act("select public.sync_model_registry(%s::jsonb)",
+                                        [json.dumps([{"id": "flux-2-pro", "spec": {"limits": "x"}}])]))
+    assert bad is not None
+
+
+def test_no_shipped_registry_row_has_a_rule_field_of_the_wrong_type():
+    """The worker loads the whole file (model_registry.load), and _entry raises on any malformed rule field; the quote checks only the
+    requested capability's and resolution's keys. They agree only while every shipped row is well typed."""
+    rows = json.loads((REPO / "schemas" / "model_registry.json").read_text())["models"]
+    assert rows and all(mr._rule_fields_problem(r) is None for r in rows)
+    for r in rows:
+        for v in (r["limits"].get("durations_s_by_resolution") or {}).values():
+            assert isinstance(v, list), r["id"]
+
+
+@pytest.mark.parametrize("model,cap,params", [
+    ("luma-ray-3.2", "i2v", {"prompt": "slow push in", "duration_s": 5}),
+    ("luma-ray-3.2", "t2v", {"prompt": "slow push in", "duration_s": 10}),
+    ("ltx-2.5-fast", "t2v", {"prompt": "a lighthouse", "duration_s": 20, "resolution": "1080p"}),
+    ("ltx-2.5-fast", "i2v", {"prompt": "a lighthouse", "duration_s": 10, "resolution": "4k"}),
+    ("minimax-h3", "i2v", {"prompt": "slow push in", "duration_s": 6, "resolution": "768p"}),
+    ("elevenlabs-v3", "tts", {"prompt": "Hello from the lab.", "voice_id": "B" * 20}),
+])
+def test_a_valid_request_on_a_row_with_rule_fields_is_quoted_and_the_worker_agrees(blab, model, cap, params):
+    q, w = run(blab, model, cap, params)
+    assert q is None and w is None, (q, w)
+
+
+@pytest.mark.parametrize("model,cap,params", [
+    ("luma-ray-3.2", "i2v", {"prompt": "slow push in"}),
+    ("ltx-2.5-fast", "i2v", {"prompt": "a lighthouse", "resolution": "4k"}),
+    ("ltx-2.5-fast", "t2v", {"prompt": "a lighthouse", "resolution": "1440p"}),
+])
+def test_no_length_named_is_never_held_and_then_refused(blab, model, cap, params):
+    q, w = run(blab, model, cap, params)
+    assert not (q is None and w is not None), (q, w)
+
+
+# ── the owner and transaction guards ───────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("path", [sec_db.MIGRATION_0272, REPO / "docs" / "sql" / "rollback_0272_param_parity.sql"],
+                         ids=["migration", "rollback"])
+def test_migration_and_rollback_are_one_transaction_with_owner_guards(path):
+    text = path.read_text(encoding="utf-8")
+    code = re.sub(r"--[^\n]*", "", text)
+    stmts = [s for s in re.findall(r"(?m)^(begin|commit|rollback|end);\s*$", code)]
+    assert stmts.count("begin") == 1 and stmts.count("commit") == 1 and "rollback" not in stmts, stmts
+    assert code.strip().startswith("begin;") and code.strip().endswith("commit;")
+    assert code.count("proowner") >= 2 and code.count("not postgres") >= 2
+    assert "\\" not in text
+
+
+def test_after_0272_no_member_can_call_the_patched_functions_and_they_stay_definer(blab):
+    row = blab.su("""select bool_or(has_function_privilege(r, 'public.creative_price(uuid, text, text, jsonb)', 'EXECUTE')
+                            or has_function_privilege(r, 'public.film_price(public.films)', 'EXECUTE'))
+                       from unnest(array['anon', 'authenticated', 'service_role']) r""")[0][0]
+    assert row is False
+    for fn in ("public.creative_price(uuid, text, text, jsonb)", "public.film_price(public.films)"):
+        sd, cfg, who = blab.su(f"select prosecdef, array_to_string(proconfig, ','), pg_get_userbyid(proowner) from pg_proc "
+                               f"where oid = '{fn}'::regprocedure")[0]
+        assert sd and "search_path=public, pg_temp" in cfg and who == "postgres", (fn, sd, cfg, who)
