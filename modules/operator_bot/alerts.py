@@ -454,6 +454,22 @@ def spend_basis(lang: str, film: dict) -> views.Raw:
     return views.Raw(basis + extra)
 
 
+def spend_judged(lang: str, film: dict) -> views.Raw:
+    """The words before "at or above the line": the lines are judged on the known dollars plus the failed calls' estimate
+    (analysis.film_spend_watched), so when there are failed calls that total is said, not only the known sum printed before."""
+    if film.get("failed_estimate_usd") is None:
+        return views.Raw(t(lang, "film.spend_judged_known"))
+    return views.Raw(t(lang, "film.spend_judged_with_failed", n=film.get("failed_calls") or 0,
+                       total=views.num(lang, analysis.film_spend_watched(film), 2)))
+
+
+def spend_watched_total(lang: str, film: dict) -> views.Raw:
+    """What a film was ranked by, when it is more than its known dollars (its failed calls' estimate added)."""
+    if film.get("failed_estimate_usd") is None:
+        return views.Raw("")
+    return views.Raw(t(lang, "film.spend_watched_total", total=views.num(lang, analysis.film_spend_watched(film), 2)))
+
+
 def _film_spend_alerts(ops: OperatorSources, now: datetime, lang: str) -> list[Alert]:
     cfg = ops.cfg
     if getattr(cfg, "film_spend_error", ""):
@@ -470,7 +486,8 @@ def _film_spend_alerts(ops: OperatorSources, now: datetime, lang: str) -> list[A
         if not fid:
             continue
         common = dict(film=_fid(fid), org=_fid(f.get("org_id")), usd=views.num(lang, f["usd"], 2),
-                      basis=spend_basis(lang, f), warn=views.num(lang, warn, 2), stop=views.num(lang, stop, 2))
+                      basis=spend_basis(lang, f), judged=spend_judged(lang, f), warn=views.num(lang, warn, 2),
+                      stop=views.num(lang, stop, 2))
         watched = analysis.film_spend_watched(f)
         if watched >= stop:
             # CRITICAL: the next take could cross the owner's hard cap. The watch stops nothing: a person does.

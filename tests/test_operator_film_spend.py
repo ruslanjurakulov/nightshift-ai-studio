@@ -338,10 +338,11 @@ class FailedCallTestCase(unittest.TestCase):
                  "uz": ("taxminiy (reyestrdagi narx)", "1 ta muvaffaqiyatsiz chaqiruv alohida", "USD 1.50 gacha")}
         for lang in LANGUAGES:
             a = spend_alerts(t, lang=lang)
-            # Watched with the failed call (6.50 is past the 6 warn line), said as the known 5.00 and the 1.50 apart.
+            # Watched with the failed call (6.50 is past the 6 warn line), said as the known 5.00, the 1.50 apart, and the
+            # 6.50 the line was judged on.
             self.assertEqual([x.key for x in a], [f"film:spend:{FILM}:6"])
-            self.assertIn("5.00", a[0].line)
-            self.assertNotIn("6.50", a[0].line)
+            self.assertIn("USD 5.00", a[0].line)
+            self.assertIn("6.50", a[0].line)
             for w in words[lang]:
                 self.assertIn(w, a[0].line)
         f = analysis.film_spend_rollup({FILM: ORG}, t["film_takes"], t["creative_jobs"], t["creative_job_costs"], FIGURES)[0]
@@ -350,6 +351,36 @@ class FailedCallTestCase(unittest.TestCase):
         self.assertIn("1 failed call(s) kept apart: up to USD 1.50 if the vendor bills what was asked", text)
         self.assertIn("At or above the warn line", text)
         self.assertNotIn("estimated_failed_call", text)
+
+
+    def test_a_stop_judged_with_failed_calls_says_the_total_it_was_judged_on(self):
+        # Lens L2: known 2.00, failed estimate 4.00, stop line 5.00. "USD 2.00 ... at or above the STOP line of USD 5.00"
+        # reads as nonsense; the total judged against the line is said with it, in every language.
+        t = tables_for([40], extra_takes=[take(2, status="superseded")], extra_jobs=[job(2)],
+                       extra_costs=[failed_row(2, "i2v", {"duration_s": 80}, "second")])
+        cfg = OperatorConfig(film_spend_warn_usd=Decimal("3"), film_spend_stop_usd=Decimal("5"))
+        judged = {"en": "With its 1 failed call(s) that is up to USD 6.00, at or above the STOP line of USD 5.00",
+                  "ru": "Вместе с неудачными вызовами (1) это до USD 6.00, и это не ниже порога ОСТАНОВКИ USD 5.00",
+                  "uz": "Muvaffaqiyatsiz chaqiruvlar (1 ta) bilan birga bu USD 6.00 gacha, bu USD 5.00 TOʻXTATISH"}
+        for lang in LANGUAGES:
+            a = spend_alerts(t, cfg=cfg, lang=lang)
+            self.assertEqual([(x.key, x.severity) for x in a], [(f"film:spend:{FILM}:5", "critical")])
+            self.assertIn("USD 2.00", a[0].line)
+            self.assertIn(judged[lang], a[0].line)
+        known_only = spend_alerts(tables_for([120]), cfg=cfg)
+        self.assertIn("That is at or above the STOP line of USD 5.00", known_only[0].line)
+        _e, _t, ops, _s, _c = build(t, cfg=cfg)
+        line = views.film_spend_line(ops, "en")
+        self.assertIn("USD 2.00", line)
+        self.assertIn("(up to USD 6.00 with its failed calls)", line)
+
+    def test_the_cli_shows_a_takes_failed_estimate_beside_its_unknown_lines(self):
+        failed = failed_row(1, "i2v", {"duration_s": 10}, "second")
+        f = analysis.film_spend_rollup({FILM: ORG}, [take(1, status="superseded")], [job(1)],
+                                       [failed, cost(1, quantity=None)], FIGURES)[0]
+        self.assertEqual((f["takes"][0]["state"], f["failed_estimate_usd"]), ("unknown", Decimal("0.50")))
+        text = "\n".join(cli.render(f, Decimal(6), Decimal(8)))
+        self.assertIn("unknown, plus 1 failed call(s) kept apart: up to USD 0.50", text)
 
 
 class SpendAlertTestCase(unittest.TestCase):

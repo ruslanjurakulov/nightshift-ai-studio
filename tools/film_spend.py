@@ -60,7 +60,6 @@ def _failed(n, usd) -> str:
     return f"{n} failed call(s) kept apart: up to {_usd(usd)} if the vendor bills what was asked"
 
 
-
 def _usd(value) -> str:
     return f"USD {float(value):,.2f}"
 
@@ -80,6 +79,9 @@ def render(film: dict, warn, stop) -> list[str]:
     for t in film.get("takes") or []:
         if t["state"] in STATE:
             cost = STATE[t["state"]]
+            if t.get("failed_estimate_usd") is not None:
+                # A take of failed and unknown lines only: its failed calls are in the film's judged total, so said here too.
+                cost += f", plus {_failed(t.get('failed_calls') or 0, t['failed_estimate_usd'])}"
         elif t["state"] == "failed_call":
             cost = _failed(t.get("failed_calls") or 0, t["failed_estimate_usd"])
         else:
