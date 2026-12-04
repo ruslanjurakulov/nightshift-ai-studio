@@ -1,7 +1,8 @@
-"""Film output limits on a real quote, a locked start, and a resumed assembly."""
+"""0269: film output limits on a real quote, a locked start, a resumed assembly and a legacy queued segment."""
 
 import json
 
+import psycopg
 import pytest
 
 import sec_db
@@ -80,7 +81,7 @@ def test_600_seconds_are_priced_and_601_actual_seconds_are_not(db, a):
 @pytest.mark.parametrize("for_assembly", [False, True])
 def test_quotes_written_before_the_migration_cannot_create_a_new_hold(db, a, for_assembly):
     settings = {**SETTINGS, "resolution": "4k"}
-    db.su(sec_db.ROLLBACK_0254.read_text(encoding="utf-8"))
+    db.su(sec_db.ROLLBACK_0269.read_text(encoding="utf-8"))
     try:
         if for_assembly:
             film = db.film(a, settings=settings)
@@ -92,7 +93,7 @@ def test_quotes_written_before_the_migration_cannot_create_a_new_hold(db, a, for
             old_quote = db.quote(a.admin, film)
         assert old_quote["priced"] and old_quote["quote_id"], old_quote["refusals"]
     finally:
-        db.su(sec_db.MIGRATION_0254.read_text(encoding="utf-8"))
+        db.su(sec_db.MIGRATION_0269.read_text(encoding="utf-8"))
 
     holds = db.holds(a.org)
     account = db.account(a.org)
@@ -108,14 +109,14 @@ def test_quotes_written_before_the_migration_cannot_create_a_new_hold(db, a, for
 
 
 def test_worker_releases_a_legacy_queue_hold_without_sending_any_take(db, a, lab):
-    db.su(sec_db.ROLLBACK_0254.read_text(encoding="utf-8"))
+    db.su(sec_db.ROLLBACK_0269.read_text(encoding="utf-8"))
     before = db.account(a.org)
     try:
         film = db.film(a, settings={**SETTINGS, "resolution": "480p"})
         segment = db.quoted_start(a, film)
         assert db.account(a.org)[1] > before[1]
     finally:
-        db.su(sec_db.MIGRATION_0254.read_text(encoding="utf-8"))
+        db.su(sec_db.MIGRATION_0269.read_text(encoding="utf-8"))
 
     ads = adapters()
     outcome = lab.worker(ads).run_once()
@@ -126,3 +127,35 @@ def test_worker_releases_a_legacy_queue_hold_without_sending_any_take(db, a, lab
     assert not db.ledger(a.org, "capture")
     assert not db.takes(segment["id"])
     assert db.film_row(film) == ("draft", "film_output_format")
+
+
+def _film_price_md5(c):
+    return c.execute("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+                     "where oid = 'public.film_price(public.films)'::regprocedure").fetchone()[0]
+
+
+def test_the_file_and_its_rollback_are_idempotent_and_refuse_a_hand_changed_body(db):
+    # One transaction, rolled back: the module's shared lab database keeps 0269's body for the other tests.
+    migration = sec_db.MIGRATION_0269.read_text(encoding="utf-8")
+    rollback = sec_db.ROLLBACK_0269.read_text(encoding="utf-8")
+    with psycopg.connect(db.dsn) as c:
+        try:
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
+            c.execute(migration)
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
+            c.execute(rollback)
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0239
+            c.execute(rollback)
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0239
+            c.execute(migration)
+            assert _film_price_md5(c) == sec_db.FILM_PRICE_0269
+            body = c.execute("select pg_get_functiondef('public.film_price(public.films)'::regprocedure)").fetchone()[0]
+            c.execute(body.replace("-- 0269: match", "-- 0269 (by hand): match", 1))
+            for text, words in ((migration, "0269 found a film_price()"), (rollback, "rollback 0269 found a film_price()")):
+                c.execute("savepoint s")
+                with pytest.raises(psycopg.Error) as e:
+                    c.execute(text)
+                assert words in str(e.value)
+                c.execute("rollback to savepoint s")
+        finally:
+            c.rollback()

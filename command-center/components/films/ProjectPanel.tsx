@@ -20,6 +20,8 @@ import {
   type RefKind,
   type SettingsDraft,
 } from "@/lib/films";
+import type { FilmModelChoice } from "@/lib/films-models";
+import { FilmModelSettings } from "@/components/films/FilmModelSettings";
 import type { LibraryPicture } from "@/components/films/SceneDetail";
 
 export interface LibraryCharacter {
@@ -35,6 +37,7 @@ export function ProjectPanel({
   t,
   film,
   settings,
+  models,
   refs,
   limits,
   problems,
@@ -47,6 +50,7 @@ export function ProjectPanel({
   t: FilmStudioDictionary;
   film: Film;
   settings: SettingsDraft;
+  models?: FilmModelChoice[] | null;
   refs: readonly RefDraft[];
   limits: FilmLimits;
   problems: Problem[];
@@ -160,6 +164,7 @@ export function ProjectPanel({
         )}
       </section>
 
+      <FilmModelSettings t={t} settings={settings} models={models ?? null} readOnly={readOnly} onSettings={onSettings} />
       <RefsSection t={t} refs={refs} limits={limits} readOnly={readOnly} pictures={pictures} characters={characters} onRefs={onRefs} tooMany={has("too_many_refs")} />
     </>
   );

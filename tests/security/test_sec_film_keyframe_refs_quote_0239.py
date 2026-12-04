@@ -35,7 +35,7 @@ REPLACED = ("public.film_price(public.films)", "public.film_apply_settings(publi
 AFTER = {"public.film_price(public.films)": sec_db.FILM_PRICE_0239,
          "public.film_apply_settings(public.films, jsonb, text[])": sec_db.FILM_APPLY_SETTINGS_0239,
          "public.film_save_scenes(public.films, jsonb)": sec_db.FILM_SAVE_SCENES_0239}
-CURRENT = {**AFTER, "public.film_price(public.films)": sec_db.FILM_PRICE_0254}
+CURRENT = {**AFTER, "public.film_price(public.films)": sec_db.FILM_PRICE_0269}
 REMEDY_T2I = "a key frame is made from words; choose a key-frame model that makes a picture from words"
 REMEDY_STYLE = "add a description to the style kit or character, or choose a key-frame model that takes reference pictures"
 
@@ -181,7 +181,7 @@ def scratch():
 
 def test_a_replay_changes_nothing_and_a_hand_changed_body_is_refused_by_the_file_and_its_rollback(scratch):
     with psycopg.connect(scratch, autocommit=True) as c:
-        c.execute(sec_db.ROLLBACK_0254.read_text(encoding="utf-8"))
+        c.execute(sec_db.ROLLBACK_0269.read_text(encoding="utf-8"))
         assert _md5s(c) == AFTER
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         assert _md5s(c) == AFTER
@@ -197,7 +197,7 @@ def test_a_replay_changes_nothing_and_a_hand_changed_body_is_refused_by_the_file
 
 def test_the_rollback_puts_0235s_bodies_back_is_idempotent_and_0239_applies_again(scratch):
     with psycopg.connect(scratch, autocommit=True) as c:
-        c.execute(sec_db.ROLLBACK_0254.read_text(encoding="utf-8"))
+        c.execute(sec_db.ROLLBACK_0269.read_text(encoding="utf-8"))
         c.execute(ROLLBACK.read_text(encoding="utf-8"))
         back = _md5s(c)
         assert back == sec_db._BEFORE_0239

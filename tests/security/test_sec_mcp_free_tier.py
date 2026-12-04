@@ -47,7 +47,7 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0231 (cancel audit) asks for 0226: off before it.
 # 0239 (a film's key frame quoted the way it is made) sits on 0236's film_price and 0235's callers, and both rollbacks refuse it: off first.
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
-LATER = [(sec_db.MIGRATION_0254, sec_db.ROLLBACK_0254),
+LATER = [(sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
          (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),
          (sec_db.MIGRATION_0235, sec_db.ROLLBACK_0235),
@@ -133,6 +133,7 @@ def db():
     d = Db(sec_db.build(admin, name))
     # This lab replays and rolls back 0147, whose drift guard refuses a body it was not written on; so a later migration that
     # replaces one of 0147's functions is undone first (with its own rollback) and attacked in its own lab.
+    d.su(sec_db.rollback_0259_validator())
     for later, undo in LATER:
         if later.exists():
             d.apply(undo)

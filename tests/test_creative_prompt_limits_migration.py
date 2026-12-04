@@ -298,7 +298,8 @@ class CreativePromptLimitsMigration(unittest.TestCase):
         ts = (ROOT / "command-center" / "lib" / "creative" / "operations.ts").read_text(encoding="utf-8")
         keys = re.findall(r'^\s+"(\w+)",$', ts[ts.index("export const PARAM_KEYS = ["):ts.index("] as const;", ts.index("PARAM_KEYS"))], re.M)
         known = re.findall(r"'(\w+)'", pp[pp.index("known    constant text[] := array["):pp.index("];", pp.index("known    constant"))])
-        self.assertEqual(sorted(known), sorted(keys + ["regions", "region_feather"]))
+        # Later video-edit migrations validate these two optional parameters separately.
+        self.assertEqual(set(known) | {"source_range_ms", "editor_cut"}, set(keys) | {"regions", "region_feather"})
         self.assertLessEqual(len("unknown parameter (99); allowed: " + ", ".join(known)), 300, "api_creative_refusal keeps 300")
         self.assertIn("array_to_string(array_remove(known, 'seed'), ', ')", pp, "seed is never offered as allowed")
 
@@ -379,8 +380,7 @@ class CreativePromptLimitsMigration(unittest.TestCase):
                                   r'(,\s*(#[^\n]*\s*)*"0238_country_list_sale_needs_allow_list\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0235_film_operator_preview\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?'
-                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?'
-                                  r'(,\s*(#[^\n]*\s*)*"0254_film_output_preflight\.sql")?$')
+                                  r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?$')
         # 0218 before 0224 in every list both are in (0224 sits on 0218's creative_price; put back in this order).
         self.assertLess(on_0124.index('"0218_creative_prompt_limits.sql"'), on_0124.index('"0224_dated_credit_price.sql"'))
         self.assertLess(LAB.index("ON_0156 = (*ON_0156, MIGRATION_0218.name)"),

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { filmSceneFromSearch, replaceFilmScene } from "@/lib/studio/workspaceNavigation";
 import { createPortal } from "react-dom";
 import {
   useCallback,
@@ -13,12 +15,16 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { ArrowDownUp, ChevronLeft, ChevronRight, Flag, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, ZoomIn } from "lucide-react";
+import { Activity, ArrowDownUp, ChevronDown, ChevronLeft, ChevronRight, Link2, Lock, Magnet, MousePointer2, Pause, Play, Repeat, Scissors, Search, SkipBack, SkipForward, SlidersHorizontal, ZoomIn } from "lucide-react";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/Sheet";
+import { TimecodeSeek } from "@/components/editor/TimecodeSeek";
+import { TimelineMarkers, useTimelineMarkers, type TimelineMarkerScope } from "@/components/timeline/TimelineMarkers";
 import { useI18n } from "@/lib/i18n/context";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { useChannelPath } from "@/lib/channels-client";
-import { BAR_SLOT_ID, ProjectBar, TIMELINE_FILM_KEY } from "@/components/studio-canvas/StudioCanvas";
+import { BAR_SLOT_ID, ProjectBar } from "@/components/studio-canvas/StudioCanvas";
 import { clock, scenesPatch, sceneToDraft, filmErrorFromResponse, type FilmScene } from "@/lib/films";
 import {
   FPS,
@@ -27,6 +33,7 @@ import {
   chosenClip,
   chosenKeyframe,
   chosenShots,
+  coerceTimelineFilm,
   keyAction,
   layoutTimeline,
   narrationTake,
@@ -40,7 +47,9 @@ import {
   type TimelineFilm,
   type TrackId,
 } from "@/lib/studio/timeline";
-import { useFilmList, useMediaUrls, usePeaks, useTimelineFilm, type MediaUrls, type Peaks } from "./useTimelineData";
+import { StudioProjectPicker } from "@/components/studio-hub/StudioProjectPicker";
+import { useMediaUrls, usePeaks, useTimelineFilm, type MediaUrls, type Peaks } from "./useTimelineData";
+import { ScenePlanEdit } from "./ScenePlanEdit";
 import { AssemblePanel } from "./AssemblePanel";
 import "@/components/studio-canvas/studio-canvas.css";
 import "./studio-timeline.css";
@@ -74,14 +83,6 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-function remember(filmId: string) {
-  try {
-    window.localStorage.setItem(TIMELINE_FILM_KEY, filmId);
-  } catch {
-    // Storage blocked: the toggle simply opens the project picker.
-  }
-}
-
 /**
  * Nightshift Studio's Timeline (prototype docs/studio/prototype/studio-timeline-prototype.html): one project as an edit page.
  * Everything drawn is read: the scenes in their saved order (film_json); a scene whose every shot of the chosen version finished is as
@@ -90,7 +91,7 @@ function remember(filmId: string) {
  * and the project's music levels through save_film), and assembling is the server's quote → the person's confirmation → start_film.
  * No demo cursors, no sample clips, no client price.
  */
-export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boolean; filmId: string | null; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+export function StudioTimeline({ filmStudio, filmId, actors, userId = null, initialSceneId = null }: { filmStudio: boolean; filmId: string | null; initialSceneId?: string | null; actors?: ReadonlyMap<string, TimelineActor[]>; userId?: string | null }) {
   const { t } = useI18n();
   const c = t.studioTimeline;
   const path = useChannelPath();
@@ -98,15 +99,11 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
   useEffect(() => setSlot(document.getElementById(BAR_SLOT_ID)), []);
 
   const { load, stale, reload, replace } = useTimelineFilm(filmStudio ? filmId : null);
-  const list = useFilmList(filmStudio && !filmId);
-  useEffect(() => {
-    if (filmId && load.state === "ready") remember(filmId);
-  }, [filmId, load.state]);
-
-  const film = load.state === "ready" ? load.film : null;
+  const film = load.state === "ready" && load.film.view.film.id === filmId ? load.film : null;
   const title = film?.view.film.title ?? c.timeline;
   const n = film?.view.scenes.length ?? 0;
   const sub = film ? `${n === 1 ? c.sceneCountOne : c.sceneCount.replace("{n}", String(n))} · ${film.view.film.aspect}` : c.label;
+  const routeScene = filmSceneFromSearch(useSearchParams(), "timeline", filmId);
   const bar = <ProjectBar filmStudio={filmStudio} inline={!slot} view="timeline" title={title} sub={sub} filmId={filmId} />;
   const barEl = slot ? createPortal(bar, slot) : bar;
   const toPicker = (
@@ -117,13 +114,13 @@ export function StudioTimeline({ filmStudio, filmId, actors }: { filmStudio: boo
 
   let body: ReactNode;
   if (!filmStudio) body = <Empty title={c.closed} body={c.closedBody} testid="timeline-closed" />;
-  else if (!filmId) body = <Picker load={list.load} onRetry={() => void list.reload()} />;
-  else if (load.state === "loading") body = <p className="cv-loading" role="status">{c.loading}</p>;
+  else if (!filmId) body = <StudioProjectPicker view="timeline" />;
+  else if (load.state === "loading" || (load.state === "ready" && load.film.view.film.id !== filmId)) body = <p className="cv-loading" role="status">{c.loading}</p>;
   else if (load.state === "missing") body = <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
   else if (load.state === "expired") body = <Empty title={c.sessionExpired} testid="timeline-expired" />;
   else if (load.state === "notFound") body = <Empty title={c.notFound} body={c.notFoundBody} testid="timeline-not-found" action={toPicker} />;
   else if (load.state === "error") body = <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={() => void reload()}>{c.retry}</button>} />;
-  else body = <Editor film={load.film} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
+  else body = <Editor key={`${userId ?? ""}:${filmId}`} film={load.film} userId={userId} initialSceneId={routeScene === undefined ? initialSceneId : routeScene} stale={stale} onSaved={replace} onReload={() => void reload()} actors={actors} />;
 
   return (
     <div className="cv-root tl-root" data-studio-canvas="" data-studio-timeline="">
@@ -143,42 +140,23 @@ function Empty({ title, body, action, testid }: { title: string; body?: string; 
   );
 }
 
-function Picker({ load, onRetry }: { load: ReturnType<typeof useFilmList>["load"]; onRetry: () => void }) {
-  const { t, fmt } = useI18n();
-  const c = t.studioTimeline;
-  const path = useChannelPath();
-  if (load.state === "loading") return <p className="cv-loading" role="status">{c.loading}</p>;
-  if (load.state === "missing") return <Empty title={c.missing} body={c.missingBody} testid="timeline-missing" />;
-  if (load.state === "expired") return <Empty title={c.sessionExpired} testid="timeline-expired" />;
-  if (load.state === "error") return <Empty title={c.readFailed} testid="timeline-error" action={<button type="button" className="cv-kbtn" onClick={onRetry}>{c.retry}</button>} />;
-  if (load.films.length === 0)
-    return <Empty title={c.pickTitle} body={c.pickEmpty} testid="timeline-pick-empty" action={<Link className="cv-kbtn" href={path("/create/projects")}>{c.pickOpen}</Link>} />;
-  return (
-    <div className="tl-empty" data-testid="timeline-pick">
-      <h1>{c.pickTitle}</h1>
-      <ul className="tl-pick">
-        {load.films.map((f) => (
-          <li key={f.id}>
-            <Link href={path(`/studio?view=timeline&film=${f.id}`)} className="tl-pick-row">
-              <b>{f.title}</b>
-              <span>{fmt("{a} · {t}", { a: f.aspect, t: clock(f.targetSeconds) })}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 // ── the edit page ─────────────────────────────────────────────────────────────
 
 type Mix = Record<TrackId, { m: boolean; s: boolean; lock: boolean }>;
 const MIX0: Mix = { V1: { m: false, s: false, lock: false }, A1: { m: false, s: false, lock: false }, A2: { m: false, s: false, lock: false }, A3: { m: false, s: false, lock: false }, A4: { m: false, s: false, lock: false }, C1: { m: false, s: false, lock: false } };
 
 /** What a save to the project is doing: one at a time, so a level and a reorder never race on the same version (Lens M5). */
-type Busy = null | "reorder" | "gain";
+type Busy = null | "reorder" | "gain" | "scene";
+type LevelKey = "music_gain_db" | "duck_db";
+type LevelChanges = Partial<Record<LevelKey, number>>;
+type MusicControls = {
+  values: Record<LevelKey, number | null>;
+  disabled: boolean;
+  onChange: (key: LevelKey, db: number) => void;
+};
 
-function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors }: { film: TimelineFilm; userId: string | null; initialSceneId: string | null; stale: boolean; onSaved: (raw: unknown) => void; onReload: () => void; actors?: ReadonlyMap<string, TimelineActor[]> }) {
+  const path = useChannelPath();
   const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const statusWord = (s: string) => (filmStudioStrings(locale).status as Record<string, string>)[s] ?? s;
@@ -225,8 +203,58 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   }, []);
   const [marks, setMarks] = useState<{ in: number | null; out: number | null }>({ in: null, out: null });
   const pps = ZOOMS[zoom];
+  const scroller = useRef<HTMLDivElement>(null);
+  const markerScope = useMemo<TimelineMarkerScope | null>(() => userId && view.film.orgId ? {
+    kind: "film", projectId: view.film.id, orgId: view.film.orgId, userId,
+  } : null, [userId, view.film.id, view.film.orgId]);
+  const markerModel = useTimelineMarkers(markerScope, FPS, duration);
 
   const p = usePlayback({ clips, duration, film, media: media.urls, mix, onMediaError: media.refresh });
+  const revealTime = useCallback((seconds: number, clipLength = 0) => {
+    const el = scroller.current;
+    if (!el || !el.clientWidth) return;
+    const x = 8 + seconds * pps;
+    const visibleClip = Math.min(clipLength * pps, el.clientWidth / 2);
+    if (x < el.scrollLeft + 8 || x + visibleClip > el.scrollLeft + el.clientWidth - 8) {
+      // Leave enough of the selected clip visible to identify it, even after a long-distance jump.
+      el.scrollLeft = Math.max(0, x - Math.max(8, el.clientWidth / 5));
+    }
+  }, [pps]);
+  const writtenScene = useRef<string | null | undefined>(undefined);
+  function pinScene(id: string | null) {
+    if (replaceFilmScene(path("/studio"), "timeline", view.film.id, id)) writtenScene.current = id;
+  }
+  const seekFromControl = (seconds: number) => {
+    p.seek(seconds);
+    pinScene(sceneAt(clips, Math.max(0, Math.min(duration, seconds)))?.sceneId ?? null);
+  };
+  const seekAndReveal = (seconds: number) => {
+    seekFromControl(seconds);
+    revealTime(seconds);
+  };
+  const seekPrecisely = (seconds: number) => {
+    p.pause();
+    seekAndReveal(seconds);
+  };
+  const seek = p.seek;
+  const showClip = useCallback((clip: TimelineClip) => {
+    setSelected(clip.id);
+    seek(clip.start);
+    revealTime(clip.start, clip.length);
+  }, [seek, revealTime]);
+
+  const lastHandoff = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    // The editor mounts only after its project is loaded. Polling must never move someone away from a later manual choice.
+    if (initialSceneId === lastHandoff.current) return;
+    lastHandoff.current = initialSceneId;
+    const local = writtenScene.current;
+    writtenScene.current = undefined;
+    // A manual selection already placed the viewer, possibly mid-scene. Do not seek back to its first frame.
+    if (!initialSceneId || initialSceneId === local) return;
+    const target = clips.find((clip) => clip.track === "V1" && clip.sceneId === initialSceneId);
+    if (target) showClip(target);
+  }, [initialSceneId, clips, showClip]);
 
   const sel = clips.find((x) => x.id === selected) ?? null;
   const cur = sceneAt(clips, p.t);
@@ -237,27 +265,36 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   const inspectorRef = useRef<HTMLElement>(null);
   const pRef = useRef(p);
   pRef.current = p;
+  const manualSeek = useRef(seekFromControl);
+  manualSeek.current = seekFromControl;
+  const addMarker = useRef(markerModel.add);
+  addMarker.current = markerModel.add;
   // Added in the commit that draws the page (a layout effect), so a key pressed the moment it is on screen is heard: as a passive
   // effect it could be added after that press (the CI flakes on #824).
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!shortcutAllowed(e.target, inspectorRef.current)) return;
+      if (e.defaultPrevented) return;
       const a = keyAction(e);
       if (!a) return;
+      // Scrubbing or committing a timecode leaves focus on its control. M can mark that position directly.
+      const markingPosition = a === "addMarker" && e.target instanceof Element && e.target.matches(".tl-ruler, .tl-tc [data-timecode-trigger]");
+      if (!markingPosition && !shortcutAllowed(e.target, inspectorRef.current)) return;
+      if (a === "addMarker" && (e.repeat || !markerScope || duration <= 0)) return;
       e.preventDefault();
       const p = pRef.current;
       if (a === "toggle") p.toggle();
       else if (a === "pause") p.pause();
       else if (a === "forward") p.play();
-      else if (a === "back") p.seek(p.tRef.current - 1);
-      else if (a === "prevFrame") p.seek(p.tRef.current - 1 / FPS);
-      else if (a === "nextFrame") p.seek(p.tRef.current + 1 / FPS);
+      else if (a === "back") manualSeek.current(p.tRef.current - 1);
+      else if (a === "prevFrame") manualSeek.current(p.tRef.current - 1 / FPS);
+      else if (a === "nextFrame") manualSeek.current(p.tRef.current + 1 / FPS);
       else if (a === "markIn") setMarks((m) => ({ ...m, in: p.tRef.current }));
       else if (a === "markOut") setMarks((m) => ({ ...m, out: p.tRef.current }));
+      else if (a === "addMarker") addMarker.current(p.tRef.current);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [markerScope, duration]);
 
   const [busy, setBusy] = useState<Busy>(null);
   const busyRef = useRef<Busy>(null);
@@ -273,13 +310,13 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
   };
 
   const patchFilm = useCallback(
-    async (patch: Record<string, unknown>) => {
+    async (patch: Record<string, unknown>, version = view.film.version) => {
       const res = await fetch(`/api/films/${encodeURIComponent(view.film.id)}`, {
         method: "PATCH",
         cache: "no-store",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ version: view.film.version, patch }),
+        body: JSON.stringify({ version, patch }),
       });
       const json: unknown = await res.json().catch(() => null);
       return { res, json };
@@ -320,45 +357,80 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
     [view, patchFilm, onSaved, onReload, say, c],
   );
 
-  // The project's two real levels (films.music_gain_db, films.duck_db, −40…0 dB), saved through save_film. One save at a time; a
-  // refused or failed save says so and the slider returns to the saved value (it is driven by `film`, which did not change).
-  const saveGain = useCallback(
-    async (key: "music_gain_db" | "duck_db", db: number): Promise<boolean> => {
-      if (!view.editable) return false;
-      if (!claim("gain")) {
-        // Another save (a reorder) is on its way: the level is not dropped silently, it goes back and says why.
-        say(c.levelBusy);
-        return false;
-      }
-      try {
-        const { res, json } = await patchFilm({ [key]: db });
-        if (res.ok) {
-          onSaved((json as { film?: unknown } | null)?.film);
-          return true;
+  // Keep pending levels in the editor. The inspector can unmount its sliders while the project stays open.
+  const [pendingLevels, setPendingLevels] = useState<LevelChanges | null>(null);
+  const queueLevel = (key: LevelKey, db: number) =>
+    setPendingLevels((changes) => ({ ...changes, [key]: db }));
+  const saveLevels = async (levels: LevelChanges) => {
+    if (!view.editable) return;
+    const patch = { ...levels };
+    if (patch.music_gain_db === film.musicGainDb) delete patch.music_gain_db;
+    if (patch.duck_db === film.duckDb) delete patch.duck_db;
+    if (Object.keys(patch).length === 0) return;
+
+    if (!claim("gain")) {
+      say(c.levelBusy);
+      return;
+    }
+    try {
+      const { res, json } = await patchFilm(patch);
+      if (res.ok) {
+        const raw = (json as { film?: unknown } | null)?.film;
+        const saved = coerceTimelineFilm(raw);
+        if (saved?.view.film.id === view.film.id
+          && (patch.music_gain_db === undefined || saved.musicGainDb === patch.music_gain_db)
+          && (patch.duck_db === undefined || saved.duckDb === patch.duck_db)) {
+          onSaved(raw);
+          say(c.levelSaved);
+          return;
         }
-        if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
-        say(c.levelSaveFailed);
-        return false;
-      } catch {
-        say(c.levelSaveFailed);
-        return false;
-      } finally {
-        release();
-      }
-    },
-    [view.editable, patchFilm, onSaved, onReload, say, c],
-  );
+        onReload();
+      } else if (filmErrorFromResponse(res.status, json).error === "film_changed") onReload();
+      say(c.levelSaveFailed);
+    } catch {
+      say(c.levelSaveFailed);
+    } finally {
+      release();
+    }
+  };
+  const saveLevelsRef = useRef(saveLevels);
+  saveLevelsRef.current = saveLevels;
+  useEffect(() => {
+    if (!pendingLevels) return;
+    const timer = window.setTimeout(() => {
+      void saveLevelsRef.current(pendingLevels).finally(() => {
+        setPendingLevels((current) => current === pendingLevels ? null : current);
+      });
+    }, LEVEL_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pendingLevels]);
+
+  const musicControls: MusicControls = {
+    values: { music_gain_db: pendingLevels?.music_gain_db ?? film.musicGainDb, duck_db: pendingLevels?.duck_db ?? film.duckDb },
+    disabled: !view.editable || busy !== null,
+    onChange: queueLevel,
+  };
+  const audioStatus = pendingLevels ? c.levelSaving
+    : notice === c.levelSaved || notice === c.levelSaveFailed || notice === c.levelBusy ? notice
+    : null;
 
   const seg = segmentAt(cur, p.t);
   const curUrls = seg ? media.urls.get(seg.assetId) : undefined;
   const curScene = cur?.sceneId ? view.scenes.find((s) => s.id === cur.sceneId) : undefined;
-  const curThumb = curScene ? thumbOf(curScene, film, media.urls) : null;
+  const curThumb = thumbSource(curScene, film, media.urls);
   const caption = clips.find((x) => x.track === "C1" && cur && x.sceneId === cur.sceneId)?.label ?? null;
   const selIndex = sel?.track === "V1" ? vClips.indexOf(sel) : -1;
 
+  const pickClip = (clip: TimelineClip) => {
+    showClip(clip);
+    pinScene(clip.sceneId ?? null);
+  };
+  const library = { film, clips, media: media.urls, selected, onPick: pickClip, onThumbError: media.refreshThumbnail };
+  const scenePosition = curIndex >= 0 ? fmt(c.sceneOf, { n: pad(curIndex + 1), m: pad(vClips.length) }) : c.noScenes;
+
   const transport = (
     <div className="tl-trans" role="group" aria-label={c.viewer}>
-      <button type="button" className="tl-tkey" onClick={() => p.seek(0)} aria-label={c.start} title={c.start}>
+      <button type="button" className="tl-tkey" onClick={() => seekAndReveal(0)} aria-label={c.start} title={c.start}>
         <SkipBack aria-hidden className="size-4" />
       </button>
       <button type="button" className="tl-tkey is-play" onClick={p.toggle} aria-label={p.playing ? c.pause : c.play} aria-pressed={p.playing} data-testid="play" disabled={duration <= 0}>
@@ -367,7 +439,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
       <button type="button" className="tl-tkey" onClick={() => p.setLoop(!p.loop)} aria-pressed={p.loop} aria-label={c.loop} title={c.loop}>
         <Repeat aria-hidden className="size-4" />
       </button>
-      <button type="button" className="tl-tkey" onClick={() => p.seek(duration)} aria-label={c.end} title={c.end}>
+      <button type="button" className="tl-tkey" onClick={() => seekAndReveal(duration)} aria-label={c.end} title={c.end}>
         <SkipForward aria-hidden className="size-4" />
       </button>
     </div>
@@ -384,40 +456,74 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
       </p>
       {notice && <p className="cv-toast">{notice}</p>}
       <div className="tl-upper">
-        <LibraryPanel film={film} clips={clips} media={media.urls} selected={selected} onPick={(clip) => { setSelected(clip.id); p.seek(clip.start); }} onThumbError={media.refresh} />
+        {!narrow && <LibraryPanel {...library} />}
         <section className="tl-viewer" aria-label={c.viewer} data-tl-surface="">
-          <div className="tl-screen" style={{ aspectRatio: view.film.aspect.replace(":", " / ") } as CSSProperties} data-testid="viewer">
-            <video ref={p.videoRef} className="tl-video" playsInline preload="auto" hidden={!curUrls?.play} onError={() => seg && media.refresh(seg.assetId)} />
-            {/* A signed, short-lived link to the project's own file: nothing for next/image to optimise or cache. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb} alt="" onError={() => { const id = thumbAssetOf(curScene, film, media.urls); if (id) media.refresh(id); }} />}
-            {/* A shot scene whose file cannot be shown here is said so; it is never called a draft. */}
-            {!curUrls?.play && !curThumb && cur && !cur.draft && (
-              <div className="tl-draftscreen is-shot" data-testid="viewer-unavailable">
-                <b>{curUrls?.failed ? c.previewFailed : curUrls?.unavailable ? c.previewUnavailable : c.previewLoading}</b>
-              </div>
-            )}
-            {!curUrls?.play && !curThumb && (!cur || cur.draft) && (
-              <div className="tl-draftscreen" data-testid="viewer-draft">
-                <b>{vClips.length === 0 ? c.noScenes : c.draftScreen}</b>
-                {vClips.length > 0 && <span>{c.draftScreenBody}</span>}
-              </div>
-            )}
-            {cur && <span className="tl-sc">{cur.label}</span>}
-            {caption && <span className="tl-cap">{caption}</span>}
+          <div className="tl-monitor-stage">
+            <div className="tl-screen" data-empty={!curUrls?.play && !curThumb ? "" : undefined} style={{ "--tl-frame-ratio": view.film.aspect.replace(":", " / ") } as CSSProperties} data-testid="viewer">
+              <video ref={p.videoRef} className="tl-video" playsInline preload="auto" hidden={!curUrls?.play} onError={() => seg && media.refresh(seg.assetId)} />
+              {/* A signed, short-lived link to the project's own file: nothing for next/image to optimise or cache. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {!curUrls?.play && curThumb && <img className="tl-still" src={curThumb.url} alt="" onError={() => media.refreshThumbnail(curThumb.assetId, curThumb.url)} />}
+              {/* A shot scene whose file cannot be shown here is said so; it is never called a draft. */}
+              {!curUrls?.play && !curThumb && cur && !cur.draft && (
+                <div className="tl-draftscreen is-shot" data-testid="viewer-unavailable">
+                  <b>{curUrls?.failed ? c.previewFailed : curUrls?.unavailable ? c.previewUnavailable : c.previewLoading}</b>
+                </div>
+              )}
+              {!curUrls?.play && !curThumb && (!cur || cur.draft) && (
+                <div className="tl-draftscreen" data-testid="viewer-draft">
+                  <b>{vClips.length === 0 ? c.noScenes : c.draftScreen}</b>
+                  {vClips.length > 0 && <span>{c.draftScreenBody}</span>}
+                </div>
+              )}
+              {cur && <span className="tl-sc">{cur.label}</span>}
+              {caption && <span className="tl-cap">{caption}</span>}
+            </div>
           </div>
-          <p className="tl-vmeta" data-testid="viewer-meta">
+          <div className="tl-vmeta" data-testid="viewer-meta">
             <span>{timecode(p.t)}</span>
             <span>{view.film.aspect}</span>
-            <span>{curIndex >= 0 ? fmt(c.sceneOf, { n: pad(curIndex + 1), m: pad(vClips.length) }) : c.noScenes}</span>
-          </p>
+            {narrow && vClips.length > 0
+              ? <MobileScenePicker library={library} position={scenePosition} currentClip={cur?.id} />
+              : <span>{scenePosition}</span>}
+            <ScenePlanEdit view={view} scene={curScene} busy={busy !== null} stale={stale}
+              pause={p.pause} reload={onReload} save={async (id, version, changes) => {
+                if (view.film.version !== version || !view.scenes.some(s => s.id === id)) return { error: "film_changed" };
+                if (!claim("scene")) return { error: "failed" };
+                try {
+                  // save_film takes all scene IDs in order; missing fields on an existing scene keep their stored values.
+                  const scenes = view.scenes.map(s => s.id === id ? { id, ...changes } : { id: s.id });
+                  const { res, json } = await patchFilm({ scenes }, version);
+                  if (!res.ok) return filmErrorFromResponse(res.status, json);
+                  const raw = (json as { film?: unknown } | null)?.film;
+                  const updated = coerceTimelineFilm(raw);
+                  if (updated?.view.film.id !== view.film.id || updated.view.film.version <= version) {
+                    onReload();
+                    return { error: "failed" };
+                  }
+                  onSaved(raw);
+                  say(c.sceneEdit.saved);
+                  return null;
+                } finally {
+                  release();
+                }
+              }} />
+            {cur?.sceneId && (
+              <Link className="tl-live-scene" href={path(`/studio?view=live&film=${view.film.id}&scene=${cur.sceneId}`)}
+                aria-label={fmt(c.sceneInLive, { scene: cur.label })} title={fmt(c.sceneInLive, { scene: cur.label })}>
+                <Activity aria-hidden size={16} />{t.studioLive.label}
+              </Link>
+            )}
+          </div>
           {transport}
         </section>
-        <Inspector refEl={inspectorRef} film={film} clip={sel} onGain={saveGain} busy={busy !== null} statusWord={statusWord} footer={narrow ? null : assemble} />
+        {!narrow && <Inspector refEl={inspectorRef} film={film} clip={sel} musicControls={musicControls} statusWord={statusWord} footer={assemble} />}
       </div>
 
       <div className="tl-trow">
-        <span className="tl-tc" data-testid="timecode">{timecode(p.t)}</span>
+        <div className="tl-tc" data-testid="timecode">
+          <TimecodeSeek value={p.t} total={duration} fps={FPS} onSeek={seekPrecisely} />
+        </div>
         <div className="tl-tools" role="toolbar" aria-label={c.tools}>
           <ToolKey label={c.toolSelect} pressed onClick={() => undefined}>
             <MousePointer2 aria-hidden className="size-4" />
@@ -431,9 +537,7 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
           <ToolKey label={`${c.toolLink} · ${c.notAvailable}`} soon onClick={soon}>
             <Link2 aria-hidden className="size-4" />
           </ToolKey>
-          <ToolKey label={`${c.toolMarker} · ${c.notAvailable}`} soon onClick={soon}>
-            <Flag aria-hidden className="size-4" />
-          </ToolKey>
+          <TimelineMarkers model={markerModel} locale={locale} position={p.t} onSeek={seekPrecisely} />
           <ToolKey label={c.toolZoom} onClick={() => setZoom((z) => (z + 1) % ZOOMS.length)}>
             <ZoomIn aria-hidden className="size-4" />
           </ToolKey>
@@ -479,22 +583,28 @@ function Editor({ film, stale, onSaved, onReload, actors }: { film: TimelineFilm
           pps={pps}
           t={p.t}
           marks={marks}
+          pointMarkers={markerModel.markers}
+          scroller={scroller}
           selected={selected}
           media={media.urls}
           film={film}
           reorderable={reorderable}
           onSelect={setSelected}
-          onSeek={p.seek}
+          onActivate={(clip) => {
+            if (clip.sceneId) pickClip(clip);
+            else setSelected(clip.id);
+          }}
+          onSeek={seekFromControl}
           onMove={(from, to) => void moveScene(from, to)}
           onLocked={() => say(fmt(c.reorderLocked, { status: statusWord(view.film.status) }))}
-          onThumbError={media.refresh}
+          onThumbError={media.refreshThumbnail}
           actors={actors}
         />
         <Mixer levels={p.levels} film={film} />
       </div>
 
       <div className="tl-phonebar">
-        <span />
+        {narrow && <MobileAudioSettings film={film} controls={musicControls} status={audioStatus} statusWord={statusWord} />}
         {transport}
         {narrow ? assemble : null}
       </div>
@@ -527,14 +637,6 @@ function thumbSource(scene: FilmScene | undefined, film: TimelineFilm, urls: Rea
     if (take?.resultAssetId && url) return { assetId: take.resultAssetId, url };
   }
   return null;
-}
-
-function thumbAssetOf(scene: FilmScene | undefined, film: TimelineFilm, urls: ReadonlyMap<string, MediaUrls>): string | null {
-  return thumbSource(scene, film, urls)?.assetId ?? null;
-}
-
-function thumbOf(scene: FilmScene, film: TimelineFilm, urls: ReadonlyMap<string, MediaUrls>): string | null {
-  return thumbSource(scene, film, urls)?.url ?? null;
 }
 
 function ToolKey({ label, pressed, soon, disabled, onClick, testid, children }: { label: string; pressed?: boolean; soon?: boolean; disabled?: boolean; onClick: () => void; testid?: string; children: ReactNode }) {
@@ -609,7 +711,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   const curUrl = curSeg ? (media.get(curSeg.assetId)?.play ?? null) : null;
 
   const syncMedia = useCallback(
-    (at: number, play: boolean) => {
+    (at: number, play: boolean, precise = !play) => {
       const v = videoRef.current;
       const seg = segmentAt(sceneAt(clips, at), at);
       const url = seg ? (media.get(seg.assetId)?.play ?? null) : null;
@@ -617,7 +719,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
         if (url && seg) {
           const abs = new URL(url, location.href).href;
           if (v.src !== abs) v.src = url;
-          if (Math.abs(v.currentTime - seg.offset) > 0.25) {
+          if (Math.abs(v.currentTime - seg.offset) > (precise ? 1e-6 : 0.25)) {
             try {
               v.currentTime = seg.offset;
             } catch {
@@ -640,7 +742,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
           el.pause();
           continue;
         }
-        if (Math.abs(el.currentTime - local) > 0.3) {
+        if (Math.abs(el.currentTime - local) > (precise ? 1e-6 : 0.3)) {
           try {
             el.currentTime = local;
           } catch {
@@ -686,7 +788,7 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
       const at = Math.min(Math.max(0, to), Math.max(0, duration));
       tRef.current = at;
       setT(at);
-      syncMedia(at, playingRef.current);
+      syncMedia(at, playingRef.current, true);
     },
     [duration, syncMedia],
   );
@@ -708,6 +810,13 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   }, [syncMedia]);
 
   const toggle = useCallback(() => (playingRef.current ? pause() : play()), [play, pause]);
+
+  useLayoutEffect(() => {
+    // A refreshed project can remove the scene currently under the playhead.
+    if (tRef.current <= duration && (duration > 0 || !playingRef.current)) return;
+    if (playingRef.current) pause();
+    seek(duration);
+  }, [duration, pause, seek]);
 
   // The clock.
   const segKey = useRef<string | null>(null);
@@ -771,6 +880,10 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
   // A newly signed link for the shot under the playhead: load it at the playhead.
   useEffect(() => {
     syncMedia(tRef.current, playingRef.current);
+    const video = videoRef.current;
+    const onReady = () => { if (!playingRef.current) syncMedia(tRef.current, false); };
+    video?.addEventListener("loadedmetadata", onReady);
+    return () => video?.removeEventListener("loadedmetadata", onReady);
   }, [curUrl, narrUrl, musicUrl, syncMedia]);
 
   useEffect(
@@ -787,90 +900,152 @@ function usePlayback({ clips, duration, film, media, mix, onMediaError }: { clip
 
 // ── library ──────────────────────────────────────────────────────────────────
 
-function LibraryPanel({ film, clips, media, selected, onPick, onThumbError }: { film: TimelineFilm; clips: TimelineClip[]; media: ReadonlyMap<string, MediaUrls>; selected: string | null; onPick: (c: TimelineClip) => void; onThumbError: (assetId: string) => void }) {
-  const { t, fmt } = useI18n();
+type LibraryProps = {
+  film: TimelineFilm;
+  clips: TimelineClip[];
+  media: ReadonlyMap<string, MediaUrls>;
+  selected: string | null;
+  onPick: (clip: TimelineClip) => void;
+  onThumbError: (assetId: string, url: string) => void;
+};
+
+function MobileScenePicker({ library, position, currentClip }: { library: LibraryProps; position: string; currentClip?: string }) {
+  const { t } = useI18n();
+  const c = t.studioTimeline;
+  const [open, setOpen] = useState(false);
+  const sheet = useRef<HTMLDivElement>(null);
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button className="tl-scene-trigger" type="button" aria-label={`${c.jumpToScene} · ${position}`}>
+          {position}<ChevronDown size={15} aria-hidden />
+        </button>
+      </SheetTrigger>
+      <SheetContent ref={sheet} side="bottom" className="tl-scene-dialog" closeLabel={t.studioCanvas.inspector.close} aria-describedby={undefined}
+        onOpenAutoFocus={(event) => {
+          const row = sheet.current?.querySelector<HTMLButtonElement>('.tl-libitem[aria-current="true"]');
+          if (row) {
+            event.preventDefault();
+            row.focus();
+          }
+        }}>
+        <SheetTitle>{c.jumpToScene}</SheetTitle>
+        <LibraryPanel {...library} scenesOnly selected={currentClip ?? null} onPick={(clip) => {
+          library.onPick(clip);
+          setOpen(false);
+        }} />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function LibraryPanel({ film, clips, media, selected, onPick, onThumbError, scenesOnly = false }: LibraryProps & { scenesOnly?: boolean }) {
+  const { t, fmt, locale } = useI18n();
   const c = t.studioTimeline;
   const [tab, setTab] = useState<"library" | "effects" | "sound">("library");
   const [q, setQ] = useState("");
   const [byName, setByName] = useState(false);
-  const words = q.trim().toLowerCase();
-  const match = (s: string) => !words || s.toLowerCase().includes(words);
-  const v1 = clips.filter((x) => x.track === "V1" && match(x.label));
-  if (byName) v1.sort((a, b) => a.label.localeCompare(b.label));
+  const listRef = useRef<HTMLUListElement>(null);
+  const words = q.trim().normalize("NFC").toLocaleLowerCase(locale);
+  const ordinal = /^\d+$/.test(words) ? Number(words) : null;
+  const scenes = new Map(film.view.scenes.map((s) => [s.id, s]));
+  const sceneTitle = (clip: TimelineClip) => (clip.sceneId && scenes.get(clip.sceneId)?.title) || clip.label;
+  const matches = (value: string) => value.normalize("NFC").toLocaleLowerCase(locale).includes(words);
+  const v1 = clips.filter((x) => x.track === "V1")
+    .filter((clip, index) => {
+      const scene = scenes.get(clip.sceneId ?? "");
+      if (index + 1 === ordinal || matches(sceneTitle(clip))) return true;
+      return ordinal === null && scene && (matches(scene.narration) || matches(scene.visualPrompt));
+    });
+  if (byName) v1.sort((a, b) => sceneTitle(a).localeCompare(sceneTitle(b), locale));
   const narr = clips.find((x) => x.track === "A1");
   const music = clips.find((x) => x.track === "A2");
-  const scenes = new Map(film.view.scenes.map((s) => [s.id, s]));
 
+  const Container = scenesOnly ? "section" : "aside";
   return (
-    <aside className="tl-lib" aria-label={c.tabLibrary}>
-      <div className="tl-tabs" role="tablist">
+    <Container className={scenesOnly ? "tl-scene-library" : "tl-lib"} aria-label={scenesOnly ? c.track.V1 : c.tabLibrary}>
+      {!scenesOnly && <div className="tl-tabs" role="tablist">
         {(["library", "effects", "sound"] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>
             {k === "library" ? c.tabLibrary : k === "effects" ? c.tabEffects : c.tabSound}
           </button>
         ))}
-      </div>
+      </div>}
       {tab === "library" ? (
         <>
           <div className="tl-libtools">
             <label className="tl-search">
               <Search aria-hidden className="size-4" />
-              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={c.search} aria-label={c.search} />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={scenesOnly ? c.findScene : c.search} aria-label={scenesOnly ? c.findScene : c.search}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || !v1.length) return;
+                  if (e.key === "Enter" && words && v1.length === 1) {
+                    e.preventDefault();
+                    onPick(v1[0]);
+                  } else if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    listRef.current?.querySelector("button")?.focus();
+                  }
+                }} />
             </label>
             <button type="button" className="cv-kbtn tl-sq" aria-pressed={byName} onClick={() => setByName((b) => !b)} aria-label={`${c.sort}: ${byName ? c.sortName : c.sortOrder}`} title={byName ? c.sortName : c.sortOrder}>
               <ArrowDownUp aria-hidden className="size-4" />
             </button>
           </div>
-          <ul className="tl-liblist">
-            <li className="tl-gh">{c.groupClips}</li>
+          <ul className="tl-liblist" ref={listRef}>
+            {!scenesOnly && <li className="tl-gh">{c.groupClips}</li>}
             {v1.length === 0 && <li className="tl-libnone">{c.noMatches}</li>}
             {v1.map((x) => {
               const s = x.sceneId ? scenes.get(x.sceneId) : undefined;
-              const thumb = s ? thumbOf(s, film, media) : null;
+              const thumb = s ? thumbSource(s, film, media) : null;
               const take = s ? chosenClip(s, film.sceneTakes.get(s.id) ?? []) : null;
+              const matchingText = words && [s?.narration, s?.visualPrompt].find(text => text && matches(text));
+              const clipSummary = scenesOnly ? timecode(x.start) : x.draft ? fmt(c.draftKind, { s: clock(x.length) }) : fmt(c.clipKind, { v: take?.version ?? "" });
               const len = x.measured ? clock(x.length) : fmt(c.plannedLength, { t: clock(x.length) });
               return (
                 <li key={x.id}>
                   <button type="button" className="tl-libitem" aria-current={selected === x.id || undefined} onClick={() => onPick(x)} style={{ "--c": "var(--t-video)" } as CSSProperties}>
                     <span className={x.draft ? "tl-lth is-draft" : "tl-lth"}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {thumb && <img src={thumb} alt="" onError={() => { const id = thumbAssetOf(s, film, media); if (id) onThumbError(id); }} />}
+                      {thumb && <img src={thumb.url} alt="" onError={() => onThumbError(thumb.assetId, thumb.url)} />}
                     </span>
                     <span className="tl-lnm">
                       <b>{x.label}</b>
-                      <small>{x.draft ? fmt(c.draftKind, { s: clock(x.length) }) : fmt(c.clipKind, { v: take?.version ?? "" })}</small>
+                      <small>{matchingText || clipSummary}</small>
                     </span>
                     <span className="tl-ldu">{len}</span>
                   </button>
                 </li>
               );
             })}
-            <li className="tl-gh">{c.groupVoice}</li>
-            {narr ? (
-              <li>
-                <button type="button" className="tl-libitem" onClick={() => onPick(narr)} style={{ "--c": "var(--t-narr)" } as CSSProperties}>
-                  <span className="tl-lth" />
-                  <span className="tl-lnm"><b>{c.track.A1}</b><small>{c.narrationKind}</small></span>
-                  <span className="tl-ldu">{narr.measured ? clock(narr.length) : ""}</span>
-                </button>
-              </li>
-            ) : (
-              <li className="tl-libnone" data-testid="lib-no-voice">{c.noVoice}</li>
-            )}
-            <li className="tl-gh">{c.groupMusic}</li>
-            {music ? (
-              <li>
-                <button type="button" className="tl-libitem" onClick={() => onPick(music)} style={{ "--c": "var(--t-music)" } as CSSProperties}>
-                  <span className="tl-lth" />
-                  <span className="tl-lnm"><b>{c.track.A2}</b><small>{c.musicKind}</small></span>
-                  <span className="tl-ldu" />
-                </button>
-              </li>
-            ) : (
-              <li className="tl-libnone">{film.musicMissing ? c.musicMissing : film.musicAssetId ? c.noScenes : c.noMusic}</li>
-            )}
-            <li className="tl-gh">{c.groupEffects}</li>
-            <li className="tl-libnone">{c.effectsSoon}</li>
+            {!scenesOnly && <>
+              <li className="tl-gh">{c.groupVoice}</li>
+              {narr ? (
+                <li>
+                  <button type="button" className="tl-libitem" onClick={() => onPick(narr)} style={{ "--c": "var(--t-narr)" } as CSSProperties}>
+                    <span className="tl-lth" />
+                    <span className="tl-lnm"><b>{c.track.A1}</b><small>{c.narrationKind}</small></span>
+                    <span className="tl-ldu">{narr.measured ? clock(narr.length) : ""}</span>
+                  </button>
+                </li>
+              ) : (
+                <li className="tl-libnone" data-testid="lib-no-voice">{c.noVoice}</li>
+              )}
+              <li className="tl-gh">{c.groupMusic}</li>
+              {music ? (
+                <li>
+                  <button type="button" className="tl-libitem" onClick={() => onPick(music)} style={{ "--c": "var(--t-music)" } as CSSProperties}>
+                    <span className="tl-lth" />
+                    <span className="tl-lnm"><b>{c.track.A2}</b><small>{c.musicKind}</small></span>
+                    <span className="tl-ldu" />
+                  </button>
+                </li>
+              ) : (
+                <li className="tl-libnone">{film.musicMissing ? c.musicMissing : film.musicAssetId ? c.noScenes : c.noMusic}</li>
+              )}
+              <li className="tl-gh">{c.groupEffects}</li>
+              <li className="tl-libnone">{c.effectsSoon}</li>
+            </>}
           </ul>
         </>
       ) : (
@@ -879,7 +1054,7 @@ function LibraryPanel({ film, clips, media, selected, onPick, onThumbError }: { 
           <p>{c.effectsSoonBody}</p>
         </div>
       )}
-    </aside>
+    </Container>
   );
 }
 
@@ -889,16 +1064,14 @@ function Inspector({
   refEl,
   film,
   clip,
-  onGain,
-  busy,
+  musicControls,
   statusWord,
   footer,
 }: {
   refEl: React.RefObject<HTMLElement | null>;
   film: TimelineFilm;
   clip: TimelineClip | null;
-  onGain: (k: "music_gain_db" | "duck_db", db: number) => Promise<boolean>;
-  busy: boolean;
+  musicControls: MusicControls;
   statusWord: (s: string) => string;
   footer: ReactNode;
 }) {
@@ -909,7 +1082,6 @@ function Inspector({
   const take = scene ? chosenClip(scene, film.sceneTakes.get(scene.id) ?? []) : null;
   const music = clip?.track === "A2";
   const editable = film.view.editable;
-  const db = (v: number | null) => (v === null ? c.notSet : fmt(c.db, { n: v.toFixed(1) }));
   const sceneStatus = scene ? ((filmStudioStrings(locale).sceneStatus as Record<string, string>)[scene.status] ?? scene.status) : c.unknown;
 
   return (
@@ -941,7 +1113,7 @@ function Inspector({
         {tab === "audio" && (
           <>
             {music ? (
-              <LevelSlider label={c.level} value={film.musicGainDb} db={db} disabled={!editable || busy} onCommit={(v) => onGain("music_gain_db", v)} testid="music-level" />
+              <MusicLevel setting="music_gain_db" controls={musicControls} />
             ) : (
               <OffRow label={c.level} note={c.notAvailable} />
             )}
@@ -949,7 +1121,7 @@ function Inspector({
             <OffRow label={c.fadeOut} note={c.notAvailable} />
             <Toggle label={c.mute} note={c.notAvailable} />
             {music ? (
-              <LevelSlider label={c.duck} value={film.duckDb} db={db} disabled={!editable || busy} onCommit={(v) => onGain("duck_db", v)} testid="duck-level" />
+              <MusicLevel setting="duck_db" controls={musicControls} />
             ) : (
               <Toggle label={c.duck} note={c.notAvailable} />
             )}
@@ -966,44 +1138,59 @@ function Inspector({
 
 export const LEVEL_DEBOUNCE_MS = 400;
 
-/**
- * A level saved to the project: the thumb follows the hand, and one save is sent a moment after it stops (never one per step). If the
- * save is refused the thumb goes back to the saved value, so the screen never shows a level the project does not have.
- */
-function LevelSlider({ label, value, db, disabled, onCommit, testid }: { label: string; value: number | null; db: (v: number | null) => string; disabled: boolean; onCommit: (v: number) => Promise<boolean>; testid: string }) {
-  const [v, setV] = useState<number | null>(value);
-  const timer = useRef<number | null>(null);
-  useEffect(() => setV(value), [value]);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const schedule = (next: number) => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      timer.current = null;
-      if (next === value) return;
-      void onCommit(next).then((ok) => {
-        if (!ok) setV(value);
-      });
-    }, LEVEL_DEBOUNCE_MS);
-  };
+function MobileAudioSettings({ film, controls, status, statusWord }: {
+  film: TimelineFilm;
+  controls: MusicControls;
+  status: string | null;
+  statusWord: (status: string) => string;
+}) {
+  const { t, fmt } = useI18n();
+  const c = t.studioTimeline;
+  const hasMusic = film.musicAssetId && !film.musicMissing;
   return (
-    <label className={disabled ? "tl-row is-off" : "tl-row"} data-testid={testid}>
+    <Sheet>
+      <SheetTrigger asChild>
+        <button type="button" className="tl-audio-trigger" aria-label={c.tabAudio} title={c.tabAudio}>
+          <SlidersHorizontal size={16} aria-hidden />
+          <span>{c.tabAudio}</span>
+        </button>
+      </SheetTrigger>
+      <SheetContent side="bottom" className="cv-tok tl-audio-sheet" closeLabel={t.studioCanvas.inspector.close} aria-describedby={undefined}>
+        <SheetTitle>{c.tabAudio}</SheetTitle>
+        {hasMusic ? (
+          <>
+            <MusicLevel setting="music_gain_db" controls={controls} />
+            <MusicLevel setting="duck_db" controls={controls} />
+            {!film.view.editable && <p>{fmt(c.notEditable, { status: statusWord(film.view.film.status) })}</p>}
+            <p className="tl-audio-status" role="status">{status}</p>
+          </>
+        ) : <p>{film.musicMissing ? c.musicMissing : c.noMusic}</p>}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function MusicLevel({ setting, controls }: { setting: LevelKey; controls: MusicControls }) {
+  const { t, fmt } = useI18n();
+  const c = t.studioTimeline;
+  const value = controls.values[setting];
+  const db = value === null ? c.notSet : fmt(c.db, { n: value.toFixed(1) });
+  const label = setting === "duck_db" ? c.duck : c.level;
+  const testid = setting === "duck_db" ? "duck-level" : "music-level";
+  return (
+    <label className={controls.disabled ? "tl-row is-off" : "tl-row"} data-testid={testid}>
       <span>{label}</span>
-      <output>{db(v)}</output>
+      <output>{db}</output>
       <input
         type="range"
         min={-40}
         max={0}
         step={0.5}
-        value={v ?? -40}
-        disabled={disabled}
-        aria-valuetext={db(v)}
-        onChange={(e) => {
-          const next = Number(e.target.value);
-          setV(next);
-          schedule(next);
-        }}
+        value={value ?? -40}
+        disabled={controls.disabled}
+        aria-label={label}
+        aria-valuetext={db}
+        onChange={(event) => controls.onChange(setting, Number(event.target.value))}
       />
     </label>
   );
@@ -1039,11 +1226,14 @@ function Lanes({
   pps,
   t,
   marks,
+  pointMarkers,
+  scroller,
   selected,
   media,
   film,
   reorderable,
   onSelect,
+  onActivate,
   onSeek,
   onMove,
   onLocked,
@@ -1055,21 +1245,23 @@ function Lanes({
   pps: number;
   t: number;
   marks: { in: number | null; out: number | null };
+  pointMarkers: ReadonlyArray<{ frame: number; seconds: number; inRange: boolean }>;
+  scroller: RefObject<HTMLDivElement | null>;
   selected: string | null;
   media: ReadonlyMap<string, MediaUrls>;
   film: TimelineFilm;
   reorderable: boolean;
   onSelect: (id: string) => void;
+  onActivate: (clip: TimelineClip) => void;
   onSeek: (t: number) => void;
   onMove: (from: number, to: number) => void;
   onLocked: () => void;
-  onThumbError: (assetId: string) => void;
+  onThumbError: (assetId: string, url: string) => void;
   actors?: ReadonlyMap<string, TimelineActor[]>;
 }) {
   const { t: tr, fmt } = useI18n();
   const c = tr.studioTimeline;
   const width = Math.max(duration * pps + 120, 600);
-  const scroller = useRef<HTMLDivElement>(null);
   const tickEvery = pps >= 36 ? 1 : pps >= 14 ? 5 : 10;
   const ticks: number[] = [];
   for (let s = 0; s <= duration + tickEvery; s += tickEvery) ticks.push(s);
@@ -1098,6 +1290,7 @@ function Lanes({
   // Move later keys reorder instead. A press that moves more than 4 px is a drag; on release the block lands before the block whose
   // middle it passed.
   const [drag, setDrag] = useState<{ id: string; from: number; x0: number; dx: number } | null>(null);
+  const suppressedClick = useRef<string | null>(null);
   const v1 = clips.filter((x) => x.track === "V1");
   const dropIndex = (d: { from: number; dx: number }) => {
     const moved = v1[d.from];
@@ -1146,6 +1339,10 @@ function Lanes({
           ))}
           {marks.in !== null && <span className="tl-marker is-in" style={{ left: 8 + marks.in * pps }} title={c.markIn} />}
           {marks.out !== null && <span className="tl-marker is-out" style={{ left: 8 + marks.out * pps }} title={c.markOut} />}
+          {pointMarkers.filter((mark) => mark.inRange).map((mark) => (
+            <span key={mark.frame} className="tl-point-marker" data-personal-marker={mark.frame}
+              aria-hidden="true" style={{ left: 8 + mark.seconds * pps }} title={`${c.toolMarker} · ${timecode(mark.seconds)}`} />
+          ))}
         </div>
         {TRACKS.map((id) => {
           const lane = clips.filter((x) => x.track === id);
@@ -1161,7 +1358,7 @@ function Lanes({
               {lane.map((x, i) => {
                 const dragging = drag?.id === x.id;
                 const s = x.sceneId ? scenes.get(x.sceneId) : undefined;
-                const thumb = id === "V1" && s ? thumbOf(s, film, media) : null;
+                const thumb = id === "V1" && s ? thumbSource(s, film, media) : null;
                 const who = actors?.get(x.id) ?? [];
                 const cls = ["tl-clip", `is-${id.toLowerCase()}`, x.draft ? "is-draft" : "", x.short || x.trim ? "is-short" : "", selected === x.id ? "is-sel" : "", dragging ? "is-drag" : "", who.length ? "has-actor" : ""].filter(Boolean).join(" ");
                 const style = {
@@ -1186,16 +1383,27 @@ function Lanes({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onSelect(x.id);
+                        onActivate(x);
                       } else if (id === "V1" && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
                         e.preventDefault();
                         if (!reorderable) onLocked();
                         else onMove(i, e.key === "ArrowLeft" ? i - 1 : i + 1);
                       }
                     }}
+                    onClick={(event) => {
+                      // Pointer capture can deliver a click to the dragged block when it is released.
+                      if (event.detail > 0 && suppressedClick.current === x.id) {
+                        suppressedClick.current = null;
+                        return;
+                      }
+                      onActivate(x);
+                    }}
                     onPointerDown={(e) => {
+                      suppressedClick.current = null;
+                      // A touch may turn into a scroll. Select the clip only on the resulting tap.
+                      if (e.button !== 0 || e.pointerType === "touch") return;
                       onSelect(x.id);
-                      if (id === "V1" && e.pointerType !== "touch") {
+                      if (id === "V1") {
                         (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
                         setDrag({ id: x.id, from: i, x0: e.clientX, dx: 0 });
                       }
@@ -1203,11 +1411,12 @@ function Lanes({
                     onPointerMove={(e) => {
                       if (drag?.id === x.id) setDrag({ ...drag, dx: e.clientX - drag.x0 });
                     }}
-                    onPointerUp={() => {
+                    onPointerUp={(e) => {
                       if (drag?.id !== x.id) return;
-                      const d = drag;
+                      const d = { ...drag, dx: e.clientX - drag.x0 };
                       setDrag(null);
                       if (Math.abs(d.dx) <= 4) return;
+                      suppressedClick.current = x.id;
                       if (!reorderable) {
                         onLocked();
                         return;
@@ -1215,13 +1424,16 @@ function Lanes({
                       const to = dropIndex(d);
                       if (to !== d.from) onMove(d.from, to);
                     }}
-                    onPointerCancel={() => setDrag(null)}
+                    onPointerCancel={() => {
+                      suppressedClick.current = x.id;
+                      setDrag(null);
+                    }}
                   >
                     {id === "V1" && !x.draft && (
                       <span className="tl-thumbs">
                         {/* An <img>, not a CSS background, so an expired link reports its error and is fetched again. */}
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {thumb && <img src={thumb} alt="" draggable={false} onError={() => { const aid = thumbAssetOf(s, film, media); if (aid) onThumbError(aid); }} />}
+                        {thumb && <img src={thumb.url} alt="" draggable={false} onError={() => onThumbError(thumb.assetId, thumb.url)} />}
                       </span>
                     )}
                     {peaks?.state === "ready" && <Wave peaks={peaks.peaks} />}
@@ -1265,7 +1477,7 @@ export type { Peaks };
 function Mixer({ levels, film }: { levels: Record<string, number>; film: TimelineFilm }) {
   const { t, fmt } = useI18n();
   const c = t.studioTimeline;
-  const db = (v: number | null) => (v === null ? c.notSet : fmt(c.db, { n: v.toFixed(1) }));
+  const db = (value: number | null) => value === null ? c.notSet : fmt(c.db, { n: value.toFixed(1) });
   return (
     <aside className="tl-mix" aria-label={c.mixer}>
       <div className="tl-mh">{c.mixer}</div>
