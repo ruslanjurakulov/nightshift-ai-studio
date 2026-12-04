@@ -16,7 +16,10 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string
 const { WelcomeFlow, startIndex } = await import("@/components/welcome/WelcomeFlow");
 const en = dictionaries.en;
 const props = { needsWorkspace: false, unavailable: false, hasChannel: false, canConnectYouTube: false, showCredits: true, welcomeCredits: null, contactEmail: null };
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("/welcome, Studio first", () => {
   it("asks what to make, with image, video and voice tiles that only open Create", () => {
@@ -32,10 +35,35 @@ describe("/welcome, Studio first", () => {
     expect(screen.getByText("Step 2 of 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: en.signup.skip }));
     expect(screen.getByText("Step 3 of 3")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.signup.nextTitle }));
     expect(window.location.search).toContain("step=next");
+    fireEvent.click(screen.getByRole("button", { name: `← ${en.signup.back}` }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.customerApp.welcome.title }));
     expect(startIndex(false, "next")).toBe(2);
     expect(startIndex(false, null)).toBe(1);
     // A new account always starts at the workspace, whatever the address says.
     expect(startIndex(true, "next")).toBe(0);
+  });
+
+  it("keeps the workspace form available on failure and focuses the next heading after retry", async () => {
+    const create = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "create_failed" }), { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "workspace" })));
+    vi.stubGlobal("fetch", create);
+    render(<I18nProvider locale="en"><WelcomeFlow {...props} needsWorkspace /></I18nProvider>);
+
+    const input = screen.getByRole("textbox", { name: en.signup.wsLabel });
+    const submit = screen.getByRole("button", { name: en.signup.wsCreate });
+    fireEvent.change(input, { target: { value: "New workspace" } });
+    submit.focus();
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toBe(en.org.createFailed);
+    expect(document.activeElement).toBe(submit);
+    expect((input as HTMLInputElement).value).toBe("New workspace");
+
+    fireEvent.click(submit);
+    const heading = await screen.findByRole("heading", { name: en.customerApp.welcome.title });
+    expect(document.activeElement).toBe(heading);
+    expect(create).toHaveBeenCalledTimes(2);
   });
 });

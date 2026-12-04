@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
@@ -77,7 +77,15 @@ export function WelcomeFlow({
   const steps = STEPS;
   const [index, setIndexState] = useState(() => startIndex(needsWorkspace, initialStep));
   const step = steps[index];
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const shouldFocusStep = useRef(false);
+  useLayoutEffect(() => {
+    if (!shouldFocusStep.current) return;
+    shouldFocusStep.current = false;
+    stepHeading.current?.focus();
+  }, [index]);
   const setIndex = (i: number) => {
+    shouldFocusStep.current = true;
     setIndexState(i);
     try {
       const url = new URL(window.location.href);
@@ -150,7 +158,7 @@ export function WelcomeFlow({
       {step === "workspace" && (
         <form onSubmit={createWorkspace} className="mt-3 flex flex-col gap-5">
           <div>
-            <h2 className="g5-h">{t.signup.wsTitle}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.signup.wsTitle}</h2>
             <p className="g5-sub">{t.signup.wsHint}</p>
           </div>
           <label className="g5-field">
@@ -182,7 +190,7 @@ export function WelcomeFlow({
         <div className="mt-3 flex flex-col gap-5">
           {welcomeCredits !== null && <CreditsNote amount={welcomeCredits} />}
           <div>
-            <h2 className="g5-h">{t.customerApp.welcome.title}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.customerApp.welcome.title}</h2>
             <p className="g5-sub">{t.customerApp.welcome.hint}</p>
           </div>
           <ul className="g5-rows" data-testid="welcome-make">
@@ -214,7 +222,7 @@ export function WelcomeFlow({
         <div className="mt-3 flex flex-col gap-5">
           {welcomeCredits !== null && <CreditsNote amount={welcomeCredits} />}
           <div>
-            <h2 className="g5-h">{t.signup.nextTitle}</h2>
+            <h2 ref={stepHeading} tabIndex={-1} className="g5-h">{t.signup.nextTitle}</h2>
             <p className="g5-sub">{t.signup.nextHint}</p>
           </div>
           <ol className="g5-rows">
@@ -279,7 +287,7 @@ function Frame({ steps, index, children }: { steps: string[]; index: number; chi
           <Wordmark />
           <span className="sr-only">{t.brand.name}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="g5-welcome-actions">
           <LanguageSelector />
           <SignOutButton />
         </div>
