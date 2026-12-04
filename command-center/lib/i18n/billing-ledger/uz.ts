@@ -22,7 +22,7 @@ export const billingLedgerUz: BillingLedgerDictionary = {
     used_untracked: "nomaʼlum: konveyerning bu provayderdagi sarfi qayd etilmaydi",
     used_no_rows: "nomaʼlum: konveyer jurnalida hali qator yoʻq",
     used_unpriced: "nomaʼlum: sarfning bir qismi narxsiz",
-    used_failed_calls: "nomaʼlum: Studio chaqiruvlari muvaffaqiyatsiz boʻldi, yetkazib beruvchi ular uchun hisob yozgani nomaʼlum",
+    used_failed_calls: "nomaʼlum: Studio chaqiruvlari muvaffaqiyatsiz boʻldi, ular uchun toʻlov olingani nomaʼlum",
     used_may_have_billed: "nomaʼlum: muvaffaqiyatsiz sinovlar uchun pul olingan boʻlishi mumkin",
     negative: "nomaʼlum: qayd etilgan toʻldirishlardan koʻproq sarflangan",
   },

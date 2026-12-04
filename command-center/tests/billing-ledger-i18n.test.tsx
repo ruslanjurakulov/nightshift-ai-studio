@@ -81,6 +81,14 @@ describe("sourceText", () => {
       expect(d.leftUnknown.used_failed_calls).not.toBe(tl.leftUnknown.used_failed_calls);
     }
   });
+  it("names a failed call's unknown billing with one Uzbek term in both places it is said", () => {
+    // "toʻlov" (U+02BB) in both the count and the left-unknown reason; "hisob yozgani" was a second term for the same fact.
+    for (const text of [uz.billingLedger.failedCalls, uz.billingLedger.leftUnknown.used_failed_calls]) {
+      expect(text).toContain("to\u02BBlov");
+      expect(text).not.toContain("hisob yozgani");
+      expect(text).toContain("noma\u02BClum");
+    }
+  });
   it("renders in Russian and Uzbek with their own words", () => {
     expect(sourceText(src({ state: "unread", rows: 0 }), null, ru.billingLedger, "ru")).toBe(ru.billingLedger.state.unread);
     expect(sourceText(src({ unpriced: [{ unit: "second", quantity: 5, rows: 1 }] }), null, uz.billingLedger, "uz")).toContain("USD narxi nomaʼlum");
