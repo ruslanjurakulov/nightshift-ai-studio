@@ -6,6 +6,7 @@
 .purchase-history-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: .875rem;
 }
 
@@ -24,6 +25,14 @@
 .purchase-history-table th {
   font-weight: 500;
 }
+
+.purchase-history-table th:nth-child(1) { width: 15%; }
+.purchase-history-table th:nth-child(2) { width: 14%; }
+.purchase-history-table th:nth-child(3) { width: 10%; }
+.purchase-history-table th:nth-child(4) { width: 12%; }
+.purchase-history-table th:nth-child(5) { width: 14%; }
+.purchase-history-table th:nth-child(6) { width: 17%; }
+.purchase-history-table th:nth-child(7) { width: 18%; }
 
 .purchase-history-table tbody tr {
   border-top: 1px solid var(--color-border);
