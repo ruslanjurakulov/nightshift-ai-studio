@@ -25,6 +25,7 @@ import { confirmSheetsEn } from "./confirm-sheets/en";
 import { ownerRpcEn } from "./owner-rpc/en";
 import { marketingEn } from "./marketing/en";
 import { modelSwitchEn } from "./model-switch/en";
+import { modelsHubEn } from "./models-hub/en";
 import { modelBudgetEn } from "./model-budget/en";
 import { planFinderEn } from "./plan-finder/en";
 import { billingLedgerEn } from "./billing-ledger/en";
@@ -106,6 +107,7 @@ export const en = {
   ownerRpc: ownerRpcEn,
   marketing: marketingEn,
   modelSwitch: modelSwitchEn,
+  modelsHub: modelsHubEn,
   studioHome: studioHomeEn,
   landingHome: homeEn,
   modelBudget: modelBudgetEn,
