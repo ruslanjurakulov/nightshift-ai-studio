@@ -71,7 +71,10 @@ export const FolderMenu = forwardRef<
         role="menu"
         aria-label={label}
         onKeyDown={onMenuKey}
-        onEscapeKeyDown={(event) => event.stopPropagation()}
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation();
+          button.current?.focus({ preventScroll: true });
+        }}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           items.current[0]?.focus({ preventScroll: true });
