@@ -395,7 +395,7 @@ describe("providerLedger", () => {
   it("what Runway's own API reported wins over the estimate, with its timestamp", () => {
     const snap = { provider: "runway", metric: "credits", remaining: 915, total: null, unit: "credits", tier: null, resets_at: null, source: "api", checked_at: at(17) };
     const l = providerLedger(base("runway", { topups: [topup], probeRows: probes, balances: [snap] }));
-    expect(l.remaining).toEqual({ kind: "reported", amount: 915, unit: "credits", checkedAt: at(17), usd: 9.15 });
+    expect(l.remaining).toEqual({ kind: "reported", amount: 915, unit: "credits", checkedAt: at(17), source: "api", usd: 9.15 });
   });
 
   it("probes recorded before 0152 (no vendor figure) are priced from the registry and labelled an estimate", () => {

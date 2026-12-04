@@ -30,7 +30,28 @@ const notThere = (e: unknown) => (e as { code?: string } | null)?.code === "42P0
 
 type Rpc = { data: unknown; error: { code?: string } | null };
 
-export const readRunway = cache(async (nowMs: number): Promise<RunwayData | null> => {
+/** A probe read made over any window, cut to this one: what readAllPages over `created_at >= since` would have returned. */
+function windowed(read: NonNullable<RunwayPreRead["probes"]>, sinceMs: number) {
+  const rows = read.error ? [] : read.rows.filter((r) => Date.parse(r.created_at) >= sinceMs);
+  const oldest = read.rows.reduce((m, r) => Math.min(m, Date.parse(r.created_at)), Infinity);
+  // Truncated for this window only when the read stopped before reaching the window's start.
+  return { rows, error: read.error, truncated: read.truncated && !(oldest < sinceMs) };
+}
+
+/**
+ * Reads another page already made, so it is not asked twice in one request (the Models hub reads the registry and the probe
+ * log for itself). Optional: every other caller passes nothing and gets exactly the reads above.
+ *  - `registry`: model_registry_admin() rows as returned;
+ *  - `probes`: model_probe_runs newest first (with vendor_credits when the column exists), as readAllPages returned them,
+ *    over ANY window: rows older than this read's window are dropped here, and a truncated read still covers the window when
+ *    its oldest row is older than the window's start.
+ */
+export interface RunwayPreRead {
+  registry?: unknown[];
+  probes?: { rows: (ProbeRunRow & { id?: number })[]; error: unknown; truncated: boolean };
+}
+
+export const readRunway = cache(async (nowMs: number, pre?: RunwayPreRead): Promise<RunwayData | null> => {
   const supabase = await createClient();
   if (!supabase) return null;
 
@@ -69,10 +90,14 @@ export const readRunway = cache(async (nowMs: number): Promise<RunwayData | null
   const [costs, studio, probes, reg, actAll, act7, act1] = await Promise.all([
     paged<CostRowLite & { id?: number; synced_at?: string | null }>("video_costs", "id,unit,quantity,stage,recorded_at,synced_at", "recorded_at"),
     paged<StudioCostRow & { id?: number }>("creative_job_costs", "id,provider,vendor_model,unit,quantity,usd_estimate,price_source,recorded_at", "recorded_at"),
-    paged<ProbeRunRow & { id?: number }>("model_probe_runs", `${probeCols},vendor_credits`, "created_at").then((r) =>
-      missingColumn(r.error) ? paged<ProbeRunRow & { id?: number }>("model_probe_runs", probeCols, "created_at") : r,
-    ),
-    timed(supabase.rpc("model_registry_admin")) as unknown as Promise<{ data: unknown[] | null; error: unknown }>,
+    pre?.probes
+      ? Promise.resolve(windowed(pre.probes, sinceMs))
+      : paged<ProbeRunRow & { id?: number }>("model_probe_runs", `${probeCols},vendor_credits`, "created_at").then((r) =>
+          missingColumn(r.error) ? paged<ProbeRunRow & { id?: number }>("model_probe_runs", probeCols, "created_at") : r,
+        ),
+    pre?.registry
+      ? Promise.resolve({ data: pre.registry, error: null })
+      : (timed(supabase.rpc("model_registry_admin")) as unknown as Promise<{ data: unknown[] | null; error: unknown }>),
     activity(sinceMs),
     activity(nowMs - 7 * DAY),
     activity(nowMs - DAY),

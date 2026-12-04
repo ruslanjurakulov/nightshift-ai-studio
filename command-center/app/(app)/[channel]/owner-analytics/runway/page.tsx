@@ -13,6 +13,7 @@ import {
   runwayProvidersTable,
 } from "@/lib/owner-analytics/runway-tables";
 import { fill, int, num, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
+import { HubLink } from "@/components/models-hub/HubLink";
 import "../owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -126,6 +127,8 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
           emptyText={d.runwayNoModels}
           format={formatsOf(RUNWAY_MODEL_FORMATS)}
         />
+        {/* Owner-only page (access === "owner" above): every model's price, balance and failures together. */}
+        <HubLink label={ctx.t.modelsHub.links.hub} />
       </section>
     </HubFrame>
   );

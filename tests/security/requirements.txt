@@ -16,4 +16,6 @@ requests>=2.33.0  # same floor as requirements.txt
 # test_sec_breach_0263_film_cost_window.py drives the film and creative workers through the unit suite's own fakes
 # (tests/test_failed_call_costs.py), whose import chain reaches tests/test_creative_worker.py, which reads
 # deploy/docker-compose.yml with PyYAML. Nothing the lab runs parses YAML from a request.
-PyYAML>=6.0
+# test_sec_deploy_gate_ref.py reads deploy_web.yml's job guards the way GitHub does (a YAML parser, not a regex), so a
+# guard moved to another job or quoted differently cannot pass unseen.
+PyYAML>=6.0.2
