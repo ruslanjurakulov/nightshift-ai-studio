@@ -166,6 +166,7 @@ export function ChatHistoryFrame({
   const seq = useRef(0);
 
   const drawerOnly = variant === "drawer";
+  const hasMenu = Boolean(source.rename || source.remove);
   // A drawer has nothing to collapse: a remembered "collapsed" from a wider page must not hide it.
   useEffect(() => setCollapsed(!drawerOnly && readCollapsed(storageKey)), [storageKey, drawerOnly]);
 
@@ -214,6 +215,8 @@ export function ChatHistoryFrame({
     const root = aside.current;
     if (root) focusables(root)[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
+      // A row action can consume Escape before the drawer's document listener runs.
+      if (hasMenu && e.defaultPrevented) return;
       if (e.key === "Escape") {
         e.preventDefault();
         closeDrawer();
@@ -234,7 +237,7 @@ export function ChatHistoryFrame({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, closeDrawer]);
+  }, [open, closeDrawer, hasMenu]);
 
   useEffect(() => {
     if (!menu) return;
@@ -374,7 +377,6 @@ export function ChatHistoryFrame({
     </button>
   );
 
-  const hasMenu = Boolean(source.rename || source.remove);
   const el: ChatHistoryEditLabels = { ...NO_EDIT, ...l };
 
   return (
