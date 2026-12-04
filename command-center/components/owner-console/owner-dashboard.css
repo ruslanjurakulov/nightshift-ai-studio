@@ -51,9 +51,15 @@
 }
 .oc-loading-tile { display: grid; align-content: start; gap: .55rem; }
 @media (max-width: 47.999rem) {
-  .oc-root[data-dashboard] .oc-kpis {
+  .oc-root[data-dashboard] :is(.oc-kpis, .ai-kpis) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, max(7rem, calc((100% - var(--oc-gap)) / 2))), 1fr));
   }
+}
+.oc-root[data-dashboard] .ai-kpi-body > .oc-fact { max-inline-size: 100%; overflow-wrap: anywhere; }
+.oc-root[data-dashboard] .ai-kpi-body :is(.ai-kpi-val, .oc-tag) {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi) {
   --oc-metric-ink: var(--color-primary);
@@ -433,6 +439,11 @@
   color: var(--tile-ink, var(--color-primary));
   font-size: 1.25rem;
   font-weight: 700;
+}
+.oc-root[data-dashboard] .oc-readout-featured > :is(dt, dd) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 .oc-root[data-dashboard] .oc-readout-featured dd { margin: 0; }
 .oc-overview-actions { justify-content: flex-start; }
