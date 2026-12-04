@@ -12,7 +12,19 @@
   border-radius: 1rem;
   background: #000;
 }
+/* The Studio used to switch from lime on the canvas to blue inside the chat. */
+.ns-ai-dock :is(.chat-shell, .chat-frame) {
+  --chat-focus: var(--ds-focus);
+  --ns-act: #8ab4ff;
+  --ns-focus: var(--ds-focus);
+}
 .ns-ai-dock > .chat-shell { height: 100%; }
+@media (max-width: 40rem) {
+  /* On a phone the chat is a tab of its own (StudioSplit): the canvas, and its fixed dock that this margin used to clear (172px), is
+     never on screen with it. What is left to clear is the app's tab bar, so the composer and the last remedy keys in the thread can
+     always be scrolled above it (Pixel H4). */
+  .ns-ai-dock { margin-bottom: calc(env(safe-area-inset-bottom) + 88px); }
+}
 @media (min-width: 64rem) {
   /* Beside the canvas: it stays on screen while the canvas scrolls, below the app's sticky top bar (--ns-shell-h is its measured
      height, ShellOffsets.tsx; 4rem until measured), not tucked under it (at top: 1rem it went under the 60px bar, Pixel on #900). */
@@ -59,3 +71,41 @@
   font-size: 0.9rem;
 }
 .ns-ai-problem-ic { flex-shrink: 0; margin-top: 0.2rem; color: #fbbf24; }
+/* In the status slot, which is already framed: no second border inside it (Pixel minor on the age state). */
+.ns-ai-problem--bare { padding: 0; border: 0; background: none; }
+
+/* Create's inline confirmation (FilmCreateButton ConfirmPanel) focuses Cancel, and focus scrolls only Cancel into the thread's view:
+   at 1440x900 the primary key, wrapped onto the line below it, stayed half under the composer (docs/studio/S3_LIVE_MEASURE.md,
+   frame L8_w2_r0/f0044). Room below Cancel brings the key and the panel's edge in with it. */
+.ns-ai-dock [data-testid="film-create-cancel"] { scroll-margin-bottom: 5rem; }
+
+
+/* The desktop divider uses the gap between surfaces; Chat, Plan and Canvas use their tab bar on a phone. */
+.ns-ai-divider { display: none; }
+@media (min-width: 64rem) {
+  .ns-ai-split {
+    grid-template-columns: min(var(--studio-ai-width, 360px), 50%) 24px minmax(0, 1fr);
+    gap: 0;
+  }
+  .ns-ai-divider {
+    display: block;
+    position: relative;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    border-radius: var(--ds-r-chip);
+  }
+  .ns-ai-divider::before {
+    content: "";
+    display: block;
+    position: sticky;
+    top: calc(var(--ns-shell-h, 4rem) + 36vh);
+    width: 4px;
+    height: 36px;
+    margin-inline: auto;
+    border-radius: 4px;
+    background: var(--ds-border-strong);
+  }
+  .ns-ai-divider:is(:hover, :active, :focus-visible)::before { background: var(--ds-focus); }
+  .ns-ai-divider:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+}

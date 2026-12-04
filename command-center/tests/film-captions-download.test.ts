@@ -221,6 +221,18 @@ describe("a film master's captions download", () => {
     }
   });
 
+  it("an address pinned to an export id never falls through to the film's file", async () => {
+    const pinned = await GET(
+      new Request(
+        `https://nightshift.test/api/library/${MASTER}/download?variant=captions&export=${FILM}&format=srt`,
+      ),
+      { params: Promise.resolve({ asset: MASTER }) },
+    );
+    expect(await refusal(pinned)).toEqual({ status: 404, body: { error: "no_captions" } });
+    // Only the master was read; the captions row was never asked for.
+    expect(h.selects).toHaveLength(1);
+  });
+
   it("a master without a captions pointer is no captions, as before", async () => {
     h.rows[MASTER] = master(undefined);
     expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });

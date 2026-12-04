@@ -301,6 +301,7 @@ export function MediaViewer({
                   key={`improve:${asset.id}`}
                   assetId={asset.id}
                   kind={asset.kind}
+                  durationS={asset.durationS}
                   name={asset.name}
                   available={aiTools}
                   models={aiModels}
