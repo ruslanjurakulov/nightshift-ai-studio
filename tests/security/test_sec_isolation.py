@@ -30,23 +30,47 @@ import pytest
 from psycopg import sql
 
 from sec_db import ANON, acting, as_superuser
+from sec_editor_0054 import VIDEO, doc
 from sec_expectations import TABLES, Kind
+from sec_films_0166 import FILM
+from sec_films_0171 import SEGMENT
 from sec_scenario import DEFAULT_ORG, seed_model_terms_acceptance
 
 ALL = sorted(TABLES)
 SCOPED = sorted(t for t, k in TABLES.items() if k.kind in ("org", "channel", "video", "person"))
 
 
+def _seed_film_editor_rows(s, sc):
+    # These records are written through worker/import RPCs in production. The
+    # isolation probes only need stored rows to read, mutate, and clone.
+    for t in sc.tenants():
+        timeline = doc(VIDEO[t.key])
+        timeline["tracks"] = timeline["tracks"][:1]
+        cut = s.value(
+            "insert into public.film_editor_cuts "
+            "(org_id, film_id, segment_id, film_version, master_asset_id, asset_ids, snapshot, editor_doc) "
+            "values (%s, %s, %s, 1, gen_random_uuid(), array[%s::uuid], '{}'::jsonb, %s::jsonb) returning id",
+            [t.org, FILM[t.key], SEGMENT[t.key], VIDEO[t.key], json.dumps(timeline)],
+        )
+        s.rows("insert into public.film_editor_import_requests (org_id, request_id, snapshot_id) "
+               "values (%s, gen_random_uuid(), %s) returning request_id", [t.org, cut])
+
+
 @pytest.fixture(autouse=True)
-def _seed_closed_acceptance(request):
-    if "table" in request.fixturenames and request.getfixturevalue("table") == "model_terms_acceptance":
-        conn = request.getfixturevalue("conn")
-        sc = request.getfixturevalue("sc")
-        # The acceptance RPC tests use the shared scenario's empty table.
-        with as_superuser(conn, commit=False) as s:
+def _seed_closed_tables(request):
+    table = request.getfixturevalue("table") if "table" in request.fixturenames else None
+    if table not in ("model_terms_acceptance", "film_editor_cuts", "film_editor_import_requests"):
+        yield
+        return
+
+    conn = request.getfixturevalue("conn")
+    sc = request.getfixturevalue("sc")
+    # Keep the shared scenario empty for dedicated acceptance and handoff tests.
+    with as_superuser(conn, commit=False) as s:
+        if table == "model_terms_acceptance":
             seed_model_terms_acceptance(s, sc.operator.uid)
-            yield
-    else:
+        else:
+            _seed_film_editor_rows(s, sc)
         yield
 
 

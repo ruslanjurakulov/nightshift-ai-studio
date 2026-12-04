@@ -8,6 +8,9 @@
  */
 import {
   CREATIVE_ERRORS,
+  isSourceRange,
+  parseEditorCut,
+  type SourceRange,
   WORDLESS_CAPABILITIES,
   type CreativeCapability,
   type CreativeError,
@@ -327,6 +330,9 @@ export interface StudioModel {
   displayName: string;
   capabilities: string[];
   beta: boolean;
+  /** Speech models use their own provider's voice catalogue and verified languages. */
+  voiceProvider?: string;
+  voiceLanguages?: string[];
   /**
    * The registry's own 1–5 marks (spec.quality_tier / spec.speed_tier, the
    * public half sellable_models() returns). Absent or null when the registry
@@ -637,6 +643,8 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
   if (!Array.isArray(sellable)) return models;
   type Marks = Pick<
     StudioModel,
+    | "voiceProvider"
+    | "voiceLanguages"
     | "qualityTier"
     | "speedTier"
     | "entitlement"
@@ -707,6 +715,9 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     // Only what the spec states: a model that says nothing about the video
     // tools carries nothing for them (absent reads as "no").
     marks.set(row.id, {
+      ...(Array.isArray(row.capabilities) && row.capabilities.includes("tts")
+        ? { voiceProvider: typeof row.provider === "string" ? row.provider : undefined, voiceLanguages: strList(spec.languages) ?? [] }
+        : {}),
       qualityTier: tier(spec.quality_tier),
       speedTier: tier(spec.speed_tier),
       entitlement: typeof row.entitlement === "string" && row.entitlement ? row.entitlement : null,
@@ -818,6 +829,8 @@ export interface StudioForm {
   resolution?: string | null;
   /** The library picture edit / i2v / upscale / remove_bg start from. */
   sourceId?: string | null;
+  sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** A style kit of the organization (0048); null / absent = no style. */
   styleKitId?: string | null;
@@ -860,7 +873,8 @@ export interface StudioForm {
   noAspect?: boolean | null;
 }
 
-type ParamKey = (typeof PARAM_KEYS)[number];
+type ParamKey = Exclude<(typeof PARAM_KEYS)[number], "source_range_ms">;
+type StudioParams<T> = Partial<Record<ParamKey, T>> & { source_range_ms?: SourceRange };
 
 /**
  * Only what 0036 / 0046 / 0048's creative_params_problem accepts for the
@@ -869,7 +883,7 @@ type ParamKey = (typeof PARAM_KEYS)[number];
  * blank; "no style" is the key left out, never sent empty. @names stay in the
  * prompt as typed — the worker resolves them.
  */
-export function buildParams(form: StudioForm): Partial<Record<ParamKey, string | number | boolean>> {
+export function buildParams(form: StudioForm): StudioParams<string | number | boolean> {
   const base = baseParams(form);
   const styled = takesStyle(form.capability) && isUuid(form.styleKitId) ? { ...base, style_kit_id: form.styleKitId } : base;
   // A tier only for the picture tools, and never an unnamed one (the database refuses a tier on any other tool).
@@ -884,7 +898,7 @@ function isNamedResolution(v: unknown): v is string {
   return typeof v === "string" && NAMED_RESOLUTION_RE.test(v);
 }
 
-function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>> {
+function baseParams(form: StudioForm): StudioParams<string | number> {
   const prompt = form.prompt.trim();
   const source = form.sourceId ?? "";
   switch (form.capability) {
@@ -923,8 +937,10 @@ function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>
     case "erase":
       return { source_asset_id: source, prompt: oneLine(form.prompt, PICTURE_OP_PROMPT_MAX.erase) };
     case "video_edit":
-      // What to change, on one line. The length (and so the price) is the video's own: never sent (0100).
-      return { source_asset_id: source, prompt: oneLine(form.prompt, MAX_VIDEO_EDIT_WORDS) };
+      // The database checks both endpoints against the measured asset and derives billable seconds.
+      return { source_asset_id: source, prompt: oneLine(form.prompt, MAX_VIDEO_EDIT_WORDS),
+        ...(form.sourceRange ? { source_range_ms: form.sourceRange } : {}),
+        ...(form.sourceRange && form.editorCut ? { editor_cut: form.editorCut } : {}) };
     case "video_reframe":
       return { source_asset_id: source, aspect_ratio: form.shape ?? "" };
     case "video_remove_bg":
@@ -1352,6 +1368,12 @@ const REASON_GROUPS: Record<string, keyof Dictionary["gen"]["reasons"]> = {
   // switched off, while the job waited. Nothing was sent and the hold was released; the remedy is another model.
   model_not_available: "service",
   model_temporarily_off: "service",
+  // The provider's own cost estimate for a created task was above the job's price, or unreadable (modules/creative_adapters.py
+  // ESTIMATE_CODES): the job was stopped and its hold released. Nothing the person changes fixes it; the owner does.
+  estimate_over_quote: "service",
+  estimate_unreadable: "service",
+  estimate_over_quote_uncancelled: "service",
+  estimate_unreadable_uncancelled: "service",
   credits_unavailable: "credits",
   no_credit_hold: "credits",
   hold_not_open: "credits",
@@ -1570,6 +1592,8 @@ export interface StudioPrefill {
   /** A clip's resolution, when the job named one (the panel keeps it only if the model offers it). */
   resolution?: string | null;
   sourceId?: string | null;
+  sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** Present only for the kinds a style can steer: the job's kit, or null for none. */
   styleKitId?: string | null;
@@ -1606,6 +1630,10 @@ export function prefillFromJob(job: StudioJob): StudioPrefill | null {
   return {
     capability: job.capability,
     model: job.requested_model,
+    ...(job.capability === "video_edit" && isSourceRange(p.source_range_ms) ? {
+      sourceRange: p.source_range_ms,
+      ...(typeof p.editor_cut === "string" && parseEditorCut(p.editor_cut) ? { editorCut: p.editor_cut } : {}),
+    } : {}),
     prompt: typeof p.prompt === "string" ? p.prompt : "",
     aspect,
     duration,

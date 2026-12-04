@@ -1,4 +1,6 @@
 import { createClient, getUser } from "@/lib/supabase/server";
+import { carrySheets, filmLinkOf } from "@/lib/brain/ref-sheets";
+import { storedSheets } from "@/lib/server/brain/ref-sheets";
 import { requireOrgRole } from "@/lib/auth/org-roles";
 import { rejectCrossOrigin } from "@/lib/server/same-origin";
 import { readJsonBodyCapped, SMALL_BODY_BYTES } from "@/lib/server/json-body";
@@ -44,6 +46,8 @@ import { isLocale } from "@/lib/i18n/core";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
 import { createHash } from "node:crypto";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
+import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
+import { researchContextFor } from "@/lib/brain/research-context";
 import { readChannelFacts } from "@/lib/server/brain/facts";
 import { chatPricing } from "@/lib/server/brain/quote";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf } from "@/lib/server/brain/clip";
@@ -54,6 +58,7 @@ import { claimsAuthorship, looksOverLimit, outlineText, planLimits, planTurns, w
 import { brainJson, channelOrg, chosenModelState, dbRefusal, machineReason, modelFromRef, notFound, vendorUser } from "@/lib/server/brain/session";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { acceptStream, emit, refreshBeforeStream, streamAllowed, streamEnv, streamable } from "@/lib/server/brain/stream";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -110,7 +115,6 @@ function uncharged(q: { used: number; limit: number | null; trial_left: number |
   return { used: Math.max(0, q.used - 1), limit: q.limit, trial_left: q.trial_left };
 }
 
-const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** The story re-ask only when the first answer left room for a second one inside maxDuration (300 s; a proposal call may take 150). */
 const STORY_REASK_AFTER_MS = 120_000;
 /** The greeting's first card is not stored (nothing is written for a greeting): answered by this id while no kind is decided. */
@@ -183,6 +187,8 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   const shortAvailable = open;
   const words = words0;
   called = true;
+  // A real phase, sent as the vendor is called (LIVE_CREATION_PLAN §3.1): also where a streamed turn starts streaming.
+  emit({ type: "phase", phase: "thinking" });
   // Room for two or three whole scenarios on every turn: the answer that fills the last open slot proposes them in the same turn
   // (DATA open_slots / last_open_slot), so the person never has to write again to see them.
   const said = retry ? [...history].reverse().find((m) => m.role === "user")?.content ?? "" : text;
@@ -247,23 +253,36 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     return brainJson({ error: "content_refused", quota: uncharged(quota) }, 422);
   }
   const brief = buildBrief(s.id, answer.slots, null, "drafting");
-  const payload = answer.step === "proposing"
-    ? { scenarios: answer.scenarios, factsState: facts.state, factsSource: facts.source }
-    : { lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source };
+  const researchContext = researchContextFor(facts);
+  const payload = {
+    factsState: facts.state, factsSource: facts.source, researchContext,
+    ...(answer.step === "proposing" ? { scenarios: answer.scenarios } : { lengthOutOfRange: answer.lengthOutOfRange }),
+  };
   const done = await finish("ok", llm.tokensIn, llm.tokensOut, {
-    text: answer.reply, payload, slots: answer.slots, step: answer.step, brief, card: answer.card,
+    // The character sheets and the draft's link survive a chat turn (Lens H1): read again just before this write, so a press made
+    // meanwhile is kept too. Before this, a turn wrote a BRIEF without them and the paid pictures were lost from the sheet.
+    text: answer.reply, payload, slots: answer.slots, step: answer.step, brief: { ...brief, ...(await carried(supabase, s)) }, card: answer.card,
   });
   if (done.error) return dbRefusal(done.error) ?? brainJson({ error: "unavailable" }, 503);
   return brainJson({
     // With the server's count of the messages planning each outline takes (computed, never stored: the payload above has none).
     reply: answer.reply, slots: answer.slots, step: answer.step, card: answer.card, scenarios: withPlanTurns(answer.scenarios, answer.slots.kind),
-    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, brief, quota,
+    lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, researchContext, brief, quota,
   });
   } catch {
     // The vendor may or may not have been paid: the outcome is a failure with unknown tokens, never "pending" or "ok".
     await (called ? finish("vendor_error", null, null) : finishUnsent()).then(() => undefined, () => undefined);
     return brainJson({ error: "unavailable", quota: called ? quota : uncharged(quota) }, 503);
   }
+}
+
+/**
+ * The character sheets and the draft's film link as stored right now (lib/brain/ref-sheets carrySheets), for a write that replaces
+ * the BRIEF: read again just before it (Lens M2), falling back to what this request read first when that read fails. The window
+ * between this read and the write remains; closing it needs a compare-and-swap in the database.
+ */
+async function carried(supabase: SupabaseClient, s: Session) {
+  return carrySheets((await storedSheets(supabase, s.id)) ?? s.brief);
 }
 
 /** sha256 hex of a server-made string: ids derived from a conversation that must not show it (Breach BR-S1-04). */
@@ -305,7 +324,7 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
     const p = await chatPricing(supabase, s.channel_id, s.org_id);
     const price: BriefPrice = p.ok ? await priceLong(chosen.target_seconds, p.spendable, p.quote) : { state: "failed" };
     const brief = buildBrief(s.id, slots, chosen, "ready", price);
-    const saved = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: brief, p_step: "ready" });
+    const saved = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...brief, ...(await carried(supabase, s)) }, p_step: "ready" });
     if (saved.error) return dbRefusal(saved.error) ?? brainJson({ error: "unavailable" }, 503);
     return brainJson({ brief });
   }
@@ -490,6 +509,9 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
     const modelId = (v: unknown, fallback: string | null) => (typeof v === "string" && MODEL_ID.test(v) ? v : v === null ? null : fallback);
     const drafted = { clip: modelId(f.clip_model, pick.clip?.id ?? null), keyframe: modelId(f.keyframe_model, pick.keyframe?.id ?? null) };
     const draftedLimit = planLimits(null, promptLimitOf(catalogue, drafted.clip, drafted.keyframe)).promptMax;
+    // The plan is written to the limit the draft's own models take, the one the save below enforces (Breach BR-ST-02): a window is
+    // asked again with it, never shown over it, and no turn is spent on a storyboard the draft could only refuse.
+    limits = { ...limits, promptMax: Math.min(limits.promptMax, draftedLimit) };
     const models = { clip: nameOf(catalogue.clip, drafted.clip), keyframe: nameOf(keyframeAll, drafted.keyframe) };
     // How the film is heard, and what stops it at Create today (lib/brain/logic speechBlocks): a voice-over needs a film voice a quote
     // can price (only a creative_tts voice is one; the draft has none, and no film voice can be chosen yet), and a scene spoken in its
@@ -554,6 +576,18 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
         // A Retry of this same choice after a failed plan: the person's choice is already their last, unanswered message.
         choiceStored: last?.role === "user" && last.content === chosen.title,
         choiceText: chosen.title, outline: chosen, slots, limits, claimNames, speechAllowed: allowed,
+        // The stream's checked units (lib/server/brain/stream): observation only, the plan runs the same with or without a reader.
+        onBegun: (p) => {
+          emit({ type: "phase", phase: "planning" });
+          emit({ type: "plan.begun", windows: p.windows, chapters: p.chapters, at_most: planNeeds?.at_most ?? null, about: planNeeds?.about ?? null });
+        },
+        onWindow: (w) => {
+          // The safety floor below (unsafeBrief) is run on the merged storyboard; a window is shown only if its own words pass it
+          // now, or a refusal would be read on screen before `end` refuses it.
+          const scenes = w.parts.flatMap((p) => p.scenes).map((sc, i) => ({ ...sc, id: `w${w.n}-${i + 1}`, n: i + 1, duration_s: sc.seconds ?? 0 }));
+          if (unsafeBrief({ ...buildBrief(s.id, slots, null, "ready"), scenes })) return;
+          emit({ type: "plan.window", index: w.n - 1, n: w.n, of: w.of, parts: w.parts });
+        },
       });
       if (!run.ok) {
         ending = { state: "failed", reason: run.reason };
@@ -582,8 +616,9 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
     }
     // 5. The storyboard is kept before anything else can fail (Lens M6): a refresh, or a draft save that fails, finds it and choosing
     // again re-reads it without a turn. Unpriced until the quote below says otherwise. Only while this attempt holds the lease.
+    emit({ type: "phase", phase: "saving" });
     if (!(await stillOurs())) return superseded(f.id);
-    const kept = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...draftBrief, price: { state: "unpriced" } }, p_step: "ready" });
+    const kept = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...draftBrief, ...(await carried(supabase, s)), price: { state: "unpriced" } }, p_step: "ready" });
     if (kept.error) return dbRefusal(kept.error) ?? brainJson({ error: "unavailable" }, 503);
     // Shots per scene from the film's own clip model as the database stored it, when its lengths are listed (G4); otherwise one
     // shot, and the quote names what is missing.
@@ -598,13 +633,18 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
       return brainJson({ error: "film_refused", reason: machineReason(saved.error.message), film_id: f.id, ...(quota !== undefined ? { quota } : {}) }, 409);
     }
     const version = (saved.data as { film?: { version?: number } } | null)?.film?.version ?? v0 + 1;
+    // Which film scene each BRIEF scene became, from save_film's own answer: the only link the character sheets' attach trusts
+    // (lib/brain/ref-sheets FilmLink), so a scene is never matched by position after the storyboard changed (Lens M3).
+    const filmLink = filmLinkOf(f.id, draftBrief.scenes ?? [], saved.data);
     // 7. The price.
+    emit({ type: "phase", phase: "pricing" });
     const q = await supabase.rpc("quote_film", { p_film: f.id, p_version: version });
     const quoteRead = q.error ? null : coerceQuote(q.data);
     // 8. The BRIEF with its price, again only while this attempt holds the lease.
     const brief: Brief = { ...draftBrief, price: priceOf(quoteRead) };
     if (!(await stillOurs())) return superseded(f.id);
-    const stored = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: brief, p_step: "ready" });
+    // The character sheets this conversation already made (lib/brain/ref-sheets) survive the storyboard being saved again.
+    const stored = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...brief, ...(await carried(supabase, s)), ...(filmLink ? { film_link: filmLink } : {}) }, p_step: "ready" });
     if (stored.error) return dbRefusal(stored.error) ?? brainJson({ error: "unavailable" }, 503);
     ending = { state: "done", reason: "" };
     return brainJson({
@@ -650,7 +690,17 @@ function legacyQuote(quoteRead: ReturnType<typeof coerceQuote>) {
                        refusal: quoteRead.refusal, exempt: quoteRead.exempt } : null;
 }
 
+/**
+ * NDJSON streaming (docs/studio/LIVE_CREATION_PLAN.md §3.1, lib/server/brain/stream.ts). With the switch off this is today's route,
+ * byte for byte, whatever the request asks; with it on, a request that asked for `stream:true` gets the checked units as they land
+ * and today's answer as the last line. The work is the same function either way.
+ */
 export async function POST(request: Request) {
+  if (!streamAllowed(streamEnv())) return answerTurn(request);
+  return streamable(() => answerTurn(request));
+}
+
+async function answerTurn(request: Request) {
   // Off is off: nothing is read, not even the session (Breach on 0199: a 401/403 would say the feature exists).
   if (aiChatMode(aiChatEnv()) === "off") return notFound();
   const cross = rejectCrossOrigin(request);
@@ -663,9 +713,14 @@ export async function POST(request: Request) {
   if (!body.ok) return brainJson({ error: body.reason === "too_large" ? "payload_too_large" : "bad_request" }, body.reason === "too_large" ? 413 : 400);
   const b = (body.value ?? {}) as Record<string, unknown>;
   // The browser's id for this press: a network retry of the same press is a duplicate, never a second message (0199).
-  const requestId = typeof b.request_id === "string" && REQUEST_ID.test(b.request_id) ? b.request_id : null;
+  const requestId = typeof b.request_id === "string" && BRAIN_REQUEST_ID.test(b.request_id) ? b.request_id : null;
   // 0192: someone who said they are under 18 is not served, as on Run now.
   if ((await readAgeState()) === "minor") return brainJson({ error: "adult_only_service" }, 403);
+  // The stream is asked for and allowed: the first event may start it, and the access token is refreshed now, before any byte.
+  if (b.stream === true && streamAllowed(streamEnv())) {
+    await refreshBeforeStream(supabase);
+    acceptStream();
+  }
 
   if (b.action === "start") {
     const channelId = typeof b.channel === "string" && b.channel.trim() ? b.channel.trim() : null;
@@ -702,8 +757,8 @@ export async function POST(request: Request) {
     if (!loaded.ok) return loaded.res;
     const res = await runTurn(supabase, loaded.s, prompt, false, requestId);
     const d = await res.json();
-    // A duplicate names the conversation the first copy went to: that one, not the empty one just started.
-    return brainJson({ ...d, session: d.error === "duplicate_request" && d.session?.id ? d.session : { id: sid } }, res.status);
+    // Only the original conversation can recover a duplicate. A missing original must not name the new empty row.
+    return brainJson(d.error === "duplicate_request" ? d : { ...d, session: { id: sid } }, res.status);
   }
 
   const loaded = await loadSession(supabase, b.session);

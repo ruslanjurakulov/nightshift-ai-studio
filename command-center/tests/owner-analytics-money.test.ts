@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { churn, coerceMoneyRows, ltvEstimate, moneySeries, mrrAt, summarize, type MoneyRow } from "@/lib/owner-analytics/money";
 import { engagement, funnel, jobsByModel, planCohorts, reactivations, signupCohorts, type PersonRow } from "@/lib/owner-analytics/people";
+import { currencyCode, int, pct, usd } from "@/lib/owner-analytics/format";
 import { resolvePeriod } from "@/lib/owner-analytics/period";
 import { revenueEventsTable, overviewTable, revenueKpis } from "@/lib/owner-analytics/kpis";
 import { ownerAnalyticsEn as d } from "@/lib/i18n/owner-analytics/en";
@@ -15,6 +16,15 @@ function sale(p: Partial<MoneyRow> & { at: string }): MoneyRow {
     subscriptionRef: null, internal: false, ...p,
   };
 }
+
+it("uses stable Uzbek labels across browser and server number formatting", () => {
+  expect(int(1248, "uz")).toBe("1\u00a0248");
+  expect(pct(0.833, "uz")).toBe("83,3%");
+  expect(usd(12.5, "uz")).toBe("12,50\u00a0USD");
+  expect(usd(12_500, "uz", true)).toBe("12,5\u00a0ming\u00a0USD");
+  expect(currencyCode(1000, "JPY", "uz")).toBe("1\u00a0000\u00a0JPY");
+  expect(currencyCode(1.234, "KWD", "uz")).toBe("1,234\u00a0KWD");
+});
 
 describe("owner analytics revenue", () => {
   it("drops a malformed row instead of guessing, and keeps a missing amount null", () => {
@@ -113,6 +123,16 @@ describe("owner analytics revenue", () => {
     expect(JSON.stringify(shown)).toContain("pay_secret123");
     expect(JSON.stringify(presented)).not.toContain("pay_secret123");
     expect(presented.columns).not.toContain(d.payment);
+  });
+
+  it("exports each recorded amount in its own currency units", () => {
+    const rows = [
+      sale({ at: "2026-10-02T12:00:00Z", currency: "JPY", amountMinor: 1500 }),
+      sale({ at: "2026-10-02T11:00:00Z", currency: "KWD", amountMinor: 1500 }),
+      sale({ at: "2026-10-02T10:00:00Z", currency: "XYZ", amountMinor: 1500 }),
+    ];
+    const report = revenueEventsTable(d, rows, OCT, false);
+    expect(report.rows.map((row) => [row[6], row[7]])).toEqual([["JPY", 1500], ["KWD", 1.5], ["XYZ", null]]);
   });
 
   it("states fees as unknown and omits the previous column when not comparing", () => {

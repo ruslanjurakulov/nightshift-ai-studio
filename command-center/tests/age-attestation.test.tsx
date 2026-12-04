@@ -104,7 +104,7 @@ describe("AgeGate", () => {
   it("asks an account with no record (the Google sign-up path lands here) and saves the answer", async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ state: "adult", recorded: true }) }));
     vi.stubGlobal("fetch", fetchMock);
-    render(wrap(<AgeGate state="none" from="welcome" />));
+    const { rerender } = render(wrap(<AgeGate state="none" from="welcome" />));
     // What each answer means is said before it is given.
     expect(screen.getByText(en.age.consequence)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: en.age.confirm }));
@@ -113,6 +113,10 @@ describe("AgeGate", () => {
     expect(document.activeElement).toBe(screen.getByTestId("age-saved"));
     expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ adult: true, from: "welcome" });
     expect(h.refresh).toHaveBeenCalled();
+    const confirmation = screen.getByTestId("age-saved");
+    rerender(wrap(<AgeGate state="adult" from="welcome" />));
+    expect(document.activeElement).toBe(confirmation);
+    expect(confirmation.isConnected).toBe(true);
   });
 
   it("answers 'under 18' with the honest notice: the models exist, for adults only", async () => {
@@ -137,6 +141,26 @@ describe("AgeGate", () => {
     fireEvent.click(screen.getByRole("button", { name: en.age.confirm }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(en.age.unavailable));
     expect(screen.getByTestId("age-gate")).toBeTruthy();
+  });
+
+  it("lets the person retry an indeterminate save without dismissing the question", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ state: "adult" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(wrap(<AgeGate state="none" from="welcome" />));
+    fireEvent.click(screen.getByTestId("age-confirm"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(en.age.unavailable));
+    expect(h.refresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("age-confirm"));
+    await waitFor(() => expect(screen.getByTestId("age-saved").textContent).toBe(en.age.done));
+  });
+
+  it("uses the refreshed account state when this tab has not submitted an answer", () => {
+    const { rerender } = render(wrap(<AgeGate state="unknown" from="create" />));
+    rerender(wrap(<AgeGate state="none" from="create" />));
+    expect(screen.getByTestId("age-confirm")).toBeTruthy();
+    rerender(wrap(<AgeGate state="minor" from="create" />));
+    expect(screen.getByTestId("age-minor")).toBeTruthy();
   });
 
   it("draws nothing for an adult or an unknown state", () => {

@@ -391,6 +391,35 @@ class ProviderPoll:
     #: What the adapter says every output carries (Lyria: ``synthid``), added to each library row's provenance. Never overrides
     #: what the worker itself records (the job, the model, the rights).
     provenance: Mapping[str, Any] = field(default_factory=dict)
+    #: PENDING only: the vendor's own percent (0-100) and status word, already checked (vendor_percent, vendor_word). None is
+    #: "not known", never 0 (CLAUDE.md #5).
+    progress: Optional[float] = None
+    vendor_state: Optional[str] = None
+
+
+_VENDOR_WORD = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def vendor_percent(value: Any) -> Optional[float]:
+    """A vendor's progress as a percent the platform may show: a real number in [0, 100], rounded to 0.01. Anything else
+    (missing, a bool, text, NaN, an infinity, -3, 140) is dropped, None, never clamped: an out-of-range figure is a figure
+    we do not understand, and showing 100 for it would be a guess."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    if v != v or v < 0 or v > 100:
+        return None
+    return round(v, 2)
+
+
+def vendor_word(value: Any) -> Optional[str]:
+    """A vendor's status word as the platform may store and show it: one short lowercase word ("queued", "in_progress").
+    Spaces and dashes become underscores; anything longer or with other characters (a sentence, an id, an error text) is
+    dropped, None."""
+    if not isinstance(value, str):
+        return None
+    w = re.sub(r"[\s-]+", "_", value.strip().lower())
+    return w if _VENDOR_WORD.match(w) else None
 
 
 class CreativeAdapter(Protocol):
@@ -623,6 +652,10 @@ class CreativeRest:
         out = self._rpc("creative_job_source", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
 
+    def job_segment_source(self, job_id: str, worker_id: str) -> Optional[dict]:
+        out = self._rpc("creative_job_segment_source", {"p_job": job_id, "p_worker": worker_id})
+        return out if isinstance(out, dict) else None
+
     def job_style(self, job_id: str, worker_id: str) -> Optional[dict]:
         out = self._rpc("creative_job_style", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
@@ -700,7 +733,8 @@ def not_on_sale(queue, model: str, capability: str, org_id: str, *, previews: bo
     """Asked right before a paid submit of a job queued earlier (module doc, "Still on sale"). None: the model may be sent. Otherwise
     ``(code, message)``: it must not be, and the caller fails the job with that code. Raises :class:`CreativeUnavailable` when the
     database's answer cannot be read, so the caller sends nothing and leaves the job (unknown is not "available"). ``previews``: the
-    caller sells operator previews (the Studio's creative jobs do; Film Studio refuses them at start, 0166's film_check_model)."""
+    caller sells operator previews (the Studio's creative jobs do; Film Studio's takes do for the exempt organization only, which is
+    where 0235's film_check_model lets a platform admin start a film on one). Either way the exempt organization is asked here too."""
     sold = queue.on_sale(capability)
     if not isinstance(sold, list):
         raise CreativeUnavailable("sellable_models: unreadable answer")
@@ -784,6 +818,41 @@ class _Refused(Exception):
         self.code = code
         self.message = message
         self.not_accepted = not_accepted
+
+
+def _cut_video_source(source: Path, request: GenerationRequest, info: Mapping[str, Any]) -> Tuple[Path, float]:
+    """Prepare the provider's only input from the same bounds the database priced."""
+    bounds = info.get("source_range_ms")
+    duration = _duration_s(info)
+    if (request.capability != "video_edit" or not isinstance(bounds, list) or len(bounds) != 2
+            or any(type(n) is not int for n in bounds) or bounds != request.params["source_range_ms"]
+            or duration is None or not 0 <= bounds[0] < bounds[1] <= round(duration * 1000)):
+        raise _Refused("source_unavailable", "the source interval cannot be used")
+    seconds = (bounds[1] - bounds[0]) / 1000
+    if request.quantity != math.ceil(seconds):
+        raise _Refused("source_unavailable", "the selected interval no longer matches the quote")
+    segment = source.with_name("segment.mp4")
+    mime = str(info.get("mime"))
+    if mime not in ml.DEMUXER or not mime.startswith("video/"):
+        raise _Refused("source_unavailable", "this video type cannot be trimmed")
+    try:
+        # Decode rather than copying from the preceding keyframe. Drop metadata, chapters
+        # and non-program streams so none of the original outside the cut is delivered.
+        cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", *ml.ffmpeg_limits.thread_options(),
+               "-protocol_whitelist", "file", "-f", ml.DEMUXER[mime], *ml.decoder_cap(mime),
+               "-ss", f"{bounds[0] / 1000:.3f}", "-i", str(source), "-t", f"{seconds:.3f}",
+               "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+               *ml.ffmpeg_limits.encode_thread_options(ml.ffmpeg_limits.DECODE_THREADS),
+               "-c:a", "aac", "-movflags", "+faststart", "-f", "mp4", str(segment)]
+        if ml.run_tool(cmd, lambda: None, timeout_s=180) == 0 and 0 < segment.stat().st_size <= 25 * 1024 * 1024:
+            measured = ml.run_probe("ffprobe", segment, "video/mp4").duration
+            if measured and abs(seconds - measured) <= 0.05 and math.ceil(measured) <= math.ceil(seconds):
+                return segment, measured
+    except (OSError, ml.IngestReject):
+        pass
+    segment.unlink(missing_ok=True)
+    raise _Refused("source_unavailable", "the selected interval could not be prepared at the quoted duration")
 
 
 class _Heartbeat:
@@ -903,6 +972,8 @@ class CreativeWorker:
         mode = str(job.get("mode") or "exact")
         if mode != "exact" and mode not in ROUTED_MODES:
             raise _Refused("mode_not_supported", "this worker runs exact and routed jobs only")
+        if mode != "exact" and "source_range_ms" in (job.get("params") or {}):
+            raise _Refused("mode_not_supported", "select an exact model for this clip interval")
         if (job.get("payer") or "credits") != "credits":
             raise _Refused("payer_not_supported", "this worker settles credit-paid jobs only")
         self._check_hold(job)
@@ -918,9 +989,11 @@ class CreativeWorker:
             quantity = float(job["quantity"]) if job.get("quantity") is not None else None
         except (TypeError, ValueError):
             quantity = None
+        params = dict(job.get("params") or {})
+        params.pop("editor_cut", None)  # The return address belongs to Studio, outside the model's request.
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""),
                                     capability=str(job.get("capability") or ""), model=model,
-                                    params=dict(job.get("params") or {}), quantity=quantity)
+                                    params=params, quantity=quantity)
         task_id = job.get("provider_task_id")
         if task_id:
             # Resuming: the task is this model's; it is polled, never moved.
@@ -934,8 +1007,11 @@ class CreativeWorker:
         if request.capability in SOURCE_CAPABILITIES:
             # Before 'submitting': a refusal here costs nobody anything.
             info = self._source_answer(request)
-            request = replace(request, input_files=(self._source(request, info),),
-                              source_size=_pixel_size(info), source_duration_s=_duration_s(info))
+            path = self._source(request, info)
+            duration = _duration_s(info)
+            if "source_range_ms" in request.params:
+                path, duration = _cut_video_source(path, request, info)
+            request = replace(request, input_files=(path,), source_size=_pixel_size(info), source_duration_s=duration)
             if request.params.get("end_asset_id"):
                 request = replace(request, end_file=self._end_frame(request, info))
         base = request
@@ -961,6 +1037,15 @@ class CreativeWorker:
                 try:
                     task_id = adapter.submit(request)
                 except Exception as e:
+                    usage = getattr(e, "usage", None)
+                    if isinstance(usage, ProviderUsage):
+                        # A task existed and was given up (a vendor estimate over the price): what it may cost the
+                        # platform is a vendor fact for creative_job_costs, recorded before the job fails.
+                        try:
+                            self.queue.record_cost(job_id, usage)
+                        except Exception as rec:
+                            logger.warning("job %s: the provider's estimate could not be recorded (%s)", job_id,
+                                           type(rec).__name__)
                     raise _Refused(error_code_of(e), error_text_of(e),
                                    not_accepted=getattr(e, "not_accepted", False) is True) from None
                 break
@@ -1192,7 +1277,8 @@ class CreativeWorker:
         job, in the job's organization), re-checked right before the call."""
         if self.media_root is None:
             raise _Refused("source_unavailable", "this worker cannot read the media library")
-        info = self.queue.job_source(request.job_id, self.worker_id)
+        read = self.queue.job_segment_source if "source_range_ms" in request.params else self.queue.job_source
+        info = read(request.job_id, self.worker_id)
         if not isinstance(info, dict) or info.get("ok") is not True:
             problem = (info or {}).get("problem") if isinstance(info, dict) else None
             raise _Refused("source_unavailable", str(problem or "the source cannot be used"))
@@ -1240,9 +1326,15 @@ class CreativeWorker:
         except OSError as e:
             raise _Refused("source_unavailable", f"the end frame could not be read ({type(e).__name__})") from None
 
-    def _style(self, request: GenerationRequest, adapter: CreativeAdapter) -> GenerationRequest:
+    def _style(self, request: GenerationRequest, adapter: CreativeAdapter, *, reserved_slots: int = 0) -> GenerationRequest:
         """The job's style kit and mentioned characters, applied to the request
-        (module doc). Before 'submitting': a refusal here costs nobody anything."""
+        (module doc). Before 'submitting': a refusal here costs nobody anything.
+
+        ``reserved_slots`` is how many of the model's reference pictures the
+        caller sends itself beside these (a film key frame's own references,
+        put in front of them): the kit and the characters get what is left,
+        so the request never carries more than the model takes (the adapter
+        refuses that at submit, after the film's hold)."""
         try:
             info = self.queue.job_style(request.job_id, self.worker_id)
         except CreativeFunctionMissing:
@@ -1264,7 +1356,7 @@ class CreativeWorker:
             return request  # only unknown @names: the prompt goes as typed
         support_of = getattr(adapter, "style_support", None)
         support = support_of(request) if callable(support_of) else cs.StyleSupport()
-        picked = cs.pick_references(inputs, support.reference_slots)
+        picked = cs.pick_references(inputs, max(0, support.reference_slots - max(0, int(reserved_slots))))
         lost = cs.unusable(inputs, picked)
         if lost:
             one = len(lost) == 1
@@ -1488,6 +1580,8 @@ class CreativeWorker:
             provenance["provider"] = usage.provider
         if source:
             provenance["source_asset_id"] = source
+            if request.capability == "video_edit" and "source_range_ms" in request.params:
+                provenance["source_range_ms"] = request.params["source_range_ms"]
         end = str(request.params.get("end_asset_id") or "").lower()
         if end and request.end_file is not None:
             provenance["end_asset_id"] = end
