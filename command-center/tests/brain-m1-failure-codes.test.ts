@@ -121,3 +121,40 @@ describe("the panel's words for a failed turn", () => {
     expect(RESEARCH_REASONS.has("Error: connect ECONNREFUSED")).toBe(false);
   });
 });
+
+describe("chat_model_failing: the person's ceiling on failed calls (Lens L-M2, fix round)", () => {
+  it("the refusal's detail reaches the panel as numbers and a UTC time, and a detail it cannot read gives nulls, never 0", async () => {
+    const { dbRefusal } = await import("@/lib/server/brain/session");
+    const ok = dbRefusal({ message: "chat_model_failing", code: "NS503", details: "failed=4 in_flight=1 limit=5 until=2026-12-05T18:02:03Z" })!;
+    expect(ok.status).toBe(503);
+    expect(await ok.json()).toEqual({ error: "chat_model_failing", failed: 4, in_flight: 1, limit: 5, until: "2026-12-05T18:02:03Z" });
+    // The file's own detail, as 0275 writes it, is what this parses: the two must not drift.
+    const sql = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "0275_ai_chat_failure_forgiveness.sql"), "utf8");
+    expect(sql.match(/'failed=%s in_flight=%s limit=%s until=%s'/g)?.length).toBe(3);
+    for (const details of ["failed=4 limit=5", "", "failed=x in_flight=1 limit=5 until="]) {
+      const bad = await dbRefusal({ message: "chat_model_failing", code: "NS503", details })!.json();
+      expect(bad).toEqual({ error: "chat_model_failing", failed: null, in_flight: null, limit: null, until: null });
+    }
+  });
+
+  it.each(["en", "ru", "uz"] as const)("%s: says until when, and never claims the failures were ours or that none used a turn", (loc) => {
+    const w = dictionaries[loc].aiChat.failed;
+    expect(w.model_failing_until).toContain("{time}");
+    for (const text of [w.model_failing, w.model_failing_until, w.operator]) {
+      expect(text).not.toMatch(/used a turn|не израсходовал|sarflamadi/i);
+    }
+    for (const text of [w.model_failing, w.model_failing_until]) {
+      expect(text).not.toMatch(/on our side|по нашей вине|на нашей стороне|bizning tomonimizda/i);
+    }
+  });
+
+  it("a refused first send is worded as the turn route's content_refused, with no Retry; charged says nothing about turns", () => {
+    const en = dictionaries.en.aiChat;
+    const w = { ...en.failed, refused: en.errors.content_refused };
+    for (const r of ["vendor_refused", "refused"]) {
+      expect(failureWords(w, r, true)).toEqual({ cls: "refused", retry: false, text: en.errors.content_refused });
+      expect(failureClass(r)).toBe("refused");
+    }
+    expect(failureWords(w, "vendor_unavailable", true).text).toBe(w.transient);
+  });
+});

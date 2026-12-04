@@ -109,11 +109,19 @@ async function loadSession(supabase: SupabaseClient, id: unknown): Promise<{ ok:
   return { ok: true, s: data as Session };
 }
 
-/** A turn the person is not charged for (not_sent, a safety refusal): the reserve counted it, the finished call does not. */
+/** A turn the workspace's cap does not count (not_sent, a safety refusal, not_configured): the reserve counted it, the finish does not. */
 function uncharged(q: { used: number; limit: number | null; trial_left: number | null }) {
-  // The plan's cap forgives it; the Free trial counts every outcome (0199 ai_chat_trial_left), so the trial is never handed one
-  // back (Lens M4: the panel showed a trial message the database had already counted).
+  // The plan's cap forgives it (0199 ai_chat_used); the Free trial counts not_sent and both refusals (0275 ai_chat_call_charged),
+  // so the trial is never handed one back (Lens M4: the panel showed a trial message the database had already counted).
   return { used: Math.max(0, q.used - 1), limit: q.limit, trial_left: q.trial_left };
+}
+
+/**
+ * A call the database said it does not charge at all (0275 ai_chat_call_charged: a failure with no output, not_configured), when
+ * the quota cannot be re-read: off the workspace's count AND given back to the Free trial, as ai_chat_trial_left gives it back.
+ */
+function forgiven(q: { used: number; limit: number | null; trial_left: number | null }) {
+  return { ...uncharged(q), trial_left: typeof q.trial_left === "number" ? q.trial_left + 1 : q.trial_left };
 }
 
 /** The story re-ask only when the first answer left room for a second one inside maxDuration (300 s; a proposal call may take 150). */
@@ -166,6 +174,10 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   // From here a turn was taken: whatever happens, it ends with a recorded outcome (Lens on 0199: a throw left it pending forever).
   // Until the vendor is called, a failure is not_sent: it costs nothing and the person is not charged a turn for it.
   let called = false;
+  // The tokens the vendor reported for THIS call (r.call_id), kept outside the try (Lens L-M4): a request that dies after the vendor
+  // answered finishes vendor_error with them, so a billed call stays charged (0275 forgives a vendor_error with no output only).
+  let lastIn: number | null = null;
+  let lastOut: number | null = null;
   // not_sent is refused for a call older than 2 minutes: then the turn is recorded as a failure rather than left pending.
   const finishUnsent = async () => {
     const r = await finish("not_sent", null, null);
@@ -197,6 +209,8 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
   const t0 = Date.now();
   let llm = await callChatModel(model.id, SYSTEM_PROMPT, dataBlock({ history, slots: prev, askNext: nextSlot(prev), facts, locale, shortAvailable }),
                                 { endUser: await vendorUser(s.org_id), size: "proposal" });
+  lastIn = llm.tokensIn ?? null;
+  lastOut = llm.tokensOut ?? null;
   let answer = llm.ok ? readModelAnswer(llm.text, prev, crypto.randomUUID(), rules) : null;
   // Outlines that broke the story grammar, refused by name with the turns this press used. A chip's change is the person's answer
   // and is kept even then (0199 stores slots only with an "ok" outcome, so that one call is recorded "ok", with no message).
@@ -220,9 +234,14 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     if (again.error) return dbRefusal(again.error) ?? brainJson({ error: "unavailable", quota }, 503);
     const r2 = again.data as { call_id: string; used: number; limit: number | null; trial_left?: number | null };
     r.call_id = r2.call_id;
+    // A new call: the first one's tokens are its own, already finished with it.
+    lastIn = null;
+    lastOut = null;
     Object.assign(quota, { used: r2.used, limit: r2.limit, trial_left: typeof r2.trial_left === "number" ? r2.trial_left : null });
     llm = await callChatModel(model.id, SYSTEM_PROMPT, dataBlock({ history, slots: prev, askNext: nextSlot(prev), facts, locale, shortAvailable, problem }),
                               { endUser: await vendorUser(s.org_id), size: "proposal" });
+    lastIn = llm.tokensIn ?? null;
+    lastOut = llm.tokensOut ?? null;
     answer = llm.ok ? readModelAnswer(llm.text, prev, crypto.randomUUID(), rules) : null;
     if (llm.ok && answer && !answer.refused && answer.storyProblem) return arcRefused(2, llm.tokensIn, llm.tokensOut, answer);
   }
@@ -234,7 +253,9 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     }
     if (llm.error === "not_configured") {
       await finish("not_configured", null, null);
-      return brainJson({ error: "model_failed", reason: llm.error, quota: uncharged(quota) }, 502);
+      // The quota as the database counts it now (0275 gives not_configured back to the Free trial too; before 0275 the trial
+      // kept it), this request's arithmetic only when it cannot be read: the workspace's cap never counted it.
+      return brainJson({ error: "model_failed", reason: llm.error, quota: (await quotaNow(supabase, s.org_id)) ?? uncharged(quota) }, 502);
     }
     if (llm.error === "output_too_long") {
       await finish("output_too_long", llm.tokensIn, llm.tokensOut);
@@ -248,7 +269,7 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     const labelled = await labelFailure(supabase, r.call_id, code);
     const after = await quotaNow(supabase, s.org_id);
     return brainJson({ error: "model_failed", reason: code ?? "vendor_error", charged: labelled.state === "labelled" ? labelled.charged : null,
-                       quota: after ?? (labelled.state === "labelled" && !labelled.charged ? uncharged(quota) : quota) }, 502);
+                       quota: after ?? (labelled.state === "labelled" && !labelled.charged ? forgiven(quota) : quota) }, 502);
   }
   if (!answer) {
     await finish("invalid_output", llm.tokensIn, llm.tokensOut);
@@ -277,8 +298,9 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     lengthOutOfRange: answer.lengthOutOfRange, factsState: facts.state, factsSource: facts.source, researchContext, brief, quota,
   });
   } catch {
-    // The vendor may or may not have been paid: the outcome is a failure with unknown tokens, never "pending" or "ok".
-    await (called ? finish("vendor_error", null, null) : finishUnsent()).then(() => undefined, () => undefined);
+    // The vendor may or may not have been paid: the outcome is a failure, never "pending" or "ok", with the tokens the vendor
+    // reported for this call when it reported any (unknown otherwise).
+    await (called ? finish("vendor_error", lastIn, lastOut) : finishUnsent()).then(() => undefined, () => undefined);
     // The quota as the database counts it after that finish (0275 forgives a failure with unknown output); this request's own
     // arithmetic only when it cannot be read.
     const after = await quotaNow(supabase, s.org_id);
@@ -581,7 +603,7 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
       }
       const last = (lastRead.data?.[0] ?? null) as { role?: string; content?: string } | null;
       const run = await writeStoryboard({
-        supabase, sessionId: s.id, model, endUser: await vendorUser(s.org_id),
+        supabase, sessionId: s.id, orgId: s.org_id, model, endUser: await vendorUser(s.org_id),
         requestBase: `pl${digest(`${s.id}:${proposalId}:${index}:${(lease as { attempt: number }).attempt}`).slice(0, 40)}`,
         // A Retry of this same choice after a failed plan: the person's choice is already their last, unanswered message.
         choiceStored: last?.role === "user" && last.content === chosen.title,

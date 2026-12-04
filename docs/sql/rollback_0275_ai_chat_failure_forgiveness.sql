@@ -5,10 +5,11 @@
 --   ai_chat_film_plan_begin as 0232 wrote them, ai_chat_plan_begin as 0226 wrote it, brain_private.ai_chat_research_attempt as 0261
 --   wrote it. A vendor failure with no output, and an orphaned pending call, then cost the person a turn again, the Free trial and the
 --   person's own daily count again count every outcome, and the per-person ceiling on forgiven calls (chat_model_failing) is gone.
--- WHAT GOES: ai_chat_call_failure, ai_chat_forgiven_by, ai_chat_call_charged, the ai_chat_calls_error_code_check constraint and the
---   ai_chat_calls.error_code column. The codes recorded so far are dropped with the column (they decided nothing; the outcomes,
---   tokens and times of every call are 0199's and are kept). The app degrades by itself: without ai_chat_call_failure (PGRST202 /
---   42883) the routes still finish the call vendor_error, re-read the quota (which then counts it) and claim nothing is free.
+-- WHAT GOES: ai_chat_call_failure, ai_chat_ceiling_by, ai_chat_forgiven_by, ai_chat_call_charged, the
+--   ai_chat_calls_error_code_check constraint and the ai_chat_calls.error_code column. The codes recorded so far are dropped with
+--   the column (they decided nothing; the outcomes, tokens and times of every call are 0199's and are kept). The app degrades by
+--   itself: without ai_chat_call_failure (PGRST202 / 42883) the routes still finish the call vendor_error, re-read the quota (which
+--   then counts it) and claim nothing is free.
 --
 -- WHAT IT DOES, in one transaction:
 --   0. REFUSES (changes nothing) if any of the six bodies is not 0275's (a later change would be undone).
@@ -18,10 +19,10 @@
 --
 -- The bodies (md5, whitespace runs read as one space; 0275 -> earlier):
 --   public.ai_chat_used                        f1c1d2f8e06847e01e49470088754e9a -> fe5ef9dd20a20de48d022406e2621fb3 (0199)
---   public.ai_chat_trial_left                  344a135d4d18c54b5f8858b0e16269d6 -> ec3fc5ff3303d80274626a4b31a6ea2d (0199)
---   public.ai_chat_reserve_turn                a39a8e7d3e6c6093834c980ca8257e17 -> 3a54f4b6d57d159d18b5ba8b33e2183b (0232)
---   public.ai_chat_plan_begin                  e6d9b65457156190e1a8d9dbcd6b06be -> 2002d73eb60ad129f7318416ba560da6 (0226)
---   public.ai_chat_film_plan_begin             f5f40f2c156887df23c4aa50da02865e -> 743606973b9bdb655a151d5e43cfae47 (0232)
+--   public.ai_chat_trial_left                  ec404312dedda396de901cee42e85ccf -> ec3fc5ff3303d80274626a4b31a6ea2d (0199)
+--   public.ai_chat_reserve_turn                2e8a8d3793cf62472f6f7e57f82bcde2 -> 3a54f4b6d57d159d18b5ba8b33e2183b (0232)
+--   public.ai_chat_plan_begin                  6627c878c63242bce632b24c9f5eebc3 -> 2002d73eb60ad129f7318416ba560da6 (0226)
+--   public.ai_chat_film_plan_begin             6b62ef5c0b30e77b986543d2fb241693 -> 743606973b9bdb655a151d5e43cfae47 (0232)
 --   brain_private.ai_chat_research_attempt     dd9548480ff4b02b7389d39a636f7620 -> 718cb9c97eb2fd030f52b883a8470d86 (0261)
 --
 -- NO BACKSLASH in this file: ai_chat_reserve_turn's two E'' character lists are written as 0232 writes them, an EXECUTE whose
@@ -37,10 +38,10 @@ declare
 begin
   for r in select * from (values
       ('public.ai_chat_used(uuid)', 'f1c1d2f8e06847e01e49470088754e9a'),
-      ('public.ai_chat_trial_left(uuid)', '344a135d4d18c54b5f8858b0e16269d6'),
-      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', 'a39a8e7d3e6c6093834c980ca8257e17'),
-      ('public.ai_chat_plan_begin(uuid, bigint, integer)', 'e6d9b65457156190e1a8d9dbcd6b06be'),
-      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', 'f5f40f2c156887df23c4aa50da02865e'),
+      ('public.ai_chat_trial_left(uuid)', 'ec404312dedda396de901cee42e85ccf'),
+      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', '2e8a8d3793cf62472f6f7e57f82bcde2'),
+      ('public.ai_chat_plan_begin(uuid, bigint, integer)', '6627c878c63242bce632b24c9f5eebc3'),
+      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', '6b62ef5c0b30e77b986543d2fb241693'),
       ('brain_private.ai_chat_research_attempt(uuid, text, text)', 'dd9548480ff4b02b7389d39a636f7620')) v(sig, want) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is distinct from r.want then
@@ -471,6 +472,7 @@ grant execute on function brain_private.ai_chat_research_attempt(uuid, text, tex
 
 -- Only now, with no body naming them any more.
 drop function if exists public.ai_chat_call_failure(uuid, text);
+drop function if exists public.ai_chat_ceiling_by(uuid);
 drop function if exists public.ai_chat_forgiven_by(uuid);
 drop function if exists public.ai_chat_call_charged(text, integer, timestamptz);
 alter table public.ai_chat_calls drop constraint if exists ai_chat_calls_error_code_check;
@@ -494,6 +496,7 @@ begin
     end if;
   end loop;
   if to_regprocedure('public.ai_chat_call_failure(uuid, text)') is not null
+     or to_regprocedure('public.ai_chat_ceiling_by(uuid)') is not null
      or to_regprocedure('public.ai_chat_forgiven_by(uuid)') is not null
      or to_regprocedure('public.ai_chat_call_charged(text, integer, timestamptz)') is not null
      or exists (select 1 from information_schema.columns

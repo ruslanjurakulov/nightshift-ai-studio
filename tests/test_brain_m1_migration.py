@@ -127,7 +127,8 @@ class Migration0275Test(unittest.TestCase):
     def test_the_grants_open_the_label_to_a_signed_in_person_and_nothing_else_new(self):
         flat = re.sub(r"\s+", " ", self.sql)
         self.assertIn("grant execute on function public.ai_chat_call_failure(uuid, text) to authenticated;", flat)
-        for internal in ("public.ai_chat_call_charged(text, integer, timestamptz)", "public.ai_chat_forgiven_by(uuid)"):
+        for internal in ("public.ai_chat_call_charged(text, integer, timestamptz)", "public.ai_chat_forgiven_by(uuid)",
+                         "public.ai_chat_ceiling_by(uuid)"):
             self.assertIn(f"revoke all on function {internal} from public, anon, authenticated, service_role;", flat)
             self.assertNotIn(f"grant execute on function {internal}", flat)
         self.assertNotRegex(flat, r"grant [a-z, ]+ on (table )?public\.ai_chat_calls")
@@ -147,6 +148,26 @@ class Migration0275Test(unittest.TestCase):
         for scope in ("org_id", "session_id", "channel"):
             self.assertNotIn(scope, where)
         self.assertIn("perform public.creative_refuse('chat_model_failing'", self.sql)
+
+    def test_only_not_configured_a_zero_output_failure_and_an_orphan_are_forgiven(self):
+        # Lens L-M3: not_sent, refused and vendor_refused stay charged to the person and on the trial (0232 and Breach on 0199).
+        fn = re.search(r"create or replace function public\.ai_chat_call_charged\(.*?\$\$;", self.sql, re.S).group(0)
+        for kept in ("not_sent", "'refused'", "vendor_refused"):
+            self.assertNotIn(kept, fn)
+        trial = re.search(r"create or replace function public\.ai_chat_trial_left\(.*?\$\$;", self.sql, re.S).group(0)
+        self.assertNotIn("or c.outcome in", trial)
+
+    def test_the_ceiling_counts_calls_in_flight_and_every_begin_checks_it(self):
+        # Breach BR-M1-01: pending calls count toward the ceiling; ai_chat_forgiven_by (the charged count's deduction) does not.
+        fn = re.search(r"create or replace function public\.ai_chat_ceiling_by\(.*?\$\$;", self.sql, re.S).group(0)
+        self.assertIn("c.outcome = 'pending' or not public.ai_chat_call_charged", fn)
+        self.assertIn("c.user_id = p_user", fn)
+        forgiven = re.search(r"create or replace function public\.ai_chat_forgiven_by\(.*?\$\$;", self.sql, re.S).group(0)
+        self.assertNotIn("pending", forgiven)
+        for name in ("ai_chat_reserve_turn", "ai_chat_plan_begin", "ai_chat_film_plan_begin"):
+            body = re.search(rf"create or replace function public\.{name}\(.*?\n\$\$", self.sql, re.S).group(0)
+            self.assertIn("ai_chat_ceiling_by(v_user) >=", re.sub(r"\s+", " ", body).replace("v_ceiling >=", "ai_chat_ceiling_by(v_user) >="), name)
+            self.assertIn("'failed=%s in_flight=%s limit=%s until=%s'", body, name)
 
     def test_the_finish_turn_body_is_not_touched(self):
         self.assertNotIn("create or replace function public.ai_chat_finish_turn", self.sql)

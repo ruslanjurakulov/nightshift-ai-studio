@@ -20,10 +20,11 @@ export const aiChatUz: AiChatDictionary = {
   failed: {
     transient: "Nightshift AI hozir javob bera olmadi. Bir daqiqadan keyin qayta urinib koʻring.",
     timeout: "Nightshift AI juda uzoq javob berdi. Bir daqiqadan keyin qayta urinib koʻring yoki qisqaroq soʻrang.",
-    operator: "Nightshift AI bizning tomonimizdagi muammo sababli ishlamayapti: u ishlaydigan AI provayderidagi hisobda muammo bor. Buni Nightshift jamoasi tekshirishi kerak; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
+    operator: "Nightshift AI bizning tomonimizdagi sozlash muammosi sababli ishlamayapti. Buni Nightshift jamoasi tekshirishi kerak; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
     interrupted: "Javob saqlanishidan oldin uzilib qoldi. Qayta soʻrang.",
     unknown: "Nightshift AI bu xabarga javob bera olmadi. Qayta urinib koʻring; takrorlansa, qoʻllab-quvvatlash xizmatiga yozing.",
-    model_failing: "Bugun javoblaringizning juda koʻpi bizning tomonimizda muvaffaqiyatsiz boʻldi, shuning uchun Nightshift AI siz uchun hozircha toʻxtatildi. Ularning hech biri xabar sarflamadi. Keyinroq urinib koʻring; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
+    model_failing: "Soʻnggi javoblaringizning juda koʻpi olinmadi, shuning uchun Nightshift AI siz uchun hozircha toʻxtatildi. Keyinroq urinib koʻring; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
+    model_failing_until: "Soʻnggi javoblaringizning juda koʻpi olinmadi, shuning uchun Nightshift AI siz uchun {time} gacha toʻxtatildi. Shundan keyin urinib koʻring; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
     notCharged: "Bu xabar sarflanmadi.",
   },
   researchContext: {
@@ -313,6 +314,7 @@ export const aiChatUz: AiChatDictionary = {
     unavailable: "Nightshift AI hozir javob bera olmadi. Qayta urinib koʻring.",
     plan_failed: "Raskadrovkani yozib boʻlmadi: {total} ta bobdan {n}-bob chiqmadi. Hech narsa narxlanmadi. Qayta urinib koʻring.",
     plan_failed_plain: "Raskadrovkani yozib boʻlmadi. Hech narsa narxlanmadi. Qayta urinib koʻring.",
+    plan_failed_setup: "Bizning tomonimizdagi sozlash muammosi sababli raskadrovkani yozib boʻlmadi. Hech narsa narxlanmadi. Buni Nightshift jamoasi tuzatishi kerak; muammo davom etsa, qoʻllab-quvvatlash xizmatiga yozing.",
     plan_length_mismatch: "{total} ta bobdan {n}-bob qayta soʻralganda ham oʻz uzunligiga mos kelmadi, shuning uchun raskadrovka ishlatilmadi. Hech narsa narxlanmadi. Qayta urinib koʻring.",
     plan_length_mismatch_plain: "Raskadrovka siz tanlagan uzunlikka mos kelmadi, shuning uchun ishlatilmadi. Hech narsa narxlanmadi. Qayta urinib koʻring.",
     plan_over_cap: "Raskadrovka albatta tugashi uchun bugun kamida {needed} kerak, {left}. U boshlanmadi, hech narsa ishlatilmadi. Qisqaroq film tanlang yoki 24 soat ichida qayta urinib koʻring.",

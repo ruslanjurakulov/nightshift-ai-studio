@@ -30,7 +30,7 @@ import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
-import { failureWords } from "@/lib/brain/failure";
+import { failureClass, failureWords } from "@/lib/brain/failure";
 import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
 import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
@@ -634,7 +634,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setProblem({ text: c.researchAnswerUnavailable, retry: null });
       return;
     }
-    const words = failureWords(c.failed, why, r.value.charged);
+    const words = failureWords({ ...c.failed, refused: c.errors.content_refused }, why, r.value.charged);
     setRestoreFailed(false);
     setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null });
   };
@@ -838,6 +838,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       return typeof chapter === "number" ? fmt(c.errors.narration_too_long, { chapter }) : c.errors.narration_too_long_plain;
     }
     if (e === "plan_failed" && d.reason === "shot_rules") return c.errors.plan_shot_rules;
+    // A fix on our side (failure class operator): no Retry is offered, so the words never say "Try again" (Probe on M1).
+    if (e === "plan_failed" && failureClass(d.reason) === "operator") return c.errors.plan_failed_setup;
     if (e === "plan_failed") return at ? fmt(c.errors.plan_failed, at) : c.errors.plan_failed_plain;
     if (e === "plan_length_mismatch") return at ? fmt(c.errors.plan_length_mismatch, at) : c.errors.plan_length_mismatch_plain;
     if (e === "plan_over_cap" && typeof d.needed === "number" && typeof d.left === "number") {
@@ -861,8 +863,14 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
     // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this didn't use a turn" only on the
     // database's word (`charged: false`).
-    if (e === "model_failed") return failureWords(c.failed, d.reason, d.charged).text;
-    if (e === "chat_model_failing") return c.failed.model_failing;
+    if (e === "model_failed") return failureWords({ ...c.failed, refused: c.errors.content_refused }, d.reason, d.charged).text;
+    // 0275: when the person's ceiling clears (the oldest counted call a day old), with the day: it can be tomorrow (Lens L-M2).
+    if (e === "chat_model_failing") {
+      const at = typeof d.until === "string" ? Date.parse(d.until) : Number.NaN;
+      return Number.isFinite(at)
+        ? fmt(c.failed.model_failing_until, { time: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(at) })
+        : c.failed.model_failing;
+    }
     // The model is the owner's choice and hidden from customers: an unavailable model reads as "unavailable right now".
     if (e === "model_unavailable" || e === "model_answer_invalid") return c.errors.assistant_unavailable;
     return c.errors.unavailable;
@@ -1049,7 +1057,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         }
         // 0275: a model failure whose fix is on our side (the provider account, the model's setup) offers no Retry.
         const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error))
-          && !(d.error === "model_failed" && !failureWords(c.failed, d.reason, d.charged).retry);
+          && !(d.error === "model_failed" && !failureWords({ ...c.failed, refused: c.errors.content_refused }, d.reason, d.charged).retry);
         // A turn that was taken (the server reports its quota) already stored the message: retry it as it is, never a second copy.
         // One that was not is sent again with the same press id: a press that did land is answered as a duplicate.
         const taken = !!d.quota && !!sid;

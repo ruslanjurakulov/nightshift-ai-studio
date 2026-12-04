@@ -34,8 +34,14 @@ export function dbRefusal(error: { code?: string; message?: string; details?: st
   }
   if (code === "chat_plan_required") return brainJson({ error: "chat_plan_required" }, 402);
   if (code === "chat_unavailable") return brainJson({ error: "unavailable" }, 503);
-  // 0275: the person's own ceiling on forgiven failures (none of them cost a turn); the remedy is to wait, never to upgrade.
-  if (code === "chat_model_failing") return brainJson({ error: "chat_model_failing" }, 503);
+  // 0275: the person's own ceiling on failed calls (forgiven ones and those in flight); the remedy is to wait until `until`, never
+  // to upgrade (Lens L-M2). Every number the detail cannot give is null (rule 5), never 0.
+  if (code === "chat_model_failing") {
+    const m = /^failed=(\d+) in_flight=(\d+) limit=(\d+) until=(\S*)$/.exec(error.details ?? "");
+    const until = m && m[4] && !Number.isNaN(Date.parse(m[4])) ? m[4] : null;
+    return brainJson({ error: "chat_model_failing", failed: m ? Number(m[1]) : null, in_flight: m ? Number(m[2]) : null,
+                       limit: m ? Number(m[3]) : null, until }, 503);
+  }
   if (code === "message_too_long" || code === "invalid_params") return brainJson({ error: code }, 400);
   if (code === "session_closed") return brainJson({ error: "session_closed" }, 409);
   if (code === "duplicate_request") {

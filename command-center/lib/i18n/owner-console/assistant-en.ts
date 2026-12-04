@@ -72,7 +72,7 @@ export const ownerAssistantEn = {
       unknown_model: "The chosen chat model isn't one this console can use. Choose another model here.",
     },
     model_failed: {
-      vendor_auth: "The chat model's provider refused this server's access: the key, or the provider account itself (access, verification or payment). Check the provider account; a new key in the same account may not help.",
+      vendor_auth: "The chat model's provider refused this server's access: the key, or the provider account itself (access, verification or payment). Replace the key; if that doesn't help, check the provider account (access, verification or payment).",
       vendor_quota: "The chat model's provider account is out of balance. Top it up on the provider's page, then ask again.",
       vendor_rate_limited: "The chat model's provider is limiting requests right now. Wait a minute and ask again.",
       vendor_refused: "The model declined to answer this. Rephrase the question.",

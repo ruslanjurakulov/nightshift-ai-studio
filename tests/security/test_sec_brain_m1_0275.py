@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 
 import psycopg
 import pytest
@@ -282,7 +283,15 @@ def test_the_ceiling_on_forgiven_failures_holds_across_conversations_and_workspa
         # Every door is shut: the first conversation, a new one, and the other workspace (a new chat or org does not reset it).
         for where in (first, session_for(su, a), elsewhere, session_for(su, a, org=b.org, channel=b.channel)):
             msg, state, detail = refused(su, a.actor, TURN, [where, "", True, None])
-            assert (msg, state, detail) == ("chat_model_failing", "NS503", f"failed={limit} limit={limit}"), (msg, state, detail)
+            assert (msg, state) == ("chat_model_failing", "NS503"), (msg, state, detail)
+            # Lens L-M2: what failed, what is in flight, the limit, and when the oldest counted row is a day old (the wait's end).
+            m = re.fullmatch(rf"failed={limit} in_flight=0 limit={limit} until=(\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ)", detail or "")
+            assert m, detail
+            oldest = su.value("select to_char((min(created_at) + interval '24 hours') at time zone 'UTC', "
+                              "'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') from public.ai_chat_calls where user_id = %s "
+                              "and created_at > now() - interval '24 hours' and not public.ai_chat_call_charged(outcome, tokens_out, created_at)",
+                              [a.actor.uid])
+            assert m.group(1) == oldest, (detail, oldest)
         # Another person is not held by Alice's ceiling.
         assert as_(su, b.actor, TURN, [b.ai_chat_session, "", True, None]).ok
 
@@ -299,16 +308,18 @@ def test_one_short_of_the_ceiling_a_turn_is_still_taken(conn, sc):
 
 
 def test_the_ceiling_counts_every_forgiven_kind_a_member_can_make_by_hand(conn, sc):
+    """The forgivable kinds only (Lens L-M3): not_configured, a vendor_error with no output, an orphan. not_sent, refused and
+    vendor_refused are charged, so they meet the person's daily limit instead (test_sec_sentinel_m1_0275.py)."""
     a = sc.alice
     with as_superuser(conn, commit=False) as su:
         limit, room = ceiling_for(su, a, a.org)
         sid = session_for(su, a)
-        turn(su, a, sid, "not_sent")
-        turn(su, a, sid, "refused")
+        turn(su, a, sid, "not_configured")
         orphan, _ = turn(su, a, sid, None)
         su.rows("update public.ai_chat_calls set created_at = now() - interval '11 minutes' where id = %s returning 1", [orphan])
-        for _ in range(room - 3):
-            turn(su, a, sid, "vendor_refused")
+        for _ in range(room - 2):
+            turn(su, a, sid, "vendor_error")
+        assert su.value(FORGIVEN, [a.actor.uid]) == limit
         assert refused(su, a.actor, TURN, [sid, "", True, None])[0] == "chat_model_failing"
 
 
@@ -389,7 +400,10 @@ def test_another_person_cannot_label_a_call_and_learns_nothing_about_it(conn, sc
     ("timeout", {"state": "unanswered", "reason": "timeout", "charged": False}),
     ("vendor_error", {"state": "unanswered", "reason": "vendor_error", "charged": False}),
     ("billed", {"state": "unanswered", "reason": "vendor_unavailable", "charged": True}),
-    ("not_sent", {"state": "unanswered", "reason": "not_sent", "charged": False}),
+    # Lens L-M1 / L-M3: charged, as the person's limit and the Free trial count them; never "this didn't use a turn".
+    ("not_sent", {"state": "unanswered", "reason": "not_sent", "charged": True}),
+    ("refused", {"state": "unanswered", "reason": "refused", "charged": True}),
+    ("vendor_refused", {"state": "unanswered", "reason": "vendor_refused", "charged": True}),
     ("answered", {"state": "answered", "reason": None, "charged": None}),
 ])
 def test_research_attempt_says_why_a_first_send_has_no_answer(conn, sc, setup, want):
@@ -407,8 +421,8 @@ def test_research_attempt_says_why_a_first_send_has_no_answer(conn, sc, setup, w
             assert as_(su, a.actor, FINISH, [call, "vendor_error", 10, 5 if setup == "billed" else 0]).ok
             if setup != "vendor_error":
                 assert as_(su, a.actor, LABEL, [call, "vendor_unavailable" if setup == "billed" else "timeout"]).ok
-        if setup == "not_sent":
-            assert as_(su, a.actor, FINISH, [call, "not_sent", None, None]).ok
+        if setup in ("not_sent", "refused", "vendor_refused"):
+            assert as_(su, a.actor, FINISH, [call, setup, None, None]).ok
         if setup == "answered":
             su.rows("insert into public.ai_chat_messages (session_id, created_by, role, content) values (%s, %s, 'assistant', 'hi') "
                     "returning 1", [sid, a.actor.uid])
@@ -468,7 +482,7 @@ def test_the_rollback_puts_the_earlier_bodies_back_with_their_grants_then_0275_a
         for sig, was, _now in m1.GUARD:
             assert md5_of(c, sig) == was, sig
             assert acl(sig) == grants[sig], sig
-        for gone in ("public.ai_chat_call_failure(uuid, text)", "public.ai_chat_forgiven_by(uuid)",
+        for gone in ("public.ai_chat_call_failure(uuid, text)", "public.ai_chat_forgiven_by(uuid)", "public.ai_chat_ceiling_by(uuid)",
                      "public.ai_chat_call_charged(text, integer, timestamptz)"):
             assert c.execute("select to_regprocedure(%s) is null", [gone]).fetchone()[0], gone
         assert c.execute("select count(*) from information_schema.columns where table_schema = 'public' "
@@ -536,6 +550,7 @@ def test_the_replay_note_says_what_rerunning_an_earlier_file_does(conn, name, lo
         c.rollback()
     note = MIGRATION.read_text(encoding="utf-8").split("-- REPLAY.", 1)[1].split("-- REQUIRES", 1)[0]
     assert name[:4] in note
+
 
 
 def test_neither_the_file_nor_its_rollback_holds_a_backslash():

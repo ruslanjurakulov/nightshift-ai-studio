@@ -24,38 +24,50 @@
 --     call_not_failed, call_already_labeled, call_label_expired, invalid_params). ai_chat_finish_turn is NOT touched (another branch
 --     replaces its body): the route labels right after its finish. The code is the panel's remedy and the owner's reading; it decides
 --     nothing about charging, so a member who labels their own call by RPC changes only what they are told.
---   * ai_chat_call_charged(outcome, tokens_out, created_at): NEW, the ONE predicate of what costs a turn. Not charged: 0199's forgiven
---     outcomes; vendor_error with no output (coalesce(tokens_out, 0) = 0: unknown is read as none, because a failure whose answer was
---     lost is ours, never the person's); and a call still pending 600 seconds after the database created it (an orphan of a crashed or
---     killed request). Its clock is the database's now() against created_at, which only the column default writes (no API role can
---     write the table, and no argument of any function sets it): no request, client or route parameter can shorten the interval.
+--   * ai_chat_call_charged(outcome, tokens_out, created_at): NEW, the ONE predicate of what costs the person a turn. Not charged,
+--     and nothing else: not_configured (this server has no key for the model: nothing was sent); vendor_error with no output
+--     (coalesce(tokens_out, 0) = 0: unknown is read as none, because a failure whose answer was lost is ours, never the person's);
+--     and a call still pending 600 seconds after the database created it (an orphan of a crashed or killed request). not_sent,
+--     refused and vendor_refused stay CHARGED: a refusal is a vendor call that was made, and a not_sent finished by hand stores a
+--     message (Lens L-M3 on this file; 0232 counted all three for the person, Breach on 0199 kept them on the trial). So a
+--     legitimate not_sent (the route found nothing to send) counts against the person's daily limit, as it did under 0232.
+--     Its clock is the database's now() against created_at, which only the column default writes (no API role can write the
+--     table, and no argument of any function sets it): no request, client or route parameter can shorten the interval.
 --   * ai_chat_forgiven_by(user): NEW, internal. A person's forgiven rows in 24 hours, keyed on user_id alone (every conversation,
 --     workspace and channel of theirs).
+--   * ai_chat_ceiling_by(user): NEW, internal. What the ceiling on forgiven calls counts: the forgiven rows AND the person's calls
+--     still pending (in flight), in 24 hours, on user_id alone. A pending call is charged while in flight, so without it a member
+--     could hold many calls in flight under the ceiling and then finish every one vendor_error by RPC, landing near twice the
+--     ceiling (Breach BR-M1-01). ai_chat_forgiven_by does NOT count pending: it is what is taken off the charged count.
 --   * THE INTERVAL, 600 s: app/api/brain/turn and app/api/brain/film both declare maxDuration = 300, the longest a request may hold a
 --     pending call (a single vendor call is cut at 150 s, lib/server/brain/llm.ts TIMEOUT_MS; 0211's lease ends at 320 s). The
 --     self-hosted server does not enforce maxDuration (only the proxy's timeout ends a request), so the interval is twice it. A call
 --     forgiven too early that is finished later is judged by its finished outcome again (the predicate is computed, never stored), so
 --     the cost of a short interval is a moment of under-counting; the cost of a long one is a crashed turn charged longer.
 --   * Six bodies replaced, each the earlier one verbatim plus inserted lines that open with a 0275 comment (md5 guard below):
---       ai_chat_used (0199)           counts charged calls only;
---       ai_chat_trial_left (0199)     counts charged calls only, except that not_sent, vendor_refused and refused stay counted on
---                                     the Free trial, as Breach on 0199 pinned (a refusal is a paid vendor call; a not_sent made
---                                     by hand stores a message; tests/security/test_sec_breach_lens_0199.py). A vendor_error
---                                     finished by hand is forgiven like a real one and meets the ceiling below;
---       ai_chat_reserve_turn (0232)   the person's daily count and their held count are charged calls only; a NEW ceiling: forgiven
---                                     calls of the person in 24 hours >= per_user_daily refuses `chat_model_failing` (NS503, detail
---                                     failed=N limit=M; the remedy is to wait). The platform's global_daily keeps counting EVERY row:
---                                     it is the platform's own brake (Atlas's decision);
---       ai_chat_plan_begin (0226)     user_left on charged calls only;
---       ai_chat_film_plan_begin (0232) the person's charged count on charged calls only;
+--       ai_chat_used (0199)           keeps 0199's workspace exemption (not_sent, not_configured, vendor_refused and refused do
+--                                     not use the workspace's cap: tests/security/test_sec_ai_chat_lens.py) and also leaves out
+--                                     what ai_chat_call_charged does not charge;
+--       ai_chat_trial_left (0199)     counts what ai_chat_call_charged charges, one rule: not_sent, vendor_refused and refused stay
+--                                     counted on the Free trial, as Breach on 0199 pinned
+--                                     (tests/security/test_sec_breach_lens_0199.py).
+--                                     A vendor_error finished by hand is forgiven like a real one and meets the ceiling below;
+--       ai_chat_reserve_turn (0232)   the person's daily count and their held count are charged calls only; a NEW ceiling:
+--                                     ai_chat_ceiling_by (forgiven plus in flight) >= per_user_daily refuses `chat_model_failing`
+--                                     (NS503, detail failed=F in_flight=P limit=M until=T, T the moment the oldest counted row is
+--                                     24 hours old, UTC ISO; the remedy is to wait). The platform's global_daily keeps counting
+--                                     EVERY row: it is the platform's own brake (Atlas's decision);
+--       ai_chat_plan_begin (0226)     user_left on charged calls only; the same ceiling refused before the lease is written;
+--       ai_chat_film_plan_begin (0232) the person's charged count on charged calls only; the same ceiling refused under the person's
+--                                     lock, before any turn is reserved (Lens L-L6);
 --       brain_private.ai_chat_research_attempt (0261)  adds `reason` (the code, `interrupted` for an orphan, else the outcome) and
 --                                     `charged`; an orphaned pending call reads `unanswered`, never `pending` for good. The public
 --                                     invoker wrapper and both grants stay as 0261 left them.
 --
 -- WHAT IS DELIBERATELY STILL COUNTED: a vendor_error that reported output tokens (billed); invalid_output and output_too_long (the
---   vendor answered and was paid); every row in the platform's global daily count; and the forgiven rows in their own per-person
---   ceiling. 0211's and 0232's sweeps finish an expired plan's pending calls as vendor_error with unknown tokens: forgiven by the
---   same rule, as the orphans they are.
+--   vendor answered and was paid); not_sent, refused and vendor_refused for the person and on the trial; every row in the platform's
+--   global daily count; and the forgiven rows, with the calls in flight, in their own per-person ceiling. 0211's and 0232's sweeps
+--   finish an expired plan's pending calls as vendor_error with unknown tokens: forgiven by the same rule, as the orphans they are.
 --
 -- WHAT THE APP DOES (command-center/app/api/brain/turn/route.ts, lib/server/brain/plan.ts, film-plan.ts, call-failure.ts): after
 --   finishing a call vendor_error it calls ai_chat_call_failure with the closed code. A failed label is logged (the code and the
@@ -67,19 +79,24 @@
 -- GUARD (md5 of the body, whitespace runs read as one space, regexp_replace(prosrc, '[[:space:]]+', ' ', 'g'), as 0232 folds them;
 --   this file takes the earlier body or its own, and refuses any other):
 --   public.ai_chat_used                        fe5ef9dd20a20de48d022406e2621fb3 (0199) -> f1c1d2f8e06847e01e49470088754e9a
---   public.ai_chat_trial_left                  ec3fc5ff3303d80274626a4b31a6ea2d (0199) -> 344a135d4d18c54b5f8858b0e16269d6
---   public.ai_chat_reserve_turn                3a54f4b6d57d159d18b5ba8b33e2183b (0232) -> a39a8e7d3e6c6093834c980ca8257e17
---   public.ai_chat_plan_begin                  2002d73eb60ad129f7318416ba560da6 (0226) -> e6d9b65457156190e1a8d9dbcd6b06be
---   public.ai_chat_film_plan_begin             743606973b9bdb655a151d5e43cfae47 (0232) -> f5f40f2c156887df23c4aa50da02865e
+--   public.ai_chat_trial_left                  ec3fc5ff3303d80274626a4b31a6ea2d (0199) -> ec404312dedda396de901cee42e85ccf
+--   public.ai_chat_reserve_turn                3a54f4b6d57d159d18b5ba8b33e2183b (0232) -> 2e8a8d3793cf62472f6f7e57f82bcde2
+--   public.ai_chat_plan_begin                  2002d73eb60ad129f7318416ba560da6 (0226) -> 6627c878c63242bce632b24c9f5eebc3
+--   public.ai_chat_film_plan_begin             743606973b9bdb655a151d5e43cfae47 (0232) -> 6b62ef5c0b30e77b986543d2fb241693
 --   brain_private.ai_chat_research_attempt     718cb9c97eb2fd030f52b883a8470d86 (0261) -> dd9548480ff4b02b7389d39a636f7620
 --   ai_chat_finish_turn is not guarded and not replaced: this file only relies on its signature.
 --
 -- NO BACKSLASH in this file or its rollback (an apply tool can rewrite escape sequences). ai_chat_reserve_turn's two E'' character
 --   lists are written as 0232 wrote them: an EXECUTE whose backslashes are the token <0275:backslash>, turned back into chr(92).
 --
--- REPLAY. This file replays onto itself. Re-running 0199 or 0261 applies silently and puts an older body back (apply this file again
---   after). Re-running 0226 or 0232 FAILS LOUDLY (their guards refuse this file's ai_chat_reserve_turn, ai_chat_plan_begin and
+-- REPLAY. This file replays onto itself. Re-running 0261 applies silently and puts 0261's research body back: apply this file again
+--   after. Re-running 0226 or 0232 FAILS LOUDLY (their guards refuse this file's ai_chat_reserve_turn, ai_chat_plan_begin and
 --   ai_chat_film_plan_begin): take this file out first with its rollback, then that file, then this one again.
+--   Re-running 0199 is the dangerous one (Breach BR-M1-02): it has no guard, applies silently, and reverts, among others,
+--   ai_chat_reserve_turn, ai_chat_start and ai_chat_quota to 0199's own bodies (no 0226 seat rule, no 0232 holds, no ceiling of
+--   this file), with ai_chat_used and ai_chat_trial_left. No migration or rollback restores them: this file then refuses (its guard
+--   finds 0199's ai_chat_reserve_turn), and its rollback refuses the bodies it did not write. Recovery is by hand: put back each of
+--   those functions from the latest file that defines it (0226 or 0232, then this one), then apply this file.
 --
 -- REQUIRES 0199, 0211, 0226, 0232, 0261. Undo: docs/sql/rollback_0275_ai_chat_failure_forgiveness.sql (owner-applied).
 --
@@ -105,10 +122,10 @@ begin
   end if;
   for r in select * from (values
       ('public.ai_chat_used(uuid)', 'fe5ef9dd20a20de48d022406e2621fb3', 'f1c1d2f8e06847e01e49470088754e9a'),
-      ('public.ai_chat_trial_left(uuid)', 'ec3fc5ff3303d80274626a4b31a6ea2d', '344a135d4d18c54b5f8858b0e16269d6'),
-      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', '3a54f4b6d57d159d18b5ba8b33e2183b', 'a39a8e7d3e6c6093834c980ca8257e17'),
-      ('public.ai_chat_plan_begin(uuid, bigint, integer)', '2002d73eb60ad129f7318416ba560da6', 'e6d9b65457156190e1a8d9dbcd6b06be'),
-      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', '743606973b9bdb655a151d5e43cfae47', 'f5f40f2c156887df23c4aa50da02865e'),
+      ('public.ai_chat_trial_left(uuid)', 'ec3fc5ff3303d80274626a4b31a6ea2d', 'ec404312dedda396de901cee42e85ccf'),
+      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', '3a54f4b6d57d159d18b5ba8b33e2183b', '2e8a8d3793cf62472f6f7e57f82bcde2'),
+      ('public.ai_chat_plan_begin(uuid, bigint, integer)', '2002d73eb60ad129f7318416ba560da6', '6627c878c63242bce632b24c9f5eebc3'),
+      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', '743606973b9bdb655a151d5e43cfae47', '6b62ef5c0b30e77b986543d2fb241693'),
       ('brain_private.ai_chat_research_attempt(uuid, text, text)', '718cb9c97eb2fd030f52b883a8470d86', 'dd9548480ff4b02b7389d39a636f7620')) v(sig, was, now_) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is null then
@@ -146,7 +163,7 @@ end $$;
 -- Whether a call costs the person a turn. STABLE (now()). The interval and its reason: this file's header, THE INTERVAL.
 create or replace function public.ai_chat_call_charged(p_outcome text, p_tokens_out integer, p_created_at timestamptz) returns boolean
   language sql stable set search_path = pg_catalog, pg_temp as $$
-  select not (p_outcome in ('not_sent', 'not_configured', 'vendor_refused', 'refused')
+  select not (p_outcome = 'not_configured'
               or (p_outcome = 'vendor_error' and coalesce(p_tokens_out, 0) = 0)
               or (p_outcome = 'pending' and p_created_at < now() - interval '600 seconds'))
 $$;
@@ -158,6 +175,16 @@ create or replace function public.ai_chat_forgiven_by(p_user uuid) returns integ
   select count(*)::integer from public.ai_chat_calls c
    where c.user_id = p_user and c.created_at > now() - interval '24 hours'
      and not public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)
+$$;
+
+-- What the ceiling on forgiven calls counts: a person's forgiven calls AND their calls still in flight (pending), in the last 24
+-- hours, on user_id alone. A pending call is charged while in flight, so a ceiling on forgiven calls alone let a member hold many
+-- under it and then finish them all vendor_error by RPC (Breach BR-M1-01). An orphaned pending call is both, counted once.
+create or replace function public.ai_chat_ceiling_by(p_user uuid) returns integer
+  language sql stable security definer set search_path = public, pg_temp as $$
+  select count(*)::integer from public.ai_chat_calls c
+   where c.user_id = p_user and c.created_at > now() - interval '24 hours'
+     and (c.outcome = 'pending' or not public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at))
 $$;
 
 -- The route's label of its own failed call: once, its own, a vendor_error, within 15 minutes of the finish. Answers whether the
@@ -201,7 +228,7 @@ $$;
 -- ───────────────────────────────────────────────────────────────────────────
 
 -- The Free plan (plans.is_default): the trial messages left in the workspace's whole life. 0275: what ai_chat_call_charged charges,
--- and the three outcomes Breach on 0199 kept on the trial.
+-- one rule (it charges the three outcomes Breach on 0199 kept on the trial).
 create or replace function public.ai_chat_trial_left(p_org uuid) returns integer
   language sql stable security definer set search_path = public, pg_temp as $$
   select case when public.org_plan_internal(p_org) is distinct from (select p.id from public.plans p where p.is_default limit 1) then 0
@@ -211,12 +238,10 @@ create or replace function public.ai_chat_trial_left(p_org uuid) returns integer
                                     -- finishes by hand as not_sent still stores their message (Breach on 0199: both kept the trial).
                                     -- 0275: a turn the vendor or this server failed to answer (ai_chat_call_charged: a
                                     -- vendor_error with no output, an orphaned call, not_configured) is not one the workspace
-                                    -- used. The three outcomes the comment above names stay counted, as Breach on 0199 pinned
-                                    -- (tests/security/test_sec_breach_lens_0199.py): a refusal is a paid call, and a not_sent
-                                    -- by hand stores a message. A vendor_error finished by hand meets ai_chat_reserve_turn's
-                                    -- ceiling on forgiven calls instead.
-                                    and (public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)
-                                         or c.outcome in ('not_sent', 'vendor_refused', 'refused'))
+                                    -- used. The predicate charges the outcomes the comment above names, as Breach on 0199
+                                    -- pinned (tests/security/test_sec_breach_lens_0199.py), so it is the one rule here. A
+                                    -- vendor_error finished by hand meets ai_chat_reserve_turn's ceiling on forgiven calls.
+                                    and public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)
                                     )) end
 $$;
 
@@ -257,6 +282,9 @@ declare
                          E'[<0275:backslash>u00AD<0275:backslash>u034F<0275:backslash>u180E<0275:backslash>u200B-<0275:backslash>u200F<0275:backslash>u202A-<0275:backslash>u202E<0275:backslash>u2060-<0275:backslash>u2064<0275:backslash>uFEFF<0275:backslash>uFE00-<0275:backslash>uFE0F<0275:backslash>U000E0000-<0275:backslash>U000E007F]', '', 'g'),
                        E' <0275:backslash>t<0275:backslash>r<0275:backslash>n<0275:backslash>f<0275:backslash>u0085<0275:backslash>u00A0<0275:backslash>u115F<0275:backslash>u1160<0275:backslash>u1680<0275:backslash>u2000<0275:backslash>u2001<0275:backslash>u2002<0275:backslash>u2003<0275:backslash>u2004<0275:backslash>u2005<0275:backslash>u2006<0275:backslash>u2007<0275:backslash>u2008<0275:backslash>u2009<0275:backslash>u200A<0275:backslash>u2028<0275:backslash>u2029<0275:backslash>u202F<0275:backslash>u205F<0275:backslash>u2800<0275:backslash>u3000<0275:backslash>u3164<0275:backslash>uFFA0' || chr(11));
   st public.ai_chat_settings;
+  -- 0275: the person's forgiven calls and what their ceiling counts (forgiven plus in flight), each read once under their lock.
+  v_failed integer;
+  v_ceiling integer;
 begin
   if v_user is null then
     raise exception 'sign in first' using errcode = '42501';
@@ -331,20 +359,29 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('ai_chat_user:' || v_user::text, 0));
   -- Every outcome counts here, not_sent too: a member can reserve and finish their own calls by hand, and each writes rows
   -- (Lens and Breach on 0199: not_sent passed every cap). The plan cap is the one that forgives what was not their doing.
+  -- 0275: read once, under the person's lock taken above: nothing of theirs is written between here and the insert below.
+  v_failed := public.ai_chat_forgiven_by(v_user);
+  v_ceiling := public.ai_chat_ceiling_by(v_user);
   if (select count(*) from public.ai_chat_calls c where c.user_id = v_user and c.created_at > now() - interval '24 hours')
      -- 0275: the person's CHARGED turns: every row of theirs in 24 hours less the ones ai_chat_call_charged forgives (a vendor
-     -- failure with no output, an orphaned call, 0199's own forgiven outcomes). Those meet their own ceiling just below.
-     - public.ai_chat_forgiven_by(v_user)
+     -- failure with no output, an orphaned call, not_configured). not_sent, refused and vendor_refused stay counted here, as
+     -- 0232 counted them. The forgiven ones meet their own ceiling just below.
+     - v_failed
      >= st.per_user_daily then
     perform public.creative_refuse('chat_daily_cap', 'your own daily limit across workspaces is reached', 'NS429');
   end if;
   -- 0275: the ceiling on what is forgiven. A member can reserve and finish their own calls by direct RPC (0199), and a forgiven
   -- call no longer meets the limit above: without this, they could take rows without end and use up the platform's daily limit
-  -- for everyone. Counted per person, over every conversation, workspace and channel of theirs (ai_chat_forgiven_by keys on
-  -- user_id alone), so a new chat or another workspace does not reset it. The remedy is to wait: the model is failing.
-  if public.ai_chat_forgiven_by(v_user) >= st.per_user_daily then
-    perform public.creative_refuse('chat_model_failing', format('failed=%s limit=%s', public.ai_chat_forgiven_by(v_user),
-      st.per_user_daily), 'NS503');
+  -- for everyone. Counted per person, over every conversation, workspace and channel of theirs (ai_chat_ceiling_by keys on
+  -- user_id alone), so a new chat or another workspace does not reset it. Calls in flight count too, since any of them may still
+  -- be finished as a forgiven failure (Breach BR-M1-01). The remedy is to wait: until= is when the oldest counted row is a day old.
+  if v_ceiling >= st.per_user_daily then
+    perform public.creative_refuse('chat_model_failing', format('failed=%s in_flight=%s limit=%s until=%s', v_failed,
+      v_ceiling - v_failed, st.per_user_daily,
+      coalesce(to_char((select min(c.created_at) + interval '24 hours' from public.ai_chat_calls c
+                         where c.user_id = v_user and c.created_at > now() - interval '24 hours'
+                           and (c.outcome = 'pending' or not public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)))
+                       at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')), 'NS503');
   end if;
   -- 0232: the person's running film plans hold their turns too (reserved at begin against this same limit). The check above is
   -- the only "daily limit reached" (charged turns alone); here what is left is only HELD by their own storyboard being written, so
@@ -352,11 +389,11 @@ begin
   -- is already out of its reservation (above).
   if (select count(*) from public.ai_chat_calls c where c.user_id = v_user and c.created_at > now() - interval '24 hours')
      -- 0275: charged turns only, as above.
-     - public.ai_chat_forgiven_by(v_user)
+     - v_failed
      + public.ai_chat_reserved_by(v_user) >= st.per_user_daily then
     perform public.creative_refuse('chat_reserved', format('used=%s reserved=%s limit=%s until=%s scope=person',
       -- 0275: the charged count, as above (what is forgiven taken off what was taken).
-      - public.ai_chat_forgiven_by(v_user) +
+      - v_failed +
       (select count(*) from public.ai_chat_calls c where c.user_id = v_user and c.created_at > now() - interval '24 hours'),
       public.ai_chat_reserved_by(v_user), st.per_user_daily,
       coalesce(to_char(public.ai_chat_reserved_by_until(v_user) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')), 'NS429');
@@ -427,6 +464,17 @@ begin
                      where x.session_id = s.id and x.user_id = v_user and x.outcome = 'pending'
                        and x.created_at >= l.started_at and x.created_at <= l.expires_at
                        for update skip locked);
+  end if;
+  -- 0275: the person's ceiling on forgiven calls (ai_chat_reserve_turn's, which enforces it under their lock), said before a lease
+  -- is written, so a plan does not start only to have its first turn refused (Lens L-L6). The same words and detail.
+  if public.ai_chat_ceiling_by(v_user) >= (select per_user_daily from public.ai_chat_settings where id) then
+    perform public.creative_refuse('chat_model_failing', format('failed=%s in_flight=%s limit=%s until=%s',
+      public.ai_chat_forgiven_by(v_user), public.ai_chat_ceiling_by(v_user) - public.ai_chat_forgiven_by(v_user),
+      (select per_user_daily from public.ai_chat_settings where id),
+      coalesce(to_char((select min(c.created_at) + interval '24 hours' from public.ai_chat_calls c
+                         where c.user_id = v_user and c.created_at > now() - interval '24 hours'
+                           and (c.outcome = 'pending' or not public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)))
+                       at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')), 'NS503');
   end if;
   v_attempt := case when v_had then l.attempt + 1 else 1 end;
   v_expires := now() + interval '320 seconds';
@@ -586,6 +634,16 @@ begin
   -- hold: under the person's lock, the last lock taken here, after the workspace's, as ai_chat_reserve_turn takes them.
   perform pg_advisory_xact_lock(hashtextextended('ai_chat_user:' || v_user::text, 0));
   select * into st from public.ai_chat_settings where id;
+  -- 0275: the person's ceiling on forgiven calls, as ai_chat_reserve_turn refuses it, under the same lock and before any turn is
+  -- reserved: a storyboard would otherwise hold turns its every call is refused (Lens L-L6). The same words and detail.
+  if public.ai_chat_ceiling_by(v_user) >= st.per_user_daily then
+    perform public.creative_refuse('chat_model_failing', format('failed=%s in_flight=%s limit=%s until=%s',
+      public.ai_chat_forgiven_by(v_user), public.ai_chat_ceiling_by(v_user) - public.ai_chat_forgiven_by(v_user), st.per_user_daily,
+      coalesce(to_char((select min(c.created_at) + interval '24 hours' from public.ai_chat_calls c
+                         where c.user_id = v_user and c.created_at > now() - interval '24 hours'
+                           and (c.outcome = 'pending' or not public.ai_chat_call_charged(c.outcome, c.tokens_out, c.created_at)))
+                       at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '')), 'NS503');
+  end if;
   v_charged := (select count(*)::integer from public.ai_chat_calls c where c.user_id = v_user and c.created_at > now() - interval '24 hours');
   -- 0275: charged turns only, as ai_chat_reserve_turn counts them (ai_chat_call_charged): a forgiven failure took nothing.
   v_charged := v_charged - public.ai_chat_forgiven_by(v_user);
@@ -676,6 +734,7 @@ $$;
 
 revoke all on function public.ai_chat_call_charged(text, integer, timestamptz) from public, anon, authenticated, service_role;
 revoke all on function public.ai_chat_forgiven_by(uuid) from public, anon, authenticated, service_role;
+revoke all on function public.ai_chat_ceiling_by(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.ai_chat_call_failure(uuid, text) from public, anon, authenticated, service_role;
 grant execute on function public.ai_chat_call_failure(uuid, text) to authenticated;
 revoke all on function public.ai_chat_used(uuid) from public, anon, authenticated, service_role;
@@ -701,10 +760,10 @@ declare
 begin
   for r in select * from (values
       ('public.ai_chat_used(uuid)', 'f1c1d2f8e06847e01e49470088754e9a'),
-      ('public.ai_chat_trial_left(uuid)', '344a135d4d18c54b5f8858b0e16269d6'),
-      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', 'a39a8e7d3e6c6093834c980ca8257e17'),
-      ('public.ai_chat_plan_begin(uuid, bigint, integer)', 'e6d9b65457156190e1a8d9dbcd6b06be'),
-      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', 'f5f40f2c156887df23c4aa50da02865e'),
+      ('public.ai_chat_trial_left(uuid)', 'ec404312dedda396de901cee42e85ccf'),
+      ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', '2e8a8d3793cf62472f6f7e57f82bcde2'),
+      ('public.ai_chat_plan_begin(uuid, bigint, integer)', '6627c878c63242bce632b24c9f5eebc3'),
+      ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', '6b62ef5c0b30e77b986543d2fb241693'),
       ('brain_private.ai_chat_research_attempt(uuid, text, text)', 'dd9548480ff4b02b7389d39a636f7620')) v(sig, want) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is distinct from r.want then
@@ -732,6 +791,7 @@ begin
       ('public.ai_chat_used(uuid)', false, true),
       ('public.ai_chat_trial_left(uuid)', false, true),
       ('public.ai_chat_forgiven_by(uuid)', false, true),
+      ('public.ai_chat_ceiling_by(uuid)', false, true),
       ('public.ai_chat_call_charged(text, integer, timestamptz)', false, false)) v(sig, member, definer) loop
     fn := to_regprocedure(r.sig);
     if fn is null then
@@ -762,13 +822,15 @@ notify pgrst, 'reload schema';
 --        public.ai_chat_call_charged('vendor_error', 12, now()) = true as billed_failure_charged,
 --        public.ai_chat_call_charged('pending', null, now() - interval '599 seconds') = true as young_pending_charged,
 --        public.ai_chat_call_charged('pending', null, now() - interval '601 seconds') = false as orphan_forgiven,
+--        public.ai_chat_call_charged('not_sent', null, now()) and public.ai_chat_call_charged('refused', 0, now()) as kept_charged,
+--        to_regprocedure('public.ai_chat_ceiling_by(uuid)') is not null as ceiling_exists,
 --        not has_table_privilege('authenticated', 'public.ai_chat_calls', 'SELECT') as calls_closed;
 -- select v.sig, md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) = v.want as is_0275s
 --   from (values
 --     ('public.ai_chat_used(uuid)', 'f1c1d2f8e06847e01e49470088754e9a'),
---     ('public.ai_chat_trial_left(uuid)', '344a135d4d18c54b5f8858b0e16269d6'),
---     ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', 'a39a8e7d3e6c6093834c980ca8257e17'),
---     ('public.ai_chat_plan_begin(uuid, bigint, integer)', 'e6d9b65457156190e1a8d9dbcd6b06be'),
---     ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', 'f5f40f2c156887df23c4aa50da02865e'),
+--     ('public.ai_chat_trial_left(uuid)', 'ec404312dedda396de901cee42e85ccf'),
+--     ('public.ai_chat_reserve_turn(uuid, text, boolean, text)', '2e8a8d3793cf62472f6f7e57f82bcde2'),
+--     ('public.ai_chat_plan_begin(uuid, bigint, integer)', '6627c878c63242bce632b24c9f5eebc3'),
+--     ('public.ai_chat_film_plan_begin(uuid, uuid, integer)', '6b62ef5c0b30e77b986543d2fb241693'),
 --     ('brain_private.ai_chat_research_attempt(uuid, text, text)', 'dd9548480ff4b02b7389d39a636f7620')) v(sig, want)
 --   join pg_proc p on p.oid = to_regprocedure(v.sig);

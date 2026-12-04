@@ -490,6 +490,43 @@ describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => 
   });
 });
 
+describe("below 1024 px: a first send that got no answer (Probe on M1)", () => {
+  // The panel's alert (why the send failed, and its remedy) is in the chat: a phone left on the Plan tab never sees it.
+  it.each([
+    ["the response made a session", A],
+    ["no session was made", null],
+  ] as const)("%s: its end takes the person back to the chat, and that session's later activity counts", async (_n, sid) => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    render(<StudioSplit dockScope="test:workspace" chat={<p data-testid="chat">chat</p>} column={<p data-testid="col">plan</p>} />);
+    await activity(null, "thinking");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    await act(async () => void dispatchBrainCanvas({ kind: "activity",
+      detail: (sid ? { session_id: sid, phase: "end" } : { session_id: null, phase: "end", reason: "failed" }) as BrainActivity }));
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    expect(screen.queryByTestId("studio-plan-chip")).toBeNull();
+    if (sid) {
+      // The same conversation's next send is its own: a later send leaves the person in the chat, with the chip.
+      await activity(sid, "thinking");
+      expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+      expect(screen.getByTestId("studio-plan-chip").textContent).toBe(c.plan.chip.planning);
+    }
+  });
+
+  it("a later send's end is not a first send's: it leaves the person on the tab they chose", async () => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    render(<StudioSplit dockScope="test:workspace" chat={<p data-testid="chat">chat</p>} column={<p data-testid="col">plan</p>} />);
+    await activity(A, "thinking");
+    await activity(A, "end");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    fireEvent.click(screen.getByTestId("studio-tab-plan"));
+    await activity(A, "planning");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    await activity(A, "end");
+    // Not a first send: its end leaves the person where they are.
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+  });
+});
+
 describe("below 1024 px: one three-way tablist, New chat, unread, an answer waiting in the chat", () => {
   const splitUi = async (initial: string | null = null) => {
     const { StudioSplit } = await import("../components/studio-live/StudioSplit");

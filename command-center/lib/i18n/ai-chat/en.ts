@@ -19,10 +19,11 @@ export const aiChatEn = {
   failed: {
     transient: "Nightshift AI couldn’t answer just now. Try again in a minute.",
     timeout: "Nightshift AI took too long to answer. Try again in a minute, or ask something shorter.",
-    operator: "Nightshift AI isn’t working because of a problem on our side, with the account at the AI provider it runs on. The Nightshift team needs to check it; contact support if it continues.",
+    operator: "Nightshift AI isn’t working because of a setup problem on our side. The Nightshift team needs to check it; contact support if it continues.",
     interrupted: "The answer was interrupted before it was saved. Ask again.",
     unknown: "Nightshift AI couldn’t answer this message. Try again; contact support if it keeps happening.",
-    model_failing: "Too many of your answers failed on our side today, so Nightshift AI is paused for you for now. None of them used a turn. Try again later; contact support if it continues.",
+    model_failing: "Too many of your recent answers failed, so Nightshift AI is paused for you for now. Try again later; contact support if it continues.",
+    model_failing_until: "Too many of your recent answers failed, so Nightshift AI is paused for you until {time}. Try again then; contact support if it continues.",
     notCharged: "This didn’t use a turn.",
   },
   researchContext: {
@@ -325,6 +326,7 @@ export const aiChatEn = {
     unavailable: "Nightshift AI could not answer right now. Try again.",
     plan_failed: "The storyboard could not be written: chapter {n} of {total} failed. Nothing was priced. Try again.",
     plan_failed_plain: "The storyboard could not be written. Nothing was priced. Try again.",
+    plan_failed_setup: "The storyboard could not be written because of a setup problem on our side. Nothing was priced. The Nightshift team needs to fix it; contact support if it continues.",
     plan_length_mismatch: "Chapter {n} of {total} did not add up to its length, even when asked again, so the storyboard was not used. Nothing was priced. Try again.",
     plan_length_mismatch_plain: "The storyboard did not add up to the length you chose, so it was not used. Nothing was priced. Try again.",
     plan_over_cap: "To be sure it can finish, writing this storyboard needs at least {needed} today, and {left}. It was not started and nothing was used. Choose a shorter film, or try again within 24 hours.",

@@ -172,8 +172,8 @@ describe("a vendor failure on /api/brain/turn (0275)", () => {
 
   it("chat_model_failing, the person's ceiling on forgiven failures, is said by name with 503", async () => {
     const { dbRefusal } = await import("@/lib/server/brain/session");
-    const res = dbRefusal({ code: "NS503", message: "chat_model_failing", details: "failed=300 limit=300" })!;
+    const res = dbRefusal({ code: "NS503", message: "chat_model_failing", details: "failed=299 in_flight=1 limit=300 until=2026-12-05T09:00:00Z" })!;
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "chat_model_failing" });
+    expect(await res.json()).toEqual({ error: "chat_model_failing", failed: 299, in_flight: 1, limit: 300, until: "2026-12-05T09:00:00Z" });
   });
 });
