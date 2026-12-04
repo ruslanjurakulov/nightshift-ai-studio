@@ -15,6 +15,7 @@ import { siteBuyAccess, sitePlanMatrix } from "@/lib/server/payments";
 import { subscribeAccess } from "@/lib/plans";
 import { freeGaps, offerUpgrade } from "@/lib/usage";
 import { planValue, readBillingSummary, readPlanCatalog } from "@/lib/server/plans";
+import { readCreditAccount } from "@/lib/server/credits";
 import { readUsageSummary } from "@/lib/server/usage";
 import "../../app-pages-g4.css";
 
@@ -76,10 +77,12 @@ export default async function UsagePage() {
     );
   }
 
-  const [usageRead, catalogRead, billingRead] = await Promise.all([
+  const packAccess = siteBuyAccess(orgId, role);
+  const [usageRead, catalogRead, billingRead, creditRead] = await Promise.all([
     readUsageSummary(supabase, orgId).catch(() => FAILED_READ),
     readPlanCatalog(supabase).catch(() => FAILED_READ),
     readBillingSummary(supabase, orgId).catch(() => FAILED_READ),
+    packAccess === "allowed" ? readCreditAccount(supabase, orgId).catch(() => null) : null,
   ]);
 
   if (usageRead.state === "unsupported") return note(t.usage.notMigrated);
@@ -108,11 +111,10 @@ export default async function UsagePage() {
   }
 
   const matrix = sitePlanMatrix(planValue(catalogRead), locale, orgId);
-  // The same two rules the Credits page uses to show packs and plan cards, so
-  // a link here never points at a section that is not there.
-  const canBuy = siteBuyAccess(orgId, role) === "allowed";
-  const planAccess = billingRead.state === "failed" ? "hidden" : subscribeAccess(orgId, role, matrix, planValue(billingRead));
-  const canUpgrade = planAccess !== "hidden" && offerUpgrade(summary, matrix);
+  // Credits needs a readable balance to offer packs and a billing summary to render the plans panel.
+  const canBuy = Boolean(creditRead?.account);
+  const planAccess = billingRead.state === "ok" ? subscribeAccess(orgId, role, matrix, billingRead.value) : "hidden";
+  const canUpgrade = (planAccess === "allowed" || planAccess === "manage") && offerUpgrade(summary, matrix);
 
   return (
     <div className="rhythm ns-open g4">
