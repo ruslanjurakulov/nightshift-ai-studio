@@ -115,6 +115,7 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   const [data, setData] = useState<SearchData | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
+  const mousePosition = useRef<[number, number] | null>(null);
   const listId = useId();
   const helpRef = useRef<HTMLDivElement>(null);
   const helpTitleId = useId();
@@ -208,6 +209,9 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   // whatever opened it; the palette lands on its search field.
   useOverlay(open, { onClose: () => setOpen(false), container: paletteRef, initialFocus: inputRef });
   useOverlay(help, { onClose: () => setHelp(false), container: helpRef });
+  useEffect(() => {
+    if (!open) mousePosition.current = null;
+  }, [open]);
 
   const navItems: Item[] = useMemo(
     () => nav.map((n) => ({ id: `n:${n.href}`, section: "nav" as const, label: t.nav[n.key], href: n.href })),
@@ -294,9 +298,10 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
             id={`${listId}-${i}`}
             role="option"
             aria-selected={i === activeIndex}
-            onPointerMove={(event) => {
+            onPointerMove={({ pointerType, clientX, clientY }) => {
               // Keyboard scrolling can put a row under a stationary pointer.
-              if (event.pointerType === "mouse" && (event.movementX || event.movementY)) setActive(i);
+              const previous = mousePosition.current;
+              if (pointerType === "mouse" && previous && (previous[0] !== clientX || previous[1] !== clientY)) setActive(i);
             }}
           >
             {content}
@@ -311,7 +316,13 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   return (
     <>
       {open && (
-        <div className="scrim-enter g3-pal-scrim" onClick={() => setOpen(false)}>
+        <div
+          className="scrim-enter g3-pal-scrim"
+          onClick={() => setOpen(false)}
+          onPointerMove={readableSearch ? ({ pointerType, clientX, clientY }) => {
+            if (pointerType === "mouse") mousePosition.current = [clientX, clientY];
+          } : undefined}
+        >
           <div
             ref={paletteRef}
             role="dialog"
