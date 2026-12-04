@@ -1719,6 +1719,13 @@ def has_0266(conn_or_session) -> bool:
     return any(_cut_md5(conn, sig) == now_ for sig, _was, now_ in BODIES_0266)
 
 
+def migration_0266_body() -> str:
+    """0266 without its own `begin;` and `commit;` (BR-0266R3-1), for a test that runs it inside a transaction it then rolls back:
+    the file's COMMIT would otherwise commit the test's transaction. Its mark, set before the `begin;`, stays in that transaction."""
+    text = MIGRATION_0266.read_text(encoding="utf-8")
+    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
 def rollback_0266_body() -> str:
     text = ROLLBACK_0266.read_text(encoding="utf-8")
     return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
@@ -1767,7 +1774,7 @@ def put_back_0266(conn_or_session) -> None:
         return
     if _cut_md5(conn, "public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)") != CREATE_CREATIVE_JOB_0231_CUT:
         return  # 0266's guard asks for 0231's create_creative_job (its wf: key check)
-    conn.execute(MIGRATION_0266.read_text(encoding="utf-8"))
+    conn.execute(migration_0266_body())
     rows = _STASH_0266.pop(conn.info.dbname, None)
     if rows:
         # Rows whose segment or run went with an earlier take-off are not written back (their foreign keys would refuse).

@@ -624,7 +624,7 @@ def test_drift_guard_refuses_a_body_nobody_read(db, sig):
         body_at = defn.index(src)
         c.execute(defn[:body_at] + planted + defn[body_at + len(src):])
         with pytest.raises(psycopg.Error) as e:
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert f"0266 found {sig} with a body that is neither" in str(e.value), str(e.value)
         c.rollback()
 
@@ -634,7 +634,7 @@ def test_drift_guard_refuses_a_claim_reader_that_is_not_0208s(db):
         c.execute("create or replace function public.geo_claim_country() returns text language sql stable security definer "
                   "set search_path = extensions, public, pg_temp as $$ select 'UZ'::text $$")
         with pytest.raises(psycopg.Error) as e:
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert "0266 found a geo_claim_country() that is not 0208's body" in str(e.value)
         c.rollback()
 
@@ -662,7 +662,7 @@ def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0266_ap
     with psycopg.connect(db.dsn, autocommit=False) as c:
         sigs = {s.split("(")[0].split(".")[1]: s for s, _w, _n in sec_db.BODIES_0266}
         after = {n: (_fold(c, sigs[n]), c.execute(acl, [sigs[n]]).fetchone()[0]) for n in NAMES}
-        c.execute(MIGRATION.read_text(encoding="utf-8"))  # a replay changes nothing
+        c.execute(sec_db.migration_0266_body())  # a replay changes nothing
         assert {n: (_fold(c, sigs[n]), c.execute(acl, [sigs[n]]).fetchone()[0]) for n in NAMES} == after
         c.execute(sec_db.rollback_0266_body())
         for n in NAMES:
@@ -675,7 +675,7 @@ def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0266_ap
         c.execute(sec_db.rollback_0266_body())  # twice: harmless
         assert {n: c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sigs[n]]).fetchone()[0] for n in NAMES} == want
         assert {n: c.execute(acl, [sigs[n]]).fetchone()[0] for n in NAMES} == live == {n: after[n][1] for n in NAMES}
-        c.execute(MIGRATION.read_text(encoding="utf-8"))
+        c.execute(sec_db.migration_0266_body())
         assert {n: (_fold(c, sigs[n]), c.execute(acl, [sigs[n]]).fetchone()[0]) for n in NAMES} == after
         c.rollback()
 
@@ -762,8 +762,8 @@ def test_with_pg_cron_the_daily_job_is_scheduled_once_and_the_rollback_removes_i
     q = "select jobname, schedule, command from cron.job where jobname = 'nightshift-geo-carry-prune'"
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(CRON_STUB)
-        c.execute(MIGRATION.read_text(encoding="utf-8"))
-        c.execute(MIGRATION.read_text(encoding="utf-8"))  # a replay leaves one job
+        c.execute(sec_db.migration_0266_body())
+        c.execute(sec_db.migration_0266_body())  # a replay leaves one job
         assert c.execute(q).fetchall() == [("nightshift-geo-carry-prune", "23 3 * * *", "select public.creative_geo_carry_prune()")]
         c.execute(sec_db.rollback_0266_body())
         assert c.execute(q).fetchall() == []
@@ -777,7 +777,7 @@ def test_with_pg_cron_a_schedule_that_did_not_land_fails_the_file(db):
         c.execute("create or replace function cron.schedule(job_name text, schedule text, command text) returns bigint "
                   "language sql as $f$ select 0::bigint $f$")
         with pytest.raises(psycopg.Error) as e:
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert "the job nightshift-geo-carry-prune is not this file's, once" in str(e.value), str(e.value)
         c.rollback()
 
@@ -787,7 +787,7 @@ def test_without_pg_cron_it_applies_and_says_so(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.add_notice_handler(lambda d: notices.append(d.message_primary))
         assert c.execute("select to_regclass('cron.job')").fetchone()[0] is None
-        c.execute(MIGRATION.read_text(encoding="utf-8"))
+        c.execute(sec_db.migration_0266_body())
         c.rollback()
     assert any("pg_cron is not enabled, so the daily prune" in n for n in notices), notices
 
@@ -818,7 +818,7 @@ def test_drift_guard_names_a_missing_constraint_of_creative_geo_carry(db, drop):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(f"alter table public.creative_geo_carry drop constraint {drop}")
         with pytest.raises(psycopg.Error) as e:
-            c.execute(MIGRATION.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert "0266 found a table public.creative_geo_carry without this file's constraint(s)" in str(e.value) and drop in str(e.value)
         c.rollback()
 
@@ -827,10 +827,15 @@ def test_applied_statement_by_statement_it_refuses_first():
     """DB-review M1, BR-0266R2-1: the file marks its own transaction id first and its first check asks for that mark, so an apply
     that is not one transaction is refused before anything is created (whatever lock_timeout the session already had)."""
     text = MIGRATION.read_text(encoding="utf-8")
-    assert text.index("set local lock_timeout = '5s';") \
-        < text.index("select set_config('nightshift.apply_0266', txid_current()::text, true);") \
+    # BR-0266R3-1: the mark comes before the file's own begin (so psql -f's autocommit loses it and the begin's block aborts), and
+    # the file ends with its commit (a ROLLBACK after the refusal).
+    assert text.index("select set_config('nightshift.apply_0266', txid_current()::text, true);") \
+        < text.index("\nbegin;\n") \
+        < text.index("set local lock_timeout = '5s';") \
         < text.index("if current_setting('nightshift.apply_0266', true) is distinct from txid_current()::text then") \
-        < text.index("create table if not exists")
+        < text.index("create table if not exists") \
+        < text.index("\ncommit;\n")
+    assert text.count("\nbegin;\n") == 1 and text.count("\ncommit;\n") == 1
     assert "current_setting('lock_timeout')" not in text, "lock_timeout's value is not a one-transaction check (BR-0266R2-1)"
     assert "apply 0266 as one transaction" in text
 

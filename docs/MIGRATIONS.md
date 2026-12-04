@@ -3676,8 +3676,11 @@ request. A Film Studio take's job is written by the film worker (`film_take_job`
   and country checks; any policy) is refused by name (Breach BR0244-4). Grants restated and asserted (starts: authenticated;
   `film_take_job`: service_role; the gate, `workflow_advance_locked` and the four new functions: no API role). Every function is
   SECURITY DEFINER, owned by postgres, `search_path` pinned. No backslash in the file or its rollback.
-- **Apply as one transaction, as postgres.** The first check refuses when `lock_timeout` is not the file's own `5s` (applied statement
-  by statement, `SET LOCAL` does not hold). No `begin`/`commit` in the file: the lab and the apply tools run it inside their own.
+- **Apply as one transaction, as postgres** (the SQL editor, apply_migration, or `psql --single-transaction -v ON_ERROR_STOP=1`). The
+  file sets a mark to its transaction id before its own `begin;`, and its first check refuses unless the mark is that transaction's
+  (BR-0266R2-1). Under `psql -f` with its defaults the mark is committed away, the check refuses inside the `begin;` block, every
+  later statement fails and the closing `commit;` is a ROLLBACK: nothing takes effect (BR-0266R3-1). The pre-flight and the end
+  state also refuse either table with an inheritance parent or child (BR-0266R3-2, -3).
 - **Replay.** The file replays onto itself (each body is asked on its own). Re-running 0215, 0226, 0230, 0231 or 0238 after it fails
   loudly; re-running 0198, 0073 or 0208 silently puts one older body back (fails closed: the take or step is refused as before 0266):
   apply 0230 and 0266 again. `rollback_0215`, `rollback_0226`, `rollback_0230` and `rollback_0231` refuse while 0266's bodies are live (the lab's

@@ -106,10 +106,15 @@
 --   (the owner of every function and table here; the end state refuses any other owner). Applied statement by statement, the
 --   first check refuses: it asks for a mark this file sets for its own transaction id just above it, which an autocommit apply has
 --   already lost when the check runs (BR-0266R2-1: a check of lock_timeout alone was passed by a session that already had 5s).
---   No begin/commit in the file: the lab and the apply tools run it inside a transaction of their own.
+--   The mark is set BEFORE the file's own `begin;` (BR-0266R3-1): in the SQL editor, apply_migration or psql --single-transaction
+--   the statements before a BEGIN belong to the same transaction, so the mark holds; under `psql -f` with its defaults (autocommit,
+--   ON_ERROR_STOP off) the mark is committed away on its own, the guard inside the `begin;` refuses, every later statement fails
+--   in the aborted transaction and the closing `commit;` is a ROLLBACK: nothing of the file takes effect. A tool that already holds
+--   a transaction only warns at the `begin;`.
 
-set local lock_timeout = '5s';
 select set_config('nightshift.apply_0266', txid_current()::text, true);
+begin;
+set local lock_timeout = '5s';
 
 do $$
 declare
@@ -175,6 +180,11 @@ begin
                      and t.tgname <> 'creative_geo_carry_frozen') then
       raise exception '0266 found a table public.creative_geo_carry with a rule or a trigger this file never makes: read it first';
     end if;
+    -- BR-0266R3-3: the bodies read this table without ONLY, so a child (its own grants, no row security) would be read as part of it.
+    if exists (select 1 from pg_inherits i where i.inhrelid = 'public.creative_geo_carry'::regclass
+                                             or i.inhparent = 'public.creative_geo_carry'::regclass) then
+      raise exception '0266 found a table public.creative_geo_carry with an inheritance parent or child, which this file never makes: read it first';
+    end if;
   select string_agg(w.name, ', ' order by w.name) into miss
     from (values
       ('creative_geo_carry_film_segment_id_key', 'u', null::regclass, 'film_segment_id', null::text),
@@ -209,7 +219,10 @@ begin
                          and pg_get_constraintdef(k.oid) = 'CHECK (((num_nonnulls(film_take_id, workflow_run_id) = 1) AND ((workflow_run_id IS NULL) = (step_index IS NULL))))')
        or exists (select 1 from pg_rewrite w where w.ev_class = to_regclass('public.creative_geo_carry_marks'))
        or exists (select 1 from pg_trigger t where t.tgrelid = to_regclass('public.creative_geo_carry_marks') and not t.tgisinternal)
-       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))) then
+       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))
+       -- BR-0266R3-2: read without ONLY, so a child's rows would be marks.
+       or exists (select 1 from pg_inherits i where i.inhrelid = to_regclass('public.creative_geo_carry_marks')
+                                                or i.inhparent = to_regclass('public.creative_geo_carry_marks'))) then
     raise exception '0266 found a table public.creative_geo_carry_marks that is not this file''s: read it first';
   end if;
 end $$;
@@ -1651,8 +1664,10 @@ begin
        is distinct from array['id bigint true', 'film_segment_id uuid false', 'workflow_run_id uuid false', 'country text true', 'recorded_at timestamp with time zone true', 'recorded_by uuid true']
      or exists (select 1 from pg_rewrite w where w.ev_class = 'public.creative_geo_carry'::regclass)
      or exists (select 1 from pg_trigger t where t.tgrelid = 'public.creative_geo_carry'::regclass and not t.tgisinternal
-                   and t.tgname <> 'creative_geo_carry_frozen') then
-    raise exception '0266 end state: creative_geo_carry is not this file''s table (its kind, columns, a rule or a trigger)';
+                   and t.tgname <> 'creative_geo_carry_frozen')
+     or exists (select 1 from pg_inherits i where i.inhrelid = 'public.creative_geo_carry'::regclass
+                                              or i.inhparent = 'public.creative_geo_carry'::regclass) then
+    raise exception '0266 end state: creative_geo_carry is not this file''s table (its kind, columns, a rule, a trigger or inheritance)';
   end if;
   if (select relkind from pg_class where oid = to_regclass('public.creative_geo_carry_marks')) <> 'r'
        or (select array_agg(format('%s %s %s', attname, format_type(atttypid, atttypmod), attnotnull::text) order by attnum) from pg_attribute
@@ -1663,8 +1678,11 @@ begin
                          and pg_get_constraintdef(k.oid) = 'CHECK (((num_nonnulls(film_take_id, workflow_run_id) = 1) AND ((workflow_run_id IS NULL) = (step_index IS NULL))))')
        or exists (select 1 from pg_rewrite w where w.ev_class = to_regclass('public.creative_geo_carry_marks'))
        or exists (select 1 from pg_trigger t where t.tgrelid = to_regclass('public.creative_geo_carry_marks') and not t.tgisinternal)
-       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks')) then
-    raise exception '0266 end state: creative_geo_carry_marks is not this file''s table (its kind, columns, check, a rule, a trigger or a policy)';
+       or exists (select 1 from pg_policy where polrelid = to_regclass('public.creative_geo_carry_marks'))
+       -- BR-0266R3-2: read without ONLY, so a child's rows would be marks.
+       or exists (select 1 from pg_inherits i where i.inhrelid = to_regclass('public.creative_geo_carry_marks')
+                                                or i.inhparent = to_regclass('public.creative_geo_carry_marks')) then
+    raise exception '0266 end state: creative_geo_carry_marks is not this file''s table (its kind, columns, check, a rule, a trigger, a policy or inheritance)';
   end if;
   -- Dynamic, because cron.job is not there to be planned against where pg_cron is not installed. Never silent live: present, the job
   -- must be this file's, once.
@@ -1679,6 +1697,8 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+commit;
 
 -- Verify (the SQL editor, after applying; every column should read true):
 --   select

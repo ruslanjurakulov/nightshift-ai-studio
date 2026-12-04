@@ -78,7 +78,7 @@ def test_br0266_4_a_lookalike_creative_geo_carry_is_not_taken_over(db):
                   "workflow_run_id uuid, country text not null, recorded_at timestamptz not null default now(), recorded_by uuid not null)")
         c.execute("create policy anyone on public.creative_geo_carry for all using (true) with check (true)")
         try:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
             applied = True
         except psycopg.Error:
             applied = False
@@ -135,7 +135,7 @@ def test_br0266_r2_1_one_transaction_still_applies_and_rolls_back(db):
     """Control for the two above: in one transaction the file and its rollback each pass their own mark (nothing committed)."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
-        c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+        c.execute(sec_db.migration_0266_body())
         c.rollback()
 
 
@@ -150,7 +150,7 @@ def test_br0266_r2_2_a_lookalike_creative_geo_carry_marks_is_taken_over(db):
         c.execute("create table public.creative_geo_carry_marks (txid numeric, film_take_id uuid, workflow_run_id uuid, step_index bigint)")
         c.execute("create rule keep_marks as on delete to public.creative_geo_carry_marks do instead nothing")
         try:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
             applied = True
             kept = c.execute("select count(*) from pg_rules where tablename = 'creative_geo_carry_marks'").fetchone()[0]
         except psycopg.Error:
@@ -180,7 +180,7 @@ def test_br0266_r2_2_each_lookalike_trait_of_the_marks_table_is_refused(db, chan
         c.execute(_MARKS)
         c.execute(change)
         with pytest.raises(psycopg.Error) as e:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert "0266 found a table public.creative_geo_carry_marks that is not this file's" in str(e.value), e.value
         c.rollback()
 
@@ -190,7 +190,7 @@ def test_br0266_r2_2_an_exact_marks_table_is_taken(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
         c.execute(_MARKS)
-        c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+        c.execute(sec_db.migration_0266_body())
         c.rollback()
 
 
@@ -210,7 +210,7 @@ def test_br0266_r2_2_a_lookalike_creative_geo_carry_with_a_rule_trigger_or_type_
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(change)
         with pytest.raises(psycopg.Error) as e:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
         assert "0266 found a table public.creative_geo_carry " in str(e.value) and said in str(e.value), e.value
         c.rollback()
 
@@ -256,7 +256,7 @@ def test_br0266_r3_1_psql_f_with_its_defaults_applies_the_whole_file_past_the_re
     finally:
         with psycopg.connect(db.dsn, autocommit=False) as c:
             c.execute(sec_db.rollback_0266_body())
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
             c.commit()
     assert (after, table) == (before, False), (
         f"psql -f (defaults) printed the guard's refusal and applied the rest anyway: exit {out.returncode}, "
@@ -280,7 +280,7 @@ def test_br0266_r3_2_a_lookalike_marks_table_with_an_inheritance_child_reopens_b
         c.execute("create table public.lab_marks_child () inherits (public.creative_geo_carry_marks)")
         c.execute("grant insert on public.lab_marks_child to authenticated")
         try:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
             applied = True
         except psycopg.Error:
             applied = False
@@ -315,7 +315,7 @@ def test_br0266_r3_3_a_lookalike_creative_geo_carry_with_an_inheritance_child_le
         c.execute("create table public.lab_carry_child () inherits (public.creative_geo_carry)")
         c.execute("grant insert on public.lab_carry_child to authenticated")
         try:
-            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.execute(sec_db.migration_0266_body())
             applied = True
         except psycopg.Error:
             applied = False
