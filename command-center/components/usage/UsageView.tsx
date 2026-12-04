@@ -71,7 +71,7 @@ export function UsageView({
       {allowance.kind === "free" ? (
         <FreePlan summary={summary} gaps={gaps} canUpgrade={canUpgrade} />
       ) : (
-        <PlanCredits summary={summary} allowance={allowance} nowMs={nowMs} />
+        <PlanCredits summary={summary} allowance={allowance} nowMs={nowMs} canChange={canChange} />
       )}
       <div className="g4-cols">
         {showLimits && allowance.kind !== "free" && <PlanLimits summary={summary} />}
@@ -109,7 +109,12 @@ function unitOf(n: number, locale: string, forms: Parameters<typeof pluralForm>[
 
 // ── plan credits ─────────────────────────────────────────────────────────────
 
-function PlanCredits({ summary, allowance, nowMs }: { summary: UsageSummary; allowance: PlanAllowance; nowMs: number }) {
+function PlanCredits({ summary, allowance, nowMs, canChange }: {
+  summary: UsageSummary;
+  allowance: PlanAllowance;
+  nowMs: number;
+  canChange: boolean;
+}) {
   const { t, locale } = useI18n();
   const u = t.usage;
   const forms = t.shell.creditUnit;
@@ -139,7 +144,7 @@ function PlanCredits({ summary, allowance, nowMs }: { summary: UsageSummary; all
         </div>
       </div>
 
-      {allowance.kind === "period" && <Period summary={summary} allowance={allowance} nowMs={nowMs} />}
+      {allowance.kind === "period" && <Period summary={summary} allowance={allowance} nowMs={nowMs} canChange={canChange} />}
 
       {allowance.kind === "ended" && (
         <p className="text-sm leading-relaxed" role="status">
@@ -168,10 +173,12 @@ function Period({
   summary,
   allowance,
   nowMs,
+  canChange,
 }: {
   summary: UsageSummary;
   allowance: Extract<PlanAllowance, { kind: "period" }>;
   nowMs: number;
+  canChange: boolean;
 }) {
   const { t, locale } = useI18n();
   const u = t.usage;
@@ -187,13 +194,15 @@ function Period({
   const outOfPlan = allowance.left <= 0;
   const [before, after = ""] = u.plan.usedPercent.split("{pct}");
 
-  // What happens now that the period's credits are gone: said plainly, with the
-  // switch's consequence, never a bar alone.
-  let ranOut: string | null = null;
-  if (outOfPlan) {
-    const extra = summary.extra.available > 0;
-    if (summary.spendableNow > 0) ranOut = `${u.plan.usedUp} ${summary.extraEnabled && extra ? u.plan.usedUpOn : ""}`.trim();
-    else ranOut = `${u.plan.usedUp} ${summary.extraEnabled || !extra ? u.plan.usedUpNone : u.plan.usedUpOff}`;
+  const hasExtra = summary.extra.available > 0;
+  const canSpend = summary.spendableNow > 0;
+  const extraOff = hasExtra && !summary.extraEnabled;
+  const extraSettingsCanHelp = !canSpend && extraOff;
+  let nextStep: string | null = null;
+  if (!canSpend) {
+    nextStep = extraOff ? u.plan.usedUpOff : u.plan.usedUpNone;
+  } else if (hasExtra && summary.extraEnabled) {
+    nextStep = u.plan.usedUpOn;
   }
 
   return (
@@ -229,12 +238,16 @@ function Period({
         </div>
       </div>
 
-      {ranOut && (
-        <div role="status" className="flex flex-col items-start gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-warn)] p-3 text-sm leading-relaxed" data-plan-ran-out>
-          <p>{ranOut}</p>
-          {!summary.extraEnabled && summary.extra.available > 0 && (
-            <a href="#extra" className="tap-link text-[var(--color-primary)] underline underline-offset-2">
-              {u.refusal.turnOn}
+      {outOfPlan && (
+        <div className="flex min-w-0 flex-col items-start gap-2 rounded-[var(--ns-r-key)] border border-[var(--color-warn)] p-3 text-sm leading-relaxed" data-plan-ran-out>
+          <div role="status" className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <p className="font-medium">{heldN > 0 ? u.plan.noneAvailable : u.plan.usedUp}</p>
+            {nextStep && <p>{nextStep}</p>}
+            {extraSettingsCanHelp && !canChange && <p>{u.plan.askAdmin}</p>}
+          </div>
+          {extraSettingsCanHelp && canChange && (
+            <a href="#extra" className="tap-link max-w-full text-[var(--color-primary)] underline underline-offset-2 [overflow-wrap:anywhere]">
+              {u.plan.openExtra}
             </a>
           )}
         </div>
@@ -464,7 +477,7 @@ function ExtraCredits({
   const spendable = summary.spendableNow;
   const expiry = summary.extra.soonestExpiry ? fmt(u.extra.expires, { date: day(summary.extra.soonestExpiry) }) : null;
   return (
-    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
+    <section id="extra" className="panel flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId} tabIndex={-1}>
       <div className="flex flex-col gap-1.5">
         <h2 id={titleId} className="t-section">
           {u.extra.title}

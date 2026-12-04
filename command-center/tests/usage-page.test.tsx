@@ -150,6 +150,8 @@ describe("the Usage page", () => {
     });
     const html = await render();
     expect(has(html, en.usage.plan.usedUpOff)).toBe(true);
+    expect(html).toContain('href="#extra"');
+    expect(has(html, en.usage.plan.openExtra)).toBe(true);
   });
 
   it("no extra credits at all: zero is a real balance and the page says what to do", async () => {
