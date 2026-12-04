@@ -287,6 +287,10 @@ def child_command(path: Path) -> List[str]:
     return [sys.executable, str(Path(__file__).resolve()), "--child", str(path)]
 
 
+class _WriteFailed(Exception):
+    """Writing the uploaded song to the temp file failed (disk full, I/O error)."""
+
+
 #: BR-S6V-11: what a failed measurement says to the caller. The child's own words (which can name the weights cache, a path on
 #: this server) go to this service's stderr only.
 CHECK_FAILED_REMEDY = "the measurement failed on the music-check service"
@@ -582,8 +586,12 @@ def make_handler(checker: Checker, uploads: Optional[threading.BoundedSemaphore]
                 return None
             if self.path != "/check":
                 return self._send(404, {"code": "not_found"})
+            raw_length = (self.headers.get("Content-Length") or "")
             try:
-                length = int(self.headers.get("Content-Length") or "")
+                # Digits only: int() would also take "1_03" or " 103 ", which no HTTP client sends.
+                if not (raw_length.isascii() and raw_length.isdigit()):
+                    raise ValueError(raw_length)
+                length = int(raw_length)
             except ValueError:
                 self.close_connection = True
                 return self._send(411, {"code": "length_required", "remedy": "send a Content-Length"})
@@ -618,9 +626,18 @@ def make_handler(checker: Checker, uploads: Optional[threading.BoundedSemaphore]
                             chunk = self.rfile.read1(min(left, 1 << 20))
                             if not chunk:
                                 break
-                            fh.write(chunk)
+                            try:
+                                fh.write(chunk)
+                            except OSError as e:
+                                # A full or failing disk is the service's fault, not a slow upload: "send it again" is the
+                                # wrong remedy (rule 6).
+                                raise _WriteFailed() from e
                             left -= len(chunk)
                     self.connection.settimeout(sock_timeout)
+                except _WriteFailed as e:
+                    self.close_connection = True
+                    _log("check_failed", error=type(e.__cause__).__name__)
+                    return self._send(500, {"code": "check_failed", "remedy": CHECK_FAILED_REMEDY})
                 except (OSError, socket.timeout):
                     self.close_connection = True
                     return self._send(408, {"code": "upload_timeout",

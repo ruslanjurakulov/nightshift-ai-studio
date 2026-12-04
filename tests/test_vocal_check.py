@@ -1426,3 +1426,51 @@ class ProbeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StrictUploadTests(unittest.TestCase):
+    """Lens round-3 nits: an odd Content-Length is refused, and a disk that fails mid-upload is the service's fault (500), not
+    a stalled upload the worker should resend (408)."""
+
+    def setUp(self):
+        self.checker = srv.Checker(run=lambda p: self.fail("measured"), memory=lambda: None)
+        self.httpd = _service(self.checker)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.port = self.httpd.server_address[1]
+        self.auth = b"Authorization: " + vc.auth_header(TOKEN).encode() + b"\r\n"
+
+    def _post(self, length: bytes, body: bytes) -> bytes:
+        return _raw(self.port, b"POST /check HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + self.auth
+                    + b"Content-Length: " + length + b"\r\n\r\n" + body)
+
+    def test_a_content_length_that_is_not_plain_digits_is_refused_before_the_body(self):
+        for length in (b"1_03", b"+103", b"0x67", b"\xd9\xa1\xd9\xa0\xd9\xa3"):
+            with self.subTest(length=length):
+                out = self._post(length, b"x" * 103)
+                self.assertIn(b" 411 ", out.split(b"\r\n", 1)[0])
+                self.assertIn(b"length_required", out)
+
+    def test_a_disk_that_fails_while_the_song_is_written_is_check_failed_not_send_it_again(self):
+        class Full:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def write(self, data):
+                raise OSError(28, "No space left on device")
+
+        with mock.patch.object(srv, "open", create=True, side_effect=lambda *a, **k: Full()):
+            out = self._post(b"103", b"x" * 103)
+        self.assertIn(b" 500 ", out.split(b"\r\n", 1)[0])
+        self.assertIn(b"check_failed", out)
+        self.assertNotIn(b"upload_timeout", out)
+        self.assertNotIn(b"No space", out)
+
+    def test_the_token_remedy_names_the_characters_it_accepts(self):
+        with self.assertRaises(ValueError) as caught:
+            vc.checked_token("!" * 64)
+        self.assertIn("letters, digits", str(caught.exception))
+        self.assertNotIn("!" * 8, str(caught.exception))

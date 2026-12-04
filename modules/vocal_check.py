@@ -167,7 +167,8 @@ MIN_TOKEN_CHARS = 32
 #: Characters a header value carries as is (hex and base64 both fit), so a token is never re-encoded on the way.
 _TOKEN_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/=")
 TOKEN_REMEDY = (f"{TOKEN_ENV} must be set, on the music-check service and on the creative worker, to the same random value of at "
-                f"least {MIN_TOKEN_CHARS} characters (generate it on the server: openssl rand -hex 32)")
+                f"least {MIN_TOKEN_CHARS} characters, using only letters, digits and - . _ ~ + / = (generate it on the server: "
+                f"openssl rand -hex 32)")
 #: One 3-minute song took 17 to 27 s of UMX and 5.6 to 7.2 s of PANNs on a 2-core runner, plus a model load per song (the child
 #: process). The creative worker runs up to 4 jobs at once and the service checks one song at a time, so a song may first wait
 #: for three others: 900 s covers four songs of about a minute each with a margin of more than three times.
