@@ -219,8 +219,12 @@ def _clean_words(words: Sequence[Mapping], skipped: Optional[List[dict]] = None)
     for w in words:
         text = str(w.get("word") or w.get("text") or "").strip() if isinstance(w, Mapping) else ""
         try:
+            # A bool is not a time (float(True) is 1.0), and a JSON integer too large for a float raises
+            # OverflowError: both are untimed words to drop by name, never a crash of the paid film (Probe on #1270).
+            if any(isinstance(w[k], bool) for k in ("start", "end")):
+                raise TypeError("bool time")
             a, b = float(w["start"]), float(w["end"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             if skipped is not None:
                 skipped.append(_drop(text, None, None, "missing_timing"))
             continue
@@ -271,7 +275,8 @@ def cues_from_words(words: Sequence[Mapping], segments: Sequence[Mapping], max_c
 
         def flush():
             if cur:
-                cues.append({"start_s": round(max(cur[0][0], sa), 3), "end_s": round(min(cur[-1][1], sb), 3),
+                # The latest end, not the last word's: a long word started earlier must not vanish early.
+                cues.append({"start_s": round(max(cur[0][0], sa), 3), "end_s": round(min(max(x[1] for x in cur), sb), 3),
                              "text": " ".join(t for _a, _b, t in cur)})
                 cur.clear()
 
@@ -284,6 +289,12 @@ def cues_from_words(words: Sequence[Mapping], segments: Sequence[Mapping], max_c
             if _SENTENCE_END.search(text):
                 flush()
         flush()
+    # Whisper's words can overlap, so a cue can run past the next cue's start; the render would stack both lines.
+    # One cue on screen at a time: an earlier cue ends where the next begins.
+    cues.sort(key=lambda c: (c["start_s"], c["end_s"]))
+    for cur_cue, nxt in zip(cues, cues[1:]):
+        if cur_cue["end_s"] > nxt["start_s"]:
+            cur_cue["end_s"] = nxt["start_s"]
     return [c for c in cues if c["end_s"] > c["start_s"]]
 
 
