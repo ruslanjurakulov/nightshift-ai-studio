@@ -126,6 +126,25 @@ const labels: ChatLabels = {
   disclaimer: "Nothing starts",
 };
 
+describe("the conversation region", () => {
+  afterEach(cleanup);
+  it("allows Tab to reach the contained conversation before it has message controls", () => {
+    const props = {
+      labels, turns: [], pending: false, pendingQuestion: null, maxLength: 2000, counterFrom: 1800,
+      inputId: "x-input", onSend: async () => true, onNewChat: () => {},
+    };
+    const view = render(<ChatShell {...props} contained />);
+    const thread = view.getByRole("region", { name: labels.ai });
+    expect(thread.getAttribute("tabindex")).toBe("0");
+    expect(thread.classList.contains("scroll-focus")).toBe(true);
+    thread.focus();
+    expect(document.activeElement).toBe(thread);
+
+    view.rerender(<ChatShell {...props} />);
+    expect(thread.hasAttribute("tabindex")).toBe(false);
+  });
+});
+
 describe("the box's height", () => {
   afterEach(cleanup);
   it("follows the placeholder: an empty box shrinks back when a long placeholder is replaced by a short one", () => {
