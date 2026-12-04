@@ -134,7 +134,13 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
               { label: d.net, count: metrics.net },
               { label: d.providerSpend, count: metrics.spend === null || metrics.spend === 0 ? metrics.spend : -metrics.spend },
             ]}
-            featured={{ label: d.grossProfit, count: metrics.profit, tone: profitTone }}
+            featured={{
+              label: d.grossProfit,
+              count: metrics.profit,
+              tone: profitTone,
+              // A narrow card can move the currency to the next line without splitting the amount.
+              format: (value) => money(value).replace(/\u00a0(USD|\$)$/, " $1"),
+            }}
             link={{ href: `/owner/revenue?period=${range}`, label: c.sections.revenue.title }}
           />
         </div>
