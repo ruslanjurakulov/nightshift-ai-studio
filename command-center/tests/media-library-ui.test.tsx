@@ -234,7 +234,7 @@ describe("chips, search, sort", () => {
     expect(screen.getByText(tm.folders.searching)).toBeTruthy();
     expect(screen.queryByText(tm.noMatches)).toBeNull();
     expect(screen.queryByRole("button", { name: tm.showAll })).toBeNull();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.readFailed));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tm.listReadFailed));
 
     fireEvent.change(search, { target: { value: "intro" } });
     expect(screen.queryByRole("alert")).toBeNull();
