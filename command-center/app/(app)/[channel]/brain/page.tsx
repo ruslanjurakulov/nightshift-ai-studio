@@ -1,14 +1,22 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { Brain, Radio, Telescope } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
 import { getOrgContext } from "@/lib/orgs-server";
 import { getDictionary } from "@/lib/i18n/server";
 import { readBrainFacts } from "@/lib/server/brain-facts";
-import { BrainDashboard } from "@/components/brain/BrainDashboard";
+import { BrainDashboard, BrainProjectCard } from "@/components/brain/BrainDashboard";
 import { readBrainChannel } from "@/lib/server/brain-channel";
-import { getChannelScope } from "@/lib/channels-server";
+import { ALL_CHANNELS, channelPath, inSelection, selectionSlug, type ChannelScope } from "@/lib/channels";
+import { getChannelContext } from "@/lib/channels-server";
 import { resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { atLeast } from "@/lib/auth/roles-shared";
+import { readBrainProject } from "@/lib/server/brain-project";
+import { aiChatEnv, aiChatOpenFor } from "@/lib/brain/flag";
+import { CHANNEL_RESEARCH_STUDIO } from "@/lib/brain/research-starter";
+import "@/components/brain/brain-dashboard.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -28,25 +36,68 @@ export default async function BrainPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t } = await getDictionary();
   const td = t.brainDash;
-  const header = <PageHeader icon="brain" title={td.title} subtitle={td.subtitle} />;
+  const header = { icon: "brain" as const, title: td.title, subtitle: td.subtitle };
   const org = await getOrgContext();
   if (!org.supported || !org.current) {
     return (
       <div className="rhythm ns-open">
-        {header}
+        <PageHeader {...header} />
         <div className="panel p-5 text-sm text-[var(--color-muted)]">{org.supported ? td.noOrg : t.org.notMigrated}</div>
       </div>
     );
   }
-  const [read, channel, role] = await Promise.all([
+  const context = getChannelContext();
+  const [read, channel, role, { selection, slug, scope, channels }] = await Promise.all([
     readBrainFacts(org.current.id),
-    getChannelScope().then(readBrainChannel),
+    context.then(({ scope }) => readBrainChannel(scope)),
     resolveCurrentOrgRole(),
+    context,
   ]);
+  const canEdit = atLeast(role, "editor");
+  const monitoredChannel = channel.state === "ok"
+    && inSelection(channel.channelId, scope)
+    && channels.some((c) => c.channel_id === channel.channelId && c.org_id === org.current?.id)
+    ? selectionSlug(channel.channelId, channels)
+    : null;
+  const researchHref = monitoredChannel && canEdit && aiChatOpenFor(org.current.id, aiChatEnv())
+    ? channelPath(monitoredChannel, CHANNEL_RESEARCH_STUDIO)
+    : null;
+  const researchChannel = selection === ALL_CHANNELS ? monitoredChannel : slug;
   return (
-    <div className="rhythm ns-open">
-      {header}
-      <BrainDashboard read={read} channel={channel} renderedAt={new Date().toISOString()} canRefresh={atLeast(role, "editor")} />
+    <div className="brain-hub">
+      <header className="brain-header">
+        <div className="brain-heading">
+          <span className="brain-icon" aria-hidden><Brain size={25} /></span>
+          <div><h1>{td.title}</h1><p>{td.subtitle}</p></div>
+        </div>
+        <div className="brain-actions">
+          <Link href={channelPath(slug, "/channels")} className="btn-quiet min-h-11 text-sm no-underline">
+            <Radio size={16} aria-hidden />{t.nav.channels}
+          </Link>
+          {researchChannel && (
+            <Link href={channelPath(researchChannel, "/research")} className="btn-quiet min-h-11 text-sm no-underline">
+              <Telescope size={16} aria-hidden />{t.nav.research}
+            </Link>
+          )}
+        </div>
+      </header>
+      <BrainDashboard
+        read={read}
+        channel={channel}
+        renderedAt={new Date().toISOString()}
+        canRefresh={canEdit}
+        researchHref={researchHref}
+        activeProject={(
+          <Suspense key={`${org.current.id}:${scope.selection}`} fallback={null}>
+            <WorkspaceProject orgId={org.current.id} scope={scope} />
+          </Suspense>
+        )}
+      />
     </div>
   );
+}
+
+async function WorkspaceProject({ orgId, scope }: { orgId: string; scope: ChannelScope }) {
+  const read = await readBrainProject(orgId, scope);
+  return <BrainProjectCard read={read} />;
 }

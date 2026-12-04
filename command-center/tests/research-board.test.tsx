@@ -73,7 +73,48 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("AI planning from research", () => {
+  it("links each section with evidence to its own editable draft in the same channel", () => {
+    show(props({
+      canPlanWithAI: true,
+      competitors: parsePanel(answer("ok", { competitors: [{ id: "rival", status: "resolved",
+        channel: { youtube_channel_id: UC, title: "Rival", video_count: 3 }, videos: [] }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 18 }, { source: "nightshift" }), parseThemes),
+    }));
+    const sections = { "research-own": "channel-analytics", "research-competitors": "competitor-research", "research-themes": "audience-themes" };
+    for (const [section, starter] of Object.entries(sections)) {
+      const link = within(screen.getByTestId(section)).getByRole("link", { name: /Plan with AI/ });
+      expect(link.getAttribute("href")).toBe(`/chronos/studio?ai=new&starter=${starter}`);
+    }
+    expect(within(screen.getByTestId("research-topic")).queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no starter for unavailable analytics, unresolved competitors, or a zero-comment sample", () => {
+    show(props({
+      canPlanWithAI: true,
+      own: unreadPanel(false),
+      competitors: parsePanel(answer("refreshing", { competitors: [{ id: "pending", status: "pending" }] }), parseCompetitors),
+      themes: parsePanel(answer("ok", { total_comments: 0 }), parseThemes),
+    }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+
+  it("offers no planning action when the server has not enabled it for this viewer", () => {
+    show(props({ canEdit: false, canPlanWithAI: false }));
+    expect(screen.queryByRole("link", { name: /Plan with AI/ })).toBeNull();
+  });
+});
+
 describe("numbers as YouTube reported them", () => {
+  it("keeps stable fragment targets for all three AI answer sources", () => {
+    show(props());
+    for (const id of ["research-own", "research-competitors", "research-themes"]) {
+      const section = screen.getByTestId(id);
+      expect(section.id).toBe(id);
+      expect(section.getAttribute("tabindex")).toBe("-1");
+    }
+  });
+
   it("draws raw counts, hidden as hidden, unknown as not reported, and when they were fetched", () => {
     show(props());
     const own = screen.getByTestId("research-own");
@@ -229,6 +270,17 @@ describe("refresh and topic search", () => {
     fireEvent.change(screen.getByLabelText(en.topic.label), { target: { value: "deep sea" } });
     fireEvent.click(screen.getByRole("button", { name: en.topic.search }));
     await waitFor(() => expect(screen.getByText(en.errors.daily_limit)).toBeTruthy());
+  });
+
+  it("preserves a return to the conversation when searching for another topic", async () => {
+    const conversation = "aaaaaaaa-0000-4000-8000-000000000001";
+    vi.stubGlobal("fetch", vi.fn(() => json({ ok: true, status: "queued" })));
+    show(props({ conversation }));
+    fireEvent.change(screen.getByLabelText(en.topic.label), { target: { value: "deep sea" } });
+    fireEvent.click(screen.getByRole("button", { name: en.topic.search }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(
+      `/chronos/research?topic=deep+sea&conversation=${conversation}`, { scroll: false },
+    ));
   });
 
   it("topic results keep YouTube's order and link the channel on YouTube", () => {

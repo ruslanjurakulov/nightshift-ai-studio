@@ -4,7 +4,7 @@
  * What broke (owner's report, 2026-11-20, /all-channels/studio at 1920 px): the project switcher's menu (.cv-pop, inside the bar)
  * opened under the rail, and its first ~50 px were hidden ("nvas", "neline", "deos"). Both the bar and the rail are sticky, so
  * each is its own stacking context; the menu's z-index only counts inside the bar. At equal z-index the later element in the
- * page wins, and in the owner's frame the rail comes after the bar (app/(app)/layout.tsx: {header}, then <SideNav operator />).
+ * page wins, and in the owner's frame SideNav comes after the header.
  *
  * Measured with the built CSS in Chromium before the fix: elementFromPoint at the menu's first item returned .cv-rail at 1440
  * and 1920 px, with or without html.ds-skin. These tests pin both halves of the cause, so a change to either fails here.
@@ -14,7 +14,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
-const css = readFileSync(path.join(root, "components/studio-canvas/studio-canvas.css"), "utf8");
+const shellSheet = "components/shell/studio-appbar.css";
+const css = [shellSheet, "components/studio-canvas/studio-canvas.css"]
+  .map((sheet) => readFileSync(path.join(root, sheet), "utf8")).join("\n");
 
 /** The declarations of the first top-level rule whose selector is exactly `sel`. */
 function rule(sel: string): Record<string, string> {
@@ -30,6 +32,16 @@ function rule(sel: string): Record<string, string> {
 }
 
 describe("the Studio bar's menu is never drawn under the rail", () => {
+  it("loads the bar layout with the shell while the Studio route is pending", () => {
+    const header = readFileSync(path.join(root, "components/Header.tsx"), "utf8");
+    expect(header).toContain('import "./shell/studio-appbar.css"');
+    const shell = readFileSync(path.join(root, shellSheet), "utf8");
+    for (const selector of [".cv-appbar", ".cv-appbar-tools"]) {
+      expect(shell).toContain(selector + " {");
+      expect(rule(selector).display).toBe("flex");
+    }
+  });
+
   it("the bar's z-index is above the rail's (both are sticky, so a tie goes to the rail)", () => {
     const bar = rule(".cv-appbar");
     const rail = rule(".cv-rail");
@@ -48,7 +60,7 @@ describe("the Studio bar's menu is never drawn under the rail", () => {
     const layout = readFileSync(path.join(root, "app/(app)/layout.tsx"), "utf8");
     const frame = layout.slice(layout.indexOf("{frame ? ("));
     expect(frame.indexOf("{header}")).toBeGreaterThan(-1);
-    expect(frame.indexOf("<SideNav operator />")).toBeGreaterThan(frame.indexOf("{header}"));
+    expect(frame.search(/<SideNav\s+operator\b/)).toBeGreaterThan(frame.indexOf("{header}"));
   });
 });
 
