@@ -47,6 +47,12 @@
 .brain-heading > div { min-width: 0; }
 .brain-hub .btn-quiet { max-width: 100%; white-space: normal; }
 .brain-hub .btn-quiet > svg { flex: none; }
+.brain-project-action.btn-quiet {
+  gap: 8px;
+  padding: 6px 12px;
+  line-height: 1.35;
+  text-align: center;
+}
 .brain-header h1 {
   margin: 0;
   font-size: clamp(1.5rem, 2.8vw, 2.4rem);
