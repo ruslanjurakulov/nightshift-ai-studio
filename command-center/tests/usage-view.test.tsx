@@ -159,6 +159,35 @@ describe("what the page offers", () => {
     expect(hrefs()).toEqual([]);
   });
 
+  it("asks a workspace administrator when plan credits are reserved and a viewer cannot enable packs", () => {
+    const t = dictionaries.en.usage.plan;
+    view("en", {
+      canChange: false,
+      summary: summary({
+        extra_enabled: false,
+        spendable_now: 0,
+        plan_credits: { granted: 2000, spent: 1750, held: 250, left: 0, period_start: day(-9), period_end: day(21) },
+      }),
+    });
+    expect(screen.getByText(t.noneAvailable)).toBeTruthy();
+    expect(screen.getByText(t.askAdmin)).toBeTruthy();
+    expect(screen.queryByText(t.usedUp)).toBeNull();
+    expect(screen.queryByRole("link", { name: t.openExtra })).toBeNull();
+  });
+
+  it("leaves extra credit settings optional when bonus credits can fund the next run", () => {
+    const t = dictionaries.en.usage.plan;
+    view("en", {
+      summary: summary({
+        extra_enabled: false,
+        spendable_now: 100,
+        plan_credits: { granted: 2000, spent: 2000, held: 0, left: 0, period_start: day(-9), period_end: day(21) },
+      }),
+    });
+    expect(screen.getByText(t.usedUp)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: t.openExtra })).toBeNull();
+  });
+
   it("the meters are real meters with a spoken reading", () => {
     view("en");
     const meters = screen.getAllByRole("meter");

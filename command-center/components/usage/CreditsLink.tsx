@@ -10,9 +10,9 @@ export function CreditsLink() {
   const { t } = useI18n();
   const path = useChannelPath();
   return (
-    <Link href={path("/credits")} className="btn-quiet text-sm">
-      {t.usage.openCredits}
-      <ArrowUpRight className="size-3.5" aria-hidden />
+    <Link href={path("/credits")} className="btn-quiet min-w-0 max-w-full text-sm">
+      <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{t.usage.openCredits}</span>
+      <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
     </Link>
   );
 }
