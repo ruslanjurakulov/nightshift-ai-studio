@@ -122,6 +122,10 @@ export interface AssemblyReasonWords {
   remedyOurs: string;
   /** A cause on our side that charged nothing: the draft can be started again, and support if it repeats. */
   remedyOursDraft: string;
+  /** A draft whose reason this build does not know (or none was recorded): nothing is named, so only "start again, then support". */
+  remedyDraftUnknown: string;
+  /** film_studio_off on a draft: nothing was made, and only support can switch it back on. */
+  remedyOffDraft: string;
 }
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
@@ -134,7 +138,7 @@ const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
 const OUR_SIDE = new Set([
   "assembly_failed", "assembly_unavailable", "assembly_not_enabled", "assembly_crashed", "film_unavailable", "film_studio_off",
   "disk_low", "store_failed", "render_failed", "render_timed_out", "render_degraded", "output_mismatch", "sound_mix_failed", "mix_silent",
-  "review_copy_missing", "review_copy_too_large", "captions_unavailable", "asset_unprobed",
+  "review_copy_missing", "review_copy_too_large", "captions_failed", "captions_unavailable", "asset_unprobed",
   "deadline", "incomplete", "worker_unavailable", "worker_lost", "hold_expired",
 ]);
 
@@ -144,10 +148,40 @@ const OUR_SIDE = new Set([
  * re-run have no route), so "start again" is offered only on a draft, where Start works.
  */
 function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords): string {
-  if (reason === "film_studio_off") return w.remedyOurs;
+  if (reason === "film_studio_off") return on === "draft" ? w.remedyOffDraft : w.remedyOurs;
   const ours = reason !== null && OUR_SIDE.has(reason);
-  if (on === "draft") return ours ? w.remedyOursDraft : w.remedyDraft;
+  if (on === "draft") return reason === null ? w.remedyDraftUnknown : ours ? w.remedyOursDraft : w.remedyDraft;
   return ours ? w.remedyOurs : w.remedyPaused;
+}
+
+/** The live view's take-failure words: `errors` (cause and remedy) and `errorCauses` (cause only), keyed by film_takes.error_code. */
+export interface TakeFailureWords {
+  errors: Record<string, string>;
+  errorCauses: Record<string, string>;
+  failedGeneric: string;
+  failedNoCode: string;
+  remedyGeneric: string;
+  fmt: (s: string, v: Record<string, string | number>) => string;
+  assembly: AssemblyReasonWords;
+}
+
+/** Take error codes whose cause is on our side: on a paused project the remedy is support, not a new project. */
+const TAKE_OURS = new Set(["auth", "worker_lost", "film_studio_off", "assembly_unavailable", "assembly_failed"]);
+
+/**
+ * A failed step's reason and remedy on a film in `filmStatus`. `errors` carry their own remedy ("Try again", "start again", "pick
+ * another voice"), which is true while the project can still be edited and started. A PAUSED project can be neither (start_film and
+ * save_film refuse it, and resume has no route yet), so there the cause stands alone and the remedy is what works today: a new
+ * project, or support for a cause on our side (Lens on #1284). Unknown codes are named as stored, never guessed (rule 5).
+ */
+export function takeFailureText(code: string | null, filmStatus: string | null | undefined, w: TakeFailureWords): { reason: string; remedy: string | null } {
+  const unknown = code ? w.fmt(w.failedGeneric, { code }) : w.failedNoCode;
+  if (filmStatus === "paused") {
+    const cause = code !== null && has(w.errorCauses, code) ? w.errorCauses[code] : unknown;
+    return { reason: cause, remedy: code !== null && TAKE_OURS.has(code) ? w.assembly.remedyOurs : w.assembly.remedyPaused };
+  }
+  if (code !== null && has(w.errors, code)) return { reason: w.errors[code], remedy: null };
+  return { reason: unknown, remedy: w.remedyGeneric };
 }
 
 /**

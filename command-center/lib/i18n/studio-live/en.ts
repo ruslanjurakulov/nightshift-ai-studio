@@ -150,6 +150,7 @@ export const studioLiveEn = {
         store_failed: "The final video could not be saved to your library.",
         narration_missing: "The narration was missing when the scenes were put together.",
         captions_failed: "The captions for the final video could not be made.",
+        captions_no_speech: "The captions could not be made: no word of the narration was heard where it speaks. Making it again from the same narration hears the same.",
         disk_low: "The server ran out of room while putting the video together.",
         review_copy_missing: "The review copy of the final video was not made.",
         review_copy_too_large: "The review copy of the final video was too large to keep.",
@@ -174,6 +175,8 @@ export const studioLiveEn = {
       remedyDraft: "Nothing was charged. Change what is named above, then start the project again.",
       remedyOurs: "This is on our side, not yours: contact support. What was made stays in your library.",
       remedyOursDraft: "This was on our side, and nothing was charged. You can start the project again; if it stops the same way, contact support.",
+      remedyDraftUnknown: "Nothing was charged. You can start the project again; if it stops the same way, contact support.",
+      remedyOffDraft: "Nothing was charged. Only support can switch projects back on for this workspace: contact support.",
     },
     master: {
       name: "Final video",
@@ -400,6 +403,27 @@ export const studioLiveEn = {
     worker_lost: "Our worker stopped while this step was running. Nothing was charged for it; start again.",
     film_studio_off: "Projects were switched off during the run. Nothing for you to do; contact support.",
     assembly_unavailable: "The assembly could not run on the server. Nothing for you to change; contact support.",
+  } as Record<string, string>,
+  // The same failures without their remedy: on a PAUSED project nothing can be tried again, edited or started from the
+  // Studio (start_film refuses it; resume has no route yet), so the screen pairs the cause with lane.assembly's paused remedy.
+  errorCauses: {
+    music_missing: "The chosen music is no longer in your library.",
+    first_frame_missing: "The picture this scene starts from is no longer in your library.",
+    assembly_failed: "The scenes could not be put together into one video.",
+    auth: "The generation service refused our access.",
+    quota: "The generation service was out of capacity for us.",
+    plan_required: "This voice or model is not available on our current service plan.",
+    rate_limited: "Too many requests at once, even after its own retry.",
+    bad_request: "The service refused this shot's settings.",
+    voice_not_found: "The chosen voice no longer exists.",
+    moderated: "The service declined this shot's content.",
+    provider_error: "The service failed while making this shot.",
+    timeout: "The service did not finish in time.",
+    too_short: "The clip came back shorter than planned.",
+    no_output: "The service answered without a file.",
+    worker_lost: "Our worker stopped while this step was running. Nothing was charged for it.",
+    film_studio_off: "Projects were switched off during the run.",
+    assembly_unavailable: "The assembly could not run on the server.",
   } as Record<string, string>,
 };
 

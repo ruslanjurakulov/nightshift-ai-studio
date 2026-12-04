@@ -89,6 +89,8 @@ export interface LiveGraph {
   runError?: string | null;
   /** Every step is done, failed, skipped, stopped or not in the plan: polling can stop. */
   settled: boolean;
+  /** A film's films.status, so a failed step's remedy is one that works on it (a paused film cannot be tried again). */
+  filmStatus?: string;
   /** A channel run's live facts next to its (possibly lagging) stages: undefined = not asked, null = asked and not known. */
   workflow?: WorkflowStatus | null;
   hold?: HoldStatus | null;
@@ -651,7 +653,7 @@ export function filmGraph(r: FilmReading): LiveGraph {
 
   const settled = ["ready", "failed", "cancelled", "archived"].includes(fs) && nodes.every((n) => TERMINAL.has(n.status) || n.status === "unknown");
   const sceneNo = new Map(scenes.map((s, i) => [s.id, i + 1]));
-  return { nodes, edges, settled, activity: r.rawEvents ? filmActivity(r.rawEvents, sceneNo) : r.rawEvents === null ? null : undefined };
+  return { nodes, edges, settled, filmStatus: fs, activity: r.rawEvents ? filmActivity(r.rawEvents, sceneNo) : r.rawEvents === null ? null : undefined };
 }
 
 /* ------------------------------------------------------------------ runs ------------------------------------------------------ */

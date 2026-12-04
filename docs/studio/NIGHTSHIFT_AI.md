@@ -630,7 +630,14 @@ The live view (`command-center/lib/studio/liveLaneRows.ts` `stopReasonText`, `li
 (Probe, S4: a film paused by `film_studio_off`, `deadline` or `takes_failed` showed only "Not reached" steps). The stored word is
 never shown; a word this build does not know reads "The run stopped, and its reason is not one this screen knows", never a guess.
 "Ours" below is the screen's "this is on our side: contact support"; "new project" is the paused-film remedy above (on a draft:
-start it again).
+start it again). On a draft, a reason this build does not know (or none recorded) reads "nothing was charged; start it again, and
+contact support if it stops the same way", since nothing is named to change; `film_studio_off` on a draft says nothing was charged
+and only support can switch it back on.
+
+A failed **take** on a paused project is shown the same way: its cause without the "Try again" / "start again" / "pick another"
+that `studioLive.errors` carries (true only while the project can be edited and started), followed by the paused remedy, or
+support for a cause on our side (`auth`, `worker_lost`, `film_studio_off`, `assembly_unavailable`, `assembly_failed`)
+(`liveLaneRows.ts` `takeFailureText`, `studioLive.errorCauses`).
 
 **Settle words** (`modules/film_orchestrator.py`, and 0171's sweep and claim):
 
@@ -657,7 +664,8 @@ Every one leaves the film `paused` (its takes were charged), so "assemble again"
 | `film_unavailable` | The film row is gone or belongs to another workspace. | Contact support. |
 | `narration_missing` | Scenes have narration but no narration take completed. | New project. |
 | `captions_unavailable` | The Whisper model is not on the worker. | Ours: contact support (rebuild the worker image). A re-run alone does not help. |
-| `captions_failed` | The captions could not be timed. A transient cause (the worker was overloaded, out of memory, or the child failed) may pass on a re-run, which has no route yet. **No word inside the narration's spoken segments** (every word zero-length, empty or in a silence) is not transient: Whisper runs at temperature 0, so the same file gives the same words. Such a transcription is never cached and a cached one is transcribed once more (`cached_words(usable=…)`), so it cannot pin the failure for the cache's 14 days; the detail names what was dropped and says a re-run cannot fix it. | New project (a new narration), or with `captions_mode` `none` (save_film's key; no screen sets it yet). |
+| `captions_failed` | The captions could not be timed for a cause that may be transient: the worker was overloaded or out of memory, or the transcription child failed. A re-run may cure it (0215's `film_assembly_retryable` lists it), but the re-run has no route yet, so the worker's detail says "contact support; the assembly can only be repeated once its re-run exists" (never "start the film again"). | Ours: contact support. |
+| `captions_no_speech` | **No word inside the narration's spoken segments**: Whisper heard nothing, or every word is zero-length, empty or in a silence. Not transient: Whisper runs at temperature 0, so the same file gives the same words, and a resume carries the made narration. Its own word (not `captions_failed`) so a re-run is never offered for it: 0171 checks a settle reason only by its shape, and `film_assembly_retryable` answers a word it does not list as not retryable (`assembly_not_retryable`; pinned in `tests/security/test_sec_film_resume_0215.py`). Such a transcription is never cached, and a cached one is transcribed once more (`cached_words(usable=…)`), so it cannot pin the failure for the cache's 14 days. The detail names what was dropped. | New project (a new narration), or with `captions_mode` `none` (save_film's key; no screen sets it yet). |
 | `disk_low` | Less free space than the render needs. | Ours: contact support. |
 | `asset_unavailable` | A clip, the narration or the music is gone from the library, or the narration is not a known audio type. | New project (do not delete a running project's files). |
 | `render_timed_out`, `render_failed`, `render_degraded`, `output_mismatch` | The render failed, was too slow, fell to a second lossy generation, or came out wrong. | Ours: contact support. |
@@ -669,7 +677,7 @@ Every one leaves the film `paused` (its takes were charged), so "assemble again"
 
 **Dropped caption words** (`modules/film_assembly.DROP_REASONS`) are not pause reasons: `outside_speech`, `non_finite`,
 `zero_length`, `empty` and `missing_timing` name each word left out of the captions, on the master's provenance and in the
-outcome's detail. A film is never failed for some of them; it fails `captions_failed` only when **no** word is left (above).
+outcome's detail. A film is never failed for some of them; it fails `captions_no_speech` only when **no** word is left (above).
 
 ### `film_events.event`
 
@@ -811,7 +819,8 @@ Each of these fails the assembly at 0, by name, with the remedy in `detail`. A s
 - every `film_timeline` refusal (`missing_take`, `take_failed`, `asset_unavailable`, `continuity_broken`,
   `aspect_mismatch`, `too_many_audio_clips`, `film_too_long`, …);
 - `narration_missing`;
-- `captions_failed` (captions were asked for and could not be timed);
+- `captions_failed` (captions were asked for and could not be timed, for a cause a re-run may cure);
+- `captions_no_speech` (no word of the narration lands in its speech: the same file repeats it, so it is never retryable);
 - `captions_unavailable`: captions were asked for and the Whisper model is not on this worker (`NIGHTSHIFT_WHISPER_DIR`
   unset, `base.pt` missing, unreadable or not the real checkpoint). The model is never downloaded at run time, and a retry
   does not help: rebuild the worker image (Dockerfile.worker bakes it), or set captions to none. Today this is found

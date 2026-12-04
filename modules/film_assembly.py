@@ -125,9 +125,12 @@ ID_CHUNK = 50
 ENABLE_ENV = "NIGHTSHIFT_FILM_ASSEMBLY"
 
 #: The machine words this module fails an assembly with (film_timeline's own refusals pass through as
-#: they are, so the canvas shows the same word the cut used).
+#: they are, so the canvas shows the same word the cut used). ``captions_no_speech`` is its own word, not ``captions_failed``:
+#: no word of the narration lands in its speech, which the same file repeats on every attempt, so a paid re-run (0215's
+#: rerun_film_assembly retries captions_failed) must not be offered for it. 0171 constrains a settle reason only by its shape
+#: (^[a-z][a-z0-9_]{0,63}$), and 0215/0236's film_assembly_retryable answers a word it does not list as not retryable.
 REASONS = ("assembly_not_enabled", "not_running", "lease_lost", "film_unavailable", "narration_missing",
-           "captions_failed", "captions_unavailable", "disk_low", "asset_unavailable", "render_timed_out", "render_failed",
+           "captions_failed", "captions_no_speech", "captions_unavailable", "disk_low", "asset_unavailable", "render_timed_out", "render_failed",
            "render_degraded", "output_mismatch", "store_failed", "review_copy_missing", "review_copy_too_large",
            "assembly_crashed", "sound_mix_failed", "mix_silent") + ft.REASONS
 
@@ -314,17 +317,19 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 #: How much of the child's stderr reaches the log: enough for Python's last traceback line and whisper's message.
 _STDERR_TAIL_BYTES = 600
 
-#: captions_failed when no word lands in the narration's speech. Assembling the same narration again hears the same words.
+#: captions_no_speech: no word lands in the narration's speech. Assembling the same narration again hears the same words.
 #: A resume carries the made narration take, so only a new narration file (a new project) or captions_mode 'none' (no screen
 #: sets it yet: save_film's key, docs/studio/NIGHTSHIFT_AI.md "Film pause reasons and their remedies") changes the outcome.
 NO_TIMED_WORDS_REMEDY = ("assembling this narration again hears the same words, so a re-run cannot fix it: listen to the "
                          "narration, then make the film as a new project (a new narration), or with captions_mode none")
 CAPTIONS_UNAVAILABLE_REMEDY = ("the captions model is not installed on this worker: rebuild the worker image "
                                "(Dockerfile.worker bakes it), or set captions to none")
-#: Until S2's assembly-only re-run exists (0221), the one thing a person can do after a failed assembly is to start
-#: the film again; a remedy that says "retry the assembly" names a button nobody has (rule 6).
-_START_AGAIN_IDLE = "start the film again when the worker is idle, or set captions to none"
-_START_AGAIN = "start the film again, or set captions to none"
+#: A failed assembly leaves the film paused (its takes were charged), and nothing starts a paused film again: start_film
+#: refuses it, and 0215's resume and assembly re-run have no route yet (S2, 0221). So a transient cause says what is true
+#: today rather than "start the film again" or "retry the assembly", buttons nobody has (rule 6).
+_START_AGAIN_IDLE = ("contact support; the assembly can only be repeated once its re-run exists, and then when the worker is "
+                     "idle (or set captions to none)")
+_START_AGAIN = "contact support; the assembly can only be repeated once its re-run exists (or set captions to none)"
 
 
 class CaptionsUnavailable(RuntimeError):
@@ -337,6 +342,10 @@ class TranscriptionFailed(RuntimeError):
     def __init__(self, remedy: str):
         super().__init__(remedy)
         self.remedy = remedy
+
+
+class NoSpeechHeard(TranscriptionFailed):
+    """Whisper heard no word at all: the same file gives the same answer, so a re-run cannot help (``captions_no_speech``)."""
 
 
 def captions_model_ready(env: Optional[Mapping[str, str]] = None) -> tuple[bool, str]:
@@ -530,8 +539,7 @@ def whisper_words(path: Path, language: Optional[str], mime: str) -> List[fw.Wor
                            type(e).__name__, _tail(err))
             words = None
         if isinstance(words, list) and not words:
-            raise TranscriptionFailed("no speech was heard in the narration: generate the narration again, or set "
-                                      "captions to none")
+            raise NoSpeechHeard(f"no speech was heard in the narration: {NO_TIMED_WORDS_REMEDY}")
         if not valid_words(words):
             if words is not None:
                 logger.warning("film assembly: whisper child exited 0 without readable words: %s", _tail(err))
@@ -1374,7 +1382,8 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
                 raise AssemblyFailed("captions_unavailable", CAPTIONS_UNAVAILABLE_REMEDY) from None
             except TranscriptionFailed as e:
                 logger.warning("film assembly %s: %s", seg_id, e.remedy)
-                raise AssemblyFailed("captions_failed", e.remedy) from None
+                raise AssemblyFailed("captions_no_speech" if isinstance(e, NoSpeechHeard) else "captions_failed",
+                                     e.remedy) from None
             except Exception as e:  # noqa: BLE001
                 raise AssemblyFailed("captions_failed", f"the captions could not be transcribed ({type(e).__name__}): "
                                      f"{_START_AGAIN}") from None
@@ -1385,7 +1394,7 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
             # Not "start the film again": Whisper runs at temperature 0, so the same narration file gives the same words,
             # and the vendor's words are the take's own. Only another narration file, or no captions, changes the outcome.
             why = _dropped_detail(dropped_words) if dropped_words else "no word was transcribed"
-            raise AssemblyFailed("captions_failed", f"no word of the narration falls inside its spoken segments ({why}): "
+            raise AssemblyFailed("captions_no_speech", f"no word of the narration falls inside its spoken segments ({why}): "
                                  f"{NO_TIMED_WORDS_REMEDY}")
 
     try:
@@ -1621,7 +1630,7 @@ def _check_master(row: Mapping, media_root: Path, aid: str, length_s: float) -> 
                              "it (re-assembling the same cut gives the same copy)")
 
 
-__all__ = ["AssemblyDisabled", "AssemblyFailed", "CaptionsUnavailable", "TranscriptionFailed", "captions_model_ready",
+__all__ = ["AssemblyDisabled", "AssemblyFailed", "CaptionsUnavailable", "TranscriptionFailed", "NoSpeechHeard", "captions_model_ready",
            "valid_words", "whisper_timeout_s", "AssemblyOutcome", "AssemblyStore", "clients_from", "DbRefused",
            "DbUnavailable", "Deps", "REASONS", "assemble_segment", "cached_words", "loudness_note", "sound_record",
            "MIX_FORMAT", "prune_word_cache", "captions_asset_id", "cues_from_words", "disk_needed_mb", "enabled",

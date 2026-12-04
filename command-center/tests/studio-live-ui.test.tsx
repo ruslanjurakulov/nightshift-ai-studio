@@ -167,6 +167,21 @@ describe("details", () => {
     expect(stop.querySelector("button, a")).toBeNull();
   });
 
+  it("a failed take on a paused project never says 'Try again': its cause, then what works on a paused project", async () => {
+    answer = live({
+      film: filmJson({ status: "paused", pause_reason: "takes_failed" }, [sceneJson(S1, 0, { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] })]),
+      segments: [seg({ status: "settled", assembly_status: "skipped" })],
+      takes: [{ id: "c1", error_code: "timeout", confirmed_credits: 12, charged_credits: 0 }],
+    });
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+    await screen.findByTestId("live-list");
+    fireEvent.click(node("scene#1:clip"));
+    const f = within(screen.getByTestId("live-details")).getByTestId("live-failure");
+    expect(f.textContent).toContain(c.errorCauses.timeout);
+    expect(f.textContent).toContain(c.lane.assembly.remedyPaused);
+    expect(f.textContent).not.toContain(c.errors.timeout);
+  });
+
   it("a failed step shows its reason and remedy, and its credits as stored", async () => {
     answer = live({
       film: film("running", { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] }),

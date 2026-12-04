@@ -149,6 +149,7 @@ export const studioLiveUz: StudioLiveDictionary = {
         store_failed: "Yakuniy videoni kutubxonaga saqlab boʻlmadi.",
         narration_missing: "Sahnalar yigʻilayotganda ovoz yozuvi yoʻq edi.",
         captions_failed: "Yakuniy video uchun subtitrlarni tayyorlab boʻlmadi.",
+        captions_no_speech: "Subtitrlarni tayyorlab boʻlmadi: ovoz yozuvi gapiradigan joyda birorta ham soʻz eshitilmadi. Xuddi shu ovoz yozuvi bilan qayta urinish ham xuddi shunday boʻladi.",
         disk_low: "Video yigʻilayotganda serverda joy tugadi.",
         review_copy_missing: "Yakuniy videoning koʻrib chiqish nusxasi tayyorlanmadi.",
         review_copy_too_large: "Yakuniy videoning koʻrib chiqish nusxasi saqlash uchun juda katta chiqdi.",
@@ -172,6 +173,8 @@ export const studioLiveUz: StudioLiveDictionary = {
       remedyDraft: "Hech narsa yechilmadi. Yuqorida aytilganini oʻzgartiring va loyihani qaytadan boshlang.",
       remedyOurs: "Sabab bizning tomonda, sizda emas: qoʻllab-quvvatlash xizmatiga murojaat qiling. Tayyorlangan hamma narsa kutubxonangizda qoladi.",
       remedyOursDraft: "Sabab bizning tomonda edi va hech narsa yechilmadi. Loyihani qaytadan boshlashingiz mumkin; agar u yana xuddi shunday toʻxtasa, qoʻllab-quvvatlash xizmatiga murojaat qiling.",
+      remedyDraftUnknown: "Hech narsa yechilmadi. Loyihani qaytadan boshlashingiz mumkin; agar u yana xuddi shunday toʻxtasa, qoʻllab-quvvatlash xizmatiga murojaat qiling.",
+      remedyOffDraft: "Hech narsa yechilmadi. Bu ish maydoni uchun loyihalarni faqat qoʻllab-quvvatlash xizmati qayta yoqa oladi: qoʻllab-quvvatlash xizmatiga murojaat qiling.",
     },
     master: {
       name: "Yakuniy video",
@@ -395,5 +398,26 @@ export const studioLiveUz: StudioLiveDictionary = {
     worker_lost: "Bu qadam bajarilayotganda ishchimiz toʻxtab qoldi. Uning uchun hech narsa yechilmadi; qaytadan boshlang.",
     film_studio_off: "Ishga tushirish davomida loyihalar oʻchirib qoʻyildi. Sizdan hech narsa talab qilinmaydi; qoʻllab-quvvatlash xizmatiga murojaat qiling.",
     assembly_unavailable: "Yigʻishni serverda ishga tushirib boʻlmadi. Sizdan hech narsa oʻzgartirish talab qilinmaydi; qoʻllab-quvvatlash xizmatiga murojaat qiling.",
+  },
+  // The same failures without their remedy: on a PAUSED project nothing can be tried again, edited or started from the
+  // Studio (start_film refuses it; resume has no route yet), so the screen pairs the cause with the paused remedy of lane.assembly.
+  errorCauses: {
+    music_missing: "Tanlangan musiqa endi kutubxonangizda yoʻq.",
+    first_frame_missing: "Sahna boshlanadigan rasm endi kutubxonangizda yoʻq.",
+    assembly_failed: "Sahnalarni bitta videoga yigʻib boʻlmadi.",
+    auth: "Generatsiya xizmati bizga kirishni rad etdi.",
+    quota: "Generatsiya xizmatida biz uchun quvvat yoʻq edi.",
+    plan_required: "Bu ovoz yoki model xizmatning joriy tarifimizda mavjud emas.",
+    rate_limited: "Bir vaqtda juda koʻp soʻrov, qayta urinishdan keyin ham.",
+    bad_request: "Xizmat bu kadr sozlamalarini rad etdi.",
+    voice_not_found: "Tanlangan ovoz endi mavjud emas.",
+    moderated: "Xizmat bu kadr mazmunini rad etdi.",
+    provider_error: "Bu kadrni yaratishda xizmatda nosozlik yuz berdi.",
+    timeout: "Xizmat vaqtida ulgurmadi.",
+    too_short: "Klip rejadagidan qisqa chiqdi.",
+    no_output: "Xizmat faylsiz javob berdi.",
+    worker_lost: "Bu qadam bajarilayotganda ishchimiz toʻxtab qoldi. Uning uchun hech narsa yechilmadi.",
+    film_studio_off: "Ishga tushirish davomida loyihalar oʻchirib qoʻyildi.",
+    assembly_unavailable: "Yigʻishni serverda ishga tushirib boʻlmadi.",
   },
 };

@@ -15,22 +15,24 @@ import { Lamp } from "@/components/studio-canvas/parts";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { JOB_ERROR_CODES } from "@/lib/job-errors";
 import { utc } from "@/lib/studio/utc";
-import { stopReasonText } from "@/lib/studio/liveLaneRows";
+import { stopReasonText, takeFailureText } from "@/lib/studio/liveLaneRows";
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
 
 type T = ReturnType<typeof useI18n>["t"];
 
-/** A failed step's reason and remedy, never a guess: a known word gets its sentence, any other is named as it was stored. */
-export function failureText(t: T, n: LiveNode, run: boolean): { reason: string; remedy: string | null } {
+/**
+ * A failed step's reason and remedy, never a guess: a known word gets its sentence, any other is named as it was stored. A film step
+ * on a paused project gets the cause alone and the remedy that works on a paused project (takeFailureText).
+ */
+export function failureText(t: T, n: LiveNode, run: boolean, filmStatus?: string | null): { reason: string; remedy: string | null } {
   const c = t.studioLive;
   if (run) {
     const code = n.error && (JOB_ERROR_CODES as readonly string[]).includes(n.error) ? (n.error as keyof T["create"]["jobError"]) : null;
     return { reason: code ? t.create.jobError[code] : c.failedNoCode, remedy: null };
   }
-  if (n.error && c.errors[n.error]) return { reason: c.errors[n.error], remedy: null };
-  return { reason: n.error ? fmt(c.failedGeneric, { code: n.error }) : c.failedNoCode, remedy: c.remedyGeneric };
+  return takeFailureText(n.error ?? null, filmStatus, { ...c, fmt, assembly: c.lane.assembly });
 }
 
 
@@ -138,6 +140,7 @@ export function Details({
   onSelect,
   run,
   filmId,
+  filmStatus,
   video,
   onClose,
 }: {
@@ -146,6 +149,8 @@ export function Details({
   onSelect: (id: string) => void;
   run: boolean;
   filmId: string | null;
+  /** The film's status (films.status), so a failed step's remedy is one that works on it; undefined for a run. */
+  filmStatus?: string | null;
   /** undefined: the route did not say (an older answer); null: no video row readable for this run yet. */
   video?: RunVideoRef | null;
   onClose: () => void;
@@ -246,7 +251,7 @@ export function Details({
       <Lamp tone={TONE[node.status]} live={node.status === "working"} label={c.status[node.status]} />
       {node.status === "failed" ? (
         (() => {
-          const f = failureText(t, node, run);
+          const f = failureText(t, node, run, filmStatus);
           return (
             <div className="lv-fail" role="status" data-testid="live-failure">
               <p>{f.reason}</p>

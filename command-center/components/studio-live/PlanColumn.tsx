@@ -530,7 +530,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     body = (
       <div className={`lv-main plan-stage${sel ? " has-details" : ""}`} data-stage={model?.stage}>
         {phone ? <PlanList cards={cards} /> : <PlanBoard cards={cards} items={items} fitOn={making ? filmKey : null} />}
-        {sel && graph ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={false} filmId={making ? filmId : null} video={making ? graph.video : undefined} onClose={close} /> : null}
+        {sel && graph ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={false} filmId={making ? filmId : null} filmStatus={making ? graph.filmStatus : undefined} video={making ? graph.video : undefined} onClose={close} /> : null}
       </div>
     );
   } else if (phase === "thinking") body = planning;

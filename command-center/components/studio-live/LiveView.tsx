@@ -280,7 +280,7 @@ export function LiveView({
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}
           <StoryBoard graph={graph} selected={selected} onOpen={(id) => inspectNode(id, open)} lit={lit} visibleOnly />
-          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={(id) => inspectNode(id, setSelected)} run={run} filmId={target?.kind === "film" ? target.id : null} video={graph.video} onClose={close} /> : null}
+          {sel ? <Details node={sel} nodes={graph.nodes} onSelect={(id) => inspectNode(id, setSelected)} run={run} filmId={target?.kind === "film" ? target.id : null} filmStatus={graph.filmStatus} video={graph.video} onClose={close} /> : null}
         </div>
       ) : null}
       {graph && activity ? (

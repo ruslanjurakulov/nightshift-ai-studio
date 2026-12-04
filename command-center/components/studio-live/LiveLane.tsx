@@ -23,6 +23,7 @@ import {
   masterCell,
   masterRow,
   stopReasonText,
+  takeFailureText,
   type LaneRowWords,
   type MasterCell,
   type MasterWords,
@@ -133,10 +134,12 @@ export function LiveLaneWithMedia({
   const [fly, setFly] = useState<{ of: Lane | null; ids: string[]; at: number | null }>({ of: null, ids: [], at: null });
   if (base && fly.of !== base) setFly({ of: base, ids: flightIds(fly.of, base), at: Date.now() });
 
+  const filmStatus = reading?.film.view.film.status ?? null;
   const failure = useCallback(
     // The live view's own failure words (LiveView's failureText, for a film step): a known word's sentence, else the code as stored.
-    (code: string | null) => (code && has(c.errors, code) ? c.errors[code] : code ? fmt(c.failedGeneric, { code }) : c.failedNoCode),
-    [c],
+    // On a paused project, the cause alone: its "Try again" would be false there, and the stop note above says what works.
+    (code: string | null) => takeFailureText(code, filmStatus, { ...c, fmt, assembly: c.lane.assembly }).reason,
+    [c, filmStatus],
   );
   const rowWords = useMemo<LaneRowWords>(
     () => ({ clip: c.kinds.clip, shot: w.shot, voice: c.kinds.voice, master: w.master.name, state: w.state, failedWith: w.failedWith, failure, fmt }),
