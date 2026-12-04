@@ -53,7 +53,7 @@ Answers:
 | 404 | `no_captions` | the newest export that made this asset has no caption cues; or no export made it and it names no captions file, or the file it names is not its own (below) |
 | 416 | | a Range outside the file |
 | 502 | `read_failed` | the export row or the film's captions row could not be read, or the captions file could not be read for a reason other than "it is not there" (a permission or I/O error). Never reported as "no captions" or "gone". Asking again may work, so the panel offers "Try again" |
-| 502 | `captions_unreadable` | a film's captions file is there but is not one this route can stand behind: over 2 MB, not UTF-8 WebVTT, a cue that does not parse, no cue with text, or a symlink in place of the file. Nothing of it is served. It stays that way, so no "Try again" is offered; the sentence says to assemble the film again |
+| 502 | `captions_unreadable` | a film's captions file is there but is not one this route can stand behind: over 2 MB, not UTF-8 WebVTT, a cue that does not parse, no cue with text, or a symlink in place of the file. Nothing of it is served. It stays that way, so no "Try again" is offered; the sentence says to start the film again (an assembly-only re-run does not exist yet: S2, migration 0221) |
 | 410 | `gone` | the row exists but the file was purged (the master, or a film's captions file) |
 | 503 | `media_unavailable` | this host has no media volume or no signing key (Vercel) |
 | 503 | `not_configured` | Supabase is not configured on this host |
