@@ -402,6 +402,32 @@ describe("credit pill and menu", () => {
     expect(document.activeElement).toBe(pill);
   });
 
+  it("releases keyboard handling when a refresh removes the balance", () => {
+    const { rerender } = render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    const pill = screen.getByRole("button", { name: /credits menu/i });
+    pill.focus();
+    fireEvent.click(pill);
+    expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={null} plan={PLAN} />));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(true);
+
+    rerender(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} />));
+    expect(screen.getByRole("button", { name: /credits menu/i }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows the stale balance explanation inside the open menu", () => {
+    render(withI18n(<CreditMenu account={ACCOUNT} plan={PLAN} stale />));
+    fireEvent.click(screen.getByRole("button", { name: /credits menu/i }));
+    const dialog = screen.getByRole("dialog", { name: en.shell.creditsMenu });
+    const notice = within(dialog).getByText(en.shell.creditsStale);
+    expect(dialog.getAttribute("aria-describedby")).toBe(notice.id);
+    expect(within(dialog).getByRole("meter").getAttribute("aria-valuetext")).toContain("1,240");
+  });
+
   it("names the unit in the reader's language, plural forms included", () => {
     expect(creditUnit(1, "en", en.shell.creditUnit)).toBe("credit");
     expect(creditUnit(1240, "en", en.shell.creditUnit)).toBe("credits");
