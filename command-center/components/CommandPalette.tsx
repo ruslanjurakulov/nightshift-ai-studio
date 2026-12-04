@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { navigate } from "@/lib/editor-nav";
 import { createClient } from "@/lib/supabase/client";
 import { channelPath, orgWide, scopeQuery, type ChannelScope } from "@/lib/channels";
@@ -14,7 +14,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { ownerChannelHref } from "@/lib/owner-console/tool-routes";
 import { uploadedOnly } from "@/lib/heldVideos";
 import { useNavigation } from "@/components/navigation/NavigationProvider";
-import { sectionAllowed } from "@/lib/navigation";
+import { sectionAllowed, splitPath } from "@/lib/navigation";
 import { useOverlay } from "@/components/a11y/useOverlay";
 // The production pages' look (group G3), loaded app-wide from here because the palette is mounted by the layout.
 import "@/app/(app)/app-pages-g3.css";
@@ -96,6 +96,9 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   // Only the places this viewer's rail offers; the layout would bounce the rest.
   const nav = useMemo(() => NAV.filter((n) => sectionAllowed(n.href.slice(1), operator)), [operator]);
   const router = useRouter();
+  const { segments: [section] } = splitPath(usePathname());
+  // Keep the creative editors' launcher and keyboard interactions intact.
+  const readableSearch = !operator && !["studio", "editor", "create", "workflows", "character-studio", "ads"].includes(section);
   const { t, locale } = useI18n();
   // Navigation commands stay in the current channel. Search hits can belong to another channel in this workspace.
   const path = useChannelPath();
@@ -112,7 +115,7 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   const [data, setData] = useState<SearchData | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
   const helpRef = useRef<HTMLDivElement>(null);
   const helpTitleId = useId();
 
@@ -234,9 +237,10 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
   }, [query, navItems, searchData, canBack, t, locale, operator]);
 
   const activeIndex = Math.min(active, Math.max(0, results.length - 1));
+  const activeResult = readableSearch ? results[activeIndex]?.id : undefined;
   useEffect(() => {
-    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex, open]);
+    paletteRef.current?.querySelector('.g3-pal-list [data-active="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, activeResult, open]);
 
   function choose(item: Item) {
     setOpen(false);
@@ -263,6 +267,37 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
     events: t.ops.paletteEvents,
   };
 
+  const Results = readableSearch ? "div" : "ul";
+  const Notice = readableSearch ? "div" : "li";
+  const rows = open && results.map((item, i) => {
+    const row = {
+      onMouseEnter: () => setActive(i),
+      onClick: () => choose(item),
+      className: "g3-pal-row",
+      "data-active": i === activeIndex ? "true" : undefined,
+    };
+    const content = (
+      <>
+        <span className={readableSearch ? "g3-pal-label" : "min-w-0 truncate"}>{item.label}</span>
+        {item.sub && <span className="g3-pal-sub">{item.sub}</span>}
+      </>
+    );
+    return (
+      <Fragment key={item.id}>
+        {(i === 0 || results[i - 1].section !== item.section) && (
+          <li role="presentation" aria-hidden={readableSearch || undefined} className="g3-pal-group">
+            {sectionLabel[item.section]}
+          </li>
+        )}
+        {readableSearch ? (
+          <li {...row} id={`${listId}-${i}`} role="option" aria-selected={i === activeIndex}>{content}</li>
+        ) : (
+          <li><button {...row} type="button">{content}</button></li>
+        )}
+      </Fragment>
+    );
+  });
+
   return (
     <>
       {open && (
@@ -288,6 +323,11 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
                 onKeyDown={onListKey}
                 placeholder={t.ops.palettePlaceholder}
                 aria-label={t.ops.palettePlaceholder}
+                role={readableSearch ? "combobox" : undefined}
+                aria-expanded={readableSearch ? results.length > 0 : undefined}
+                aria-controls={readableSearch ? listId : undefined}
+                aria-autocomplete={readableSearch ? "list" : undefined}
+                aria-activedescendant={activeResult ? `${listId}-${activeIndex}` : undefined}
                 className="g3-pal-input"
               />
               <button
@@ -299,41 +339,25 @@ export function CommandPalette({ scope, channelSlugs, operator = false, ownerCom
                 ✕
               </button>
             </div>
-            <ul className="g3-pal-list" ref={listRef}>
+            <Results className="g3-pal-list">
               {query.trim() && searchData?.failed && (
-                <li className="g3-pal-empty flex flex-wrap items-center justify-center gap-2">
+                <Notice className="g3-pal-empty flex flex-wrap items-center justify-center gap-2">
                   <span role="status">{t.ux.errorTitle}</span>
                   <button type="button" className="btn-quiet min-h-11" onClick={() => {
                     inputRef.current?.focus();
                     setData(null);
                   }}>{t.ux.errorRetry}</button>
-                </li>
+                </Notice>
               )}
               {results.length === 0 && !searchData?.failed && (
-                <li className="g3-pal-empty" role="status">{searchData ? t.ops.paletteNoResults : t.ux.loading}</li>
+                <Notice className="g3-pal-empty" role="status">{searchData ? t.ops.paletteNoResults : t.ux.loading}</Notice>
               )}
-              {results.map((item, i) => (
-                <Fragment key={item.id}>
-                  {(i === 0 || results[i - 1].section !== item.section) && (
-                    <li role="presentation" className="g3-pal-group">
-                      {sectionLabel[item.section]}
-                    </li>
-                  )}
-                  <li>
-                    <button
-                      type="button"
-                      onMouseEnter={() => setActive(i)}
-                      onClick={() => choose(item)}
-                      className="g3-pal-row"
-                      data-active={i === activeIndex ? "true" : undefined}
-                    >
-                      <span className="min-w-0 truncate">{item.label}</span>
-                      {item.sub && <span className="g3-pal-sub">{item.sub}</span>}
-                    </button>
-                  </li>
-                </Fragment>
-              ))}
-            </ul>
+              {readableSearch ? (
+                <ul id={listId} className="g3-pal-options" role="listbox" aria-label={t.ops.shortcutsPalette} hidden={results.length === 0}>
+                  {rows}
+                </ul>
+              ) : rows}
+            </Results>
             <div className="g3-pal-foot">{t.ops.paletteHint}</div>
           </div>
         </div>

@@ -301,6 +301,10 @@
 .g3-pal-row[data-active="true"] { background: var(--ns-act-soft); }
 .g3-pal-row[data-active="true"]::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 3px; border-radius: 0 3px 3px 0; background: var(--ns-act); }
 .g3-pal-sub { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ns-t-ui); color: var(--color-muted); }
+.g3-pal-options { list-style: none; margin: 0; padding: 0; }
+.g3-pal-options .g3-pal-row { cursor: pointer; }
+.g3-pal-label { min-width: 0; overflow-wrap: anywhere; }
+.g3-pal-options .g3-pal-sub { white-space: normal; overflow-wrap: anywhere; }
 .g3-pal-empty { padding: 28px 14px; text-align: center; font-size: var(--ns-t-ui); color: var(--color-muted); }
 .g3-pal-foot { padding: 10px 20px; border-top: 1px solid var(--ns-rule); font-size: var(--ns-t-label); color: var(--color-muted); }
 .g3-kbd { flex: none; padding: 3px 10px; border-radius: 6px; background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule-strong), 0 1px 0 var(--ns-rule-strong); font-size: var(--ns-t-label); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--color-fg); }
