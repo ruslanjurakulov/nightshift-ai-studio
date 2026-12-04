@@ -1,5 +1,5 @@
-"""Breach findings on 0266 (BR0244-1 to BR0244-4, and round 2's BR-0266R2-1 and BR-0266R2-2), each a test that failed while its
-hole was open and passes since the fix.
+"""Breach findings on 0266 (BR0244-1 to BR0244-4, round 2's BR-0266R2-1 and BR-0266R2-2, round 3's BR-0266R3-1 to -3), each a
+test that failed while its hole was open and passes since the fix; and round 2's pins of what an attack did not get through.
 
 Runs on test_sec_geo_claim_carry_0266's scratch database and helpers (imported as they are).
 """
@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import uuid
 
 import psycopg
 import pytest
 
 import sec_db
 from test_sec_geo_claim_carry_0266 import (  # noqa: F401
-    G_KEY, carried, db, finish_job, fresh, org, run_start, steps,
+    G_KEY, G_SETTINGS, carried, db, finish_job, fresh, keyframe_take, org, run_start, start, steps,
 )
 
 
@@ -211,3 +213,254 @@ def test_br0266_r2_2_a_lookalike_creative_geo_carry_with_a_rule_trigger_or_type_
             c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
         assert "0266 found a table public.creative_geo_carry " in str(e.value) and said in str(e.value), e.value
         c.rollback()
+
+
+# ── round 3 (head 65b3d0c6f) ──────────────────────────────────────────────
+
+_CARRY = ("create table public.creative_geo_carry (id bigint generated always as identity primary key, "
+          "film_segment_id uuid unique references public.film_segments (id) on delete cascade, "
+          "workflow_run_id uuid unique references public.workflow_runs (id) on delete cascade, country text not null, "
+          "recorded_at timestamptz not null default now(), recorded_by uuid not null, "
+          "constraint creative_geo_carry_one_start check (num_nonnulls(film_segment_id, workflow_run_id) = 1), "
+          "constraint creative_geo_carry_country_shape check (country ~ '^[A-Z]{2}$'))")
+
+
+def _gate_md5(c) -> str:
+    return c.execute("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
+                     "'[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.creative_jobs_geo_gate()'::regprocedure").fetchone()[0]
+
+
+def _as_member(c, uid, step_key=None):
+    if step_key:
+        c.execute("select set_config('nightshift.workflow_step_key', %s, true)", [step_key])
+    c.execute("select set_config('request.jwt.claims', %s, true)", [json.dumps({"role": "authenticated", "sub": uid})])
+    c.execute("set local role authenticated")
+
+
+def test_br0266_r3_1_psql_f_with_its_defaults_applies_the_whole_file_past_the_refused_guard(db):
+    """LOW (apply safety). `psql -f 0266_geo_claim_carry.sql` with psql's defaults (autocommit, ON_ERROR_STOP off) is the most
+    common way to apply a file "statement by statement". The one-transaction guard does refuse there (ERROR: apply 0266 as one
+    transaction), but psql prints it and goes on: every later statement commits on its own, the end state passes (its checks are
+    all true by then), psql exits 0, and 0266's gate is live. The drift guard's md5 checks in the same refused block are skipped
+    too. Expected: an apply that is not one transaction leaves 0266's bodies out (nothing after the refusal takes effect)."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())
+        c.commit()
+        before = _gate_md5(c)
+    try:
+        out = subprocess.run(["psql", "-X", db.dsn, "-f", str(sec_db.MIGRATION_0266)], capture_output=True, text=True)
+        assert "apply 0266 as one transaction" in out.stderr, out.stderr[-800:]
+        with psycopg.connect(db.dsn, autocommit=True) as c:
+            after = _gate_md5(c)
+            table = c.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]
+    finally:
+        with psycopg.connect(db.dsn, autocommit=False) as c:
+            c.execute(sec_db.rollback_0266_body())
+            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            c.commit()
+    assert (after, table) == (before, False), (
+        f"psql -f (defaults) printed the guard's refusal and applied the rest anyway: exit {out.returncode}, "
+        f"gate {before} -> {after}, creative_geo_carry created: {table}")
+
+
+def test_br0266_r3_2_a_lookalike_marks_table_with_an_inheritance_child_reopens_br0244_2(db):
+    """LOW (drift guard; precondition: a lookalike made before the apply). The pre-flight and end state ask the marks table for
+    its kind, typed columns, check, rules, triggers and policy, not for pg_inherits. A child table (`inherits
+    (creative_geo_carry_marks)`) is a separate table with its own grants and no row security; creative_geo_carried reads
+    `public.creative_geo_carry_marks` without ONLY, so a row a member inserts into the child for txid_current() is a mark. With
+    that, a member's DIRECT create_creative_job (no claim, the step key, 0231's GUC) is carried on the run's UZ: BR0244-2 again.
+    Expected: 0266 refuses a marks table that has a parent or child (or reads it with ONLY)."""
+    o = org(db)
+    run, _ = run_start(db, o, "UZ")
+    finish_job(db, steps(db, run)[0][2])
+    made = None
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())
+        c.execute(_MARKS)
+        c.execute("create table public.lab_marks_child () inherits (public.creative_geo_carry_marks)")
+        c.execute("grant insert on public.lab_marks_child to authenticated")
+        try:
+            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            applied = True
+        except psycopg.Error:
+            applied = False
+        if applied:
+            # the rollback above dropped the run's record with its table: the start's row, as start_workflow_run wrote it
+            c.execute("insert into public.creative_geo_carry (workflow_run_id, country, recorded_by) values (%s, 'UZ', %s)",
+                      [run, o.editor])
+            _as_member(c, o.editor, f"wf:{run}:1")
+            c.execute("insert into public.lab_marks_child (txid, workflow_run_id, step_index) values (txid_current(), %s, 1)", [run])
+            try:
+                made = c.execute("select public.create_creative_job(%s, 't2i', %s, %s::jsonb, 'exact', %s, 1000)",
+                                 [o.org, G_KEY, json.dumps({"prompt": "x"}), f"wf:{run}:1"]).fetchone()[0]["job"]["id"]
+            except psycopg.Error:
+                made = None
+        c.rollback()
+    assert not applied, f"0266 applied onto a marks table with an inheritance child; a member's own mark carried a direct create: {made}"
+
+
+def test_br0266_r3_3_a_lookalike_creative_geo_carry_with_an_inheritance_child_lets_a_member_write_the_country(db):
+    """LOW (drift guard; precondition: a lookalike made before the apply). The same gap on creative_geo_carry: an exact copy of
+    0266's table with a child granted INSERT to authenticated passes every check (relkind, columns, constraints by name, rules,
+    triggers, policy, owner, privileges of the parent). creative_geo_carried joins `public.creative_geo_carry` without ONLY, so a
+    country a member writes into the child for their own run is what a later Google step carries: the step ran with no claim,
+    on a country nobody's web request signed. Control: without the member's row the same advance is refused. Expected: 0266
+    refuses a carry table that has a parent or child (or reads it with ONLY)."""
+    o = org(db)
+    run, _ = run_start(db, o, "UZ")
+    finish_job(db, steps(db, run)[0][2])
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())     # the run's real record goes with the table: only the member's row remains
+        c.execute(_CARRY)
+        c.execute("create table public.lab_carry_child () inherits (public.creative_geo_carry)")
+        c.execute("grant insert on public.lab_carry_child to authenticated")
+        try:
+            c.execute(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+            applied = True
+        except psycopg.Error:
+            applied = False
+        step = None
+        if applied:
+            c.execute("savepoint control")
+            _as_member(c, o.editor)
+            c.execute("select public.advance_workflow_run(%s)", [run])
+            c.execute("reset role")
+            control = c.execute("select status, job_id is not null from public.workflow_run_steps where run_id = %s and step_index = 1",
+                                [run]).fetchone()
+            assert control != ("running", True), f"control: with no record the step must not run: {control}"
+            c.execute("rollback to savepoint control")
+            _as_member(c, o.editor)
+            c.execute("insert into public.lab_carry_child (id, workflow_run_id, country, recorded_by) values (424242, %s, 'UZ', %s)",
+                      [run, o.editor])
+            c.execute("select public.advance_workflow_run(%s)", [run])
+            c.execute("reset role")
+            step = c.execute("select status, job_id is not null from public.workflow_run_steps where run_id = %s and step_index = 1",
+                             [run]).fetchone()
+        c.rollback()
+    assert not applied, f"0266 applied onto a carry table with an inheritance child; a member-written country ran step 2: {step}"
+
+
+# ── round 2's pins of what held (passing since 570b8ee2c) ─────────────────
+
+_CREATE = "select public.create_creative_job(%s, 't2i', %s, %s::jsonb, 'exact', %s, 1000)"
+
+
+@pytest.mark.parametrize("role", ["anon", "authenticated", "service_role"])
+def test_br0266_held_the_marks_table_and_the_carry_rule_are_closed_to_every_api_role(db, role):
+    """Reading, writing, deleting or truncating the marks, or asking creative_geo_carried, is refused to every API role (the
+    service role too): only film_take_job and workflow_advance_locked write a mark."""
+    o = org(db)
+    who = o.admin if role == "authenticated" else None
+    for q in ("select count(*) from public.creative_geo_carry_marks",
+              "insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), gen_random_uuid())",
+              "delete from public.creative_geo_carry_marks", "truncate public.creative_geo_carry_marks",
+              "select public.creative_geo_carried(null::public.creative_jobs)"):
+        with pytest.raises(psycopg.Error) as e:
+            db.act(role, who, q)
+        assert e.value.sqlstate == "42501", (role, q, e.value)
+
+
+def test_br0266_held_a_live_mark_carries_nothing_for_an_unrelated_create_in_its_transaction_or_a_parallel_one(db):
+    """A take's mark alive in a transaction (written as the owner, its only writer) does not carry the take's UZ into a member's
+    own create_creative_job of the same Google model in that transaction, nor into a parallel transaction's."""
+    o = org(db)
+    fid = db.film(o, settings=G_SETTINGS)
+    seg = start(db, o, fid, "UZ")
+    assert seg["ok"] is True and db.claim()["id"] == seg["id"]
+    tid = keyframe_take(db, seg["id"])
+    db.begin(tid)
+    with psycopg.connect(db.dsn, autocommit=False) as c, psycopg.connect(db.dsn, autocommit=False) as other:
+        c.execute("insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), %s)", [tid])
+        c.execute("savepoint s1")
+        _as_member(c, o.admin)
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(_CREATE, [o.org, G_KEY, json.dumps({"prompt": "x"}), f"r2-{uuid.uuid4().hex[:12]}"])
+        assert e.value.sqlstate == "NS400" and "country_unverified" in str(e.value)
+        c.execute("rollback to savepoint s1")
+        _as_member(other, o.admin)
+        with pytest.raises(psycopg.Error) as e2:
+            other.execute(_CREATE, [o.org, G_KEY, json.dumps({"prompt": "x"}), f"r2-{uuid.uuid4().hex[:12]}"])
+        assert e2.value.sqlstate == "NS400"
+        other.rollback()
+        c.rollback()
+
+
+def test_br0266_held_a_take_the_gate_refuses_leaves_no_mark_after_its_exception(db):
+    """film_take_job refused by the gate (past the segment's deadline) and caught by the caller's savepoint: no mark of it is
+    left in the transaction for a later insert to find."""
+    o = org(db)
+    fid = db.film(o, settings=G_SETTINGS)
+    seg = start(db, o, fid, "UZ")
+    assert db.claim()["id"] == seg["id"]
+    tid = keyframe_take(db, seg["id"])
+    db.begin(tid)
+    db.su("update public.film_segments set deadline_at = now() - interval '1 minute' where id = %s", [seg["id"]])
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute("savepoint s1")
+        c.execute("set local role service_role")
+        with pytest.raises(psycopg.Error) as e:
+            c.execute("select public.film_take_job(%s, 'w-1')", [tid])
+        assert e.value.sqlstate == "NS400"
+        c.execute("rollback to savepoint s1")
+        c.execute("reset role")
+        assert c.execute("select count(*) from public.creative_geo_carry_marks where txid = txid_current()").fetchone()[0] == 0
+        c.rollback()
+
+
+def test_br0266_held_a_take_is_carried_once_per_transaction_even_with_a_mark_written_again(db):
+    """After film_take_job made the take's job its mark is gone, and the take holds a job: a second row for the same take in the
+    same transaction is refused country_unverified, even with a mark put back by the owner."""
+    o = org(db)
+    fid = db.film(o, settings=G_SETTINGS)
+    seg = start(db, o, fid, "UZ")
+    assert db.claim()["id"] == seg["id"]
+    tid = keyframe_take(db, seg["id"])
+    db.begin(tid)
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute("set local role service_role")
+        out = c.execute("select public.film_take_job(%s, 'w-1')", [tid]).fetchone()[0]
+        assert out["ok"] is True
+        c.execute("reset role")
+        assert c.execute("select count(*) from public.creative_geo_carry_marks where txid = txid_current()").fetchone()[0] == 0
+        c.execute("insert into public.creative_geo_carry_marks (txid, film_take_id) values (txid_current(), %s)", [tid])
+        with pytest.raises(psycopg.Error) as e:
+            c.execute("insert into public.creative_jobs (org_id, kind, capability, mode, requested_model, params, status, payer, "
+                      "film_take_id, quoted_credits, requested_by) values (%s, 'generate', 't2i', 'exact', %s, '{}', 'running', "
+                      "'film', %s, 0, %s)", [o.org, G_KEY, tid, o.admin])
+        assert e.value.sqlstate == "NS400" and "country_unverified" in str(e.value)
+        c.rollback()
+
+
+def test_br0266_held_a_step_key_and_0231s_guc_carry_nothing_and_an_advance_leaves_no_mark(db):
+    """Another member's direct create with the step's key and the GUC 0231 uses has no mark, so carries nothing (BR0244-2 stays
+    closed); a real advance by that member deletes its mark before it returns."""
+    o = org(db)
+    run, _ = run_start(db, o, "UZ")
+    finish_job(db, steps(db, run)[0][2])
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        _as_member(c, o.editor, f"wf:{run}:1")
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(_CREATE, [o.org, G_KEY, json.dumps({"prompt": "x"}), f"wf:{run}:1"])
+        assert "country_unverified" in str(e.value)
+        c.rollback()
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        _as_member(c, o.editor)
+        c.execute("select public.advance_workflow_run(%s)", [run])
+        c.execute("reset role")
+        assert c.execute("select count(*) from public.creative_geo_carry_marks where txid = txid_current()").fetchone()[0] == 0
+        c.rollback()
+
+
+def test_br0266_held_main_film_functions_make_no_creative_job_and_only_two_write_a_mark(db):
+    """0246, 0247, 0248, 0257 and 0258 never write creative_jobs (the only writers the carry trusts are film_take_job and
+    workflow_advance_locked); a new writer would need its own review. Nothing else names the marks table."""
+    bodies = db.su("select p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' "
+                   "and p.proname = any(%s)",
+                   [["film_take_progress", "film_segment_assembly_progress", "film_realtime_hint", "film_take_typical_seconds",
+                     "import_film_editor_cut", "film_record_editor_assembly", "get_film_editor_cut", "film_editor_cut_for",
+                     "editor_film_mix_guard", "provision_org_film_studio", "set_film_studio_new_orgs_enabled"]])
+    assert len(bodies) >= 10, bodies
+    for name, src in bodies:
+        assert not re.search(r"insert\s+into\s+public\.creative_jobs|create_creative_job|creative_geo_carry", src, re.I), name
+    writers = {r[0] for r in db.su("select p.proname from pg_proc p where p.prosrc ilike '%%creative_geo_carry_marks%%'")}
+    assert writers == {"film_take_job", "workflow_advance_locked", "creative_geo_carried"}, writers
