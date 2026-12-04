@@ -65,7 +65,8 @@ export function ContextSwitcher({
   const org = orgs.find((o) => o.id === currentOrgId) ?? null;
   const channel = channels.find((c) => c.channel_id === selection) ?? null;
   // The big line is the channel when there is a choice of channels, else the organization.
-  const main = manyChannels ? (channel?.name ?? t.channels.allChannels) : (org?.name ?? t.ownerShell.ctxOrg);
+  // An empty channel name falls back to its id, as the list below and the desktop ChannelSwitcher do.
+  const main = manyChannels ? (channel ? channel.name || channel.channel_id : t.channels.allChannels) : (org?.name ?? t.ownerShell.ctxOrg);
   const small = manyChannels && manyOrgs ? (org?.name ?? null) : null;
 
   function pickChannel(id: string) {

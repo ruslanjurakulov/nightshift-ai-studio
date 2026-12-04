@@ -67,7 +67,9 @@ export function ChannelSwitcher({
   if (channels.length < 2) return null;
 
   const current = channels.find((c) => c.channel_id === selection);
-  const label = current ? current.name : t.channels.allChannels;
+  // The table allows an empty name (only the save function refuses one): a blank pill reads as "no channel", so use the id.
+  const nameOf = (channel: ChannelRow) => channel.name || channel.channel_id;
+  const label = current ? nameOf(current) : t.channels.allChannels;
 
   function choose(next: string) {
     setOpen(false);
@@ -105,7 +107,7 @@ export function ChannelSwitcher({
         value={current?.channel_id ?? ""}
         choices={channels.map((channel) => ({
           value: channel.channel_id,
-          label: channel.name,
+          label: nameOf(channel),
           detail: channel.niche || channel.channel_id,
           tone: channel.status === "ACTIVE" ? "active" : "idle",
         }))}
@@ -138,7 +140,7 @@ export function ChannelSwitcher({
           {channels.map((c) => (
             <li key={c.channel_id}>
               <Option
-                label={c.name}
+                label={nameOf(c)}
                 sub={c.niche || c.channel_id}
                 tone={c.status === "ACTIVE" ? "ok" : "idle"}
                 active={selection === c.channel_id}

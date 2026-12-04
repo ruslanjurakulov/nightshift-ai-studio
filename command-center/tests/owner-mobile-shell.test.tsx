@@ -406,6 +406,22 @@ describe("channel context in the shared header", () => {
     expect(screen.getByRole("combobox", { name: en.channels.switcherLabel }).textContent).toContain(en.channels.allChannels);
   });
 
+  it("names a channel saved without a name by its id, never as a blank pill", () => {
+    const unnamed = [CHANNELS[0], { ...CHANNELS[1], name: "" }] as ChannelRow[];
+    pathname = "/extinct/command-center";
+    const { container, unmount } = render(withI18n(<Header operator={false} channels={unnamed} selection="extinct" />));
+    expect(screen.getByRole("combobox", { name: en.channels.switcherLabel }).textContent).toContain("extinct");
+    expect(container.querySelector("[data-context-switcher]")?.getAttribute("aria-label")).toMatch(/: extinct$/);
+    unmount();
+
+    // The Studio bar's own list, which renders every choice when opened.
+    pathname = "/chronos/studio";
+    render(withI18n(<Header operator={false} channels={unnamed} selection="chronos" />));
+    fireEvent.click(screen.getByRole("button", { name: en.channels.switcherLabel }));
+    const option = screen.getAllByRole("option")[1];
+    expect(option.querySelector("span.font-light")?.textContent).toBe("extinct");
+  });
+
   it("keeps the server selection in the Studio editor bar", () => {
     pathname = "/chronos/studio";
     const { container } = render(withI18n(<Header operator={false} channels={CHANNELS} selection="extinct" />));
