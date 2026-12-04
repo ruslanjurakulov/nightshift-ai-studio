@@ -714,11 +714,10 @@ describe("review fixes", () => {
     }
   });
 
-  it("the empty studio's wash is decoration: hidden from a screen reader, with the question still the page's heading", async () => {
+  it("the empty studio has no wash behind its question (mono), and the question is still the page's heading", async () => {
     mount();
     const first = await screen.findByTestId("canvas-first-run");
-    const glow = first.querySelector("[data-fx=gradient]")!;
-    expect(glow.getAttribute("aria-hidden")).toBe("true");
+    expect(first.querySelector("[data-fx=gradient]")).toBeNull();
     expect(within(first).getByRole("heading", { level: 2 })).toBeTruthy();
   });
 
