@@ -328,6 +328,7 @@ export function MediaViewer({
                 <AssetDownloads
                   key={`dl:${asset.id}`}
                   assetId={asset.id}
+                  captions={asset.filmCaptions ? "film" : false}
                   preview={previewVariantFor(asset) !== null ? "ready" : asset.kind === "video" ? "missing" : "none"}
                   width={asset.width}
                   height={asset.height}
