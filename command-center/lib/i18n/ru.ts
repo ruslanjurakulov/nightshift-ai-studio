@@ -26,6 +26,7 @@ import { confirmSheetsRu } from "./confirm-sheets/ru";
 import { ownerRpcRu } from "./owner-rpc/ru";
 import { marketingRu } from "./marketing/ru";
 import { modelSwitchRu } from "./model-switch/ru";
+import { modelsHubRu } from "./models-hub/ru";
 import { modelBudgetRu } from "./model-budget/ru";
 import { planFinderRu } from "./plan-finder/ru";
 import { billingLedgerRu } from "./billing-ledger/ru";
@@ -97,6 +98,7 @@ export const ru: Dictionary = {
   ownerRpc: ownerRpcRu,
   marketing: marketingRu,
   modelSwitch: modelSwitchRu,
+  modelsHub: modelsHubRu,
   studioHome: studioHomeRu,
   landingHome: homeRu,
   modelBudget: modelBudgetRu,
