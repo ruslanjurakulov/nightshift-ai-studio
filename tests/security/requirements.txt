@@ -17,3 +17,6 @@ requests>=2.33.0  # same floor as requirements.txt
 # numpy. The product itself must import without it; tests/test_vocal_check.py proves that in a subprocess with numpy
 # blocked, so installing it here does not hide a top-level import.
 numpy>=1.24.0  # same floor as requirements.txt
+# test_sec_breach_s6_vocal_check.py's Money class drives the worker suite's own fixtures (tests/test_creative_worker.py),
+# which read deploy/docker-compose.yml with PyYAML. Nothing that ships imports it.
+PyYAML>=6.0
