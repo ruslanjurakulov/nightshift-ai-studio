@@ -44,7 +44,7 @@ begin
   select string_agg(j.id::text || ' (' || j.mode || ', ' || j.status || ')', ', ' order by j.created_at) into inflight
     from public.creative_jobs j
    where j.capability = 'music' and j.mode <> 'exact'
-     and j.status in ('queued', 'running', 'provider_pending', 'processing', 'rendering');
+     and j.status in ('planning', 'queued', 'running', 'provider_pending', 'processing', 'rendering');
   if inflight is not null then
     raise notice 'rollback 0267: routed music jobs still in flight (their worker failover raises 22023 once 0267 is out): %', inflight;
   end if;
