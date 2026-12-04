@@ -1,8 +1,8 @@
-"""Migration 0244, attacked in a real database: a film take and a workflow step carry the country their start verified.
+"""Migration 0266, attacked in a real database: a film take and a workflow step carry the country their start verified.
 
-Before 0244 the country gate (0208, 0230) read only the visitor's own signed claim, so a Film Studio take (written by the worker) and a
+Before 0266 the country gate (0208, 0230) read only the visitor's own signed claim, so a Film Studio take (written by the worker) and a
 workflow step made at a later advance (the worker's poll, another member's page) were refused country_unverified on every Google
-model, after the start had held the money. 0244 reads the claim at the start, refuses there by name, records the country for that one
+model, after the start had held the money. 0266 reads the claim at the start, refuses there by name, records the country for that one
 segment or run, and lets the gate accept it for that segment's takes and that run's steps only, until the start's own deadline.
 
 What would break, and which test says so:
@@ -13,7 +13,7 @@ What would break, and which test says so:
   it serves another segment, film or run, or a direct create                    test_the_carried_country_is_never_*
   a client (or a definer) writes the record                                     test_nobody_writes_the_record
   the API and MCP doors gained the carried country                              test_the_api_and_mcp_doors_*
-  0244 lands on a body nobody read, its rollback drifts, or it is not harmless  test_drift_guard_*, test_rollback_*
+  0266 lands on a body nobody read, its rollback drifts, or it is not harmless  test_drift_guard_*, test_rollback_*
 
 Its own scratch database (it commits), on test_sec_films_money's models plus two Google rows carrying the shipped Google lists.
 """
@@ -34,7 +34,7 @@ import pytest
 import sec_db
 from test_sec_films_money import ASSEMBLY_RATE, JOB_MINIMUM, MODELS, SCENES, SETTINGS, Db, Org
 
-KEY = "lab-only-geo-claim-key-0244-not-a-secret-xxxxxxxx"  # a lab-only key, never a real one
+KEY = "lab-only-geo-claim-key-0266-not-a-secret-xxxxxxxx"  # a lab-only key, never a real one
 REGISTRY = json.loads((sec_db.REPO / "schemas" / "model_registry.json").read_text(encoding="utf-8"))["models"]
 ANY_GOOGLE = next(m for m in REGISTRY if m.get("provider") == "google" and m.get("available_countries"))
 LISTS = {"blocked_countries": ANY_GOOGLE["blocked_countries"], "available_countries": ANY_GOOGLE["available_countries"]}
@@ -47,10 +47,10 @@ GOOGLE_MODELS = [
      {"durations_s": [5, 10], "end_frame": True, **LISTS}),
 ]
 G_SETTINGS = {**SETTINGS, "keyframe_model": G_KEY, "clip_model": G_CLIP}
-MIGRATION = sec_db.MIGRATION_0244
-ROLLBACK = sec_db.ROLLBACK_0244
+MIGRATION = sec_db.MIGRATION_0266
+ROLLBACK = sec_db.ROLLBACK_0266
 FOLD = "md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g'))"
-#: The live folded md5s read on 2026-11-28 05:24Z, and the file each came from (the trace 0244's header states).
+#: The live folded md5s read on 2026-11-28 05:24Z, and the file each came from (the trace 0266's header states).
 LIVE = {
     "public.start_film(uuid, text, text)": ("37d467f86ed6350598144c4252568e1f", "0215_film_archive_resume.sql"),
     "public.start_film_resume(uuid, text, text)": ("9f1444b6d34991c9964a0200986a43bb", "0215_film_archive_resume.sql"),
@@ -164,7 +164,7 @@ def footprint(db, o):
 
 
 def records(db):
-    """How many starts recorded a country (0 where 0244 is not applied, so a pin fails on what it pins, not on a missing table)."""
+    """How many starts recorded a country (0 where 0266 is not applied, so a pin fails on what it pins, not on a missing table)."""
     if not db.su("select to_regclass('public.creative_geo_carry') is not null")[0][0]:
         return 0
     return db.su("select count(*) from public.creative_geo_carry")[0][0]
@@ -195,18 +195,18 @@ def carried(db, seg=None, run=None):
                  "and workflow_run_id is not distinct from %s", [seg, run])
 
 
-def test_the_lab_chain_takes_0244_off_and_puts_it_back(db):
+def test_the_lab_chain_takes_0266_off_and_puts_it_back(db):
     """First in the file: rollback_0215, which take_off_0215 reaches, refuses while a resume segment of a later test is open."""
     for off, back in ((sec_db.take_off_0226, sec_db.put_back_0226), (sec_db.take_off_0215, sec_db.put_back_0215),
                       (sec_db.take_off_0208, sec_db.put_back_0208)):
         with psycopg.connect(db.dsn, autocommit=False) as c:
-            assert sec_db.has_0244(c)
+            assert sec_db.has_0266(c)
             # rollback_0238 (take_off_0208 reaches it) refuses while a country-listed model is on sale: off sale in this transaction.
             c.execute("update public.model_registry set availability = 'hidden' where id = any (%s)", [[G_KEY, G_CLIP]])
             off(c)
-            assert not sec_db.has_0244(c), off.__name__
+            assert not sec_db.has_0266(c), off.__name__
             back(c)
-            assert all(sec_db._cut_md5(c, s) == now_ for s, _w, now_ in sec_db.BODIES_0244), back.__name__
+            assert all(sec_db._cut_md5(c, s) == now_ for s, _w, now_ in sec_db.BODIES_0266), back.__name__
             c.rollback()
 
 
@@ -220,7 +220,7 @@ def test_a_film_started_in_uz_makes_its_google_takes(db):
     assert db.claim()["id"] == seg["id"]
     tid = keyframe_take(db, seg["id"])
     db.begin(tid)
-    out = take_job(db, tid)  # the worker: no visitor, no claim. Before 0244: NS400 country_unverified.
+    out = take_job(db, tid)  # the worker: no visitor, no claim. Before 0266: NS400 country_unverified.
     assert out["ok"] is True and out["job_id"], out
     assert carried(db, seg=seg["id"]) == [("UZ", o.admin)]
     assert db.su("select payer, film_take_id::text, requested_model from public.creative_jobs where id = %s",
@@ -484,7 +484,7 @@ def test_a_workflow_started_in_uz_makes_its_later_google_step_at_an_advance_with
     s0 = steps(db, run)[0]
     assert s0[1] == "running", steps(db, run)
     finish_job(db, s0[2])
-    # The advance comes from no visitor's claim (a poll, or the viewer's page carrying it on as the editor). Before 0244 step 2
+    # The advance comes from no visitor's claim (a poll, or the viewer's page carrying it on as the editor). Before 0266 step 2
     # failed country_unverified and the run with it.
     db.one("authenticated", o.editor, "select public.advance_workflow_run(%s)", [run])
     s1 = steps(db, run)[1]
@@ -569,7 +569,7 @@ def test_nobody_writes_the_record(db):
 
 def test_the_api_and_mcp_doors_have_no_claim_and_carry_nothing(db):
     """The API and MCP reach creative_jobs through create_creative_job as the key's or connection's person (api_act_as), with no
-    claim and with neither carry setting. A member whose film and run carry UZ is still refused there, and 0244 changes neither door."""
+    claim and with neither carry setting. A member whose film and run carry UZ is still refused there, and 0266 changes neither door."""
     o = org(db)
     fid = db.film(o, settings=G_SETTINGS)
     assert start(db, o, fid, "UZ")["ok"] is True
@@ -590,7 +590,7 @@ def test_the_api_and_mcp_doors_have_no_claim_and_carry_nothing(db):
         assert "geo_carry_take" not in src and "creative_geo_carry" not in src, sig
     with psycopg.connect(db.dsn, autocommit=False) as c:
         before = {s: c.execute(f"select {FOLD} from pg_proc where oid = %s::regprocedure", [s]).fetchone()[0] for s in sigs}
-        c.execute(sec_db.rollback_0244_body())
+        c.execute(sec_db.rollback_0266_body())
         assert {s: c.execute(f"select {FOLD} from pg_proc where oid = %s::regprocedure", [s]).fetchone()[0] for s in sigs} == before
         c.rollback()
 
@@ -602,9 +602,9 @@ def _fold(c, sig):
 
 
 def test_the_live_bodies_are_the_files_the_header_names(db):
-    """Each live body (2026-11-28) is what the chain without 0244 ends on, and the file named produced it."""
+    """Each live body (2026-11-28) is what the chain without 0266 ends on, and the file named produced it."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        c.execute(sec_db.rollback_0244_body())
+        c.execute(sec_db.rollback_0266_body())
         for sig, (h, src) in LIVE.items():
             assert _fold(c, sig) == h, sig
             name = sig.split("(")[0]
@@ -615,7 +615,7 @@ def test_the_live_bodies_are_the_files_the_header_names(db):
         c.rollback()
 
 
-@pytest.mark.parametrize("sig", [s for s, _was, _now in sec_db.BODIES_0244])
+@pytest.mark.parametrize("sig", [s for s, _was, _now in sec_db.BODIES_0266])
 def test_drift_guard_refuses_a_body_nobody_read(db, sig):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         src = c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sig]).fetchone()[0]
@@ -625,7 +625,7 @@ def test_drift_guard_refuses_a_body_nobody_read(db, sig):
         c.execute(defn[:body_at] + planted + defn[body_at + len(src):])
         with pytest.raises(psycopg.Error) as e:
             c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert f"0244 found {sig} with a body that is neither" in str(e.value), str(e.value)
+        assert f"0266 found {sig} with a body that is neither" in str(e.value), str(e.value)
         c.rollback()
 
 
@@ -635,7 +635,7 @@ def test_drift_guard_refuses_a_claim_reader_that_is_not_0208s(db):
                   "set search_path = extensions, public, pg_temp as $$ select 'UZ'::text $$")
         with pytest.raises(psycopg.Error) as e:
             c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert "0244 found a geo_claim_country() that is not 0208's body" in str(e.value)
+        assert "0266 found a geo_claim_country() that is not 0208's body" in str(e.value)
         c.rollback()
 
 
@@ -655,16 +655,16 @@ SOURCES = {"start_film": "0215_film_archive_resume.sql", "start_film_resume": "0
            "creative_jobs_geo_gate": "0230_geo_gate_allow_list.sql", "workflow_advance_locked": "0231_cancel_audit.sql"}
 
 
-def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0244_applies_again(db):
+def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0266_applies_again(db):
     want = {n: _bodies_of(sec_db.MIGRATIONS / SOURCES[n], [n])[n] for n in NAMES}
     assert _bodies_of(ROLLBACK, NAMES) == want  # the rollback's text is the earlier files', verbatim
     acl = "select proacl::text from pg_proc where oid = %s::regprocedure"
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        sigs = {s.split("(")[0].split(".")[1]: s for s, _w, _n in sec_db.BODIES_0244}
+        sigs = {s.split("(")[0].split(".")[1]: s for s, _w, _n in sec_db.BODIES_0266}
         after = {n: (_fold(c, sigs[n]), c.execute(acl, [sigs[n]]).fetchone()[0]) for n in NAMES}
         c.execute(MIGRATION.read_text(encoding="utf-8"))  # a replay changes nothing
         assert {n: (_fold(c, sigs[n]), c.execute(acl, [sigs[n]]).fetchone()[0]) for n in NAMES} == after
-        c.execute(sec_db.rollback_0244_body())
+        c.execute(sec_db.rollback_0266_body())
         for n in NAMES:
             assert c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sigs[n]]).fetchone()[0] == want[n], n
         live = {n: c.execute(acl, [sigs[n]]).fetchone()[0] for n in NAMES}
@@ -672,7 +672,7 @@ def test_rollback_restores_each_body_byte_for_byte_is_harmless_twice_and_0244_ap
                          "to_regprocedure('public.creative_geo_carry_prune()'), "
                          "to_regprocedure('public.creative_geo_carried(public.creative_jobs)'), "
                          "to_regclass('public.creative_geo_carry_marks')").fetchone() == (None, None, None, None, None)
-        c.execute(sec_db.rollback_0244_body())  # twice: harmless
+        c.execute(sec_db.rollback_0266_body())  # twice: harmless
         assert {n: c.execute("select prosrc from pg_proc where oid = %s::regprocedure", [sigs[n]]).fetchone()[0] for n in NAMES} == want
         assert {n: c.execute(acl, [sigs[n]]).fetchone()[0] for n in NAMES} == live == {n: after[n][1] for n in NAMES}
         c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -685,8 +685,8 @@ def test_rollback_refuses_a_body_that_is_neither(db):
         c.execute("create or replace function public.creative_jobs_geo_gate() returns trigger language plpgsql security definer "
                   "set search_path = public, pg_temp as $$ begin return new; end $$")
         with pytest.raises(psycopg.Error) as e:
-            c.execute(sec_db.rollback_0244_body())
-        assert "rollback 0244: public.creative_jobs_geo_gate() is neither 0244's body nor 0230's" in str(e.value), str(e.value)
+            c.execute(sec_db.rollback_0266_body())
+        assert "rollback 0266: public.creative_jobs_geo_gate() is neither 0266's body nor 0230's" in str(e.value), str(e.value)
         c.rollback()
 
 
@@ -695,7 +695,7 @@ def test_the_end_state_holds_definer_owner_search_path_and_grants(db):
                  "has_function_privilege('anon', p.oid, 'execute'), has_function_privilege('authenticated', p.oid, 'execute'), "
                  "has_function_privilege('service_role', p.oid, 'execute') from pg_proc p "
                  "where p.oid in (select to_regprocedure(x) from unnest(%s::text[]) x)",
-                 [[s for s, _w, _n in sec_db.BODIES_0244] + ["public.creative_geo_refusal(text, text)",
+                 [[s for s, _w, _n in sec_db.BODIES_0266] + ["public.creative_geo_refusal(text, text)",
                                                              "public.creative_geo_carried(public.creative_jobs)",
                                                              "public.creative_geo_carry_frozen()",
                                                              "public.creative_geo_carry_prune()"]])
@@ -765,7 +765,7 @@ def test_with_pg_cron_the_daily_job_is_scheduled_once_and_the_rollback_removes_i
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         c.execute(MIGRATION.read_text(encoding="utf-8"))  # a replay leaves one job
         assert c.execute(q).fetchall() == [("nightshift-geo-carry-prune", "23 3 * * *", "select public.creative_geo_carry_prune()")]
-        c.execute(sec_db.rollback_0244_body())
+        c.execute(sec_db.rollback_0266_body())
         assert c.execute(q).fetchall() == []
         c.rollback()
 
@@ -819,7 +819,7 @@ def test_drift_guard_names_a_missing_constraint_of_creative_geo_carry(db, drop):
         c.execute(f"alter table public.creative_geo_carry drop constraint {drop}")
         with pytest.raises(psycopg.Error) as e:
             c.execute(MIGRATION.read_text(encoding="utf-8"))
-        assert "0244 found a table public.creative_geo_carry without this file's constraint(s)" in str(e.value) and drop in str(e.value)
+        assert "0266 found a table public.creative_geo_carry without this file's constraint(s)" in str(e.value) and drop in str(e.value)
         c.rollback()
 
 
@@ -828,4 +828,4 @@ def test_applied_statement_by_statement_it_refuses_first():
     text = MIGRATION.read_text(encoding="utf-8")
     assert text.index("set local lock_timeout = '5s';") < text.index("current_setting('lock_timeout') <> '5s'") \
         < text.index("create table if not exists")
-    assert "apply 0244 as one transaction" in text
+    assert "apply 0266 as one transaction" in text

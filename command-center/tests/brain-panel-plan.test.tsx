@@ -170,7 +170,7 @@ describe("Nightshift AI panel: the model's gate, worded and keyed by its remedy"
         if (locale === "uz") expect(words(locale, r)).not.toMatch(/[a-z]['’][a-z]/i);
       }
     }
-    // #898's mapping, as the panel reads it: country_unverified is not "not in your region". Since 0244 (Pixel M2) it is its own
+    // #898's mapping, as the panel reads it: country_unverified is not "not in your region". Since 0266 (Pixel M2) it is its own
     // remedy: turn off a VPN or proxy and reload, then support if it keeps happening.
     expect(CHAT_GATE_REMEDY.country_unverified).toBe("check_connection");
     for (const locale of ["en", "ru", "uz"] as const) expect(words(locale, "check_connection")).toMatch(/VPN/);

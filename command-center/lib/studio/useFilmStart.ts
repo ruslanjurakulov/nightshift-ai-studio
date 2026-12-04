@@ -99,9 +99,9 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   // 0236 (BR-SG-01): film_price refuses a scene that asks for its clip's own sound while the cut does not keep it yet. The person turns
   // the scene's sound option off; nothing is bought that the film would drop.
   clip_sound_not_kept: "fix_and_requote",
-  // 0244: start_film could not confirm the visitor's country. The quote is still good: turn off a VPN or proxy, reload, try again.
+  // 0266: start_film could not confirm the visitor's country. The quote is still good: turn off a VPN or proxy, reload, try again.
   country_unverified: "retry",
-  // 0244: a model of the project may not be used in the visitor's country. A project's models are chosen when the film is planned, and
+  // 0266: a model of the project may not be used in the visitor's country. A project's models are chosen when the film is planned, and
   // no new price helps: nothing on this screen does but the support link (FilmCreateButton), and nothing is swapped (rule 4).
   country_blocked: "none",
   limit_reached: "wait",

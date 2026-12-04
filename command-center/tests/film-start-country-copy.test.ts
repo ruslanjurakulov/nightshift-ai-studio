@@ -1,5 +1,5 @@
 /**
- * 0244: start_film refuses a model the visitor's country may not use (country_blocked) or one it could not confirm
+ * 0266: start_film refuses a model the visitor's country may not use (country_blocked) or one it could not confirm
  * (country_unverified). The Timeline names each in all three languages with its remedy, and each has a way forward, so neither
  * reads as "the server did not start the project".
  */
@@ -13,7 +13,7 @@ import { startReasonText, startRemedy } from "../lib/studio/useFilmStart";
 const LOCALES = { en: studioTimelineEn, ru: studioTimelineRu, uz: studioTimelineUz };
 const WORDS = ["country_unverified", "country_blocked"] as const;
 
-describe("0244: the Timeline names a country refusal of the start", () => {
+describe("0266: the Timeline names a country refusal of the start", () => {
   it.each(Object.entries(LOCALES))("%s: each word has its own sentence, never the generic refusal", (_lang, c) => {
     for (const w of WORDS) {
       const text = startReasonText(w, { create: c.create, startFailed: c.startFailed });
@@ -40,7 +40,7 @@ describe("0244: the Timeline names a country refusal of the start", () => {
   });
 });
 
-describe("0244 / Pixel M2: the Brain's film plan says the same remedies", () => {
+describe("0266 / Pixel M2: the Brain's film plan says the same remedies", () => {
   it("country_unverified: VPN or proxy, reload, then support, retryable; country_blocked: another model or support, no retry", async () => {
     const { refusalText } = await import("../lib/brain/film-plan-view");
     const { filmStudioEn } = await import("../lib/i18n/film-studio/en");

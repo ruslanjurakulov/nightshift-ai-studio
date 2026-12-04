@@ -319,7 +319,7 @@ describe("FilmCreateButton", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("0244: country_blocked offers no new price, only the way forward (plan again or support); pressing finds nothing startable", async () => {
+  it("0266: country_blocked offers no new price, only the way forward (plan again or support); pressing finds nothing startable", async () => {
     answers = [{ ok: false, reason: "country_blocked" }];
     const requote = vi.fn(async () => q({ quote_id: QID(3, "d") }));
     const { key } = mount(q(), requote);
@@ -335,7 +335,7 @@ describe("FilmCreateButton", () => {
     expect(starts).toHaveLength(1);
   });
 
-  it("0244: country_unverified keeps the quote: Try again sends the same quote again", async () => {
+  it("0266: country_unverified keeps the quote: Try again sends the same quote again", async () => {
     answers = [{ ok: false, reason: "country_unverified" }, { ok: true, replayed: false }];
     const requote = vi.fn(async () => q({ quote_id: QID(3, "e") }));
     const { key } = mount(q(), requote);

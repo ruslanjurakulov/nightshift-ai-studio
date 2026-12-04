@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Pixel M4 (0244 review): the Assemble panel's status line is in the page before its first message, so a screen reader announces
+ * Pixel M4 (0266 review): the Assemble panel's status line is in the page before its first message, so a screen reader announces
  * that message; and after a refused start the key takes focus back from the panel (which held it while the key was disabled), so a
  * keyboard user is not left on a container with nothing to press.
  */

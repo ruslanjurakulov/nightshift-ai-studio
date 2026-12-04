@@ -267,7 +267,7 @@ export async function listFilms(supabase: Client, orgId: string, archived: boole
 export type FilmRead = { ok: true; view: FilmView; raw: unknown } | { ok: false; error: FilmError; status: number };
 
 /**
- * Every model a project's start can price (migration 0244): the project's key-frame and clip models and its narration voice model,
+ * Every model a project's start can price (migration 0266): the project's key-frame and clip models and its narration voice model,
  * and each scene's own key-frame and clip models. The start route sends the server-signed country (lib/server/geo-claim.ts) only
  * when one of them has a country list, exactly as Run now does for a workflow's steps; start_film reads that claim, refuses a model
  * the country may not use, and records the country the project's takes carry.

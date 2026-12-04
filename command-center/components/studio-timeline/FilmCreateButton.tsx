@@ -122,7 +122,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     }
     // Only a member may start a paid project (0215): there is nothing to retry here, only someone to ask.
     if (word === "not_a_member") return { key: null, actions: [] };
-    // 0244: a model of this project is not available in the visitor's country. Its models were chosen when the film was planned, so a
+    // 0266: a model of this project is not available in the visitor's country. Its models were chosen when the film was planned, so a
     // new price would only be refused again: the way forward is to plan it with another model, or support (Pixel H1).
     if (word === "country_blocked") return { key: null, actions: [supportLink("primary")] };
     if (isProviderDown(word)) return { key: { label: k.tryAgain }, actions: [providerDown(true)] };
@@ -136,7 +136,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
       case "wait":
         return { key: { label: k.tryAgain }, actions: [] };
       case "retry":
-        // 0244: the quote is still good (the country could not be confirmed): the key confirms the same quote again.
+        // 0266: the quote is still good (the country could not be confirmed): the key confirms the same quote again.
         return { key: { label: k.tryAgain }, actions: [] };
       case "fix_and_requote":
         if (fixHref) return { key: null, actions: [fixLink(word), smallKey("again", k.checkAgain, recheck, "secondary", cooling)] };

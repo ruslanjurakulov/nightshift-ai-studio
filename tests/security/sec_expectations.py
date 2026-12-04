@@ -944,8 +944,8 @@ FUNCTIONS.update({
     "get_editor_film_source": USER,
 })
 
-# Migration 0244 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
-# tests/security/sec_geo_claim_carry_0244.py
-import sec_geo_claim_carry_0244  # noqa: E402
+# Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
+# tests/security/sec_geo_claim_carry_0266.py
+import sec_geo_claim_carry_0266  # noqa: E402
 
-sec_geo_claim_carry_0244.extend(TABLES, FUNCTIONS)
+sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)

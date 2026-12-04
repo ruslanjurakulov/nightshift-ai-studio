@@ -15,7 +15,7 @@ export type ChatGateError = "adult_only_service" | ChatGateCode;
  *   retry            the answer could not be read right now;
  *   not_in_region    Google does not serve their country: nothing they can change here, so the box says that, never "try again";
  *   check_connection a country that could not be read or checked (no address, no table, no list for the model): often a VPN or a
- *                    proxy, so the words say to turn it off and reload, then support if it keeps happening (Pixel M2, 0244);
+ *                    proxy, so the words say to turn it off and reload, then support if it keeps happening (Pixel M2, 0266);
  *   contact_support  an under-18 answer given by mistake: a fix on our side, not theirs.
  */
 export type ChatGateRemedy = "confirm_age" | "retry" | "not_in_region" | "check_connection" | "contact_support";

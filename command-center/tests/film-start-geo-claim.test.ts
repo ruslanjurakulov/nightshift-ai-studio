@@ -1,5 +1,5 @@
 /**
- * The film start sends the server-signed country (migration 0244), the way Run now does for a workflow (lib/server/geo-claim.ts).
+ * The film start sends the server-signed country (migration 0266), the way Run now does for a workflow (lib/server/geo-claim.ts).
  *
  * Why: a take's creative job is written later by the film worker, with no visitor, so the database gate cannot read a country then.
  * start_film reads it in the starter's own request instead, refuses a model the country may not use, and records the country the
@@ -84,7 +84,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("0244: the film start sends the server-signed country", () => {
+describe("0266: the film start sends the server-signed country", () => {
   it("signs the country the server read, for this person, with the shared key, for a project with a Google model", async () => {
     const r = await startRoute.POST(post({ quote_id: QID, idem: IDEM }, { "x-nightshift-client-ip": UZ }), params(FILM));
     expect(r.status).toBe(200);
