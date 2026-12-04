@@ -6,7 +6,7 @@ import { DataTable } from "@/components/owner-analytics/DataTable";
 import { BalanceForm, CostEntryForm, DeleteCost } from "@/components/owner-analytics/CostForms";
 import { readBalances, readCostEntries } from "@/lib/server/owner-analytics";
 import { readMoneyFor, readSpendFor } from "@/lib/server/owner-analytics-data";
-import { grossProfit, monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
+import { costReadNotice, grossProfit, monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
 import { applyScope } from "@/lib/owner-analytics/money";
 import { tashkentDay, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
@@ -126,7 +126,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
         <CardHead title={d.costEntries} what={entries.ok ? "costs.entries" : undefined} ctx={ctx} headingId="oa-cost-entries-title" />
         {!entries.ok ? (
           <ReportReadWarning
-            message={d.costEntriesReadFailed}
+            message={costReadNotice([entries.reason])?.kind === "not_enabled" ? d.costsNotEnabled : d.costEntriesReadFailed}
             retryFocusId={entries.reason === "error" ? "oa-cost-entries-title" : undefined}
             unsavedForms={!present}
           />
@@ -158,7 +158,7 @@ export default async function OwnerAnalyticsCosts({ searchParams }: { searchPara
         <CardHead title={d.balances} ctx={ctx} note={d.balancesNote} headingId="oa-cost-balances-title" />
         {!balances.ok ? (
           <ReportReadWarning
-            message={d.balancesReadFailed}
+            message={costReadNotice([balances.reason])?.kind === "not_enabled" ? d.costsNotEnabled : d.balancesReadFailed}
             retryFocusId={balances.reason === "error" ? "oa-cost-balances-title" : undefined}
             unsavedForms={!present}
           />
