@@ -1,4 +1,4 @@
-"""Breach, PR #1267 item 6, fixed by 0263: the ByteDance exclusion for films lived only in the browser's picker.
+"""Breach, PR #1267 item 6, fixed by 0277: the ByteDance exclusion for films lived only in the browser's picker.
 
 PR #1267 added filmVendorAllowed (command-center/lib/films-models.ts), which hides every ByteDance / BytePlus model from Film's
 pickers. The database did not agree: film_check_model (0166, rewritten by 0235) refused Seedance by name, adapter or vendor model
@@ -10,7 +10,7 @@ and the film is saved, priced and later rendered with the ByteDance model the UI
 would open as soon as a Seedream entry's terms gate (written_consent_required) were lifted and it became sellable; in the lab
 `seedream-lab` stands for that state.
 
-0263 refuses every ByteDance / BytePlus model in the four-argument film_check_model, which every Film path calls (save, quote,
+0277 refuses every ByteDance / BytePlus model in the four-argument film_check_model, which every Film path calls (save, quote,
 start, resume), with model_not_offered. These tests keep it that way, including for a film that saved such a model earlier.
 """
 
@@ -41,7 +41,7 @@ def test_a_bytedance_model_is_refused_in_a_scene_and_at_create_too(db, a):  # no
 
 
 def test_a_film_that_saved_a_seedream_model_earlier_is_refused_at_its_quote_and_start_by_name(db, a):  # noqa: F811
-    # The state a film saved before 0263 is in: the model is in its row (a model is checked only when it changes).
+    # The state a film saved before 0277 is in: the model is in its row (a model is checked only when it changes).
     fid = db.create(a.editor, a.org)["film"]["id"]
     db.save(a.editor, fid, 1, {"keyframe_model": "img-key", "clip_model": "vid-clip", "scenes": scenes(1)})
     db.su("update public.films set keyframe_model = 'seedream-lab' where id = %s", [fid])
@@ -57,7 +57,7 @@ def test_a_film_that_saved_a_seedream_model_earlier_is_refused_at_its_quote_and_
 
 
 def test_film_and_the_assistant_route_agree_on_what_is_bytedance_for_every_registry_row(db):  # noqa: F811
-    # 0263 writes 0219's oauth_creative_bytedance out rather than calling it; this pins the two together on every lab row.
+    # 0277 writes 0219's oauth_creative_bytedance out rather than calling it; this pins the two together on every lab row.
     rows = db.su("select id, public.oauth_creative_bytedance(id), "
                  "public.film_model_problem(id, capabilities, 'model', null::uuid) ->> 'reason' from public.model_registry")
     assert rows
@@ -75,29 +75,29 @@ def test_a_byteplus_vendor_or_a_neutral_id_with_a_seedream_adapter_is_refused(db
         assert got["reason"] == "model_not_offered", (mid, got)
 
 
-def test_0263_is_internal_replays_cleanly_and_its_rollback_puts_0235s_body_back(db):  # noqa: F811
+def test_0277_is_internal_replays_cleanly_and_its_rollback_puts_0235s_body_back(db):  # noqa: F811
     for role in ("anon", "authenticated", "service_role"):
         assert db.su("select has_function_privilege(%s, %s, 'execute')", [role, CHECK4])[0][0] is False, role
     with psycopg.connect(db.dsn, autocommit=False) as c:
         try:
-            assert sec_db.has_0263(c)
-            c.execute(sec_db.MIGRATION_0263.read_text(encoding="utf-8"))  # a replay
-            assert sec_db.has_0263(c)
-            sec_db.take_off_0263(c)
+            assert sec_db.has_0277(c)
+            c.execute(sec_db.MIGRATION_0277.read_text(encoding="utf-8"))  # a replay
+            assert sec_db.has_0277(c)
+            sec_db.take_off_0277(c)
             assert sec_db._md5_of(c, CHECK4) == sec_db.FILM_CHECK_MODEL_0235
             assert c.execute("select public.film_model_problem('seedream-lab', array['t2i'], 'k', null::uuid)").fetchone()[0] is None
-            sec_db.put_back_0263(c)
-            assert sec_db.has_0263(c)
+            sec_db.put_back_0277(c)
+            assert sec_db.has_0277(c)
             # A hand-changed body is refused by the replay and by the rollback.
             body = c.execute("select pg_get_functiondef(%s::regprocedure)", [CHECK4]).fetchone()[0]
             c.execute(body.replace("perform public.creative_refuse('model_not_available'",
                                    "perform public.creative_refuse('model_not_available' /* by hand */", 1))
             with pytest.raises(psycopg.Error) as e:
-                c.execute("savepoint s; " + sec_db.MIGRATION_0263.read_text(encoding="utf-8"))
-            assert "0263 found a film_check_model" in str(e.value)
+                c.execute("savepoint s; " + sec_db.MIGRATION_0277.read_text(encoding="utf-8"))
+            assert "0277 found a film_check_model" in str(e.value)
             c.execute("rollback to savepoint s")
             with pytest.raises(psycopg.Error) as e:
-                c.execute(sec_db.ROLLBACK_0263.read_text(encoding="utf-8").replace("begin;", "savepoint t;").replace("commit;", ""))
-            assert "rollback 0263" in str(e.value)
+                c.execute(sec_db.ROLLBACK_0277.read_text(encoding="utf-8").replace("begin;", "savepoint t;").replace("commit;", ""))
+            assert "rollback 0277" in str(e.value)
         finally:
             c.rollback()

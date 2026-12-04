@@ -3618,9 +3618,9 @@ a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-cr
 something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
 27 Nov.
 
-## 0263 — Film Studio refuses every ByteDance model, in the database (provisional)
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
 
-[0263](../supabase/migrations/0263_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
 `command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
 hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
 `film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
@@ -3635,5 +3635,5 @@ lists, Seedream included: a direct `save_film` call could have put Seedream on a
   `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
   their bodies.
 - **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
-- **Undo.** `docs/sql/rollback_0263_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0263 is on.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
 - Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).

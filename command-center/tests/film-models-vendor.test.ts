@@ -3,7 +3,7 @@
  *
  * Today the database already keeps Seedream out of Film: every ByteDance registry row carries terms_gate
  * written_consent_required, which keeps it out of sellable_models, 0227 refuses to lift that gate for ByteDance, and no
- * ByteDance row is an operator preview (0139). 0263 refuses them in Film's own model check as well. This picker check is
+ * ByteDance row is an operator preview (0139). 0277 refuses them in Film's own model check as well. This picker check is
  * the layer in front of those, for the day the registry changes: the old filter matched "seedance" in the id or name
  * only, so a renamed ByteDance model (or Seedream, once sellable) would have been listed. The vendor field decides
  * first (bytedance or byteplus, the set modules/model_registry.is_bytedance uses); the name is a second check; a row

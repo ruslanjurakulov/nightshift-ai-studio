@@ -1,4 +1,4 @@
--- 0263_film_no_bytedance.sql — Film Studio refuses every ByteDance / BytePlus model in its own model check, not only Seedance.
+-- 0277_film_no_bytedance.sql — Film Studio refuses every ByteDance / BytePlus model in its own model check, not only Seedance.
 --
 -- *** LIVE ON APPLY. *** No answer changes today for a model that is on sale: every ByteDance row in the registry is either Seedance
 --   (already refused here, 0166) or terms-gated (written_consent_required), so not on sale (model_not_available). What changes is the
@@ -28,10 +28,10 @@
 --   not any caller, not the three-argument check.
 -- A FILM THAT ALREADY HOLDS ONE keeps it in its row (a model is checked when it changes); its next quote, start or resume refuses it by
 --   name (model_not_offered), before anything is held, and the person picks another model.
--- NUMBER. 0263, provisional. Needs 0235 (the four-argument check) and refuses to apply without it or on a body that is neither 0235's
+-- NUMBER. 0277, provisional. Needs 0235 (the four-argument check) and refuses to apply without it or on a body that is neither 0235's
 --   nor this file's.
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1). Idempotent: a replay finds
---   this file's body and writes it again. Rollback: docs/sql/rollback_0263_film_no_bytedance.sql (puts 0235's body back).
+--   this file's body and writes it again. Rollback: docs/sql/rollback_0277_film_no_bytedance.sql (puts 0235's body back).
 -- No backslash anywhere in this file.
 
 set local lock_timeout = '5s';
@@ -42,12 +42,12 @@ declare
 begin
   if to_regprocedure('public.film_check_model(text, text[], text, uuid)') is null
      or to_regprocedure('public.film_model_problem(text, text[], text, uuid)') is null then
-    raise exception '0263 needs 0235_film_operator_preview.sql (the four-argument film_check_model): apply it first';
+    raise exception '0277 needs 0235_film_operator_preview.sql (the four-argument film_check_model): apply it first';
   end if;
   select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h
     from pg_proc x where x.oid = 'public.film_check_model(text, text[], text, uuid)'::regprocedure;
-  if h <> all (array['5a2c4ed8d8b56bc63d6d095085ab0361', '47d012a2b2b5740f0f9bfc8aef6f7863']) then
-    raise exception '0263 found a film_check_model(text, text[], text, uuid) that is neither 0235''s body nor 0263''s (md5 %): read the live body first', h;
+  if h <> all (array['5a2c4ed8d8b56bc63d6d095085ab0361', '6f4b39340b26ed9bac3401453644fe0e']) then
+    raise exception '0277 found a film_check_model(text, text[], text, uuid) that is neither 0235''s body nor 0277''s (md5 %): read the live body first', h;
   end if;
 end $$;
 
@@ -59,7 +59,7 @@ begin
     perform public.creative_refuse('invalid_params', format('%s must be a model id', p_field));
   end if;
   -- Seedance by name, adapter or the vendor's own model id, with its own reason (the vendor's terms); every other ByteDance model
-  -- (Seedream) is refused by the 0263 block below, never called Seedance.
+  -- (Seedream) is refused by the 0277 block below, never called Seedance.
   if p_model ilike '%seedance%'
      or exists (select 1 from public.model_registry m
                  where m.id = p_model
@@ -67,7 +67,7 @@ begin
     perform public.creative_refuse('model_not_offered',
       format('%s: Seedance models are not offered in Film Studio (the vendor''s terms forbid it)', p_field));
   end if;
-  -- 0263: every other ByteDance / BytePlus model, by 0219's oauth_creative_bytedance test (written out, not called). Asked before the
+  -- 0277: every other ByteDance / BytePlus model, by 0219's oauth_creative_bytedance test (written out, not called). Asked before the
   -- sale and before the operator preview, so neither a registry change nor a preview flag puts one on a film.
   if lower(p_model) ~ '(seedance|seedream)'
      or exists (select 1 from public.model_registry m
@@ -110,8 +110,8 @@ declare
   got text;
 begin
   select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p where p.oid = fn;
-  if got <> '47d012a2b2b5740f0f9bfc8aef6f7863' then
-    raise exception '0263 end state: film_check_model(text, text[], text, uuid) does not hold this file''s body (md5 %)', got;
+  if got <> '6f4b39340b26ed9bac3401453644fe0e' then
+    raise exception '0277 end state: film_check_model(text, text[], text, uuid) does not hold this file''s body (md5 %)', got;
   end if;
   if exists (select 1 from pg_proc p
               where p.oid = fn
@@ -120,20 +120,20 @@ begin
                                  where a.grantee = 0
                                     or a.grantee in (select o.oid from pg_roles o
                                                       where o.rolname in ('anon', 'authenticated', 'service_role'))))) then
-    raise exception '0263 end state: film_check_model(text, text[], text, uuid) is executable by an API role';
+    raise exception '0277 end state: film_check_model(text, text[], text, uuid) is executable by an API role';
   end if;
   if not exists (select 1 from pg_proc p where p.oid = fn and p.prosecdef and p.proconfig @> array['search_path=public, pg_temp']) then
-    raise exception '0263 end state: film_check_model(text, text[], text, uuid) is not security definer with a pinned search_path';
+    raise exception '0277 end state: film_check_model(text, text[], text, uuid) is not security definer with a pinned search_path';
   end if;
   -- The rule itself, on ids no registry row needs to exist for.
   if public.film_model_problem('seedream-anything', array['t2i'], 'keyframe_model', null) ->> 'reason' is distinct from 'model_not_offered' then
-    raise exception '0263 end state: a Seedream model id is not refused as model_not_offered';
+    raise exception '0277 end state: a Seedream model id is not refused as model_not_offered';
   end if;
 end $$;
 
 -- Read-only checks after applying (the SQL editor). Expected: one row, all true.
 --   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
---            where oid = 'public.film_check_model(text, text[], text, uuid)'::regprocedure) = '47d012a2b2b5740f0f9bfc8aef6f7863' as check_is_0263s,
+--            where oid = 'public.film_check_model(text, text[], text, uuid)'::regprocedure) = '6f4b39340b26ed9bac3401453644fe0e' as check_is_0277s,
 --          public.film_model_problem('seedream-4.5', array['t2i'], 'keyframe_model', public.default_org_id()) ->> 'reason'
 --            = 'model_not_offered' as seedream_refused,
 --          public.film_model_problem('seedance-1.5-pro', array['i2v'], 'clip_model', public.default_org_id()) ->> 'detail'
