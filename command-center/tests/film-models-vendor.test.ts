@@ -1,9 +1,13 @@
 /**
- * ByteDance's models are never sold, and Film's model pickers must never list one.
+ * Film's model pickers never list a ByteDance model.
  *
- * What would break: the old filter matched "seedance" in the id or name only, so a ByteDance model with another name
- * (Seedream, its picture model, already in the registry; or a future rename) reached the key frame picker. The vendor
- * field decides first; the name is a second check; a row with no vendor is not offered.
+ * Today the database already keeps Seedream out of Film: every ByteDance registry row carries terms_gate
+ * written_consent_required, which keeps it out of sellable_models, 0227 refuses to lift that gate for ByteDance, and no
+ * ByteDance row is an operator preview (0139). 0263 refuses them in Film's own model check as well. This picker check is
+ * the layer in front of those, for the day the registry changes: the old filter matched "seedance" in the id or name
+ * only, so a renamed ByteDance model (or Seedream, once sellable) would have been listed. The vendor field decides
+ * first (bytedance or byteplus, the set modules/model_registry.is_bytedance uses); the name is a second check; a row
+ * with no vendor is not offered.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -24,6 +28,14 @@ describe("Film never offers a ByteDance model", () => {
       row("renamed-picture", "ByteDance ", "t2i", "Studio Stills"),
       row("allowed", "google", "t2i", "Allowed model"),
     ])).toEqual(["allowed"]);
+  });
+
+  it("drops a BytePlus model by its vendor alone, as the API and MCP surfaces do", () => {
+    expect(ids([
+      row("neutral-stills", "BytePlus", "t2i", "Neutral Stills"),
+      row("allowed", "google", "t2i", "Allowed model"),
+    ])).toEqual(["allowed"]);
+    expect(filmVendorAllowed({ id: "neutral", displayName: "Neutral", provider: " byteplus " })).toBe(false);
   });
 
   it("drops a ByteDance family by name even when the vendor field is wrong", () => {

@@ -56,8 +56,8 @@ MODELS = [
     ("seedance-lab", "acme", "video.acme", ["i2v"], "model_seedance_lab_second"),
     ("vid-sd-adapter", "acme", "video.seedance2", ["i2v"], "model_vid_sd_adapter_second"),
     ("vid-sd-vendor", "acme", "video.acme", ["i2v"], "model_vid_sd_vendor_second"),
-    # ByteDance, but not Seedance: a Seedream key-frame model must never be refused as Seedance. One is sellable (accepted), one
-    # is held by its terms gate like the real Seedream entries (refused as not on sale, under its own word).
+    # ByteDance, but not Seedance: a Seedream key-frame model is refused as ByteDance (0263), never as Seedance. One is sellable (the
+    # state a registry change could reach), one is held by its terms gate like the real Seedream entries; both are refused.
     ("seedream-lab", "bytedance", "image.seedream", ["t2i"], "model_seedream_lab_image"),
     ("seedream-gated", "bytedance", "image.seedream", ["t2i"], "model_seedream_gated_image"),
 ]
@@ -705,12 +705,13 @@ def test_a_channel_voice_needs_the_film_to_have_a_channel(db, a):
     assert db.save(a.editor, fid, 1, {"channel_id": None, "voice": None})["film"]["channel_id"] is None
 
 
-def test_a_seedream_key_frame_model_is_not_refused_as_seedance(db, a):
-    """L9: Seedance is refused by name, adapter or vendor model, never by vendor: a ByteDance image model is judged like any other."""
+def test_a_seedream_key_frame_model_is_refused_as_bytedance_not_as_seedance(db, a):
+    """L9, as 0263 changed it: a ByteDance image model is no longer judged like any other (ByteDance models are not offered in Film
+    Studio, docs/MIGRATIONS.md 0219 and 0263), but it is still not called Seedance: the refusal names the vendor, sellable or not."""
     fid = db.create(a.editor, a.org)["film"]["id"]
-    assert db.save(a.editor, fid, 1, {"keyframe_model": "seedream-lab"})["film"]["keyframe_model"] == "seedream-lab"
-    code, word, detail = err(lambda: db.save(a.editor, fid, 2, {"keyframe_model": "seedream-gated"}))
-    assert (code, word) == ("NS400", "model_not_available") and "Seedance" not in detail
+    for model in ("seedream-lab", "seedream-gated"):
+        code, word, detail = err(lambda: db.save(a.editor, fid, 1, {"keyframe_model": model}))
+        assert (code, word) == ("NS400", "model_not_offered") and "ByteDance" in detail and "Seedance" not in detail, model
 
 
 # ── storage abuse (M1): every way to grow the database is bounded ───────────
