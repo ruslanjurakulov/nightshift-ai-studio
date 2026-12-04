@@ -37,9 +37,16 @@ the task next writes it,
 after asking the database whether the call has a row already
 (``resumed_call``). A step storing the task id that raised writes the
 estimate only once the database says no task id was stored; stored, or not
-readable, it writes nothing (``task_may_be_stored``). Recording is reporting
-only: it never raises and never changes the outcome. Not covered: a submit
-that raised (nothing says whether the vendor took it).
+readable, it writes nothing (``task_may_be_stored``, which asks twice).
+Recording is reporting only: it never raises and never changes the outcome.
+Not covered: a submit that raised (nothing says whether the vendor took it);
+and a 'submitted' step that raised while the job could not be read twice
+either: if no task id was stored, that paid call has no row at all, and
+nothing in creative_job_costs marks it (a marker row would be read by
+resumed_call as the call's row and hide a delivered one; a separate marker
+needs a migration). The worker's warning ("could not be read ... no cost row
+is written") is the only trace; the job itself fails as submit_interrupted.
+A film take in the same state reads as a not_recorded unknown line.
 
 No silent substitution
 ----------------------
@@ -480,20 +487,33 @@ def resumed_call(sink: Any, job_id: str) -> VendorCall:
         return VendorCall(recorded=True)
 
 
-def task_may_be_stored(sink: Any, job_id: str) -> bool:
+#: Seconds before the one second read of a job's task id (task_may_be_stored): the database that refused the 'submitted' step
+#: is often back a moment later, and without an answer the call gets no row at all.
+TASK_READ_BACKOFF_S = 2.0
+
+
+def task_may_be_stored(sink: Any, job_id: str, sleep: Optional[Callable[[float], Any]] = None) -> bool:
     """After the step that stores a task id raised: whether the database may hold it anyway (it stored the id and only its answer
     was lost). True when the job's row names a task id, and when that cannot be read: a claim may then poll the task and write
     its delivered row, which a failed_call estimate written here would hide (resumed_call finds a row and writes none). A missing
-    row reads as unknown; an estimate for a call that may deliver reads as spend that may be wrong."""
+    row reads as unknown; an estimate for a call that may deliver reads as spend that may be wrong.
+
+    A read that fails is asked once more after TASK_READ_BACKOFF_S (through the worker's own ``sleep``, so tests do not wait);
+    still unreadable, one warning names the exception's type only, and no row is written (module doc, "Not covered")."""
     ask = getattr(sink, "job_task", None)
     if not callable(ask):
         return True
-    try:
-        return ask(job_id) is not None
-    except Exception as e:  # noqa: BLE001 — reporting only
-        logger.warning("job %s: whether its task id was stored could not be read (%s); no cost row is written", job_id,
-                       type(e).__name__)
-        return True
+    for attempt in (1, 2):
+        try:
+            return ask(job_id) is not None
+        except Exception as e:  # noqa: BLE001 — reporting only
+            if attempt == 1:
+                if sleep is not None:
+                    sleep(TASK_READ_BACKOFF_S)
+                continue
+            logger.warning("job %s: whether its task id was stored could not be read (%s, twice); no cost row is written",
+                           job_id, type(e).__name__)
+    return True
 
 
 def failed_call_usage(adapter: Any, request: GenerationRequest,
@@ -1109,7 +1129,7 @@ class CreativeWorker:
             # Not stored: no later claim polls this call (the stale sweep fails the job), so its row is written here. Stored
             # before the answer was lost, or unknown: a claim may poll it and write the delivered row, which an estimate written
             # here would hide, so nothing is written (task_may_be_stored).
-            if not task_may_be_stored(self.queue, job_id):
+            if not task_may_be_stored(self.queue, job_id, self.sleep):
                 record_unfinished_call(self.queue, adapter, request, call)
             raise
         if not stored:

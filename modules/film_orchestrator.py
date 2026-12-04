@@ -41,7 +41,8 @@ never written twice. A take 0171 ended as worker_lost with a task id stored and 
 that finds it.
 A retry is a second call and a second row; each narration scene is one call and one row. Not covered: a submit that raised (nothing
 says whether the vendor took it), and a worker that died between storing a ``sync:`` key and polling it. A 'submitted' step that
-raised writes the estimate only once the database says no task id was stored (cw.task_may_be_stored).
+raised writes the estimate only once the database says no task id was stored (cw.task_may_be_stored, asked twice); unreadable
+both times, it writes nothing, and the take reads as a not_recorded unknown line in the spend watch.
 
 The narration is voiced one scene at a time and laid out on the film's clock (docs/FILM_STUDIO.md, P4a): each scene's words start
 NARRATION_LEAD_S into the scene. The file's provenance carries the per-scene ``segments`` and the measured ``loudness_lufs`` /
@@ -837,7 +838,7 @@ class FilmOrchestrator:
             except BaseException:
                 # The database may have stored the task id and lost only its answer; then a claim polls the task and writes
                 # its delivered row, which an estimate written here would hide. Written only once it says none was stored.
-                stored = cw.task_may_be_stored(self.db, job)
+                stored = cw.task_may_be_stored(self.db, job, self.sleep)
                 raise
             if not ok:
                 raise _Stop("job_lost")

@@ -230,6 +230,35 @@ class FilmFailureExits(unittest.TestCase):
         db.job_task = down
         self.assertEqual(self._submitted_raises(store=False, db=db).rows("keyframe"), [])
 
+    def test_a_film_submitted_step_read_is_retried_once_through_the_workers_sleep(self):
+        db = CostDb()
+        answers = [cw.CreativeUnavailable("creative_jobs: HTTP 503"), None]
+
+        def read(job):
+            a = answers.pop(0)
+            if isinstance(a, BaseException):
+                raise a
+            return a
+
+        db.job_task = read
+        h, db, _ = film(db)
+        slept = []
+        h.orch.sleep = slept.append
+        real = db.advance_job
+
+        def adv(job, w, step, task=None, route=None):
+            if step == "submitted":
+                raise cw.CreativeUnavailable("advance_creative_job: HTTP 503")
+            return real(job, w, step, task, route)
+
+        db.advance_job = adv
+        try:
+            h.run()
+        except cw.CreativeUnavailable:
+            pass
+        self.assertEqual(slept, [cw.TASK_READ_BACKOFF_S])
+        self.assert_one_failed_call(db.rows("keyframe"), None)
+
     def test_a_lease_lost_mid_poll_leaves_the_row_to_the_claim_that_polls_the_task_next(self):
         db = CostDb()
         clip = FilmAdapter("vid-clip")
@@ -609,6 +638,50 @@ class CreativeWorkerCosts(tcw.Base):
         q.job_task = down
         self.run_job(["ok"], q=q)
         self.assertEqual(q.costs, [])
+
+    def _submitted_raises_and_reads(self, answers):
+        """'submitted' raises without storing; job_task answers from ``answers`` in turn (an exception is raised)."""
+        q = CostQueue(tcw.job())
+        real = q.advance
+
+        def adv(job_id, w, step, task_id=None, route=None):
+            if step == "submitted":
+                raise cw.CreativeUnavailable("advance_creative_job: HTTP 503")
+            return real(job_id, w, step, task_id, route)
+
+        q.advance = adv
+        reads = list(answers)
+
+        def read(job_id):
+            a = reads.pop(0)
+            if isinstance(a, BaseException):
+                raise a
+            return a
+
+        q.job_task = read
+        slept = []
+        w = self.worker(q, CreativeAdapterWithUsage(polls=["ok"]))
+        w.sleep = slept.append
+        with self.assertLogs("creative_worker", level="DEBUG") as logs:
+            w.run_once()
+        return q, slept, reads, [ln for ln in logs.output if "task id was stored" in ln]
+
+    def test_a_submitted_step_read_that_fails_once_is_asked_again_after_a_back_off(self):
+        # The database that refused the step is often back a moment later: one more read, then the estimate it allows.
+        q, slept, reads, warned = self._submitted_raises_and_reads([cw.CreativeUnavailable("creative_jobs: HTTP 503"), None])
+        self.assertEqual(slept, [cw.TASK_READ_BACKOFF_S])
+        self.assertEqual(reads, [])
+        self.assert_one_failed_call(q)
+        self.assertEqual(warned, [])
+
+    def test_a_submitted_step_read_that_fails_twice_writes_nothing_and_warns_once_by_type(self):
+        boom = cw.CreativeUnavailable(f"creative_jobs: {URL} {tfo.SECRET}")
+        q, slept, reads, warned = self._submitted_raises_and_reads([boom, boom])
+        self.assertEqual((q.costs, slept, reads), ([], [cw.TASK_READ_BACKOFF_S], []))
+        self.assertEqual(len(warned), 1, warned)
+        self.assertIn("CreativeUnavailable", warned[0])
+        self.assertNotIn(tfo.SECRET, warned[0])
+        self.assertNotIn(URL, warned[0])
 
     def test_the_database_out_of_reach_while_settling_keeps_the_delivered_row_and_the_next_claim_writes_none(self):
         # The job is left with its task id stored; its delivered row was written as the vendor answered, so the claim that
