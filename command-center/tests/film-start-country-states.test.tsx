@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+/**
+ * 0266: the two country refusals of the start, as a person meets them, in FilmCreateButton and in the Timeline's Assemble panel.
+ *
+ * What would break:
+ *   - country_unverified: "Try again" re-sends the SAME idempotency key (the database's replay of a refusal) or asks for a new price
+ *     (the quote is still good); focus is left on the region instead of the key; a ru/uz person reads the English sentence.
+ *   - country_blocked: any key that asks for a new price or starts again (a new price is refused again: nothing on the screen helps
+ *     but the support link); the sentence missing in ru/uz. (The Assemble panel's key after country_blocked is pinned in
+ *     assemble-country-blocked.test.tsx, which fails on this branch: Probe's finding on 0266.)
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { FilmCreateButton } from "../components/studio-timeline/FilmCreateButton";
+import { AssemblePanel } from "../components/studio-timeline/AssemblePanel";
+import { coerceQuote, type FilmQuote } from "../lib/studio/timeline";
+import { studioTimelineEn } from "../lib/i18n/studio-timeline/en";
+import { studioTimelineRu } from "../lib/i18n/studio-timeline/ru";
+import { studioTimelineUz } from "../lib/i18n/studio-timeline/uz";
+
+let locale = "en";
+vi.mock("@/lib/i18n/context", async () => {
+  const { en } = await import("../lib/i18n/en");
+  const { ru } = await import("../lib/i18n/ru");
+  const { uz } = await import("../lib/i18n/uz");
+  const { fmt } = await import("../lib/i18n");
+  return { useI18n: () => ({ t: locale === "ru" ? ru : locale === "uz" ? uz : en, fmt, locale }) };
+});
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/synthetic-channel${p}` }));
+vi.mock("@/lib/credits-live", () => ({ refreshCredits: vi.fn() }));
+
+const DICTS = { en: studioTimelineEn, ru: studioTimelineRu, uz: studioTimelineUz } as const;
+const QID = (ch: string) => `fq-3-${ch.repeat(32)}`;
+const RAW = { priced: true, total: 16, quote_id: QID("b"), startable: true, may_start: true, blocked_by: [], refusals: [], assembly_minutes: 8,
+  available: 100, exempt: false };
+function q(over: Record<string, unknown> = {}): FilmQuote {
+  const out = coerceQuote({ ...RAW, ...over });
+  if (!out) throw new Error("fixture is not a quote");
+  return out;
+}
+
+let starts: { quote_id: string; idem: string }[];
+let answers: Record<string, unknown>[];
+let quotes: number;
+beforeEach(() => {
+  locale = "en";
+  starts = [];
+  answers = [];
+  quotes = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (/^\/api\/films\/synthetic\/start$/.test(url)) {
+      starts.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ start: answers.shift() ?? { ok: true, replayed: false } }));
+    }
+    if (/^\/api\/films\/synthetic\/quote$/.test(url)) {
+      quotes += 1;
+      return new Response(JSON.stringify({ quote: { ...RAW, quote_id: QID(String.fromCharCode(98 + quotes)) } }));
+    }
+    throw new Error(`Unexpected request in local mock: ${url}`);
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("FilmCreateButton", () => {
+  const mount = (requote = vi.fn(async () => q({ quote_id: QID("z") }))) => {
+    render(<FilmCreateButton filmId="synthetic" quote={q()} onStarted={vi.fn()} requote={requote} progressHref="/synthetic-channel/studio" />);
+    return { requote, key: () => screen.queryByTestId("film-create-key") as HTMLButtonElement | null };
+  };
+  const pressAndConfirm = async (key: HTMLButtonElement | null) => {
+    fireEvent.click(key!);
+    fireEvent.click(await screen.findByTestId("film-create-confirm-key"));
+  };
+
+  it.each(Object.keys(DICTS))("%s: country_unverified retries the same quote with a NEW key, focus on the key, no new price", async (lang) => {
+    locale = lang;
+    const c = DICTS[lang as keyof typeof DICTS];
+    answers = [{ ok: false, reason: "country_unverified" }, { ok: true, replayed: false }];
+    const { requote, key } = mount();
+    key()!.focus();
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_unverified));
+    expect(key()!.textContent).toBe(c.create.tryAgain);
+    expect(key()!.disabled).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(key()));
+    fireEvent.click(key()!);
+    const confirm = screen.queryByTestId("film-create-confirm-key");
+    if (confirm) fireEvent.click(confirm);
+    await waitFor(() => expect(starts).toHaveLength(2));
+    expect(starts[1].quote_id).toBe(starts[0].quote_id);
+    // A refusal is an answer: the retry is a new press (0171 would answer a reused key with the first start's outcome).
+    expect(starts[1].idem).not.toBe(starts[0].idem);
+    expect(requote).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.keys(DICTS))("%s: country_blocked leaves only the support link focused, and nothing re-quotes or starts", async (lang) => {
+    locale = lang;
+    const c = DICTS[lang as keyof typeof DICTS];
+    answers = [{ ok: false, reason: "country_blocked" }];
+    const { requote, key } = mount();
+    key()!.focus();
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_blocked));
+    expect(key()).toBeNull();
+    const support = screen.getByRole("link", { name: c.create.support });
+    await waitFor(() => expect(document.activeElement).toBe(support));
+    for (const b of screen.queryAllByRole("button")) fireEvent.click(b);
+    expect(requote).not.toHaveBeenCalled();
+    expect(starts).toHaveLength(1);
+  });
+});
+
+describe("AssemblePanel", () => {
+  const mount = () => {
+    render(<AssemblePanel filmId="synthetic" orgId="synthetic-org" version={3} editable status="draft" onStarted={vi.fn()} />);
+    return screen.getByTestId("assemble-key") as HTMLButtonElement;
+  };
+  async function refusedWith(reason: string) {
+    answers = [{ ok: false, reason }];
+    const key = mount();
+    key.focus();
+    fireEvent.click(key);
+    await waitFor(() => expect(screen.getByTestId("assemble-amount").textContent).toMatch(/16/));
+    fireEvent.click(key);
+    fireEvent.click(await screen.findByTestId("assemble-confirm-key"));
+    await waitFor(() => expect(screen.getByTestId("assemble-note").textContent).toBe(studioTimelineEn.startFailed[reason as "country_blocked"]));
+    return key;
+  }
+
+  it("country_unverified: the note names it and the key takes focus back, usable", async () => {
+    const key = await refusedWith("country_unverified");
+    await waitFor(() => expect(document.activeElement).toBe(key));
+    expect(key.disabled).toBe(false);
+    expect(starts).toHaveLength(1);
+  });
+});
