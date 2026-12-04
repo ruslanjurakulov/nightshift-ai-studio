@@ -25,8 +25,8 @@ const proof = {
   views: "42",
 };
 const verified: OperatorResult = { ok: true, status: 200, data: proof };
-const next = () => screen.getByRole<HTMLButtonElement>("button", { name: labels.next, exact: true });
-const back = () => screen.getByRole<HTMLButtonElement>("button", { name: labels.back, exact: true });
+const next = () => screen.getByRole<HTMLButtonElement>("button", { name: labels.next });
+const back = () => screen.getByRole<HTMLButtonElement>("button", { name: labels.back });
 const step = () => screen.getByRole("listitem", { current: "step" });
 const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
