@@ -28,6 +28,7 @@ import json
 import uuid
 from types import SimpleNamespace
 
+import psycopg
 import pytest
 
 import sec_db
@@ -388,6 +389,10 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
             d.su(mig)
         assert "0265 found a creative_price() that is neither 0228's body nor 0265's" in str(cm.value)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224, "nothing left behind"
+        # 0259 and 0260 put their segment hunks into 0218's creative_params_problem, which 0228's guard refuses: peeled off first,
+        # as main's own 0228 tests do (this file names nothing of creative_params_problem).
+        with psycopg.connect(base) as c:
+            sec_db.take_off_0259_params(c)
         d.su(sec_db.MIGRATION_0228.read_text(encoding="utf-8"))
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su(mig)
