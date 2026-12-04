@@ -685,6 +685,17 @@
 .oc-model-summary dd { margin: 0; font-weight: 650; }
 .oc-channel-status-list > li { align-items: start; font-size: .8rem; }
 .oc-channel-status-list > li > div { display: flex; flex-wrap: wrap; gap: .22rem; }
+.oc-health-card .oc-chart-head > .oc-tool {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 359.98px) {
+  .oc-health-card .oc-chart-head > .oc-tool {
+    padding-inline: min(.75rem, 2.5vw);
+    font-size: min(.9rem, 7vw);
+  }
+}
 .oc-infra-tile-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
