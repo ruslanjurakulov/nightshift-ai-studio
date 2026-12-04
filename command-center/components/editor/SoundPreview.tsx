@@ -2,11 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import {
-  duckGainAt,
-  soundLength,
   type EditorAsset,
-  type SoundClip,
 } from "@/lib/editor";
+import { playsNatively } from "@/lib/editorFxPreview";
+import { previewEnvelope, previewSoundLength, previewSoundTime, type PreviewSound } from "./filmPreviewSounds";
 
 /** dB → the 0..1 an <audio> element takes (it cannot go louder than 1).
  *  `duckGain` (linear, 0..1) is the ducking envelope's value at this moment. */
@@ -29,8 +28,10 @@ export function SoundPreview({
   playhead,
   playing,
   speech = NO_SPEECH,
+  film = false,
 }: {
-  sounds: readonly SoundClip[];
+  sounds: readonly PreviewSound[];
+  film?: boolean;
   assets: Record<string, EditorAsset>;
   playhead: number;
   playing: boolean;
@@ -44,16 +45,20 @@ export function SoundPreview({
       const el = refs.current.get(x.id);
       if (!el) continue;
       const into = playhead - x.start_s;
-      const inside = into >= 0 && into < soundLength(x);
-      if (!playing || !inside) {
+      const inside = into >= 0 && into < previewSoundLength(x);
+      if (!playing || !inside || (x.picture && !playsNatively(x.picture))) {
         if (!el.paused) el.pause?.();
         continue;
       }
       el.volume = previewVolume(
         x.gain_db,
-        x.duck ? duckGainAt(x.duck, speech, playhead) : 1,
+        previewEnvelope(x, speech, playhead, film),
       );
-      const want = x.in_s + into;
+      const rate = x.picture?.speed ?? 1;
+      if (el.playbackRate !== rate) {
+        try { el.playbackRate = rate; } catch { el.pause(); continue; }
+      }
+      const want = previewSoundTime(x, playhead);
       // Seek only when it drifted: re-seeking every frame would stutter.
       if (el.paused || Math.abs((el.currentTime || 0) - want) > 0.3) {
         try {
@@ -64,11 +69,13 @@ export function SoundPreview({
       }
       if (el.paused) void el.play?.()?.catch?.(() => {});
     }
-  }, [sounds, playhead, playing, speech]);
+  }, [sounds, playhead, playing, speech, film, assets]);
 
   return (
     <div hidden>
       {sounds.map((x) => {
+        // Only preload sources near the playhead in a Film with many shots.
+        if (film && (playhead < x.start_s - 0.5 || playhead > x.start_s + previewSoundLength(x) + 0.5)) return null;
         const src = assets[x.asset_id]?.viewUrl;
         return src ? (
           <audio

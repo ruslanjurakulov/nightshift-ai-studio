@@ -132,6 +132,7 @@ def db():
     d = Db(sec_db.build(admin, name))
     # This lab replays and rolls back 0147, whose drift guard refuses a body it was not written on; so a later migration that
     # replaces one of 0147's functions is undone first (with its own rollback) and attacked in its own lab.
+    d.su(sec_db.rollback_0259_validator())
     for later, undo in LATER:
         if later.exists():
             d.apply(undo)

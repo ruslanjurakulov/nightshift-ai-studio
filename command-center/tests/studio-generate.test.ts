@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { pendingSegmentPress } from "@/lib/creative/segmentPress";
 import { dictionaries } from "@/lib/i18n";
-import { PARAM_KEYS } from "@/lib/creative/operations";
+import { PARAM_KEYS, parseGenerationInput } from "@/lib/creative/operations";
 import {
   DISMISSED_KEY,
   addDismissed,
@@ -192,4 +193,48 @@ describe("dismissed ids", () => {
     expect(addDismissed("j2", ["j1"], throwing)).toEqual(["j1", "j2"]);
     expect(readDismissed(null)).toEqual([]);
   });
+});
+
+describe("video edit source interval", () => {
+  const org = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const source = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const params = { source_asset_id: source, source_range_ms: [6500, 9000], editor_cut: `${org}:scene_3`, prompt: "Amber light" };
+  const input = { capability: "video_edit", model: "vops", params };
+  it("keeps exactly the quoted interval when the result is retried", () => {
+    const initial = prefillFromJob(job({ ...input, requested_model: "vops" }))!;
+    expect(buildParams(initial)).toEqual(params);
+    expect(parseGenerationInput(input, org, { requirePrice: false }).ok).toBe(true);
+    expect(parseGenerationInput({ ...input, max_credits: 3, idempotency_key: "studio:repeat" }, org, { requirePrice: true }).ok).toBe(true);
+  });
+  it.each([null, "bad:scene", `${org}:`, `${org}:../s`, `${org}:s:3`])("refuses malformed editor addresses", editor_cut => {
+    expect(parseGenerationInput({ ...input, params: { ...params, editor_cut } }, org, { requirePrice: false }).ok).toBe(false);
+  });
+  it("refuses an editor address without the approved interval", () => {
+    expect(parseGenerationInput({ ...input, params: { source_asset_id: source, prompt: "Edit", editor_cut: params.editor_cut } },
+      org, { requirePrice: false }).ok).toBe(false);
+  });
+  it("refuses reversed bounds, a routed model and an unrelated capability before the quote", () => {
+    for (const change of [{ params: { ...params, source_range_ms: [9000, 6500] } }, { mode: "auto" }, { capability: "dub" }])
+      expect(parseGenerationInput({ ...input, ...change }, org, { requirePrice: false }).ok).toBe(false);
+  });
+});
+
+it("replays a pending scoped edit after reload and starts a new intent after acknowledgement", async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  });
+  try {
+    const first = await pendingSegmentPress("source-a:6500,9000:amber", new Map());
+    const retry = await pendingSegmentPress("source-a:6500,9000:amber", new Map());
+    expect(retry.key).toBe(first.key);
+    const changed = await pendingSegmentPress("source-a:6500,8500:amber", new Map());
+    expect(changed.key).not.toBe(first.key);
+    retry.clear();
+    expect((await pendingSegmentPress("source-a:6500,9000:amber", new Map())).key).not.toBe(first.key);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
