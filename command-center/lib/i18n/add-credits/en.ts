@@ -35,6 +35,7 @@ export const addCreditsEn = {
   payWith: "Payment: card or another method, entered on Dodo's secure checkout page. Your card details never reach us.",
   submit: "Add credits",
   processing: "Processing…",
+  checkoutFailed: "The checkout couldn’t open. Try again in a moment.",
   tooMany: "The checkout was opened too many times today. Try again tomorrow, or contact support.",
   notOnSale: "This isn't on sale right now. Refresh the page and try again.",
   packsTitle: "Packs · better value",

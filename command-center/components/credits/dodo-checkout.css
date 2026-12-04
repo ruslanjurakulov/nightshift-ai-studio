@@ -19,6 +19,7 @@
   margin-inline-start: auto;
   padding: 8px 12px;
   border-inline-start: 0;
+  font-size: .875rem;
 }
 
 .credit-purchase-action[aria-disabled="true"]:not(:disabled) {

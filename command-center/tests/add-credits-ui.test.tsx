@@ -167,7 +167,7 @@ describe("the Add credits sheet", () => {
       fireEvent.click(submitKey());
     });
     const error = within(sheet()).getByRole("alert");
-    expect(error.textContent).toBe(t.creditsPage.loadFailed);
+    expect(error.textContent).toBe(ac.checkoutFailed);
     expect(submitKey().getAttribute("aria-describedby")).toBe(error.id);
     expect(submitKey().getAttribute("aria-disabled")).toBeNull();
     expect(submitKey().disabled).toBe(false);
