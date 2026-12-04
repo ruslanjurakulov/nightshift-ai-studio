@@ -317,7 +317,11 @@ export function PublishPanel({
                 ) : !c.active ? (
                   <div className="text-xs text-[var(--color-warn)]">{tp.channelPaused}</div>
                 ) : (
-                  !last && <div className="text-xs text-[var(--color-muted)]">{tp.youtubePrivate}</div>
+                  !last && (
+                    <div className="text-xs text-[var(--color-muted)]">
+                      {statusReadFailed ? tp.targetStatusUnknown : tp.youtubePrivate}
+                    </div>
+                  )
                 )}
                 {last && statusLine(last)}
               </PublishTarget>
@@ -359,7 +363,10 @@ export function PublishPanel({
                 {!usable && (
                   <div className="text-xs text-[var(--color-warn)]">{tp.reconnect}</div>
                 )}
-                {a.platform === "tiktok" && !last && (
+                {/* No row while the status read failed is "unknown", never "not sent yet". */}
+                {!last && statusReadFailed ? (
+                  <div className="text-xs text-[var(--color-muted)]">{tp.targetStatusUnknown}</div>
+                ) : a.platform === "tiktok" && !last && (
                   <div className="text-xs text-[var(--color-muted)]">{tp.tiktokPrivate}</div>
                 )}
                 {last && statusLine(last)}

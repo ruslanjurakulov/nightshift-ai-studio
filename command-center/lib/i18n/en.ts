@@ -2576,6 +2576,7 @@ export const en = {
     youtubeHeld: "Not uploaded — held for review.",
     openOnYoutube: "Open on YouTube",
     youtubePrivate: "Uploaded to this channel as a new private video — nothing is made public from here.",
+    targetStatusUnknown: "Earlier sends to this account could not be checked. Retry above before sending again.",
     privateOnYoutube: "private on YouTube",
     youtubeReconnect: "Not connected — connect this channel on the Channels page.",
     channelPaused: "This channel is paused — activate it to upload to it.",

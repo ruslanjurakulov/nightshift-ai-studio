@@ -172,6 +172,10 @@ describe("publishing status refresh", () => {
     expect(screen.getByRole("alert").textContent).toContain(t.publish.statusReadFailed);
     expect(screen.queryByRole("link", { name: t.publish.openPost })).toBeNull();
     expect(screen.queryByText(t.publish.status.uploading)).toBeNull();
+    // With the rows hidden, no target may read as never sent: each says its status could not be checked.
+    expect(screen.queryByText(t.publish.youtubePrivate)).toBeNull();
+    expect(screen.queryByText(t.publish.tiktokPrivate)).toBeNull();
+    expect(screen.getAllByText(t.publish.targetStatusUnknown)).toHaveLength(2);
   });
 });
 

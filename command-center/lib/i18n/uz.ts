@@ -2556,6 +2556,7 @@ export const uz: Dictionary = {
     youtubeHeld: "Yuklanmagan — tekshiruv uchun ushlab turilgan.",
     openOnYoutube: "YouTube’da ochish",
     youtubePrivate: "Bu kanalga yangi maxfiy video sifatida yuklanadi — bu yerdan hech narsa ochiq eʼlon qilinmaydi.",
+    targetStatusUnknown: "Bu akkauntga avvalgi yuborishlarni tekshirib boʻlmadi. Qayta yuborishdan oldin yuqoridagi «Qayta urinish»ni bosing.",
     privateOnYoutube: "YouTube’da maxfiy",
     youtubeReconnect: "Ulanmagan — kanalni «Kanallar» sahifasida ulang.",
     channelPaused: "Kanal toʻxtatilgan — unga yuklash uchun faollashtiring.",
