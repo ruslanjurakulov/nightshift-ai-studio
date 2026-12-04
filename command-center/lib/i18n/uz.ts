@@ -3824,17 +3824,17 @@ export const uz: Dictionary = {
       no_model_available: "Bu sozlamalar bilan buni hech bir mavjud model qila olmaydi. Sozlamani oʻzgartiring yoki modelni oʻzingiz tanlang.",
       insufficient_credits: "Kredit yetarli emas. Kredit qoʻshing yoki qisqaroq yoki arzonroq generatsiyani tanlang.",
       run_limit_reached: "Tarifingizdagi barcha parallel generatsiyalar band. Bittasi tugashini kuting yoki tarifni oshiring.",
-      failed_job_limit: "Soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya xato bilan tugadi yoki rad etildi, shuning uchun yangilari hozircha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring yoki qoʻllab-quvvatlash xizmatiga yozing.",
+      failed_job_limit: "Soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya rad etildi (provayderning xavfsizlik filtri tomonidan yoki u qabul qila olmagan soʻrov sifatida), shuning uchun yangilari hozircha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring yoki qoʻllab-quvvatlash xizmatiga yozing.",
       forbidden: "Sizda bu ish maydoniga ruxsat yoʻq.",
       not_a_member: "Bu ish maydonida uning kreditlarini sarflash uchun yetarli huquqli aʼzoligingiz yoʻq. Uni boshqaradigan kishidan sizni qoʻshishini yoki koʻproq huquq berishini soʻrang. Hech narsa boshlanmadi va yechilmadi.",
       not_found: "Bu generatsiya mavjud emas yoki boshqa tashkilotga tegishli.",
       not_cancellable: "Provayder bu generatsiya ustida ishlayapti, endi uni bekor qilib boʻlmaydi.",
       failed: "Nimadir xato ketdi. Qayta urinib koʻring.",
     },
-    // 0177: the count, the limit and when the window frees (UTC), read from the detail of the refusal; without it no number.
+    // 0280: the count, the limit and when the window frees (UTC), read from the detail of the refusal; without it no number.
     failedJobLimit: {
-      counted: "Soʻnggi 24 soatda tashkilotingizda {n} ta generatsiya xato bilan tugadi yoki rad etildi (chegara — {limit}), shuning uchun yangilari {date} {time} UTC gacha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring: rad etish odatda provayderning xavfsizlik filtri uni oʻtkazmaganini bildiradi. Agar bu xato boʻlsa, qoʻllab-quvvatlash xizmatiga yozing.",
-      unknown: "Soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya xato bilan tugadi yoki rad etildi, shuning uchun yangilari hozircha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring yoki qoʻllab-quvvatlash xizmatiga yozing.",
+      counted: "Soʻnggi 24 soatda tashkilotingizda {n} ta generatsiya rad etildi (chegara — {limit}), shuning uchun yangilari {date} {time} UTC gacha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring: rad etish odatda provayderning xavfsizlik filtri uni oʻtkazmaganini bildiradi. Agar bu xato boʻlsa, qoʻllab-quvvatlash xizmatiga yozing.",
+      unknown: "Soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya rad etildi (provayderning xavfsizlik filtri tomonidan yoki u qabul qila olmagan soʻrov sifatida), shuning uchun yangilari hozircha toʻxtatildi. Hech narsa band qilinmadi va yechilmadi. Promptni yoki manba faylni oʻzgartiring yoki qoʻllab-quvvatlash xizmatiga yozing.",
     },
   },
   gen: {
@@ -5462,7 +5462,7 @@ export const uz: Dictionary = {
       failedBecause: "Qadam toʻxtadi: {why}",
       newRun: "Qayta ishga tushirish",
       waitingSlot: "{n}-qadam boshlanishini kutmoqda: tarifingiz bir vaqtda ishga tushira oladigan hamma narsa band. U tugagach, bu sahifa ochiq tursa, qadam oʻzi boshlanadi.",
-      waitingFailedJobs: "{n}-qadam boshlanishini kutmoqda: soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya xato bilan tugadi yoki rad etildi. Ularning eng eskisiga bir kun toʻlgach, bu sahifa ochiq tursa, qadam oʻzi boshlanadi.",
+      waitingFailedJobs: "{n}-qadam boshlanishini kutmoqda: soʻnggi 24 soatda tashkilotingizda juda koʻp generatsiya rad etildi. Ularning eng eskisiga bir kun toʻlgach, bu sahifa ochiq tursa, qadam oʻzi boshlanadi.",
       waitingCredits: "{n}-qadam kredit kutmoqda: mavjud kredit uning narxidan kam. Kredit qoʻshing — bu sahifa ochiq tursa, qadam oʻzi boshlanadi.",
       waitingUntil: "Agar u {when} gacha ham boshlana olmasa, ishga tushirish shu yerda toʻxtaydi va boshqa hech narsa yechilmaydi.",
       waitingUntilUnknown: "Agar u narx tasdiqlanganidan keyin bir kun ichida boshlana olmasa, ishga tushirish shu yerda toʻxtaydi va boshqa hech narsa yechilmaydi.",
@@ -5478,12 +5478,12 @@ export const uz: Dictionary = {
       queued: "Navbatda",
     },
     waitReasons: {
-      failed_job_limit: "soʻnggi 24 soatda tashkilotdagi juda koʻp generatsiya xato bilan tugadi yoki rad etildi",
+      failed_job_limit: "soʻnggi 24 soatda tashkilotdagi juda koʻp generatsiya rad etildi",
       run_limit_reached: "tarifingiz bir vaqtda ishga tushira oladigan hamma narsa band",
       insufficient_credits: "hozir u uchun kredit yetarli emas",
     },
     stepErrors: {
-      failed_job_limit: "soʻnggi 24 soatda tashkilotdagi juda koʻp generatsiya xato bilan tugagan yoki rad etilgan edi",
+      failed_job_limit: "soʻnggi 24 soatda tashkilotdagi juda koʻp generatsiya rad etilgan edi",
       insufficient_credits: "bu qadam navbati kelganda kredit yetarli emas edi",
       price_changed: "narxi siz tasdiqlagan narxdan oshib ketdi",
       confirmation_expired: "narx bir kundan koʻproq oldin tasdiqlangan",

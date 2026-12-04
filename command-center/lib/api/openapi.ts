@@ -44,6 +44,8 @@ const ERROR_CODES = [
   // they are under 18 and the service is for adults (403).
   "adult_attestation_required",
   "adult_only_service",
+  // 0280: 5 or more of the organization's generations were refused in the last 24 hours; retry_at names when it frees.
+  "failed_job_limit",
   "registry_missing",
   "forbidden",
   "invalid_body",
