@@ -56,6 +56,7 @@ export const ownerConsoleUz: OwnerConsoleDictionary = {
   needsMigration: "Egani tasdiqlash uchun konsolga bu bazada 0182-migratsiya (ega analitikasi) kerak. Uni administrator qoʻllashi mumkin.",
   checkFailed: "Kirish huquqingizni hozir tasdiqlab boʻlmadi. Muammo bizning tomonda.",
   retry: "Qayta urinish",
+  backToCommandCenter: "Boshqaruv markaziga qaytish",
   facts: ownerFactsUz,
   assistant: ownerAssistantUz,
   finance: {

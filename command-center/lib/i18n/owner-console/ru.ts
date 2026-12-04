@@ -56,6 +56,7 @@ export const ownerConsoleRu: OwnerConsoleDictionary = {
   needsMigration: "Чтобы подтвердить владельца, консоли нужна миграция 0182 (аналитика владельца). Её может применить администратор.",
   checkFailed: "Не удалось подтвердить доступ. Проблема на нашей стороне.",
   retry: "Повторить",
+  backToCommandCenter: "Вернуться в Командный центр",
   facts: ownerFactsRu,
   assistant: ownerAssistantRu,
   finance: {

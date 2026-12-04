@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { en } from "@/lib/i18n/en";
 
 /**
  * Breach, commit 8f55920a (account switcher + Owner Console at /owner). The question: can a customer, an admin who is not
@@ -297,6 +298,16 @@ describe("the /owner layout: only the platform owner gets the console", () => {
     const Layout = await loadLayout();
     const el = (await Layout({ children: "SECRET-CHILD" })) as { props: { children: { type: string } } };
     expect(JSON.stringify(el)).not.toContain("SECRET-CHILD");
+  });
+
+  it("the 'could not check' notice offers a way back to the Command Center beside Retry, not a dead end", async () => {
+    asAdmin();
+    s.owner = "error";
+    const Layout = await loadLayout();
+    const json = JSON.stringify(await Layout({ children: null }));
+    expect(json).toContain('"href":"/command-center"');
+    expect(json).toContain(en.ownerConsole.backToCommandCenter);
+    expect(json).toContain(en.ownerConsole.retry);
   });
 
   it("a password-only session of the owner (factor enrolled) is sent to the code first", async () => {

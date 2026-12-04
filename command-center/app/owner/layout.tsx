@@ -14,6 +14,7 @@ import { AppSkin } from "@/components/shell/AppSkin";
 import { OWNER_CONSOLE, OWNER_MODE_COOKIE } from "@/lib/owner-mode";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
 import { safeNextPath } from "@/lib/safe-redirect";
+import { HOME } from "@/lib/navigation";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -62,11 +63,17 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
             <p role="alert" className="m-0 text-[var(--color-muted)]">
               {access === "missing" ? c.needsMigration : c.checkFailed}
             </p>
-            {access === "error" && (
-              <a className="btn-quiet self-start" href={OWNER_CONSOLE}>
-                {c.retry}
+            <div className="flex flex-wrap items-center gap-2">
+              {access === "error" && (
+                <a className="btn-quiet" href={OWNER_CONSOLE}>
+                  {c.retry}
+                </a>
+              )}
+              {/* Never a dead end: the app itself does not depend on the owner check. */}
+              <a className="btn-quiet" href={HOME}>
+                {c.backToCommandCenter}
               </a>
-            )}
+            </div>
           </main>
         </AppProviders>
       );
