@@ -1019,6 +1019,10 @@ main() {
 
   # ── 8. The worker ──────────────────────────────────────────────────────────
   # After web is healthy, so a long worker stop never delays the dashboard.
+  # A failed media readiness probe fails the deploy, but only at the very end:
+  # dying here would skip 8b, and a sender switched off would keep running with
+  # its token still on the disk, behind a Caddy that never got this commit's file.
+  local media_unready=0
   if [[ "$worker" == on ]]; then
     log "docker compose up -d --build --no-deps worker"
     compose up -d --build --no-deps worker \
@@ -1094,7 +1098,7 @@ main() {
     media_log="$(compose logs --no-color --tail 200 media-worker 2>&1 || true)"
     echo "media-worker log hints: $(hint_words "$media_log" || true)"
     if (( probe_rc != 0 )) || [[ ! "$probe_report" =~ $probe_ready ]]; then
-      die "media-worker readiness failed; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
+      media_unready=1
     fi
     if [[ "$creative" == on ]]; then
       creative_log="$(compose logs --no-color --tail 200 creative-worker 2>&1 || true)"
@@ -1145,6 +1149,10 @@ main() {
   # Each build leaves the previous image dangling; a few of these a week fill
   # a disk. Only dangling images: nothing a container still uses.
   "$DOCKER" image prune -f >/dev/null 2>&1 || true
+
+  if (( media_unready )); then
+    die "media-worker readiness failed; on the server: dc ps media-worker, then dc logs --tail 100 media-worker"
+  fi
 
   log "deployed $sha; web is healthy; worker $worker; creative-worker $creative; film-worker $film; film-sweep $filmsweep; notify-worker $notify; email-worker $email; operator-bot $operator; marketing-worker $marketing; brand-scan-worker $brandscan"
 }

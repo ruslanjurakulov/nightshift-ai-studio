@@ -1874,7 +1874,20 @@ class RemoteDeployWorkerTests(_RemoteDeployFixture):
         self.assertIn("probe: no valid result exit=0", proc.stdout)
         self.assertIn("media-worker readiness failed", proc.stderr)
         self.assertNotIn("web is healthy", proc.stdout)
-        self.assertFalse(any(c.startswith("STDIN reload") for c in self.docker_calls()))
+
+    def test_a_failed_media_probe_still_removes_a_switched_off_sender_and_its_key(self):
+        # Dying at the probe used to skip step 8b: a sender switched off kept
+        # running, with its token still in its env file on the disk.
+        self.notify_env_file.write_text(f"SUPABASE_SERVICE_KEY={self.SECRET}\n")
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+        self.assertFalse(self.notify_env_file.exists())
+        calls = self.docker_calls()
+        probe = next(i for i, c in enumerate(calls) if c.endswith("exec -T media-worker python tools/media_worker.py --probe"))
+        removed = next(i for i, c in enumerate(calls) if c.endswith("rm --stop --force notify-worker"))
+        self.assertLess(probe, removed)
 
     def test_probe_rejects_legacy_exit_zero_with_failed_required_checks(self):
         good = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"

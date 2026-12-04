@@ -892,7 +892,9 @@ papkasi yozish uchun ochiq, ffmpeg va ffprobe mavjud, Supabase’dagi status
 RPC javobi 2xx bo‘lishi kerak. HEIC holati axborot sifatida chiqadi.
 Probe media faylni yuklamaydi yoki navbatdagi vazifani olmaydi.
 
-Media tekshiruvi xato bersa, deploy muvaffaqiyatsiz deb belgilanadi.
+Media tekshiruvi xato bersa, deploy muvaffaqiyatsiz deb belgilanadi. Bu
+xato oxirida chiqadi: undan oldin boshqa xizmatlar (o‘chirilgan xizmat va
+uning kaliti olib tashlanadi) va Caddy yangilanadi.
 Egasi `dc ps media-worker` va `dc logs --tail 100 media-worker` orqali
 serverda sababini tekshiradi. Nomzod allaqachon ishga tushirilgan bo‘lishi
 mumkin. Oldingi web reliziga qaytish uchun egasi oldingi tasdiqlangan
