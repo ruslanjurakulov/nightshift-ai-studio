@@ -84,36 +84,36 @@
 .chat-history-item:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
 .chat-history-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
 .chat-history-time { font-size: 0.75rem; color: var(--ch-muted); }
-.chat-history-menu { position: relative; }
+.chat-history-row[data-actions] { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.chat-history-menu { display: contents; }
+.chat-history-menu > .chat-act { grid-column: 2; }
 .chat-history-pop {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 5;
-  min-width: 9rem;
+  grid-column: 1 / -1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  margin: 0 0.25rem 0.25rem;
   padding: 0.25rem;
   border: 1px solid var(--ch-edge);
   border-radius: 0.6rem;
   background: #161619;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
-.chat-history-pop button { min-height: 2.5rem; padding: 0 0.75rem; border: 0; border-radius: 0.4rem; background: transparent; color: var(--ch-fg); text-align: left; cursor: pointer; }
-.chat-history-pop button:hover { background: var(--ch-hover); }
+.chat-history-pop button { min-height: max(44px, 2.5rem); padding: 0.25rem 0.75rem; border: 0; border-radius: 0.4rem; background: transparent; color: var(--ch-fg); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.chat-history-pop button:is(:hover, :focus-visible) { background: var(--ch-hover); }
 .chat-history-pop [data-tone="danger"], .chat-history-confirm [data-tone="danger"] { color: #fca5a5; }
-.chat-history-edit { flex: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; }
-.chat-history-edit input { flex: 1 1 100%; min-height: 2.5rem; padding: 0 0.5rem; border: 1px solid var(--ch-edge); border-radius: 0.4rem; background: #000; color: var(--ch-fg); }
+.chat-history-edit { grid-column: 1 / -1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; }
+.chat-history-edit input { flex: 1 1 100%; min-width: 0; min-height: 2.5rem; padding: 0 0.5rem; border: 1px solid var(--ch-edge); border-radius: 0.4rem; background: #000; color: var(--ch-fg); }
 .chat-history-skel { height: 2.75rem; border-radius: 0.5rem; background: var(--ch-hover); animation: chat-history-pulse 1.4s ease-in-out infinite; }
 @keyframes chat-history-pulse { 50% { opacity: 0.5; } }
 .chat-history-empty, .chat-history-error p, .chat-history-notice { margin: 0.25rem 0.5rem; font-size: 0.85rem; color: var(--ch-muted); }
 .chat-history-notice { color: #fcd34d; }
 .chat-history-error { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
 .chat-history-more { margin: 0.25rem 0.5rem; }
-.chat-history-confirm { margin: 0.5rem; padding: 0.75rem; border: 1px solid var(--ch-edge); border-radius: 0.6rem; background: #161619; font-size: 0.85rem; }
+.chat-history-confirm { grid-column: 1 / -1; min-width: 0; margin: 0 0.25rem 0.25rem; padding: 0.75rem; border: 1px solid var(--ch-edge); border-radius: 0.6rem; background: #161619; font-size: 0.85rem; }
 .chat-history-confirm p { margin: 0 0 0.5rem; overflow-wrap: anywhere; }
 .chat-history-confirm-title { font-weight: 600; }
-.chat-history-confirm-acts { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.chat-history-confirm-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.chat-history-edit .btn-quiet, .chat-history-confirm-acts .btn-quiet { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .chat-history :focus-visible, .chat-history-lead:focus-visible, .chat-history-expand:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
 
 /* Phone: the panel is a drawer over the chat, opened by the header's menu button. */

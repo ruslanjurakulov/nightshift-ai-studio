@@ -333,6 +333,14 @@ html:has(.oc-root) { scroll-padding-top: calc(var(--oc-sticky-height, 0px) + 8px
 @media (min-width: 64rem) {
   .oc-ai-page { --chat-offset: 0px; }
 }
+.oc-ai-page .chat-shell { container: owner-chat / inline-size; }
+/* Keep the composer clear of the title and history button when it wraps into many lines. */
+@container owner-chat (max-width: 22rem) {
+  .oc-ai-page .chat-composer { position: relative; }
+}
+@media (max-height: 34rem) {
+  .oc-ai-page .chat-composer { position: relative; }
+}
 .ai-error { border-radius: 0.8rem; background: var(--color-panel); }
 .ai-error-ic { flex-shrink: 0; margin-top: 0.2rem; color: var(--color-warn); }
 .ai-kpi-retry:focus-visible { outline: 2px solid var(--ns-focus, var(--color-primary)); outline-offset: 2px; }
