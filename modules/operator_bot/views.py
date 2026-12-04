@@ -313,7 +313,7 @@ def film_spend_line(ops: OperatorSources, lang: str = DEFAULT_LANGUAGE) -> str:
     films = list(sec.data or [])
     if not films:
         return t(lang, "film.spend_none", **lines)
-    top = max(films, key=lambda f: f["usd"])
+    top = max(films, key=analysis.film_spend_watched)
     unknown_n = sum(int(f.get("unknown") or 0) for f in films)
     return t(lang, "film.spend", n=len(films), usd=num(lang, top["usd"], 2), film=safe_id(top.get("film_id"), 8) or "?",
              basis=spend_basis(lang, top), unknown=unknown_n, cut=cut(lang, sec), **lines)

@@ -232,13 +232,53 @@ def _watch_the_failed_calls(db, film, kf, clip):
     one = ops.film_spend_for(str(film))
     assert one.ok, one.note
     f = one.data[0]
-    # The clip: 10 s asked x 0.05 = 0.50, an estimate of a failed call. The failed picture: no count, so unknown, never
-    # USD 0; the retry that delivered wrote no row here, so it is the second unknown line (not recorded).
-    assert (f["usd"], f["basis"], f["unknown"]) == (Decimal("0.5"), "estimated_failed_call", 2)
+    # The clip: 10 s asked x 0.05 = 0.50, an estimate of a failed call, kept apart from the known sum (Billing reads it as
+    # billing unknown). The failed picture: no count, so unknown, never USD 0; the retry that delivered wrote no row here,
+    # so it is the second unknown line (not recorded).
+    assert (f["usd"], f["basis"], f["unknown"]) == (Decimal("0"), None, 2)
+    assert (f["failed_estimate_usd"], f["failed_calls"]) == (Decimal("0.5"), 1)
     by_take = {t["id"]: t for t in f["takes"]}
-    assert (by_take[str(clip)]["basis"], by_take[str(clip)]["usd"]) == ("estimated_failed_call", Decimal("0.5"))
+    assert (by_take[str(clip)]["state"], by_take[str(clip)]["usd"], by_take[str(clip)]["failed_estimate_usd"]) == (
+        "failed_call", None, Decimal("0.5"))
     assert (by_take[str(kf)]["state"], by_take[str(kf)]["usd"]) == ("unknown", None)
-    assert "failed_call" not in json.dumps(one.data, default=str).replace("estimated_failed_call", "")
+    # The row's price_source text reaches the bot only as the bot's own closed word for the take's state.
+    dumped = json.dumps(one.data, default=str)
+    assert "price_source" not in dumped
+    assert dumped.count('"failed_call"') == sum(t["state"] == "failed_call" for t in f["takes"]) == 1
+
+
+def test_one_failed_line_does_not_relabel_or_inflate_a_films_measured_sum(db, a):
+    """Sentinel F4: one failed call's estimate was added into the film's known sum and relabelled every measured line
+    "estimated (failed call)". Written through the workers' own paths, read through the bot's own reads."""
+    film = db.film(a)
+    s = db.quoted_start(a, film)
+    assert db.claim()["id"] == s["id"]
+    takes = db.takes(s["id"])
+    kf, clip = takes[0][0], takes[1][0]
+    db.begin(kf)
+    record_cost(db, take_job(db, kf), "image", 1, Decimal("0.25"))     # delivered, the vendor's own dollars
+    db.succeed(kf, None, db.output(a.org, kf, "image", "image/png"))
+    db.begin(clip)
+    record_failed_call(db, take_job(db, clip), "i2v", {"duration_s": 10, "prompt": "a lighthouse"}, "second")
+    db.fail(clip, "provider_error")
+    db.cancel(s["id"])
+
+    saved = db.su("select id, spec from public.model_registry where id = 'vid-clip'")
+    try:
+        db.su("update public.model_registry set spec = spec || jsonb_build_object('pricing', jsonb_build_object("
+              "'unit', 'second', 'provider_usd_per_unit', 0.05, 'source_url', 'https://lab.example', 'as_of', '2026-11-01', "
+              "'confirmed', false)) where id = 'vid-clip'")
+        ops = OperatorSources(LabSync(db.dsn), lambda *_args: (None, None),
+                              OperatorConfig(app_url="https://app.example.test", github_repo="owner/repo"),
+                              now=lambda: datetime.now(timezone.utc))
+        one = ops.film_spend_for(str(film))
+    finally:
+        for model_id, spec in saved:
+            db.su("update public.model_registry set spec = %s::jsonb where id = %s", [json.dumps(spec), model_id])
+    assert one.ok, one.note
+    f = one.data[0]
+    assert (f["usd"], f["basis"]) == (Decimal("0.25"), "recorded")
+    assert (f["failed_estimate_usd"], f["failed_calls"]) == (Decimal("0.5"), 1)
 
 
 def _cleanup_sql():

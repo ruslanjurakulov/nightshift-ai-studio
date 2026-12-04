@@ -284,51 +284,72 @@ def failed_row(n, capability, params, unit, film=FILM):
 
 
 class FailedCallTestCase(unittest.TestCase):
-    """A failed_call row: what was asked of a call that delivered nothing. Estimated and labelled as such, never recorded,
-    never a measured USD 0."""
+    """A failed_call row: what was asked of a call that delivered nothing. Billing and the runway read such a call as billing
+    unknown, so the bot keeps its estimate apart from the known sum (failed_estimate_usd) and never lets it relabel the
+    film's measured lines; the lines are still watched with it, because a cap watcher must not guess low."""
 
     def roll(self, takes, jobs, costs, figures=FIGURES):
         return analysis.film_spend_rollup({FILM: ORG}, takes, jobs, costs, figures)[0]
 
-    def test_a_failed_clip_is_an_estimate_labelled_failed_call_and_ranks_worst(self):
+    def test_one_failed_line_does_not_relabel_or_inflate_a_films_measured_sum(self):
         failed = failed_row(2, "i2v", {"duration_s": 10, "prompt": PROMPT}, "second")
         self.assertEqual((failed["price_source"], failed["quantity"], failed["usd_estimate"]), ("failed_call", 10.0, None))
-        f = self.roll([take(1), take(2, status="superseded")], [job(1), job(2)], [cost(1, quantity=10), failed])
-        self.assertEqual((f["usd"], f["basis"], f["unknown"]), (Decimal("1.00"), "estimated_failed_call", 0))
-        self.assertEqual((f["takes"][1]["basis"], f["takes"][1]["usd"]), ("estimated_failed_call", Decimal("0.50")))
-        self.assertEqual(analysis.SPEND_BASES[0], "estimated_failed_call")
+        recorded = cost(1, quantity=10, usd="0.70")
+        f = self.roll([take(1), take(2, status="superseded")], [job(1), job(2)], [recorded, failed])
+        self.assertEqual((f["usd"], f["basis"], f["unknown"]), (Decimal("0.70"), "recorded", 0))
+        self.assertEqual((f["failed_estimate_usd"], f["failed_calls"]), (Decimal("0.50"), 1))
+        self.assertEqual(analysis.film_spend_watched(f), Decimal("1.20"))
+        t1, t2 = f["takes"]
+        self.assertEqual((t1["usd"], t1["basis"], t1["state"], t1["failed_estimate_usd"]), (Decimal("0.70"), "recorded", "costed", None))
+        self.assertEqual((t2["usd"], t2["basis"], t2["state"], t2["failed_estimate_usd"]),
+                         (None, None, "failed_call", Decimal("0.50")))
+        self.assertNotIn("estimated_failed_call", analysis.SPEND_BASES)
+
+    def test_a_film_of_failed_calls_only_has_no_known_figure(self):
+        failed = failed_row(1, "i2v", {"duration_s": 10}, "second")
+        f = self.roll([take(1, status="superseded")], [job(1)], [failed])
+        self.assertEqual((f["usd"], f["basis"], f["unknown"]), (Decimal("0"), None, 0))
+        self.assertEqual((f["failed_estimate_usd"], f["failed_calls"]), (Decimal("0.50"), 1))
 
     def test_a_failed_picture_is_unknown_never_zero_dollars(self):
         failed = failed_row(1, "t2i", {"prompt": PROMPT}, "image")
         self.assertIsNone(failed["quantity"])
         figures = [{"id": CLIP, "usd_per_unit": "0.04", "price_unit": "image"}]
         f = self.roll([take(1, kind="keyframe", status="superseded")], [job(1)], [failed], figures)
-        self.assertEqual((f["usd"], f["basis"], f["unknown"]), (Decimal("0"), None, 1))
+        self.assertEqual((f["usd"], f["basis"], f["unknown"], f["failed_estimate_usd"]), (Decimal("0"), None, 1, None))
         self.assertEqual((f["takes"][0]["state"], f["takes"][0]["usd"]), ("unknown", None))
 
     def test_a_failed_picture_written_with_quantity_0_before_the_fix_is_unknown_too(self):
         legacy = dict(failed_row(1, "t2i", {"prompt": PROMPT}, "image"), quantity=0)
         figures = [{"id": CLIP, "usd_per_unit": "0.04", "price_unit": "image"}]
         f = self.roll([take(1, kind="keyframe", status="superseded")], [job(1)], [legacy], figures)
-        self.assertEqual((f["unknown"], f["takes"][0]["usd"]), (1, None))
+        self.assertEqual((f["unknown"], f["takes"][0]["usd"], f["failed_estimate_usd"]), (1, None, None))
 
     def test_a_failed_call_with_a_stray_usd_is_never_read_as_recorded(self):
         row = dict(failed_row(2, "i2v", {"duration_s": 10}, "second"), usd_estimate="9.99")
         f = self.roll([take(2, status="superseded")], [job(2)], [row])
-        self.assertEqual((f["usd"], f["basis"]), (Decimal("0.50"), "estimated_failed_call"))
+        self.assertEqual((f["usd"], f["basis"], f["failed_estimate_usd"]), (Decimal("0"), None, Decimal("0.50")))
 
-    def test_the_label_is_said_in_every_language_and_by_the_cli(self):
+    def test_the_failed_calls_are_said_apart_in_every_language_and_by_the_cli(self):
         t = tables_for([100], extra_takes=[take(2, status="superseded")], extra_jobs=[job(2)],
-                       extra_costs=[failed_row(2, "i2v", {"duration_s": 30}, "second")])     # 5.00 + 1.50 = 6.50
-        words = {"en": "estimated (failed call; the vendor may not bill it)",
-                 "ru": "оценка (неудачный вызов; провайдер может не выставить за него счёт)",
-                 "uz": "taxminiy (muvaffaqiyatsiz chaqiruv; yetkazib beruvchi buning uchun hisob yozmasligi mumkin)"}
+                       extra_costs=[failed_row(2, "i2v", {"duration_s": 30}, "second")])     # 5.00 known + 1.50 failed
+        words = {"en": ("estimated (registry figure)", "1 failed call(s) kept apart", "up to USD 1.50"),
+                 "ru": ("оценка (цифра из реестра)", "1 неудачных вызов(а) отдельно", "до USD 1.50"),
+                 "uz": ("taxminiy (reyestrdagi narx)", "1 ta muvaffaqiyatsiz chaqiruv alohida", "USD 1.50 gacha")}
         for lang in LANGUAGES:
             a = spend_alerts(t, lang=lang)
+            # Watched with the failed call (6.50 is past the 6 warn line), said as the known 5.00 and the 1.50 apart.
             self.assertEqual([x.key for x in a], [f"film:spend:{FILM}:6"])
-            self.assertIn("6.50", a[0].line)
-            self.assertIn(words[lang], a[0].line)
-        self.assertEqual(cli.BASIS["estimated_failed_call"], words["en"])
+            self.assertIn("5.00", a[0].line)
+            self.assertNotIn("6.50", a[0].line)
+            for w in words[lang]:
+                self.assertIn(w, a[0].line)
+        f = analysis.film_spend_rollup({FILM: ORG}, t["film_takes"], t["creative_jobs"], t["creative_job_costs"], FIGURES)[0]
+        text = "\n".join(cli.render(f, Decimal(6), Decimal(8)))
+        self.assertIn("Known vendor cost: USD 5.00, estimated (registry figure)", text)
+        self.assertIn("1 failed call(s) kept apart: up to USD 1.50 if the vendor bills what was asked", text)
+        self.assertIn("At or above the warn line", text)
+        self.assertNotIn("estimated_failed_call", text)
 
 
 class SpendAlertTestCase(unittest.TestCase):

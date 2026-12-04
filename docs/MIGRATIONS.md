@@ -3611,8 +3611,15 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
   measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
   Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
   `creative_economics` count such a row as unpriced already and are not changed.
-- **The app** keeps `failed_call` rows out of every rate-card estimate (`lib/billing.ts` studioUse, `lib/owner-analytics/runway.ts`)
-  and shows them as "failed calls, billing unknown" (en / ru / uz); they keep the spend total unknown.
+- **Where a `failed_call` row is and is not estimated.** The Command Center never estimates one: `lib/billing.ts` (studioUse)
+  and `lib/owner-analytics/runway.ts` keep it out of every rate-card estimate and show it as "failed calls, billing unknown"
+  (en / ru / uz), and it keeps the spend total unknown. `owner_provider_spend` (this migration) counts it as an unpriced row
+  and adds none of its units. The one place that does estimate it is the operator's film spend watch
+  (`modules/operator_bot/analysis.film_spend_rollup`, the `film:spend:*` alerts, /health, `tools/film_spend.py`): what was
+  asked times the registry figure, the most the call costs if the vendor bills it at all, kept apart from the film's known
+  sum (`failed_estimate_usd`, said as "N failed call(s) kept apart: up to USD X", en / ru / uz) and never changing the
+  known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
+  guess low. A failed picture call (no count) is an unknown line there, never USD 0.
 - **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
   0263's `45f045433c24ced91a0f21f2ad07d90a`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
   draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is

@@ -183,14 +183,15 @@ def film_job_model(job) -> str:
 
 #: How a dollar figure was arrived at, worst first: a line with any estimate is an estimate. ``estimated_highest``: a
 #: model priced in variants (resolution, image size, quality, audio, ...), estimated at its dearest stated variant, because
-#: which variant the vendor billed is not read here and a cap watcher must not guess low. ``estimated_failed_call``: a call
-#: that delivered nothing (its cost row's price_source is FAILED_CALL, modules/creative_worker.py), estimated at what was
-#: ASKED for at the registry figure; the vendor may not bill it at all, so it is the least certain figure of all.
-SPEND_BASES = ("estimated_failed_call", "estimated_highest", "estimated", "recorded")
+#: which variant the vendor billed is not read here and a cap watcher must not guess low.
+SPEND_BASES = ("estimated_highest", "estimated", "recorded")
 
 #: creative_worker.FAILED_CALL_PRICE_SOURCE, by value: this module must not import the worker.
 FAILED_CALL = "failed_call"
-FILM_FAILED_BASIS = "estimated_failed_call"
+#: The line kind of a call that delivered nothing (price_source FAILED_CALL): estimated at what was ASKED for, kept apart
+#: from the known sum and its basis (failed_estimate_usd). Billing and the runway read such a call as billing unknown; the
+#: bot must not let one turn a film's measured dollars into an estimate, nor add a guess into them.
+FILM_FAILED_LINE = "failed_call"
 
 
 def film_unit_price(figure: Optional[dict]) -> tuple[str, Optional[Decimal]]:
@@ -212,15 +213,16 @@ def _cost_line(row, figure: Optional[dict]) -> tuple[str, Optional[Decimal]]:
     otherwise: no quantity, no figure for the model (openai-gpt-image-2.6-* has none), or another unit.
 
     A failed call (price_source FAILED_CALL, whenever it was written) is never "recorded" and never a measured $0: its
-    quantity is what was asked, so it is ("estimated_failed_call", quantity x figure) when that quantity is above 0, and
-    unknown otherwise (a failed picture call says none, or 0 when written before the count became NULL)."""
+    quantity is what was asked, so it is (FILM_FAILED_LINE, quantity x figure) when that quantity is above 0, kept apart
+    from the known sum by the caller, and unknown otherwise (a failed picture call says none, or 0 when written before
+    the count became NULL)."""
     if row.get("price_source") == FAILED_CALL:
         qty = _usd(row.get("quantity"))
         basis, per = film_unit_price(figure)
         unit, price_unit = row.get("unit"), (figure or {}).get("price_unit")
         if qty is None or qty <= 0 or per is None or not unit or unit != price_unit:
             return "unknown", None
-        return "estimated_failed_call", qty * per
+        return FILM_FAILED_LINE, qty * per
     usd = _usd(row.get("usd_estimate"))
     if usd is not None:
         return "recorded", usd
@@ -237,14 +239,17 @@ def film_spend_rollup(films: dict, takes, jobs, costs, figures=()) -> list[dict]
     """Each film's vendor cost so far, from its takes' jobs' cost rows. Pure.
 
     ``films`` maps film id -> org id. Returns, per film, ``{"film_id", "org_id", "usd" (Decimal, the KNOWN sum: recorded
-    plus estimated), "basis" ("recorded" | "estimated" | "estimated_highest" | "estimated_mixed" |
-    "estimated_failed_call" | None when nothing
-    is known), "unknown" (lines with no dollar
-    figure: a finished take whose job has no cost row, or a cost row that can be neither read nor estimated), "takes"}``,
-    and per take ``{"id", "kind", "attempt", "status", "usd", "basis", "unknown", "state"}`` where state is
-    ``costed`` (every row known), ``partial`` (some rows unknown), ``unknown`` (rows, none known), ``not_recorded`` (its
-    vendor call is over and there is no cost row), ``pending`` (in flight, no row yet) or ``no_job`` (no vendor call
-    was made through a job). An unknown is never counted as 0 (CLAUDE.md #5): the sum is a floor, and says so."""
+    plus estimated, failed calls never in it), "basis" ("recorded" | "estimated" | "estimated_highest" |
+    "estimated_mixed" | None when nothing is known; of those lines only), "failed_estimate_usd" (Decimal, what the
+    failed calls that can be estimated would cost if the vendor billed what was asked, or None when there is none),
+    "failed_calls" (how many such lines), "unknown" (lines with no dollar figure: a finished take whose job has no cost
+    row, or a cost row that can be neither read nor estimated, a failed picture call included), "takes"}``, and per take
+    ``{"id", "kind", "attempt", "status", "usd", "basis", "failed_estimate_usd", "failed_calls", "unknown", "state"}``
+    where state is ``costed`` (every row known), ``partial`` (some rows unknown), ``unknown`` (rows, none known),
+    ``failed_call`` (only failed calls, each estimated apart), ``not_recorded`` (its vendor call is over and there is no
+    cost row), ``pending`` (in flight, no row yet) or ``no_job`` (no vendor call was made through a job). An unknown is
+    never counted as 0 (CLAUDE.md #5): the sum is a floor, and says so. The watch's lines are judged on
+    film_spend_watched (the known sum plus the failed calls' estimate): a cap watcher must not guess low."""
     fig = {str(f.get("id")): f for f in figures or ()}
     job_of: dict = {}
     model_of: dict = {}
@@ -254,7 +259,8 @@ def film_spend_rollup(films: dict, takes, jobs, costs, figures=()) -> list[dict]
     rows_of: dict = {}
     for c in costs or ():
         rows_of.setdefault(str(c.get("job_id")), []).append(c)
-    out = {fid: {"film_id": fid, "org_id": org, "usd": Decimal(0), "basis": None, "unknown": 0, "takes": []}
+    out = {fid: {"film_id": fid, "org_id": org, "usd": Decimal(0), "basis": None, "failed_estimate_usd": None,
+                 "failed_calls": 0, "unknown": 0, "takes": []}
            for fid, org in films.items()}
     for t in takes or ():
         film = out.get(str(t.get("film_id")))
@@ -263,22 +269,29 @@ def film_spend_rollup(films: dict, takes, jobs, costs, figures=()) -> list[dict]
         job_ids = job_of.get(str(t.get("id")), [])
         lines = [(_cost_line(c, fig.get(model_of.get(j, ""))))
                  for j in job_ids for c in rows_of.get(j, [])]
-        known = [(b, v) for b, v in lines if v is not None]
-        unknown = len(lines) - len(known)
+        failed = [v for b, v in lines if b == FILM_FAILED_LINE and v is not None]
+        known = [(b, v) for b, v in lines if v is not None and b != FILM_FAILED_LINE]
+        unknown = len(lines) - len(known) - len(failed)
         if not job_ids:
             state = "no_job"
         elif not lines:
             state = "not_recorded" if t.get("status") in FILM_TAKE_DONE else "pending"
             unknown = 1 if state == "not_recorded" else 0
+        elif not known and not unknown:
+            state = "failed_call"
         else:
             state = "costed" if not unknown else ("partial" if known else "unknown")
         usd = sum((v for _b, v in known), Decimal(0)) if known else None
+        failed_usd = sum(failed, Decimal(0)) if failed else None
         basis = _basis_of({k for k, _v in known})
         film["takes"].append({"id": t.get("id"), "kind": t.get("kind"), "attempt": t.get("attempt"),
-                              "status": t.get("status"), "usd": usd, "basis": basis, "unknown": unknown,
-                              "state": state})
+                              "status": t.get("status"), "usd": usd, "basis": basis, "failed_estimate_usd": failed_usd,
+                              "failed_calls": len(failed), "unknown": unknown, "state": state})
         if usd is not None:
             film["usd"] += usd
+        if failed_usd is not None:
+            film["failed_estimate_usd"] = (film["failed_estimate_usd"] or Decimal(0)) + failed_usd
+            film["failed_calls"] += len(failed)
         film["unknown"] += unknown
         for b, _v in known:
             film.setdefault("_bases", set()).add(b)
@@ -288,10 +301,14 @@ def film_spend_rollup(films: dict, takes, jobs, costs, figures=()) -> list[dict]
     return list(out.values())
 
 
+def film_spend_watched(film: dict) -> Decimal:
+    """What the watch's warn and stop lines are judged on: the known sum plus the failed calls' estimate. Said apart, judged
+    together: whether the vendor bills a failed call is not read here, and a cap watcher must not guess low."""
+    return film["usd"] + (film.get("failed_estimate_usd") or Decimal(0))
+
+
 def _basis_of(bases: set) -> Optional[str]:
     """One word for a set of line bases: the worst, except that both kinds of estimate together say so."""
-    if FILM_FAILED_BASIS in bases:
-        return FILM_FAILED_BASIS
     if {"estimated_highest", "estimated"} <= bases:
         return "estimated_mixed"
     return next((b for b in SPEND_BASES if b in bases), None)
