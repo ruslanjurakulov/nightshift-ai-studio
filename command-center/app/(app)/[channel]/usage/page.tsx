@@ -1,6 +1,8 @@
 import { isSupabaseConfigured } from "@/lib/config";
 import { NotConfigured } from "@/components/NotConfigured";
 import { PageHeader } from "@/components/PageHeader";
+import { ScrollToHash } from "@/components/navigation/ScrollToHash";
+import { USAGE_HEADING } from "@/lib/navigation";
 import { ErrorState } from "@/components/ReadError";
 import { UsageView } from "@/components/usage/UsageView";
 import { CreditsLink } from "@/components/usage/CreditsLink";
@@ -39,7 +41,12 @@ export default async function UsagePage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t, locale } = await getDictionary();
   const [org, supabase] = await Promise.all([getOrgContext(), createClient()]);
-  const header = <PageHeader icon="usage" title={t.usage.title} subtitle={t.usage.subtitle} actions={<CreditsLink />} />;
+  const header = (
+    <>
+      <ScrollToHash />
+      <PageHeader icon="usage" title={t.usage.title} subtitle={t.usage.subtitle} actions={<CreditsLink />} titleFocusId={USAGE_HEADING} />
+    </>
+  );
   const note = (text: React.ReactNode) => (
     <div className="rhythm ns-open g4">
       {header}

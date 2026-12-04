@@ -321,6 +321,24 @@ describe("a photo that failed before the page was interactive", () => {
 });
 
 describe("ScrollToHash", () => {
+  it("focuses a named page heading that arrives after navigation", async () => {
+    const heading = document.createElement("h1");
+    heading.id = "usage-page-title";
+    heading.tabIndex = -1;
+    heading.scrollIntoView = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => (cb(0), 1));
+    window.location.hash = "#usage-page-title";
+    try {
+      render(<ScrollToHash />);
+      document.body.append(heading);
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(heading.scrollIntoView).toHaveBeenCalledOnce();
+    } finally {
+      heading.remove();
+      window.location.hash = "";
+    }
+  });
+
   it("scrolls to the section the address names once it is drawn, and ignores an address that names nothing", async () => {
     const section = document.createElement("section");
     section.id = "invite";

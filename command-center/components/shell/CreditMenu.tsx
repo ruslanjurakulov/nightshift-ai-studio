@@ -7,6 +7,7 @@ import { ArrowUpRight, History, Plus } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
+import { CREDITS_HEADING, USAGE_HEADING } from "@/lib/navigation";
 import { useOverlay } from "@/components/a11y/useOverlay";
 import { Presence, PresenceItem } from "@/components/motion/Presence";
 import { creditPillAmount, creditUnit, formatCredits, type CreditAccount } from "@/lib/credits";
@@ -156,11 +157,11 @@ export function CreditMenu({
           </dl>
 
           <div className="flex flex-col gap-1 border-t border-[var(--color-border)] pt-3">
-            <Link href={path("/credits")} onClick={close} className="btn-primary w-full">
+            <Link href={path(`/credits#${CREDITS_HEADING}`)} onClick={close} className="btn-primary w-full">
               <Plus aria-hidden className="size-4" strokeWidth={2.25} />
               {t.shell.addCredits}
             </Link>
-            <Link href={path("/usage")} onClick={close} className="shell-link justify-between">
+            <Link href={path(`/usage#${USAGE_HEADING}`)} onClick={close} className="shell-link justify-between">
               <span className="flex items-center gap-2.5">
                 <History aria-hidden className="shell-icon size-4" strokeWidth={1.9} />
                 {t.shell.usage}

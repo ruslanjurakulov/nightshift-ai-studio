@@ -39,6 +39,7 @@ import { readReferralAdmin } from "@/lib/server/referrals";
 import { ErrorState } from "@/components/ReadError";
 import { readFailed } from "@/lib/readState";
 import { ScrollToHash } from "@/components/navigation/ScrollToHash";
+import { CREDITS_HEADING } from "@/lib/navigation";
 import { OwnerGrantForm } from "@/components/credits/OwnerGrantForm";
 import { OwnerRecentGrants } from "@/components/credits/OwnerRecentGrants";
 import { OwnerPriceHistory } from "@/components/credits/OwnerPriceHistory";
@@ -75,7 +76,12 @@ export default async function CreditsPage() {
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t, locale } = await getDictionary();
   const [org, supabase] = await Promise.all([getOrgContext(), createClient()]);
-  const header = <PageHeader icon="credits" title={t.credits.title} subtitle={t.credits.subtitle} />;
+  const header = (
+    <>
+      <ScrollToHash />
+      <PageHeader icon="credits" title={t.credits.title} subtitle={t.credits.subtitle} titleFocusId={CREDITS_HEADING} />
+    </>
+  );
   const note = (text: string) => (
     <div className="rhythm ns-open">
       {header}
@@ -196,7 +202,6 @@ export default async function CreditsPage() {
 
   return (
     <div className="rhythm ns-open">
-      <ScrollToHash />
       {header}
 
       {exempt ? (

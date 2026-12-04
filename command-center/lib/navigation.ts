@@ -41,6 +41,9 @@ export const HOME = "/command-center";
  */
 export const CUSTOMER_HOME = "/home";
 
+export const CREDITS_HEADING = "credits-page-title";
+export const USAGE_HEADING = "usage-page-title";
+
 /**
  * Where a viewer starts: the operator on the Command Center, a customer on
  * Home — the first screen of their first destination, where things are made.

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, Activity } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
+import { USAGE_HEADING } from "@/lib/navigation";
 
 /**
  * On the Credits page: one quiet row that points to the Usage page, where the
@@ -16,7 +17,7 @@ export function UsageLinkCard() {
   const c = t.usage.fromCredits;
   return (
     <Link
-      href={path("/usage")}
+      href={path(`/usage#${USAGE_HEADING}`)}
       className="panel flex min-h-[64px] items-center justify-between gap-4 p-4 sm:px-6"
       data-usage-link
     >
