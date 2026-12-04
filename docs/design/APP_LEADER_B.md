@@ -1,21 +1,24 @@
 # The signed-in app, made calm: notes, decisions, measurements
 
 Status: 2026-10-03. Branch `claude/app-simplify`. Builds on `HUMAN_TYPE.md` (Onest, scale, radii, 44px
-targets). Screenshots: `docs/design/app-krea/` (`before/`, `after/`, five contact sheets, the QA tables in `qa/`).
+targets). Screenshots: `docs/design/app-leader-b/` (`before/`, `after/`, five contact sheets, the QA tables in `qa/`).
 
-The owner, about Krea's workspace and Claude's Usage page: calm, simple, confident; large rounded cards, one idea per
+Leader letters follow `S5_BENCHMARK.md` (the mapping to real products is deliberately not written in this
+repository).
+
+The owner, about Leader B's workspace and an AI assistant's Usage page: calm, simple, confident; large rounded cards, one idea per
 card, plain words, generous space. Their earlier complaint was "technical, robotic". The target is that quality in
-**our** identity (the N tile, amber, Onest). Nothing of Krea's is copied: no asset, no copy, no layout.
+**our** identity (the N tile, amber, Onest). Nothing of Leader B's is copied: no asset, no copy, no layout.
 
 ## 1. What I looked at, and what I could not
 
 | Source | How | What it showed |
 | :-- | :-- | :-- |
-| Krea logged-out app shell (`/video`, `/image`), 390 and 1280, dark | Chromium, session proxy CA pinned by SPKI (verification never disabled), trackers blocked. Shots in `design-inbox/app-krea/krea-*.png` | The composer itself is behind sign-in and **not reachable**. The shell is quiet: a short sidebar (Home, Moodboards, Assets, then Tools: Image, Video, Enhancer), nine items, colour-tile icons, 36px rows, 14px text; on a phone the sidebar disappears and the only visible control is one "Model" selector in the top bar. Nothing else competes. |
-| Krea marketing pages, raw HTML (`/`, `/video`, `/image`, `/pricing`) | `curl` with `Accept: text/html` and the CA bundle | Same shell and wording; the pages carry no product screenshots of the composer. |
-| Krea MCP page, Higgsfield MCP/CLI | the analyst notes in `design-inbox/krea-mcp/` (measured earlier: one hero, one connect card, pill tabs, a scripted chat card) | One idea per block, big radii, no chrome. Applies to `/mcp`, which another builder owns. |
-| Claude / ChatGPT settings | **Not reachable** (Cloudflare challenge, as `HUMAN_TYPE.md` §2 recorded). I rely on the owner's Usage screenshot, already built as `/usage` | Large rounded cards, one number per card, plain sentences under it, a single control per card. |
-| Descript, CapCut, Canva mobile "create a video" | **Not measured.** General knowledge only, stated as such | The pattern they share on a phone: the first screen asks one thing (what is it about, or a template), the rest are defaults you can change from a row that shows the current value, the primary button is at the bottom and says what it does. |
+| Leader B logged-out app shell (image and video pages), 390 and 1280, dark | Chromium, session proxy CA pinned by SPKI (verification never disabled), trackers blocked. Shots kept outside the repository | The composer itself is behind sign-in and **not reachable**. The shell is quiet: a short sidebar (home, boards, assets, then a few tools), nine items, colour-tile icons, 36px rows, 14px text; on a phone the sidebar disappears and the only visible control is one model selector in the top bar. Nothing else competes. |
+| Leader B marketing pages, raw HTML (home, video, image, pricing) | `curl` with `Accept: text/html` and the CA bundle | Same shell and wording; the pages carry no product screenshots of the composer. |
+| Leader B MCP page, Leader A MCP/CLI | earlier analyst notes kept outside the repository (measured earlier: one hero, one connect card, pill tabs, a scripted chat card) | One idea per block, big radii, no chrome. Applies to `/mcp`, which another builder owns. |
+| Two AI assistants' settings | **Not reachable** (Cloudflare challenge, as `HUMAN_TYPE.md` §2 recorded). I rely on the owner's Usage screenshot, already built as `/usage` | Large rounded cards, one number per card, plain sentences under it, a single control per card. |
+| Three mainstream mobile video and design editors, "create a video" | **Not measured.** General knowledge only, stated as such | The pattern they share on a phone: the first screen asks one thing (what is it about, or a template), the rest are defaults you can change from a row that shows the current value, the primary button is at the bottom and says what it does. |
 
 I did not use any paid generation call; every price in the proof screenshots comes from the repo's fake backend.
 
@@ -68,7 +71,7 @@ Copy is short, warm and plain in en, ru and uz, with key parity pinned by `tests
 Real Chromium, `tools/visual-qa` with the fake backend (`tools/visual-qa/fake-supabase.mjs`, read only, no secrets),
 built twice from the same commit range: `main` (before) and this branch (after). 180 full-page shots per side:
 states `new`, `videos`, `running`, `low`, `extraoff`, `unpriced` (en, 360/390/1280, light and dark), `videos` in ru
-and uz, the consent page and Developers in all three languages. Tables: `docs/design/app-krea/qa/`.
+and uz, the consent page and Developers in all three languages. Tables: `docs/design/app-leader-b/qa/`.
 
 | Check | Before | After |
 | :-- | --: | --: |
@@ -84,7 +87,7 @@ and uz, the consent page and Developers in all three languages. Tables: `docs/de
 | Inputs under 16px on phones | 28 | **0** |
 | Targets under 44px on phones | 12 (Developers "API reference") | 0 after the last change |
 
-The taps come from a scripted touch session (`design-inbox/app-krea/taps.mjs`); the run request is answered inside
+The taps come from a scripted touch session (a script kept outside the repository); the run request is answered inside
 the browser, so nothing reaches any backend. The confirm tap is counted; it is kept (§6).
 
 ## 5. Tests
@@ -111,7 +114,7 @@ video cards and the clip-status line. Full suite: 218 files, all green.
   loads, "We can't show a price for this video right now." when none can be shown (unsupported or refused), and the
   existing read-error with Retry when it fails. The button's behaviour is unchanged: the server stays the authority.
   Measured with the estimate held for 2.5s, answered 404 and answered 500 (390 and 1280): the Make button moves 0px
-  and CLS is 0 in all six (`design-inbox/app-krea/slow.mjs`).
+  and CLS is 0 in all six (a script kept outside the repository).
 * **Keyboard focus.** "Yes, make it" is its own button (not the Make button relabelled), takes focus, and stays
   focusable while it starts (`aria-disabled`, a second press is ignored); a short live message announces the swap.
   When the run is queued or refused, focus moves to the status line, so it never drops to the page.
@@ -128,4 +131,4 @@ video cards and the clip-status line. Full suite: 218 files, all green.
 * The 6px overflow of the phone tab bar on the clip desk with a clip running (`grid-cols-5` sizes to its labels);
   a one-line fix in `SideNav.tsx`, left out because it truncates long Russian and Uzbek labels and needs its own look.
 * The Studio's other desks (image, voice, enhance) still use the older composer; the clip desk shows the way.
-* Real devices and a signed-in Krea/Claude were not available: Chromium only, fake data only.
+* Real devices and signed-in sessions of the reference products were not available: Chromium only, fake data only.

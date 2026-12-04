@@ -1,7 +1,7 @@
 # Nightshift Agent → Node Builder, Phase 1
 
 ## Purpose
-Build Nightshift-owned, auditable creative workflows: Brand Kit → Catalog → prompts → original image/video/vector model adapter → human review → export. Krea Nodes is a **benchmark**, not a provider integration.
+Build Nightshift-owned, auditable creative workflows: Brand Kit → Catalog → prompts → original image/video/vector model adapter → human review → export. A competitor's node canvas is a **benchmark**, not a provider integration.
 
 ## Implemented in this PR
 - Zod v4 strict, versioned `AgentWorkflow` data contract, bounded to 64 nodes / 128 edges.
