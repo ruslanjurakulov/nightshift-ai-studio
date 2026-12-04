@@ -1,7 +1,7 @@
 # Nightshift Agent → Node Builder, Phase 1
 
 ## Purpose
-Build Nightshift-owned, auditable creative workflows: Brand Kit → Catalog → prompts → original image/video/vector model adapter → human review → export. Krea Nodes is a **benchmark**, not a provider integration.
+Build Nightshift-owned, auditable creative workflows: Brand Kit → Catalog → prompts → original image/video/vector model adapter → human review → export. A competitor's node canvas is a **benchmark**, not a provider integration.
 
 ## Implemented in this PR
 - Zod v4 strict, versioned `AgentWorkflow` data contract, bounded to 64 nodes / 128 edges.
@@ -82,7 +82,7 @@ The switch hides the web routes only. Before migration 0234, any signed-in user 
 - Added `agent-providers.ts` allowlisted direct-developer source catalog: Ideogram vector and BytePlus video. It is not an operational model registry; model versions and commercial licensing are unverified.
 - `planProviderSelection` refuses mismatched capabilities and returns `canExecute: false`, `estimate: null`, explicit blockers and a mandatory review marker.
 - `validateProviderCostQuote` accepts only structured provider-origin prices with a model ID and bounded amounts/valid timestamps; it does not call a provider or authorize billing.
-- The Agent Builder displays the candidate source and unquoted cost explicitly. No third-party API calls are made, and no Krea/Higgsfield reseller integration is present.
+- The Agent Builder displays the candidate source and unquoted cost explicitly. No third-party API calls are made, and no reseller integration with another studio is present.
 - Any real provider adapter will require contractual redistribution rights, authenticated server-only credentials, per-user credit reserve/settle, idempotency, model version retirement safeguards, provider error mapping, and E2E tests. These are not implemented yet.
 
 ### CI blockers found in prior run
