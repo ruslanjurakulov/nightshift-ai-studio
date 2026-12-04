@@ -30,7 +30,7 @@ begin
       ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '4ec51098e77b61fdc03e3b027413eda2'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'e5a8329f633cb446618259c3f36bc34f'),
       ('public.workflow_advance_locked(uuid, boolean)', '1f9eb83425828cb20d7061cf2b391efd'),
-      ('public.api_creative_refusal(text, text, text)', 'a1cb2527d6e1def5b5953c7d5b7374ae')) v(sig, want) loop
+      ('public.api_creative_refusal(text, text, text)', 'bc90eed67f261e1ac33a1b00a212e8b1')) v(sig, want) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is distinct from r.want then
       raise exception 'rollback 0280: % is not 0280''s body (md5 %): a later change would be undone; read the live body first', r.sig, h;

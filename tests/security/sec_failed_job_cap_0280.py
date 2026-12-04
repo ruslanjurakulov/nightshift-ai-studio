@@ -23,7 +23,7 @@ BODIES = (
     ("public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)", "0226",
      "04d4ac338fbce93ceec279aac3fce89d", "e5a8329f633cb446618259c3f36bc34f"),
     ("public.workflow_advance_locked(uuid, boolean)", "0231", "37fda6dc6caf182483f10314d166579c", "1f9eb83425828cb20d7061cf2b391efd"),
-    ("public.api_creative_refusal(text, text, text)", "0192", "2553f7ab2715949762b6fc6fd7cf3300", "a1cb2527d6e1def5b5953c7d5b7374ae"),
+    ("public.api_creative_refusal(text, text, text)", "0192", "2553f7ab2715949762b6fc6fd7cf3300", "bc90eed67f261e1ac33a1b00a212e8b1"),
 )
 
 #: Per tenant key ('a' / 'b'): the tenant's counted failures in the last 24 hours when the scenario was built.

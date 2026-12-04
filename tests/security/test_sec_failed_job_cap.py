@@ -28,7 +28,7 @@ import json
 import re
 import threading
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
@@ -44,11 +44,11 @@ from test_sec_workflows import (  # noqa: F401  (db: this module's own scratch d
 DEFAULT_ORG = "00000000-0000-0000-0000-000000000001"
 DETAIL_RE = re.compile(r"^failed=(\d+) limit=5 retry_at=(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$")
 
-COUNTED = ["policy", "bad_request", "invalid_params", "source_too_large"]
+COUNTED = ["policy", "source_too_large"]
 # provider_error is what the worker writes for an exception without a code of its own (our adapter's bugs included), and
 # source_unavailable is written as often for this worker not reaching the media library as for a deleted input: neither is shown to
 # be the customer's doing (0280's header).
-NOT_COUNTED = ["provider_error", "source_unavailable", "plan_required", "library_unavailable", "style_unavailable", "unavailable", "unreachable", "network", "rate_limited", "quota", "provider_quota", "auth", "not_configured",
+NOT_COUNTED = ["bad_request", "invalid_params", "provider_error", "source_unavailable", "plan_required", "library_unavailable", "style_unavailable", "unavailable", "unreachable", "network", "rate_limited", "quota", "provider_quota", "auth", "not_configured",
                "not_found", "bad_response", "vendor_tool_unsupported", "adapter_missing", "worker_error", "worker_lost",
                "submit_interrupted", "provider_timeout", "output_lost", "result_not_stored", "credits_unavailable",
                "hold_below_quote", "model_temporarily_off", "no_region_applied", "region_quote_mismatch", "drained"]
@@ -119,8 +119,11 @@ def counted_finish_times(db, org):
 
 
 def utc(ts):
-    return (ts + timedelta(hours=24)).astimezone().astimezone(tz=None).strftime("%Y-%m-%dT%H:%M:%SZ") if False else \
-        (ts + timedelta(hours=24)).astimezone(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """When ts leaves the 24-hour window, as the gate names it: UTC, rounded UP to the whole second."""
+    frees = (ts + timedelta(hours=24)).astimezone(timezone.utc)
+    if frees.microsecond:
+        frees = frees.replace(microsecond=0) + timedelta(seconds=1)
+    return frees.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # ── the gate ────────────────────────────────────────────────────────────────
@@ -146,7 +149,7 @@ def test_retry_at_is_when_the_count_drops_below_the_limit(db):
     # Two jobs accepted at 4 failures (both in flight), both refused later: 6 counted.
     a, b = press(db, o)["job"]["id"], press(db, o)["job"]["id"]
     db.worker(a, ok=False, code="policy")
-    db.worker(b, ok=False, code="bad_request")
+    db.worker(b, ok=False, code="source_too_large")
     times = counted_finish_times(db, o.org)
     assert len(times) == 6
     n, retry_at = refused(lambda: press(db, o))
@@ -170,6 +173,16 @@ def test_failures_that_are_not_the_customers_do_not_count(db):
     db.one("authenticated", o.owner, "select public.cancel_creative_job(%s)", [j])
     fail(db, o, 4, code="policy")
     assert press(db, o)["job"]["status"] == "queued", f"{len(NOT_COUNTED)} excluded failures + 4 counted still start a job"
+
+
+def test_five_bad_requests_do_not_pause_an_organization_and_five_policy_refusals_do(db):
+    """bad_request is also what our own preflight and, until 0280, our transport wrote (0280's header): five of them are not shown to
+    be the customer's doing and pause nothing. Five safety refusals do."""
+    mixed, refusals = db.new_org(), db.new_org()
+    fail(db, mixed, 5, code="bad_request")
+    assert press(db, mixed)["job"]["status"] == "queued", "5 bad_request rows paused the organization"
+    fail(db, refusals, 5, code="policy")
+    assert refused(lambda: press(db, refusals))[0] == 5
 
 
 @pytest.mark.parametrize("code", COUNTED)
@@ -292,7 +305,10 @@ def test_the_api_path_refuses_with_the_remedy_and_holds_nothing(db):
     assert e["code"] == "failed_job_limit"
     assert e["failed_jobs"] == 5 and e["limit"] == 5 and re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", e["retry_at"]), e
     assert "Nothing was held or charged" in e["message"] and "change the prompt" in e["message"]
-    assert e["retry_at"][11:16] + " UTC" in e["message"], "the sentence names the time the window frees"
+    # The sentence names the minute the window has freed by: hh:mm rounded UP (a truncated minute is before retry_at).
+    at = datetime.strptime(e["retry_at"], "%Y-%m-%dT%H:%M:%SZ")
+    named = at if at.second == 0 else at.replace(second=0) + timedelta(minutes=1)
+    assert named.strftime("%Y-%m-%d %H:%M") + " UTC" in e["message"], e["message"]
     assert footprint(db, o.org) == before
     # A replay of a key used before the limit is still answered (the job exists), not refused.
     assert api_create(db, o, "api-0").get("ok") is not False

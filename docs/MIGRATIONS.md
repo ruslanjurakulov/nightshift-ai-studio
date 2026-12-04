@@ -3689,9 +3689,12 @@ times in the last 24 hours, before anything is held, until the window frees. The
 
 - **Evidence.** A failed or refused job releases its whole hold (0036), so the customer pays nothing for it, while some refusals
   come after the vendor generated (Ideogram `is_image_safe:false` → `policy`). Nothing in `create_creative_job` counted them.
-- **What counts** (`creative_failed_job_codes()`, a closed list): `policy`, `bad_request`, `invalid_params`, `source_too_large`, on
-  jobs with `status = 'failed'`, `payer = 'credits'` and `finished_at` in the last 24 hours.
+- **What counts** (`creative_failed_job_codes()`, a closed list): `policy` and `source_too_large`, on jobs with `status = 'failed'`,
+  `payer = 'credits'` and `finished_at` in the last 24 hours.
 - **Not counted**, because the failure is not shown to be the customer's doing:
+  - `bad_request` and `invalid_params`: a vendor's 4xx, but also our own preflight (`creative_adapters.py`: a missing tier,
+    size, resolution or audio choice, `problems()`, an unpriced length; `creative_worker.py`'s region checks) and, before this PR,
+    our transport. **Follow-up:** give our own failures codes of their own, then count `bad_request` again.
   - `provider_error`: the worker's default for an exception that carries no code (`error_code_of`), our adapter's bugs included.
     Today's adapters name a vendor's failed task by their own code (`unavailable` when the vendor gives no reason). The 0175/0177
     drafts counted it.
@@ -3704,9 +3707,16 @@ times in the last 24 hours, before anything is held, until the window frees. The
     this cap either.
   - A code a later worker writes is not counted until a migration names it.
 - **The gate.** `creative_failed_job_gate(org)`: at 5 or more, NS429 `failed_job_limit` with detail
-  `failed=<n> limit=5 retry_at=<UTC>`, where `retry_at` is when the count drops below the limit. The operator's
+  `failed=<n> limit=5 retry_at=<UTC>`, where `retry_at` is when the count drops below the limit, rounded up to the whole
+  second (the API sentence and the app round the minute up too). The operator's
   **credits-exempt** organization is not counted. The limit is a named constant (no settings table covers creative jobs). Index
   `creative_jobs_failed_window_idx (org_id, status, finished_at)`.
+- **Transport.** `classify_http` answers 408 and 425 `unavailable`, and `HttpAdapter._download` reads `download_code` (the rule
+  `safe_fetch` already used: 408/425/429/5xx `unavailable`, any other refusal of a result link `not_found`), so our own fetch or
+  upload is never written as the customer's code. `tests/test_failed_job_cap_transport.py` (no database).
+- **Owner decisions** (recorded, not built; strict expected-failure tests in `test_sec_breach_0280_cap.py`): **B2** Film Studio
+  takes are not gated, and a moderated take is charged 0 (the platform pays the vendor). **D1** any spender (a viewer, an API
+  key, a connected app) can pause the whole organization for 24 hours, with no administrator reset.
 - **Where.** `create_creative_job` (0231's body + one hunk), after the idempotent replay and under the account lock, before the
   expiry sweep, routing, price, acknowledgement, ceiling, hold and job row. `start_workflow_run` (0226's body + one hunk), after the
   run's replay and before the run row. `workflow_advance_locked` (0231's body + one hunk): a step refused by the gate waits under
@@ -3720,7 +3730,7 @@ times in the last 24 hours, before anything is held, until the window frees. The
 - **md5** (`[[:space:]]+` fold). `create_creative_job` 88c83aa87050731c96ce8a0a5bb28b0a (0231) → 4ec51098e77b61fdc03e3b027413eda2;
   `start_workflow_run` 04d4ac338fbce93ceec279aac3fce89d (0226) → e5a8329f633cb446618259c3f36bc34f; `workflow_advance_locked`
   37fda6dc6caf182483f10314d166579c (0231) → 1f9eb83425828cb20d7061cf2b391efd; `api_creative_refusal`
-  2553f7ab2715949762b6fc6fd7cf3300 (0192) → a1cb2527d6e1def5b5953c7d5b7374ae. The four "before" values are the live ones.
+  2553f7ab2715949762b6fc6fd7cf3300 (0192) → bc90eed67f261e1ac33a1b00a212e8b1. The four "before" values are the live ones.
 - **No backslash** in the file or its rollback. 0192's `api_creative_refusal` holds two (0062's NS402 / NS429 patterns), so both
   files carry it as an EXECUTE whose backslashes are the token `<0280:backslash>`, turned back by `replace(..., chr(92))`.
 - **Replay.** 0280 replays onto itself. 0192's, 0226's and 0231's guards refuse its bodies (loud); 0083, 0073 and 0036 have no

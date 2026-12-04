@@ -39,17 +39,17 @@ REPLACED = {
     "create_creative_job": ("0231_cancel_audit.sql", "88c83aa87050731c96ce8a0a5bb28b0a", "4ec51098e77b61fdc03e3b027413eda2"),
     "start_workflow_run": ("0226_org_spender_everywhere.sql", "04d4ac338fbce93ceec279aac3fce89d", "e5a8329f633cb446618259c3f36bc34f"),
     "workflow_advance_locked": ("0231_cancel_audit.sql", "37fda6dc6caf182483f10314d166579c", "1f9eb83425828cb20d7061cf2b391efd"),
-    "api_creative_refusal": ("0192_adult_attestation.sql", "2553f7ab2715949762b6fc6fd7cf3300", "a1cb2527d6e1def5b5953c7d5b7374ae"),
+    "api_creative_refusal": ("0192_adult_attestation.sql", "2553f7ab2715949762b6fc6fd7cf3300", "bc90eed67f261e1ac33a1b00a212e8b1"),
 }
 NEW_FUNCTIONS = {
-    "creative_failed_job_codes": "11101216e1e970b9bff6311e7dd362c2",
-    "creative_failed_job_gate": "69f99669397c926b126adb37a89a66b0",
+    "creative_failed_job_codes": "d677baf7f22b8d239252159aaf3e09ca",
+    "creative_failed_job_gate": "2ac44c3187ffba0e542039f39bd413fd",
 }
-COUNTED = ["policy", "bad_request", "invalid_params", "source_too_large"]
+COUNTED = ["policy", "source_too_large"]
 # Codes the worker, the adapters or the database write that are NOT shown to be the customer's doing (modules/capabilities/base.py,
 # modules/creative_worker.py, 0036, 0124, 0126). provider_error is error_code_of's default for an exception without a code;
 # source_unavailable is also what the worker writes when it cannot read the media library.
-NOT_THE_CUSTOMERS = ["provider_error", "source_unavailable", "unavailable", "unreachable", "network", "rate_limited", "quota",
+NOT_THE_CUSTOMERS = ["bad_request", "invalid_params", "provider_error", "source_unavailable", "unavailable", "unreachable", "network", "rate_limited", "quota",
                      "provider_quota", "auth", "not_configured", "plan_required", "not_found", "bad_response",
                      "vendor_tool_unsupported", "adapter_missing", "worker_error", "worker_lost", "submit_interrupted",
                      "provider_timeout", "output_lost", "result_not_stored", "library_unavailable", "credits_unavailable",
@@ -199,8 +199,15 @@ class TheGate(unittest.TestCase):
         unknown = branch.split("if m is null then", 1)[1].split("end if;", 1)[0]
         self.assertNotRegex(unknown, r"\b\d+ generations|limit is|UTC|%s", "an unread count is never shown as a number (rule 5)")
         self.assertIn("'failed_jobs', m[1]::int, 'limit', m[2]::int", branch)
+        # The minute the sentence names is rounded UP: a truncated hh:mm is before retry_at, and a retry then is refused again.
+        self.assertIn("date_trunc('minute', (m[3] || 'T' || m[4] || ':' || m[5] || 'Z')::timestamptz + interval '59 seconds')", branch)
         # The plan's run limit keeps its own answer after the new branch.
         self.assertLess(body.index("if word = 'failed_job_limit' then"), body.index("'run_limit_reached'"))
+
+    def test_retry_at_is_rounded_up_to_the_whole_second(self):
+        gate = definition(M0280, "creative_failed_job_gate")
+        rounding = gate.index("frees := date_trunc('second', frees) + case when frees > date_trunc('second', frees)")
+        self.assertLess(rounding, gate.index("perform public.creative_refuse('failed_job_limit',"))
 
 
 class TheRollbackAndTheDocs(unittest.TestCase):
