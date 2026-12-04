@@ -24,7 +24,7 @@ export const brainDashEn = {
     subscribers: "Channel subscribers",
     views: "Channel views",
     videos: "Workspace videos",
-    credits: "Workspace credits",
+    credits: "Spendable credits",
     exempt: "Credit exempt",
     activity: "Activity analysis",
     videosTab: "Video performance",

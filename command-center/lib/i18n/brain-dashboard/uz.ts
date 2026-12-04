@@ -20,7 +20,7 @@ export const brainDashUz: BrainDashDictionary = {
     subscribers: "Kanal obunachilari",
     views: "Kanal koʻrishlari",
     videos: "Ish maydoni videolari",
-    credits: "Ish maydoni kreditlari",
+    credits: "Sarflash mumkin boʻlgan kreditlar",
     exempt: "Kredit yechilmaydi",
     activity: "Faoliyat tahlili",
     videosTab: "Video natijalari",

@@ -20,7 +20,7 @@ export const brainDashRu: BrainDashDictionary = {
     subscribers: "Подписчики канала",
     views: "Просмотры канала",
     videos: "Видео рабочего пространства",
-    credits: "Кредиты рабочего пространства",
+    credits: "Доступные для трат кредиты",
     exempt: "Кредиты не списываются",
     activity: "Анализ активности",
     videosTab: "Результаты видео",
