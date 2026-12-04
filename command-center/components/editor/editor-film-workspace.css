@@ -1,0 +1,358 @@
+/* Keep the preview near its tracks when the Film editing area is in view. */
+[data-editor-film] {
+  container: film-editor / inline-size;
+}
+
+.editor-media-title {
+  display: none;
+}
+
+.btn-primary.editor-play-toggle { padding: 0; }
+
+.reference-guide-lane {
+  position: relative;
+  height: 44px;
+  cursor: crosshair;
+  color: var(--color-primary);
+  background: var(--color-accent-soft);
+  border-block: 1px dashed currentColor;
+}
+.reference-guide-lane:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.editor-marker-lane {
+  --pin-w: 28px;
+  position: relative;
+  height: var(--pin-w);
+  border-bottom: 1px solid var(--color-border);
+}
+.editor-marker-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--pin-w);
+  height: 100%;
+  color: var(--color-primary);
+  border-radius: var(--ns-r-key);
+  cursor: pointer;
+}
+.editor-marker-pin:hover, .editor-marker-pin:focus-visible { background: var(--color-accent-soft); z-index: 1; }
+.editor-marker-pin:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (pointer: coarse) {
+  .editor-marker-lane { --pin-w: 44px; }
+}
+
+.editor-clip-thumb {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  height: 100%;
+  width: min(40%, 6rem);
+  object-fit: cover;
+  opacity: .65;
+  mask-image: linear-gradient(to right, transparent, black 45%);
+  pointer-events: none;
+}
+
+/* Size against the space left by the app sidebar. Each tool keeps its mounted
+   state when the sidebar or device orientation changes the arrangement. */
+@container film-editor (min-width: 55rem) {
+  #film-edit-workspace {
+    display: grid;
+    grid-template-columns: minmax(11rem, .65fr) minmax(0, 1.8fr) minmax(16rem, 1fr);
+    grid-template-areas: "media monitor inspector" "tracks tracks tracks";
+    align-items: stretch;
+    gap: .75rem;
+  }
+
+  #film-edit-workspace > .editor-main-column {
+    display: contents;
+  }
+
+  #film-edit-workspace :is(.editor-media-group, .editor-monitor-group, .editor-tracks-group) {
+    display: flex;
+    min-inline-size: 0;
+    flex-direction: column;
+    gap: .625rem;
+    padding: .75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-panel);
+    background: var(--color-panel);
+  }
+
+  #film-edit-workspace .editor-media-group { grid-area: media; }
+  #film-edit-workspace .editor-monitor-group { grid-area: monitor; }
+  #film-edit-workspace .editor-inspector { grid-area: inspector; padding: .75rem; }
+  #film-edit-workspace .editor-tracks-group { grid-area: tracks; }
+
+  #film-edit-workspace :is(.editor-media-group, .editor-inspector, .editor-monitor-group) {
+    max-block-size: clamp(19rem, 46dvh, 32rem);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+
+  #film-edit-workspace .editor-media-title {
+    display: block;
+    margin: 0;
+    font-size: .875rem;
+    font-weight: 600;
+  }
+
+  #film-edit-workspace .editor-media-group ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #film-edit-workspace [data-editor-preview-pin] {
+    position: static;
+    padding: 0;
+    background: transparent;
+    --ns-preview-cap: clamp(9rem, 23dvh, 17rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  #film-edit-workspace {
+    scroll-margin-block-start: 24px;
+  }
+
+  [data-editor-film] [data-editor-preview-pin] {
+    --ns-preview-cap: clamp(180px, 28dvh, 320px);
+  }
+}
+
+.editor-film-frame-settings > summary,
+.editor-film-compare > details > summary {
+  cursor: pointer;
+  padding-block: 6px;
+  font-size: .875rem;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .editor-film-frame-settings > summary,
+  .editor-film-compare > details > summary {
+    min-block-size: 44px;
+    padding-block: 12px;
+  }
+}
+
+.editor-clip-nav {
+  display: grid;
+  gap: .55rem;
+}
+.editor-clip-source {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .6rem;
+}
+.editor-clip-source img,
+.editor-clip-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.25rem;
+  object-fit: cover;
+  border-radius: var(--ns-r-key);
+  background: var(--color-panel-2);
+  color: var(--color-muted);
+}
+.editor-clip-return {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: var(--ns-r-key);
+  color: var(--color-muted);
+}
+.editor-clip-filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  border-block: 1px solid var(--color-border);
+  padding-block: .25rem;
+}
+.editor-clip-filters button {
+  display: flex;
+  min-width: 0;
+  min-height: 2.75rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  border-radius: var(--ns-r-key);
+  color: var(--color-muted);
+  font-size: .6875rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.editor-clip-filters button:hover,
+.editor-clip-return:hover {
+  color: var(--color-fg);
+  background: var(--color-panel-2);
+}
+.editor-clip-filters button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-primary);
+  font-weight: 650;
+}
+.editor-clip-section:not([hidden]) {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: .75rem;
+}
+
+.editor-mobile-areas { display: none; }
+@media (max-width: 1023.98px) {
+  .editor-mobile-areas {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .25rem;
+    margin-block-start: .3rem;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-key);
+  }
+  .editor-mobile-areas button {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    border-radius: var(--ns-r-key);
+    font-size: .75rem;
+    line-height: 1.15;
+    color: var(--color-fg);
+  }
+  .editor-mobile-areas button:hover,
+  .editor-mobile-areas button:focus-visible {
+    background: var(--color-accent-soft);
+    color: var(--color-primary);
+  }
+}
+
+@container film-editor (min-width: 55rem) {
+  #film-edit-workspace .editor-inspector:has(.editor-clip-nav) {
+    scroll-padding-block-start: 7rem;
+  }
+  #film-edit-workspace .editor-clip-nav {
+    position: sticky;
+    inset-block-start: -.75rem;
+    z-index: 2;
+    padding-block: .5rem .25rem;
+    background: var(--color-panel);
+  }
+}
+
+.editor-preview-message {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-end: .5rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .375rem;
+  padding-inline: .5rem;
+  color: var(--ns-on-film);
+  font-size: .75rem;
+  pointer-events: none;
+}
+.editor-preview-message p,
+.editor-preview-message button {
+  border-radius: var(--ns-r-key);
+  background: rgb(10 13 20 / 90%);
+  padding: .35rem .65rem;
+}
+.editor-preview-message button {
+  min-height: 44px;
+  border: 1px solid currentColor;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .editor-preview-message[data-phase="loading"] { animation: editor-preview-feedback .3s ease-out; }
+  @keyframes editor-preview-feedback { from { opacity: 0; } to { opacity: 1; } }
+}
+
+/* The draggable window shows exactly which portion of the cut is in the track scroller. */
+.editor-overview {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: .5rem;
+}
+.editor-overview-pan {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-height: 44px;
+  border-radius: var(--ns-r-key);
+}
+.editor-overview-pan:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.editor-overview-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.editor-overview-heading span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-overview-heading span:last-child { flex: none; }
+.editor-overview-map {
+  overflow: hidden;
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--color-panel-2);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+.editor-overview-clip {
+  position: absolute;
+  inset-block: 5px;
+  min-width: 1px;
+  border-inline-end: 1px solid var(--color-panel);
+  background: var(--color-muted);
+  opacity: .65;
+}
+.editor-overview-clip[data-selected] { background: var(--color-primary); opacity: 1; }
+.editor-overview-window {
+  position: absolute;
+  inset-block: 0;
+  width: var(--window-width);
+  border: 2px solid var(--color-primary);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-primary) 15%, transparent);
+}
+.editor-overview-playhead {
+  position: absolute;
+  inset-block: 1px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--color-fg);
+}
+.editor-overview-pan input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  appearance: none;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+/* Keep the native range thumb aligned with the painted window when grabbed by mouse or touch. */
+.editor-overview-pan input::-webkit-slider-thumb { appearance: none; width: var(--window-width); height: 44px; }
+.editor-overview-pan input::-moz-range-thumb { width: var(--window-width); height: 44px; border: 0; }
+.editor-overview-locate { min-height: 44px; min-width: 44px; justify-content: center; }

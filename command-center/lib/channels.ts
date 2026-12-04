@@ -57,6 +57,8 @@ export const ALL_CHANNELS_SLUG = "all-channels";
 export const SECTIONS = [
   "command-center",
   "home",
+  // Nightshift Brain (0201): the customer's channel, credits and forecast, projects and memory.
+  "brain",
   // All sections: the operator's phone page behind the bottom bar's More tab (lib/navigation ALL_SECTIONS).
   "sections",
   "create",
@@ -72,6 +74,8 @@ export const SECTIONS = [
   "presets",
   // Trends (0181): ready formats that open Create prefilled.
   "trends",
+  // Channel research (0202): a section name, so no channel may take it as a slug.
+  "research",
   "library",
   "editor",
   "workflows",
@@ -103,6 +107,8 @@ export const SECTIONS = [
   "autonomy",
   "feedback-loop",
   "getting-started",
+  // The Team page is gone (workspaces have one person); the name stays reserved so no channel takes the slug, and an
+  // old /{channel}/members bookmark redirects to Settings.
   "members",
   "organization",
   "developers",
@@ -649,25 +655,6 @@ export function isChannelVerified(
   if (channel.channel_id === LEGACY_CHANNEL_ID) return true;
   const ref = channel.credential_ref;
   return Boolean(ref?.verified_at && ref?.youtube_channel_id);
-}
-
-/**
- * Which ElevenLabs voice belongs to which channel, voice id -> display name.
- *
- * Two channels narrated by the same voice sound like one channel with two
- * names, which is the opposite of why there is more than one. The creation
- * wizard greys out the voices this returns, so a collision is impossible to
- * select rather than rejected on save.
- */
-export function voiceOwners(channels: ChannelRow[]): Record<string, string> {
-  const owners: Record<string, string> = {};
-  for (const c of channels) {
-    const agent = c.agent_config ?? {};
-    if (agent.tts_provider !== "elevenlabs") continue;
-    const voice = (agent.elevenlabs_voice_id ?? "").trim();
-    if (voice && !owners[voice]) owners[voice] = c.name || c.channel_id;
-  }
-  return owners;
 }
 
 // ---------------------------------------------------------------------------

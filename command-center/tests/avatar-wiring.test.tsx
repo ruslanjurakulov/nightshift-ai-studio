@@ -32,7 +32,7 @@ vi.mock("@/components/navigation/NavigationProvider", () => ({
   useNavigation: () => ({ canGoBack: () => false, goBack: vi.fn(), channelName: () => null, showChannel: false }),
 }));
 vi.mock("@/components/NotificationsCenter", () => ({ NotificationsCenter: () => null }));
-vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
+vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}`, useChannelSlug: () => "chronos" }));
 vi.mock("@/components/feedback/ToastProvider", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
@@ -123,10 +123,11 @@ describe("the customer's top-bar avatar (below lg; the bottom bar has no account
     expect(button().querySelector("img")).toBeNull();
   });
 
-  it("puts nothing of the e-mail in the bottom bar", () => {
+  it("keeps the e-mail and the avatar photo out of the bottom bar", () => {
     render(wrap(<SideNav email={EMAIL} avatarV={V} plan={null} />));
     expect(bar().innerHTML).not.toContain(EMAIL);
     expect(bar().innerHTML).not.toContain("ana.k");
+    expect(bar().querySelector("img")).toBeNull();
   });
 });
 

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Activity, Coins, Gift, Inbox, LogOut, Settings, Tv, X } from "lucide-react";
+import { Activity, Brain, Coins, Gift, Inbox, LogOut, Settings, ShieldCheck, Tv, X } from "lucide-react";
+import { OWNER_CONSOLE } from "@/lib/owner-mode";
 import { AccountSwitcher } from "@/components/account/AccountSwitcher";
 import { useShell } from "@/components/shell/ShellContext";
 import { useI18n } from "@/lib/i18n/context";
@@ -270,11 +271,26 @@ export function AccountMenu({
           </div>
 
           <nav className="flex flex-col gap-1 border-t border-[var(--color-border)] pt-3">
-            {/* Channels and the Inbox left the rail for Create, Trends, Projects and Library: they are one tap away here. */}
-            <Link href={path("/channels")} onClick={() => close(false)} className="side-link">
-              <Tv aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
-              <span>{t.nav.channels}</span>
-            </Link>
+            {/* The platform owner's console, from either account: the owner-only sections left the customer sidebar, so this is
+                their one door to it. ownerSwitch is the server's isPlatformOwner(); /owner checks the role again itself. */}
+            {ownerSwitch && (
+              <Link href={OWNER_CONSOLE} onClick={() => close(false)} className="side-link" data-testid="account-owner-console">
+                <ShieldCheck aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
+                <span>{t.ownerConsole.title}</span>
+              </Link>
+            )}
+            {operatorFrame && (
+              <>
+                <Link href={path("/brain")} onClick={() => close(false)} className="side-link lg:hidden">
+                  <Brain aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  <span>{t.nav.brain}</span>
+                </Link>
+                <Link href={path("/channels")} onClick={() => close(false)} className="side-link">
+                  <Tv aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  <span>{t.nav.channels}</span>
+                </Link>
+              </>
+            )}
             <Link href={path("/inbox")} onClick={() => close(false)} className="side-link">
               <Inbox aria-hidden className="size-[18px] shrink-0" strokeWidth={1.75} />
               <span>{t.nav.inbox}</span>

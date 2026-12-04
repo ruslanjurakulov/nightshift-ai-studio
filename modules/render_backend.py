@@ -33,13 +33,14 @@ import hashlib
 import logging
 import math
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from modules import ass_captions, ffmpeg_limits, shape_art, speed_ramp
 from modules.render_spec import (
@@ -78,6 +79,12 @@ class RenderTimeout(RenderBackendError):
     rendering again with MoviePy): the next attempt would hang the same way."""
 
 
+class CompactEncodeRefused(RenderBackendError):
+    """The render was told not to fall back to the compact (legacy) segment encode
+    (``allow_compact=False``: a paid export) and the preferred encode could not be
+    used or failed. Raised instead of delivering a lower-quality file as the paid one."""
+
+
 class RenderRefused(RenderBackendError):
     """ffmpeg refused a frame of a member's media: over the decoder's size cap
     (a stream that switches to a bigger frame, BR-L-004), or no memory for it
@@ -94,6 +101,111 @@ def resolve_ffmpeg() -> str:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:  # pragma: no cover - only when imageio-ffmpeg is absent
         return "ffmpeg"
+
+
+#: ffmpeg writes out_time as an int64: 19 digits at most. A longer run is not ffmpeg's, and int() of one past Python's
+#: 4300-digit limit raises (Breach B-RP-2), so it is not read at all.
+_OUT_TIME = re.compile(r"^out_time_(?:us|ms)=(-?[0-9]{1,19})$")
+
+
+def parse_progress_out_time(text: str) -> Optional[float]:
+    """The last ``out_time_us`` (or ``out_time_ms``, which ffmpeg also writes in MICROseconds) of an ffmpeg ``-progress``
+    report, in seconds; None when there is none yet, or it is N/A or negative (ffmpeg writes both before the first frame)."""
+    last = None
+    for line in (text or "").splitlines():
+        m = _OUT_TIME.match(line.strip())
+        if m:
+            v = int(m.group(1))
+            last = v / 1_000_000.0 if v >= 0 else None
+    return last
+
+
+class RenderProgress:
+    """A render's percent, measured: every segment is encoded once (its seconds count when its ffmpeg finished), then the
+    final pass encodes the whole timeline once more (its seconds come from ffmpeg's -progress). So the work is twice the
+    timeline's seconds, and the percent is the share of it done. A figure above 100 (a final pass that ran past the
+    timeline, padding) is not reported; nothing is clamped. 100 itself is reported only by ``finished()``, once the final
+    ffmpeg has exited 0: its out_time reaches the timeline's end before it has flushed and closed the file, and a 100 then
+    would say "done" of a render that can still fail. ``report`` errors are swallowed: progress never fails a render."""
+
+    def __init__(self, report: Callable[[float], None], total_s: float):
+        self._report = report
+        self._total = 2.0 * float(total_s)
+        self._done: Dict[int, float] = {}
+        self._final = 0.0
+        self._finished = False
+        self._lock = threading.Lock()
+
+    def segment_done(self, index: int, seconds: float) -> None:
+        with self._lock:
+            self._done[index] = max(0.0, float(seconds))
+        self._emit()
+
+    def reset_segments(self) -> None:
+        with self._lock:
+            self._done.clear()
+        self._emit()
+
+    def final_at(self, seconds: float) -> None:
+        with self._lock:
+            self._final = max(0.0, float(seconds))
+        self._emit()
+
+    def finished(self) -> None:
+        """The final pass exited 0: the render is done, and only now is 100 said."""
+        with self._lock:
+            self._finished = True
+        self._emit()
+
+    def percent(self) -> Optional[float]:
+        with self._lock:
+            if self._finished:
+                return 100.0
+            if not self._total > 0:
+                return None
+            pct = round(100.0 * (sum(self._done.values()) + self._final) / self._total, 2)
+        return pct if 0.0 <= pct < 100.0 else None
+
+    def _emit(self) -> None:
+        pct = self.percent()
+        if pct is None:
+            return
+        try:
+            self._report(pct)
+        except Exception as e:  # noqa: BLE001 — reporting only
+            logger.warning("render progress not reported (%s)", type(e).__name__)
+
+
+class ProgressFileWatch:
+    """Reads an ffmpeg -progress file every ``every`` seconds on a thread and hands its out_time to ``on_seconds``."""
+
+    def __init__(self, path: Path, on_seconds: Callable[[float], None], every: float = 1.0):
+        self._path, self._on, self._every = Path(path), on_seconds, float(every)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="render-progress")
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _read(self) -> None:
+        try:
+            seconds = parse_progress_out_time(self._path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            return
+        if seconds is not None:
+            self._on(seconds)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self._every):
+            self._read()
+
+    def stop(self) -> None:
+        """Stops the thread (at most 5 s), then reads the file once more, but only if the thread is gone: a reporter still
+        blocked on the thread (a slow database write) is not called again on the render's own thread (Breach B-RP-1)."""
+        self._stop.set()
+        self._thread.join(timeout=5)
+        if not self._thread.is_alive():
+            self._read()
 
 
 #: One pipeline ffmpeg command's wall-clock limit. Under the queue worker's
@@ -753,12 +865,10 @@ def _segment_commands(
                                  length=length if frame_exact else None, extra_vf=ang + fades,
                                  fill=frame_exact, grade=grade, pre=pre)
         return [[ffmpeg, "-y", "-i", seg.path, *length, "-vf", vf, *common, str(out_path)], hold]
-    # KIND_VIDEO. -stream_loop -1: a source shorter than its slot is looped (as
-    # the MoviePy compositor does with vc.loop) instead of yielding a short
-    # clip that would drift every later cut off the audio timeline. -ss before
-    # -i is an input seek, frame-accurate when transcoding, and the output's
-    # timestamps start at 0 — so the fades above are relative to the cut.
-    inputs, chain = _video_source(seg, width, height, fps, full, stab=stab_filter(ffmpeg, seg, out_path.parent))
+    # -ss before -i seeks the source without decoding the preceding clip. The
+    # final frame cap keeps later clips on the timeline's video and audio grid.
+    inputs, chain = _video_source(seg, width, height, fps, full, stab=stab_filter(ffmpeg, seg, out_path.parent),
+                                  frame_exact=frame_exact)
     return [[ffmpeg, "-y", *inputs, *length, "-an",
              "-vf", (chain
                      + (move_filter(seg.move, width, height, full) if seg.move is not None else "")
@@ -798,6 +908,21 @@ def _source_range_s(seg: Segment) -> float:
     return seg.full_s * seg.speed
 
 
+def _video_seek(in_s: float, fps: int = 0) -> List[str]:
+    """Restore a frame-grid timestamp that the timeline rounded up to milliseconds."""
+    if in_s <= 0:
+        return []
+    stored = f"{in_s:.3f}"
+    if fps > 0:
+        boundary = round(in_s * fps) / fps
+        if boundary < in_s and f"{boundary:.3f}" == stored:
+            # FFmpeg's input seek has microsecond precision. Rounding upward
+            # a second time can still land just after the frame's source PTS.
+            micros = math.floor(boundary * 1_000_000)
+            return ["-ss", f"{micros}us"]
+    return ["-ss", stored]
+
+
 def stab_trf_path(seg: Segment, workdir: Path) -> Path:
     """Where the detect pass for this clip's source range is kept: named by what
     it analysed, so every piece of a cross-faded clip shares one."""
@@ -817,8 +942,7 @@ def stab_filter(ffmpeg: str, seg: Segment, workdir: Path) -> str:
     return "deshake=rx=32:ry=32:edge=3,"
 
 
-def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, height: int,
-                      ) -> List[tuple]:
+def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, height: int, *, fps: int = 0) -> List[tuple]:
     """``(trf path, part path, command)`` for each vidstab detect pass this
     segment needs (its own clip and, for a cross-fade, the incoming one), pure.
     The command writes ``part`` (the caller renames it to ``trf``)."""
@@ -830,7 +954,7 @@ def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, hei
             continue
         trf = stab_trf_path(s, out_path.parent)
         part = trf.with_name(f"{trf.name}.{os.getpid()}-{threading.get_ident()}.part")
-        seek = ["-ss", f"{s.in_s:.3f}"] if s.in_s > 0 else []
+        seek = _video_seek(s.in_s, fps)
         cmd = [ffmpeg, "-y", *seek, "-t", f"{_source_range_s(s):.3f}", "-i", s.path, "-an", "-vf",
                geometry_filter(s) + f"vidstabdetect=shakiness={STAB_SHAKINESS}:accuracy={STAB_ACCURACY}"
                f":result={_quote_filter_path(str(part))}", "-f", "null", "-"]
@@ -839,7 +963,7 @@ def segment_prepasses(ffmpeg: str, seg: Segment, out_path: Path, width: int, hei
 
 
 def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
-                  tag: str = "", stab: str = "") -> tuple:
+                  tag: str = "", stab: str = "", *, frame_exact: bool = False) -> tuple:
     """``(input args, filter chain)`` that read a video clip and bring it to the
     output frame: forward (retimed first, then fitted — the chain this backend
     always had), reversed, or one held frame.
@@ -849,7 +973,7 @@ def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
     caps the range for that, timeline.REVERSE_MAX_BYTES), then retimes and
     resamples. It reads only the range (``-t``): a reversed clip is not looped.
     A frozen clip keeps its first frame and repeats it for the rest of the clip."""
-    seek = ["-ss", f"{seg.in_s:.3f}"] if seg.in_s > 0 else []
+    seek = _video_seek(seg.in_s, fps if frame_exact else 0)
     fit = _fit_for(seg)
     grade = grade_filter(seg)
     framed = (_scale_blur(width, height, fps, grade, tag) if fit is _scale_blur
@@ -865,16 +989,23 @@ def _video_source(seg: Segment, width: int, height: int, fps: int, full: int,
         span = full / fps * seg.speed          # seconds of SOURCE the clip plays
         return ([*seek, "-t", f"{span:.3f}", "-i", seg.path],
                 f"{geo}{framed},reverse,setpts=(PTS-STARTPTS)/{float(seg.speed):.3f},fps={fps}{sar}")
+    # An accurate seek into a looping input can deliver the next pass's frame
+    # on the last output timestamp. A clip cut to the source's end only needs
+    # that tail. Fill any normalization shortfall with its last decoded frame.
+    source_end = frame_exact and seg.at_source_end
+    loop = [] if source_end else ["-stream_loop", "-1"]
+    inputs = [*loop, *seek, "-i", seg.path]
+    pad = ",tpad=stop=-1:stop_mode=clone" if source_end else ""
     if seg.interpolate:
         # Slow motion made smoother: fit to the output frame, make in-between frames up to a rate
         # where every output frame of the slowest part is a different one, THEN retime and sample.
         slowest = seg.speed if seg.curve is None else min(s for _a, s in seg.curve.points)
-        return (["-stream_loop", "-1", *seek, "-i", seg.path],
-                f"{geo}{framed},format=yuv420p,minterpolate=fps={interp_fps(slowest, fps)}"
+        lookahead = ",tpad=stop=3:stop_mode=clone" if source_end else ""
+        return (inputs,
+                f"{geo}{framed}{lookahead},format=yuv420p,minterpolate=fps={interp_fps(slowest, fps)}"
                 ":mi_mode=mci:mc_mode=aobmc:vsbmc=1,"
-                + retime_filter(seg).rstrip(",") + f",fps={fps}{sar}")
-    return (["-stream_loop", "-1", *seek, "-i", seg.path],
-            retime_filter(seg) + geo + framed + sar)
+                + retime_filter(seg).rstrip(",") + f",fps={fps}{sar}{pad}")
+    return (inputs, retime_filter(seg) + geo + framed + sar + pad)
 
 
 def _xfade_side(seg: Segment, width: int, height: int, fps: int, seed: str,
@@ -912,7 +1043,7 @@ def _xfade_side_body(seg: Segment, width: int, height: int, fps: int, seed: str,
         return (["-i", seg.path],
                 geometry_filter(seg) + ken_burns_filter(ken_burns_style(seed), width, height, fps, float(full))
                 + _then(grade) + ang)
-    inputs, chain = _video_source(seg, width, height, fps, full, tag, stab)
+    inputs, chain = _video_source(seg, width, height, fps, full, tag, stab, frame_exact=True)
     return inputs, chain + mv
 
 
@@ -1011,7 +1142,7 @@ def _normalize_segment(
     # tests that stand in for _run) makes exactly the call it always made.
     run = _run if deadline is None else (lambda c: _run(c, deadline=deadline))
     ensure_masks(seg, out_path.parent, width, height)
-    for trf, part, detect in segment_prepasses(ffmpeg, seg, out_path, width, height):
+    for trf, part, detect in segment_prepasses(ffmpeg, seg, out_path, width, height, fps=fps if frame_exact else 0):
         # vidstab's first pass. No quiet fallback if it fails: the clip was asked to be steadied.
         if trf.exists() and trf.stat().st_size > 0:
             continue
@@ -1184,6 +1315,9 @@ class RenderTimings:
     segments: int = 0
     jobs: Optional[int] = None
     mode: Optional[str] = None           # parallel | sequential | fallback
+    #: fast | compact: which segment encode was used (compact: LEGACY_X264, a second lossy generation). A caller
+    #: that must not ship the compact path (the film assembly, CLAUDE.md rule 4) reads this after the render.
+    intermediate: Optional[str] = None
     normalize_s: Optional[float] = None  # wall time of the whole normalise stage
     segment_s: List[float] = field(default_factory=list)  # each segment's own wall time
     concat_s: Optional[float] = None
@@ -1235,7 +1369,8 @@ def _free_mb(path: Path) -> Optional[float]:
 
 
 def _normalize_all(ffmpeg: str, spec: RenderSpec, tmpdir: Path, jobs: int,
-                   timings: RenderTimings, deadline: Optional[float] = None) -> List[Segment]:
+                   timings: RenderTimings, deadline: Optional[float] = None,
+                   allow_compact: bool = True, progress: "Optional[RenderProgress]" = None) -> List[Segment]:
     """Every segment → ``seg_NNNN.mp4``, in parallel when ``jobs`` > 1.
 
     Any failure of the parallel path — a segment, the pool itself — is logged
@@ -1253,13 +1388,21 @@ def _normalize_all(ffmpeg: str, spec: RenderSpec, tmpdir: Path, jobs: int,
             extra["deadline"] = deadline
         # A piece of a cross-faded clip carries its clip's seed, so every
         # piece of one still makes the same move.
-        return lambda: _normalize_segment(ffmpeg, seg, outs[i], spec.width, spec.height,
-                                          spec.fps, seed=seg.seed or f"{i}:{seg.path}",
-                                          x264=x264, **extra)
+        def run_one() -> None:
+            _normalize_segment(ffmpeg, seg, outs[i], spec.width, spec.height,
+                               spec.fps, seed=seg.seed or f"{i}:{seg.path}",
+                               x264=x264, **extra)
+            if progress is not None:
+                progress.segment_done(i, float(seg.duration))
+        return run_one
 
     t0 = time.monotonic()
     try:
         x264 = intermediate_x264(spec, tmpdir)
+        if x264 == LEGACY_X264 and not allow_compact:
+            raise CompactEncodeRefused("not enough free disk for the preferred segment encode; the compact "
+                                       "encode is not allowed for this render — free disk space and retry")
+        timings.intermediate = "fast" if tuple(x264) == tuple(INTERMEDIATE_X264) else "compact"
         tasks = [task(i, x264) for i in range(len(outs))]
         if jobs > 1:
             timings.segment_s = run_pool(tasks, jobs)
@@ -1271,6 +1414,11 @@ def _normalize_all(ffmpeg: str, spec: RenderSpec, tmpdir: Path, jobs: int,
         # run past the limit again. Refused: the same file is refused again.
         raise
     except Exception as e:
+        if not allow_compact:
+            if isinstance(e, CompactEncodeRefused):
+                raise
+            raise CompactEncodeRefused("the preferred segment encode failed (%s) and the compact encode is not "
+                                       "allowed for this render" % type(e).__name__) from e
         logger.warning("ffmpeg segment normalisation (%d job(s)) failed (%s) — redoing it "
                        "one segment at a time", jobs, f"{type(e).__name__}: {e}"[:300])
         for p in outs:
@@ -1278,6 +1426,9 @@ def _normalize_all(ffmpeg: str, spec: RenderSpec, tmpdir: Path, jobs: int,
                 p.unlink()
             except OSError:
                 pass
+        timings.intermediate = "compact"
+        if progress is not None:
+            progress.reset_segments()
         timings.segment_s = _run_sequential([task(i, LEGACY_X264) for i in range(len(outs))])
         timings.mode, timings.jobs = "fallback", 1
     timings.normalize_s = round(time.monotonic() - t0, 3)
@@ -1351,7 +1502,8 @@ def check_layers_fit(spec: RenderSpec) -> None:
 
 def render(spec: RenderSpec, *, ffmpeg: Optional[str] = None, workdir: Optional[str] = None,
            jobs: Optional[int] = None, timings: Optional[RenderTimings] = None,
-           timeout_s: Optional[float] = None, faststart: bool = False) -> str:
+           timeout_s: Optional[float] = None, faststart: bool = False,
+           allow_compact: bool = True, progress: Optional[Callable[[float], None]] = None) -> str:
     """Render `spec` to `spec.output_path` via ffmpeg and return that path.
 
     Normalises every segment (``jobs`` at once; default ``render_jobs``),
@@ -1368,6 +1520,14 @@ def render(spec: RenderSpec, *, ffmpeg: Optional[str] = None, workdir: Optional[
     ``faststart`` writes the index (moov) in front of the media data
     (``render_spec.FASTSTART_MOVFLAGS``): the pipeline's master asks for it, an
     editor export does not (default False: its command is unchanged).
+
+    ``allow_compact`` (default True, the pipeline's behaviour): when False, a low-disk
+    switch to the compact segment encode, or the sequential redo with it after a failed
+    parallel pass, raises CompactEncodeRefused instead of producing a lower-quality file.
+
+    ``progress`` (optional) is called with the render's percent (RenderProgress): the share
+    of the timeline's media seconds encoded, measured, never estimated from wall time.
+    Without it every command is the one it always was.
     """
     problems = validate(spec)
     if problems:
@@ -1396,8 +1556,12 @@ def render(spec: RenderSpec, *, ffmpeg: Optional[str] = None, workdir: Optional[
         if any(o.shape is not None for o in spec.picture_overlays):
             spec = replace(spec, picture_overlays=draw_shapes(spec, tmpdir))
             check_layers_fit(spec)
-        normalized = (_normalize_all(ffmpeg, spec, tmpdir, jobs, timings) if deadline is None
-                      else _normalize_all(ffmpeg, spec, tmpdir, jobs, timings, deadline))
+        strict = {} if allow_compact else {"allow_compact": False}
+        meter = RenderProgress(progress, spec.total_duration) if progress is not None else None
+        if meter is not None:
+            strict["progress"] = meter
+        normalized = (_normalize_all(ffmpeg, spec, tmpdir, jobs, timings, **strict) if deadline is None
+                      else _normalize_all(ffmpeg, spec, tmpdir, jobs, timings, deadline, **strict))
 
         norm_spec = replace(spec, segments=normalized)
         concat_path = tmpdir / "concat.txt"
@@ -1418,11 +1582,25 @@ def render(spec: RenderSpec, *, ffmpeg: Optional[str] = None, workdir: Optional[
             if cmd[-1] != spec.output_path:
                 raise RenderBackendError("cannot place -movflags +faststart: the command does not end with the output")
             cmd[-1:-1] = list(FASTSTART_MOVFLAGS)
+        watch = None
+        if meter is not None:
+            # ffmpeg's own -progress report (a global option, so it goes right after the binary): key=value blocks written to
+            # a file as it encodes; out_time_us is how far into the output it is, against the timeline's known length.
+            report_path = tmpdir / "final.progress"
+            cmd[1:1] = ["-progress", str(report_path), "-nostats"]
+            watch = ProgressFileWatch(report_path, meter.final_at)
+            watch.start()
         t0 = time.monotonic()
-        if deadline is None:
-            _run(cmd)
-        else:
-            _run(cmd, deadline=deadline)
+        try:
+            if deadline is None:
+                _run(cmd)
+            else:
+                _run(cmd, deadline=deadline)
+        finally:
+            if watch is not None:
+                watch.stop()
+        if meter is not None:
+            meter.finished()
         timings.final_s = round(time.monotonic() - t0, 3)
     timings.total_s = round(time.monotonic() - t_start, 3)
 

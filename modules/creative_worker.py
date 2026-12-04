@@ -21,6 +21,33 @@ that dies between ``submitting`` and ``submitted`` leaves the provider's state
 unknown; the database fails that job (``submit_interrupted``) and releases the
 customer's hold rather than risk a second paid submit.
 
+Cost rows
+---------
+Every call that reached a vendor (a task id came back) gets exactly one
+``creative_job_costs`` row (0037), whatever the job's outcome: the failed
+ones are spend the platform absorbs. A delivered file writes the vendor's
+usage as soon as the poll returns it, before the job's 'processing' step or
+the storing can be refused or lost; a failed task, a timeout, an answer without a
+file, a refusal after the poll, or a task id that could not be stored writes
+the adapter's usage for what was asked, ``price_source`` 'failed_call' with no
+USD (a picture count NULL): an estimate, never a measurement. A job left with
+its task id stored (the database out of reach, the worker stopping, the job no
+longer ours) before its poll answered writes nothing: the claim that polls
+the task next writes it,
+after asking the database whether the call has a row already
+(``resumed_call``). A step storing the task id that raised writes the
+estimate only once the database says no task id was stored; stored, or not
+readable, it writes nothing (``task_may_be_stored``, which asks twice).
+Recording is reporting only: it never raises and never changes the outcome.
+Not covered: a submit that raised (nothing says whether the vendor took it);
+and a 'submitted' step that raised while the job could not be read twice
+either: if no task id was stored, that paid call has no row at all, and
+nothing in creative_job_costs marks it (a marker row would be read by
+resumed_call as the call's row and hide a delivered one; a separate marker
+needs a migration). The worker's warning ("could not be read ... no cost row
+is written") is the only trace; the job itself fails as submit_interrupted.
+A film take in the same state reads as a not_recorded unknown line.
+
 No silent substitution
 ----------------------
 EXACT mode (the model the person picked, CLAUDE.md #4): the job's adapter is
@@ -150,6 +177,22 @@ stored. It is off unless ``NIGHTSHIFT_REGION_EDITOR`` is on in THIS process's en
 * the result is one new library picture: ``source='generated'``, ``parent_asset_id`` = the picture it was made from, provenance
   ``ai_generated`` written HERE (never by the browser). A result that cannot be stored fails the job: nothing is charged for it.
 
+Still on sale at the moment of the paid call
+--------------------------------------------
+A job is priced when it is created and may wait in the queue; the model can be retired, hidden, unpriced or switched off in between
+(a registry sync, a retirement migration, the owner's switch). The claim does not look (0036/0198's ``claim_creative_job`` asks only
+for the oldest queued job), and 0124's ``advance 'submitting'`` asks only the owner's switch. So right before ``advance 'submitting'``
+the worker asks the database again, through the same ``sellable_models`` the Studio lists from (availability beta/ga, probed, no terms
+gate, priced, switch on, not past a shutdown date): a model that is not there for the job's capability now is NOT sent. The job fails
+with ``model_not_available`` (``model_temporarily_off`` when the owner's switch is what took it off, the word 0124 writes itself), and
+``finish_creative_job(ok=false)`` releases the hold through 0036's settle: no money code of its own, nothing captured. It never moves
+to another model, routed or not (rule 4). An operator preview (0139: a ``hidden`` model marked ``operator_preview``, quoted only in
+the operator's exempt organization) is not in that list by design; for that organization only, the model's own registry row is read
+instead, with 0139's and 0125's rules (hidden, marked, probed, the capability listed, not past its date). When the answer cannot be
+read (the database out of reach, an answer that is not a list), nothing is sent and the job is left to the stale sweep, which hands it
+back unsent: unknown is never "available" (rule 5). A job that already has a task id is polled as before and never asked: a task at
+the vendor is never abandoned.
+
 Outputs into the library
 ------------------------
 With a media volume configured, each output becomes a library asset of the
@@ -167,6 +210,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import mimetypes
 import re
 import shutil
@@ -174,6 +218,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, List, Mapping, Optional, Protocol, Sequence, Tuple
 
@@ -340,6 +385,11 @@ class ProviderUsage:
     route: Optional[str] = None
 
 
+#: BR-L-208: the only provenance keys an adapter may add to a library row (``ProviderPoll.provenance``), and how long a string may be.
+ADAPTER_PROVENANCE_KEYS = frozenset({"synthid", "vendor_model", "vocals_requested"})
+ADAPTER_PROVENANCE_MAX_CHARS = 200
+
+
 @dataclass
 class ProviderPoll:
     """One look at a submitted task. On SUCCEEDED the adapter has written the
@@ -349,6 +399,38 @@ class ProviderPoll:
     error_code: Optional[str] = None
     error: Optional[str] = None
     usage: Optional[ProviderUsage] = None
+    #: What the adapter says every output carries (Lyria: ``synthid``), added to each library row's provenance. Never overrides
+    #: what the worker itself records (the job, the model, the rights).
+    provenance: Mapping[str, Any] = field(default_factory=dict)
+    #: PENDING only: the vendor's own percent (0-100) and status word, already checked (vendor_percent, vendor_word). None is
+    #: "not known", never 0 (CLAUDE.md #5).
+    progress: Optional[float] = None
+    vendor_state: Optional[str] = None
+
+
+_VENDOR_WORD = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def vendor_percent(value: Any) -> Optional[float]:
+    """A vendor's progress as a percent the platform may show: a real number in [0, 100], rounded to 0.01. Anything else
+    (missing, a bool, text, NaN, an infinity, -3, 140) is dropped, None, never clamped: an out-of-range figure is a figure
+    we do not understand, and showing 100 for it would be a guess."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    if v != v or v < 0 or v > 100:
+        return None
+    return round(v, 2)
+
+
+def vendor_word(value: Any) -> Optional[str]:
+    """A vendor's status word as the platform may store and show it: one short lowercase word ("queued", "in_progress").
+    Spaces and dashes become underscores; anything longer or with other characters (a sentence, an id, an error text) is
+    dropped, None."""
+    if not isinstance(value, str):
+        return None
+    w = re.sub(r"[\s-]+", "_", value.strip().lower())
+    return w if _VENDOR_WORD.match(w) else None
 
 
 class CreativeAdapter(Protocol):
@@ -362,6 +444,122 @@ class CreativeAdapter(Protocol):
 
 
 AdapterResolver = Callable[[str], Optional[CreativeAdapter]]
+
+
+# ── one vendor call, one cost row (0037) ────────────────────────────────────
+
+#: The price_source of a cost row for a vendor call that delivered nothing usable (failed, timed out, answered without a file, or
+#: was abandoned with nobody left to poll it). Its usd stays None and its quantity is what was ASKED for, never a measurement: the
+#: platform absorbs these calls (0171 charges the customer 0), the vendor may or may not bill them, and a spend total that left them
+#: out read as complete while it ran short.
+FAILED_CALL_PRICE_SOURCE = "failed_call"
+
+
+class VendorCall:
+    """One call that reached a vendor (a task id came back, or a synchronous answer did), so that it gets exactly one cost row
+    whatever happens next. ``recorded``: its row was written (or attempted: a record that raised is not retried as a second row).
+    ``delivered``: the vendor answered with a usable file; ``usage`` is what it reported for it (None when it reported nothing).
+    A delivered call's row is the vendor's usage, or no row at all, never a failed_call estimate in its place."""
+
+    __slots__ = ("recorded", "delivered", "usage")
+
+    def __init__(self, *, recorded: bool = False):
+        self.recorded = recorded
+        self.delivered = False
+        self.usage: Optional[ProviderUsage] = None
+
+    def deliver(self, usage: Optional[ProviderUsage]) -> None:
+        self.delivered, self.usage = True, usage
+
+
+def resumed_call(sink: Any, job_id: str) -> VendorCall:
+    """The call of a job this claim resumes (its task id stored by a worker that left). That worker may have written the call's
+    row before it left (its delivered answer, or a failure just before it died), so the database is asked; a call that already
+    has a row, or whose row cannot be checked, is never written again here: a missing row reads as unknown, a second one as
+    spend that never happened."""
+    ask = getattr(sink, "has_cost", None)
+    if not callable(ask):
+        return VendorCall(recorded=True)
+    try:
+        return VendorCall(recorded=bool(ask(job_id)))
+    except Exception as e:  # noqa: BLE001 — reporting only
+        logger.warning("job %s: whether its call has a cost row could not be read (%s); none is written", job_id, type(e).__name__)
+        return VendorCall(recorded=True)
+
+
+#: Seconds before the one second read of a job's task id (task_may_be_stored): the database that refused the 'submitted' step
+#: is often back a moment later, and without an answer the call gets no row at all.
+TASK_READ_BACKOFF_S = 2.0
+
+
+def task_may_be_stored(sink: Any, job_id: str, sleep: Optional[Callable[[float], Any]] = None) -> bool:
+    """After the step that stores a task id raised: whether the database may hold it anyway (it stored the id and only its answer
+    was lost). True when the job's row names a task id, and when that cannot be read: a claim may then poll the task and write
+    its delivered row, which a failed_call estimate written here would hide (resumed_call finds a row and writes none). A missing
+    row reads as unknown; an estimate for a call that may deliver reads as spend that may be wrong.
+
+    A read that fails is asked once more after TASK_READ_BACKOFF_S (through the worker's own ``sleep``, so tests do not wait);
+    still unreadable, one warning names the exception's type only, and no row is written (module doc, "Not covered")."""
+    ask = getattr(sink, "job_task", None)
+    if not callable(ask):
+        return True
+    for attempt in (1, 2):
+        try:
+            return ask(job_id) is not None
+        except Exception as e:  # noqa: BLE001 — reporting only
+            if attempt == 1:
+                if sleep is not None:
+                    sleep(TASK_READ_BACKOFF_S)
+                continue
+            logger.warning("job %s: whether its task id was stored could not be read (%s, twice); no cost row is written",
+                           job_id, type(e).__name__)
+    return True
+
+
+def failed_call_usage(adapter: Any, request: GenerationRequest,
+                      reported: Optional[ProviderUsage] = None) -> Optional[ProviderUsage]:
+    """The usage row for a call that delivered nothing: the adapter's own ``usage(request, 0)`` (the requested seconds, the
+    prompt's characters), else what the vendor's answer reported, marked failed_call with no USD. A picture's count is not
+    known for a call that returned none (the vendor may bill the pictures it began, or none), so it is NULL, never 0. None when
+    there is no usage at all; nothing is made up."""
+    usage = None
+    fn = getattr(adapter, "usage", None)
+    if callable(fn):
+        try:
+            usage = fn(request, 0)
+        except Exception as e:  # noqa: BLE001 — reporting only
+            logger.warning("job %s: the failed call's usage could not be computed (%s)", request.job_id, type(e).__name__)
+            usage = None
+    if not isinstance(usage, ProviderUsage):
+        usage = reported if isinstance(reported, ProviderUsage) else None
+    if usage is None:
+        return None
+    quantity = None if usage.unit == "image" else usage.quantity
+    return replace(usage, quantity=quantity, usd=None, price_source=FAILED_CALL_PRICE_SOURCE)
+
+
+def record_call_cost(sink: Any, job_id: str, usage: Optional[ProviderUsage], call: VendorCall) -> None:
+    """Write the call's one row (or nothing, if it already has one). Reporting only: it never raises and never changes the job's
+    outcome; only the exception's type is logged (its text could carry a URL or a vendor's body)."""
+    if call.recorded:
+        return
+    call.recorded = True
+    if usage is None:
+        return
+    try:
+        sink.record_cost(job_id, usage)
+    except Exception as e:  # noqa: BLE001 — reporting only
+        logger.warning("job %s: provider cost not recorded (%s)", job_id, type(e).__name__)
+
+
+def record_unfinished_call(sink: Any, adapter: Any, request: GenerationRequest, call: VendorCall,
+                           reported: Optional[ProviderUsage] = None) -> None:
+    """The call ended here without its row: the vendor's own usage if it delivered a file (or nothing, if it reported none),
+    else a failed_call estimate."""
+    if call.recorded:
+        return
+    usage = call.usage if call.delivered else failed_call_usage(adapter, request, reported)
+    record_call_cost(sink, request.job_id, usage, call)
 
 
 # ── the database (PostgREST, service key) ───────────────────────────────────
@@ -453,8 +651,49 @@ class CreativeRest:
             return None
         return [str(r["id"]) for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)]
 
+    def on_sale(self, capability: str) -> Optional[List[str]]:
+        """The ids of the models ``sellable_models`` lists on the web surface right now that list ``capability``, or None when the answer
+        cannot be read. Asked with no capability and filtered here, because ``sellable_models`` refuses a capability its own list does not
+        name (``music``), and a refusal must not read as "nothing is on sale"."""
+        rows = self._rpc("sellable_models", {"p_capability": None, "p_surface": "web"})
+        if not isinstance(rows, list):
+            return None
+        return [str(r["id"]) for r in rows
+                if isinstance(r, dict) and isinstance(r.get("id"), str)
+                and isinstance(r.get("capabilities"), list) and capability in r["capabilities"]]
+
+    def model_switched_on(self, model_id: str) -> Optional[bool]:
+        """0124's model_is_available for the platform's own caller: False when the owner's switch has the model (or its provider) off."""
+        out = self._rpc("model_is_available", {"p_model": model_id})
+        return out if isinstance(out, bool) else None
+
+    def registry_row(self, model_id: str) -> Optional[dict]:
+        """One model_registry row (service role: 0035 grants it select), for the operator-preview rule only. None when there is none."""
+        try:
+            with self._lock:
+                r = self._http.get(
+                    f"{self.url}/rest/v1/model_registry", timeout=self._timeout,
+                    params={"id": f"eq.{model_id}", "select": "id,availability,verified_at,capabilities,spec"},
+                    headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
+                )
+        except Exception as e:
+            raise CreativeUnavailable(f"model_registry: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"model_registry: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("model_registry: unreadable answer") from None
+        if not isinstance(rows, list):
+            raise CreativeUnavailable("model_registry: unreadable answer")
+        return rows[0] if rows and isinstance(rows[0], dict) else None
+
     def job_source(self, job_id: str, worker_id: str) -> Optional[dict]:
         out = self._rpc("creative_job_source", {"p_job": job_id, "p_worker": worker_id})
+        return out if isinstance(out, dict) else None
+
+    def job_segment_source(self, job_id: str, worker_id: str) -> Optional[dict]:
+        out = self._rpc("creative_job_segment_source", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
 
     def job_style(self, job_id: str, worker_id: str) -> Optional[dict]:
@@ -479,6 +718,46 @@ class CreativeRest:
             "p_vendor_model": usage.vendor_model, "p_unit": usage.unit,
             "p_quantity": usage.quantity, "p_usd": usage.usd, "p_price_source": usage.price_source})
 
+    def has_cost(self, job_id: str) -> bool:
+        """Whether the job already has a cost row (0037 grants the service role select). Asked only when a claim resumes a call
+        another worker made, so that call is never written twice. Raises CreativeUnavailable when it cannot be read."""
+        try:
+            with self._lock:
+                r = self._http.get(f"{self.url}/rest/v1/creative_job_costs",
+                                   params={"select": "id", "job_id": f"eq.{job_id}", "limit": "1"}, timeout=self._timeout,
+                                   headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"})
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_job_costs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_job_costs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_job_costs: unreadable answer") from None
+        return isinstance(rows, list) and len(rows) > 0
+
+    def job_task(self, job_id: str) -> Optional[str]:
+        """The job's stored provider task id, or None when it has none (0036 grants the service role select). Asked only after
+        the step that stores it raised. Raises CreativeUnavailable when the job cannot be read, a missing row included: that is
+        not an answer that no task was stored."""
+        try:
+            with self._lock:
+                r = self._http.get(f"{self.url}/rest/v1/creative_jobs",
+                                   params={"select": "provider_task_id", "id": f"eq.{job_id}"}, timeout=self._timeout,
+                                   headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"})
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_jobs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_jobs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_jobs: unreadable answer") from None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise CreativeUnavailable("creative_jobs: the job could not be read")
+        task = rows[0].get("provider_task_id")
+        return task if isinstance(task, str) and task else None
+
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -490,6 +769,68 @@ def error_code_of(exc: BaseException, default: str = "provider_error") -> str:
 def error_text_of(exc: BaseException) -> str:
     msg = getattr(exc, "message", None)
     return str(msg if isinstance(msg, str) and msg else exc) or type(exc).__name__
+
+
+_SHUTDOWN_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+
+def past_shutdown(spec: Any, today: Optional[date] = None) -> bool:
+    """0125's model_past_shutdown, for the one row this worker reads itself (an operator preview). Fails closed as the SQL does: a
+    ``shutdown`` that is not an object, or a date that is not YYYY-MM-DD, reads as past. No ``shutdown`` is not past.
+    tests/security/test_sec_creative_model_recheck.py runs both on one corpus."""
+    if not isinstance(spec, Mapping) or "shutdown" not in spec:
+        return False
+    s = spec.get("shutdown")
+    on = s.get("on") if isinstance(s, Mapping) else None
+    if not isinstance(on, str) or not _SHUTDOWN_DATE_RE.match(on):
+        return True
+    try:
+        day = date.fromisoformat(on)
+    except ValueError:
+        return True
+    return day <= (today or datetime.now(timezone.utc).date())
+
+
+def not_on_sale(queue, model: str, capability: str, org_id: str, *, previews: bool) -> Optional[Tuple[str, str]]:
+    """Asked right before a paid submit of a job queued earlier (module doc, "Still on sale"). None: the model may be sent. Otherwise
+    ``(code, message)``: it must not be, and the caller fails the job with that code. Raises :class:`CreativeUnavailable` when the
+    database's answer cannot be read, so the caller sends nothing and leaves the job (unknown is not "available"). ``previews``: the
+    caller sells operator previews (the Studio's creative jobs do; Film Studio's takes do for the exempt organization only, which is
+    where 0235's film_check_model lets a platform admin start a film on one). Either way the exempt organization is asked here too."""
+    sold = queue.on_sale(capability)
+    if not isinstance(sold, list):
+        raise CreativeUnavailable("sellable_models: unreadable answer")
+    if model in sold:
+        return None
+    if previews and credit_rules.is_exempt(org_id) and operator_preview_runnable(queue.registry_row(model), capability):
+        # The switch is the one rule of 0124 a preview keeps; ask it here too rather than lean on advance alone.
+        if queue.model_switched_on(model) is not False:
+            return None
+    try:
+        switched_on = queue.model_switched_on(model)
+    except CreativeUnavailable:
+        switched_on = None  # the job is refused either way; only the word is less precise
+    if switched_on is False:
+        return ("model_temporarily_off",
+                "this model was switched off before the job was sent to the vendor; nothing was submitted and the credits were released")
+    return ("model_not_available",
+            f"{model} is no longer on sale for {capability} (retired, hidden, unpriced or past its shutdown date since the job was "
+            "queued); nothing was submitted and the credits were released")
+
+
+def operator_preview_runnable(row: Any, capability: str, today: Optional[date] = None) -> bool:
+    """Whether a model NOT in sellable_models may still be sent for a job of the operator's exempt organization: 0139's rule (hidden,
+    never disabled; spec.operator_preview the JSON true) with creative_price's other row checks (probed, the capability listed, not past
+    its shutdown date). The owner's switch is asked separately (model_switched_on) and again by advance 'submitting'."""
+    if not isinstance(row, Mapping):
+        return False
+    spec = row.get("spec")
+    caps = row.get("capabilities")
+    return (row.get("availability") == "hidden"
+            and isinstance(spec, Mapping) and spec.get("operator_preview") is True
+            and bool(row.get("verified_at"))
+            and isinstance(caps, list) and capability in caps
+            and not past_shutdown(spec, today))
 
 
 def describe_files(files: Sequence[Path]) -> List[dict]:
@@ -539,6 +880,41 @@ class _Refused(Exception):
         self.code = code
         self.message = message
         self.not_accepted = not_accepted
+
+
+def _cut_video_source(source: Path, request: GenerationRequest, info: Mapping[str, Any]) -> Tuple[Path, float]:
+    """Prepare the provider's only input from the same bounds the database priced."""
+    bounds = info.get("source_range_ms")
+    duration = _duration_s(info)
+    if (request.capability != "video_edit" or not isinstance(bounds, list) or len(bounds) != 2
+            or any(type(n) is not int for n in bounds) or bounds != request.params["source_range_ms"]
+            or duration is None or not 0 <= bounds[0] < bounds[1] <= round(duration * 1000)):
+        raise _Refused("source_unavailable", "the source interval cannot be used")
+    seconds = (bounds[1] - bounds[0]) / 1000
+    if request.quantity != math.ceil(seconds):
+        raise _Refused("source_unavailable", "the selected interval no longer matches the quote")
+    segment = source.with_name("segment.mp4")
+    mime = str(info.get("mime"))
+    if mime not in ml.DEMUXER or not mime.startswith("video/"):
+        raise _Refused("source_unavailable", "this video type cannot be trimmed")
+    try:
+        # Decode rather than copying from the preceding keyframe. Drop metadata, chapters
+        # and non-program streams so none of the original outside the cut is delivered.
+        cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", *ml.ffmpeg_limits.thread_options(),
+               "-protocol_whitelist", "file", "-f", ml.DEMUXER[mime], *ml.decoder_cap(mime),
+               "-ss", f"{bounds[0] / 1000:.3f}", "-i", str(source), "-t", f"{seconds:.3f}",
+               "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
+               *ml.ffmpeg_limits.encode_thread_options(ml.ffmpeg_limits.DECODE_THREADS),
+               "-c:a", "aac", "-movflags", "+faststart", "-f", "mp4", str(segment)]
+        if ml.run_tool(cmd, lambda: None, timeout_s=180) == 0 and 0 < segment.stat().st_size <= 25 * 1024 * 1024:
+            measured = ml.run_probe("ffprobe", segment, "video/mp4").duration
+            if measured and abs(seconds - measured) <= 0.05 and math.ceil(measured) <= math.ceil(seconds):
+                return segment, measured
+    except (OSError, ml.IngestReject):
+        pass
+    segment.unlink(missing_ok=True)
+    raise _Refused("source_unavailable", "the selected interval could not be prepared at the quoted duration")
 
 
 class _Heartbeat:
@@ -658,6 +1034,8 @@ class CreativeWorker:
         mode = str(job.get("mode") or "exact")
         if mode != "exact" and mode not in ROUTED_MODES:
             raise _Refused("mode_not_supported", "this worker runs exact and routed jobs only")
+        if mode != "exact" and "source_range_ms" in (job.get("params") or {}):
+            raise _Refused("mode_not_supported", "select an exact model for this clip interval")
         if (job.get("payer") or "credits") != "credits":
             raise _Refused("payer_not_supported", "this worker settles credit-paid jobs only")
         self._check_hold(job)
@@ -673,22 +1051,29 @@ class CreativeWorker:
             quantity = float(job["quantity"]) if job.get("quantity") is not None else None
         except (TypeError, ValueError):
             quantity = None
+        params = dict(job.get("params") or {})
+        params.pop("editor_cut", None)  # The return address belongs to Studio, outside the model's request.
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""),
                                     capability=str(job.get("capability") or ""), model=model,
-                                    params=dict(job.get("params") or {}), quantity=quantity)
+                                    params=params, quantity=quantity)
         task_id = job.get("provider_task_id")
         if task_id:
             # Resuming: the task is this model's; it is polled, never moved.
             adapter = self.resolve_adapter(model)
             if adapter is None:
                 raise _Refused("adapter_missing", f"this worker has no adapter for {model}")
-            return self._poll(job, request, adapter, str(task_id), beat)
+            # The worker that submitted it left the task stored for this claim to poll, normally without the call's row; this
+            # claim's outcome is that row, unless the database already holds one (resumed_call).
+            return self._poll(job, request, adapter, str(task_id), beat, resumed_call(self.queue, job_id))
 
         if request.capability in SOURCE_CAPABILITIES:
             # Before 'submitting': a refusal here costs nobody anything.
             info = self._source_answer(request)
-            request = replace(request, input_files=(self._source(request, info),),
-                              source_size=_pixel_size(info), source_duration_s=_duration_s(info))
+            path = self._source(request, info)
+            duration = _duration_s(info)
+            if "source_range_ms" in request.params:
+                path, duration = _cut_video_source(path, request, info)
+            request = replace(request, input_files=(path,), source_size=_pixel_size(info), source_duration_s=duration)
             if request.params.get("end_asset_id"):
                 request = replace(request, end_file=self._end_frame(request, info))
         base = request
@@ -703,12 +1088,26 @@ class CreativeWorker:
                 request = replace(base, model=model)
                 if cs.wants_style(request.capability, request.params):
                     request = self._style(request, adapter)
+                # The last look before the paid call (module doc, "Still on sale"): a model retired or hidden since the job was queued
+                # is not sent. A refusal here proves nothing about the vendor, so it is never a failover (not_accepted stays False).
+                gone = not_on_sale(self.queue, model, request.capability, request.org_id, previews=True)
+                if gone is not None:
+                    raise _Refused(*gone)
                 if not self.queue.advance(job_id, self.worker_id, "submitting"):
                     logger.warning("job %s: not ours to submit any more; leaving it", job_id)
                     return "left"
                 try:
                     task_id = adapter.submit(request)
                 except Exception as e:
+                    usage = getattr(e, "usage", None)
+                    if isinstance(usage, ProviderUsage):
+                        # A task existed and was given up (a vendor estimate over the price): what it may cost the
+                        # platform is a vendor fact for creative_job_costs, recorded before the job fails.
+                        try:
+                            self.queue.record_cost(job_id, usage)
+                        except Exception as rec:
+                            logger.warning("job %s: the provider's estimate could not be recorded (%s)", job_id,
+                                           type(rec).__name__)
                     raise _Refused(error_code_of(e), error_text_of(e),
                                    not_accepted=getattr(e, "not_accepted", False) is True) from None
                 break
@@ -719,13 +1118,25 @@ class CreativeWorker:
                 logger.info("job %s: %s answered %s; the database moved the job to %s", job_id, model, r.code,
                             moved["model"])
                 model, base, failovers = moved["model"], replace(base, params=moved["params"]), failovers + 1
+        # The vendor answered: from here the call has one cost row, whatever the outcome.
+        call = VendorCall()
         if not task_id or not isinstance(task_id, str):
+            record_unfinished_call(self.queue, adapter, request, call)
             raise _Refused("bad_response", "the provider accepted the job without a task id")
-        if not self.queue.advance(job_id, self.worker_id, "submitted", task_id,
-                                  {"model": model}):
+        try:
+            stored = self.queue.advance(job_id, self.worker_id, "submitted", task_id, {"model": model})
+        except BaseException:
+            # Not stored: no later claim polls this call (the stale sweep fails the job), so its row is written here. Stored
+            # before the answer was lost, or unknown: a claim may poll it and write the delivered row, which an estimate written
+            # here would hide, so nothing is written (task_may_be_stored).
+            if not task_may_be_stored(self.queue, job_id, self.sleep):
+                record_unfinished_call(self.queue, adapter, request, call)
+            raise
+        if not stored:
             logger.error("job %s: the task id could not be stored; leaving it", job_id)
+            record_unfinished_call(self.queue, adapter, request, call)
             return "left"
-        return self._poll(job, request, adapter, str(task_id), beat)
+        return self._poll(job, request, adapter, str(task_id), beat, call)
 
     # -- a region edit (migration 0126) ----------------------------------------
 
@@ -774,6 +1185,14 @@ class CreativeWorker:
             # What the quote priced is what is sent: no tier of this process's own is made up.
             raise _Refused("bad_request", f"this job carries no usable quality tier for {entry.id}, so it cannot be billed as quoted; "
                                           "nothing was charged")
+        image_size = params.get("image_size")
+        image_size = image_size if isinstance(image_size, str) and image_size else None
+        # The same for a model sold by picture size (0208 lets a region edit name one): every region's call is sent the size
+        # the quote priced, never Google's own default (1K) under a 2K or 4K price.
+        from modules.creative_adapters import priced_size_problem  # creative_adapters imports this module
+        size_problem = priced_size_problem(entry, image_size)
+        if size_problem:
+            raise _Refused("bad_request", size_problem)
 
         request = GenerationRequest(job_id=job_id, org_id=str(job.get("org_id") or ""), capability="edit", model=model, params=params)
         info = self._source_answer(request)
@@ -797,7 +1216,7 @@ class CreativeWorker:
             return "left"
         calls = [0]
         try:
-            return self._run_regions(request, wire, data, entry, inner, quality, feather, beat, calls)
+            return self._run_regions(request, wire, data, entry, inner, quality, image_size, feather, beat, calls)
         finally:
             # The vendor was paid for every call made, whatever happens next (a release path, a lost job, a store that failed): the
             # telemetry is written once, in every case, when at least one call was made. Reporting only; it never changes the outcome.
@@ -814,7 +1233,7 @@ class CreativeWorker:
                     logger.warning("job %s: provider cost not recorded (%s)", request.job_id, type(e).__name__)
 
     def _run_regions(self, request: GenerationRequest, wire: Sequence[Any], data: bytes, entry, inner, quality: Optional[str],
-                     feather: int, beat: _Heartbeat, calls: List[int]) -> str:
+                     image_size: Optional[str], feather: int, beat: _Heartbeat, calls: List[int]) -> str:
         """The paid part of a region edit: one call per region, the composite, the result stored, the job finished. ``calls`` counts the
         calls made, for the cost record the caller writes in every case."""
         from modules import region_edit as re_  # noqa: PLC0415
@@ -822,7 +1241,8 @@ class CreativeWorker:
 
         job_id, model = request.job_id, request.model
         end_user = hashlib.sha256(f"nightshift-org:{request.org_id}".encode()).hexdigest()[:32]
-        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality, end_user=end_user)
+        ask = re_.adapter_edit_fn(inner, entry, work_dir=self.out_dir / job_id / "regions", quality=quality,
+                                  image_size=image_size, end_user=end_user)
 
         def edit(call):
             if beat.lost.is_set():
@@ -929,7 +1349,8 @@ class CreativeWorker:
         job, in the job's organization), re-checked right before the call."""
         if self.media_root is None:
             raise _Refused("source_unavailable", "this worker cannot read the media library")
-        info = self.queue.job_source(request.job_id, self.worker_id)
+        read = self.queue.job_segment_source if "source_range_ms" in request.params else self.queue.job_source
+        info = read(request.job_id, self.worker_id)
         if not isinstance(info, dict) or info.get("ok") is not True:
             problem = (info or {}).get("problem") if isinstance(info, dict) else None
             raise _Refused("source_unavailable", str(problem or "the source cannot be used"))
@@ -977,9 +1398,15 @@ class CreativeWorker:
         except OSError as e:
             raise _Refused("source_unavailable", f"the end frame could not be read ({type(e).__name__})") from None
 
-    def _style(self, request: GenerationRequest, adapter: CreativeAdapter) -> GenerationRequest:
+    def _style(self, request: GenerationRequest, adapter: CreativeAdapter, *, reserved_slots: int = 0) -> GenerationRequest:
         """The job's style kit and mentioned characters, applied to the request
-        (module doc). Before 'submitting': a refusal here costs nobody anything."""
+        (module doc). Before 'submitting': a refusal here costs nobody anything.
+
+        ``reserved_slots`` is how many of the model's reference pictures the
+        caller sends itself beside these (a film key frame's own references,
+        put in front of them): the kit and the characters get what is left,
+        so the request never carries more than the model takes (the adapter
+        refuses that at submit, after the film's hold)."""
         try:
             info = self.queue.job_style(request.job_id, self.worker_id)
         except CreativeFunctionMissing:
@@ -1001,7 +1428,7 @@ class CreativeWorker:
             return request  # only unknown @names: the prompt goes as typed
         support_of = getattr(adapter, "style_support", None)
         support = support_of(request) if callable(support_of) else cs.StyleSupport()
-        picked = cs.pick_references(inputs, support.reference_slots)
+        picked = cs.pick_references(inputs, max(0, support.reference_slots - max(0, int(reserved_slots))))
         lost = cs.unusable(inputs, picked)
         if lost:
             one = len(lost) == 1
@@ -1062,7 +1489,20 @@ class CreativeWorker:
             raise _Refused("hold_below_quote", "the credit hold is smaller than the quote")
 
     def _poll(self, job: Mapping[str, Any], request: GenerationRequest,
-              adapter: CreativeAdapter, task_id: str, beat: _Heartbeat) -> str:
+              adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
+        """Poll the stored task to its end, and give the call its one cost row. A job that ends here (refused, failed, timed
+        out, an unexpected error) records it here; one left with its task id stored (the database out of reach, the job no longer
+        this worker's, the worker stopping) does not, because the claim that polls the same task next writes it."""
+        try:
+            return self._poll_task(job, request, adapter, task_id, beat, call)
+        except CreativeUnavailable:
+            raise
+        except Exception:
+            record_unfinished_call(self.queue, adapter, request, call)
+            raise
+
+    def _poll_task(self, job: Mapping[str, Any], request: GenerationRequest,
+                   adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
         job_id = request.job_id
         job_dir = self.out_dir / job_id
         deadline = self.clock() + self.max_poll_seconds
@@ -1085,8 +1525,9 @@ class CreativeWorker:
                     raise _Refused(code, error_text_of(e)) from None
                 result = ProviderPoll(PENDING)
             if result.state == SUCCEEDED:
-                return self._store(job, request, result)
+                return self._store(job, request, result, call)
             if result.state == FAILED:
+                record_unfinished_call(self.queue, adapter, request, call, result.usage)
                 raise _Refused(result.error_code if result.error_code and _CODE_RE.match(result.error_code)
                                else "provider_error", result.error or "the provider failed the task")
             if self.clock() >= deadline:
@@ -1094,21 +1535,27 @@ class CreativeWorker:
                                f"the provider did not finish within {int(self.max_poll_seconds)} s")
             self.sleep(self.poll_seconds)
 
-    def _store(self, job: Mapping[str, Any], request: GenerationRequest, result: ProviderPoll) -> str:
+    def _store(self, job: Mapping[str, Any], request: GenerationRequest, result: ProviderPoll, call: VendorCall) -> str:
         job_id = request.job_id
         files = [Path(f) for f in result.files]
         if not files or not all(f.is_file() and f.stat().st_size > 0 for f in files):
-            # Nothing usable came back: charging for it would be charging for nothing.
+            # Nothing usable came back: charging for it would be charging for nothing. The call is still the vendor's
+            # (a failed_call row, written by _poll).
             raise _Refused("bad_response", "the provider reported success without an output file")
+        # A file came back: the vendor's own usage is this call's row, written now, before 'processing' or the storing can be
+        # refused or lost. Kept for after the settling, a refused step ("left") or a job the sweep ended left a billed call with no
+        # row at all; a claim that resumes the task polls again and finds this one (resumed_call).
+        call.deliver(result.usage)
+        record_call_cost(self.queue, job_id, result.usage, call)
         if request.capability in TEXT_CAPABILITIES:
-            return self._store_text(request, files, result)
+            return self._store_text(request, files, result, call)
         if request.capability in CAPTION_CAPABILITIES:
-            return self._store_captions(request, files, result)
+            return self._store_captions(request, files, result, call)
         if not self.queue.advance(job_id, self.worker_id, "processing"):
             logger.warning("job %s: no longer this worker's; its outputs are not recorded here", job_id)
             return "left"
         described = describe_files(files)
-        asset_ids = self._to_library(request, files, result.usage)
+        asset_ids = self._to_library(request, files, result.usage, getattr(result, "provenance", None))
         out = {"files": described, "storage": "library" if asset_ids else "worker"}
         if asset_ids:
             out["asset_ids"] = asset_ids
@@ -1118,15 +1565,10 @@ class CreativeWorker:
         if asset_ids:
             # The library holds the outputs now; the job folder is scratch.
             shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        if result.usage is not None:
-            try:
-                self.queue.record_cost(job_id, result.usage)
-            except Exception as e:  # reporting only; the job is settled
-                logger.warning("job %s: provider cost not recorded (%s)", job_id, type(e).__name__)
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return f"completed:{len(described)}" if status in (None, "completed") else str(status)
 
-    def _store_text(self, request: GenerationRequest, files: Sequence[Path], result: ProviderPoll) -> str:
+    def _store_text(self, request: GenerationRequest, files: Sequence[Path], result: ProviderPoll, call: VendorCall) -> str:
         """A description: the text kept on the job row (module doc). The
         provider's file is scratch; nothing goes to the library."""
         job_id = request.job_id
@@ -1146,15 +1588,10 @@ class CreativeWorker:
             out["width"], out["height"] = request.source_size
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        if result.usage is not None:
-            try:
-                self.queue.record_cost(job_id, result.usage)
-            except Exception as e:  # reporting only; the job is settled
-                logger.warning("job %s: provider cost not recorded (%s)", job_id, type(e).__name__)
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:text" if status in (None, "completed") else str(status)
 
-    def _store_captions(self, request: GenerationRequest, files: Sequence[Path], result: ProviderPoll) -> str:
+    def _store_captions(self, request: GenerationRequest, files: Sequence[Path], result: ProviderPoll, call: VendorCall) -> str:
         """Captions: the cleaned words kept as a caption track (module doc).
         The provider's file is scratch; nothing goes to the library."""
         import json  # noqa: PLC0415 — one call site
@@ -1191,28 +1628,32 @@ class CreativeWorker:
                "storage": "table"}
         done = self.queue.finish(job_id, self.worker_id, True, result=out)
         shutil.rmtree(self.out_dir / job_id, ignore_errors=True)
-        if result.usage is not None:
-            try:
-                self.queue.record_cost(job_id, result.usage)
-            except Exception as e:  # reporting only; the job is settled
-                logger.warning("job %s: provider cost not recorded (%s)", job_id, type(e).__name__)
         status = (done or {}).get("status") if isinstance(done, dict) else None
         return "completed:captions" if status in (None, "completed") else str(status)
 
     def _to_library(self, request: GenerationRequest, files: Sequence[Path],
-                    usage: Optional[ProviderUsage]) -> List[str]:
+                    usage: Optional[ProviderUsage], said: Optional[Mapping[str, Any]] = None) -> List[str]:
         """Each output as a library asset of the job's organization, attached
         to the job. [] when there is no library or it could not take them —
         the job still completes (its files stay in the worker's folder)."""
         if self.library is None:
             return []
         source = str(request.params.get("source_asset_id") or "").lower() or None
-        provenance = {"job_id": request.job_id, "capability": request.capability, "model": request.model,
-                      "rights": "generated_for_org"}
+        # BR-L-208: an adapter may state only ADAPTER_PROVENANCE_KEYS (a watermark its maker documents, never a key SQL reads as
+        # authority: provider, origin, scan_id, job_id, film_take_id, source_asset_id ...), as scalars, strings capped so the row stays
+        # far under 0038's 16 KB CHECK. The worker's own keys are applied after it, so they always win.
+        provenance = {k: (v[:ADAPTER_PROVENANCE_MAX_CHARS] if isinstance(v, str) else v)
+                      for k, v in (said or {}).items()
+                      if k in ADAPTER_PROVENANCE_KEYS and isinstance(v, (bool, str, int, float))
+                      and not (isinstance(v, float) and not math.isfinite(v))}
+        provenance.update({"job_id": request.job_id, "capability": request.capability, "model": request.model,
+                           "rights": "generated_for_org"})
         if usage is not None and usage.provider:
             provenance["provider"] = usage.provider
         if source:
             provenance["source_asset_id"] = source
+            if request.capability == "video_edit" and "source_range_ms" in request.params:
+                provenance["source_range_ms"] = request.params["source_range_ms"]
         end = str(request.params.get("end_asset_id") or "").lower()
         if end and request.end_file is not None:
             provenance["end_asset_id"] = end

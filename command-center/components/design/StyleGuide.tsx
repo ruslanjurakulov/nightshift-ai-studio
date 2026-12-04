@@ -13,6 +13,7 @@ import { SegmentedSwitch } from "@/components/ui/SegmentedSwitch";
 import { ContactSheet, Frame } from "@/components/ui/ContactSheet";
 import { StepCard, StepList } from "@/components/ui/StepCard";
 import { Button, IconButton, Toggle } from "@/components/ds/Button";
+import { LiveSpecimen } from "@/components/live/LiveSpecimen";
 
 /** The colour roles shown as swatches, in the order IDENTITY.md §2 lists them. */
 export const SWATCHES = [
@@ -66,7 +67,7 @@ function Specimen({ theme }: { theme: "dark" | "light" }) {
     <section
       data-theme-scope={theme}
       aria-label={theme === "dark" ? t.design.dark : t.design.light}
-      className="ns-specimen flex min-w-0 flex-col gap-8 rounded-[var(--ns-r-panel)] border border-[var(--ns-rule)] bg-[var(--ns-ground)] p-4 text-[var(--ns-text)] sm:p-6"
+      className="ns-specimen flex min-w-0 flex-col gap-8 rounded-[var(--ns-r-panel)] border border-[var(--ns-rule)] bg-[var(--ns-ground)] p-4 text-[var(--ns-text)] [overflow-wrap:anywhere] sm:p-6"
       data-testid={`specimen-${theme}`}
     >
       <h2 className="font-display text-[26px] font-bold leading-none">
@@ -85,6 +86,10 @@ function Specimen({ theme }: { theme: "dark" | "light" }) {
       <Steps />
       <Ruler />
       <DsControls />
+      <DsScale />
+      <Block title={t.liveNodes.specimen.title}>
+        <LiveSpecimen />
+      </Block>
     </section>
   );
 }
@@ -235,7 +240,7 @@ function Timecodes() {
   const { t, locale } = useI18n();
   return (
     <Block title={t.design.sections.timecode}>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-3 text-sm min-[400px]:grid-cols-2">
         <div>
           <dt className="ns-eyebrow">credits</dt>
           <dd className="text-[20px]">
@@ -405,6 +410,7 @@ function Modes() {
       <SegmentedSwitch
         label={t.design.sections.modes}
         size="lg"
+        className="max-w-full flex-wrap"
         value={mode}
         onChange={setMode}
         options={(["t2i", "t2v", "tts", "edit"] as const).map((m) => ({ value: m, label: t.gen.tabs[m] }))}
@@ -463,6 +469,39 @@ function Ruler() {
           ))}
         </div>
         <span className="sr-only">{t.design.seconds}</span>
+      </div>
+    </Block>
+  );
+}
+
+/** The --ds type scale, timecode and reveal, so a reviewer sees every role at its real size in both themes. */
+function DsScale() {
+  const { t } = useI18n();
+  const d = t.design.ds;
+  // On the elements they will really sit on, so the specimen shows the cascade a page gets (globals.css styles h1–h4).
+  const roles = [
+    ["display-xl", "h2"],
+    ["display-lg", "h3"],
+    ["heading-xl", "h4"],
+    ["heading-lg", "h4"],
+    ["heading-md", "p"],
+    ["body-lg", "p"],
+    ["body", "p"],
+  ] as const;
+  return (
+    <Block title={d.scaleTitle}>
+      <div className="flex flex-col gap-5 rounded-[var(--ds-r-panel)] bg-[var(--ds-bg)] p-4 text-[var(--ds-text)]" data-testid="ds-scale">
+        {roles.map(([r, Tag], i) => (
+          <div key={r} className="ds-reveal flex min-w-0 flex-col gap-1" style={{ "--i": i } as CSSProperties}>
+            <code className="ds-t-label text-[var(--ds-muted)]">{r}</code>
+            <Tag className={`ds-t-${r}`}>{r.startsWith("display") ? d.display : t.design.typeSample}</Tag>
+          </div>
+        ))}
+        <p className="ds-t-caption">{d.scaleCaption}</p>
+        <span className="ds-t-label text-[var(--ds-text-2)]">{d.scaleLabel}</span>
+        <p className="ds-timecode" aria-hidden="true">
+          00:01:24:08 <span data-part="total">/ 00:08:00:00</span>
+        </p>
       </div>
     </Block>
   );

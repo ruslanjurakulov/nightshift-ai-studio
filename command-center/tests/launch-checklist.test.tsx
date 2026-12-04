@@ -87,6 +87,8 @@ const PAGES: PageSpec[] = [
   { path: "/referral", module: "@/app/referral/page", props: {}, indexed: true },
   // Trust and safety: listed like /roadmap and /refund, not counted by the page-view beacon.
   { path: "/trust", module: "@/app/trust/page", props: {}, indexed: true },
+  // The data deletion instructions Meta's App Settings ask for: listed like /refund, not counted by the page-view beacon.
+  { path: "/data-deletion", module: "@/app/data-deletion/page", props: {}, indexed: true },
 ];
 /** Public, with their own metadata (a layout, the page being client code), but not in the sitemap by design: forms, not content. */
 const FORM_PAGES: { path: string; module: string }[] = [
@@ -533,9 +535,12 @@ describe.each(LOCALES)("4 one clear call to action and 16 FAQ (%s)", (locale) =>
     const html = await htmlOf(module, props, locale);
     const start = dictionaries[locale].site.nav.start;
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
-    const keys = [...header.matchAll(/<a [^>]*class="[^"]*\bst-key\b[^"]*"[^>]*>/g)];
+    const all = [...header.matchAll(/<a [^>]*class="[^"]*\bst-key\b[^"]*"[^>]*>/g)];
+    // The phone sheet (components/legal/PublicMenu.tsx) covers the bar when open and repeats that one key at its foot.
+    const keys = all.filter((k) => !k[0].includes("data-sheet-key"));
     expect(keys, "primary buttons in the header").toHaveLength(1);
     expect(keys[0][0]).toContain('href="/signup"');
+    expect(all.filter((k) => k[0].includes("data-sheet-key")).map((k) => /href="([^"]*)"/.exec(k[0])?.[1])).toEqual(["/signup"]);
     expect(header).toContain(start);
   }, 60_000);
 

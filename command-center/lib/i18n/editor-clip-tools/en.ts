@@ -6,6 +6,15 @@
  * have a native speaker read them.
  */
 export const clipToolsEn = {
+  filmSound: {
+    raw: "Original clip audio",
+    role: "Shot sound in the film mix",
+    none: "Off",
+    ambience: "Ambience",
+    dialogue: "Dialogue",
+    timing: "Dialogue timing follows this shot at its original speed.",
+    release: "Remove dialogue timing",
+  },
   fps: {
     legend: "Frame rate",
     value: "{fps} fps",

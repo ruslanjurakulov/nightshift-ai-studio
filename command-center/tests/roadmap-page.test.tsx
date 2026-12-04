@@ -84,7 +84,8 @@ const APPROVED_UZ = {
   items: [
     ["Professional video editor", "koʻp qatlamli vaqt chizigʻi, effektlar va animatsiyalar, ritmga moslash, rang va maskalar, jimlikni avtomatik kesish, subtitrlar, ovoz yozish, 4K eksport"],
     ["Eng kuchli video AI modellar", "matndan va rasmdan video, videoni tahrirlash, qahramonni almashtirish, har biri oʻz yaratuvchisining API'si orqali"],
-    ["Rasm, ovoz va musiqa yaratish", ""],
+    // 2026-11-21 (L1-01): the owner's text had no description here; the one line was added because a bare title read as unfinished.
+    ["Rasm, ovoz va musiqa yaratish", "qisqa tavsifdan rasm, ovoz va musiqa yaratib, ularni videongizda ishlatish"],
     ["Reklama fabrikasi", "saytingizni skanerlab brendingizga mos reklama tayyorlash"],
     ["Namunalar galereyasi", "har bir model natijasini koʻrib, bir tugma bilan sinab koʻrish"],
     ["Ijtimoiy tarmoqlarga avtomatik joylash", "tayyor videoni studiyadan chiqmasdan YouTube, Instagram va boshqa ijtimoiy tarmoqlarga sizning roziligingiz bilan yuborish va vaqtini rejalashtirish."],
@@ -183,8 +184,8 @@ describe("/roadmap page", () => {
     const h2 = [...main.querySelectorAll("h2")].map((h) => h.textContent);
     expect(h2).toEqual([...r.items.map((i) => i.title), r.closing.title]);
     for (const item of r.items) if (item.body) expect(main.textContent).toContain(item.body);
-    // An item with no description renders its title alone, never an empty paragraph.
-    expect(main.querySelectorAll('[data-id="create"] p')).toHaveLength(0);
+    // An item with no description would render its title alone; "create" has one now, so it shows a paragraph.
+    expect(main.querySelectorAll('[data-id="create"] p')).toHaveLength(1);
     expect(main.textContent).toContain(r.closing.body);
     // Not the landing's .nx-sub, which site-next.css hides inside .nx-final on a phone: the closing line must show at every width.
     expect(main.querySelector(".rm-closing .nx-sub")).toBeNull();
@@ -207,12 +208,14 @@ describe("/roadmap page", () => {
     for (const word of ["Ishlayapti", "Qurilmoqda", "Rejada", "tasdigʻini kutmoqda"]) expect(main.textContent).not.toContain(word);
   });
 
-  it.each(LOCALES)("%s: the footer links to /roadmap, and the header bar does not", (locale) => {
+  it.each(LOCALES)("%s: the footer links to /roadmap; the header links it only inside its Resources panel, not on the bar", (locale) => {
     const r = dictionaries[locale].site.roadmap;
     const { container } = renderPage(locale);
     const footer = container.querySelector("footer")!;
     expect(within(footer).getByRole("link", { name: r.footer }).getAttribute("href")).toBe("/roadmap");
-    expect(container.querySelector('header a[href="/roadmap"]')).toBeNull();
+    // The bar keeps its five items; /roadmap is one of the Resources panel's links (lib/public-nav.ts) and the sheet's.
+    expect(container.querySelector('header nav.st-nav > a[href="/roadmap"]')).toBeNull();
+    expect(container.querySelectorAll('header .st-mm a[href="/roadmap"]')).toHaveLength(1);
   });
 
   it("the stylesheet keeps a phone free of sideways scroll: one column below 760 px, long words wrap", () => {

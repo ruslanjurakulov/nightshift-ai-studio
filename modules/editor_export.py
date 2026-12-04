@@ -116,11 +116,12 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from modules import hires_export
+from modules import editor_film_mix, film_mix, hires_export
 from modules import media_library as ml
 from modules import render_backend
 from modules import timeline as tl
@@ -180,6 +181,11 @@ def render_timeout_s(length_s: float) -> float:
     if length != length or length == float("inf"):  # NaN / inf: the cap, never no limit
         return RENDER_TIMEOUT_MAX_S
     return min(RENDER_TIMEOUT_MAX_S, RENDER_TIMEOUT_PER_S * length + RENDER_TIMEOUT_BASE_S)
+
+
+def attempt_token() -> str:
+    """A name no other attempt of any export shares (the work folder of one run_export call)."""
+    return uuid.uuid4().hex
 
 
 class ExportFailed(Exception):
@@ -375,10 +381,16 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
     org = ml.canonical_id(export.get("org_id"))
     project = ml.canonical_id(export.get("project_id"))
     doc = export.get("doc")
-    work = Path(media_root) / WORK_DIRNAME / eid
+    # One folder per ATTEMPT, not per export id: a worker whose lease expired and the worker that
+    # was handed the export next both run it, and with a shared folder the stale one's cleanup
+    # (or its pre-render wipe) deleted the live render's files. Each attempt only ever creates and
+    # removes its own folder.
+    export_dir = Path(media_root) / WORK_DIRNAME / eid
+    work = export_dir / attempt_token()
     probe = has_audio or (lambda path, mime: probe_has_audio(tools.ffprobe, path, mime))
     asset_id: Optional[str] = None
     reason: Optional[str] = None
+    created = False
     try:
         # The heartbeat starts with the work, not after the checks: a claimed export is
         # "rendering" from the first line, and anything slow or odd before the render
@@ -401,7 +413,12 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
             # captured is that quote (the database's settling trigger); nothing here computes or sends an amount.
             priced = export.get("quoted_credits") is not None
             try:
-                norm = tl.load(framed_doc(doc, frame))
+                timeline_doc, mix = editor_film_mix.split_document(framed_doc(doc, frame))
+                # The queue stamps this from an authorized Film source link. Legacy jobs lack the stamp.
+                if mix is not None and export.get("film_mix_authorized") is not True:
+                    raise ExportFailed("invalid_timeline")
+                norm = tl.load(timeline_doc)
+                imported = editor_film_mix.validate(mix, norm)
                 length = tl.duration_s(norm)
                 if length > EXPORT_MAX_S:
                     raise ExportFailed("too_long")
@@ -438,8 +455,9 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
             if any(resolver(aid) is None for aid in tl.asset_ids(norm)):
                 # Deleted since the export was asked for, or never this org's.
                 raise ExportFailed("asset_unavailable")
-            shutil.rmtree(work, ignore_errors=True)
+            # exist_ok=False: a folder that is already there is not ours, and is never wiped.
             work.mkdir(parents=True, mode=0o700)
+            created = True
             out = work / "export.mp4"
             try:
                 timeline_render.to_render_spec(norm, resolver, str(out))
@@ -454,11 +472,39 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
                 # media worker's memory budget, not in the render worker's.
                 budget = (hires_export.render_timeout_s(frame.width, frame.height, length) if paid
                           else render_timeout_s(length))
+                # A paid export is never delivered from the backend's compact-encode fallback (low
+                # disk, or a failed parallel pass redone with the old settings): that would sell a
+                # lower-quality file as the paid one (CLAUDE.md rule 4). Strict: it fails instead.
+                strict = {"allow_compact": False} if priced or imported else {}
+                if imported:
+                    deadline = time.monotonic() + budget
+                    cut, speech = editor_film_mix.prepare(norm, imported, resolver)
+                    stem_shots = len(cut.sound["stem"]) if cut.sound else 0
+                    if stem_shots or speech or any(t["clips"] for t in norm["tracks"] if t["kind"] == tl.KIND_A):
+                        wav_bytes = film_mix.sound_files_on_disk(stem_shots) * film_mix.WAV_MB_PER_S * length * 1048576
+                        if shutil.disk_usage(work).free < wav_bytes:
+                            logger.warning("editor export %s: insufficient space for the Film mix", eid)
+                            raise ExportFailed("render_failed")
+                    mix = film_mix.master(norm, cut, resolver, ffmpeg=tools.ffmpeg, workdir=str(work),
+                                          timeout_s=deadline - time.monotonic(), editor_speech=speech if cut.sound else None)
+                    budget = deadline - time.monotonic()
+                    if budget <= 0:
+                        raise ExportFailed("timed_out")
+                    strict.update(audio=mix.tracks, burn_captions=imported.burn_captions)
                 render(norm, resolver, str(out), ffmpeg=tools.ffmpeg, workdir=str(work), jobs=1,
-                       timeout_s=budget)
+                       timeout_s=budget, **strict)
+            except ExportFailed:
+                raise
+            except film_mix.MixFailed as e:
+                logger.warning("editor export %s: film mix failed (%s)", eid, e.reason)
+                raise ExportFailed({"render_timed_out": "timed_out", "clip_without_sound": "asset_unavailable"}
+                                   .get(e.reason, "render_failed")) from None
             except render_backend.RenderTimeout:
                 logger.warning("editor export %s: render ran past its time limit", eid)
                 raise ExportFailed("timed_out") from None
+            except render_backend.CompactEncodeRefused:
+                logger.warning("editor export %s: paid render refused the compact encode; failing, no file delivered", eid)
+                raise ExportFailed("render_failed") from None
             except Exception as e:
                 logger.warning("editor export %s: render failed (%s)", eid, type(e).__name__)
                 raise ExportFailed("render_failed") from None
@@ -470,6 +516,8 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
                                     original_name="export.mp4",
                                     provenance={"tool": "editor", "editor_project": project,
                                                 "editor_export": eid, "rev": export.get("rev"),
+                                                **({"film_mix_format": editor_film_mix.MIX_FORMAT,
+                                                    "caption_mode": imported.caption_mode} if imported else {}),
                                                 **({"frame": frame.id} if frame is not None else {})})
             except (ml.IngestReject, ml.StoreUnavailable) as e:
                 logger.warning("editor export %s: storing failed (%s)", eid, type(e).__name__)
@@ -478,7 +526,12 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
     except ExportFailed as e:
         reason = e.reason
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        if created:  # never remove a folder this attempt did not create
+            shutil.rmtree(work, ignore_errors=True)
+        try:
+            export_dir.rmdir()  # only when empty: another attempt's folder keeps it
+        except OSError:
+            pass
     status = store.finish_export(eid, worker_id, asset_id, reason)
     logger.info("editor export %s: %s%s", eid, status, f" ({reason})" if reason else "")
     return str(status or ("done" if asset_id else "failed"))

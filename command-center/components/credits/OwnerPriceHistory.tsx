@@ -11,6 +11,7 @@ import { priceBigChange, ratioText } from "@/lib/owner-rpc";
 import { ownerFailureText } from "@/lib/owner-rpc-text";
 import type { PriceHistoryEntry } from "@/lib/owner-reads";
 import { ownerTime } from "@/lib/format";
+import { formatSignificant } from "@/lib/number-format";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { ErrorState } from "@/components/ReadError";
@@ -27,7 +28,10 @@ export function OwnerPriceHistory({
   history,
   prices,
   maxRatio,
+  unitMeanings,
 }: {
+  /** The ledger units' meanings, built on the server (lib/server/ledger-units.ts ledgerUnitMeanings). */
+  unitMeanings?: Readonly<Record<string, string>>;
   /** null = the read failed. */
   history: PriceHistoryEntry[] | null;
   prices: CreditPrice[];
@@ -41,8 +45,9 @@ export function OwnerPriceHistory({
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
 
-  const name = (unit: string) => unitMeaning(unit, t.credits.unitMeaning) ?? unit;
-  const figure = (n: number) => new Intl.NumberFormat(locale, { maximumSignificantDigits: 8 }).format(n);
+  const name = (unit: string) => unitMeaning(unit, t.credits.unitMeaning, unitMeanings) ?? unit;
+  // By table, not Intl: the same figure on the server and in the browser (lib/number-format.ts).
+  const figure = (n: number) => formatSignificant(n, locale, 8);
   const state = (rate: number | null, margin: number | null) =>
     rate === null ? p.noPrice : `${figure(rate)}${margin ? ` (+${formatCredits((margin ?? 0) * 100, locale)}%)` : ""}`;
 

@@ -26,6 +26,10 @@ import {
   type TrendTemplate,
 } from "@/lib/customer/create";
 import { Director } from "@/components/customer/Director";
+import { IDEA_PARAM, takeIdea } from "@/lib/site/idea-handoff";
+import { attachWords } from "@/lib/creative/attach";
+import { StudioExplore } from "@/components/studio/StudioExplore";
+import type { ExploreData } from "@/lib/creative/explore";
 import "@/components/studio/desk.css";
 import "@/components/customer/customer.css";
 
@@ -49,7 +53,7 @@ type TemplateState =
   | { state: "failed" };
 
 /**
- * The customer's Create screen (Krea/Higgsfield-style): the kind tabs, the prompt with its chips (model cards, format,
+ * The customer's Create screen (in the style of the leading studios): the kind tabs, the prompt with its chips (model cards, format,
  * length, quality, the reference "+"), a live price pill, the Director, and the results grid.
  *
  * Everything that prices or spends is the existing composer (components/studio/GeneratePanel): it asks the server's
@@ -70,6 +74,8 @@ export function CreateScreen({
   initialPrompt = "",
   templateSlug = null,
   bottomBar = true,
+  idea = false,
+  explore = null,
 }: {
   orgId: string;
   models: StudioModel[];
@@ -82,6 +88,11 @@ export function CreateScreen({
   /** `?template=<slug>`, shape-checked by the page. */
   templateSlug?: string | null;
   bottomBar?: boolean;
+  /** `?idea=1`: the landing's idea box or the app's start box kept the words in this browser (lib/site/idea-handoff.ts). */
+  idea?: boolean;
+  /** Below the fold: the samples on sale here (built on the server, no model names) and the catalogue the formats are kept to, or
+   *  "unread"; null = no grid. */
+  explore?: ExploreData | null;
 }) {
   const { t, fmt } = useI18n();
   const c = t.customerApp.create;
@@ -153,6 +164,28 @@ export function CreateScreen({
     // `unavailable` is the server's list for this request; reading it once with the template is the point.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templateSlug, fill, tplAttempt]);
+
+  // The kept words, taken once (read and deleted together: a reload or another tab never fills a box with them again) and put in
+  // this kind's box, not sent: nothing is quoted or created until the person presses Create and sees the price (rule 3). The
+  // address loses `idea=` either way. Nothing kept (expired, another browser, storage off) is an empty box, never an error.
+  const ideaTaken = useRef(false);
+  useEffect(() => {
+    if (!idea || ideaTaken.current) return;
+    ideaTaken.current = true;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete(IDEA_PARAM);
+      window.history.replaceState(window.history.state, "", `${u.pathname}${u.search}${u.hash}`);
+    } catch {
+      // The address keeps `idea=1`; the words are taken once either way.
+    }
+    const tool = KIND_TOOL[initialKind];
+    const words = takeIdea();
+    const prompt = words ? attachWords(tool, words) : "";
+    if (prompt) fill({ capability: tool, model: "", prompt, aspect: shape, duration: 5 }, initialKind);
+    // Once, on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const switchKind = (k: CreateKind) => {
     if (k === kind) return;
@@ -321,6 +354,10 @@ export function CreateScreen({
           </div>
         </div>
       </div>
+
+      {/* Below the fold, after the composer and the results: samples and ready-made formats, media first; a card only opens this
+          channel's Studio form (components/studio/StudioExplore.tsx). */}
+      {explore && <StudioExplore data={explore} />}
     </div>
   );
 }
