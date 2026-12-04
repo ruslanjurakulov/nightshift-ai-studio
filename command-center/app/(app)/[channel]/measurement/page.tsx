@@ -386,10 +386,8 @@ export default async function MeasurePage() {
               // Only the reasons are read here: the gate's own strings (see publish_gate.to_metadata). The
               // early-hold event (stage "before_render") also carries a capped list of the flagged
               // title / description / thumbnail texts, which this list never shows.
-              const reasons = [
-                ...((e.metadata?.blocks as string[] | undefined) ?? []),
-                ...((e.metadata?.warnings as string[] | undefined) ?? []),
-              ];
+              // A malformed row (a number, an object, a list with non-strings) must not take the page down.
+              const reasons = [...gateStrings(e.metadata?.blocks), ...gateStrings(e.metadata?.warnings)];
               return (
                 <li key={e.event_key}>
                   <span className="g4-gate-lamp">
@@ -426,4 +424,9 @@ export default async function MeasurePage() {
       <p className="g4-note tnum">{t.measure.note}</p>
     </div>
   );
+}
+
+/** The string entries of a gate event's reason list; anything else is not a reason this panel can show. */
+function gateStrings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }

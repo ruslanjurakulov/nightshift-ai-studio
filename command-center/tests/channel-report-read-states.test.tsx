@@ -50,6 +50,20 @@ describe("channel reporting read states", () => {
     expect(html).not.toContain(en.measure.costEmpty);
   });
 
+  it("survives a gate event whose reasons are malformed, showing only the strings", async () => {
+    const malformed = {
+      data: [
+        { event_key: "gate-2", event: "publish.blocked", ts: "2026-11-01T12:00:00Z", metadata: { blocks: 5, warnings: { a: 1 } } },
+        { event_key: "gate-3", event: "publish.blocked", ts: "2026-11-01T12:00:00Z", metadata: { blocks: ["Real reason", 7, { x: 1 }], warnings: "not a list" } },
+      ],
+      error: null,
+    };
+    read.mockImplementation(table => table === "system_events" ? malformed : EMPTY);
+    const html = renderToStaticMarkup(await MeasurePage());
+    expect(html).toContain("Real reason");
+    expect(html).not.toContain("not a list");
+  });
+
   it("shows the setup note when the cost table is actually missing", async () => {
     read.mockImplementation(table => table === "video_costs" ? { data: null, error: { code: "PGRST205" } } : EMPTY);
     const html = renderToStaticMarkup(await MeasurePage());
