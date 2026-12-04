@@ -44,6 +44,9 @@ export interface DownloadPanelData {
   exempt: boolean;
 }
 
+/** 42P01 / PGRST205: no table; 42703 / PGRST204: no column. */
+const MISSING_SCHEMA = new Set(["42P01", "PGRST205", "42703", "PGRST204"]);
+
 /**
  * What the Download menu starts from, read as the signed-in user (RLS): the
  * worker-probed master of this video, the download prices, the organization's
@@ -60,7 +63,8 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
     exempt: false,
   };
   const supabase = await createClient();
-  if (!supabase) return { ...empty, readFailed: true };
+  // No client is a deployment without a database: permanent, so "not available here", never a Retry that cannot succeed.
+  if (!supabase) return empty;
   try {
     const [masterRes, reqRes, chRes, prices] = await Promise.all([
       supabase.from("download_masters").select("width,height,duration_seconds,bytes").eq("video_id", videoId).maybeSingle(),
@@ -75,8 +79,9 @@ export async function loadDownloads(videoId: string, channelId: string): Promise
     ]);
     const errors = [masterRes.error, reqRes.error].filter((error) => error !== null);
     if (errors.length) {
-      const missingTable = errors.some((error) => error.code === "42P01" || error.code === "PGRST205");
-      return missingTable ? empty : { ...empty, readFailed: true };
+      // A missing table or column (an older schema) is the same permanent state as no client.
+      const missingSchema = errors.some((error) => MISSING_SCHEMA.has(error.code ?? ""));
+      return missingSchema ? empty : { ...empty, readFailed: true };
     }
     const orgId = (chRes.data as { org_id?: string | null } | null)?.org_id ?? null;
     const exempt = isCreditExempt(orgId);
