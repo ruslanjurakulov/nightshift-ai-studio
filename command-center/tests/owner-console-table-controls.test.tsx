@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { OwnerModelTable } from "@/components/owner-console/OwnerModelTable";
+import { OwnerSecurityEvents } from "@/components/owner-console/OwnerSecurityEvents";
 import { OwnerPaymentsTable } from "@/components/owner-console/OwnerPaymentsTable";
 import { OwnerPlanChanges } from "@/components/owner-console/OwnerPlanChanges";
 import { I18nProvider } from "@/lib/i18n/context";
@@ -102,5 +104,37 @@ describe("Owner customer plan changes", () => {
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: f.users.status.canceled } });
     expect(currentRows()).toHaveLength(1);
     expect(currentRows()[0].textContent).toContain("Workspace 6");
+  });
+});
+
+describe.each([
+  { table: "Jobs by model", perPage: 8, component: (count: number) => <OwnerModelTable rows={Array.from({ length: count }, (_, i) => ({
+    model: `fixture-${i}`, kind: "video", jobs: 1, succeeded: 1, failed: 0, successRate: 1, avgSeconds: 20, timed: 1, credits: 10, creditsCounted: 1,
+  }))} /> },
+  { table: "Security events", perPage: 6, component: (count: number) => <OwnerSecurityEvents present={false} rows={Array.from({ length: count }, (_, i) => ({
+    id: i, kind: `fixture-${i}`, severity: "notice", at: null, actorEmail: null, target: null, reason: null,
+  }))} /> },
+])("$table pagination", ({ perPage, component }) => {
+  it("retains keyboard focus at either edge and keeps a valid page after the row count shrinks", () => {
+    const view = (n: number) => <I18nProvider locale="uz">{component(n)}</I18nProvider>;
+    const { rerender } = render(view(perPage + 1));
+    const next = screen.getByRole<HTMLButtonElement>("button", { name: p.next });
+    const previous = screen.getByRole<HTMLButtonElement>("button", { name: p.previous });
+    const go = (button: HTMLButtonElement) => {
+      button.focus();
+      fireEvent.click(button);
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(button);
+      fireEvent.click(button);
+    };
+    go(next);
+    expect(currentRows()[0].textContent).toContain(`fixture-${perPage}`);
+    go(previous);
+    expect(currentRows()[0].textContent).toContain("fixture-0");
+    fireEvent.click(next);
+    rerender(view(1));
+    expect(currentRows()[0].textContent).toContain("fixture-0");
+    expect(screen.queryByRole("button", { name: p.next })).toBeNull();
   });
 });
