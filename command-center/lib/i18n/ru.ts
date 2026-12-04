@@ -229,6 +229,7 @@ export const ru: Dictionary = {
   notifications: {
     bell: "Уведомления",
     bellUnread: "Уведомления, непрочитанных: {n}",
+    bellUnreadUnknown: "Уведомления, число непрочитанных недоступно",
     title: "Уведомления",
     close: "Закрыть",
     loading: "Загрузка…",

@@ -67,7 +67,8 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   const path = useChannelPath();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<InboxRow[]>([]);
-  const [unread, setUnread] = useState(0);
+  // Null is "not known": before the first read, after a failed one, or when the count came back without a number.
+  const [unread, setUnread] = useState<number | null>(null);
   const [load, setLoad] = useState<Load>("loading");
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -114,13 +115,13 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
         } else {
           // An access or schema change should not leave the previous inbox visible.
           setRows([]);
-          setUnread(0);
+          setUnread(null);
           setLoad(absent ? "absent" : "error");
         }
         return;
       }
       setRows(parseInbox(list.data));
-      setUnread(count.count ?? 0);
+      setUnread(typeof count.count === "number" ? count.count : null);
       setLoad("ready");
     } catch {
       if (activeRead.current === read) setLoad(keepLastRead);
@@ -203,10 +204,10 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
     marking.current.add(id);
     setPendingCount(marking.current.size);
     setMarkError(false);
-    const reducedCount = unread > 0;
+    const reducedCount = unread !== null && unread > 0;
     const readAt = new Date().toISOString();
     setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: readAt } : row));
-    if (reducedCount) setUnread((n) => Math.max(0, n - 1));
+    if (reducedCount) setUnread((n) => (n === null ? null : Math.max(0, n - 1)));
     try {
       const { data, error } = await supabase.rpc("mark_notification_read", { p_id: id });
       if (error) throw error;
@@ -214,7 +215,7 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
     } catch {
       if (mounted.current) {
         setRows((prev) => prev.map((row) => row.id === id ? { ...row, read_at: null } : row));
-        if (reducedCount) setUnread((n) => n + 1);
+        if (reducedCount) setUnread((n) => (n === null ? null : n + 1));
         setMarkError(true);
       }
     } finally {
@@ -273,8 +274,14 @@ function WorkspaceNotificationBell({ orgId, channels }: { orgId: string; channel
   // Nowhere to read from, or nobody to read for: no bell, not an empty one.
   if (!supabase || load === "absent") return null;
 
-  const badge = badgeText(unread);
-  const label = unread > 0 ? fmt(t.notifications.bellUnread, { n: unread }) : t.notifications.bell;
+  // A failed or stale read, or a count without a number, is shown as unknown, never as an empty bell.
+  const countUnknown = load === "error" || load === "stale" || (load === "ready" && unread === null);
+  const badge = countUnknown ? "!" : badgeText(unread ?? 0);
+  const label = countUnknown
+    ? t.notifications.bellUnreadUnknown
+    : unread !== null && unread > 0
+      ? fmt(t.notifications.bellUnread, { n: unread })
+      : t.notifications.bell;
   const views = rows.map(describeNotification);
   const showRows = load !== "error" && views.length > 0;
   const showRetry = load === "error" || load === "stale";

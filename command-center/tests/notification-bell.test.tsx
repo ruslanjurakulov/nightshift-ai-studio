@@ -365,8 +365,23 @@ describe("NotificationBell", () => {
     fireEvent.focus(window);
     expect((await screen.findByRole("alert")).textContent).toBe(t.loadError);
     expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByRole("button", { name: t.bell })).toBeTruthy();
+    // The count is gone with the inbox: unknown, never an empty bell that reads as "nothing unread".
+    expect(screen.getByRole("button", { name: t.bellUnreadUnknown }).textContent).toBe("!");
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+  });
+
+  it("shows an unknown count, not an empty bell, when the first read is refused", async () => {
+    count = { status: 401, error: { code: "PGRST301", message: "JWT expired" } };
+    mount();
+    const bell = await screen.findByRole("button", { name: t.bellUnreadUnknown });
+    expect(bell.textContent).toBe("!");
+  });
+
+  it("does not show a count it was not given as zero", async () => {
+    count = { count: null, error: null };
+    mount();
+    const bell = await screen.findByRole("button", { name: t.bellUnreadUnknown });
+    expect(bell.textContent).toBe("!");
   });
 
   it("renders nothing while the migration is not applied (no table)", async () => {

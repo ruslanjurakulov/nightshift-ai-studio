@@ -171,10 +171,14 @@ function OperatorNotifications({ scopeKey }: { scopeKey: string }) {
   useOverlay(open, { onClose: () => setOpen(false), container: panelRef, opener: buttonRef });
 
   const notifications = useMemo(
-    () => buildNotifications(feed.events, feed.signals, 30).filter((n) => (storedMs(n.ts) ?? 0) > cleared),
+    // A row whose time cannot be read is kept as the newest: Clear must not make it vanish unseen.
+    () => buildNotifications(feed.events, feed.signals, 30).filter((n) => (storedMs(n.ts) ?? Number.POSITIVE_INFINITY) > cleared),
     [feed.events, feed.signals, cleared],
   );
   const unread = useMemo(() => notifications.filter((n) => (storedMs(n.ts) ?? 0) > seen).length, [notifications, seen]);
+
+  // A feed that failed (or only kept an older read) cannot say how many are unread: never an empty-looking bell.
+  const countUnknown = feed.state === "error" || feed.state === "stale";
 
   function toggle() {
     const next = !open;
@@ -208,7 +212,7 @@ function OperatorNotifications({ scopeKey }: { scopeKey: string }) {
         ref={buttonRef}
         type="button"
         onClick={toggle}
-        aria-label={t.ops.notifTitle}
+        aria-label={countUnknown ? t.notifications.bellUnreadUnknown : t.ops.notifTitle}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -218,12 +222,13 @@ function OperatorNotifications({ scopeKey }: { scopeKey: string }) {
           <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
-        {unread > 0 && (
+        {(countUnknown || unread > 0) && (
           <span
+            aria-hidden
             className="absolute -right-1 -top-1 grid min-w-[16px] place-items-center rounded-full px-1 text-xs font-bold text-[var(--color-on-accent)]"
             style={{ background: "var(--color-primary)" }}
           >
-            {unread > 9 ? "9+" : unread}
+            {countUnknown ? "!" : unread > 9 ? "9+" : unread}
           </span>
         )}
       </button>

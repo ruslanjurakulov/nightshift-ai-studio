@@ -229,6 +229,7 @@ export const uz: Dictionary = {
   notifications: {
     bell: "Bildirishnomalar",
     bellUnread: "Bildirishnomalar, oʻqilmagan: {n}",
+    bellUnreadUnknown: "Bildirishnomalar, oʻqilmaganlar sonini bilib boʻlmadi",
     title: "Bildirishnomalar",
     close: "Yopish",
     loading: "Yuklanmoqda…",

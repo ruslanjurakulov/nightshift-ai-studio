@@ -245,6 +245,7 @@ export const en = {
   notifications: {
     bell: "Notifications",
     bellUnread: "Notifications, {n} unread",
+    bellUnreadUnknown: "Notifications, unread count unavailable",
     title: "Notifications",
     close: "Close",
     loading: "Loading…",

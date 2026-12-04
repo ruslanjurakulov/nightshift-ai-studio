@@ -104,4 +104,22 @@ describe("notifications panel", () => {
     expect(document.activeElement).toBe(dialog);
   });
 
+  it("shows an unknown unread count, not an empty bell, when the feed could not be read", async () => {
+    createDataClient.mockReturnValue(notificationClient(async () => ({ status: 403, error: { message: "Denied" }, data: null })));
+    render(<I18nProvider locale="en"><NotificationsCenter scope={unscopedScope()} /></I18nProvider>);
+    const bell = await screen.findByRole("button", { name: dictionaries.en.notifications.bellUnreadUnknown });
+    expect(bell.textContent).toContain("!");
+  });
+
+  it("keeps a notification whose time cannot be read after Clear, instead of hiding it unseen", async () => {
+    const undated = { ...published, event_key: "fixture-undated", video_id: "undated-video", ts: "not a time" };
+    createDataClient.mockReturnValue(notificationClient(async (table) => ({
+      status: 200, error: null, data: table === "system_events" ? [published, undated] : [],
+    })));
+    const { dialog } = openNotifications();
+    await within(dialog).findByText("undated-video");
+    fireEvent.click(within(dialog).getByRole("button", { name: dictionaries.en.ops.notifClear }));
+    expect(within(dialog).queryByText("fixture-video")).toBeNull();
+    expect(within(dialog).getByText("undated-video")).toBeTruthy();
+  });
 });

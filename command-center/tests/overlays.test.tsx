@@ -281,7 +281,7 @@ describe("command palette", () => {
 describe("notifications panel", () => {
   it("is a labelled dialog, Escape closes it, and focus returns to the bell", () => {
     render(withI18n(<NotificationsCenter scope={unscopedScope()} />));
-    const bell = screen.getByRole("button", { name: dictionaries.en.ops.notifTitle });
+    const bell = screen.getByRole("button", { name: dictionaries.en.notifications.bellUnreadUnknown });
     bell.focus();
     fireEvent.click(bell);
 
@@ -297,7 +297,7 @@ describe("notifications panel", () => {
 
   it("spans the screen on a phone instead of hanging off the left edge", () => {
     render(withI18n(<NotificationsCenter scope={unscopedScope()} />));
-    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.ops.notifTitle }));
+    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.notifications.bellUnreadUnknown }));
     const cls = screen.getByRole("dialog").className.split(/\s+/);
     // `absolute right-0 w-80` started at x = -92px at 360px wide.
     expect(cls).toContain("fixed");
@@ -318,7 +318,7 @@ describe("notifications panel", () => {
         </>,
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.ops.notifTitle }));
+    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.notifications.bellUnreadUnknown }));
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(push).not.toHaveBeenCalled();
