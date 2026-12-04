@@ -33,7 +33,7 @@ describe("the data block keeps hostile channel facts inside JSON strings", () =>
     const json = block.slice(nl + 1);
     expect(json.includes("\n")).toBe(false); // a fake heading on its own line cannot appear
     const back = JSON.parse(json);
-    expect(Object.keys(back)).toEqual(["ask_next", "short_available", "kind_locked", "already_decided", "channel_research", "app_language", "conversation"]);
+    expect(Object.keys(back)).toEqual(["ask_next", "open_slots", "last_open_slot", "short_available", "kind_locked", "already_decided", "channel_research", "app_language", "conversation"]);
     expect(back.already_decided).toEqual({});
     expect(back.channel_research.competitorTop.map((c: { title: string }) => c.title)).toEqual(HOSTILE);
     expect(back.channel_research.audienceAsks.map((c: { untrusted_text: string }) => c.untrusted_text)).toEqual(HOSTILE);
@@ -162,7 +162,10 @@ describe("with NIGHTSHIFT_AI_CHAT off the route is not there at all", () => {
     // Was finding 8 (low, information): with the feature OFF everywhere the route still authenticated, read the age cookie, parsed
     // the body, read ai_chat_sessions and answered 401 / 400 / 403, which says the feature ships and whether a session id exists.
     const { GET } = await import("@/app/api/brain/route");
-    const { POST } = await import("@/app/api/brain/turn/route");
+    const { POST: routePost } = await import("@/app/api/brain/turn/route");
+// The parity suite (tests/helpers/brainStreamParity): JSON as written, or streamed with end.body read as the answer.
+const { viaMode } = await import("./helpers/brainStreamParity");
+const POST = (r: Request) => viaMode(routePost, r);
     const post = (b: unknown) => POST(new Request("https://x/api/brain", { method: "POST", body: JSON.stringify(b), headers: { "content-type": "application/json" } }));
     const statuses: number[] = [];
     statuses.push((await GET(new Request("https://x/api/brain"))).status);

@@ -19,8 +19,10 @@ import { hideBlockedModelsHere } from "@/lib/server/geo";
  */
 export function creativeDb(supabase: SupabaseClient): CreativeDb {
   return {
-    async rpc(fn, args) {
-      const { data, error } = await supabase.rpc(fn, args);
+    async rpc(fn, args, headers) {
+      let call = supabase.rpc(fn, args);
+      for (const [k, v] of Object.entries(headers ?? {})) call = call.setHeader(k, v);
+      const { data, error } = await call;
       return { data, error };
     },
     async readJob(id) {
@@ -67,14 +69,14 @@ export function creativeDb(supabase: SupabaseClient): CreativeDb {
 
 /** Signed in, and a client to act as them — or the answer to send instead. */
 export async function creativeSession(): Promise<
-  { ok: true; db: CreativeDb; defaultOrg: string | null } | { ok: false; result: CreativeResult }
+  { ok: true; db: CreativeDb; defaultOrg: string | null; userId: string } | { ok: false; result: CreativeResult }
 > {
   const user = await getUser();
   if (!user) return { ok: false, result: { status: 401, body: { error: "unauthorized" } } };
   const supabase = await createClient();
   if (!supabase) return { ok: false, result: { status: 503, body: { error: "not_configured" } } };
   const org = await getOrgContext();
-  return { ok: true, db: creativeDb(supabase), defaultOrg: org.current?.id ?? null };
+  return { ok: true, db: creativeDb(supabase), defaultOrg: org.current?.id ?? null, userId: user.id };
 }
 
 /**
@@ -85,7 +87,7 @@ export async function creativeSession(): Promise<
  * or a failed read is "nothing to pick", never a crash.
  */
 export async function loadStudioModels(orgId: string | null = null): Promise<StudioModel[]> {
-  return withLocks((await readStudioModels()) ?? [], orgId);
+  return withStudioModelLocks((await readStudioModels()) ?? [], orgId);
 }
 
 /**
@@ -94,7 +96,7 @@ export async function loadStudioModels(orgId: string | null = null): Promise<Stu
  * organization (or on a failed read) a `paid` model is not shown locked (unknown is not a refusal), while a plan-tier model is
  * refused for everyone and is shown so. The tool-availability marks read readStudioModels without locks, as before.
  */
-async function withLocks(models: StudioModel[], orgId: string | null): Promise<StudioModel[]> {
+export async function withStudioModelLocks(models: StudioModel[], orgId: string | null): Promise<StudioModel[]> {
   if (models.length === 0) return models;
   let purchased: boolean | null = null;
   if (orgId && models.some((m) => m.entitlement === "paid")) {
@@ -109,7 +111,7 @@ async function withLocks(models: StudioModel[], orgId: string | null): Promise<S
   // when such a model is listed; unknown (no migration, a failed read) is not a refusal, and the quote still decides.
   const age = models.some((m) => m.adultOnly) ? await readAgeState() : "unknown";
   return models.map((m) => {
-    const lock = modelLock(m.entitlement, purchased) ?? adultLock(m, age);
+    const lock = modelLock(m.entitlement, purchased, m.preview) ?? adultLock(m, age);
     return lock ? { ...m, lock } : m;
   });
 }

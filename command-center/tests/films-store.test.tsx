@@ -14,15 +14,20 @@ const { useFilmProject, splitText, readPending, AUTOSAVE_IDLE_MS, UNDO_DEPTH } =
 
 let calls: { method: string; url: string; body: Record<string, unknown> | undefined }[] = [];
 let version = 3;
+let savedScenes: Record<string, unknown>[];
 
 function serverAnswer(method: string, body: Record<string, unknown> | undefined) {
   if (method !== "PATCH") return { status: 200, body: { film: filmJson({ version }) } };
   const patch = body?.patch as { scenes?: Record<string, unknown>[]; language?: string; title?: string };
+  if (patch.scenes) {
+    const rows = new Map(savedScenes.map((s) => [s.id, s]));
+    if (patch.scenes.some((s) => s.id !== undefined && !rows.has(s.id))) {
+      return { status: 400, body: { error: "invalid_params", detail: "id is not a scene of this film" } };
+    }
+    savedScenes = patch.scenes.map((s, i) => sceneJson(String(s.id ?? crypto.randomUUID()), i, { ...rows.get(s.id), ...s, position: i }));
+  }
   version += 1;
-  const scenes = patch.scenes
-    ? patch.scenes.map((s, i) => sceneJson(String(s.id ?? `5${i}000000-0000-4000-8000-00000000000${i % 10}`), i, s))
-    : [sceneJson(S1, 0, { planned_seconds: 12, narration: "One. Two." }), sceneJson(S2, 1)];
-  return { status: 200, body: { film: filmJson({ version, ...(patch.language ? { language: patch.language } : {}), ...(patch.title ? { title: patch.title } : {}) }, scenes) } };
+  return { status: 200, body: { film: filmJson({ version, ...(patch.language ? { language: patch.language } : {}), ...(patch.title ? { title: patch.title } : {}) }, savedScenes) } };
 }
 
 const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
@@ -33,12 +38,13 @@ const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
   return new Response(JSON.stringify(a.body), { status: a.status });
 }) as unknown as typeof fetch;
 
-const start = (v: FilmView = coerceFilmView(filmJson({}, [sceneJson(S1, 0, { planned_seconds: 12, narration: "One. Two." }), sceneJson(S2, 1)]))!) =>
-  renderHook(() => useFilmProject(v, true, filmsApi(fakeFetch)));
+const start = (v: FilmView = coerceFilmView(filmJson({}, [sceneJson(S1, 0, { planned_seconds: 12, narration: "One. Two." }), sceneJson(S2, 1)]))!, fetcher = fakeFetch) =>
+  renderHook(() => useFilmProject(v, true, filmsApi(fetcher)));
 
 beforeEach(() => {
   calls = [];
   version = 3;
+  savedScenes = [sceneJson(S1, 0, { planned_seconds: 12, narration: "One. Two." }), sceneJson(S2, 1)];
   window.localStorage.clear();
 });
 afterEach(() => {
@@ -137,20 +143,64 @@ describe("undo and redo", () => {
     expect(result.current.draft.scenes[0].title).toBe("Scene 1");
   });
 
-  it("an undo is saved like any edit (through save_film)", async () => {
+  it("recreates a scene deleted by autosave, preserving its recipe and using the new row id on further edits", async () => {
     vi.useFakeTimers();
-    const { result } = start();
-    act(() => void result.current.remove(result.current.draft.scenes[1].key));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS + 100);
-    });
+    const options = { keyframe_model: "picture-model", clip_model: "video-model", clip_params: { audio: false }, transition_in: "crossfade",
+      refs: [{ kind: "style", asset_id: S1 }], last_frame: "asset", last_frame_asset_id: S1 };
+    const { result } = start(coerceFilmView(filmJson({}, [sceneJson(S1, 0), sceneJson(S2, 1, options)]))!);
+    act(() => void result.current.remove(S2));
+    await act(async () => { await vi.advanceTimersByTimeAsync(AUTOSAVE_IDLE_MS + 100); });
     act(() => void result.current.undo());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     const patches = calls.filter((c) => c.method === "PATCH");
     expect(patches).toHaveLength(2);
-    expect((patches[1].body?.patch as { scenes: unknown[] }).scenes).toHaveLength(2);
+    const restored = (patches[1].body?.patch as { scenes: Record<string, unknown>[] }).scenes[1];
+    // film_save_scenes rejects an ID absent from the current film; only a new row may restore this scene.
+    expect(restored).not.toHaveProperty("id");
+    expect(restored).toMatchObject(options);
+    const restoredId = result.current.draft.scenes[1].id;
+    expect(restoredId).toBeTruthy();
+    expect(restoredId).not.toBe(S2);
+    expect(result.current.dirty).toBe(false);
+    act(() => result.current.changeScene(S2, { title: "Still selected" }, "title"));
+    await act(async () => { expect(await result.current.save()).toBe("saved"); });
+    expect((calls.at(-1)?.body?.patch as { scenes: Record<string, unknown>[] }).scenes[1]).toMatchObject({ id: restoredId, title: "Still selected" });
+    expect(readPending(FILM)).toBeNull();
+  });
+
+  it("can undo a merge while it saves, edit the restored scene, and redo its removal across later saves", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const { result } = start(undefined, async (url, init) => {
+      const response = await fakeFetch(url, init);
+      await pending;
+      return response;
+    });
+    act(() => void result.current.merge(S1));
+    let merging!: ReturnType<typeof result.current.save>;
+    act(() => { merging = result.current.save(); });
+    act(() => void result.current.undo());
+    act(() => result.current.changeScene(S2, { title: "Back in the film" }, "title"));
+    await act(async () => { release(); expect(await merging).toBe("saved"); });
+    expect(result.current.draft.scenes[1]).toMatchObject({ key: S2, id: null, title: "Back in the film" });
+    await act(async () => { expect(await result.current.save()).toBe("saved"); });
+    const replacement = result.current.draft.scenes[1].id;
+    expect(replacement).toBeTruthy();
+    expect(replacement).not.toBe(S2);
+    act(() => void result.current.undo()); // restore the original title
+    expect(result.current.draft.scenes[1]).toMatchObject({ key: S2, id: replacement, title: "Scene 2" });
+    act(() => void result.current.redo());
+    expect(result.current.draft.scenes[1].title).toBe("Back in the film");
+
+    act(() => void result.current.merge(S1));
+    await act(async () => { expect(await result.current.save()).toBe("saved"); });
+    act(() => void result.current.undo());
+    await act(async () => { expect(await result.current.save()).toBe("saved"); });
+    expect(result.current.draft.scenes[1].id).not.toBe(replacement);
+    act(() => void result.current.redo());
+    await act(async () => { expect(await result.current.save()).toBe("saved"); });
+    expect(result.current.draft.scenes.map((s) => s.key)).toEqual([S1]);
+    expect(result.current.dirty).toBe(false);
   });
 });
 
