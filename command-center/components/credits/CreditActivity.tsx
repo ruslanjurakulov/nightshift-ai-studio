@@ -3,15 +3,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits, movesBalance, type CreditTransaction } from "@/lib/credits";
-import { txnLabel, type TxnLabel } from "@/lib/account";
+import type { TxnLabel } from "@/lib/account";
 import { ErrorState } from "@/components/ReadError";
 import { EmptyState } from "@/components/ui";
 import "./credit-records.css";
 
 const PAGE = 20;
 
+export type CreditActivityRow = Omit<CreditTransaction, "jobId" | "note"> & {
+  label: TxnLabel;
+  supportRef: string | null;
+};
+
 /** Credit movements in reverse chronological order, with their recorded balance and hold totals. */
-export function CreditActivity({ rows, showRefs = false }: { rows: CreditTransaction[] | null; showRefs?: boolean }) {
+export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
   const { t, locale } = useI18n();
   const cp = t.creditsPage;
   const [shown, setShown] = useState(PAGE);
@@ -59,16 +64,16 @@ export function CreditActivity({ rows, showRefs = false }: { rows: CreditTransac
               return (
                 <li key={row.id} className="credit-record-row" data-transaction-id={row.id}>
                   <div className="credit-record-summary">
-                    <h3 className="text-sm font-semibold" tabIndex={-1}>{label(txnLabel(row))}</h3>
+                    <h3 className="text-sm font-semibold" tabIndex={-1}>{label(row.label)}</h3>
                     {Number.isFinite(created.getTime()) ? (
                       <time className="text-xs text-[var(--color-muted)]" dateTime={row.createdAt}>{date.format(created)}</time>
                     ) : (
                       <span className="text-xs text-[var(--color-muted)]">{t.status.unknown}</span>
                     )}
-                    {showRefs && row.jobId && (
+                    {row.supportRef && (
                       <dl>
                         <dt>{t.credits.colRun}</dt>
-                        <dd><code className="mono text-xs">{row.jobId}</code></dd>
+                        <dd><code className="mono text-xs">{row.supportRef}</code></dd>
                       </dl>
                     )}
                   </div>
