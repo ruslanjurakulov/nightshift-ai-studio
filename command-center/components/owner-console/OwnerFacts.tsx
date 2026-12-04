@@ -53,12 +53,47 @@ export function Count({ n, f, format }: { n: number | null; f: F; format: (v: nu
   return n === null ? <Tag state="unknown" f={f} /> : <span className="oc-val">{format(n)}</span>;
 }
 
-export function Kpi({ label, children, hint }: { label: string; children: React.ReactNode; hint?: React.ReactNode }) {
+function trendPoints(trend?: readonly (number | null)[]) {
+  if (!trend || trend.length < 2) return null;
+  const values = trend.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (values.length !== trend.length) return null;
+  const floor = Math.min(...values);
+  const range = Math.max(...values) - floor;
+  return range > 0 ? values.map((value, i) => `${i * 78 / (values.length - 1) + 1},${29 - (value - floor) / range * 26}`).join(" ") : null;
+}
+
+function drawTrend(line: string, className?: string) {
   return (
-    <div className="oc-kpi">
-      <dt className="oc-kpi-label">{label}</dt>
+    <svg className={className} viewBox="0 0 80 32" fill="none" aria-hidden>
+      <polygon points={`1,32 ${line} 79,32`} fill="currentColor" opacity=".15" />
+      <polyline points={line} stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function OwnerTrendDrawing({ trend, className }: { trend?: readonly (number | null)[]; className?: string }) {
+  const line = trendPoints(trend);
+  return line ? drawTrend(line, className) : null;
+}
+
+export function Kpi({ label, children, hint, icon, trend, tone }: {
+  label: string;
+  children: React.ReactNode;
+  hint?: React.ReactNode;
+  icon?: React.ReactNode;
+  trend?: readonly (number | null)[];
+  tone?: "ok" | "warn" | "fail";
+}) {
+  const line = trendPoints(trend);
+  return (
+    <div className="oc-kpi" data-tone={tone} data-trend={line ? "true" : undefined}>
+      <dt className="oc-kpi-label">
+        {icon && <span className="oc-kpi-ic" aria-hidden>{icon}</span>}
+        {label}
+      </dt>
       <dd className="oc-kpi-value">{children}</dd>
       {hint && <dd className="oc-kpi-hint">{hint}</dd>}
+      {line && <dd className="oc-kpi-spark" aria-hidden>{drawTrend(line)}</dd>}
     </div>
   );
 }

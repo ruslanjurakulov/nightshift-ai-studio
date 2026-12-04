@@ -90,10 +90,16 @@ export function ChatShell({
   onRegenerate,
   onNewChat,
   lead,
+  headerAction,
   disabled = false,
+  switchingSession = false,
+  sendBlocked = false,
   status,
   meter,
   prefill,
+  draft,
+  consumedDraft,
+  starters,
   contained = false,
   titleAs: Title = "h1",
 }: {
@@ -114,14 +120,25 @@ export function ChatShell({
   onNewChat: () => void;
   /** Drawn before the title: the history drawer's menu button on a phone. */
   lead?: ReactNode;
+  headerAction?: ReactNode;
   /** The box cannot be used at all (a cap reached, a plan without it, a viewer): `status` says why and what the remedy is. */
   disabled?: boolean;
+  /** The destination thread is loading. Keep the draft editable while Send and New chat wait. */
+  switchingSession?: boolean;
+  /** History could not be restored. Allow drafting and New chat while sending waits for a successful retry. */
+  sendBlocked?: boolean;
   /** Above the composer: the state that decides whether a question can be asked, with its remedy. */
   status?: ReactNode;
   /** Under the composer, before the disclaimer: the caller's own meter (what is used today, a trial's messages left). */
   meter?: ReactNode;
   /** Words put in the box for the person to send (or not); never sent on their behalf, never over what they already typed. */
   prefill?: string | null;
+  /** Optional tab-local draft for a scoped Studio entry. */
+  draft?: { read: () => string | null; write: (text: string) => void } | null;
+  /** A recovered or successful send removes only the original words, leaving edits made while it was pending. */
+  consumedDraft?: string | null;
+  /** Editable briefs offered by Studio before the first message. */
+  starters?: { label: string; items: readonly { title: string; starter: string }[] };
   /** Inside a fixed-height column (the Studio's side panel): the thread scrolls inside the shell, not the page. */
   contained?: boolean;
   /** The title's level: h1 on its own page, h2 where the page already has its heading (the Studio's side panel). */
@@ -132,11 +149,26 @@ export function ChatShell({
   const [copied, setCopied] = useState<number | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const pickedStarter = useRef<string | null>(null);
   const tail = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (prefill) setQuestion((cur) => cur || prefill);
-  }, [prefill]);
+    if (!draft && prefill) setQuestion((cur) => cur || prefill);
+  }, [draft, prefill]);
+
+  useIsoLayoutEffect(() => {
+    const saved = draft?.read();
+    if (saved != null) setQuestion(saved);
+  }, [draft]);
+
+  useEffect(() => {
+    if (consumedDraft != null) setQuestion((current) => current.trim() === consumedDraft ? "" : current);
+  }, [consumedDraft]);
+
+  const editQuestion = (next: string) => {
+    setQuestion(next);
+    draft?.write(next);
+  };
 
   useEffect(() => {
     if (copied === null) return;
@@ -151,6 +183,11 @@ export function ChatShell({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, BOX_MAX_PX)}px`;
+    if (pickedStarter.current === question && document.activeElement === el) {
+      const field = /\[[^\]]+\]/.exec(question);
+      if (field) el.setSelectionRange(field.index, field.index + field[0].length);
+    }
+    pickedStarter.current = null;
   }, [question, l.placeholder]);
 
   // The newest exchange (or the thinking dots, or the notice) is brought into view: with a floating composer the answer would
@@ -162,9 +199,9 @@ export function ChatShell({
   }, [turns.length, pending, hasNotice]);
 
   async function submit() {
-    if (pending || disabled || question.trim() === "") return;
+    if (!canSend) return;
     const ok = await onSend(question);
-    if (ok) setQuestion("");
+    if (ok) setQuestion((draft) => draft === question ? "" : draft);
     // Back to the box only when focus is still in the chat (or was dropped to the page): a person who moved on to a field
     // elsewhere while the answer was on its way keeps their place (Lens 14 on #843).
     const now = typeof document === "undefined" ? null : document.activeElement;
@@ -192,7 +229,8 @@ export function ChatShell({
     });
 
   const empty = turns.length === 0 && !pending && !pendingQuestion && !notice;
-  const canSend = !pending && !disabled && question.trim() !== "";
+  const choices = empty && !disabled && question === "" ? starters?.items.filter((item) => item.starter.length <= maxLength) : undefined;
+  const canSend = !pending && !disabled && !switchingSession && !sendBlocked && question.trim() !== "";
   const near = question.length >= counterFrom;
   const lastId = turns.length > 0 ? turns[turns.length - 1].id : null;
 
@@ -207,9 +245,10 @@ export function ChatShell({
       <header className="chat-head">
         {lead}
         <Title className="chat-title">{l.title}</Title>
-        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || empty}>
+        <IconButton label={l.newChat} onClick={onNewChat} disabled={pending || switchingSession || empty}>
           <SquarePen aria-hidden size={18} />
         </IconButton>
+        {headerAction}
       </header>
 
       <section className="chat-thread" aria-label={l.ai}>
@@ -218,6 +257,18 @@ export function ChatShell({
             <div className="chat-empty">
               <Wordmark mark className="chat-empty-mark" />
               <p className="chat-greeting">{l.greeting}</p>
+              {choices && choices.length > 0 && (
+                <div className="chat-starters" role="group" aria-label={starters?.label}>
+                  {choices.map(({ title, starter }) => (
+                    <button key={title} type="button" className="btn-quiet" onClick={() => {
+                      pickedStarter.current = starter;
+                      if (draft) editQuestion(starter);
+                      else setQuestion((current) => current || starter);
+                      box.current?.focus();
+                    }}>{title}</button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             turns.map((t) => (
@@ -319,7 +370,7 @@ export function ChatShell({
             value={question}
             placeholder={l.placeholder}
             aria-describedby={`${status ? `${inputId}-status ` : ""}${inputId}-keys ${inputId}-count`}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => editQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (sendsOnKey({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing })) {
                 e.preventDefault();

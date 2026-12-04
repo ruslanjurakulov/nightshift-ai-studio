@@ -14,12 +14,14 @@ export function usePlayheadScrub({
   clips,
   model,
   view,
+  markers,
   setPlayhead,
   setPlaying,
 }: {
   clips: EditorModel["clips"];
   model: Pick<EditorModel, "texts" | "sounds">;
   view: TimelineView;
+  markers?: readonly number[];
   setPlayhead: (t: number) => void;
   setPlaying: (on: boolean) => void;
 }) {
@@ -31,6 +33,7 @@ export function usePlayheadScrub({
     window.removeEventListener("pointercancel", endDrag);
   }).current;
   return {
+    "data-editor-playhead": "",
     onPointerDown: (e: PointerEvent<HTMLInputElement>) => {
       pointer.current = e.pointerType === "touch" ? "touch" : "mouse";
       // The release can land outside the slider, or be lost; the window hears it either way.
@@ -48,7 +51,7 @@ export function usePlayheadScrub({
       const w = e.target.getBoundingClientRect().width;
       setPlayhead(
         pointer.current && max > 0 && w > 0
-          ? snapPlayhead(raw, { clips, texts: model.texts, sounds: model.sounds }, w / max, view.snap, pointer.current === "touch")
+          ? snapPlayhead(raw, { clips, texts: model.texts, sounds: model.sounds, markers }, w / max, view.snap, pointer.current === "touch")
           : raw,
       );
     },

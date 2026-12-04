@@ -142,6 +142,8 @@ export interface SnapSources {
   skipClipsAfter?: string;
   /** Beat markers (timeline seconds, lib/editorBeats.ts): edges snap to the beat too. */
   beats?: readonly number[];
+  /** Personal marker positions on this project's clock. */
+  markers?: readonly number[];
 }
 
 /**
@@ -150,7 +152,7 @@ export interface SnapSources {
  * Sorted and without near-duplicates.
  */
 export function snapTargets(s: SnapSources): number[] {
-  const out: number[] = [0, s.playhead];
+  const out: number[] = [0, s.playhead, ...(s.markers ?? [])];
   let after = false;
   for (const c of s.clips) {
     if (!after) {
