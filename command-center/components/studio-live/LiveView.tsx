@@ -12,6 +12,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { LiveLane } from "./LiveLane";
 import { FilmRecovery, filmRecoveryKey } from "./FilmRecovery";
 import { parseFilmId } from "@/lib/films";
+import type { RecoveryOffer } from "@/lib/studio/liveLaneRows";
 import { utc } from "@/lib/studio/utc";
 import { type Brief, type BriefHandoff, type LiveGraph, type LiveStatus, type Activity, type ActivityItem } from "@/lib/studio/liveGraph";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
@@ -142,6 +143,7 @@ export function LiveView({
   const recoverySegment = recoveryFilm?.status === "paused" && (lastSegment?.status === "settled" || lastSegment?.status === "released")
     ? parseFilmId(lastSegment.id)
     : null;
+  const recoveryOffer: RecoveryOffer = recoverySegment ? (recoveryViewer ? "offered" : "admin_only") : null;
   const [gathered, setGathered] = useState<{ key: string | null; items: ActivityItem[]; total: number | null }>({ key: null, items: [], total: null });
   useEffect(() => {
     if (!reading || !planKey) return;
@@ -292,7 +294,7 @@ export function LiveView({
           {c.backToStudio}
         </Link>
       ) : null}
-      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={routedFilm ? handoffScene : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={(id) => inspectNode(id, open)} retry={retry} editorScope={editorScope} /> : null}
+      {target?.kind === "film" && shown && !draft ? <LiveLane initialSceneId={routedFilm ? handoffScene : null} load={load} planKey={planKey} stale={stale} selected={selected} onOpen={(id) => inspectNode(id, open)} retry={retry} editorScope={editorScope} recovery={recoveryOffer} /> : null}
       {graph ? (
         <div className={`lv-main${sel ? " has-details" : ""}${activity ? " has-activity" : ""}`}>
           {/* Only the visible cards above VISIBLE_ONLY: the lane's flight falls back to its own start for a card off screen. */}

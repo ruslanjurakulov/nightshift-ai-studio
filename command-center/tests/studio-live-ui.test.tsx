@@ -859,6 +859,30 @@ describe("paid film recovery", () => {
     expect(Object.keys(window.sessionStorage).filter((k) => k.startsWith("nightshift:film-recovery:"))).toHaveLength(0);
   });
 
+  it("a blocked quote that no retry can cure links to this storyboard and to a new project, never to a support page", async () => {
+    for (const word of ["assembly_not_retryable", "regional_recovery_unavailable"]) {
+      cleanup();
+      window.sessionStorage.clear();
+      answer = (url) => (url.endsWith("/resume/quote") ? recoveryQuote(word === "assembly_not_retryable" ? "assembly" : "resume", false, [word]) : liveAnswer());
+      render(liveView());
+      fireEvent.click(await screen.findByRole("button", { name: c.recovery.getQuote }));
+      await screen.findByText(c.recovery.reasons[word]);
+      expect(c.recovery.reasons[word]).not.toMatch(/support/i);
+      expect(screen.getByTestId("recovery-open-storyboard").getAttribute("href")).toBe(`/alpha/create/projects/${FILM}`);
+      expect(screen.getByTestId("recovery-new-project").getAttribute("href")).toBe("/alpha/studio?shelf=projects");
+    }
+  });
+
+  it("the lane's failed-assembly remedy names the panel for an admin and an owner or admin for anyone else", async () => {
+    answer = () => liveAnswer();
+    const v = render(liveView());
+    expect((await screen.findByTestId("live-lane-remedy")).textContent).toBe(c.lane.assembly.remedyPanel);
+    v.unmount();
+    answer = () => liveAnswer("paused", null as unknown as string);
+    render(liveView());
+    expect((await screen.findByTestId("live-lane-remedy")).textContent).toBe(c.lane.assembly.remedyAskAdmin);
+  });
+
   it("no panel for a reader the route did not name (not an owner or admin), and none while the film runs", async () => {
     answer = () => liveAnswer("paused", null as unknown as string);
     const v = render(liveView());

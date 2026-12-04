@@ -26,6 +26,12 @@ type Stage =
  */
 const SETTLED_AFTER_REPLAY = new Set(["film_not_resumable", "film_changed", "nothing_to_resume", "not_assembly_failure", "assembly_not_retryable", "film_studio_disabled"]);
 
+/**
+ * Refusals no retry of this film can cure. 0215's remedy is a new film from the storyboard, so the panel links to both halves of
+ * that (this storyboard, and the Projects shelf with its New project key) instead of a support route the app does not have.
+ */
+const NEW_FILM_REMEDY = new Set(["assembly_not_retryable", "regional_recovery_unavailable"]);
+
 function savedReceipt(key: string): RecoveryReceipt | null {
   try {
     return coerceRecoveryReceipt(JSON.parse(sessionStorage.getItem(key) ?? "null"));
@@ -144,6 +150,12 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
 
   const quote = stage.at === "quoted" ? stage.quote : null;
   const error = (stage.at === "idle" || stage.at === "unknown") ? stage.error : null;
+  const newFilmLinks = (
+    <span className="lv-recovery-links">
+      <Link href={path(`/create/projects/${encodeURIComponent(film.id)}`)} data-testid="recovery-open-storyboard">{c.openStoryboard}</Link>
+      <Link href={path("/studio?shelf=projects")} data-testid="recovery-new-project">{c.newProject}</Link>
+    </span>
+  );
   const login = () => `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 
   return (
@@ -155,6 +167,7 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
           {reason(error)}{" "}
           {error === "session_expired" ? <Link href={typeof window === "undefined" ? "/login" : login()}>{t.studioLive.signIn}</Link> : null}
           {error === "insufficient_credits" ? <Link href={path("/billing")}>{c.credits}</Link> : null}
+          {NEW_FILM_REMEDY.has(error) ? newFilmLinks : null}
         </p>
       ) : null}
       {stage.at === "unknown" ? <p role="alert">{c.unknown}</p> : null}
@@ -167,7 +180,7 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
           {!quote.startable ? (
             <ul role="status">
               {(quote.blockedBy.length ? quote.blockedBy : ["failed"]).map((word) => (
-                <li key={word}>{reason(word)} {word === "insufficient_credits" ? <Link href={path("/billing")}>{c.credits}</Link> : null}</li>
+                <li key={word}>{reason(word)} {word === "insufficient_credits" ? <Link href={path("/billing")}>{c.credits}</Link> : null}{NEW_FILM_REMEDY.has(word) ? newFilmLinks : null}</li>
               ))}
             </ul>
           ) : null}

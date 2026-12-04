@@ -265,3 +265,5 @@
 .lv-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .lv-recovery .cv-kbtn { height: auto; min-height: 44px; white-space: normal; }
 .lv-recovery a { text-decoration: underline; }
+.lv-recovery-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-inline-start: 4px; }
+.lv-recovery-links a { display: inline-flex; align-items: center; min-height: 44px; }

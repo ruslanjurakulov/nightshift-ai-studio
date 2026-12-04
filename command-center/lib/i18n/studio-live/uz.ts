@@ -1,6 +1,6 @@
 import type { StudioLiveDictionary } from "./en";
 
-/** Nightshift Studioʼdagi rejaning jonli koʻrinishi. Manba — ./en.ts. «Loyiha» — sahnalar → video. */
+/** Nightshift Studio’dagi rejaning jonli koʻrinishi. Manba — ./en.ts. «Loyiha» — sahnalar → video. */
 export const studioLiveUz: StudioLiveDictionary = {
   label: "Jonli koʻrinish",
   filmTitle: "Loyiha",
@@ -36,7 +36,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   runWindowSince: "Bosqichlar ushbu kanal ishga tushirilgandan beri yozgan voqealardan olingan. Voqea kelmasa, ishga tushirish hali boshlanmagan boʻlishi mumkin.",
   stagesLag: "Bosqichlar konveyer voqealari sinxronlangach paydo boʻladi, shuning uchun ishga tushirishdan orqada qolishi mumkin.",
   workflow: {
-    unknown: "Bu ishga tushirishning GitHubʼdagi holatini oʻqib boʻlmadi.",
+    unknown: "Bu ishga tushirishning GitHub’dagi holatini oʻqib boʻlmadi.",
     not_seen: "GitHub bu ishga tushirishni hali koʻrsatmadi.",
     queued: "GitHub: bajaruvchi kutilmoqda.",
     in_progress: "GitHub: bajarilmoqda.",
@@ -108,15 +108,17 @@ export const studioLiveUz: StudioLiveDictionary = {
     queued: "Soʻrov navbatga qoʻyildi. Maʼlumotlar yangilanmoqda…",
     unknown: "Ish qayta boshlanganini tasdiqlab boʻlmadi. Tekshirish uchun oʻsha tasdiqni qayta yuboring.",
     retryConfirmation: "Tasdiqni qayta yuborish",
+    openStoryboard: "Kadrlar rejasini ochish",
+    newProject: "Yangi loyiha",
     credits: "Kredit qoʻshish",
     reasons: {
       failed: "Ish davom etishini tasdiqlab boʻlmadi. Loyiha holatini tekshirib, qayta urinib koʻring.",
       forbidden: "Loyihani davom ettirishni ish maydoni egasi yoki administratoridan soʻrang.",
       film_not_resumable: "Bu loyihani davom ettirib boʻlmaydi. Joriy holatni koʻrish uchun sahifani yangilang.",
       nothing_to_resume: "Bu loyihada davom ettiriladigan ish qolmagan.",
-      assembly_not_retryable: "Xuddi shu lavhalardan yakuniy videoni qayta yigʻib boʻlmaydi. Yordam xizmatiga murojaat qiling.",
+      assembly_not_retryable: "Xuddi shu lavhalardan yakuniy videoni qayta yigʻib boʻlmaydi. Shu kadrlar rejasidan yangi loyiha yarating: kadrlar rejasini oching va uning sahnalari bilan yangi loyiha boshlang.",
       not_assembly_failure: "Faqat yakuniy videoni qayta yigʻish imkoni qolmagan. Davom ettirish variantlarini yangidan tekshiring.",
-      regional_recovery_unavailable: "Bu loyihadagi hududiy cheklovli modellar bilan hozircha yangi lavhalar yaratib davom ettirib boʻlmaydi. Yordam xizmatiga murojaat qiling.",
+      regional_recovery_unavailable: "Bu loyihadagi hududiy cheklovli modellar bilan hozircha yangi lavhalar yaratib davom ettirib boʻlmaydi. Shu kadrlar rejasidan hududiy cheklovsiz modellar bilan yangi loyiha yarating.",
       country_unverified: "Loyihadagi model uchun mamlakatni aniqlab boʻlmadi.",
       country_blocked: "Loyihadagi modellardan biri hududingizda ishlamaydi.",
     } as Record<string, string>,
@@ -186,8 +188,10 @@ export const studioLiveUz: StudioLiveDictionary = {
         scene_not_shot: "Video yigʻilayotganda bir sahnaning tayyor klipi yoʻq edi.",
       } as Record<string, string>,
       generic: "Yigʻish muvaffaqiyatsiz tugadi.",
-      remedyAgain: "Loyiha toʻxtagan boʻlsa, uni davom ettirish imkoniyatlarini tekshiring.",
-      remedyOurs: "Yigʻish biz tomonda toʻxtadi. Loyiha toʻxtagan boʻlsa, uni davom ettirish imkoniyatlarini tekshiring.",
+      remedyAgain: "Loyihani qaytadan boshlang.",
+      remedyOurs: "Sabab bizning tomonda, sizda emas. Hozir qayta boshlansa, xuddi shu xato boʻladi.",
+      remedyPanel: "Qayta urinish mumkinligini shu sahifadagi «Toʻxtagan loyihani davom ettirish» boʻlimida tekshiring.",
+      remedyAskAdmin: "Loyihani davom ettirish mumkinligini ish maydoni egasi yoki administratori tekshira oladi.",
     },
     master: {
       name: "Yakuniy video",
@@ -293,7 +297,7 @@ export const studioLiveUz: StudioLiveDictionary = {
   creditsCharged: "yechilgan: {n}",
   creditsChargedUnrecorded: "yechish hali yozilmagan",
   creditsNone: "Bu qadam uchun kredit yozilmagan.",
-  privacyPrivate: "Shaxsiy (private) sifatida yuklandi. Inson uni YouTubeʼda ochiq qilmaguncha hech kim koʻrmaydi.",
+  privacyPrivate: "Shaxsiy (private) sifatida yuklandi. Inson uni YouTube’da ochiq qilmaguncha hech kim koʻrmaydi.",
   privacyOther: "{privacy} sifatida yuklandi.",
   privacyWords: { public: "ochiq", unlisted: "havola orqali" },
   privacyUnknown: "Yuklashning maxfiylik holati yozilmagan.",
