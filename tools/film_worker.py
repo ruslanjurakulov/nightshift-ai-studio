@@ -145,7 +145,9 @@ def loop(orch, db, stop: threading.Event, *, once: bool) -> int:
             logger.warning("claim failed (%s)", type(e).__name__)
             out = None
         if out is not None:
-            logger.info("segment %s: %s (%s)", out.segment_id, out.result, out.reason or "-")
+            editor = getattr(out, "editor", None)
+            logger.info("segment %s: %s (%s)%s", out.segment_id, out.result, out.reason or "-",
+                        f"; editable cut: {editor}" if editor else "")
             idle = IDLE_MIN_SECONDS
         if once:
             return 0
