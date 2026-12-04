@@ -320,6 +320,8 @@ const CANVAS_ASSETS = [
   { id: "0c000000-0000-4000-8000-0000000000a2", kind: "image", mime: "image/jpeg", bytes: 180000, width: 1080, height: 1080, duration_s: null, source: "upload", original_name: "Samarkand gate", variants: ["thumb", "display"], version: 1, created_at: "2026-11-13T08:00:00Z", folder_id: null },
   { id: "0c000000-0000-4000-8000-0000000000a3", kind: "image", mime: "image/png", bytes: 90000, width: 1024, height: 1024, duration_s: null, source: "upload", original_name: "Logo", variants: ["thumb", "display"], version: 1, created_at: "2026-11-12T08:00:00Z", folder_id: null },
   { id: "0c000000-0000-4000-8000-0000000000a4", kind: "audio", mime: "audio/mpeg", bytes: 400000, width: null, height: null, duration_s: 31, source: "generated", original_name: "Narration take 1", variants: {}, version: 1, created_at: "2026-11-11T08:00:00Z", folder_id: null },
+  // A finished clip with a measured length (the timeline lane draws it to scale; studio-canvas.mjs --media draws its thumbnail).
+  { id: "0c000000-0000-4000-8000-0000000000a5", kind: "video", mime: "video/mp4", bytes: 2400000, width: 1280, height: 720, duration_s: 6, source: "generated", original_name: "Fox on the ridge", variants: ["thumb", "display"], version: 1, created_at: "2026-11-15T08:00:00Z", folder_id: null },
 ];
 const CANVAS_JOBS = () => {
   const base = {
@@ -330,6 +332,11 @@ const CANVAS_JOBS = () => {
     { ...base, id: "0c000000-0000-4000-8000-0000000000c1", capability: "t2i", status: "completed", charged_credits: 8, error_code: null, result_asset_ids: [CANVAS_ASSETS[0].id], created_at: iso(-3_600_000), finished_at: iso(-3_500_000) },
     { ...base, id: "0c000000-0000-4000-8000-0000000000c2", capability: "i2v", status: "failed", charged_credits: 0, error_code: "provider_timeout", result_asset_ids: [], created_at: iso(-1_800_000), finished_at: iso(-1_700_000), params: { ...base.params, source_asset_id: CANVAS_ASSETS[0].id } },
     { ...base, id: "0c000000-0000-4000-8000-0000000000c3", capability: "t2v", status: "running", charged_credits: null, error_code: null, result_asset_ids: [], created_at: iso(-90_000), started_at: iso(-80_000), finished_at: null },
+    // For the timeline lane: a finished clip (its file measured at 6 s, asked for 5), a finished voice-over (its file 31 s), and a
+    // clip being made that was asked for 8 s (drawn as requested, never as measured).
+    { ...base, id: "0c000000-0000-4000-8000-0000000000c4", capability: "t2v", status: "completed", charged_credits: 40, error_code: null, result_asset_ids: [CANVAS_ASSETS[4].id], created_at: iso(-7_200_000), finished_at: iso(-7_000_000), params: { ...base.params, duration_s: 5 } },
+    { ...base, id: "0c000000-0000-4000-8000-0000000000c5", capability: "tts", status: "completed", charged_credits: 6, error_code: null, result_asset_ids: [CANVAS_ASSETS[3].id], created_at: iso(-5_400_000), finished_at: iso(-5_300_000), params: { prompt: "At dawn the fox crosses the ridge." } },
+    { ...base, id: "0c000000-0000-4000-8000-0000000000c6", capability: "t2v", status: "running", charged_credits: null, error_code: null, result_asset_ids: [], created_at: iso(-60_000), started_at: iso(-50_000), finished_at: null, params: { ...base.params, duration_s: 8 } },
   ];
 };
 
@@ -488,8 +495,220 @@ const TABLES = {
   ]),
 };
 
-function send(res, status, body) {
-  res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*" });
+// ── BEGIN live_lane (S3 lane lab: tools/visual-qa/studio-live-lane.mjs) ─────────────────────────────────────────────────────
+// A film mid-run whose live reading ADVANCES: each film_json read of a session moves it one step (queued → two clips landed → more
+// plus the narration → assembly running → master ready), in 0166/0171/0198's shapes (a retryable failure is the first attempt
+// `superseded` with its error_code and an attempt-2 `planned` sibling, logged only as take_retried with its kind). A session cookie
+// carries `lr` (its own run, so two browser contexts never share a sequence) or `ls` (a pinned step, for screenshots). Kept in one
+// block so a merge with other states touches nothing else; writes stay refused like every other write.
+const LANE_STATE = "live_lane";
+export const LANE_WORKER = "film-worker-lane-qa-9.internal";
+const laneReads = new Map(); // `lr` -> the step the last film_json read reached
+const LANE_PLAN = [6, 8, 6, 6]; // planned seconds; scene 2 is two shots of 4
+const LANE_TAKE_ID = (n) => `7b000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+const LANE_ASSET = (n) => `7f000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+const LANE_MASTER = LANE_ASSET(99);
+// Each file as the library measured it (media_assets.duration_s), so a fully landed scene is placed where the worker cuts it.
+const LANE_ASSETS = [
+  [1, "video", 6.2], [2, "video", 4.1], [3, "video", 4.3], [4, "video", 6.4], [5, "video", 6.0], [6, "audio", 25.4], [99, "video", 26.0],
+].map(([n, kind, d]) => ({
+  id: LANE_ASSET(n), kind, mime: kind === "video" ? "video/mp4" : "audio/mpeg", bytes: 1_000_000, width: kind === "video" ? 1280 : null, height: kind === "video" ? 720 : null,
+  duration_s: d, source: "generated", original_name: n === 99 ? "Football in 2050" : `Take ${n}`, variants: kind === "video" ? ["thumb", "proxy"] : [], version: 1,
+  created_at: "2026-11-22T08:00:00Z", folder_id: null,
+}));
+function laneStepOf(claims, advance) {
+  const pinned = Number(claims.ls);
+  if (Number.isInteger(pinned) && pinned >= 1 && pinned <= 5) return pinned;
+  const run = typeof claims.lr === "string" ? claims.lr : "default";
+  const was = laneReads.get(run) ?? 0;
+  // Only a film read moves the run on: the gate's films read before it must not count as a step.
+  if (!advance) return Math.max(1, was);
+  const step = Math.min(5, was + 1);
+  laneReads.set(run, step);
+  return step;
+}
+function laneTake(n, sceneIdx, kind, status, over = {}) {
+  return {
+    id: LANE_TAKE_ID(n), scene_id: sceneIdx === null ? null : FILM_SCENES[sceneIdx].id, version: 1, shot_index: kind === "narration" ? 0 : 1, kind,
+    parent_take_id: null, attempt: 1, status, model: "qa-model", prompt_final: null, params: {},
+    duration_s: kind === "narration" ? 26 : sceneIdx === 1 ? 4 : LANE_PLAN[sceneIdx ?? 0], first_frame_asset_id: null, last_frame_asset_id: null,
+    reference_asset_ids: [], reshoot: null, creative_job_id: null, result_asset_id: null, result_last_frame_asset_id: null,
+    error_code: null, error: null, created_at: iso(-600_000), updated_at: iso(-30_000), finished_at: null, ...over,
+  };
+}
+const laneDone = (n, asset, over = {}) => ({ status: "completed", result_asset_id: LANE_ASSET(asset), finished_at: iso(-20_000), ...over });
+function laneTakes(step) {
+  const t = {
+    s1: laneTake(1, 0, "clip", step >= 2 ? "completed" : "planned", step >= 2 ? laneDone(1, 1) : {}),
+    s2a: laneTake(2, 1, "clip", step >= 2 ? "completed" : "planned", step >= 2 ? laneDone(2, 2) : {}),
+    s2b: laneTake(3, 1, "extend", step >= 3 ? "completed" : step === 2 ? "running" : "planned", { shot_index: 2, ...(step >= 3 ? laneDone(3, 3) : {}) }),
+    s4: laneTake(5, 3, "clip", step >= 3 ? "completed" : step === 2 ? "running" : "planned", step >= 3 ? laneDone(5, 5) : {}),
+    narration: laneTake(6, null, "narration", step >= 3 ? "completed" : step === 2 ? "running" : "planned", step >= 3 ? laneDone(6, 6) : {}),
+  };
+  // Scene 3: the first attempt timed out at step 3 (0198: superseded, retried_not_charged), its sibling lands at step 4.
+  const s3 =
+    step <= 2
+      ? [laneTake(4, 2, "clip", step === 2 ? "running" : "planned")]
+      : [
+          laneTake(4, 2, "clip", "superseded", { error_code: "timeout", finished_at: iso(-90_000) }),
+          laneTake(7, 2, "clip", step >= 4 ? "completed" : "planned", { attempt: 2, ...(step >= 4 ? laneDone(7, 4) : {}) }),
+        ];
+  // Each scene starts from its own generated picture (first_frame = keyframe), made before its clip.
+  const kf = [0, 1, 2, 3].map((i) => laneTake(10 + i, i, "keyframe", step >= 2 ? "completed" : "planned", { shot_index: 0, duration_s: null, ...(step >= 2 ? laneDone(10 + i, 50 + i) : {}) }));
+  return { scenes: [[kf[0], t.s1], [kf[1], t.s2a, t.s2b], [kf[2], ...s3], [kf[3], t.s4]], narration: t.narration };
+}
+function laneEvents(step) {
+  // segment_claimed names the worker that claimed it (0171): an internal host name the page must never show.
+  const ev = [["started", null, { by: "qa" }], ["segment_claimed", null, { segment_id: "5e000000-0000-4000-8000-0000000000a1", worker: LANE_WORKER, attempt: 1 }]];
+  const done = (scene, n, kind, shot = 1) => ["take_completed", scene === null ? null : FILM_SCENES[scene].id, { take_id: LANE_TAKE_ID(n), kind, shot_index: shot, attempt: 1 }];
+  if (step >= 2) ev.push(...[0, 1, 2, 3].map((i) => done(i, 10 + i, "keyframe", 0)), done(0, 1, "clip"), done(1, 2, "clip"));
+  if (step >= 3) {
+    ev.push(done(1, 3, "extend", 2), done(3, 5, "clip"), done(null, 6, "narration", 0));
+    ev.push(["take_retried", FILM_SCENES[2].id, { take_id: LANE_TAKE_ID(4), retry_take_id: LANE_TAKE_ID(7), kind: "clip", failure: "provider_timeout", error_code: "timeout", charged: 0 }]);
+  }
+  if (step >= 4) ev.push(["take_completed", FILM_SCENES[2].id, { take_id: LANE_TAKE_ID(7), kind: "clip", shot_index: 1, attempt: 2 }]);
+  if (step >= 5) ev.push(["assembly_completed", null, { segment_id: "5e000000-0000-4000-8000-0000000000a1" }], ["segment_settled", null, { segment_id: "5e000000-0000-4000-8000-0000000000a1" }]);
+  return ev.map(([event, scene_id, detail], i) => ({ id: 900 + i, film_id: FILM_ID, scene_id, event, detail, created_by: null, created_at: iso(-(ev.length - i) * 40_000) }));
+}
+const LANE_FILM_STATUS = { 1: "queued", 2: "running", 3: "running", 4: "running", 5: "ready" };
+function laneFilmJson(step) {
+  const takes = laneTakes(step);
+  const scenes = FILM_SCENES.slice(0, 4).map((s, i) => ({
+    ...s, planned_seconds: LANE_PLAN[i], shot_count: i === 1 ? 2 : 1, first_frame: "keyframe", current_version: 1,
+    status: step === 1 ? "planned" : step === 5 ? "ready" : "running", takes: takes.scenes[i],
+  }));
+  const events = laneEvents(step);
+  return {
+    film: { ...FILM_ROW, status: LANE_FILM_STATUS[step], language: "en", target_seconds: 60 }, editable: false, style_kit_missing: false, music_missing: false,
+    totals: { scenes: scenes.length, planned_seconds: LANE_PLAN.reduce((a, b) => a + b, 0) },
+    refs: [], scenes, takes: [takes.narration], events: [...events].reverse(), events_total: events.length, events_truncated: false, limits: FILM_LIMITS,
+  };
+}
+function laneSegments(step) {
+  const assembly = step >= 5 ? "completed" : step === 4 ? "running" : "planned";
+  return [{
+    id: "5e000000-0000-4000-8000-0000000000a1", status: step === 1 ? "queued" : step >= 5 ? "settled" : "running", assembly_status: assembly,
+    assembly_asset_id: step >= 5 ? LANE_MASTER : null, confirmed_credits: 96, captured_credits: step >= 5 ? 90 : null,
+    assembly_confirmed_credits: 8, assembly_charged_credits: step >= 5 ? 8 : null, created_at: iso(-700_000),
+  }];
+}
+/** The lane state's answer to an RPC or a table read, or undefined to fall through to the shared fake. */
+function laneAnswer(kind, name, claims, url) {
+  if (kind === "rpc") {
+    if (name === "film_json") return { status: 200, body: laneFilmJson(laneStepOf(claims, true)) };
+    return undefined;
+  }
+  const eqId = url.searchParams.get("id")?.startsWith("eq.") ? url.searchParams.get("id").slice(3) : null;
+  const step = laneStepOf(claims, false);
+  if (name === "films") return { status: 200, body: FILM_LIST.filter((f) => !eqId || f.id === eqId).map((f) => (f.id === FILM_ID ? { ...f, status: LANE_FILM_STATUS[step] } : f)) };
+  if (name === "film_segments") return { status: 200, body: laneSegments(step) };
+  if (name === "film_takes") {
+    const t = laneTakes(step);
+    const all = [...t.scenes.flat(), t.narration];
+    return { status: 200, body: all.map((x) => ({ id: x.id, error_code: x.error_code, confirmed_credits: 12, charged_credits: x.status === "completed" ? 12 : 0 })) };
+  }
+  if (name === "org_film_settings") return { status: 200, body: [{ org_id: ORG.id, film_studio_enabled: true }] };
+  if (name === "media_assets") return { status: 200, body: LANE_ASSETS.filter((a) => !eqId || a.id === eqId) };
+  if (name === "channels") return { status: 200, body: [CHANNEL] };
+  return undefined;
+}
+// ── END live_lane ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// ── models_hub ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The Owner Console's Models hub (/owner/models), for the `owner` session only. EVERY row here is MADE UP for screenshots:
+// the model names, ids, prices, vendor costs, balances and job counts are invented, not any vendor's real figures. The
+// providers are real registry slugs only so the billing mapping (lib/billing.ts) has a row to show.
+// Answered ONLY when the session carries a `hub` claim, so every other owner baseline (owner-shell.mjs…) sees exactly what it
+// saw before: `sessionCookie(url, "owner", 0, { hub: "ok" })` is the normal hub; `{ hub: "partial" }` fails the probe log and
+// the job counts (the partial state); `{ hub: "error" }` fails the registry itself (the page's error state); `{ hub: "states" }`
+// has a model refused for want of balance only while routing (no job) and a probe log cut at its ceiling; `{ hub: "pricefail" }`
+// fails the price list.
+const HUB_REGISTRY = () => {
+  const spec = (over) => ({ output: "video", pricing: { unit: "second", provider_usd_per_unit: 0.04, confirmed: true, as_of: "2026-11-01" }, ...over });
+  const row = (id, provider, name, caps, availability, verified, unit, over = {}) => ({
+    id, provider, display_name: name, capabilities: caps, availability, verified_at: verified ? "2026-11-02T08:00:00Z" : null,
+    verified_by: verified ? "probe_models.py" : null, credit_unit: unit, entitlement: null, updated_at: "2026-11-20T08:00:00Z", ...over,
+  });
+  return [
+    row("qa-voice-one", "elevenlabs", "QA Voice One", ["tts"], "ga", true, "tts_characters", { spec: spec({ output: "audio", pricing: { unit: "character", provider_usd_per_unit: 0.00011, confirmed: true, as_of: "2026-11-01" } }) }),
+    row("qa-voice-two", "elevenlabs", "QA Voice Two", ["tts"], "beta", true, "tts_characters", { spec: spec({ output: "audio", pricing: { unit: "character", provider_usd_per_unit: 0.00009, confirmed: false } }) }),
+    row("qa-clip-alpha", "kling", "QA Clip Alpha", ["t2v", "i2v"], "ga", true, "model_example_second", {
+      spec: spec({
+        resolutions: ["720p", "1080p"], audio_out: true,
+        pricing: { unit: "second", provider_usd_per_unit: 0.05, confirmed: true, as_of: "2026-10-28", variants: { by: "resolution_audio", prices: { "720p_silent": 0.05, "720p_audio": 0.07, "1080p_silent": 0.08, "1080p_audio": null } } },
+        shutdown: { on: iso(20 * DAY).slice(0, 10), source_url: "https://example.com/made-up-notice", as_of: "2026-11-01" },
+      }),
+    }),
+    row("qa-clip-beta", "runway", "QA Clip Beta", ["t2v"], "hidden", false, "qa_clip_beta", { spec: spec({ terms_gate: "terms_review_required" }) }),
+    row("qa-image-gamma", "google", "QA Image Gamma", ["t2i", "edit"], "ga", true, "qa_image_standard", {
+      spec: spec({ output: "image", pricing: { unit: "image", provider_usd_per_unit: 0.03, confirmed: true, as_of: "2026-11-10" }, requires_adult: true, available_countries: ["UZ", "KZ", "DE"], blocked_countries: ["CN"] }),
+    }),
+    row("qa-old-delta", "kling", "QA Old Delta", ["t2i"], "disabled", true, "qa_old", { spec: spec({ output: "image", removed_from_file: true }) }),
+  ];
+};
+const HUB_PROBES = () => [
+  { id: 5, model_id: "qa-voice-one", ok: true, error_code: null, capability: "tts", created_at: iso(-2 * DAY) },
+  { id: 4, model_id: "qa-voice-two", ok: true, error_code: null, capability: "tts", created_at: iso(-3 * DAY) },
+  { id: 3, model_id: "qa-clip-alpha", ok: false, error_code: "quota", capability: "t2v", created_at: iso(-6 * 3_600_000) },
+  { id: 2, model_id: "qa-clip-alpha", ok: true, error_code: null, capability: "t2v", created_at: iso(-4 * DAY) },
+  { id: 1, model_id: "qa-image-gamma", ok: true, error_code: null, capability: "t2i", created_at: iso(-1 * DAY) },
+];
+const HUB_ACTIVITY = () => [
+  { model: "qa-voice-one", unit: "character", jobs: 41, completed: 40, failed: 1, quota_failed: 0, units: 51000, units_counted: 41, first_at: iso(-28 * DAY), last_at: iso(-2 * 3_600_000), last_status: "completed", last_error_code: null, last_ok_at: iso(-2 * 3_600_000), last_quota_at: null },
+  { model: "qa-clip-alpha", unit: "second", jobs: 18, completed: 11, failed: 7, quota_failed: 4, units: 160, units_counted: 18, first_at: iso(-25 * DAY), last_at: iso(-5 * 3_600_000), last_status: "failed", last_error_code: "quota", last_ok_at: iso(-2 * DAY), last_quota_at: iso(-5 * 3_600_000) },
+  { model: "qa-image-gamma", unit: "image", jobs: 9, completed: 9, failed: 0, quota_failed: 0, units: 9, units_counted: 9, first_at: iso(-12 * DAY), last_at: iso(-DAY), last_status: "completed", last_error_code: null, last_ok_at: iso(-DAY), last_quota_at: null },
+];
+const HUB_ANALYTICS_BALANCES = () => [
+  { provider: "elevenlabs", metric: "credits", remaining: 18000, total: 100000, unit: "credits", source: "api", checked_at: iso(-2 * 3_600_000) },
+  { provider: "kling", metric: "credits", remaining: 260, total: null, unit: "credits", source: "manual", checked_at: iso(-3 * DAY) },
+];
+const HUB_SWITCHES = () => ({
+  enforced: true, auto_suggest: false, suggest_threshold: 3, suggest_window_minutes: 60, alerts: [], log: [],
+  providers: ["elevenlabs", "kling", "runway", "google"].map((provider) => ({
+    provider, switch: null, hidden: false,
+    models: HUB_REGISTRY().filter((m) => m.provider === provider).map((m) => ({ id: m.id, display_name: m.display_name, capabilities: m.capabilities, availability: m.availability, switch: null, hidden: false })),
+  })),
+});
+const HUB_SECURITY = {
+  ok: true, settings: { admin_aal2_required: false, recent_mfa_minutes: 15, grant_max_per_call: 5000, grant_max_per_24h: 20000, price_max_change_ratio: 3, reverse_window_days: 14 },
+  caller: { ok: true, aal: "aal2", has_verified_factor: true }, admins: [], factors_readable: false,
+};
+const HUB_PRICE_HISTORY = () => [
+  { id: 3, at: iso(-5 * DAY), unit: "tts_characters", action: "set", old_credits_per_unit: 0.006, old_margin: 2, new_credits_per_unit: 0.008, new_margin: 2, reason: "made-up example", source: "rpc" },
+  { id: 2, at: iso(-9 * DAY), unit: "model_example_second_1080p_silent", action: "set", old_credits_per_unit: null, old_margin: null, new_credits_per_unit: 3, new_margin: 0.3, reason: null, source: "rpc" },
+];
+/** The hub's answer to an RPC or a table read for the owner session, or undefined to fall through. */
+function hubAnswer(kind, name, claims) {
+  const mode = claims.hub || "";
+  if (kind === "rpc") {
+    if (name === "owner_analytics_is_owner") return { status: 200, body: true };
+    if (name === "model_registry_admin") return mode === "error" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: HUB_REGISTRY() };
+    if (name === "model_terms_acceptance_admin") return { status: 200, body: [] };
+    if (name === "owner_analytics_balances") return { status: 200, body: HUB_ANALYTICS_BALANCES() };
+    if (name === "owner_analytics_model_activity") {
+      if (mode === "partial") return { status: 500, body: { code: "XX000", message: "made-up failure" } };
+      // `states`: QA Image Gamma ran no job here but met a refusal for want of balance while routing (0184 can say so).
+      if (mode === "states") return { status: 200, body: HUB_ACTIVITY().map((a) => (a.model === "qa-image-gamma" ? { ...a, jobs: 0, completed: 0, failed: 0, quota_failed: 0, last_status: null, last_at: null, last_ok_at: null, last_quota_at: iso(-3 * 3_600_000) } : a)) };
+      return { status: 200, body: HUB_ACTIVITY() };
+    }
+    if (name === "owner_model_switches") return { status: 200, body: HUB_SWITCHES() };
+    if (name === "owner_security_get") return { status: 200, body: HUB_SECURITY };
+    return undefined;
+  }
+  if (name === "model_probe_runs") {
+    if (mode === "partial") return { status: 500, body: { code: "XX000", message: "made-up failure" } };
+    // `states`: a log longer than the read's ceiling (the count says 50,000; the pages repeat the same rows), without QA Voice Two.
+    if (mode === "states") return { status: 200, body: HUB_PROBES().filter((r) => r.model_id !== "qa-voice-two"), headers: { "content-range": "0-3/50000" } };
+    return { status: 200, body: HUB_PROBES() };
+  }
+  if (name === "credit_price_history") return { status: 200, body: HUB_PRICE_HISTORY() };
+  if (name === "credit_prices") return mode === "pricefail" ? { status: 500, body: { code: "XX000", message: "made-up failure" } } : { status: 200, body: [...TABLES.credit_prices, PRICE("qa_image_standard", 6, 0.4)] };
+  return undefined;
+}
+// ── END models_hub ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-expose-headers": "content-range", ...headers });
   res.end(body === undefined ? "" : JSON.stringify(body));
 }
 
@@ -509,7 +728,16 @@ export function startFakeSupabase(port = 54399) {
     const state = stateOf(req);
     const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/([a-z_0-9]+)/);
     if (rpc) {
+      // live_lane (its block above): the advancing film read.
+      if (state === LANE_STATE) {
+        const lane = laneAnswer("rpc", rpc[1], claimsOf(req), url);
+        if (lane) return send(res, lane.status, lane.body);
+      }
       // The Usage page's own functions, by the state the session carries.
+      if (state === "owner" && claimsOf(req).hub) {
+        const hub = hubAnswer("rpc", rpc[1], claimsOf(req));
+        if (hub) return send(res, hub.status, hub.body);
+      }
       if (rpc[1] === "usage_summary" && state) return send(res, 200, usageSummary(state));
       if (rpc[1] === "billing_summary" && state) return send(res, 200, billingSummary(state));
       if (rpc[1] === "set_use_extra_credits" && state) {
@@ -565,6 +793,19 @@ export function startFakeSupabase(port = 54399) {
     }
     const table = url.pathname.match(/^\/rest\/v1\/([a-z_0-9]+)/);
     if (table && (req.method === "GET" || req.method === "HEAD")) {
+      // live_lane (its block above): the live route's reads at the session's current step.
+      if (state === LANE_STATE && req.method === "GET") {
+        const lane = laneAnswer("table", table[1], claimsOf(req), url);
+        if (lane) {
+          const single = String(req.headers.accept || "").includes("vnd.pgrst.object");
+          if (!single) return send(res, lane.status, lane.body);
+          return lane.body.length ? send(res, 200, lane.body[0]) : send(res, 406, { code: "PGRST116", message: "0 rows" });
+        }
+      }
+      if (state === "owner" && req.method === "GET" && claimsOf(req).hub) {
+        const hub = hubAnswer("table", table[1], claimsOf(req));
+        if (hub) return send(res, hub.status, hub.body, hub.headers);
+      }
       let rows = table[1] === "credit_accounts" && state ? [creditAccountFor(state)] : (TABLES[table[1]] ?? []);
       if (APP_STATES.has(state)) {
         // A new person has no channel, video, job or model yet; the others have a channel.

@@ -17,6 +17,21 @@ name: Deploy web
 # Never on pull_request: a PR run would hand the deploy key to code that has
 # not been reviewed.
 #
+# Never before the tests. Job `ci-green` (deploy/require-green-ci.py) waits for
+# the Tests (tests.yml), Frontend (frontend.yml) and Security lab (security.yml) runs of this exact commit
+# ($GITHUB_SHA) and fails unless all three concluded `success`; `deploy` needs it, so
+# a red, cancelled or missing suite means nothing reaches the server. #1064 was
+# deployed with failing unit tests because this workflow used to start beside
+# the suites instead of after them. All three run on every push to main for
+# this reason (their path filters apply to pull requests only). A manual run is
+# gated the same way, on the commit it was started on, and only on main: the
+# gate counts only push or manual runs ON MAIN (a green pull_request run of an
+# unmerged branch is not a pass), it fails on any other ref, and `deploy` itself
+# refuses any ref but main. A dispatch on another branch runs that branch's copy
+# of this file, so the lasting guard is the environment's own rule (Settings ->
+# Environments -> production -> Deployment branches: main only), which no
+# branch can edit; docs/DEPLOY_AX42.md.
+#
 # While the variable NIGHTSHIFT_WORKER is `on`, the same run also deploys the
 # pipeline worker next to it, with its own env file built from the repository's
 # Actions secrets (step "Build the worker env"; docs/DEPLOY_AX42.md, g).
@@ -24,6 +39,8 @@ name: Deploy web
 # worker (creative_jobs, migration 0036); otherwise that one is removed.
 # While NIGHTSHIFT_FILM_WORKER is `on` as well, it also starts the film worker
 # (Film Studio segments, migrations 0171 and 0198); otherwise that one is removed.
+# While NIGHTSHIFT_FILM_SWEEP is `on` as well, it also starts the film sweep (0212's fallback schedule, every 5
+# minutes, independent of the film worker); otherwise that one is removed.
 # Two small workers have a switch and an env file each, and neither is the
 # pipeline worker's: while NIGHTSHIFT_NOTIFY_WORKER is `on` the customer
 # Telegram sender (notify-worker, /opt/nightshift/.env.notify, step "Build the
@@ -86,7 +103,35 @@ permissions:
   contents: read
 
 jobs:
+  # Holds no secret and no environment: only the job token, read-only, to read
+  # this commit's workflow runs. The deploy key is never in reach of a run whose
+  # suites have not passed.
+  ci-green:
+    name: Tests, Frontend and Security lab passed for this commit
+    runs-on: ubuntu-latest
+    # Tests may run 40 minutes (tests.yml timeout-minutes), Frontend 35 (frontend.yml) and Security lab 30 (security.yml),
+    # after a runner queue, and they start together with this job. The gate itself gives up at 55 (GATE_WAIT_MINUTES), so its own message, which names
+    # the suite or the API that kept it waiting, is what a slow day ends with, not this job's timeout.
+    timeout-minutes: 65
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for Tests, Frontend and Security lab on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/require-green-ci.py
+
   deploy:
+    needs: ci-green
+    # Only main reaches the production environment. ci-green has no such `if` on purpose: on another ref it runs and
+    # fails with the reason, instead of both jobs being skipped without a word.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # A worker mid-render gets up to 15 minutes to finish (docker-compose.yml).
     timeout-minutes: 45
@@ -149,6 +194,9 @@ jobs:
           WEBENV_DODO_PAYMENTS_API_KEY: ${{ secrets.DODO_PAYMENTS_API_KEY }}
           WEBENV_DODO_METADATA_SECRET: ${{ secrets.DODO_METADATA_SECRET }}
           WEBENV_DODO_TEST_ORG_IDS: ${{ vars.DODO_TEST_ORG_IDS }}
+          # 0208: signs the caller's country for the database's gate on Google models; the same value is in Supabase Vault as
+          # nightshift_geo_claim_key. Unset, every job on a model with a country list is refused (closed, never open).
+          WEBENV_NIGHTSHIFT_GEO_CLAIM_KEY: ${{ secrets.NIGHTSHIFT_GEO_CLAIM_KEY }}
           WEBENV_DODO_PRODUCT_STARTER: ${{ vars.DODO_PRODUCT_STARTER }}
           WEBENV_DODO_PRODUCT_CREATOR: ${{ vars.DODO_PRODUCT_CREATOR }}
           WEBENV_DODO_PRODUCT_STUDIO: ${{ vars.DODO_PRODUCT_STUDIO }}
@@ -177,6 +225,10 @@ jobs:
           WEBENV_GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           WEBENV_INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
           WEBENV_INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          # Instagram API with Unified Login: the configuration's id (docs/SOCIAL_SETUP.md). Not a secret, so a variable.
+          WEBENV_INSTAGRAM_CONFIG_ID: ${{ vars.INSTAGRAM_CONFIG_ID }}
+          # The workspaces the Instagram connect is open to while the Meta app is Unpublished. Empty = nobody.
+          WEBENV_INSTAGRAM_UNIFIED_ORGS: ${{ vars.INSTAGRAM_UNIFIED_ORGS }}
           WEBENV_TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
           WEBENV_TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           WEBENV_SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -241,8 +293,14 @@ jobs:
           # keys are secrets of their own (never the worker's): the web container holds an LLM key only when the owner adds one.
           WEBENV_NIGHTSHIFT_AI_CHAT: ${{ vars.NIGHTSHIFT_AI_CHAT }}
           WEBENV_NIGHTSHIFT_AI_CHAT_ORGS: ${{ vars.NIGHTSHIFT_AI_CHAT_ORGS }}
+          # Streaming the chat's checked steps (LIVE_CREATION_PLAN §3.1): off unless `lab` or `on`. The lab's two switches stay
+          # unset in production; the fake-vendor address without the lab flag refuses every turn by name.
+          WEBENV_NIGHTSHIFT_AI_STREAM: ${{ vars.NIGHTSHIFT_AI_STREAM }}
+          WEBENV_NIGHTSHIFT_AI_LAB: ${{ vars.NIGHTSHIFT_AI_LAB }}
+          WEBENV_NIGHTSHIFT_AI_FAKE_BASE_URL: ${{ vars.NIGHTSHIFT_AI_FAKE_BASE_URL }}
           WEBENV_AI_CHAT_ANTHROPIC_API_KEY: ${{ secrets.AI_CHAT_ANTHROPIC_API_KEY }}
           WEBENV_AI_CHAT_OPENAI_API_KEY: ${{ secrets.AI_CHAT_OPENAI_API_KEY }}
+          WEBENV_AI_CHAT_GEMINI_API_KEY: ${{ secrets.AI_CHAT_GEMINI_API_KEY }}
           WEBENV_MARKETING_TELEGRAM_CHAT: ${{ vars.MARKETING_TELEGRAM_CHAT }}
           WEBENV_NOTIFY_APP_ORIGIN: ${{ vars.NOTIFY_APP_ORIGIN }}
           WEBENV_ATELIER_CONCEPTS: ${{ vars.ATELIER_CONCEPTS }}
@@ -305,6 +363,12 @@ jobs:
           for key in DOMAIN ACME_EMAIL NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY; do
             var="WEBENV_$key"
             [[ -n "${!var:-}" ]] || errors+=("variable $key is required and empty")
+          done
+          # The security lab's switches never reach production (LIVE_CREATION_PLAN §3.11): the fake-vendor seam would point the
+          # chat at a scripted vendor. Mapped (every example key is), and refused here by name when either is set.
+          for key in NIGHTSHIFT_AI_LAB NIGHTSHIFT_AI_FAKE_BASE_URL; do
+            var="WEBENV_$key"
+            [[ -z "${!var:-}" ]] || errors+=("variable $key is a lab-only switch and must be empty for production; delete the repository variable")
           done
           if [[ -n "$WEBENV_DOMAIN" && ! "$WEBENV_DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
             errors+=("variable DOMAIN must be a bare host name like new.nightshift-ai.studio (no https://, no slash)")
@@ -427,6 +491,9 @@ jobs:
           WORKERENV_NIGHTSHIFT_FILM_WORKER: ${{ vars.NIGHTSHIFT_FILM_WORKER }}
           # The film assembly's switch: off unless exactly `on`; without it the film worker claims nothing.
           WORKERENV_NIGHTSHIFT_FILM_ASSEMBLY: ${{ vars.NIGHTSHIFT_FILM_ASSEMBLY }}
+          # The film sweep's switch (tools/film_sweep.py --loop, 0212): `on` = remote-deploy.sh starts or recreates film-sweep,
+          # anything else = it is removed. Independent of NIGHTSHIFT_FILM_WORKER. A word, not a secret.
+          WORKERENV_NIGHTSHIFT_FILM_SWEEP: ${{ vars.NIGHTSHIFT_FILM_SWEEP }}
           # Models, hosts, per-run and per-day USD caps and unit prices: variables only
           # (deploy/.env.worker.example, "Models, hosts and caps" and "Spend").
           WORKERENV_GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
@@ -584,6 +651,9 @@ jobs:
           OPERATORENV_OPERATOR_STUCK_MINUTES: ${{ vars.OPERATOR_STUCK_MINUTES }}
           OPERATORENV_OPERATOR_ALERT_MAX_PER_HOUR: ${{ vars.OPERATOR_ALERT_MAX_PER_HOUR }}
           OPERATORENV_OPERATOR_DEADMAN_HOURS: ${{ vars.OPERATOR_DEADMAN_HOURS }}
+          # The film spend watch's lines (empty = USD 6 and 8); a malformed one stops the service from starting.
+          OPERATORENV_NIGHTSHIFT_FILM_SPEND_WARN_USD: ${{ vars.NIGHTSHIFT_FILM_SPEND_WARN_USD }}
+          OPERATORENV_NIGHTSHIFT_FILM_SPEND_STOP_USD: ${{ vars.NIGHTSHIFT_FILM_SPEND_STOP_USD }}
           # The owner's pause of the scheduled pipeline: the always-on bot reads it at deploy time, so after
           # changing the variable run Deploy web (docs/VIDEO_GO_LIVE.md, section 8).
           OPERATORENV_NIGHTSHIFT_PIPELINE_PAUSED: ${{ vars.NIGHTSHIFT_PIPELINE_PAUSED }}

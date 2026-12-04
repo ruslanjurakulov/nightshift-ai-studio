@@ -29,8 +29,15 @@ import { OAUTH_PUBLIC_PATHS, WELL_KNOWN_PATHS } from "@/lib/oauth/config";
  */
 export const REFUND_PATH = "/refund";
 
-/** Always public: the legal pages Google's and Paddle's reviewers and users must be able to read. */
-export const LEGAL_PATHS = ["/privacy", "/terms", REFUND_PATH] as const;
+/**
+ * Data deletion instructions (app/data-deletion/page.tsx): the URL Meta's App Settings ask for before the Instagram
+ * connect can go live. Public and uncounted, like /refund (it is not in SITEMAP_PATHS, which must equal the page-view
+ * counter's closed SQL list).
+ */
+export const DATA_DELETION_PATH = "/data-deletion";
+
+/** Always public: the legal pages Google's, Paddle's and Meta's reviewers and users must be able to read. */
+export const LEGAL_PATHS = ["/privacy", "/terms", REFUND_PATH, DATA_DELETION_PATH] as const;
 
 /** Always public: what a credit pack costs. Paddle's reviewers read it signed
  *  out, and a signed-in user sees the same page (plus the live credit rates).
@@ -189,7 +196,8 @@ export const PUBLIC_FONT_PATHS = [
   "/fonts/onest-latin-ext-v1.woff2",
   "/fonts/onest-cyrillic-v1.woff2",
   "/fonts/onest-cyrillic-ext-v1.woff2",
-  // The display face (Unbounded, OFL; brand/og-fonts/OFL-Unbounded.txt), for display headings only (app/tokens.css).
+  // The former display face (Unbounded, OFL; brand/og-fonts/OFL-Unbounded.txt). No stylesheet names it since 2026-11-22
+  // (app/fonts.css); its files stay until the owner decides, and stay public so an old cached page never hits /login for one.
   "/fonts/unbounded-latin-v1.woff2",
   "/fonts/unbounded-latin-ext-v1.woff2",
   "/fonts/unbounded-cyrillic-v1.woff2",
@@ -201,17 +209,6 @@ export const CRITICAL_FONT_PATHS = {
   en: ["/fonts/onest-latin-v1.woff2"],
   uz: ["/fonts/onest-latin-v1.woff2"],
   ru: ["/fonts/onest-latin-v1.woff2", "/fonts/onest-cyrillic-v1.woff2"],
-} as const satisfies Record<"en" | "ru" | "uz", readonly (typeof PUBLIC_FONT_PATHS)[number][]>;
-
-/**
- * The display face's first-paint files, preloaded only by a page whose first screen sets a display heading
- * (components/site/fonts.ts preloadDisplayFont). Every other page lets unicode-range fetch it on demand, so
- * an app screen never pays 50 KB for a face it does not show. Digits live in the Latin file, so Russian needs both.
- */
-export const DISPLAY_FONT_PATHS = {
-  en: ["/fonts/unbounded-latin-v1.woff2"],
-  uz: ["/fonts/unbounded-latin-v1.woff2"],
-  ru: ["/fonts/unbounded-latin-v1.woff2", "/fonts/unbounded-cyrillic-v1.woff2"],
 } as const satisfies Record<"en" | "ru" | "uz", readonly (typeof PUBLIC_FONT_PATHS)[number][]>;
 
 export function isPublicFontPath(pathname: string): boolean {
@@ -344,6 +341,8 @@ export const RESERVED_ROOT_SEGMENTS = [
   "roadmap",
   // The Refund Policy (REFUND_PATH): a channel of that id would be shadowed by it.
   "refund",
+  // The data deletion instructions (DATA_DELETION_PATH): a channel of that id would be shadowed by it.
+  "data-deletion",
   // The referral programme's terms (REFERRAL_PATH): a channel of that id would be shadowed by it.
   "referral",
   // The public /trust page (TRUST_PATH): a channel of that id would be shadowed by it.

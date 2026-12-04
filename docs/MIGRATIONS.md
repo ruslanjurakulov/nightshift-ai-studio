@@ -2357,3 +2357,1366 @@ in a row make it `invalid_ref` (the status CHECK is swapped again, guarded). Han
 `channels.list` answer re-confirms an @handle competitor only while it still carries that handle; the 30-day reset skips a channel
 with a running competitors request; the claim returns the request's `started_at`, the cutoff a complete batch uses.
 Rollback: `docs/sql/rollback_0202_channel_research.sql`.
+
+## The owner's Nightshift AI: turn log and daily cap (0203, provisional)
+
+0203 (`0203_owner_ai_turns.sql`) meters the owner's Nightshift AI (`/owner/ai`, `POST /api/brain/owner/turn`).
+
+- **Table.** `owner_ai_turns`: who asked, when, the model, the outcome (reserved / answered / failed with a fixed code), the
+  question's length and the token counts. Never the question, the answer or the facts. RLS on, no policy, no grant.
+- **Functions.** `owner_ai_reserve_turn(chars, model)` reserves a turn before the vendor is called: platform owner only (42501),
+  0107's second factor (NS401), 200 per rolling 24 hours under one advisory lock (NS429 `owner_ai_daily_cap`).
+  `owner_ai_finish_turn(turn, ok, error, tokens_in, tokens_out)` records the end once.
+- **Requires** 0182, 0107, 0036 (`creative_refuse`); the route also needs 0199 (`ai_chat_owner_settings`, the owner's model).
+- Lab: `tests/security/sec_owner_ai_0203.py`, `tests/security/test_sec_owner_ai.py`. Rollback:
+  `docs/sql/rollback_0203_owner_ai_turns.sql` (drops the log).
+
+## The owner's Nightshift AI: conversation history (0209, provisional)
+
+0209 (`0209_owner_ai_history.sql`) keeps the owner's Nightshift AI conversations in the database so they are the same on every
+device (owner decision, 2026-11-21). 0203's turn log is unchanged and still holds no text; the history is a separate store.
+
+- **What is stored, plainly.** The owner's questions and the AI's answers ARE stored as plain text, owner-only, until the owner
+  deletes the chat. Answers are written from the live figures, so they can contain revenue and other business figures and customer
+  names or emails. The facts document behind an answer, secrets and vendor costs are never stored.
+- **Tables.** `owner_ai_sessions` (id, user_id, title 1..60 characters without control or bidi-override characters, created_at,
+  updated_at) and `owner_ai_messages` (session_id, turn_id, role `owner` | `ai`, text <= 2000 / <= 12000 characters, as_of, model,
+  created_at; unique (turn_id, role); a question carries no as_of or model). Both RLS on, no policy, no grant to anon,
+  authenticated or service_role (checked at the end of the file for every table privilege and the messages sequence).
+- **Bounded, atomic writes.** History is written only by `owner_ai_turn_save(turn, session, question, answer, as_of, model)`, and
+  only for a 0203 turn of the caller that ended `answered` and was not saved before (P0002 `turn_not_answered`, 23505
+  `turn_already_saved`); as_of must be within a day of now and the model must be the turn's. The question and the answer are
+  inserted in one transaction, so storage grows by at most one pair per paid turn (0203's 200 per 24 hours). A null session, or
+  one that is gone or not the caller's, starts a new session (title = the question, control/bidi characters removed, 60
+  characters) — the paid turn is kept and nothing is written into another person's conversation. There is no free append or
+  create function.
+- **Other functions** (execute to `authenticated` only; each checks `owner_analytics_is_owner()` (42501), then 0107's second
+  factor (NS401), then that the session is the caller's (P0002 `not_found` otherwise, the same as a missing id):
+  `owner_ai_session_list(limit, before, before_id)` (newest activity first, keyset by (updated_at, id), 1..100),
+  `owner_ai_session_messages(session)` (last 400, oldest first), `owner_ai_session_rename(session, title)` (does not reorder),
+  `owner_ai_session_delete(session)` (a real DELETE; the messages go by `on delete cascade`; a second delete is P0002).
+- **Route.** `POST /api/brain/owner/turn` takes an optional `session_id`; after the turn is recorded as answered it makes one
+  `owner_ai_turn_save` call (texts cut by code points, U+0000 removed). It answers `session_id` and
+  `history: saved | not_saved | needs_migration`, and the chat shows that state under each answer in en/ru/uz. A failed save never
+  fails the paid answer; it is logged by code (`history_save_failed`, `history_needs_0209`), never with the text.
+  `GET /api/brain/owner/history?before=<updated_at>|<id>` pages the list.
+- **Before it is applied** the owner AI answers as before and reports `history: "needs_migration"`.
+- **Requires** 0182, 0107, 0203 (`owner_ai_turns`), 0036 (`creative_refuse`). A database holding the earlier, never-merged draft
+  of 0209 (no `turn_id`) is refused with the remedy: run the rollback, then apply 0209 again.
+- Lab: `tests/security/sec_owner_ai_history_0209.py`, `tests/security/test_sec_owner_ai_history.py`. Rollback:
+  `docs/sql/rollback_0209_owner_ai_history.sql` (drops both tables: the stored conversations are lost).
+
+## Instagram through Unified Login (0204)
+
+0204 (`0204_instagram_unified_login.sql`). Instagram now connects through Meta's "Instagram API with Unified Login": the
+Facebook login dialog with a configuration id (`INSTAGRAM_CONFIG_ID`), one code exchange at graph.facebook.com, a Business
+Integration System User token that does not expire by default, and publishing on graph.facebook.com. The old Instagram Login
+tokens do not work there.
+
+- **Adds** `social_accounts.auth_flow` (`unified_login`, or NULL), `client_business_id` and `config_id` (ids, not secrets; readable
+  by the organization's members like `external_id`). No token column; tokens stay in Vault exactly as 0028.
+- **Old connections are kept.** No row is updated or deleted. An Instagram row whose `auth_flow` is not `unified_login` is an old
+  Instagram Login connection: the Command Center shows "reconnect needed" and does not offer it as a publish target, and the
+  queue worker refuses it as `instagram_reconnect`. Reconnecting the same account through Unified Login updates that row.
+- **Replaces** 0028's `store_social_account` (marked hunks only): an Instagram connect must carry `auth_flow = 'unified_login'` and
+  its `config_id`; the three keys are refused for TikTok. The binding is unchanged: the unique key is (org, platform, account), so
+  another organization connecting the same IG account gets its own row and token and never touches the first.
+- **Replaces** 0042's `api_list_connected_accounts` (one marked hunk, md5-guarded; only where the public API is applied): the public
+  API and the MCP tools report an old Instagram Login row as `connected: false`, like the Command Center.
+- **Before it is applied** the Command Center still lists accounts (every Instagram row then reads "reconnect needed") and an
+  Instagram connect answers "needs a database update (0204)"; nothing is stored.
+- **Undo.** `docs/sql/rollback_0204_instagram_unified_login.sql` (owner-applied): 0028's `store_social_account` and 0042's
+  `api_list_connected_accounts`; the columns stay.
+
+## Publish to platforms: a missing gate verdict refuses (0205)
+
+0205 (`0205_publish_refusal_gate_verdict.sql`, provisional number) replaces only `publish_request_refusal` (0029). That function
+is the check the `publish_requests` insert trigger and the queue worker's re-check (modules/social_publish.py) both ask before a
+video is cross-posted.
+
+- **Why.** Its gate check looked for `publish.allowed` / `publish.blocked` events by `video_id`, but the pipeline emits those
+  events with the channel only. Nothing ever matched: a blocked verdict did not refuse, and a video with no verdict passed
+  (ledger BR-LIVE-04).
+- **What.** It now also reads `videos.gate_verdict` (0112), with 0112's meaning:
+  - blocked → `gate_blocked`;
+  - missing or not `allowed: true` → `gate_unknown`, never a pass.
+  Every other reason and its order is unchanged.
+- **Effect.** Videos uploaded before 0112 have no stored verdict and are now refused `gate_unknown` for cross-posting. Count them
+  first: `select count(*) from public.videos where published_at is not null and gate_verdict is null;`.
+- **Requires** 0029 and 0112. The body is replaced only if it is 0029's or 0205's (md5 guard).
+- **Undo.** `docs/sql/rollback_0205_publish_refusal_gate_verdict.sql` puts 0029's body back exactly.
+
+## Film voice: does the voice model speak the film's language (0214)
+
+0214 (`0214_voice_language_check.sql`, provisional number) adds one helper, `public.voice_language_problem(model, language)`. It
+reads `model_registry.spec -> 'languages'`, which `schemas/model_registry.json` now lists for every `tts` entry (equal to
+`modules/tts_languages.MODEL_LANGUAGES`, held by `tests/test_tts_registry_languages.py`).
+
+- **Why.** `quote_film` (0171) quotes and holds credits for an Uzbek film whose voice is Eleven Multilingual v2, which does not
+  speak Uzbek; the take then fails in the TTS adapter after the clips were paid (docs/studio/S6_GAPS.md, G1).
+- **What.** NULL when the model lists the language. Otherwise `{priced: false, reason, detail}`:
+  - `voice_language_unsupported` when the model's list does not hold it. For Uzbek the detail says "choose Eleven v3, a voice
+    model that lists Uzbek" (v3 only, like `tts_languages.UZBEK_FIX`: v4 is untried);
+  - `voice_language_unknown` when there is no row, no list, no language, or a language outside en/ru/uz. The lists cover only
+    the three languages that were checked, so unknown is never "speaks" and never "does not speak".
+- **Who.** No role may execute it (revoked from public, anon, authenticated and service_role, like `film_model_problem`);
+  `quote_film` runs as its owner and calls it from inside.
+- **Not done here.** No money function changes. S2 adds the call to `quote_film`'s narration branch, second in its
+  `coalesce`: after `film_model_problem` (so a hidden or unavailable model is answered `model_not_available`, never with a
+  language detail naming a row the member cannot see) and before `film_try_price`. The line is in the migration's header.
+- **The sync un-verifies the voice models.** `model_registry_guard` (0100) treats a change of `spec.languages` as a new claim:
+  a TTS row that is verified today loses its verification, and one on sale (beta/ga) goes back to hidden. A row that is not
+  verified today is not changed. The Probe models workflow always passes `--sync`, so ANY probe run, of any model, is that
+  sync. Check first: `select id, availability, verified_at from public.model_registry where 'tts' = any(capabilities);`.
+- **Deploy order.**
+  1. Apply 0214 and run its Verify block.
+  2. Sync the registry (any probe run does it).
+  3. Probe each voice model by name. `--all` skips terms-gated entries and all four are gated, so name them, with a voice id
+     from the account's list (`--voice-id` or `ELEVENLABS_VOICE_ID`): `python tools/probe_models.py --sync --model
+     elevenlabs-v4 --model elevenlabs-v3 --model elevenlabs-multilingual-v2 --model elevenlabs-flash-v2.5 --voice-id <id>`,
+     or one Probe models workflow run per id. Each probe is a real, paid call.
+  4. The owner puts the re-verified models back on sale.
+  5. Only then S2 wires `quote_film`.
+- **Requires** 0035. **Undo.** `docs/sql/rollback_0214_voice_language_check.sql` (refuses while any function still calls it).
+- Lab: `tests/security/sec_voice_language_0214.py`, `tests/security/test_sec_voice_language.py`. Static:
+  `tests/test_voice_language_check_migration.py`.
+
+## Film Studio: archive and resume a project that stopped, re-run a failed assembly, and only a member spends (0215)
+
+0215 (`0215_film_archive_resume.sql`, provisional number) closes switch-on gate G1 (`docs/FILM_STUDIO.md`, "Resume";
+`docs/studio/S2_GAPS.md`). Before it, a film that paused (something was charged and the run stopped short) or was cancelled after a
+charge could neither be archived (0166's `archive_film` takes draft / planned only) nor go on (`start_film` takes draft / planned
+only). It also narrows a low-severity leak S3 found (the film worker's id, by default the host name and process id, in
+`segment_claimed` events): `film_read` no longer hands it to a member and new claim events record a reference instead. It does
+not close the leak entirely (below: BR-0036-01/02 and BR-0215-01 are open in the security ledger).
+
+- **Archive.** `archive_film` (0166's body, one hunk) also takes a `paused` or `cancelled` film, editors and above as before. It is
+  refused while a segment of the film is open (`NS409 segment_open`) or a refund waits to collect from one of its holds
+  (`NS409 refund_pending`). It moves no money and deletes no take or file; the `archived` event keeps `from_status` and the pause
+  reason.
+- **Resume** (owners and admins, `start_film`'s caller rules): `quote_film_resume(film, version)` prices only the lines the newest
+  segment did not complete, at today's rates, through 0171's `film_price` (no pricing of its own), with each line's earlier
+  confirmed price, `original_remaining`, `delta` and `changed`; one unpriced line makes the total and the quote id null.
+  `start_film_resume(film, quote_id, idempotency_key)` follows `start_film`'s refusal order, takes one new segment (`purpose
+  'resume'`, `resumed_from`) and one new hold `fm-…` of the resume total only, carries every completed take into it at 0
+  (`charge_basis carried_not_charged`; `film_takes_carried_check` refuses any charge on such a take), and queues the film. A completed
+  take whose file was deleted since is not carried; its line is priced and made again (`film_resume_done`). New
+  words: `film_not_resumable`, `nothing_to_resume` (NS409). A cancelled film is not resumable (0171 keeps `cancelled` only for a
+  cancel after a charge, which `start_film` never restarts); archive it.
+- **The cap is the whole film's.** `max_credits_per_film` is asked of what the film's segments already captured plus the resume
+  total, in the start and in the quote's `blocked_by` (Breach hole 1), and so is `start_film`'s (and `quote_film`'s) for a film
+  back at draft after a paid segment (BR-0215-R2-01). One helper, `film_captured(film)`, says what the film already cost.
+- **Settling** (0198's `film_settle_locked`, two marked hunks): a segment whose assembly is recorded completed settles `completed`
+  (the film `ready`) whatever reason reaches it, the sweep's deadline included; a resume segment that captured 0 and made nothing new
+  puts the film back to `paused` (after a cancel, with the earlier pause reason), never `cancelled` (Breach hole 2).
+- **Only a member spends** (the owner's decision, 22 Nov): `start_film`, `start_film_resume` and `rerun_film_assembly` need an owner
+  or admin seat in `org_members` (`is_org_spender(org, role)`, standalone so later spend paths reuse it), never only 0043's `accessible_org_ids`; a platform owner or admin who is not
+  one gets `NS400 not_a_member` ("ask the workspace's owner to add you as a member") with who may call, before anything is counted.
+  `quote_film` (0198's body, one hunk) and `quote_film_resume` still answer them (no hold) and say `not_a_member` in `blocked_by`.
+  The exempt organization's credits are the platform's own: its platform owner or admin starts and resumes there as before.
+- **A failed assembly, made again** (agreed with the coordinator; no separate migration): `rerun_film_assembly(film, quote_id,
+  idempotency_key)` for a film whose every take is made and whose assembly failed with one of S4's retryable words
+  (`film_assembly_retryable`), or whose word was lost (the settle reason is `deadline`, `worker_lost` or `assembly_failed`:
+  an unknown cause, re-run at the cost of the assembly line only; after two such re-runs in a row the third is refused
+  `assembly_not_retryable` with `word=<last> reruns=2`, and the remedy is support, a person: `film_lost_reruns`); `not_assembly_failure`, `assembly_not_retryable` (with the word), `film_changed`; the event is
+  `assembly_rerun`. A resume quote also stores what it carries (`film_quotes.carried`), and the start refuses `film_changed` when
+  any of it moved since.
+- **The worker** is unchanged: the carried takes are completed, so it makes only what is left and assembles; 0171 settles the new
+  segment and captures at most its hold. A resume that makes nothing new leaves the film paused (never draft).
+- **The leak, what 0215 closes.** `film_claim_segment` and `claim_creative_job` (0198's bodies, one hunk each) record `worker_ref`
+  (the first 12 hex of md5 of the worker id) instead of the id in every event written from now on; `film_read` (0166's, one hunk)
+  drops `detail.worker` from every event a member reads through `film_json`, `save_film` and `archive_film`, old rows included; a
+  `start_film` replay no longer answers `worker_id`.
+- **The leak, what stays open** (in the security ledger, each with its own fix): `worker_ref` is an unsalted md5, so a member who
+  guesses the host name can recover the id (BR-0215-01, info; pinned as a strict xfail). And BR-0036-01/02: 0036 grants the whole `creative_jobs` table to members, so `creative_jobs.worker_id` (the
+  creative worker's and, for a film take's job, the film worker's id) is still readable by a member's direct select, and so is
+  `detail.worker` in `film_events` / `creative_job_events` rows written before 0215 (both tables are append-only). The app reads
+  neither (`lib/creative/operations.ts` `JOB_COLUMNS` names no worker). To redact the old rows, the owner may run once, as the table
+  owner (it lifts each append-only trigger inside this one transaction only, as the erasure runbook in `docs/FILM_STUDIO.md` does):
+
+  ```sql
+  begin;
+  set local lock_timeout = '5s';
+  alter table public.film_events disable trigger film_events_append_only;
+  update public.film_events
+     set detail = (detail - 'worker') || jsonb_build_object('worker_ref', left(md5(detail ->> 'worker'), 12))
+   where event = 'segment_claimed' and detail ? 'worker';
+  alter table public.film_events enable trigger film_events_append_only;
+  alter table public.creative_job_events disable trigger creative_job_events_append_only;
+  update public.creative_job_events
+     set detail = (detail - 'worker') || jsonb_build_object('worker_ref', left(md5(detail ->> 'worker'), 12))
+   where event = 'claimed' and detail ? 'worker';
+  alter table public.creative_job_events enable trigger creative_job_events_append_only;
+  -- Both read 'O' before commit:
+  select tgrelid::regclass, tgenabled from pg_trigger
+   where tgname in ('film_events_append_only', 'creative_job_events_append_only');
+  commit;
+  ```
+- **Requires** 0166, 0167, 0171, 0187, 0192, 0198. Each replaced body is replaced only if it is the earlier file's or 0215's (md5
+  guard); 0166's and 0198's replays and rollbacks refuse while 0215 is on (take it out first).
+- **Browser routes** for archive of a paused film (the existing `POST /api/films/{id}/archive` already calls `archive_film`) and for
+  the two resume calls are a follow-up; no UI changes here.
+- **Undo.** `docs/sql/rollback_0215_film_archive_resume.sql` (owner-applied): the seven earlier bodies back, the ten functions
+  dropped; the columns and record checks kept, 0171's state check back only when no segment ever resumed. Refused while a resume
+  segment is open.
+
+## The database's own country gate, and the price by picture size (0208, provisional)
+
+0208 (`0208_geo_gate_and_image_size_price.sql`) changes no answer for a model on sale today (0142 keeps every model with a country
+list off sale, and every model priced by size carries a terms gate). Post-event: it prepares Google's models, it does not open them.
+
+- **Country gate.** `creative_jobs_geo_gate` (BEFORE INSERT OR UPDATE OF routed_model on `creative_jobs`): a job on a model whose
+  `spec.blocked_countries` is not empty needs a country the web server signed for this person in the last seconds
+  (`x-nightshift-geo`, an HMAC-SHA256 checked by `geo_claim_country()` against the Vault secret `nightshift_geo_claim_key`);
+  none = NS400 `country_unverified`, a listed country = NS400 `country_blocked`. Neither function is callable by an API role.
+- **Before it is useful:** `select vault.create_secret('<value>', 'nightshift_geo_claim_key');` once, and the same value as
+  `NIGHTSHIFT_GEO_CLAIM_KEY` in the web's environment (32+ characters). Until then every job on a gated model is refused.
+- **Price by picture size.** `creative_params_problem` accepts `image_size` (t2i, edit; 512 / 1K / 2K / 4K); `creative_price`
+  prices a model whose `pricing.variants.by` is `image_size` by `<credit_unit>_<size>`, refuses one with no size, a size it does not
+  list, or a size on a model not priced by size, and names the size in the quote. A size without a row is `unpriced`.
+- **Replaces** 0156's `creative_params_problem` and 0159's `creative_price` (md5 guards). The lab's `take_off_0159` takes 0208 off first.
+- **Also replaces** 0126's `creative_regions_problem` (a region edit may name `image_size`, so a model sold by size can run one; the
+  web's region editor sends the model's smallest listed size) and 0196's `reroute_creative_job` (a failover candidate the country gate
+  refuses is skipped; before, the gate's NS400 aborted the whole failover). Both md5-guarded; the rollback puts each back only where
+  it is 0208's body, and the lab's `take_off_0196` takes 0208 off first.
+- **Before it is useful, in order:** the registry sync (`python tools/probe_models.py --sync`; 0208 raises a NOTICE while any
+  `provider = 'google'` row has no `blocked_countries`), the Vault key, then the web's key.
+- Lab: `tests/security/test_sec_geo_gate_0208.py`; pins: `tests/test_geo_gate_image_size_migration.py`. Rollback:
+  `docs/sql/rollback_0208_geo_gate_and_image_size_price.sql`. Docs: `docs/GEO_BLOCK.md`.
+
+## A quote refuses a prompt longer than the model takes, and settings its adapter would drop (0218)
+
+0218 (`0218_creative_prompt_limits.sql`) is **live on apply** and writes no row. It replaces THREE functions: `creative_params_problem`
+(0208's body plus two hunks), `creative_price` (0208's body plus two hunks; 0208's size checks and its country gate, a trigger, are kept
+exactly) and `film_price` (0171's body plus four hunks). Apply order: 0208, then 0218, then 0219.
+
+- **Evidence.** Breach's pins (`tests/security/test_sec_breach_s9_prompt_limits.py`): a model's own `limits.max_prompt_chars` was read
+  only by the worker (`ModelEntry.problems`, UTF-16 units), after the hold, while the database checked 4000 code points; a prompt of 301
+  characters on a 300-character model was quoted and held through MCP. A `negative_prompt` or a `seed` was quoted and charged for every
+  model, and dropped by every adapter that does not send it (Recraft V4.1 among them; `CapabilityRequest` has no seed at all).
+  `creative_params_problem` repeated an unknown key verbatim (`unknown parameter <key>`), so a key carrying a newline and "SYSTEM: ..."
+  reached a connected assistant inside the server's own refusal.
+- **The rule.** `seed` is refused for every model (`seed_not_supported`) by `creative_params_problem`, before any model is read, so a
+  routed quote (auto / cheap / fast / quality) names it too. In `creative_price`, after the model row is read and before any rate: a
+  `negative_prompt` that is not only white space (what Python's `str.strip()` removes, the worker's test) is refused unless `spec.takes_negative_prompt` is JSON true
+  (`negative_prompt_not_supported`); the prompt is counted in UTF-16 code units (the worker's `prompt_units`: an emoji counts two)
+  against `spec.limits.max_prompt_chars`, and a negative prompt in code points against `spec.limits.max_negative_prompt_chars` (Krea's
+  adapter limit, 1024), refused `prompt_too_long` with "<N> character(s) over this model's limit of <M>; shorten the prompt". A spec with
+  no positive limit is held to the 4000 only (every registry entry states one). Each is `creative_refuse(word, detail, 'NS400')`: the
+  router skips the model, `film_try_price` puts the word on the line, the API and MCP answer 400 `invalid_params` with the detail, and
+  the Studio's routes answer the word itself (a sentence in en / ru / uz).
+- **The registry side.** New field `takes_negative_prompt` (default false), synced into `spec` (always stated), and checked against the
+  adapter's `TAKES_NEGATIVE_PROMPT` in `_cross_errors`. True only where the adapter's `submit` puts the field in the vendor body, proved
+  per model by `tests/test_negative_prompt_wiring.py`: Veo 3.1 (all three), Kling 2.6 and 3, Wan 2.7 and 3.0, Pika 2.5 and Pikaframes,
+  Krea 3 and Krea 3 Regional. The worker refuses a negative prompt the entry does not take (`ModelEntry.problems`) as a backstop.
+- **Unknown keys.** `creative_params_problem` answers `unknown parameter (<count>); allowed: <the keys it knows>` (0208's `image_size`
+  included, `seed` left out), never the key.
+- **Film behaviour change.** `film_price` now prices the words each take sends (0198): the key frame carries the scene's negative
+  prompt, each clip shot its visual prompt and negative prompt. A scene with a negative prompt on a model that does not take one, or a
+  visual prompt longer than the clip model takes, is refused on that scene's lines at `quote_film` / `start_film`; the scene is never
+  altered. The lines' own params (what `start_film` copies into a take and what the quote id hashes) leave the words out as before.
+- **Residuals.** The style kit's and characters' descriptions (0048) are appended by the worker, which still refuses the composed prompt
+  over the limit after the hold; a routed quote with a negative prompt and no model of the capability that takes one answers
+  `no_model_available` (naming it would mean replacing `route_model`); region edits' words are capped at 1000 code points (0126), not in UTF-16 units; `creative_regions_problem`
+  still names an unknown field inside a region; Film's narration line checks one sample.
+- **Before you apply (enforced).** Run Actions -> Probe models with `--sync` FROM A REF THAT CONTAINS 0218 (merge first, then sync from
+  main). The file refuses to apply while `model_registry` has rows and none states `takes_negative_prompt`. A later sync from an older ref
+  removes the key again; every negative prompt is then refused (never dropped) until a sync from a current ref.
+- **Drift guard and end state.** Live bodies must be 0208's (`creative_params_problem` `7ccde072309a637d9b07e59f1be45d20`,
+  `creative_price` `f61aaddd5686045961addd6f14a02c32`) and 0171's (`film_price` `5de6c9bb2a74079e2078cad2d91b3c34`), or this file's
+  (`cb7ad6cd459f31259445bedd1a4a0c88`, `59c5c289009a874af043c534b29934ee`, `3c22f87be736c073d17d93e040e914e1`); 0208 must be applied.
+  Where stream S10's 0224 was applied first (0208's `creative_price` plus its one dated-price line, `d5bc7c5ef1c3d823ece05b9d00274042`),
+  the file creates its own body plus that line (`ea2b58e88fe34ae18b261e5a0fbef435`, by EXECUTE), and its rollback puts 0208's body plus
+  the line back. The base is read from a durable fact (`credits_per_unit_now(text)` exists), never a session setting, so a
+  statement-by-statement run ends in the same place; any other body is refused. The rollback asserts its own end state too. The last block asserts
+  the three bodies, no API role grant, the pinned search_path, the volatility, every guard of `creative_price`, and that an unknown key
+  never comes back in the refusal. Apply as ONE transaction.
+- **Order.** 0208's and 0171's replays and rollbacks refuse 0218's bodies: run `docs/sql/rollback_0218_creative_prompt_limits.sql`
+  first (it puts the three bodies back byte for byte). The lab: `sec_db.take_off_0218`, called by `take_off_0208` and `take_off_0171`;
+  `rollback_0208_body` (and so `rollback_0159_body`) starts with 0218's rollback where 0218 is on; `ON_0156`, `ON_0139` and `ON_0124`
+  list it right after 0208, so every sequence that leaves 0208 out leaves it out too.
+- **Tests.** `tests/test_creative_prompt_limits_migration.py` (the hunks, the count is the worker's, the hashes, the rollback, the lab
+  chain, every synced row states a limit), `tests/test_negative_prompt_wiring.py` (the flag is what each adapter sends),
+  `tests/security/test_sec_creative_prompt_limits.py` (the Studio's create and quote, the real rows, Film's lines, the file on a scratch
+  database), and `tests/security/test_sec_breach_s9_prompt_limits.py` (MCP: the limit, the boundary, a stored quote after the limit was
+  lowered, the unknown key never echoed).
+
+## Retire gemini-omni-1.1-flash (0222)
+
+0222 (`0222_retire_gemini_omni_1_1.sql`, number from Atlas, stream S10) sets `model_registry.availability = 'disabled'` for
+`gemini-omni-1.1-flash`. It writes nothing else.
+
+- **Why.** Google's deprecations page (read 2026-11-22; S10's `docs/studio/S10_GOOGLE_MODELS.md`, PR #917) says this endpoint is routed to
+  `gemini-omni-1.2-flash` from 2026-12-03 and billed at 1.2's rates. Selling "Omni 1.1" after that would be a substitute the vendor
+  makes silently (CLAUDE.md rule 4).
+- **Why not just the shutdown date.** The registry's `shutdown.on` (2026-12-03) already stops the sale that day (0125). But the
+  schema keeps it the vendor's date, never ours. `disabled` is the state nothing automatic undoes: every open migration refuses
+  to touch it, the registry sync skips it, `sellable_models` and `creative_price` never offer it, and an operator preview needs
+  `hidden`. A person can still move it: the owner's rollback, or a platform admin on the model board (audited as
+  `model.availability`). Neither can sell it while its `terms_gate` is set.
+- **Not added.** `gemini-omni-1.2-flash` waits for the owner's terms decisions and a real probe.
+- **Before the sync.** A missing row is only a NOTICE; apply the file again after the registry sync.
+- **Undo.** `docs/sql/rollback_0222_retire_gemini_omni_1_1.sql` (owner-applied) sets the row back to `hidden`. That is still not sold.
+- **Not covered.** The queue worker does not re-check availability before it submits a job (a follow-up). None can be queued on
+  this model today, because it is terms-gated and not a preview; the file names any job that is not finished.
+- **Tests.** `tests/test_retire_omni_1_1_migration.py`, `tests/security/test_sec_retire_omni_1_1.py`.
+
+## Film Studio: the sweep runs without the worker, and every run is recorded (0212)
+
+0212 (`0212_film_sweep.sql`, provisional number; `docs/studio/S2_GAPS.md` also pencils 0212 in for the archive branch, and
+whichever merges second renumbers) closes switch-on gate G2 (`docs/FILM_STUDIO.md`). Before it, 0171's `film_expire_segments` ran
+only on a thread of `tools/film_worker.py`: no worker, no sweep, and no record that one ever ran. It changes no existing function,
+table or grant; `film_expire_segments` is called, never replaced. It spends nothing.
+
+- **The record.** `film_sweep_runs`: one row per runner (`pg_cron`, `server`, `worker`, and `actions`, which nothing schedules any
+  more); `last_at` / `last_settled` for the last completed sweep, `last_error` / `last_error_at` (a SQLSTATE only, never a
+  message) for the last failed one. RLS on, no policy; no API role writes it, the service role reads it.
+- **The sweep.** `film_sweep(runner)` (service role only): `film_expire_segments()`, then the record. `{ok:true, settled, at}`, or
+  `{ok:false, error, at}` when the sweep itself failed. It answers instead of raising because a raise would roll the record of the
+  failure back with it; every caller treats `ok:false` as a failure. An unknown runner is refused (22023 `unknown_runner`).
+- **What is not recorded.** PL/pgSQL's `when others` does not catch `query_canceled` (57014: a statement timeout, PostgREST's
+  included) or `assert_failure`. Such a call raises and records nothing: the service logs it, pg_cron marks the run failed, and
+  `overdue` trips once the last completed sweep is older than the line. `last_at` is "the last sweep that completed", not "every
+  attempt". A bounded per-pass sweep is the follow-up G2b (`docs/studio/S2_GAPS.md`), open.
+- **The measurement.** `film_sweep_status()` (service role only; counts and times, never an id):
+  `{runners: {worker|actions|pg_cron|server: {last_at, last_settled, last_error, last_error_at} | null}, last_at, open_segments,
+  stuck_segments, oldest_stuck_minutes, overdue_after_minutes: 30, overdue, at}`. `stuck_segments` counts open segments already
+  past 0171's settle point, from 0171's own `film_money_limits()` (a hold no longer open, queued past `unclaimed_hours`, past
+  deadline + `grace_hours`); a sweep that "completes" while 0171 skips such a segment is not a settled segment (Breach on 0212).
+  `overdue` is true when a segment has been stuck longer than the line, or one is open and no runner completed a sweep within it;
+  **null when nothing was ever recorded and nothing is stuck** (unknown is not fine); false otherwise. The line (30 minutes) is
+  declared once in the function and returned as `overdue_after_minutes`.
+- **Who sweeps.** Any one is enough, several at once are safe (the sweep takes rows `for update skip locked`; lab test: two at the
+  same moment settle a segment once):
+  - **pg_cron, the primary**: job `nightshift-film-sweep`, every 5 minutes, runner `pg_cron`, where pg_cron is installed
+    (unscheduled first, so a replay leaves one). With pg_cron present a schedule that did not land fails the file, and the end
+    state asserts the job;
+  - **the film-sweep service, the fallback**: `deploy/docker-compose.yml` service `film-sweep` (the worker image,
+    `tools/film_sweep.py --loop`, a pass every 300 s, runner `server`, stops on SIGTERM), the service key from the worker env
+    file. Switched by `NIGHTSHIFT_FILM_SWEEP=on` (a repository variable that rides in the worker section, so it needs
+    `NIGHTSHIFT_WORKER=on`), **independent of `NIGHTSHIFT_FILM_WORKER`**: the sweep runs with the film worker off;
+  - the film worker's own thread (runner `worker`), while it runs.
+- **Actions does not sweep.** A 10-minute schedule would cost about 4,300 runner-minutes a month on a private repository.
+  `.github/workflows/film_sweep_watchdog.yml` runs `tools/film_sweep.py --check` at minute 17 of every hour and only READS
+  `film_sweep_status()`: red with `::error::` (stuck_segments, oldest_stuck_minutes) when `overdue` is true or the status cannot be
+  read; green with a `::notice::` when it is false or unknown; one neutral `::notice title=0212 not applied::` before 0212 is
+  applied; a `::warning::` when its secrets are unset.
+- **pg_cron and a failed sweep.** pg_cron marks a run succeeded whenever its command returns, and `film_sweep` returns `ok:false`,
+  so the job's command raises on it (`'film_sweep failed with SQLSTATE <code>'` cast to integer): the run shows as failed in
+  `cron.job_run_details` with the SQLSTATE in its message. The raise rolls back `film_sweep`'s own `last_error` row, so for the
+  `pg_cron` runner the failure is read from `cron.job_run_details`.
+- **pg_cron is not installed on the live project**, so applying 0212 there prints a NOTICE that says so and creates no job. To turn
+  the primary schedule on, the owner enables pg_cron in the Supabase dashboard (**Database -> Extensions -> pg_cron**), then
+  applies 0212 again, or runs this once in the SQL editor (the same command 0212 schedules; a bare `film_sweep('pg_cron')` would
+  let pg_cron mark a failed sweep succeeded):
+  `select cron.schedule('nightshift-film-sweep', '*/5 * * * *', 'select case when (r ->> ''ok'')::boolean then 1 else (''film_sweep failed with SQLSTATE '' || coalesce(r ->> ''error'', ''none''))::integer end from (select public.film_sweep(''pg_cron'') as r) s');`
+- **Owner steps.** Apply 0212. Then either enable pg_cron as above, or set the repository variable `NIGHTSHIFT_FILM_SWEEP=on`
+  (with `NIGHTSHIFT_WORKER=on`) and deploy, or both. Within about 5 minutes `select public.film_sweep_status();` shows `pg_cron` or
+  `server` with a `last_at`. The watchdog uses the `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` Actions secrets that
+  operator_alerts.yml already uses.
+- **Without it.** The watchdog says "0212 not applied" and stays green; the film-sweep service logs that 0212 is missing on every
+  pass and sweeps nothing (it never sweeps unrecorded); the worker calls `film_expire_segments` directly, unrecorded, and says so
+  once.
+- **Is it working?** The verify block at the bottom of the file, then `select public.film_sweep_status();` and, if pg_cron is on,
+  `select jobname, schedule, command from cron.job where jobname = 'nightshift-film-sweep';`.
+- **Undo.** `docs/sql/rollback_0212_film_sweep.sql` (owner-applied): unschedules the job, drops the two functions and the table
+  (the record is lost; no money is), and leaves `film_expire_segments`. Refused while either body is not 0212's; if pg_cron's
+  unschedule fails it fails too and changes nothing (no job is left calling a dropped function). 0212 also refuses to apply over a
+  `film_sweep_runs` of another shape (columns, the SQLSTATE check, the runner check). Set `NIGHTSHIFT_FILM_SWEEP` off first, or
+  the service logs a missing function every 5 minutes; the watchdog goes back to "0212 not applied".
+## Creative jobs: members read named columns, never a worker id (0225, provisional)
+
+0225 (`0225_creative_jobs_member_columns.sql`) closes ledger BR-0036-01, BR-0036-02 and BR-S-031 (all low).
+
+- **Grant.** `authenticated` loses 0036's SELECT on the whole of `creative_jobs` and gets SELECT on 38 named columns: every column
+  except `worker_id` (the worker's host name and process id by default) and `provider_task_id` (the vendor's task id, which 0171
+  already withholds on `film_takes`). `anon` holds nothing. A guard stops the file when the table has a column it does not list
+  (or lacks one it lists): a new column is decided on deliberately. A member's `select *`, a whole-row reference or either
+  withheld column answers 42501.
+- **Readers checked** (the file's header lists them): the Command Center's `JOB_COLUMNS` reads, `jobDurations` and the workflow
+  step read; 0037's `creative_economics` view; 0072's `caption_tracks_select` policy. None reads a withheld column. The worker,
+  the operator bot and the showcase export use the service key, whose table grant is unchanged.
+- **History redaction (BR-0036-02).** Rows written before 0215 carry `detail.worker` in `creative_job_events` and `film_events`.
+  Each such row's `worker` key becomes `worker_ref = left(md5(worker), 12)`, the reference 0215 writes on new rows. As 0088 did,
+  the append-only trigger is disabled for the update and enabled again in the same transaction; the file counts and checksums the
+  rows and stops if anything other than that key changed. Idempotent: a second run finds nothing.
+- **Requires** 0036, 0166. Meant to follow 0215; applied earlier it says so (NOTICE), and running it again after 0215 redacts
+  what the old functions wrote in between.
+- Lab: `tests/security/test_sec_worker_identity_reads.py`. Rollback: `docs/sql/rollback_0225_creative_jobs_member_columns.sql`
+  restores the table grant only; the redaction is not undone (the worker ids are not stored anywhere else).
+
+## The operator's own assistant may use the Studio's web models; no ByteDance model for any assistant (0219)
+
+0219 (`0219_oauth_creative_operator_models.sql`) lets a connected assistant (0191) in the operator's own workspace generate with the
+models the Studio sells on the web, for first-party marketing samples made by the owner through our own MCP connection (S9,
+`docs/studio/S9_MCP_CREATIVE.md`, decision of 2026-11-22). Every other workspace gets 0191/0192's answers.
+
+- **Who.** `oauth_creative_operator_org(org)` is `credits_exempt(org)`, which is exactly `org = default_org_id()` (0020), under a name
+  that says what is asked. Not callable by any API role.
+- **The judgement.** `oauth_creative_org_model_state(org, capability, model)`, shared by the list, the quote and the create:
+  - a ByteDance / BytePlus model (`oauth_creative_bytedance`: id `seedance` / `seedream`, provider `bytedance` / `byteplus`, adapter
+    `video.seedance*` / `image.seedream*`, or the vendor's model id) is `not_offered` for every workspace, the operator's included:
+    BytePlus's service terms §4.2.3 forbid re-integrating its video API into an AI content-creation tool (`docs/FILM_STUDIO.md`);
+    ByteDance models stay hidden on every surface, the web Studio included, until a terms review says otherwise (BytePlus service
+    terms §4.2.3);
+  - otherwise 0191's `oauth_creative_model_state(capability, model)`, called unchanged (its body is guarded, not replaced);
+  - only in the operator's workspace, where that answer is `not_offered`: 0191's gates again without the two third-party ones
+    (`spec.mcp_oauth_exposure` and the `mcp` surface). Still required: one of the API's capabilities (never captions), no
+    `blocked_countries`, no rights acknowledgement (`acknowledgement_required`), the owner's switch (`model_temporarily_off`), and on
+    sale in the Studio (`sellable_models(cap, 'web')`). That is `ok_operator`.
+- **The list.** The operator's workspace lists from `sellable_models(cap, 'web')`; every model carries `operator_only` (true only for a
+  model reached by the operator route, with `availability_note` "Operator workspace only (first-party use)."). No price, no terms
+  notes, as before.
+- **The record.** `exposure text not null default 'mcp' check (exposure in ('mcp', 'operator'))` on `oauth_creative_quotes` and
+  `oauth_creative_jobs` (additive; every existing row is `mcp`). The quote stores it (an operator quote also answers
+  `operator_only: true`); create asks the judgement again and refuses a quote whose route no longer holds (409
+  `quote_exposure_changed`, nothing held); the job row and the `creative.generate` audit row record it. Create still runs exactly the
+  quoted capability, model, params and credits.
+- **Replaces** `oauth_creative_models` (0192's, `beafb530…` → `3c19fec2…`), `oauth_creative_quote` (0192's, `e3340606…` →
+  `13c96006…`) and `oauth_creative_create` (0191's, `527ce668…` → `86e36ace…`), each with marked hunks, grants unchanged (anon only).
+  Guards `oauth_creative_model_state` at 0191's `45811a3b…`. Ends with `notify pgrst`.
+- **Registry.** `seedance-1.5-pro` becomes `api_exposure: web_only` in `schemas/model_registry.json` (the registry sync applies it;
+  the migration writes no model data), and `modules/model_registry.py` refuses any ByteDance model that is not `web_only` or has
+  `mcp_oauth_exposure`.
+- **Without it.** Everything works as under 0192; the operator's assistant sees only the models switched on for assistants.
+- **Replay.** `create or replace` plus `if not exists`: a replay changes nothing. Replaying 0191 or 0192 over it is refused by 0192's
+  guard (or, for 0191, silently restores 0191's create): apply this file's rollback first, re-run, then 0219 again.
+- **Number.** 0219, assigned by the S9 lead. Apply order 0208 -> 0218 -> 0219 -> 0224. Needs 0191, 0192 and 0218 (its guard reads
+  0218's `prompt_too_long` in `creative_price`); replaces nothing 0208 or 0218 replaces.
+- **Undo.** `docs/sql/rollback_0219_oauth_creative_operator_models.sql` (owner-applied): refuses a door that is not 0219's, puts
+  0192's two and 0191's create back verbatim, drops the three helpers, keeps the exposure columns (the record). An open operator
+  quote is then refused at create by 0191's judgement.
+- **Tests.** `tests/test_oauth_creative_operator_models_migration.py`, `tests/test_no_bytedance_assistant.py`,
+  `tests/security/test_sec_oauth_creative_operator.py` (a real PostgreSQL), `command-center/tests/mcp-oauth-creative.test.ts`.
+
+## Owner model terms acceptance (0227)
+
+0227 (`0227_owner_model_terms_acceptance.sql`) adds an owner-only approval for a model's exact vendor terms gate.
+Applying it leaves existing model rows untouched. Owners confirm the model ID and use the existing availability control
+to offer a model after approval. The probe and pricing requirements still apply. ByteDance terms cannot be approved.
+
+The registry preserves approvals for matching gates. A changed gate on a model with an earlier approval hides the model
+if it is on sale. Revoking an approval hides it if it is on sale and restores the recorded gate when there is no newer gate.
+The audit allow-list adds `model.terms_accept` and `model.terms_revoke`.
+
+Apply as one transaction after 0018 (platform role), 0035 (registry), 0107 (operator MFA) and 0145 (audit allow-list).
+The owner-applied rollback is `docs/sql/rollback_0227_owner_model_terms_acceptance.sql`.
+## One storyboard plan per film, its turns reserved when it begins (0232, provisional)
+
+0232 (`0232_ai_chat_film_plan_leases.sql`) closes Breach BR-FILM-01/02/03 on #953. 0211's lease is per conversation, so two
+conversations planning one film (one person's racing presses, two editors, the chat's draft and the film editor's button) both
+ran, and the up-front cap check was a read that reserved nothing, so two plans at the cap both started and the second stopped
+halfway with its turns spent. Its fix round closes Breach BR-LEASE-01/02/03 on 0232 itself (Sentinel's list).
+
+- **`ai_chat_film_plan_leases`**: one row per film (which conversation and 0211 attempt plans it, `reserved` 1 to 15, `taken`,
+  `released`, running | failed | done, the same `expires_at` as 0211's lease). RLS on, an author-only SELECT policy as a second
+  wall, no grant to any API role. A partial unique index keeps one running film plan per conversation; full indexes on
+  `session_id` and `org_id` (the cascading keys); the end state asserts its columns and indexes.
+- **`ai_chat_film_plan_begin(session, film, at_most)`** (new, `authenticated`): called by both routes right after 0211's
+  `ai_chat_plan_begin` and before the first turn. The caller is the conversation's author, an editor with a seat
+  (`is_org_spender`, else `not_a_member`); the film of the conversation's own workspace (any channel: save_film may move it; else
+  `film_not_found`) and one a plan could write into (editable, not archived, no scene; else `film_not_plannable`, NS409); 0211's
+  lease running (else `plan_not_current`). Another running plan of the film: `plan_running` (detail: its end). The same attempt
+  asking again gets the reservation it holds. `at_most` is bounded by the film: `ai_chat_film_plan_max_turns(target_seconds)` =
+  `least(15, 1 + 2 x ceil(t / 24))` (60 s 7, 90 s 9, 180 s and longer 15); above it `plan_too_long` (NS409, "at most N turns for
+  this film": the length changed while the plan was set up; the routes answer 409 `plan_too_long` with "check again"), never cut.
+  Then, under the workspace's advisory lock (`ai_chat_reserve_turn`'s) and last the person's, on CHARGED numbers in a turn's
+  order: `chat_plan_required`, `chat_daily_cap` (used=N limit=M), and when short of `at_most`: `chat_reserved` (used=N reserved=R
+  limit=M until=T scope=workspace|trial|person) if it would fit once the other holds end, else `plan_over_cap` (left=N needed=M
+  scope=workspace|trial|person). Nothing is written by a refusal. The platform's global limit is not reserved.
+- **A new function, not a new argument on `ai_chat_plan_begin`**: a new argument is a new signature (two PostgREST overloads, or
+  the old one dropped under a running app). Riding on 0211's attempt lets 0211's own `plan_end` close both with one added
+  statement.
+- **"Used" means charged.** `ai_chat_used` and `ai_chat_trial_left` keep 0199's bodies. What running plans hold is
+  `ai_chat_reserved(org)` (internal; a lease counts only while running, unexpired, with something left, and while its author is
+  still an editor or above of the workspace, or the workspace is the exempt one, where every running lease counts), with
+  `ai_chat_reserved_until(org)`, `ai_chat_reserved_by(user)` and `ai_chat_reserved_by_until(user)`.
+- **Three bodies replaced** (md5 guard: the earlier body or 0232's own; a body 0226 replaces is refused with "apply 0226 first",
+  anything else as "an unknown body ... changed by hand? compare with 0226 before applying"):
+  `ai_chat_reserve_turn` e105fa93… (0226) -> 3a54f4b6… (a turn of a conversation whose film plan runs is taken out of its
+  reservation before the caps are read, so it is counted once; a turn that finds the rest held is `chat_reserved`; the person's
+  limit, held only by their own storyboard, is `chat_reserved` scope=person with `ai_chat_reserved_by_until`, and charged at it
+  stays `chat_daily_cap`; the answer adds `reserved`), `ai_chat_plan_end` 4df6a1c4… (0226) -> 71c2feb9… (the
+  film lease of the attempt ends with it; `released` = what was not taken), `ai_chat_quota` 7c17f974… (0199) -> 09b69b04… (adds
+  `reserved` and `reserved_until`; `used` stays charged). Relied on unchanged and guarded: `ai_chat_plan_session` 75c67929…,
+  `ai_chat_plan_begin` 2002d73e… (0226), `ai_chat_plan_state` c2aede96… (0211).
+- **Release.** At `plan_end`, done or failed. At expiry, at once: an expired lease is not counted, so a crashed plan's unused
+  turns come back without anything being run; the next film begin in the workspace sweeps it (failed / expired, `released`) and
+  closes its own pending calls as `vendor_error` with unknown tokens (0211's rule: the vendor may have been paid, they stay counted).
+- **Locks**, in one order everywhere: the workspace's advisory lock, the conversation's row, 0211's lease, the film lease, calls
+  (another transaction's lease or call SKIP LOCKED), and the person's advisory lock last. `ai_chat_reserve_turn` now locks the
+  conversation's row right after the workspace's lock, because `plan_end` takes the conversation and then the film lease.
+- **Known, not closed** (0232's header, docs/studio/NIGHTSHIFT_AI.md): a forgiven plan turn goes to the workspace's pool (F); the
+  chat's stored-storyboard save takes no film lease (G); an expired lease skipped by the SKIP LOCKED sweep and then overwritten
+  keeps its pending calls pending (I); a person's holds across films are bounded only by their own daily limit.
+- **The app** degrades honestly: before 0232 the function is missing (PGRST202 / 42883) and both routes plan as with #953 (the
+  per-person yield, the read-only cap check), the film route's answer claims no `reserved`, and `ai_chat_quota` has no `reserved`
+  (read as none held). The prechecks subtract `reserved` from what is left. The panel shows the held part in the meter, says
+  `chat_reserved` with its time (Retry, no plans link), and `plan_over_cap` on the trial with a plan as its remedy (en / ru / uz,
+  never "24 hours" for a hold). `film_not_plannable` reads as `film_not_editable`.
+- **No backslash** in the file or its rollback: `ai_chat_reserve_turn`'s two `E''` lists go through EXECUTE with a token, as in
+  0226; the fold is `regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')`.
+- **Publishing and privacy**: untouched (CLAUDE.md rule 2). A lease spends no credit, starts and publishes nothing.
+- **Replay.** The file replays onto itself. Re-running 0199 or 0211 applies silently and puts the older bodies back (apply 0226
+  and then 0232 again after). Re-running 0226 fails loudly (its guard refuses 0232's `ai_chat_reserve_turn` and `ai_chat_plan_end`):
+  take 0232 out with its rollback first, then 0226, then 0232. The lab's `take_off_0226` takes 0232 off first and `put_back_0226`
+  puts it back (`tests/security/test_sec_film_lease_0232.py`).
+- **Requires** 0166 (films, `film_is_editable`, `film_scenes`), 0199, 0211, 0215 (`is_org_spender`) and 0226.
+- **Undo.** `docs/sql/rollback_0232_ai_chat_film_plan_leases.sql` (owner-applied): the three earlier bodies back verbatim with
+  their grants; the new function, the five helpers and the table dropped (which plans held which film; it references films, so a
+  kept one would stop 0166's rollback, and nothing else depends on it). Plans running at that moment lose their lease and
+  reservation at once. Turns, calls and conversations are 0199's and stay.
+
+## Only a member spends a workspace's credits, on every path (0226, provisional)
+
+0226 (`0226_org_spender_everywhere.sql`) applies the owner's decision of 22 Nov, which 0215 applied to the film paths, to every other
+path that spends a workspace's credits. 0043's `accessible_org_ids` makes a platform owner or admin an admin of every organization;
+that stays read-only support access. Spending takes a seat in `org_members` (0215's `is_org_spender(org, role)`); in the exempt
+organization, whose credits are the platform's own, a platform owner or admin may, as before. A read-only check before this file
+found no non-member staff activity on any of these paths in production.
+
+- **Twenty-eight bodies, one marked hunk each, nothing else changed** (md5 guard: the earlier body or 0226's own). Sixteen spend paths
+  ask `is_org_spender` right after their own who-may-call check, with the role they already asked of a member, and refuse
+  `not_a_member` (NS400; `api_err` 403 for the API and connected apps) before anything is counted, priced, held or written:
+  `reserve_credits` (admin; the platform's own caller is still trusted), `create_creative_job` (any member), `start_workflow_run`
+  and `advance_workflow_run` (editor), `approve_storyboard`, `request_scene_regenerate`, `request_repurpose`,
+  `start_series_episode` (admin), the paid four-argument `request_editor_export`, `request_brand_scan`, `request_character_swap`,
+  `request_download` (editor; its exempt organization is not asked, as it has no platform-admin rule there),
+  `render_jobs_payment_guard` (a signed-in browser's row, admin), `create_api_key` (admin; `create_scoped_api_key` calls it first),
+  and at use time `api_begin` (the key's maker) and `oauth_ctx` (the connected app's person), both before the request is counted.
+- **Row locks.** Two paths take a row lock first, to ask who may call: `approve_storyboard` (`storyboard_lock_for_runner`'s FOR
+  UPDATE on the storyboard) and the paid `request_editor_export` (0054's FOR UPDATE on the project). The refusal is an exception,
+  so it aborts the transaction: the lock goes with it and nothing persists.
+- **The API doors** (`api_begin`, `oauth_ctx`) ask `is_org_spender` first, so a seated member pays one index probe and passes;
+  `is_org_member` is asked only to tell a refusal from the old one. The check sits in its own `begin … exception when others`
+  block (an unexpected error answers `internal_error` 500, like the block after it, never a raw SQL error), before the rate
+  counter.
+- **The confirmer** (Breach 0226-1). `workflow_confirmer_may_spend` (0074), which a workflow's later step asks of the member who
+  pressed Run now, answered yes from the platform role in every organization: a platform admin with only a viewer seat kept spending
+  on later steps. Its non-exempt branch now asks only for a seat of editor or above (0074's platform arm and its dead
+  `p_org = default_org_id()` arm go); the exempt branch keeps its platform owner or admin arm. Such a step stops with
+  `confirmation_revoked` and holds nothing.
+- **The owner's five** (27 Nov). `ai_chat_start` and `ai_chat_reserve_turn` (Nightshift AI: the workspace's trial and daily cap)
+  ask `is_org_spender(org, 'editor')` before the cap or the trial is read or counted; `set_api_key_access`, `set_api_key_limit`
+  and `api_activate` ask `is_org_spender(org, 'admin')` before anything is written. A platform owner or admin without a seat no
+  longer chats on a customer's trial, widens a key or accepts the API terms. The chat route and the Developer console name the
+  refusal (en / ru / uz, `tests/not-a-member-chat-api.test.ts`). `api_set_monthly_limit` (the workspace's own API limit) was not in
+  the owner's list and is unchanged.
+- **Round three** (owner and Atlas, 27 Nov). Nightshift AI's plan step (0211): `ai_chat_plan_session` (the helper both plan calls
+  open with, after its row lock on the conversation), `ai_chat_plan_begin` and `ai_chat_plan_end` ask `is_org_spender(org,
+  'editor')`: a refused call writes no lease and closes no call. `ai_chat_plan_state` is a stable read that moves no counter:
+  unchanged. `api_set_monthly_limit` (the workspace's API limit) and `oauth_decide_authorization` (a connected app's consent, the
+  counterpart of `create_api_key`; it answers `{ok: false, error: not_a_member}`, its own refusal shape, after taking the pending
+  request as every answer does) ask `is_org_spender(org, 'admin')`. Platform staff may restrict, never widen: `cancel_workflow_run`
+  stays open to them and now writes its `workflow.cancel` audit row (the actor, the run's organization) in the database for every
+  caller (the route no longer writes a second one); `revoke_api_key` already recorded `revoked_by` and its `api_key.revoke` row
+  and is unchanged.
+- **No backslash** in the file or its rollback (an apply tool can rewrite escape sequences): the md5 fold is
+  `regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')`, which the lab compares with the `\s+` shorthand on every body. The two
+  earlier bodies that hold a backslash, at three sites (`request_brand_scan`'s position test, `ai_chat_reserve_turn`'s two `E''`
+  character lists), are written as an EXECUTE whose backslashes are a token that `replace()` turns back into `chr(92)`: each source, and its md5, is
+  the earlier text plus the hunk.
+- **Refused as before**: a member of another organization, a viewer where an editor is asked, a key whose maker is no admin at all
+  (`key_owner_not_admin`), a connection whose person lost access (`workspace_access_lost`). The new check never answers first.
+- **Covered without a body of their own**: every API endpoint (through `api_begin`) and MCP tool (through `oauth_ctx`);
+  `request_reply_draft` already asks `inbox_real_member`. Free paths (the free editor exports, `request_series_plan`) and every
+  quote are not asked.
+- **Accepted, not changed** (DB review): a `not_a_member` answer of `api_begin` / `oauth_ctx` is not logged through `api_finish`
+  (L4: the request context is not built yet, as for `api_not_activated`), and the review's I1, both left as they are.
+- **The app** reads `not_a_member` as its own word (403) in each path's map, with en / ru / uz copy (`tests/not-a-member.test.ts`):
+  the run's hold, downloads, storyboard approval, scene repair, repurpose, series start, paid export, brand scan, character swap,
+  generations and workflows, the Developer console's key creation, the API spec and the connected assistant's sentence.
+- **Publishing and privacy**: untouched (CLAUDE.md rule 2). No browser path gains anything; each may only refuse more.
+- **Replay.** The file replays onto itself. Any earlier file that defines one of these twenty-eight functions restores its older body
+  when it is re-run, unless it carries an md5 guard that refuses a body it was not written on. Measured on the lab with 0226 applied
+  (`tests/security/test_sec_org_spender_0226.py` pins both lists): re-running 0120, 0122, 0129, 0132, 0133, 0136, 0137, 0147, 0174
+  or 0192 fails loudly (take 0226, and whatever else sits on that file, out first), and so does 0020 on a database that holds
+  ledger rows of a later kind; re-running 0030, 0031, 0036, 0040, 0041, 0042, 0057, 0060, 0062, 0070, 0073, 0074, 0075, 0076, 0080,
+  0085, 0093, 0094, 0111, 0199 or 0211 applies silently and puts an older body back (apply 0226 again after).
+- **Requires** 0215 (`is_org_spender`) and the files above.
+- **Undo.** `docs/sql/rollback_0226_org_spender_everywhere.sql` (owner-applied): the twenty-eight earlier bodies back, verbatim, with
+  their grants. It adds nothing else, so nothing else is undone.
+
+## Dated credit prices (0224)
+
+0224 (`0224_dated_credit_price.sql`) lets a credit price change at an exact moment, so our price rises when a vendor's does, not
+when someone remembers (owner decision D7, 2026-11-22). By itself it changes no quote: the table starts empty and no price is
+inserted. Prices are the owner's. Apply order: 0208, then 0218, then 0224.
+
+- **`credit_price_schedule`** (unit, credits_per_unit, effective_at, reason, created_by, created_at). Append-only: update, delete
+  and truncate are refused by trigger, so a mistake is corrected by a new row (the same `effective_at`: the later row wins).
+  `credits_per_unit > 0`, never NaN or Infinity, and never below a tenth of the rate in force (a slipped decimal point: 0.0000004
+  for 0.4 would quote 0 credits; a cut that deep is a list-price decision, made before scheduling). `created_by` / `created_at`
+  are stamped by the database. RLS on, no policy, no privilege for anon,
+  authenticated or service_role: written in the SQL editor only. A row is accepted only for a model's credit unit (or a variant of
+  it) that already has a `credit_prices` row. Refused, each with the reason:
+  - any other unit (job_minimum, video_minute, downloads, reply_draft …), because nothing reads a dated price for it;
+  - the **base** unit of a model sold by variant (`pricing.variants.by` quality, image_size, upscale_target, audio or
+    resolution_audio, or resolution on a model that pins a `default_resolution`: the same test `creative_price` uses). Such a model
+    is quoted at `<credit_unit>_<variant>`, so a dated base row would change no quote. Schedule each variant unit instead.
+- **`credits_per_unit_now(unit)`**: the latest row with `effective_at <= now()`, else `credit_prices.credits_per_unit`, else null
+  (never 0). No API role may call it.
+- **`credit_prices_dated_guard`** (BEFORE INSERT OR UPDATE on `credit_prices`): once a unit has a dated row, in force or pending, a
+  change of its `credits_per_unit` is refused NS428 `dated_price_scheduled`: "add a credit_price_schedule row (effective_at =
+  now()) instead of editing the list price". A margin or note edit is allowed. Deleting the list row is allowed (an admin may take
+  a model off sale; it is then unpriced, never cheaper), and the row comes back only at the rate it had when it was deleted (the
+  unit's newest `credit_price_history` row, which the delete writes): the Credits page's restore does exactly that. A delete and an
+  insert at another rate, in one statement or two, are refused. The Credits
+  page shows that refusal in the owner's language (`dated_price_scheduled` in `lib/i18n/owner-rpc`), through the server route and
+  the direct editor both.
+- **`creative_price`**: 0218's body plus one line, `rate.credits_per_unit := public.credits_per_unit_now(rate.unit);`, right after
+  it reads the `credit_prices` row. The margin, the job minimum and every refusal are unchanged. md5 guard: 0218's
+  `59c5c289009a874af043c534b29934ee` → `ea2b58e88fe34ae18b261e5a0fbef435`, the same body 0218's own 0224 branch writes.
+  A job held before `effective_at` keeps its hold.
+- Lab: `tests/security/test_sec_dated_price_0224.py`; pins: `tests/test_dated_credit_price_migration.py`; registry check:
+  `tests/test_dated_vendor_prices.py`. Rollback: `docs/sql/rollback_0224_dated_credit_price.sql`. It puts 0218's `creative_price`
+  back and drops the reader and the list guard. The table and its rows are kept, and they change no quote afterwards. After an
+  `effective_at` has passed, set `credit_prices` to the rate in force right after rolling back (the guard is gone by then).
+  Applying 0224 again later never lowers a price by itself. While 0224 was off nothing read the schedule (and the tenth rule, which
+  asks 0224's reader, was not asked), so before it is on again:
+  - a unit whose dated row in force differs from its list rate (the list moved while 0224 was off) gets a dated row at the list
+    rate, effective at once, with a NOTICE. If that list rate is below a tenth of the dated one, the file stops and says so: check
+    the list price, or, if it is meant, insert that dated row yourself (accepted while 0224 is off), then apply again;
+  - a pending row below a tenth of the rate it would replace (a slipped decimal point) is kept at the replaced rate by a row at the
+    same moment, with a NOTICE; schedule a deliberate cut again once 0224 is on;
+  - a pending row below the list rate as it is then is kept and named in a NOTICE: read it before its moment.
+- **No backslash in either file.** The live apply path (Supabase MCP `apply_migration`) rewrote backslash escapes in SQL text when
+  0218 went live. The md5 folds use `[[:space:]]+` (the same class as the backslash-s form in Postgres' regular expressions; the lab
+  checks both give one md5 on every function), and `creative_price` (0218's prompt regexes carry backslashes) is built as text with
+  each backslash written `@@0224_BACKSLASH@@`, turned back by `replace(..., chr(92))` and executed. The end state checks the md5.
+- **Not covered** (follow-ups):
+  - `credit_rates()` and `sellable_models()` still show the list rate after a dated row is in force: the catalog's per-unit figure
+    is the earlier rate while the quote the person confirms, and the hold, are the dated one (a CLAUDE.md #5 display gap). One line
+    in each body, in a later migration.
+  - A film's takes are paid from the hold `start_film` made for the whole film, and a film may run up to about 20 hours
+    (`film_money_limits`: the 20-hour deadline plus its grace). A film started just before a rise on a scheduled unit its takes use
+    (an i2v or a voice unit) keeps the earlier rate for every take. D7 (describe) is not a film unit and is unaffected.
+  - `created_by` reads `postgres` for a row written in the SQL editor: it says which database role wrote it, not which person. The
+    `reason` text is the record of who decided and why.
+
+### D7: gemini-3.6-flash doubles on 2027-01-01
+
+Google's paid tier (aistudio.google.com/docs/pricing, read 2026-11-22), per 1M tokens: input $0.75 → $1.50, output (thinking
+included) $3.75 → $7.50. The registry records this as `pricing.changes` on `gemini-3.6-flash`. The Studio's describe tool on that
+model is quoted from `model_gemini_3_6_flash_request`, one request per job. The Studio's Nightshift AI chat (0199) runs on the same
+model but is not charged per turn (plan daily caps only), so nothing here prices it.
+
+The formula (1 credit = 1 US cent, the convention of `docs/sql/prices_2026_10_01.sql`):
+
+    vendor cost per request (credits) = 100 × (T_in × P_in + T_out × P_out) / 1,000,000
+    customer price per request        = max(job_minimum, round_up(credits_per_unit × (1 + margin)))
+
+T_in and T_out are a request's tokens. P_in and P_out are the vendor's prices per 1M tokens. Both P_in and P_out double, so the cost
+doubles whatever the token mix (2 = 1.50/0.75 = 7.50/3.75). So **new credits_per_unit = live credits_per_unit × 2**, with the margin
+unchanged, keeps price/cost exactly as it is today: if the live rate covers today's cost, the new one covers the new cost. The SQL
+below computes the new rate from the live row, pinned to the figure you read, so it does not depend on a number typed into this
+document. `tests/test_dated_vendor_prices.py` fails if the factor written here is ever smaller than the largest to/from ratio in the
+registry, or if the moment is after the vendor's.
+
+**The moment: 2026-12-31T22:00:00Z, two hours before Google's date.** A creative job's hold lives for two hours
+(`creative_jobs.expires_at`, 0036), so a job held just before the vendor's change, and called after it, is already held at the new
+price. Google's page names a date, not a time zone (not verified), and early is the safe side: for two hours a describe costs the
+customer the new price while the vendor still bills the old one. A workflow that is mid-run when that instant passes is refused
+`price_changed` (NS409) on its next step, as on any price change (`create_creative_job` refuses a step priced above the quote the
+person confirmed), and is run again at the new price.
+
+Read the live row first. The note on the row written by `docs/sql/prices_corrections_2026_10_01.sql` says its 0.4 was already
+sized to the 2027 cost of an estimated 1.5K-input + 200-output request: 100 × (1500 × 1.50 + 200 × 7.50) / 10⁶ = 0.375 credits.
+If that is the live row, today's rate already covers the 2027 cost estimate (an estimate: those token counts are not measured), and
+doubling keeps today's margin over cost instead of restoring a lost one. D7 says raise it, so the row below doubles the rate.
+
+Step 2 is safe to run twice and never compounds: it schedules from the rate you read in step 1 (type that figure in place of
+`<RATE_FROM_STEP_1>`; left as it is, the statement does not run), and only when no row is scheduled for that unit at that moment.
+**INSERT 0 1** is the row. **INSERT 0 0** means it is already scheduled, or the live rate is not the one you read: stop, and run
+step 1 again. Do not edit `credit_prices` for this unit afterwards: the list guard refuses it (add a dated row instead).
+
+```sql
+-- 1. Read first: the live rate and margin, and what one describe is sold at today.
+select unit, credits_per_unit, margin, credits_per_unit * (1 + margin) as sold_per_request, note
+  from public.credit_prices where unit = 'model_gemini_3_6_flash_request';
+
+-- 2. The dated rise, from the rate read in step 1. INSERT 0 1 = scheduled; INSERT 0 0 = already scheduled, or the live rate is not
+--    the one you read: stop and re-read.
+insert into public.credit_price_schedule (unit, credits_per_unit, effective_at, reason)
+select cp.unit, cp.credits_per_unit * (1.50 / 0.75), '2026-12-31T22:00:00Z',
+       'D7: Google doubles gemini-3.6-flash on 2027-01-01 (input $0.75->$1.50, output $3.75->$7.50 per 1M tokens; aistudio.google.com/docs/pricing, read 2026-11-22); 2 h early = the hold lifetime'
+  from public.credit_prices cp
+ where cp.unit = 'model_gemini_3_6_flash_request'
+   and cp.credits_per_unit = <RATE_FROM_STEP_1>
+   and not exists (select 1 from public.credit_price_schedule s
+                    where s.unit = cp.unit and s.effective_at = '2026-12-31T22:00:00Z');
+
+-- 3. Check: the list rate, the rate in force now (until 2026-12-31T22:00:00Z the same), and what is scheduled.
+select s.unit, cp.credits_per_unit as list_rate, public.credits_per_unit_now(s.unit) as rate_now,
+       s.credits_per_unit as scheduled_rate, s.effective_at
+  from public.credit_price_schedule s join public.credit_prices cp using (unit)
+ where s.unit = 'model_gemini_3_6_flash_request';
+```
+
+## The country gate reads an allow-list vendor's own list (0230)
+
+0230 (`0230_geo_gate_allow_list.sql`, BR-S6-04 and BR-S6-05 in `docs/security/LEDGER.md`) changes no answer for a model on sale
+today (every Google model carries `blocked_countries`, and 0142 keeps every such model off sale). It closes the database half of
+BR-S6-03; the web half is PR #951.
+
+- **The finding.** Google's terms are an allow-list, but the registry carried only its complement (`blocked_countries` = every ISO
+  code Google does not list), and 0208's `creative_jobs_geo_gate` refused a signed claim only when its code was on that list. A code
+  on neither list (EU, AP, ZZ, any two capital letters) started a job on a Google model (BR-S6-04). Breach then found that 0208's
+  early return, which asks `blocked_countries` alone whether a model has a country list, ran before the allow-list: a row with
+  `available_countries` and no (or an empty) `blocked_countries`, which 0142 lets go on sale, took any code and no claim at all
+  (BR-S6-05).
+- **Registry.** Every `provider = 'google'` row in `schemas/model_registry.json` carries `available_countries`, Google's own list
+  (ISO codes plus XK), equal to `GOOGLE_AVAILABLE_REGIONS` in `command-center/lib/geo/blocked.ts` (`tests/geo-block.test.ts`). The
+  schema adds the optional key; `modules/model_registry.py` refuses it without `blocked_countries`, a code on both lists, and a
+  Google row with `blocked_countries` but no `available_countries`. The registry sync copies it into `spec` unchanged (no change to
+  `sync_rows` or `sync_model_registry`).
+- **The gate.** 0208's body with 0230's lines marked. A model is left unasked only when its spec has no deny-list AND no key
+  `available_countries` (any value; a JSON null fails closed below). 0208's two refusals stay in order: no claim is
+  `country_unverified`, and a code on a non-empty deny-list (or a deny-list that is not an array) is `country_blocked`, asked only of
+  a row that has a deny-list. Then a row whose spec carries `available_countries`, or any `provider = 'google'` row with a country
+  list, refuses a code not on `available_countries` (or a list that is missing or not an array) as NS400 `country_unverified`, the
+  chat gate's word. So a row with an allow-list alone is answered by it. A non-Google deny-list-only model (grounded-image-1.0) and a
+  model with no list are unchanged. No model id is written in the SQL.
+- **Replaces** `creative_jobs_geo_gate()`: 0208's `1715dc38085e3a98cc21ceba95f85d5f` -> 0230's
+  `6a7b6f2b075c4775ee83808932f88bd0`, and checks `geo_claim_country()` is 0208's `6cb8abcd7ab3dff8fb2a4ce33afa58d6`. These are md5s
+  of prosrc with `--` comments cut to the end of the line (chr(10) / chr(13)) and then white space folded with `[[:space:]]+`:
+  folding alone, as 0208's and 0218's guards do, hashes a line of code and the same line swallowed by the comment above it alike
+  (BR-S6-05; those merged guards are not edited). Folded only, as 0208 pins them: gate `71468a6f60d2659cd44199a3c834dc69` ->
+  `6d28388da6b6b927b0da500524fe0325`, claim reader `add85b6752c03be6882a59a0ff8017ba`. Refuses any other body, and refuses without
+  0208. No backslash in the file. Grants unchanged (no API role); the trigger is not recreated.
+- **Owner step: the registry sync** (`python tools/probe_models.py --sync`, which spends nothing) writes `available_countries` into
+  each Google row's spec. It may run before or after applying 0230; syncing first avoids a window in which every job on a Google
+  model is refused `country_unverified` (that window fails closed, and none is on sale). The file raises a NOTICE while an enabled
+  Google row is not yet synced, and its Verify block has a `google_rows_synced` column; both leave out `disabled` rows (removed from
+  the registry file), which the sync never rewrites.
+- **Replay.** `create or replace` on a guarded body: a replay changes nothing. Replaying 0208 over it puts 0208's body back (0208
+  does not guard the gate); apply 0230 again after it (the lab's `put_back_0208` does).
+- **Number.** 0230, assigned by the S6 lead. Needs 0208 and 0036. Independent of 0218, 0219, 0224, 0227 and 0228.
+- **Undo.** `docs/sql/rollback_0230_geo_gate_allow_list.sql` (owner-applied): refuses a gate that is neither 0230's nor 0208's
+  (same fingerprint), puts 0208's body back verbatim and asserts it; keeps `available_countries` in the registry rows (0208's body
+  never reads it). BR-S6-04 and BR-S6-05's gate half are then open again.
+- **Tests.** `tests/test_geo_gate_allow_list_migration.py`, `tests/security/test_sec_geo_allowlist_0230.py` and
+  `tests/security/test_sec_geo_allowlist_0230_breach.py` (a real PostgreSQL; contract `tests/security/sec_geo_allowlist_0230.py`),
+  `command-center/tests/geo-block.test.ts`.
+
+## The Agent Builder draft functions serve platform operators only (0234)
+
+0234 (`0234_agent_drafts_operator_only.sql`, BR-S8-01 in `docs/security/LEDGER.md`) is the database half of the owner's decision of
+28 Nov that the Agent Builder is operators-only until launch; the web half (the page's `guardOperatorPage`, the four routes'
+`requireOperator`) is PR #960. Live on apply: a signed-in person who is not a platform owner or admin can no longer save or delete a
+draft through the database. No draft is deleted, and owners still read what they saved (0130's policies are not touched), but a non-operator can no
+longer delete a draft saved before 0234.
+
+- **The finding.** Both 0130 functions check only sign-in, so any authenticated non-admin saved and deleted drafts straight through
+  PostgREST with the browser key, whatever the web gate said (Breach, in the lab). Revoking EXECUTE from `authenticated` is not the
+  fix: both bind to `auth.uid()`, and the operator's own route calls them with the browser key.
+- **The change.** Both bodies, 0130's verbatim, with one marked check right after the sign-in check: unless
+  `public.is_platform_admin()` (0018; the function the Command Center's `isOperator()` asks) is true, `operator_only` with SQLSTATE
+  42501 (0130's code for `not_authenticated`). NULL is no; an error inside the lookup aborts the call. Refusal order:
+  `not_authenticated` -> `operator_only` -> 0130's own checks. `draftRpcFailure` answers `operator_only` as 403 `forbidden`.
+- **Grants unchanged.** EXECUTE for `authenticated` only, exactly 0130's, stated again and asserted by the end state.
+- **Replaces** `save_agent_workflow_draft(uuid, integer, jsonb)`: 0130's `c5175b042a9118080b0d4f12906c202d` -> 0234's
+  `a95607774a410e65ccdefb1989557946`; `delete_agent_workflow_draft(uuid)`: 0130's `7b72f3679d8e9de439d753738f8b66bc` -> 0234's
+  `5a506ee8e5b1fd93419b2fce831e3093` (0230's fingerprint: `--` comments cut, then white space folded). Folded only, as
+  `rollback_0130` pins them: save `7fe9d1359748e6e311f95678843a6b2e` -> `3ec1e1922060eb771bf57be879d5bfb2`, delete
+  `ef7540b121198f0b79cde9f8975a5c95` -> `2f7e029a513675feeed6aded38622c63`. Refuses any other body, and refuses without 0130 or
+  0018's `is_platform_admin()`. No backslash in the file.
+- **Replay.** The guard accepts 0234's own bodies: a second run writes the same bodies. Replaying 0130 is not possible (it is not
+  idempotent: it stops at its first CREATE TABLE).
+- **`rollback_0130` now refuses** (its guard pins 0130's bodies): apply `rollback_0234` first. The lab's `take_off_0234` /
+  `put_back_0234` (`tests/security/sec_db.py`) do that around the 0130 rollback test.
+- **Number.** 0234, assigned by Atlas (0233 is taken). Needs 0130 and 0018. Independent of 0230.
+- **Undo.** `docs/sql/rollback_0234_agent_drafts_operator_only.sql` (owner-applied): refuses a body that is neither 0234's nor
+  0130's, puts 0130's bodies back verbatim and asserts them and the grants. BR-S8-01 is then open again (the routes still refuse
+  non-operators).
+- **Tests.** `tests/test_agent_drafts_operator_only_migration.py`, `tests/security/test_sec_agent_drafts_operator_only_0234.py` (a
+  real PostgreSQL), `tests/security/test_sec_agent_workflow_drafts.py` (0130's guards, each caller made a platform admin for its
+  rolled-back transaction), `command-center/tests/agent-builder-operator-gate.test.tsx`, `agent-drafts-route.test.ts` and
+  `security-agent-builder-gate-breach.test.tsx`.
+
+## Only a member spends a workspace's credits, on every path (0226, provisional)
+
+0226 (`0226_org_spender_everywhere.sql`) applies the owner's decision of 22 Nov, which 0215 applied to the film paths, to every other
+path that spends a workspace's credits. 0043's `accessible_org_ids` makes a platform owner or admin an admin of every organization;
+that stays read-only support access. Spending takes a seat in `org_members` (0215's `is_org_spender(org, role)`); in the exempt
+organization, whose credits are the platform's own, a platform owner or admin may, as before. A read-only check before this file
+found no non-member staff activity on any of these paths in production.
+
+- **Twenty-eight bodies, one marked hunk each, nothing else changed** (md5 guard: the earlier body or 0226's own). Sixteen spend paths
+  ask `is_org_spender` right after their own who-may-call check, with the role they already asked of a member, and refuse
+  `not_a_member` (NS400; `api_err` 403 for the API and connected apps) before anything is counted, priced, held or written:
+  `reserve_credits` (admin; the platform's own caller is still trusted), `create_creative_job` (any member), `start_workflow_run`
+  and `advance_workflow_run` (editor), `approve_storyboard`, `request_scene_regenerate`, `request_repurpose`,
+  `start_series_episode` (admin), the paid four-argument `request_editor_export`, `request_brand_scan`, `request_character_swap`,
+  `request_download` (editor; its exempt organization is not asked, as it has no platform-admin rule there),
+  `render_jobs_payment_guard` (a signed-in browser's row, admin), `create_api_key` (admin; `create_scoped_api_key` calls it first),
+  and at use time `api_begin` (the key's maker) and `oauth_ctx` (the connected app's person), both before the request is counted.
+- **Row locks.** Two paths take a row lock first, to ask who may call: `approve_storyboard` (`storyboard_lock_for_runner`'s FOR
+  UPDATE on the storyboard) and the paid `request_editor_export` (0054's FOR UPDATE on the project). The refusal is an exception,
+  so it aborts the transaction: the lock goes with it and nothing persists.
+- **The API doors** (`api_begin`, `oauth_ctx`) ask `is_org_spender` first, so a seated member pays one index probe and passes;
+  `is_org_member` is asked only to tell a refusal from the old one. The check sits in its own `begin … exception when others`
+  block (an unexpected error answers `internal_error` 500, like the block after it, never a raw SQL error), before the rate
+  counter.
+- **The confirmer** (Breach 0226-1). `workflow_confirmer_may_spend` (0074), which a workflow's later step asks of the member who
+  pressed Run now, answered yes from the platform role in every organization: a platform admin with only a viewer seat kept spending
+  on later steps. Its non-exempt branch now asks only for a seat of editor or above (0074's platform arm and its dead
+  `p_org = default_org_id()` arm go); the exempt branch keeps its platform owner or admin arm. Such a step stops with
+  `confirmation_revoked` and holds nothing.
+- **The owner's five** (27 Nov). `ai_chat_start` and `ai_chat_reserve_turn` (Nightshift AI: the workspace's trial and daily cap)
+  ask `is_org_spender(org, 'editor')` before the cap or the trial is read or counted; `set_api_key_access`, `set_api_key_limit`
+  and `api_activate` ask `is_org_spender(org, 'admin')` before anything is written. A platform owner or admin without a seat no
+  longer chats on a customer's trial, widens a key or accepts the API terms. The chat route and the Developer console name the
+  refusal (en / ru / uz, `tests/not-a-member-chat-api.test.ts`). `api_set_monthly_limit` (the workspace's own API limit) was not in
+  the owner's list and is unchanged.
+- **Round three** (owner and Atlas, 27 Nov). Nightshift AI's plan step (0211): `ai_chat_plan_session` (the helper both plan calls
+  open with, after its row lock on the conversation), `ai_chat_plan_begin` and `ai_chat_plan_end` ask `is_org_spender(org,
+  'editor')`: a refused call writes no lease and closes no call. `ai_chat_plan_state` is a stable read that moves no counter:
+  unchanged. `api_set_monthly_limit` (the workspace's API limit) and `oauth_decide_authorization` (a connected app's consent, the
+  counterpart of `create_api_key`; it answers `{ok: false, error: not_a_member}`, its own refusal shape, after taking the pending
+  request as every answer does) ask `is_org_spender(org, 'admin')`. Platform staff may restrict, never widen: `cancel_workflow_run`
+  stays open to them and now writes its `workflow.cancel` audit row (the actor, the run's organization) in the database for every
+  caller (the route no longer writes a second one); `revoke_api_key` already recorded `revoked_by` and its `api_key.revoke` row
+  and is unchanged.
+- **No backslash** in the file or its rollback (an apply tool can rewrite escape sequences): the md5 fold is
+  `regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')`, which the lab compares with the `\s+` shorthand on every body. The two
+  earlier bodies that hold a backslash, at three sites (`request_brand_scan`'s position test, `ai_chat_reserve_turn`'s two `E''`
+  character lists), are written as an EXECUTE whose backslashes are a token that `replace()` turns back into `chr(92)`: each source, and its md5, is
+  the earlier text plus the hunk.
+- **Refused as before**: a member of another organization, a viewer where an editor is asked, a key whose maker is no admin at all
+  (`key_owner_not_admin`), a connection whose person lost access (`workspace_access_lost`). The new check never answers first.
+- **Covered without a body of their own**: every API endpoint (through `api_begin`) and MCP tool (through `oauth_ctx`);
+  `request_reply_draft` already asks `inbox_real_member`. Free paths (the free editor exports, `request_series_plan`) and every
+  quote are not asked.
+- **Accepted, not changed** (DB review): a `not_a_member` answer of `api_begin` / `oauth_ctx` is not logged through `api_finish`
+  (L4: the request context is not built yet, as for `api_not_activated`), and the review's I1, both left as they are.
+- **The app** reads `not_a_member` as its own word (403) in each path's map, with en / ru / uz copy (`tests/not-a-member.test.ts`):
+  the run's hold, downloads, storyboard approval, scene repair, repurpose, series start, paid export, brand scan, character swap,
+  generations and workflows, the Developer console's key creation, the API spec and the connected assistant's sentence.
+- **Publishing and privacy**: untouched (CLAUDE.md rule 2). No browser path gains anything; each may only refuse more.
+- **Replay.** The file replays onto itself. Any earlier file that defines one of these twenty-eight functions restores its older body
+  when it is re-run, unless it carries an md5 guard that refuses a body it was not written on. Measured on the lab with 0226 applied
+  (`tests/security/test_sec_org_spender_0226.py` pins both lists): re-running 0120, 0122, 0129, 0132, 0133, 0136, 0137, 0147, 0174
+  or 0192 fails loudly (take 0226, and whatever else sits on that file, out first), and so does 0020 on a database that holds
+  ledger rows of a later kind; re-running 0030, 0031, 0036, 0040, 0041, 0042, 0057, 0060, 0062, 0070, 0073, 0074, 0075, 0076, 0080,
+  0085, 0093, 0094, 0111, 0199 or 0211 applies silently and puts an older body back (apply 0226 again after).
+- **Requires** 0215 (`is_org_spender`) and the files above.
+- **Undo.** `docs/sql/rollback_0226_org_spender_everywhere.sql` (owner-applied): the twenty-eight earlier bodies back, verbatim, with
+  their grants. It adds nothing else, so nothing else is undone.
+
+## Stopping something is recorded, and a workflow run is stopped only by its own rule (0231, provisional)
+
+0231 (`0231_cancel_audit.sql`) closes Breach 0226-R3-1 (BR-0226-31, medium, pre-existing since 0073/0198), 0226-R3-2
+(BR-0226-32, low), both found attacking 0226's "the database records who stopped a run", and 0231-R4-1 (BR-0226-33, medium,
+pre-existing since 0073) and 0231-R4-2 (BR-0226-34, low), found attacking 0231 itself (`docs/security/LEDGER.md`). Four bodies
+are replaced, each with marked 0231 hunks, and one policy is added.
+
+- **`cancel_creative_job`** (0198's body). A job that is a workflow run's step asks an editor of the organization,
+  the rule `cancel_workflow_run` uses: before 0231 any seat (a viewer's) cancelled it, and the run ended at its next advance. Platform
+  staff pass it, as they pass `cancel_workflow_run`'s (they may restrict a customer's run, never widen it). Any other job keeps
+  0036's rule: a viewer still cancels an ordinary job. The refusal (`forbidden`, 42501) comes before the account lock, the job's row
+  lock or anything written.
+- **The record.** Every cancel that happened writes a `creative.cancel` row in `app_audit_log`: the signed-in person (the stamp
+  trigger writes the confirmed e-mail), the job and its organization. A job that had already ended answers as before and writes
+  nothing. `cancel_workflow_run` calls it for the run's running step, so stopping a run writes both rows, by the same person. The
+  creative job route no longer writes its own row (it had no channel, so 0087's policy refused it for every customer).
+- **`cancel_workflow_run`** (0226's body). Its `workflow.cancel` row is written only when the run was running: a call on a run that
+  had already ended answers as before and writes nothing (before, each repeat added a row for a stop that never happened).
+- **A workflow step's key is the run's.** Step N's job is made under `wf:<run>:<N>`, and a key is unique per organization, so a viewer
+  could take a later step's key first and fail the step (`idempotency_conflict`), ending the run. `create_creative_job` (0226's body)
+  now refuses any key beginning `wf:` with NS400 `invalid_idempotency_key` (the detail says to choose another key), unless it is the
+  exact key `workflow_advance_locked` (0192's body) names in the transaction-local setting `nightshift.workflow_step_key` right
+  before its call and clears right after. A browser cannot set that setting: `set_config` is pg_catalog's, which PostgREST does not
+  expose, and every function a browser may call that uses it names a fixed setting. The API and connected apps derive their own
+  keys (`api-...`, `oa-...`), so their callers' keys never reach the refusal. A key such as `wf-...` or `WF:...` is unaffected.
+- **No browser-written cancel row.** A restrictive insert policy, `app_audit_log_no_cancel_rows`, refuses `workflow.cancel` and
+  `creative.cancel` to a browser's own insert. The two functions write as the table's owner, which row security does not ask (the
+  table does not force it), so their rows land; every other action keeps 0087's rule. The actions stay on 0087's list, because
+  `app_audit_log_stamp` checks it for the definer's insert too, and the file refuses to apply when either is missing from it (a
+  later drop would make every cancel fail, swallowed inside `cancel_workflow_run`). No other app code writes either action.
+- **Requires** 0226 (its `create_creative_job` and `cancel_workflow_run`; the guard asks for their md5s), 0192
+  (`workflow_advance_locked`), 0198 (`cancel_creative_job`), 0087.
+- **Bodies** (md5, whitespace runs read as one space; earlier -> 0231): `cancel_creative_job` 2720d62c17ae26bce439a28280964575 (0198)
+  -> c210f8e4684e154d40f7029b5c94b893; `create_creative_job` ab939bb64ef626e30c1438c6030d8801 (0226) ->
+  88c83aa87050731c96ce8a0a5bb28b0a; `workflow_advance_locked` 553dd9f65b62541fd3653ed55288ae46 (0192) ->
+  37fda6dc6caf182483f10314d166579c; `cancel_workflow_run` 427ead0896b4881c0739b944997c6b50 (0226) -> c09c0dbdd8207bab0fc6d3175276fbf2.
+- **Replay** (measured). The file replays onto itself. Re-running 0036, 0060, 0070, 0073, 0074, 0075 or 0083 after it silently puts
+  an older body back (apply 0231 again after); re-running 0174, 0192, 0198 or 0226 fails loudly and changes nothing. Their rollbacks
+  refuse while 0231 is on (`sec_db.take_off_0226` takes 0231 off first).
+- **Undo.** `docs/sql/rollback_0231_cancel_audit.sql` (owner-applied): the four earlier bodies back, verbatim, and the policy
+  dropped. The rows written stay: they are the record of who cancelled.
+- **Lab.** `tests/security/test_sec_cancel_audit_0231.py` (Breach's round-3 and round-4 pins, the four callers, the reserved key
+  namespace, the migration's guard, replay and rollback, sec_db's chain).
+
+## The database knows `music`, and a model priced per request is quoted for one request (0228)
+
+0228 (`0228_music_per_request_price.sql`, stream S6) is **live on apply**. It writes no row and grants nothing, and it puts nothing
+on sale.
+
+- **What it changes.**
+  - `music` is added to 0100's `model_registry_capabilities_check` and `model_probe_runs_capability_check`. That is the only value
+    added.
+  - `creative_params_problem` is 0218's body plus one hunk: music may come without `duration_s`. A duration that is given is still
+    held to 1..60.
+  - `creative_price` is 0224's body plus one hunk, right after the quantity is read, for **music only**:
+    - a music model whose `spec.pricing.unit` is `request` is quoted for a quantity of 1;
+    - **hunk 3**: a music quote with no duration on any other music model is refused with the word `invalid_params` and the detail
+      "<model> is sold by the second: duration_s (a whole number of seconds from 1 to 60) is required". The Studio shows the
+      `invalid_params` copy in en/ru/uz (`lib/i18n/{en,ru,uz}.ts`, the quote refusal reasons); the API and MCP pass the detail.
+  - Every other capability is quoted exactly as 0224 quotes it. BR-0228-01/02: a first build applied the quantity of 1 to every
+    per-request model, before the longest-input checks. A per-request video op would then have skipped `max_source_seconds`, and
+    a 3-region edit would have been quoted as one request (the worker calls the vendor 3 times, and `finish_creative_job` then
+    charges 0). The registry validator also allows `pricing.unit = "request"` only for music and describe.
+- **Why.** Google Lyria 3.5 is "$0.08 per song" and has no duration field (docs/research/lyria-3-5.md). Before 0228, music could only
+  be asked a duration and billed by the second.
+- **Order (enforced).** Apply after S10's 0224 (#945). The drift guard accepts only:
+  - `creative_price` `ea2b58e88fe34ae18b261e5a0fbef435` (0218 plus 0224's line) and `creative_params_problem`
+    `cb7ad6cd459f31259445bedd1a4a0c88` (0218);
+  - or its own bodies on a replay: `33bb0ea77aedd1ffc3df339034adc6d3` and `0570bb5a1f749b7e3d556c87443bf17b`.
+
+  On 0218's `creative_price` alone it refuses and names 0224.
+- **Nothing on sale.**
+  - No credit price is seeded: a music quote is `unpriced` until the owner sets one, after a passing probe and the legal sign-off.
+  - The code kept `music` in `REGISTRY_ONLY_CAPABILITIES` until this file was confirmed live, so no sync wrote a music row before
+    it. Since then (branch `claude/nsai-s6-music-on`) the music entries sync dark: a new row is `hidden` (0035's default; the sync
+    never writes availability), and 0035's CHECKs refuse beta/ga while the spec carries a `terms_gate` or no probe verified it.
+    The owner can clear the gate in the app (0227), so the credit price is the last hard barrier (plus 0142 and the entitlement for
+    Lyria). The vocal-activity check, Sonilo's written answer and the legal sign-off are not enforced by code: no price before them.
+  - Lyria's registry entry also carries `terms_gate`, `web_only` and `requires_adult`. A vocal-activity check on the returned MP3
+    is a condition of sale that does not exist yet.
+- **Backslash-free.** The `creative_price` body is written with `@@0228_BACKSLASH@@` and put back with `chr(92)`, which is 0224's
+  technique. The end state checks the md5 of what results.
+- **Rollback.** `docs/sql/rollback_0228_music_per_request_price.sql` (owner-applied):
+  - it puts 0218's `creative_params_problem` and 0224's `creative_price` back byte for byte, and takes `music` out of both checks;
+  - it refuses while a `model_registry` row or a `model_probe_runs` row names music. Probe results are append-only, so after a
+    music probe has been recorded the value cannot be taken out again; that is the owner's decision, never the rollback's;
+  - it is harmless where 0228 is not on.
+- **Lab.**
+  - `tests/security/test_sec_music_per_request_0228.py`, with the contract in `tests/security/sec_music_per_request_0228.py`;
+  - `sec_db.take_off_0228` and `put_back_0228` run inside the 0218 chain: `take_off_0224` (and `rollback_0224_body`) take 0228
+    off first, and `put_back_0224` puts it back last.
+  - Static: `tests/test_music_per_request_migration.py`.
+- **Verify** (the SQL editor): the query at the end of the file. Every column should read true.
+
+## Nobody changes the platform roster from a browser (0233)
+
+0233 (`0233_platform_roster_closed.sql`, BR-L-213 in `docs/security/LEDGER.md`) follows the owner's decision that the site has two
+kinds of people, the owner/operator and users, each user owning their own workspace. 0091 closed the workspace side
+(`org_members`). The Command Center's Team page (`/members`, the operator's roster) is gone in the same PR, and this file closes the
+database doors it used.
+
+- **The finding.** In the security lab with every migration up to 0230, `authenticated` could execute `owner_add_member`,
+  `owner_set_member_role` and `owner_remove_member` (0107) and had INSERT, UPDATE and DELETE on `app_members`, with 0007's write
+  policies and 0018's empty-roster bootstrap policy deciding. A signed-in platform owner or admin could still mint an admin or an
+  owner, change a role or remove a person with one REST call, and the direct writes skipped 0107's last-owner, self-change and
+  owner-only checks (BR-S-024, BR-S-029).
+- **Change.** Privileges only. EXECUTE on the three functions is revoked from public, anon and authenticated (0107 had already
+  revoked it from service_role); INSERT, UPDATE and DELETE on `app_members` from anon and authenticated. SELECT stays
+  (`platform_role`, Approvals). Nothing is dropped or replaced: the policies stay and decide nothing without the privilege, RLS stays
+  on, `bind_current_member()` still links a confirmed account to a row the operator added, and every role check in RLS and SQL is
+  unchanged (every user is the owner of their own workspace). Credits, spend and publishing are untouched; friend invites (0092) and
+  referrals are a credits program, not membership, and are untouched.
+- **End state.** The file refuses its whole transaction when any API role can still execute a roster function or write
+  `app_members`, when `authenticated` lost SELECT, when RLS is off, and when 0091's half is open again (org_members writes, or the
+  four invite functions): that message says "apply 0091 again, then this file". It refuses to apply without 0007 or 0107.
+- **Owner step.** None in the app. The operator's roster is changed in the SQL editor from now on
+  (`insert into public.app_members (email, role) values (...)`; keep at least one bound owner with a confirmed address). A fresh
+  project's first owner inserts their own row as `'owner'`, bound to their auth user:
+  `insert into public.app_members (user_id, email, role) select id, email, 'owner' from auth.users where lower(email) = lower('<address>');`
+  (an email-only row binds only once the address is confirmed, 0043; the first row ends the empty-roster owner fallback).
+- **Replay.** Revokes and a read-only check: replay-twice safe. Re-applying 0007, 0018 or 0107 alone re-grants what it revokes;
+  apply 0233 again after them (the lab's `put_back_0233`).
+- **Number.** 0233, assigned for this PR. Needs 0007, 0091 and 0107. Independent of 0224, 0226, 0227, 0230, 0231 and 0232.
+- **Undo.** `docs/sql/rollback_0233_platform_roster_closed.sql` (owner-applied) re-grants exactly what 0233 revoked and asserts it.
+  BR-L-213 is then open again.
+- **Tests.** `tests/test_platform_roster_closed_migration.py`, `tests/security/test_sec_roster_closed_0233.py` (a real PostgreSQL;
+  contract `tests/security/sec_platform_roster_0233.py`). The 0107 tests of the roster functions' own checks
+  (`tests/security/test_sec_owner_safety.py`) take 0233 off inside their rolled-back transaction, since those checks are what a later
+  re-grant would rely on. `tests/security/test_sec_friend_invites.py` pins that a counted friend-invite join adds nobody to a
+  workspace or the roster.
+
+## A model with a country list may go on sale with its vendor's allow-list, behind 0230's gate (0238)
+
+0238 (`0238_country_list_sale_needs_allow_list.sql`, stream S10) replaces 0142's CHECK `model_registry_countries_before_sale`
+(same name) and changes no row. It opens nothing for sale.
+
+- **Owner decision, 2026-11-28 (relayed by Atlas).** Google's image terms are cleared for `gemini-3-pro-image` and
+  `gemini-nano-banana-2.1`: the Gemini API Additional Terms, Age Requirements and Use Restrictions ("18+", "not for consumer use"),
+  and Google Cloud Service Terms §20.d ("not for services likely used by under-18s"). The owner's reasoning: the 18+ attestation
+  (0192) is asked of every user, Europe included, so the responsibility does not fall on us. The decision covers only those
+  clauses. Still OPEN: Cloud Service Terms §17.a (competing products) and Google APIs Terms of Service §4(a) (sublicensing), which
+  is why `api_exposure` stays `web_only`. In `schemas/model_registry.json` both rows lose `terms_gate` (now null) and gain a dated
+  `terms_notes` record of the decision. `requires_adult`, both country lists, `api_exposure`, pricing and availability (`hidden`,
+  the database's) are unchanged. No credit price is added. They are NOT marked `operator_preview` (below).
+- **Evidence.** 0142 kept every row with `blocked_countries` off sale because the database did not know the country. 0208's
+  `creative_jobs_geo_gate` (one trigger on the table every create writes, with the signed geo claim) and 0230's allow-list read
+  answer that for a row with `available_countries`. They do not for a deny-list-only row (a code on neither list passes it,
+  BR-S6-04), so such a row must stay off sale.
+- **The CHECK.** `availability not in ('beta','ga')`, or no (or an empty or JSON null) `blocked_countries` (0142's rule), or a
+  non-empty JSON array `available_countries` (0238). The allow-list test is wrapped in `coalesce(..., false)`: a CHECK passes on
+  NULL, and without it a row with no allow-list would pass (the lab caught that).
+- **Apply-time guard.** Refuses unless `creative_jobs_geo_gate()` is 0230's body (`6a7b6f2b075c4775ee83808932f88bd0` by 0230's
+  comment-cut fingerprint, and `6d28388da6b6b927b0da500524fe0325` folded only), `geo_claim_country()` is 0208's
+  (`6cb8abcd7ab3dff8fb2a4ce33afa58d6`), the gate is SECURITY DEFINER with a pinned search_path, and the trigger
+  `creative_jobs_geo_gate` is on `creative_jobs`, on that function, enabled, BEFORE, FOR EACH ROW, on INSERT and UPDATE. It
+  names any deny-list-only row already on sale (possible only where 0142 was rolled back) instead of a bare 23514. No backslash.
+- **Other refusals, read and unchanged.** 0142 has nothing besides the CHECK (its end-state `position()` checks still match 0238's
+  definition). 0173, 0194 and 0195 refuse country-listed rows only while they apply, for fixed model lists. 0191's and 0219's
+  assistant checks answer `not_offered` for any row with `blocked_countries` (no visitor address). `sellable_models` has no
+  country clause. 0035's `terms_before_sale` still refuses a terms-gated row.
+- **Order of undoing.** The CHECK reads the row, not the gate. Take every country-listed row off sale, apply
+  `docs/sql/rollback_0238_country_list_sale_needs_allow_list.sql`, then roll back 0230 or 0208. Since 0238,
+  `rollback_0230_geo_gate_allow_list.sql` and `rollback_0208_geo_gate_and_image_size_price.sql` refuse (and name the rows) while a
+  country-listed row is on sale. A later migration that replaces `creative_jobs_geo_gate` must keep the allow-list read or take
+  such rows off sale first.
+- **Replay.** Drop and add: a replay changes nothing. A replay of 0142 puts 0142's definition back over 0238's; apply 0238 again.
+- **Undo.** `docs/sql/rollback_0238_country_list_sale_needs_allow_list.sql` (owner-applied): refuses while any row with
+  `blocked_countries` is `beta`/`ga`, then puts 0142's CHECK back verbatim and asserts it.
+- **Why not an operator preview (measured in the lab, 2026-11-28).** Both rows are priced by `image_size`, and creative_price
+  (0208's rule, 0224's body) quotes a size-priced preview with no per-size `credit_prices` row (`model_<id>_image_1k` ...) as
+  `unpriced`: 0139's vendor-cost fallback reads no size variant. With the mark added in the lab, a quote by the platform operator
+  in the exempt organization, `image_size` 1K, answered `NS400 unpriced` for both. Marking them would list two dead ends in the
+  operator's Studio, which `tests/test_preview_price_by_quality_migration.py` (NoPreviewIsADeadEnd) and
+  `tests/test_preview_price_by_resolution_migration.py` refuse. The way forward is a later migration that extends the preview
+  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0265 does
+  exactly that, and sets the mark: see "Operator preview priced by picture size (0265)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
+  carry no visitor, so the gate refuses them for these rows (`country_unverified`, 0208): a film's key frames on these models are
+  refused even once priced, until a take carries a claim, and Film's own model check needs S2's 0235 (not on main). Opening for
+  sale (`beta`/`ga` plus a `credit_prices` row) stays the owner's act.
+- **Owner steps.** Apply 0238 (after 0230), then `python tools/probe_models.py --sync` (spends nothing) to copy the registry.
+  The two rows now have no terms gate, so `--all` in the Probe models workflow includes them: one paid call each.
+- **Tests.** `tests/test_country_sale_allow_list_migration.py`, `tests/test_geoip_build.py` (`RegistryField`),
+  `tests/test_google_requires_adult.py`, `tests/security/test_sec_country_sale_0238.py`, `tests/security/test_sec_country_block.py`.
+
+## Film Studio: the operator's preview models (0235, provisional)
+
+0235 (`0235_film_operator_preview.sql`) lets the platform operator use an operator-preview model (0139: a `hidden` row whose spec
+says `"operator_preview": true`) in Film Studio, in the operator's own credits-exempt organization, exactly where the Studio already
+allows it. Nothing changes for any customer. Dark until the registry marks a row: this pull request marks `elevenlabs-v3` and
+`elevenlabs-v4` in `schemas/model_registry.json`, so that an operator-only test film can be narrated in Uzbek or Russian.
+
+- **The finding (measured).** 0166's `film_check_model` (`864da632969ae05f964eee1b568a671f`) passes only what
+  `sellable_models(cap, 'web')` lists, which is never a hidden model, and every Film path called it (or 0171's `film_model_problem`,
+  `d828ee349aa5da3aa05ea9db4d8f1b94`) with no organization: save, quote, start and resume refused every hidden model, the operator's
+  preview included, before `creative_price` (which already quotes a preview) was asked.
+- **The change.** Two internal overloads, `film_check_model(model, caps, field, org)` and `film_model_problem(model, caps, field, org)`:
+  the three-argument check word for word (the id rule, then Seedance refused first, whoever asks), except that a model not on sale
+  passes when 0139's `creative_operator_preview(org, availability, spec)` holds (hidden, marked with the JSON true, the caller's own
+  JWT a platform owner/admin, the credits-exempt organization; its member check is vacuous for a platform admin, since 0043 makes
+  every platform owner/admin a member of every organization, so the audience is every platform owner/admin there, as for start_film's
+  exempt branch: Breach 0235-I1) and the row is probed (`verified_at`,
+  `verified_probe_id`), not past its shutdown date, not switched off (`model_is_available`) and lists one of the role's capabilities.
+  Five callers, each on its live body with only its check call(s) given the film's organization and marked `-- 0235`:
+  `film_price` (0218's `3c22f87be736c073d17d93e040e914e1` -> `186d34ffb633bc56a91bbf617b0b7520`; three calls: key frame, clip,
+  voice), `film_precheck` (0171's `ff4fa7e8a6386420f32ab6a3a85a778c` -> `826a4c57a5a97ef44634cb7e25d1f11d`),
+  `film_resume_precheck` (0215's `aa7275ed5e8520af52cabd03c2f930d8` -> `ca3ccf2b51ddd0b4e3cc71aedee216e4`), `film_apply_settings`
+  (0166's `248ffb76f60f3a6f4e8b34b85cd0c92b` -> `f5cdf963343a4b722333eaf0d13bd840`; two calls) and `film_save_scenes` (0166's
+  `c836631256f669318c9ef499d7c4c54b` -> `d2d32abea21beb742eea14d92ad6e9fd`). quote_film, start_film, quote_film_resume,
+  start_film_resume, save_film and create_film_draft inherit it. The three-argument functions are unchanged. md5s are of prosrc with
+  white space folded (`[[:space:]]+`); the file holds no backslash (film_price's one is written `@@0235_BACKSLASH@@` and put back with
+  `chr(92)`).
+- **The refs path (a live money bug, S1).** `film_take_job` makes every key frame as t2i, and an adapter sends reference pictures
+  only on its `reference_capabilities` (the OpenAI image adapter: edit only; `creative_adapters` refuses the rest as `bad_request` at
+  submit). `film_price` asked only `inputs.image_refs_max`, so a film with a reference on a GPT Image key-frame model was priced,
+  held at Start, then refused at its first take. The registry now states `inputs.ref_capabilities` on every image model, derived from
+  the adapter and checked against it by `modules/model_registry.py` and pinned by `tests/test_ref_capabilities_registry.py`, and
+  `film_price`'s key-frame line (marked `-- 0235 (refs path)`) is `refs_not_supported` when the scene has references and the field
+  does not list `t2i`. A missing field is not supported (rule 4). The detail names the remedy: remove the reference pictures or choose
+  a key-frame model that takes them. start_film and start_film_resume re-price through film_price before their hold.
+  **Owner step:** run `python tools/probe_models.py --sync` (no vendor call) with this file, or every film with references is refused
+  at the quote until it runs.
+- **Who.** A customer, a member of the exempt organization who is not a platform admin, a platform admin acting in a customer's
+  organization, and any caller without a JWT (the service role, the SQL editor) get `model_not_available`, as before. A preview film
+  holds nothing (the exempt organization) and is quoted at the vendor's cost with `"preview": true`; no `credit_prices` row is written.
+- **Take time.** No database function at take or claim time asks whether a model is on sale (film_claim_segment, film_begin_take,
+  film_take_job): nothing there refuses a preview, and nothing there was widened. The worker's recheck before the paid call
+  (`modules/film_orchestrator.py` `_still_on_sale`) now passes previews for the exempt organization only
+  (`previews=credits.is_exempt(org)`), through `creative_worker.operator_preview_runnable` (hidden, marked, probed, the capability
+  listed, not past its date) and the owner's switch. A customer's take is asked with previews off, as before.
+- **Overlap.** Draft #920 (0220) also replaces `film_price` and `film_precheck`. Whichever merges second rebases on the other's
+  bodies (its guard, end state, rollback and the lab's take-off order).
+- **Owner steps.** Apply 0235 (one transaction; the header's read-only check first), then run `python tools/probe_models.py --sync`
+  (no vendor call) so the two ElevenLabs rows carry the flag in the database. Both rows must already be probed (`verified_at`).
+- **Undo.** `docs/sql/rollback_0235_film_operator_preview.sql` (owner-applied): refuses a body that is neither 0235's nor its
+  predecessor's, puts the five bodies back byte for byte, drops the two overloads. Run it before rolling back or replaying 0166, 0171,
+  0215 or 0218 (the lab's `take_off_0235` does).
+- **Tests.** `tests/test_film_operator_preview_migration.py`, `tests/test_creative_model_recheck.py` (the worker's recheck),
+  `tests/security/test_sec_film_operator_preview_0235.py` (a real PostgreSQL; contract `tests/security/sec_film_operator_preview_0235.py`).
+
+## Film clip sound: refused until the cut keeps it (0236, provisional)
+
+0236 (`0236_film_clip_sound_gate.sql`) closes Breach BR-SG-01 (S1). On main, `modules/film_timeline.py` dropped a clip's own sound,
+while 0218's `film_price` sold the priced sound option (`clip_params.audio = true`: kling-v3, seedance-1.5-pro) at its with-sound
+rate: the person paid for sound the film never played.
+
+- **The switch**: `film_studio_settings.clip_sound_kept`, a new column on 0171's one-row switch table, boolean, **default false**.
+  No API role reads or writes the table (0171's grants, said again; RLS on). The owner writes it from the SQL editor.
+- **`film_price`** replaced on 0235's body (`186d34ff…`: 0218's plus 0235's org-aware model checks) -> `af0fb80cce8e92fd2360aa6d5366a942`
+  (white space folded), with one
+  six-line hunk, every line marked `-- 0236`: while the switch is off, each clip line of a scene asking for clip sound is
+  `clip_sound_not_kept` ("scene N: clip sound is not yet kept in the final film; turn the scene's sound option off"), unpriced, so
+  the total is NULL. quote_film, start_film and the resume paths inherit it, so the refusal is server-side on every path;
+  `/api/films/[id]/start` answers the same word, with its sentence in `lib/i18n/studio-timeline/{en,ru,uz}.ts`. `film_precheck`
+  is not replaced (start_film always reaches `film_price`).
+- **`film_assembly_retryable`** replaced on 0215's body (`82ec51da…` -> `88a312d28e63be043796bcc86f024164`) with one marked
+  two-line hunk: `sound_mix_failed` and `asset_unprobed` (the S2 assembly's transient words, whose remedy is "retry the assembly")
+  are retryable, so `rerun_film_assembly` makes them again. `clip_without_sound` (re-shoot) stays not retryable. 0215's replay and
+  rollback refuse 0236's body: `sec_db.take_off_0215` takes 0236 off first and `put_back_0215` puts it back.
+- **Owner step, in this order**: deploy the media worker carrying the S2 clip-sound fix (`CLIP_SOUND_IN_CUT = True` in
+  `modules/film_timeline.py`, `modules/film_mix.py`), then `update public.film_studio_settings set clip_sound_kept = true,
+  updated_at = now() where id;`. Turning it on earlier sells sound a running worker still drops.
+- **Order**: 0235 -> 0236 -> 0239 -> 0240 (Atlas). 0236 refuses 0218's `film_price` ("apply 0235 first") and any body but 0235's
+  or its own. The lab: `take_off_0235` takes 0236 off first, `put_back_0235` puts it back, `rollback_0235_if_on` starts with 0236's.
+- **No backslash** in the file or its rollback: 0218's one backslash goes through `chr(92)`.
+- **Lab**: `tests/security/test_sec_film_clip_sound_0236.py`; `sec_db.take_off_0236` / `put_back_0236` ride on
+  `take_off_0218` / `put_back_0218` / `rollback_0218_if_on`.
+- Rollback: `docs/sql/rollback_0236_film_clip_sound_gate.sql` (0235's and 0215's bodies back byte for byte, the column dropped).
+
+## Film Studio: a key frame is quoted the way it is made (0239, provisional)
+
+0239 (`0239_film_keyframe_refs_quote.sql`) makes `film_price` ask the questions a key-frame take and the worker really ask, so that a
+film is refused at the quote, by name, instead of being priced, held at Start and refused at its first key frame. **It depends on
+0235 and then 0236 being applied first** (order 0235 -> 0236 -> 0239 -> 0240): its `film_price` is 0236's plus hunks marked
+`-- 0239` (0236's clip-sound hunk kept as it is), its `film_apply_settings` and `film_save_scenes` 0235's (0236 does not touch them).
+It replaces neither `start_film` nor `film_take_job`.
+
+- **The findings (Breach, lab; `tests/security/test_sec_breach_0235_refs_take.py`).** B1: an edit-only model (live:
+  `krea-3-regional`) was accepted as the key-frame model and priced on edit, but `film_take_job` makes key frames as t2i only. B2: the
+  worker gave the style kit and the @characters every reference slot and then put the film's references in front, so one film
+  reference plus a kit on a 3-picture model was 4 pictures, refused at submit. B3: a kit or @character with no description on a model
+  that takes no reference on t2i was priced, then refused by the worker. B4: a reference character's deleted picture was not asked at
+  the quote. B5: a character given more pictures after Start reached the adapter above the model's limit. B6: the quote priced up to
+  the model's 30 references; `film_take_job` refuses more than 16. No credit was lost in any of them (a failed take is charged 0 and
+  the hold released), but the quote promised a film that could not be made.
+- **The change (SQL).** `film_apply_settings` (`f5cdf963343a4b722333eaf0d13bd840` -> `9a2ae594cb08df36973c7e656a7f1c9d`) and
+  `film_save_scenes` (`d2d32abea21beb742eea14d92ad6e9fd` -> `4115ba8800b1b1a702585267d27af17c`): a key-frame model must be on sale
+  for t2i (`model_not_available`, "choose a key-frame model that makes a picture from words"). `film_price`
+  (0236's `af0fb80cce8e92fd2360aa6d5366a942` -> `02016cc4a695a54c5693a5066247269b`): the same refusal for a film saved before; more than 16
+  references `refs_not_supported`; a reference character with a picture no longer in the library `reference_missing`; and the style
+  path, the worker's arithmetic in SQL: the slots the film's references leave (only when the model lists t2i in
+  `inputs.ref_capabilities`), the kit and mentioned characters read as `creative_job_style` reads them, picked in turns as
+  `creative_style.pick_references` picks them; one with no description that gets no picture is `style_needs_description`, naming it
+  and the remedy (add a description, or choose a key-frame model that takes reference pictures). md5s fold white space with
+  `[[:space:]]+`; the file holds no backslash (`@@0239_BACKSLASH@@`, `chr(92)`).
+- **The change (worker).** B2 was the worker's side: `FilmOrchestrator._inputs` now passes `reserved_slots=len(film refs)` to
+  `CreativeWorker._style`, so the style gets only the slots left and the request never exceeds `image_refs_max`. B5 is closed in the
+  worker too (a later file owns `film_take_job`): `_inputs` fails a take whose own references are more than the model takes,
+  `bad_request`, naming the counts and the remedy, before the style is read or anything is sent.
+- **Command Center.** The new word `style_needs_description` has a sentence in `lib/i18n/studio-timeline/{en,ru,uz}.ts` and the
+  `fix_and_requote` remedy in `lib/studio/useFilmStart.ts`.
+- **Not covered (named in the header).** The prompt the style descriptions lengthen (0218's residual); a kit or character changed
+  after Start other than the film references' count; a kit with more pictures than the slots left is sent its first ones (0048's
+  design).
+- **Owner steps.** Apply 0235, then 0236, then 0239 (each one transaction; 0239's header has a read-only check), and deploy the
+  worker with it.
+- **Undo.** `docs/sql/rollback_0239_film_keyframe_refs_quote.sql` (owner-applied): refuses a body that is neither 0239's nor its
+  predecessor's, puts 0236's `film_price` and 0235's two save bodies back byte for byte. Run it before rolling back or replaying 0236
+  or 0235 (the lab's `take_off_0236`, which `take_off_0235` reaches, does).
+- **Tests.** `tests/test_film_keyframe_refs_quote_migration.py`, `tests/test_film_keyframe_refs_worker.py`,
+  `tests/security/test_sec_film_keyframe_refs_quote_0239.py`, `tests/security/test_sec_breach_0235_refs_take.py`.
+
+## A running take's vendor percent and status word, and the assembly's measured percent (0246)
+
+- **Why.** The live view showed a running take as "running" from its first poll to its last. Runway answers a progress
+  fraction (0..1, `docs.dev.runwayml.com/api`, read 2026-11-28) and every adapter parses its vendor's status word; both were
+  dropped in `modules/creative_adapters.py`. The assembly's ffmpeg was never asked how far it was.
+- **Columns.** `film_takes.progress` (a percent 0..100), `vendor_state` (one short lowercase word), `progress_at`;
+  `film_segments.assembly_progress` (0..100), `assembly_progress_at`. NULL is "not known", never 0. CHECKs hold the rule.
+- **Writers.** `film_take_progress(take, worker, progress, word)` and `film_segment_assembly_progress(segment, worker,
+  progress)`: SECURITY DEFINER, service_role only, and they write only for the worker that holds the segment (0171's
+  `film_heartbeat_segment` rule) while the take, or the assembly, runs; anything else answers false. A figure outside 0..100
+  (or NaN) is stored as NULL, never clamped; a word that is not `^[a-z][a-z0-9_]{0,31}$` is NULL (no prompt, error, task id or
+  money can pass). The take writer locks the film, the segment (asking for the worker again) and then the take, film_lock_take's
+  order, and never waits on the take while holding the other two, so a lease taken over while a write waited is seen (Breach
+  B-0246-1); the assembly writer is a single-table UPDATE whose worker_id Postgres re-checks after a wait. The worker writes a take at most once per 15 s (a new status word at once), the assembly once per 10 s
+  and a whole point (`TAKE_PROGRESS_SECONDS`, `ASSEMBLY_PROGRESS_SECONDS`, with the reasons beside them).
+- **The assembly's percent** is measured: each segment's seconds count when its ffmpeg finished, then the final pass's
+  `out_time_us` from ffmpeg's own `-progress` report, over twice the timeline's seconds (`render_backend.RenderProgress`).
+  A figure of 100 or more is not reported until the final ffmpeg has exited 0; then 100 is (B-RP-1 and B-RP-2: a bounded digit
+  run, and no report on the render's thread from a watcher still blocked).
+- **Readers.** Members read the five columns through RLS (column grants to `authenticated`); `/api/films/[id]/live` returns
+  them with the person's own session, and the shape before 0246 when it is not applied. Only a running take's or
+  assembly's figures are returned: the columns keep their last value after it ends (a completed take's 45, a failed
+  assembly's 100), and the route answers null for those (rule 5).
+- **Lab.** `tests/security/test_sec_take_progress_0246_0248.py`. Unit: `tests/test_take_progress.py`.
+- **Requires** 0171. Replaces no body. **Undo.** `docs/sql/rollback_0246_film_take_progress.sql`.
+
+## How long a take of a model usually takes here (0248)
+
+- **What.** `film_take_typical_seconds(film)`, Atlas's rule (#985), per model and capability of the film's own takes (keyframe
+  t2i, clip and extend i2v, narration tts), from completed takes of the last 90 days with a real duration (`started_at` ..
+  `finished_at`, under 6 hours; failed takes left out):
+  1. `basis: 'yours'`: the film organization's last 20 hold 3 or more. Its median in whole seconds, and n.
+  2. `basis: 'nightshift'`: otherwise, the operator organization's own median (the organization the credits exempt,
+     `credits_exempt`, as 0171's `start_film`), when it holds 3 or more. Whole seconds only: no n, no id. No customer's takes
+     are ever in another customer's answer: a median over customers' organizations, even one vote each behind a floor of
+     five, can be steered by whoever makes enough organizations (Breach B-0248-1, -2, -3).
+  3. `basis: null`: neither, and no duration: the live view shows elapsed time only.
+- **Who.** SECURITY DEFINER, executable by `authenticated` only; it answers only a member of the film's organization, and
+  anyone else gets not_found, with no figure of any kind. Only the film's own model and capability pairs are answered.
+- **Copy** for S5: `studioLive.typicalYours` "usually ~{n} s" and `studioLive.typicalNightshift` "usually ~{n} s on Nightshift"
+  (en / ru / uz).
+- **Lab.** `tests/security/test_sec_take_progress_0246_0248.py` (yours with n of 3; the operator's 3 takes give nightshift, 2
+  give nothing, 100 customer organizations give nothing and never move the operator's figure; whole seconds; not_found for a
+  non-member) and `tests/security/test_sec_take_typical_0248_breach.py` (Breach's three holes, now pins).
+- **Requires** 0166, 0171, 0043 and 0020. **Undo.** `docs/sql/rollback_0248_film_take_typical_seconds.sql`.
+
+## 0247 — Private Film Studio change hints
+
+Apply in one transaction after 0198. When Supabase's Realtime schema, `topic()` and `send()` are present, 0247 installs
+the `film:<uuid>` receive-only topic and the film, take and segment change triggers. The topic requires a viewer of the
+film's enabled workspace. The database emits an empty private `film_changed` message for visible updates. Supabase's
+authorization probes run under the joining role. The browser refreshes the ordinary authenticated `/live` route after
+a message and reconciles every 30 seconds. Without Realtime, it polls every 6 seconds.
+
+When the schema is absent at application time, 0247 leaves the topic lookup inactive. Reapply the file after Realtime is
+available. The disposable PostgreSQL test uses the Supabase `messages`/`topic()`/`send()` contract. Exercise the hosted
+private WebSocket deployment separately before rollout. Supabase checks topic access at join and reauthentication.
+Every reread applies Film Studio authorization again, and the application leaves the topic after a denied read.
+Run the 0247 rollback first if removing 0198 or an earlier Film Studio migration.
+See [Realtime authorization](https://supabase.com/docs/guides/realtime/authorization) and [the rollback](sql/rollback_0247_film_realtime.sql).
+
+## 0257 — Open a completed Film cut in Editor
+
+Apply in one transaction after 0054, 0171 and 0198. The assembly worker records a validated cut and its completed master in one transaction on the segment lease. The stored source includes the canonical cut and sound plan, scene, shot and take identity, captions and media references. Legacy assembly completion continues to work and leaves no editable source. A source is eligible when the exact current segment has settled with the recorded master and the Film is ready.
+
+The Film route scopes the request to the active workspace. The database requires the workspace's Film switch and editor membership. Import rechecks all original media, the master and the VTT, and creates one Editor project per cut through the existing project quota and validation. Request keys replay that project. Saving or importing a cut leaves the Film and its credit ledger unchanged. The Editor can still read the source identity and play the approved master after editing its own copy.
+
+Only imported projects may carry the Film mix, and their revisions keep its supported format. The export queue stamps authorization from the private import link. Older queued jobs have the authorization off by default.
+
+Rollback disables the handoff and retains the private snapshot and request tables, all Editor projects, and the authorization already recorded on queued export revisions. Reapply 0257 to restore the existing project links and guards. Run the [rollback](sql/rollback_0257_film_editor_handoff.sql) before removing 0198 or an earlier Film migration. [Film to Editor contract](studio/FILM_EDITOR_HANDOFF.md)
+
+## 0258 — Film Studio for future workspaces
+
+Apply [0258](../supabase/migrations/0258_film_new_org_rollout.sql) in one SQL Editor transaction after 0198. Installation leaves automatic enrolment off. With it enabled, workspace creation adds the Film setting in the same transaction as signup. The setting also applies to workspaces created by a trusted database insert. Existing workspace rows keep their settings and the migration performs no backfill.
+
+Activate future-workspace enrolment through the SQL Editor with the audited setter.
+
+```sql
+select public.set_film_studio_new_orgs_enabled(true);
+select film_studio_enabled, new_orgs_enabled from public.film_studio_settings where id;
+```
+
+Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
+
+To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
+a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
+`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
+something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
+27 Nov.
+
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
+
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
+hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
+`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
+lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
+
+- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
+  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
+  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
+  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
+  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
+- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
+  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
+  their bodies.
+- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
+- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## Operator preview priced by picture size (0265)
+
+0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
+reserved by other work) replaces ONE function, `creative_price`, on 0228's body,
+with two marked hunks. It writes no row, grants nothing and opens nothing for sale.
+
+- **Evidence.** 0208 sells a model priced by size (`spec.pricing.variants.by = image_size`) only at the size the request names, by
+  the unit `model_<id>_<unit>_<size>`. 0139's preview fallback (the vendor's cost, when that unit has no `credit_prices` row) read
+  one flat figure; 0149 added the quoted resolution's and 0153 the quoted tier's, but none a size's. With `operator_preview` on
+  `gemini-3-pro-image` and `gemini-nano-banana-2.1` in the lab, the operator's quote at `image_size` 1K answered `NS400 unpriced`
+  for both (0238's section, "Why not an operator preview").
+- **Design.** No new registry field: the reviewed per-size figures already live where 0149 and 0153 read theirs,
+  `pricing.variants.prices`, keyed by `image_sizes` (the validator accepts only listed sizes as keys; `--sync` copies both into
+  `model_registry.spec`). The fallback's CASE gets one more WHEN: by `image_size`, with a settled size, `prices -> vsize`. `vsize`
+  is 0208's, the request's own `image_size`, set only after 0208 has refused a quote that names none or a size the model does not
+  list. A listed size with no figure of its own (absent, null, not a JSON number, 0, over 100) is `unpriced`: never another size's
+  figure, never the largest size's, never `provider_usd_per_unit` (CLAUDE.md #4, #5). 0149's cast, bounds and rate (figure x 100,
+  margin 0) are unchanged; a `credit_prices` row for the size still wins; who may preview is still 0139's rule.
+- **Drift guard.** Accepts only 0228's `creative_price` (`33bb0ea77aedd1ffc3df339034adc6d3`) or its own
+  (`8d0957652bcf8df30fdbb2b7cb81b271`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
+  (0224's and 0228's `@@..._BACKSLASH@@` plus `chr(92)` technique).
+- **Registry.** Both Google rows gain `"operator_preview": true` and a dated `terms_notes` record. `terms_gate` stays null,
+  `api_exposure` stays `web_only`, availability stays `hidden` (the database's), no credit price is added. The repo states no new
+  figure: the per-size figures are the ones the rows already carried.
+- **Owner steps.** Apply 0265 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0265 lists two
+  dead ends in the operator's Studio (every preview quote `unpriced`). The rows still need a passing probe (`verified_at`) before
+  `creative_price` quotes them at all, and a preview job still needs the web server's signed country (0208 / 0230). Customer
+  per-size prices (`credit_prices` rows `model_gemini_3_pro_image_image_1k` ...) remain the owner's later act.
+- **The worker sends the priced size (same PR).** `creative_adapters.capability_request` now carries a job's `image_size` to
+  the vendor, and a job on a model sold by picture size with no size, or one the model does not list, is refused `bad_request`
+  before any vendor call (`priced_size_problem`, shared by the adapter seam and the region edit; Krea no longer falls back to
+  1K). Before this, a job priced at 2K or 4K was sent with no size and Google made and billed its 1K default. **Deploy order:**
+  the worker reads "sold by size" from its own registry file and the database prices from its synced spec, so deploy this
+  worker only where 0208 is applied and the registry is synced (both true live on 2026-12-04: all eight by-size rows carry
+  `variants.by = image_size`, and all eight are hidden). A drift is refused honestly, never billed at a size nobody quoted.
+- **Undo.** `docs/sql/rollback_0265_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
+  byte, only from 0265's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
+  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0265 before 0228.
+- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0265.py`
+  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
+  `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
+
+## A failed vendor call is not counted as units used in the owner's provider spend (0263)
+
+- **Why.** Since PR #964 every call that reached a vendor writes one `creative_job_costs` row, including the calls that failed,
+  timed out, answered without a file or were abandoned: `price_source = 'failed_call'`, `usd_estimate` NULL, `quantity` = what was
+  asked (seconds, characters; NULL for pictures). 0106's `owner_provider_spend` summed every row's quantity into `units`, so a
+  failed 10 s clip read as 10 s used on the Billing page's provider panel. Its usd was already NULL (an unpriced row).
+- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and `units` and
+  `unit` are read from the rows that are not failed calls only, so a failed call with another unit (or none) never makes a
+  measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
+  Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
+  `creative_economics` count such a row as unpriced already and are not changed.
+- **Where a `failed_call` row is and is not estimated.** The Command Center never estimates one: `lib/billing.ts` (studioUse)
+  and `lib/owner-analytics/runway.ts` keep it out of every rate-card estimate and show it as "failed calls, billing unknown"
+  (en / ru / uz), and it keeps the spend total unknown. `owner_provider_spend` (this migration) counts it as an unpriced row
+  and adds none of its units. The one place that does estimate it is the operator's film spend watch
+  (`modules/operator_bot/analysis.film_spend_rollup`, the `film:spend:*` alerts, /health, `tools/film_spend.py`): what was
+  asked times the registry figure, the most the call costs if the vendor bills it at all, kept apart from the film's known
+  sum (`failed_estimate_usd`, said as "N failed call(s) kept apart: up to USD X", en / ru / uz) and never changing the
+  known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
+  guess low. A failed picture call (no count) is an unknown line there, never USD 0.
+- **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
+  0263's `670f40d507fc4012a63a9d686ee18404`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
+  draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
+  refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
+  reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The
+  rollback accepts the same three bodies and checks the same grants. No backslash in the file or its rollback.
+- **Lab.** `tests/security/test_sec_provider_spend_failed_calls_0263.py` (the finding reproduced under 0106 and gone under 0263,
+  the rollback and the re-apply, the guard, the grants).
+- **Replay.** Re-running 0106 puts its body back (it has no guard); apply 0263 again after.
+- **Requires** 0106, 0037 and 0018.
+- **Undo.** `docs/sql/rollback_0263_provider_spend_failed_calls.sql` (owner-applied): 0106's body back, asserted by its md5.
+- **Rows already written.** Every reader keys on `price_source = 'failed_call'`, so the rows #964 wrote before this change
+  read the same way (a failed picture written with quantity 0 is unknown, never a measured $0). A delivered row written twice
+  for one film call (#964's resume window) is not dropped by any reader: the only safe key needs `creative_jobs.payer` and
+  `capability`, which the dashboards do not read. The owner's one-off, read-first cleanup is
+  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE of exactly the ids the
+  owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
+  deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
+  `tests/security/test_sec_breach_0263_provider_spend.py`).

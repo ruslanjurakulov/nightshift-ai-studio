@@ -23,7 +23,7 @@ import { TimelineEditor } from "@/components/editor/TimelineEditor";
 import { useExportPoll } from "@/components/editor/useExportPoll";
 import type { ProjectSnapshot } from "@/components/editor/editorApi";
 import { ExportStatusPanel } from "@/components/editor/ExportStatusPanel";
-import { newDocForAsset, type EditorAsset, type EditorExport } from "@/lib/editor";
+import { coerceExports, newDocForAsset, type EditorAsset, type EditorExport } from "@/lib/editor";
 
 const te = en.editor;
 const ep = te.exportPanel;
@@ -96,6 +96,28 @@ const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const live = () => panel().querySelector('[role="status"]') as HTMLElement;
 
 describe("export status", () => {
+  it("keeps each finished cut’s subtitle download when the current draft has no captions", () => {
+    const latest = "33333333-3333-4333-8333-333333333333";
+    const earlier = "44444444-4444-4444-8444-444444444444";
+    const rows = coerceExports([
+      { ...ex(), id: latest, status: "done", asset_id: A, first_cue: "0", film_mix_authorized: true, caption_mode: "both" },
+      { ...ex(), id: earlier, status: "done", asset_id: A, first_cue: "1", film_mix_authorized: true, caption_mode: "sidecar" },
+      { ...ex(), status: "rendering", first_cue: "0", caption_mode: "both" },
+      { ...ex(), id: B, status: "done", asset_id: A, first_cue: null, caption_mode: "both" },
+    ]);
+    expect(rows.map(row => row.subtitleFormat)).toEqual(["vtt", "vtt", undefined, undefined]);
+    expect(coerceExports([{ ...ex(), status: "done", asset_id: A, first_cue: "0", caption_mode: null }])[0].subtitleFormat).toBe("srt");
+    for (const stamp of [false, undefined]) {
+      expect(coerceExports([{ ...ex(), status: "done", asset_id: A, first_cue: "0", caption_mode: "sidecar",
+        film_mix_authorized: stamp }])[0].subtitleFormat).toBe("srt");
+    }
+    expect(coerceExports(rows)).toEqual(rows);
+    mount(rows);
+    const links = screen.getAllByRole("link", { name: en.assetDownload.webvtt });
+    expect(links.map(link => link.getAttribute("href"))).toEqual([latest, earlier].map(id =>
+      `/api/library/${A}/download?variant=captions&export=${id}&format=vtt`));
+  });
+
   it("queued -> rendering -> done: words, clock, 'time left unknown', then the video", async () => {
     mount([ex()]);
     await tick(1);

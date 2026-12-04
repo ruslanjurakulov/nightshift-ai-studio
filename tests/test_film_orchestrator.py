@@ -19,15 +19,20 @@ from __future__ import annotations
 
 import copy
 import logging
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from modules import creative_worker as cw
 from modules import film_orchestrator as fo
+from modules import credits as credit_rules
+from modules import media_library as ml
 
 ORG = "0a000000-0000-4000-8000-00000000000a"
 FILM = "0f000000-0000-4000-8000-00000000000f"
@@ -68,6 +73,10 @@ class FakeDb:
         self.assets = {}
         self.settles = []
         self.failed = []
+        self.off_sale = set()
+        self.registry = {}
+        self.switched_off = set()
+        self.sale_down = False
 
     @staticmethod
     def _take(kind, scene, shot, model, params, duration=None):
@@ -216,6 +225,24 @@ class FakeDb:
     def record_cost(self, job, usage):
         pass
 
+    # still on sale (cw.not_on_sale): every model is, unless a test took it off
+    def on_sale(self, capability):
+        self.calls.append(("on_sale", capability))
+        if self.sale_down:
+            raise cw.CreativeUnavailable("sellable_models: HTTP 503")
+        return [m for m in ("img-key", "vid-clip", "tts-a") if m not in self.off_sale]
+
+    def model_switched_on(self, model):
+        self.calls.append(("model_switched_on", model))
+        return model not in self.switched_off
+
+    def registry_row(self, model):
+        # 0235: only a take of the operator's own exempt organization may ask about an operator preview; a customer's never does.
+        self.calls.append(("registry_row", model))
+        if self.seg["org_id"] != credit_rules.DEFAULT_ORG_ID:
+            raise AssertionError("a customer organization's take read a registry row: previews are the exempt organization's only")
+        return self.registry.get(model)
+
     def count(self, name):
         return sum(1 for c in self.calls if c[0] == name)
 
@@ -247,6 +274,9 @@ class FakeMedia:
         return out
 
     def duration(self, path):
+        return 2.0
+
+    def narration_duration(self, path, scene_seconds):
         return 2.0
 
     def narration_mix(self, clips, out):
@@ -381,11 +411,31 @@ class TakeKinds(unittest.TestCase):
 
     def test_a_narration_that_does_not_fit_its_scene_fails_whole_and_names_the_fix(self):
         h = Harness()
-        h.media.duration = lambda path: 9.9  # 0.25 + 9.9 + 0.25 > the 8 s scene B
+        h.media.narration_duration = lambda path, scene_seconds: 9.9  # The voice and margins exceed scene B.
         h.run()
         fails = [f for f in h.db.failed if f[0] == "narration"]
         self.assertEqual(fails[0][2], "bad_request")
         self.assertIn("shorten its narration", fails[0][3])
+
+
+class NarrationAudioTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux") and ml.find_tools(), "requires native Linux FFmpeg tools")
+    def test_mp3_measures_the_same_speech_as_the_mixed_narration_file(self):
+        tools = ml.find_tools()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            voice = root / "voice.mp3"
+            subprocess.run([tools.ffmpeg, "-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(voice)], check=True, capture_output=True)
+            media = fo.Media(None, root, tools)
+            # Some ffprobe versions subtract MP3 gapless padding from the container duration.
+            # Both must time the narration from real decoded samples, even when that header is wrong.
+            with mock.patch.object(media, "duration", side_effect=AssertionError("used container duration")):
+                self.assertEqual(media.narration_duration(voice, 8), 2)
+                self.assertEqual(media.narration_duration(voice, 1), 1)
+            mixed = media.narration_mix([(voice, 0.25), (voice, 10.25)], root / "mixed.m4a")
+            self.assertGreaterEqual(media.duration(mixed), 12.25)
+            self.assertAlmostEqual(media.duration(mixed), 12.25, places=3)
 
 
 class NoFallback(unittest.TestCase):
@@ -402,7 +452,8 @@ class NoFallback(unittest.TestCase):
         h = Harness(adapters={"img-key": FakeAdapter("img-key"), "tts-a": FakeAdapter("tts-a"), "vid-clip": bad,
                               "vid-cheap": FakeAdapter("vid-cheap")})
         h.run()
-        self.assertEqual(set(h.resolved), {"img-key", "vid-clip", "tts-a"})
+        # tts-a is never asked either: after the clip failed for good the film cannot be assembled, so nothing more begins (G5).
+        self.assertEqual(set(h.resolved), {"img-key", "vid-clip"})
         self.assertEqual(h.adapters["vid-cheap"].submits, 0)
         # Scene A's clip: attempt 1 and 0171's attempt 2, nothing more; scene B's clip never begins (its first frame is missing).
         self.assertEqual(bad.submits, 2)
@@ -563,6 +614,61 @@ class Stops(unittest.TestCase):
         self.assertEqual(h.db.count("begin"), 1)
         self.assertEqual(h.db.settles, ["film_studio_off"])
 
+    # S2_GAPS G5: P4a refuses a film with any missing take, so once one failed for good every further take is charged for nothing.
+
+    def test_a_key_frame_failing_twice_begins_no_clip_and_no_narration_and_settles_once_takes_failed(self):
+        img = FakeAdapter("img-key", fail=[Err("provider_error")] * 2)
+        h = Harness(adapters={"img-key": img, "vid-clip": FakeAdapter("vid-clip"), "tts-a": FakeAdapter("tts-a")})
+        out = h.run()
+        self.assertEqual(img.submits, 2)  # attempt 1 and 0171's one retry
+        self.assertEqual([c for c in h.db.calls if c[0] == "begin"], [("begin", "keyframe", SA, 1), ("begin", "keyframe", SA, 2)])
+        self.assertEqual((h.adapters["vid-clip"].submits, h.adapters["tts-a"].submits), (0, 0))
+        self.assertEqual(h.db.count("begin_assembly"), 0)
+        self.assertEqual(h.db.settles, ["takes_failed"])
+        self.assertEqual((out.result, out.reason), ("settled", "takes_failed"))
+
+    def test_a_superseded_attempt_1_with_its_attempt_2_planned_still_runs_the_retry_and_the_rest(self):
+        # The one retry is not "failed for good": stopping here would turn every single provider hiccup into a dead film.
+        img = FakeAdapter("img-key", fail=[Err("provider_error")])
+        h = Harness(adapters={"img-key": img, "vid-clip": FakeAdapter("vid-clip"), "tts-a": FakeAdapter("tts-a")})
+        h.run()
+        kf = [(t["attempt"], t["status"]) for t in h.db.takes_ if t["kind"] == "keyframe"]
+        self.assertEqual(kf, [(1, "superseded"), (2, "completed")])
+        self.assertEqual((h.adapters["vid-clip"].submits, h.adapters["tts-a"].submits), (2, 2))  # the narration is voiced per scene
+        self.assertEqual(h.db.settles, ["completed"])
+
+    def test_a_clip_of_scene_2_failing_twice_begins_neither_scene_3s_clip_nor_the_narration(self):
+        db = FakeDb()
+        sc = "53000000-0000-4000-8000-000000000003"
+        db.scenes_.append({"id": sc, "position": 2, "first_frame": "keyframe", "last_frame": "none", "shot_count": 1,
+                           "planned_seconds": 6, "narration": "Then nothing."})
+        # Scene 3 starts from its own key frame, so its clip's inputs are ready: only the film-level stop keeps it from beginning.
+        db.takes_.insert(1, db._take("keyframe", sc, 0, "img-key", {"aspect_ratio": "16:9"}))
+        db.takes_.insert(4, db._take("clip", sc, 1, "vid-clip", {"duration_s": 10}, duration=10))
+        vid = FakeAdapter("vid-clip", fail=[None, Err("provider_error"), Err("provider_error")])
+        h = Harness(db, adapters={"img-key": FakeAdapter("img-key"), "vid-clip": vid, "tts-a": FakeAdapter("tts-a")})
+        h.run()
+        self.assertEqual(vid.submits, 3)  # scene 1's clip, scene 2's clip and its one retry
+        self.assertNotIn(("begin", "clip", sc, 1), h.db.calls)
+        self.assertEqual(h.adapters["tts-a"].submits, 0)
+        self.assertFalse(any(c[:2] == ("begin", "narration") for c in h.db.calls))
+        self.assertEqual([t["status"] for t in h.db.takes_ if t["scene_id"] == sc], ["completed", "planned"])
+        self.assertEqual(h.db.settles, ["takes_failed"])
+
+    def test_a_take_running_from_an_earlier_worker_is_still_driven_after_another_failed_for_good(self):
+        # In flight is in flight: its task is polled to the end (never resubmitted), and only then does the run stop.
+        db = FakeDb()
+        kf, clip_a, clip_b, narr = db.takes_
+        kf["status"] = "failed"
+        clip_a["status"] = "running"
+        h = Harness(db)
+        h.run()
+        self.assertIn(("begin", "clip", SA, 1), h.db.calls)
+        self.assertEqual(clip_a["status"], "completed")
+        self.assertEqual((clip_b["status"], narr["status"]), ("planned", "planned"))
+        self.assertEqual(h.adapters["tts-a"].submits, 0)
+        self.assertEqual(h.db.settles, ["takes_failed"])
+
     def test_a_hold_0171_lost_ends_the_drive_without_a_settle_of_ours(self):
         h = Harness()
         h.db.begin_take = lambda take, worker: {"began": False, "reason": "hold_lost"}
@@ -587,6 +693,44 @@ class Assembly(unittest.TestCase):
         h = Harness(assemble=bad)
         h.run()
         self.assertEqual(h.db.settles, ["render_failed"])
+
+    def test_a_completed_film_without_an_editable_cut_is_named_not_folded_into_a_plain_success(self):
+        # film_assembly completes the film when 0257 refuses its cut (snapshot_invalid). If the orchestrator dropped `editor`, every
+        # film could lose "Open in editor" after a timeline-format change and the worker would report nothing but "completed".
+        def refused(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+            return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, recorded=True, editor="snapshot_invalid",
+                                   detail="no editable cut (snapshot_invalid): Studio offers the film's download, not Open in editor")
+
+        h = Harness(assemble=refused)
+        with self.assertLogs("film_worker", level=logging.ERROR) as logs:
+            out = h.run()
+        self.assertEqual(h.db.settles, ["completed"])
+        self.assertEqual(out.editor, "snapshot_invalid")
+        line = next(m for m in logs.output if "editable cut" in m)
+        self.assertIn(SEG, line)
+        self.assertIn("editor=snapshot_invalid", line)
+
+    def test_a_recorded_editable_cut_or_an_assembly_that_does_not_say_logs_no_error(self):
+        for editor in ("recorded", None):
+            with self.subTest(editor=editor):
+                def fine(seg, **k):
+                    h.db.record_assembly(seg["id"], k["worker_id"], True, "asm-asset")
+                    return SimpleNamespace(ok=True, asset_id="asm-asset", reason=None, detail=None, recorded=True, editor=editor)
+
+                h = Harness(assemble=fine)
+                with self.assertNoLogs("film_worker", level=logging.ERROR):
+                    out = h.run()
+                self.assertEqual((h.db.settles, out.editor), (["completed"], editor))
+
+    def test_a_failed_assembly_carries_no_editor_state(self):
+        def bad(seg, **k):
+            h.db.record_assembly(seg["id"], k["worker_id"], False, None)
+            return SimpleNamespace(ok=False, asset_id=None, reason="render_failed", detail=None, recorded=True, editor="not_built")
+
+        h = Harness(assemble=bad)
+        out = h.run()
+        self.assertEqual((h.db.settles, out.editor), (["render_failed"], None))
 
     def test_without_the_assembly_module_the_failure_is_recorded_then_settled(self):
         h = Harness()

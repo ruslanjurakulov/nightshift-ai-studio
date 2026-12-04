@@ -477,7 +477,9 @@ class Probe:
 
 
 def probe_command(exe: str, path: Path, mime: str) -> List[str]:
-    return [exe, "-v", "error", "-protocol_whitelist", "file", "-f", DEMUXER[mime],
+    # -count_packets: the header's rate and length are the uploader's words;
+    # the packets are what a decoder decodes (BR-L-211, ``measured_rate``).
+    return [exe, "-v", "error", "-protocol_whitelist", "file", "-f", DEMUXER[mime], "-count_packets",
             "-print_format", "json", "-show_format", "-show_streams", str(path)]
 
 
@@ -591,16 +593,42 @@ def interpret_probe(sniffed: str, data: Mapping) -> Probe:
         # a video's cap is lower than a still's (BR-L-010).
         w, h = _check_frame(v, width, height, VIDEO_MAX_PIXELS)
         _check_every_picture(streams, VIDEO_MAX_PIXELS)
-        fps = frame_rate(v)
-        work = decode_work(w, h, fps, duration)
+        # No packet read is no picture shown, whatever the sample table says
+        # (an edit list can leave every sample out): the larger count below
+        # is for budgeting, not for vouching that there is a picture.
+        if frame_count(v) == 0 or _num(v.get("nb_read_packets")) == 0:
+            raise IngestReject("not_media", "the video stream holds no pictures")
+        # Every picture stream is budgeted, summed (BR-L-211): the proxy maps
+        # v:0 and the thumbnail the largest picture, so the stream a step
+        # decodes need not be the one recorded, and a sum bounds whichever it
+        # is (and any step that maps more). One stream, the usual file, sums to
+        # what it always was. Cover art is one picture, not a video.
+        work, fps = 0.0, 0.0
+        for s in video:
+            sw, sh = _check_frame(s, int(_num(s.get("width")) or 0), int(_num(s.get("height")) or 0),
+                                  VIDEO_MAX_PIXELS)
+            # The header's rate, raised to the frames the stream really holds
+            # per second of its length: an average read off a padded sample
+            # table or a shortened header cannot shrink the budget. With no
+            # count (a stand-in probe) the header's rate stays, as before.
+            s_fps = max(frame_rate(s), measured_rate(s, fmt) or 0.0)
+            work += decode_work(sw, sh, s_fps, duration)
+            if s is v:
+                fps = s_fps
         if work > DECODE_BUDGET_PX:
-            raise IngestReject("too_long", f"{w}x{h} at {fps:g} fps for {duration:.0f} s is more than "
+            what = f"{w}x{h} at {fps:g} fps" if len(video) == 1 else f"{len(video)} video streams"
+            raise IngestReject("too_long", f"{what} for {duration:.0f} s is more than "
                                            f"the decode budget ({work:.3g} > {DECODE_BUDGET_PX:.0e} pixels)")
         return Probe("video", mime, width, height, round(duration, 3), work)
 
     if not audio:
         raise IngestReject("no_audio_stream", "no sound in the audio file")
     return Probe("audio", mime, None, None, round(duration, 3))
+
+
+def parse_rate(v) -> Optional[float]:
+    """``_rate`` for callers outside this module (the upscale's ceiling)."""
+    return _rate(v)
 
 
 def _rate(v) -> Optional[float]:
@@ -613,11 +641,69 @@ def _rate(v) -> Optional[float]:
     return r if r > 0 else None
 
 
+def frame_count(stream: Mapping) -> Optional[int]:
+    """How many pictures a stream holds: the larger of the packets ffprobe
+    counted (``-count_packets``, ``nb_read_packets``) and the container's
+    sample count (``nb_frames``), whichever are known, else None. Neither
+    alone: the demuxer drops the samples an MP4 edit list leaves out, so 8 s
+    of 240 fps past a 2 s edit read 60 packets and 1980 samples, and the
+    vendor is sent every sample (BR-L-211, round 3); a padded or fragmented
+    header undercounts the other way. A counted 0 with no sample count is 0
+    (an empty stream); a header 0 is unknown, because a fragmented MP4 writes
+    0 with samples to come."""
+    counts = []
+    packets = _num(stream.get("nb_read_packets"))
+    if packets is not None and packets >= 0:
+        counts.append(int(packets))
+    frames = _num(stream.get("nb_frames"))
+    if frames is not None and frames > 0:
+        counts.append(int(frames))
+    return max(counts) if counts else None
+
+
+def shortest_length(stream: Mapping, fmt: Mapping) -> Optional[float]:
+    """The smaller positive of the file's and the stream's length: the one a
+    frame count over it can only overstate. A file whose sound outlasts its
+    picture keeps the picture's length."""
+    lengths = [d for d in (_num(fmt.get("duration")), _num(stream.get("duration"))) if d is not None and d > 0]
+    return min(lengths) if lengths else None
+
+
+def measured_rate(stream: Mapping, fmt: Mapping, *, slack_frames: int = 0) -> Optional[float]:
+    """Frames per second of the length a price or a budget is computed from:
+    ``frame_count`` over the shorter of the two lengths, ``slack_frames``
+    forgiven. None when either is unknown, never a guess (CLAUDE.md #5)."""
+    frames, seconds = frame_count(stream), shortest_length(stream, fmt)
+    if not frames or seconds is None:
+        return None
+    # Nothing left after the slack is not "0 fps", it is no measurement: cover
+    # art (one packet) read 0.0 here, and 0.0 is under every ceiling.
+    rate = (frames - slack_frames) / seconds
+    return rate if rate > 0 else None
+
+
+def counted_rate(stream: Mapping, fmt: Mapping, *, slack_frames: int = 0) -> Optional[float]:
+    """The rate a per-frame bill is checked against (BR-L-211): the larger of
+    the stream's average rate and ``measured_rate``. Neither alone holds: the
+    average is read off a sample table the uploader can pad at the tail, and
+    the length off headers the uploader can shorten, while the frame count is
+    what the vendor bills. ``r_frame_rate`` is not a candidate: a phone's VFR
+    clip reads avg 19 / r 30 for 76 frames in 4 s, and r would refuse it.
+    None when the frames or the length are unknown."""
+    measured = measured_rate(stream, fmt, slack_frames=slack_frames)
+    if measured is None:
+        return None
+    return max(measured, _rate(stream.get("avg_frame_rate")) or 0.0)
+
+
 def frame_rate(stream: Mapping) -> float:
-    """The frame rate a decode budget counts: the stream's average rate (for
-    MP4 / MOV the sample count over the duration), else its base rate, else
-    ASSUMED_FPS when neither is a plausible number. An understated rate only
-    shortens the file's own proxy time limit (``proxy_timeout_s``)."""
+    """The header's frame rate a decode budget starts from: the stream's
+    average rate (for MP4 / MOV the sample count over the duration), else its
+    base rate, else ASSUMED_FPS when neither is a plausible number. The budget
+    then raises it to the frame count over the length (``measured_rate``)
+    when the probe counted one, because an average can be padded down. An
+    understated rate only shortens the file's own proxy time limit
+    (``proxy_timeout_s``)."""
     for key in ("avg_frame_rate", "r_frame_rate"):
         r = _rate(stream.get(key))
         if r is not None and r <= MAX_PLAUSIBLE_FPS:
@@ -796,15 +882,30 @@ def thumbnail_command(exe: str, src: Path, dst: Path, mime: str, duration: Optio
                    *ffmpeg_limits.encode_thread_options(ffmpeg_limits.DECODE_THREADS), "-f", "image2", str(dst)]
 
 
-def proxy_command(exe: str, src: Path, dst: Path, mime: str) -> List[str]:
+def proxy_command(exe: str, src: Path, dst: Path, mime: str,
+                  maxrate_kbps: Optional[int] = None) -> List[str]:
     # The encoder's threads are pinned too (output -threads): left automatic,
     # their count, and so the address space, grows with the host's cores.
+    # ``maxrate_kbps`` adds a VBV cap under the crf: crf 28 is constant
+    # quality, so the proxy's size follows the footage, and a 10-minute film
+    # of real AI clips gave 49.37 MB against the 50 MB a Supabase object may
+    # be (docs/studio/S4_GAPS.md G2). A caller that must fit a ceiling passes
+    # the rate that fits it; crf still governs below the cap. Absent, the
+    # command is exactly what every other caller always got. The bound it
+    # buys: video <= maxrate x T + bufsize (one buffer, spent at most once).
+    # A non-positive or non-integer cap is refused, not passed: x264 reads
+    # "-maxrate 0k" as no cap at all, which would be a silent uncapped copy.
+    if maxrate_kbps is not None and (isinstance(maxrate_kbps, bool) or not isinstance(maxrate_kbps, int)
+                                     or maxrate_kbps <= 0):
+        raise ValueError("a proxy cap is a positive whole number of kb/s")
+    vbv = ([] if maxrate_kbps is None
+           else ["-maxrate", f"{maxrate_kbps}k", "-bufsize", f"{2 * maxrate_kbps}k"])
     return [exe, "-hide_banner", "-nostdin", "-y", "-loglevel", "error", *ffmpeg_limits.thread_options(),
             "-protocol_whitelist", "file",
             "-f", DEMUXER[mime], *decoder_cap(mime), "-i", str(src),
             "-map", "0:v:0", "-map", "0:a:0?",
             "-vf", _scale_short_side(PROXY_SHORT_SIDE),
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", *vbv, "-pix_fmt", "yuv420p",
             *ffmpeg_limits.encode_thread_options(ffmpeg_limits.DECODE_THREADS),
             "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-f", "mp4", str(dst)]
 
@@ -1485,17 +1586,29 @@ def copy_source(media_root: Path, asset_id, mime: str, variants: Sequence[str], 
 STORED_SOURCES = ("generated", "render", "pipeline")
 
 
+def _variant_failed(variant: str, aid: str, code: int) -> None:
+    """One line naming why a stored file has no thumb / proxy: without it a
+    caller that needs the variant (a film's review copy) can only say it is
+    missing, never why. The file is still stored without it, as before."""
+    why = ("refused (frame or memory cap)" if code == REFUSED_EXIT else f"ffmpeg exit {code}" if code != 0
+           else "an empty or missing file")
+    logger.warning("media library: no %s for %s: %s", variant, aid, why)
+
+
 def store_generated(path: Path, *, asset_id, org_id: str, store: MediaStore, media_root: Path,
                     tools: Optional[Tools], provenance: Mapping, expect_kind: Optional[str] = None,
                     parent_asset_id: Optional[str] = None, source: str = "generated",
                     project_id: Optional[str] = None, original_name: Optional[str] = None,
+                    proxy_maxrate_kbps: Optional[int] = None,
                     runner: Callable[..., int] = run_tool, prober: Callable[..., Probe] = run_probe) -> dict:
     """Put one generated file into the library as ``asset_id`` (``source``
     'generated' for a creative job, 'render' for an editor export; the job's
     organization) the way an upload is stored: the type sniffed from the
     content, ffprobed when ffprobe is here, a thumbnail / proxy when ffmpeg
     is, files under media/<aa>/<uuid>/, then register_asset. A retry with the
-    same id rebuilds the same files and gets the same row."""
+    same id rebuilds the same files and gets the same row.
+    ``proxy_maxrate_kbps`` caps the proxy's video bitrate (``proxy_command``);
+    it is made here, before register_asset, so derived_bytes is its real size."""
     if source not in STORED_SOURCES:
         raise ValueError("not a stored-file source")
     aid = canonical_id(asset_id)
@@ -1526,12 +1639,16 @@ def store_generated(path: Path, *, asset_id, org_id: str, store: MediaStore, med
                           beat, timeout_s=THUMB_TIMEOUT_S, frame_px=frame_px(info))
             if code == 0 and thumb.is_file() and thumb.stat().st_size > 0:
                 variants.append("thumb")
+            else:
+                _variant_failed("thumb", aid, code)
         if tools and info.kind == "video":
             proxy = work / VARIANT_FILES["proxy"]
-            code = runner(proxy_command(tools.ffmpeg, work / "original", proxy, info.mime), beat,
+            code = runner(proxy_command(tools.ffmpeg, work / "original", proxy, info.mime, proxy_maxrate_kbps), beat,
                           timeout_s=proxy_timeout_s(info, nbytes), frame_px=frame_px(info))
             if code == 0 and proxy.is_file() and proxy.stat().st_size > 0:
                 variants.append("proxy")
+            else:
+                _variant_failed("proxy", aid, code)
         derived = 0
         for f in work.iterdir():
             os.chmod(f, 0o644)  # the web container reads these as another user
