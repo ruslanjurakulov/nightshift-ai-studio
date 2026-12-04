@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { formatCredits, movesBalance, type CreditTransaction } from "@/lib/credits";
 import type { TxnLabel } from "@/lib/account";
@@ -29,7 +29,20 @@ export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
     if (purpose && (head === "reserve" || head === "capture")) return (cp.txn[head] as Record<string, string>)[purpose];
     return (cp.txn as unknown as Record<string, string>)[head];
   };
-  const total = (amount: number | null) => amount === null ? t.status.unknown : formatCredits(amount, locale);
+  const total = (amount: number | null, positive = false) => {
+    if (amount === null) return t.status.unknown;
+    const formatted = (positive ? "+" : "") + formatCredits(amount, locale);
+    // Break long values only at group separators, keeping decimals with their last group.
+    const separator = locale === "en" ? "," : "\u00a0";
+    const groups = formatted.split(separator);
+    if (groups.length === 1) return formatted;
+    return groups.map((group, index) => (
+      <Fragment key={index}>
+        {index > 0 && <wbr />}
+        <span className="whitespace-nowrap">{group}{index < groups.length - 1 && separator}</span>
+      </Fragment>
+    ));
+  };
 
   useEffect(() => {
     const index = nextItem.current;
@@ -85,7 +98,7 @@ export function CreditActivity({ rows }: { rows: CreditActivityRow[] | null }) {
                         data-activity-amount
                         style={{ color: !moves ? "var(--color-muted)" : positive ? "var(--color-ok)" : "var(--color-fg)" }}
                       >
-                        {positive ? "+" : ""}{formatCredits(moves ? row.amount : Math.abs(row.amount), locale)}
+                        {total(moves ? row.amount : Math.abs(row.amount), positive)}
                       </dd>
                     </div>
                     <div>
