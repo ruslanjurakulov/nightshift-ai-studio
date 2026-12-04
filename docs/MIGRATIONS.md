@@ -3378,7 +3378,8 @@ database doors it used.
   in the exempt organization, `image_size` 1K, answered `NS400 unpriced` for both. Marking them would list two dead ends in the
   operator's Studio, which `tests/test_preview_price_by_quality_migration.py` (NoPreviewIsADeadEnd) and
   `tests/test_preview_price_by_resolution_migration.py` refuse. The way forward is a later migration that extends the preview
-  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
+  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0265 does
+  exactly that, and sets the mark: see "Operator preview priced by picture size (0265)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
   carry no visitor, so the gate refuses them for these rows (`country_unverified`, 0208): a film's key frames on these models are
   refused even once priced, until a take carries a claim, and Film's own model check needs S2's 0235 (not on main). Opening for
   sale (`beta`/`ga` plus a `credit_prices` row) stays the owner's act.
@@ -3600,6 +3601,86 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
+a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
+`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
+something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
+27 Nov.
+
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
+
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
+hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
+`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
+lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
+
+- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
+  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
+  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
+  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
+  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
+- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
+  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
+  their bodies.
+- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
+- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## Operator preview priced by picture size (0265)
+
+0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
+reserved by other work) replaces ONE function, `creative_price`, on 0228's body,
+with two marked hunks. It writes no row, grants nothing and opens nothing for sale.
+
+- **Evidence.** 0208 sells a model priced by size (`spec.pricing.variants.by = image_size`) only at the size the request names, by
+  the unit `model_<id>_<unit>_<size>`. 0139's preview fallback (the vendor's cost, when that unit has no `credit_prices` row) read
+  one flat figure; 0149 added the quoted resolution's and 0153 the quoted tier's, but none a size's. With `operator_preview` on
+  `gemini-3-pro-image` and `gemini-nano-banana-2.1` in the lab, the operator's quote at `image_size` 1K answered `NS400 unpriced`
+  for both (0238's section, "Why not an operator preview").
+- **Design.** No new registry field: the reviewed per-size figures already live where 0149 and 0153 read theirs,
+  `pricing.variants.prices`, keyed by `image_sizes` (the validator accepts only listed sizes as keys; `--sync` copies both into
+  `model_registry.spec`). The fallback's CASE gets one more WHEN: by `image_size`, with a settled size, `prices -> vsize`. `vsize`
+  is 0208's, the request's own `image_size`, set only after 0208 has refused a quote that names none or a size the model does not
+  list. A listed size with no figure of its own (absent, null, not a JSON number, 0, over 100) is `unpriced`: never another size's
+  figure, never the largest size's, never `provider_usd_per_unit` (CLAUDE.md #4, #5). 0149's cast, bounds and rate (figure x 100,
+  margin 0) are unchanged; a `credit_prices` row for the size still wins; who may preview is still 0139's rule.
+- **Drift guard.** Accepts only 0228's `creative_price` (`33bb0ea77aedd1ffc3df339034adc6d3`) or its own
+  (`8d0957652bcf8df30fdbb2b7cb81b271`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
+  (0224's and 0228's `@@..._BACKSLASH@@` plus `chr(92)` technique).
+- **Registry.** Both Google rows gain `"operator_preview": true` and a dated `terms_notes` record. `terms_gate` stays null,
+  `api_exposure` stays `web_only`, availability stays `hidden` (the database's), no credit price is added. The repo states no new
+  figure: the per-size figures are the ones the rows already carried.
+- **Owner steps.** Apply 0265 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0265 lists two
+  dead ends in the operator's Studio (every preview quote `unpriced`). The rows still need a passing probe (`verified_at`) before
+  `creative_price` quotes them at all, and a preview job still needs the web server's signed country (0208 / 0230). Customer
+  per-size prices (`credit_prices` rows `model_gemini_3_pro_image_image_1k` ...) remain the owner's later act.
+- **The worker sends the priced size (same PR).** `creative_adapters.capability_request` now carries a job's `image_size` to
+  the vendor, and a job on a model sold by picture size with no size, or one the model does not list, is refused `bad_request`
+  before any vendor call (`priced_size_problem`, shared by the adapter seam and the region edit; Krea no longer falls back to
+  1K). Before this, a job priced at 2K or 4K was sent with no size and Google made and billed its 1K default. **Deploy order:**
+  the worker reads "sold by size" from its own registry file and the database prices from its synced spec, so deploy this
+  worker only where 0208 is applied and the registry is synced (both true live on 2026-12-04: all eight by-size rows carry
+  `variants.by = image_size`, and all eight are hidden). A drift is refused honestly, never billed at a size nobody quoted.
+- **Undo.** `docs/sql/rollback_0265_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
+  byte, only from 0265's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
+  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0265 before 0228.
+- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0265.py`
+  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
+  `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
+
 ## The quote refuses what the worker would refuse before the vendor call (0272)
 
 0272 (`0272_param_parity.sql`, stream S9) is **live on apply**. It writes no row, grants nothing and prices nothing differently. It
@@ -3632,19 +3713,21 @@ refuses more requests at the quote, before anything is held, and it picks a Film
   charged 0) after the person pressed Create; two were live failures on minimax-h3. Each was a rule an adapter applied in code that
   the registry did not state. The registry now states each one, and the worker (`ModelEntry.problems`), the quote, Film and the
   Studio form read the same field (the form and the Brain through `lib/creative/clip-lengths.ts` `durationsFor`).
-- **Order (enforced).** Apply after 0228 and 0239. 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
+- **Order (enforced).** Apply after 0228, 0265 and 0239. 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
   does not read. Then run the registry `--sync` (`python tools/probe_models.py --sync`). The guard reads 0248's fold (comments
   stripped, then white space folded), requires both functions to be owned by `postgres` (BR-0243-02), and accepts only:
 
   | Function | Base | Before | After |
   | :-- | :-- | :-- | :-- |
   | `creative_price` | A: 0228 (live on 2026-12-04; raw `aee9d80290ab44eeda846912307c6c0b`) | `1a684c0853ea1851223265336c09cc85` | `14dc7b4af8b57e8f7966c41bab81bcab` |
-  | `creative_price` | B: 0228 + 0265 (#988's 0243) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
+  | `creative_price` | B: 0228 + 0265 (main's chain) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
   | `film_price` | 0239 (raw `8026e1162dbe2a0715b27333a026bf48`) | `defddb6c87978e7cf6512bf391981401` | `8e803982c393bdbafe98dd953e0770a3` |
 
   Its own result on a replay changes nothing. On any other body, or another owner, it refuses and prints the md5 or the owner.
-  **0265 goes first.** 0265's own guard reads 0228's exact body, so it refuses once 0272 is on. If 0272 is already live when 0265
-  arrives: apply this rollback, then 0265, then 0272 again.
+  **Live order: 0265, then 0272** (base B). 0265's own guard reads 0228's exact body, so it never goes on after 0272. 0277 replaces
+  `film_check_model` only; `film_price`'s base is 0239's either way. On base B the white-space fold the lab reads is
+  `8d0957652bcf8df30fdbb2b7cb81b271` before (raw `f26188fd4071cc9a8991a1160a505706`) and `3557bf00a17b7a52d5bd31da611ef9e9` after
+  (raw `2fd93517ff0e9b03cd2f1a7807c912dc`).
 - **Sync and migration, in either order.** Neither order is a silent fallback or a charged failure:
   - **Sync first, 0272 later.** The Studio form reads the new fields at once (`sellable_models` projects `inputs` and `limits` whole),
     and so do the Brain's film planner and the Models page. The form stops offering a Luma picture animation longer than 5 s and
@@ -3663,8 +3746,8 @@ refuses more requests at the quote, before anything is held, and it picks a Film
 - **Lab.**
   - `tests/security/test_sec_param_parity.py` holds the quote and the worker to each other across the whole registry (3892 cases
     on 2026-12-04), with the worker measured up to its HTTP transport (the session is stubbed, so an adapter's own submit checks
-    count). It also covers apply, replay, drift, owner, a failed end state, base B (#988's file, kept as
-    `tests/security/fixtures/pr988_0243_preview_price_by_image_size.sql`) and the rollback, byte for byte.
+    count). It also covers apply, replay, drift, owner, a failed end state, base B (main's chain, 0265 in it) and
+    base A (0265 taken off with its own rollback), and the rollback on each, byte for byte.
   - `tests/security/test_sec_breach_0272_param_parity.py` (Breach) and `tests/security/test_sec_param_parity_film.py` (Film).
   - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 chain and the 0239 chain: `take_off_0228` and `take_off_0239` take
     0272 off first, `rollback_0228_body` and `rollback_0239_if_on` start with its rollback, and `put_back_0228` and `put_back_0239`

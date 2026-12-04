@@ -130,6 +130,7 @@ export const ownerFactsUz: typeof ownerFactsEn = {
     development: "Development",
     channelWatch: "Eʼtibor talab qilayotgan kanallar",
     channelsClear: "Joriy yozuvlarda eʼtibor talab qiladigan kanal yoʻq.",
+    moreFlagged: "Yana {n} ta kanal belgilangan: quyidagi “Kanallar” boʻlimiga qarang.",
     refresh: "Yangilash",
     freshWorkers: "Yaqinda signal bergan ishchilar",
     staleWorkers: "{n} ta signal eskirgan",

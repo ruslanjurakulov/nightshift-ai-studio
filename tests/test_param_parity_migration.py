@@ -29,7 +29,7 @@ RB = ROLLBACK.read_text(encoding="utf-8")
 
 ANCHOR = "  -- 0155: nor any shape the model does not list for this capability:"
 MARKER = "-- 0272 (parameter parity"
-#: (base, folded md5 before, folded md5 after). Base B is 0228 + 0265 (#988), measured in the security lab on 2026-12-04.
+#: (base, folded md5 before, folded md5 after). Base B is 0228 + 0265 (main's chain), measured in the security lab on 2026-12-04.
 BASES = (("0228", "1a684c0853ea1851223265336c09cc85", "14dc7b4af8b57e8f7966c41bab81bcab"),
          ("0228+0265", "41f905d22c0af2b950ad856f8d8d4a7e", "8ee9d2a9e5bbaf3a38f80a887fbb5a87"))
 #: film_price: 0239's body before, 0272's after (folded).

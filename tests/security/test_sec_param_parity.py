@@ -527,12 +527,10 @@ def test_g1_a_model_sold_by_picture_size_gets_its_size(measured):
 FOLD = ("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')), "
         "md5(prosrc) from pg_proc where oid = %s::regprocedure")
 CP, FP = "public.creative_price(uuid, text, text, jsonb)", "public.film_price(public.films)"
-BEFORE_CP_A = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")  # main's live body (Atlas, 2026-12-04)
-BEFORE_CP_B = ("41f905d22c0af2b950ad856f8d8d4a7e", "eff5b2160c88e6b8691d84945ca93e85")  # 0228 + #988's 0243 (Atlas's 0265)
+BEFORE_CP_A = ("1a684c0853ea1851223265336c09cc85", "aee9d80290ab44eeda846912307c6c0b")  # 0228's body (live on 2026-12-04)
+BEFORE_CP_B = ("41f905d22c0af2b950ad856f8d8d4a7e", "f26188fd4071cc9a8991a1160a505706")  # 0265 on 0228 (main's chain)
 BEFORE_FP = ("defddb6c87978e7cf6512bf391981401", "8026e1162dbe2a0715b27333a026bf48")    # 0239's film_price
 AFTER = {"cp_a": "14dc7b4af8b57e8f7966c41bab81bcab", "cp_b": "8ee9d2a9e5bbaf3a38f80a887fbb5a87", "fp": "8e803982c393bdbafe98dd953e0770a3"}
-#: #988's file as it stands on its branch (head 511871dc3), kept here so base B can be built where that branch was never fetched.
-PR988 = Path(__file__).resolve().parent / "fixtures" / "pr988_0243_preview_price_by_image_size.sql"
 
 
 def _md5(lab, sig):
@@ -541,22 +539,22 @@ def _md5(lab, sig):
 
 def test_the_file_replays_refuses_drift_and_rolls_back_to_the_exact_base(lab):
     migration, rollback = sec_db.MIGRATION_0272.read_text(encoding="utf-8"), sec_db.ROLLBACK_0272.read_text(encoding="utf-8")
-    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "the lab builds every migration"
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"]), "the lab builds every migration: 0272 on 0265 on 0228 (base B)"
     lab.su(migration)
-    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "a replay changes nothing"
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"]), "a replay changes nothing"
     lab.su(rollback)
-    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "the rollback puts both bodies back byte for byte"
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP), "the rollback puts both bodies back byte for byte"
     lab.su(rollback)
-    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "a second rollback changes nothing (a notice)"
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP), "a second rollback changes nothing (a notice)"
     # Drift: a creative_price that is neither base is refused by name, and nothing is changed.
     with pytest.raises(psycopg.Error, match="0272 found a creative_price"):
         with lab.c.transaction(force_rollback=True):
             body = lab.su("select pg_get_functiondef(%s::regprocedure)", [CP])[0][0]
             lab.su(body.replace("  if cap !~ ", "  perform 1;" + chr(10) + "  if cap !~ ", 1))
             lab.su(sec_db.migration_0272_body())
-    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP)
+    assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP)
     lab.su(migration)
-    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"])
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"])
     assert lab.su("select not has_function_privilege('authenticated', %s, 'EXECUTE') and not has_function_privilege('authenticated', %s, "
                   "'EXECUTE')", [CP, FP])[0][0]
 
@@ -579,7 +577,7 @@ def test_rollback_0272_refuses_a_creative_price_not_owned_by_postgres(lab, sig):
             lab.su("create role lab_not_postgres_0272")
             lab.su(f"alter function {sig} owner to lab_not_postgres_0272")
             lab.su(sec_db.rollback_0272_body())
-    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"]), "nothing taken out"
+    assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"]), "nothing taken out"
 
 
 def test_0272_a_failed_end_state_leaves_creative_price_unpatched(lab):
@@ -591,10 +589,10 @@ def test_0272_a_failed_end_state_leaves_creative_price_unpatched(lab):
         assert tampered != text
         with pytest.raises(sec_db.ApplyError, match="0272 end state: film_price"):
             sec_db.apply_files(lab.dsn, [_Text(tampered)])
-        assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP), "neither hunk is left behind"
+        assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP), "neither hunk is left behind"
     finally:
         lab.su(sec_db.MIGRATION_0272.read_text(encoding="utf-8"))
-    assert _md5(lab, CP)[0] == AFTER["cp_a"]
+    assert _md5(lab, CP)[0] == AFTER["cp_b"]
 
 
 class _Text:
@@ -611,18 +609,35 @@ class _Text:
 
 
 def test_0272_applies_on_base_b_and_rollback_restores_it(lab):
-    """Base B is 0228 + #988's 0243 (Atlas's 0265): 0272 applies on it, and its rollback restores it byte for byte."""
+    """Base B is main's chain: 0265 (operator preview priced by picture size) on 0228. 0272 applies on it, a replay changes nothing,
+    and the rollback restores it byte for byte (raw md5 too)."""
     with lab.c.transaction(force_rollback=True):
         lab.su(sec_db.rollback_0272_body())
-        lab.su(PR988.read_text(encoding="utf-8"))
-        assert _md5(lab, CP) == BEFORE_CP_B
+        assert _md5(lab, CP) == BEFORE_CP_B and sec_db.has_0265(lab.c)
         lab.su(sec_db.migration_0272_body())
         assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_b"], AFTER["fp"])
         lab.su(sec_db.migration_0272_body())
         assert _md5(lab, CP)[0] == AFTER["cp_b"], "a replay changes nothing"
         lab.su(sec_db.rollback_0272_body())
         assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_B, BEFORE_FP)
-    assert _md5(lab, CP)[0] == AFTER["cp_a"]
+    assert _md5(lab, CP)[0] == AFTER["cp_b"]
+
+
+def test_0272_applies_on_base_a_without_0265_and_rollback_restores_it(lab):
+    """Base A is 0228's creative_price alone (0265 taken off with its own rollback): 0272 applies on it too, and its rollback
+    restores it byte for byte."""
+    with lab.c.transaction(force_rollback=True):
+        lab.su(sec_db.rollback_0265_body())          # 0272's rollback first, then 0265's
+        assert _md5(lab, CP) == BEFORE_CP_A and not sec_db.has_0265(lab.c)
+        lab.su(sec_db.migration_0272_body())
+        assert (_md5(lab, CP)[0], _md5(lab, FP)[0]) == (AFTER["cp_a"], AFTER["fp"])
+        lab.su(sec_db.migration_0272_body())
+        assert _md5(lab, CP)[0] == AFTER["cp_a"], "a replay changes nothing"
+        lab.su(sec_db.rollback_0272_body())
+        assert (_md5(lab, CP), _md5(lab, FP)) == (BEFORE_CP_A, BEFORE_FP)
+        lab.su(sec_db.rollback_0272_body())
+        assert _md5(lab, CP) == BEFORE_CP_A, "a second rollback changes nothing (a notice)"
+    assert _md5(lab, CP)[0] == AFTER["cp_b"]
 
 
 @pytest.mark.parametrize("field,value", [
