@@ -4,6 +4,7 @@ import { getOrgContext } from "@/lib/orgs-server";
 import { aiChatEnv, aiChatMode, aiChatOpenFor } from "@/lib/brain/flag";
 import { conversationView, type ConversationRow } from "@/lib/server/brain/conversation";
 import { brainJson, channelOrg, dbRefusal, notFound } from "@/lib/server/brain/session";
+import { BRAIN_REQUEST_ID } from "@/lib/brain/request-id";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 
 export const runtime = "nodejs";
@@ -13,6 +14,7 @@ export const dynamic = "force-dynamic";
  * The customer's own stored Nightshift AI conversations (0199), for the chat's history panel in the Studio.
  *   GET ?channel=<id>&before=<iso>|<uuid>  one page of this person's conversations here, newest activity first
  *   GET ?channel=<id>&session=<uuid>       one of them, as /api/brain/session/<id> draws it (step, card, BRIEF, messages)
+ *   GET ?channel=<id>&attempt=<id>         status and conversation ID for this person’s first send
  * "Here" is the scope the panel's own latest-conversation lookup uses (/api/brain): the channel's workspace and that channel, or the
  * open workspace and no channel. Every read is the person's own (anon key + their JWT, RLS: author and member), and the route pins
  * the workspace, the author and the channel again in the query and on each row it returns: a conversation the person wrote in
@@ -71,6 +73,19 @@ export async function GET(request: Request) {
   if (!scoped.ok) return scoped.res;
   const { supabase, s } = scoped;
   const url = new URL(request.url);
+
+  const attempts = url.searchParams.getAll("attempt");
+  if (attempts.length) {
+    if (!s.channelId || attempts.length !== 1 || !BRAIN_REQUEST_ID.test(attempts[0])
+      || url.searchParams.has("session") || url.searchParams.has("before")) return brainJson({ error: "bad_request" }, 400);
+    const { data, error } = await supabase.rpc("ai_chat_research_attempt", { p_org: s.orgId, p_channel: s.channelId, p_request_id: attempts[0] });
+    if (error) return dbRefusal(error) ?? brainJson({ error: "unavailable" }, 503);
+    if (data === null) return brainJson({ state: "not_found" });
+    const a = data as { state?: unknown; session?: unknown };
+    if ((a.state !== "pending" && a.state !== "answered" && a.state !== "unanswered")
+      || typeof a.session !== "string" || !UUID.test(a.session)) return brainJson({ error: "unavailable" }, 503);
+    return brainJson({ state: a.state, session: a.session });
+  }
 
   const session = url.searchParams.get("session");
   if (session !== null) {

@@ -263,8 +263,11 @@ def test_the_gates_rollbacks_refuse_while_a_listed_row_is_on_sale(conn, sc):
 def test_the_lab_chain_puts_0238_back_after_0230(conn, sc):
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # last, or followed only by 0235 (Film Studio's operator preview), which sits on 0218/0215 and is kept last of all
-        assert set(seq[seq.index(MIGRATION.name) + 1:]) <= {"0235_film_operator_preview.sql"}, name
+        # Film migrations can follow 0238 in this order. Each leaves 0230's gate and 0238's check intact.
+        after = seq[seq.index(MIGRATION.name) + 1:]
+        allowed = ["0235_film_operator_preview.sql", "0236_film_clip_sound_gate.sql", "0239_film_keyframe_refs_quote.sql",
+                   sec_db.MIGRATION_0247.name, sec_db.MIGRATION_0257.name, sec_db.MIGRATION_0258.name, *sec_db.SEGMENT_MIGRATIONS]
+        assert set(after) <= set(allowed) and after == [f for f in allowed if f in after], (name, after)
         assert seq.index(M0230.name) < seq.index(MIGRATION.name), name
     with as_superuser(conn, commit=False) as s:
         sec_db.take_off_0208(s)                                        # 0238's rollback first, then the gate goes

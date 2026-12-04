@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   user: { id: "u-1" } as { id: string } | null,
   rows: {} as Record<string, Record<string, unknown>>,
   captions: {} as Record<string, unknown>,
+  exports: [] as Record<string, unknown>[],
   captionsError: null as null | { message: string },
   rpc: vi.fn(),
   writes: vi.fn(),
@@ -62,6 +63,10 @@ function table(name: string) {
       if (name === "media_assets") return { data: h.rows[String(filters.id)] ?? null, error: null };
       if (name === "editor_exports") {
         if (h.captionsError) return { data: null, error: h.captionsError };
+        if (h.exports.length) {
+          const snapshot = h.exports.find(row => Object.entries(filters).every(([key, value]) => row[key] === value));
+          return { data: snapshot ?? null, error: null };
+        }
         const c = h.captions[String(filters.asset_id)];
         return { data: c === undefined ? null : { captions: c }, error: null };
       }
@@ -122,6 +127,7 @@ beforeEach(() => {
     [PURGED]: row(PURGED, ["thumb", "proxy"]),
   };
   h.captions = {};
+  h.exports = [];
   h.captionsError = null;
   h.rpc.mockReset();
   h.writes.mockReset();
@@ -307,6 +313,34 @@ describe("subtitles", () => {
     expect(await res.text()).toBe("1\n00:00:01,500 --> 00:00:03,000\nHello\n");
   });
 
+  it.each(["sidecar", "both"])("downloads the completed %s Film export's WebVTT", async (mode) => {
+    const id = "eeeeeeee-1111-4222-8333-444444444444";
+    const snap = { id, asset_id: OWN, status: "done", film_mix_authorized: true, caption_mode: mode,
+      captions: { cues: [{ id: "1", start_s: 0.25, end_s: 1, text: "Saved <cut>" }] } };
+    h.exports = [{ ...snap, id: PURGED, captions: { cues: [{ start_s: 0, end_s: 1, text: "Other version" }] } }, snap];
+    const format = `captions&format=vtt&export=${id}`;
+    const res = await get(OWN, format);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/vtt/);
+    expect(res.headers.get("content-disposition")).toContain('export.vtt');
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.text()).toBe("WEBVTT\n\n1\n00:00:00.250 --> 00:00:01.000\nSaved &lt;cut&gt;\n");
+    for (const change of [{ id: PURGED }, { asset_id: NO_PROXY }, { status: "rendering" },
+      { film_mix_authorized: false }, { caption_mode: "burn" }, { caption_mode: "none" }, { captions: { cues: [] } }]) {
+      h.exports = [{ ...snap, ...change }];
+      expect((await get(OWN, format)).status).toBe(404);
+    }
+    expect((await get(OTHER_TENANT, format)).status).toBe(404);
+    h.user = null;
+    expect((await get(OWN, format)).status).toBe(401);
+    expect(h.writes).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+  it("requires an exact export id for Film sidecars", async () => {
+    for (const query of ["captions&format=vtt", "captions&format=vtt&export=wrong", "captions&format=xml"])
+      expect((await get(OWN, query)).status).toBe(400);
+    expect(h.from).not.toHaveBeenCalled();
+  });
   it("no captions is 404 no_captions; a failed read is 502, never 'no captions'", async () => {
     expect(await (await get(OWN, "captions")).json()).toEqual({ error: "no_captions" });
     h.captionsError = { message: "boom" };

@@ -23,11 +23,13 @@ export function OwnerSecurityPanel({
   security,
   events,
   eventsState,
+  hideAdminList = false,
 }: {
   state: "ok" | "failed" | "unsupported";
   security: OwnerSecurity | null;
-  events: SecurityEvent[] | null;
-  eventsState: "ok" | "failed" | "unsupported";
+  events?: SecurityEvent[] | null;
+  eventsState?: "ok" | "failed" | "unsupported";
+  hideAdminList?: boolean;
 }) {
   const { t, locale } = useI18n();
   const s = t.ownerRpc.security;
@@ -35,7 +37,7 @@ export function OwnerSecurityPanel({
   // The list holds the platform's owners and admins only (owner_security_get), so those are the two labels; anything else
   // the database ever sent is shown as it came rather than guessed into one of them.
   const roleLabel: Record<string, string> = { owner: s.roleOwner, admin: s.roleAdmin };
-  const why = (code: string | null) => (s.why as Record<string, string>)[code ?? ""] ?? s.why.other;
+  const why = (code: string | null) => code && Object.hasOwn(s.why, code) ? s.why[code as keyof typeof s.why] : s.why.other;
 
   return (
     <section id="owner-safety" className="panel flex flex-col gap-5 p-5 sm:p-6" aria-labelledby="owner-safety-title">
@@ -64,7 +66,7 @@ export function OwnerSecurityPanel({
                   ? `${s.callerPasses} (${why(security.caller.why)})`
                   : fmt(s.callerFails, { why: why(security.caller.why) })}
             </p>
-            {security.wouldBlockAfterEnable === true && <p className="text-xs text-[var(--color-warn)]">{s.wouldBlock}</p>}
+            {!security.gateOn && security.wouldBlockAfterEnable === true && <p className="text-xs text-[var(--color-warn)]">{s.wouldBlock}</p>}
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -87,13 +89,13 @@ export function OwnerSecurityPanel({
 
           <div className="flex flex-col gap-1.5">
             <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.adminsTitle}</h3>
-            <ul className="flex flex-col">
+            {!hideAdminList && <ul className="flex flex-col">
               {security.admins.map((a) => (
                 <li key={a.email} className="flex items-start justify-between gap-3 border-t border-[var(--color-border)] py-2.5 first:border-t-0">
                   <div className="min-w-0">
                     <p className="break-words text-sm text-[var(--color-fg)]">{a.email}</p>
                     <p className="text-xs text-[var(--color-muted)]">
-                      {roleLabel[a.role] ?? a.role}
+                      {Object.hasOwn(roleLabel, a.role) ? roleLabel[a.role] : a.role}
                       {a.bound ? "" : ` · ${s.notSignedIn}`}
                     </p>
                   </div>
@@ -102,18 +104,22 @@ export function OwnerSecurityPanel({
                   </p>
                 </li>
               ))}
-            </ul>
-            <p className="text-xs leading-relaxed text-[var(--color-muted)]">
-              {security.canEnable === null ? s.readyUnknown : security.canEnable ? s.readyYes : s.readyNo}
-            </p>
-            <p className="text-xs leading-relaxed text-[var(--color-muted)]">{s.switchNote}</p>
+            </ul>}
+            {!security.gateOn && (
+              <>
+                <p className="text-xs leading-relaxed text-[var(--color-muted)]">
+                  {security.canEnable === null ? s.readyUnknown : security.canEnable ? s.readyYes : s.readyNo}
+                </p>
+                <p className="text-xs leading-relaxed text-[var(--color-muted)]">{s.switchNote}</p>
+              </>
+            )}
           </div>
         </>
       )}
 
-      <div className="flex flex-col gap-1.5">
+      {eventsState && <div className="flex flex-col gap-1.5">
         <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.eventsTitle}</h3>
-        {eventsState === "unsupported" ? null : eventsState === "failed" || events === null ? (
+        {eventsState === "unsupported" ? null : eventsState === "failed" || !events ? (
           <ErrorState compact message={s.eventsFailed} />
         ) : events.length === 0 ? (
           <p className="text-sm text-[var(--color-muted)]">{s.eventsEmpty}</p>
@@ -122,7 +128,7 @@ export function OwnerSecurityPanel({
             {events.map((e) => (
               <li key={e.id} className="flex flex-col gap-0.5 border-t border-[var(--color-border)] py-2.5 first:border-t-0">
                 <p className="text-sm text-[var(--color-fg)]">
-                  {(s.kinds as Record<string, string>)[e.kind] ?? e.kind}
+                  {Object.hasOwn(s.kinds, e.kind) ? s.kinds[e.kind as keyof typeof s.kinds] : e.kind}
                   <span className="ml-2 text-xs text-[var(--color-muted)]">{s.severity[e.severity]}</span>
                 </p>
                 <p className="break-words text-xs text-[var(--color-muted)]">
@@ -132,7 +138,7 @@ export function OwnerSecurityPanel({
             ))}
           </ul>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

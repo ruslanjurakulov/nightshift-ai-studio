@@ -813,7 +813,9 @@ AUTH_COLUMNS = {
                    "error_code", "error", "created_at", "updated_at", "finished_at",
                    # 0171 grants the take's money on purpose: the line the person confirmed and what it was charged.
                    "segment_id", "credit_unit", "unit_credits", "quantity", "minimum_credits", "confirmed_credits", "charged_credits",
-                   "charge_basis", "output_seconds"},
+                   "charge_basis", "output_seconds",
+                   # 0246 grants a running take's vendor percent and status word: no prompt, error, task id or money can be in them.
+                   "progress", "vendor_state", "progress_at"},
     "film_events": {"id", "film_id", "org_id", "scene_id", "actor", "actor_role", "event", "detail", "created_at"},
 }
 
@@ -1000,8 +1002,19 @@ def test_the_rollback_refuses_while_films_exist_then_takes_everything_out_and_01
         c.rollback()
         sec_db.take_off_0171(c)
         c.execute(_rollback_text(override=True))
-        gone = c.execute("select count(*) from pg_class where relnamespace = 'public'::regnamespace and relname like 'film%'").fetchone()[0]
-        assert gone == 0
+        # 0257 disables the handoff before 0171 is removed and retains the independent Editor's source and request records.
+        # Exempt only those two relations and their indexes from the Film catalog check.
+        remaining = c.execute("""
+            select r.relname from pg_class r
+            left join pg_index i on i.indexrelid = r.oid
+            join pg_class owner on owner.oid = coalesce(i.indrelid, r.oid)
+            where r.relnamespace = 'public'::regnamespace and r.relname like 'film%'
+              and owner.relname not in ('film_editor_cuts', 'film_editor_import_requests')
+        """).fetchall()
+        assert remaining == []
+        assert c.execute("select to_regclass('public.film_editor_cuts') is not null, "
+                         "to_regclass('public.film_editor_import_requests') is not null, "
+                         "to_regprocedure('public.get_film_editor_cut(uuid,uuid,uuid)') is null").fetchone() == (True, True, True)
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         assert c.execute("select count(*) from public.films").fetchone()[0] == 0
         assert c.execute("select has_function_privilege('authenticated', 'public.save_film(uuid, integer, jsonb)', 'execute')").fetchone()[0]

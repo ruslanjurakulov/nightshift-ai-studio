@@ -144,7 +144,7 @@ export function WelcomeFlow({
 
   return (
     <Frame steps={steps.map((k) => stepName[k])} index={index}>
-      {ageGate && <div className="mb-5">{ageGate}</div>}
+      {ageGate && <div className="mb-5 empty:hidden">{ageGate}</div>}
       <p className="g5-k">{fmt(t.signup.stepOf, { n: index + 1, total: steps.length })}</p>
 
       {step === "workspace" && (

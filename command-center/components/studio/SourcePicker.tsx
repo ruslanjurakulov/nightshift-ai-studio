@@ -3,8 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Film, ImageOff, Music } from "lucide-react";
+import { ClipRangePlayer } from "@/components/media/ClipRangePlayer";
+import type { SourceRange } from "@/lib/creative/operations";
 import { useI18n } from "@/lib/i18n/context";
 import { useLibraryImages, type LibraryLoadState, type PickerRecording } from "@/components/studio/useLibraryImages";
+
+type CutSource = { id: string; range: SourceRange };
 
 /** 61.2 -> "1:02" (whole seconds rounded up, as the price counts them). */
 export function clipLength(seconds: number | null): string | null {
@@ -32,6 +36,7 @@ export function SourcePicker({
   compact = false,
   media = "picture",
   maxSeconds = null,
+  cutSource,
   label,
   well = false,
 }: {
@@ -47,12 +52,13 @@ export function SourcePicker({
   media?: "picture" | "recording" | "video";
   /** A recording or video tool's longest clip, to grey out longer ones (the database still decides). */
   maxSeconds?: number | null;
+  cutSource?: CutSource;
   /** The list's accessible name when a form has two pickers (an animation's end frame). */
   label?: string;
 }) {
   const { t } = useI18n();
   const g = t.gen;
-  const { state, images, recordings, reload } = useLibraryImages(orgId);
+  const { state, images, recordings, previews, reload } = useLibraryImages(orgId);
   const [browsing, setBrowsing] = useState(false);
   const chosen = value && media === "picture" ? images.find((i) => i.id === value) : undefined;
   const files = media === "video" ? recordings.filter((r) => r.kind === "video") : recordings;
@@ -70,6 +76,8 @@ export function SourcePicker({
   if (media !== "picture") {
     return (
       <RecordingPicker
+        cutSource={cutSource}
+        viewUrl={cutSource && value === cutSource.id ? previews.get(value)?.viewUrl ?? null : null}
         state={state}
         recordings={files}
         video={media === "video"}
@@ -255,6 +263,8 @@ function RecordingPicker({
   reload,
   libraryHref,
   maxSeconds,
+  cutSource,
+  viewUrl,
 }: {
   state: "loading" | "ready" | "failed" | "unavailable";
   recordings: PickerRecording[];
@@ -268,6 +278,8 @@ function RecordingPicker({
   reload: () => Promise<void>;
   libraryHref: string;
   maxSeconds: number | null;
+  cutSource?: CutSource;
+  viewUrl: string | null;
 }) {
   const { t, fmt } = useI18n();
   const g = t.gen;
@@ -280,30 +292,36 @@ function RecordingPicker({
     video ? fmt(g.videoTooLong, { n: max }) : fmt(g.recordingTooLong, { n: Math.round(max / 60) });
 
   if (value && !browsing) {
-    const len = clipLength(chosen?.durationS ?? null);
+    const sourceRange = value === cutSource?.id ? cutSource.range : undefined;
+    const len = sourceRange ? null : clipLength(chosen?.durationS ?? null);
     return (
-      <div className="studio-field flex items-center gap-3 p-2">
-        <RecordingIcon r={chosen} size="size-14" />
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="truncate text-sm">{chosen?.name ?? copy.chosen}</span>
-          {chosen && (
-            <span className="text-xs text-[var(--color-muted)]">
-              {kindName(chosen)}
-              {len ? ` · ${len}` : ""}
-            </span>
-          )}
-          <button type="button" onClick={() => setBrowsing(true)} className="btn-quiet w-fit text-xs">
-            {copy.change}
-          </button>
+      <div className="grid min-w-0 gap-2">
+        <div className="studio-field flex items-center gap-3 p-2">
+          <RecordingIcon r={chosen} size="size-14" />
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="truncate text-sm">{chosen?.name ?? copy.chosen}</span>
+            {chosen && (
+              <span className="text-xs text-[var(--color-muted)]">
+                {kindName(chosen)}
+                {len ? ` · ${len}` : ""}
+              </span>
+            )}
+            <button type="button" onClick={() => setBrowsing(true)} className="btn-quiet w-fit text-xs">
+              {copy.change}
+            </button>
+          </div>
+          <SelectedSourceRecovery state={state} reload={reload} />
         </div>
-        <SelectedSourceRecovery state={state} reload={reload} />
+        {video && sourceRange && (
+          <SourceCutPreview key={`${value}:${sourceRange[0]}:${sourceRange[1]}`} range={sourceRange} ready={state === "ready"} url={viewUrl} reload={reload} />
+        )}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-xs text-[var(--color-muted)]">{copy.pick}</span>
+      <span className="text-xs text-[var(--color-muted)]">{value && value === cutSource?.id ? t.improveAi.changeCutSource : copy.pick}</span>
 
       {state === "loading" && (
         <div className="flex flex-col gap-2" aria-busy="true" aria-label={g.sourceLoading}>
@@ -340,7 +358,9 @@ function RecordingPicker({
           {recordings.map((r) => {
             const on = r.id === value;
             const len = clipLength(r.durationS);
-            const tooLong = maxSeconds !== null && r.durationS !== null && r.durationS > maxSeconds;
+            const range = cutSource?.id === r.id ? cutSource.range : null;
+            const seconds = range ? (range[1] - range[0]) / 1000 : r.durationS;
+            const tooLong = maxSeconds !== null && seconds !== null && seconds > maxSeconds;
             const unknown = r.durationS === null;
             const note = tooLong ? tooLongText(maxSeconds ?? 0) : unknown ? g.recordingNoLength : null;
             return (
@@ -363,7 +383,7 @@ function RecordingPicker({
                     <span className="truncate text-sm text-[var(--color-fg)]">{r.name ?? kindName(r)}</span>
                     <span className="text-xs text-[var(--color-muted)]">
                       {kindName(r)}
-                      {len ? ` · ${len}` : ""}
+                      {range ? ` · ${fmt(t.improveAi.cutTimes, { start: range[0] / 1000, end: range[1] / 1000 })}` : len ? ` · ${len}` : ""}
                       {note ? ` · ${note}` : ""}
                     </span>
                   </span>
@@ -375,4 +395,27 @@ function RecordingPicker({
       )}
     </div>
   );
+}
+
+function SourceCutPreview({ range, url, ready, reload }: {
+  range: SourceRange;
+  url: string | null;
+  ready: boolean;
+  reload: () => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!ready) return null;
+  return <div className="grid min-w-0 gap-2">
+    <button type="button" className="btn-quiet min-h-11 justify-self-start px-3 text-sm" aria-expanded={open}
+      onClick={() => setOpen(!open)}>{t.improveAi.previewCut}</button>
+    {open && (url && !failed
+      ? <ClipRangePlayer src={url} kind="video" label={t.improveAi.previewCut} start={range[0] / 1000} end={range[1] / 1000}
+          onError={() => setFailed(true)} />
+      : <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className="text-sm">{t.improveAi.previewFailed}</span>
+          <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => { setFailed(false); void reload(); }}>{t.gen.sourceRetry}</button>
+        </div>)}
+  </div>;
 }

@@ -32,6 +32,8 @@
 # The Studio composer's .studio-chip / .studio-seg rules as on main with only the selection colour moved
 # (command-center/tests/ds-restyle-switch-chip-panel.test.ts): CSS declarations, no credentials.
 !command-center/tests/fixtures/studio-composer-rules.json
+# Synthetic Film assembly output for the Editor round-trip contract.
+!command-center/tests/fixtures/film-editor-cut.json
 # Command Center (Next.js app) config — no credentials, and Vercel needs the
 # lockfile for reproducible `npm ci` builds.
 !command-center/tsconfig.json
