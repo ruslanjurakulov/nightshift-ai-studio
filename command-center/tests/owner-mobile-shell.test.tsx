@@ -314,6 +314,62 @@ describe("the owner's phone header", () => {
     expect(push).toHaveBeenCalledWith("/extinct-world/research?topic=audience");
   });
 
+  it("keeps the mobile workspace status outside the long options list and can retry after an error", async () => {
+    const orgs = [...ORGS, ...Array.from({ length: 24 }, (_, index) => ({
+      ...ORGS[1], id: `workspace-${index + 1}`, name: `Workspace ${index + 1}`, slug: `workspace-${index + 1}`,
+    }))];
+    let resolveSwitch!: (response: Response) => void;
+    const fetchSwitch = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveSwitch = resolve; }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchSwitch);
+
+    try {
+      render(withI18n(<Header operator orgs={orgs} currentOrgId="o1" channels={CHANNELS} selection="chronos" />));
+      fireEvent.click(document.querySelector("[data-context-switcher]") as HTMLElement);
+      const sheet = screen.getByRole("dialog", { name: en.ownerShell.ctxLabel });
+      const workspace = within(sheet).getByRole("button", { name: /Workspace 24/ });
+      const channel = within(sheet).getByRole("button", { name: /Extinct World/ });
+      const options = workspace.closest("section")?.parentElement;
+      expect(options).toBeTruthy();
+      vi.spyOn(options!, "getBoundingClientRect").mockReturnValue({ top: 50, bottom: 200 } as DOMRect);
+      const workspaceBounds = vi.spyOn(workspace, "getBoundingClientRect").mockReturnValue({ top: 170, bottom: 230 } as DOMRect);
+      workspace.focus();
+
+      fireEvent.click(workspace);
+      const status = within(sheet).getByRole("status");
+      expect(status.textContent?.trim()).toBe(en.ux.loading);
+      expect(options?.classList.contains("overflow-y-auto")).toBe(true);
+      expect(options?.contains(status)).toBe(false);
+      expect(options?.scrollTop).toBe(30);
+      expect(document.activeElement).toBe(workspace);
+      expect(workspace.getAttribute("aria-disabled")).toBe("true");
+      expect(channel.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(workspace);
+      fireEvent.click(channel);
+      expect(fetchSwitch).toHaveBeenCalledOnce();
+      expect(push).not.toHaveBeenCalled();
+
+      workspaceBounds.mockReturnValue({ top: 180, bottom: 240 } as DOMRect);
+      await act(async () => { resolveSwitch(new Response(null, { status: 503 })); });
+      const alert = within(sheet).getByRole("alert");
+      expect(alert.textContent?.trim()).toBe(en.ownerShell.ctxFailed);
+      expect(options?.contains(alert)).toBe(false);
+      expect(options?.scrollTop).toBe(70);
+      expect(within(sheet).getByRole("button", { name: /Nightshift Studio Holdings/ }).getAttribute("aria-current")).toBe("true");
+      expect(workspace.hasAttribute("aria-disabled")).toBe(false);
+      expect(document.activeElement).toBe(workspace);
+
+      await act(async () => { fireEvent.click(workspace); });
+      expect(fetchSwitch).toHaveBeenCalledTimes(2);
+      expect(push).toHaveBeenCalledOnce();
+      expect(push).toHaveBeenCalledWith("/all-channels");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders no picker with a single organization and a single channel", () => {
     render(withI18n(<Header operator orgs={[ORGS[0]]} currentOrgId="o1" channels={[CHANNELS[0]]} selection="chronos" email="owner@example.com" />));
     expect(document.querySelector("[data-context-switcher]")).toBeNull();

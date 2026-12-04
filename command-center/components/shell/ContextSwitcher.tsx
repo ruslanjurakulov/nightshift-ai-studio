@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { Check, ChevronDown, X } from "lucide-react";
@@ -41,10 +41,22 @@ export function ContextSwitcher({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const selectingOrg = useRef(false);
   const openerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useOverlay(open, { onClose: () => setOpen(false), container: sheetRef, opener: openerRef });
+
+  useLayoutEffect(() => {
+    const options = optionsRef.current;
+    const focused = document.activeElement;
+    if ((!busy && !failed) || !options || !focused || !options.contains(focused)) return;
+    // Feedback above the list reduces its height. Keep its focused option usable without scrolling the sheet.
+    const list = options.getBoundingClientRect();
+    const item = focused.getBoundingClientRect();
+    options.scrollTop += item.top < list.top ? item.top - list.top : Math.max(0, item.bottom - list.bottom);
+  }, [busy, failed]);
 
   const manyOrgs = orgs.length >= 2;
   const manyChannels = channels.length >= 2;
@@ -57,6 +69,7 @@ export function ContextSwitcher({
   const small = manyChannels && manyOrgs ? (org?.name ?? null) : null;
 
   function pickChannel(id: string) {
+    if (selectingOrg.current) return;
     setOpen(false);
     if (id === selection) return;
     rememberChannel(selectionSlug(id, channels));
@@ -65,11 +78,11 @@ export function ContextSwitcher({
   }
 
   async function pickOrg(id: string) {
+    if (selectingOrg.current) return;
     if (id === currentOrgId) {
       setOpen(false);
       return;
     }
-    if (busy) return;
     const home = `/${ALL_CHANNELS_SLUG}`;
     if (needsDocumentLoad(home)) {
       // Leaving the editor's page is a full load, which may be cancelled at its unsaved-changes prompt: the switch
@@ -78,16 +91,21 @@ export function ContextSwitcher({
       submitOrganizationSwitch(id);
       return;
     }
+    selectingOrg.current = true;
     setBusy(true);
     setFailed(false);
-    if (await switchOrganization(id)) {
+    try {
+      if (!(await switchOrganization(id))) {
+        setFailed(true);
+        return;
+      }
       setOpen(false);
       // A full load already reads everything afresh; only a client transition needs the refresh.
-      if (navigate(`/${ALL_CHANNELS_SLUG}`, router) === "client") router.refresh();
-    } else {
-      setFailed(true);
+      if (navigate(home, router) === "client") router.refresh();
+    } finally {
+      selectingOrg.current = false;
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   return (
@@ -125,9 +143,9 @@ export function ContextSwitcher({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className={`sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none ${panelClassName ?? ""}`}
+            className={`sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-hidden rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none ${panelClassName ?? ""}`}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <h2 id={titleId} className="min-w-0 text-base font-semibold text-[var(--color-fg)]">
                 {t.ownerShell.ctxLabel}
               </h2>
@@ -140,38 +158,43 @@ export function ContextSwitcher({
                 <X aria-hidden className="size-4" />
               </button>
             </div>
+            <p role="status" className={busy ? "shrink-0 text-sm text-[var(--color-muted)]" : "sr-only"}>
+              {busy ? t.ux.loading : ""}
+            </p>
             {failed && (
-              <p role="alert" className="text-sm text-[var(--color-fail)]">
+              <p role="alert" className="shrink-0 text-sm text-[var(--color-fail)]">
                 {t.ownerShell.ctxFailed}
               </p>
             )}
-            {manyOrgs && (
-              <PickList
-                title={t.ownerShell.ctxOrg}
-                items={orgs.map((o) => ({
-                  id: o.id,
-                  name: o.name,
-                  sub: `${o.slug}${o.is_default ? ` · ${t.org.defaultBadge}` : ""}`,
-                  active: o.id === currentOrgId,
-                }))}
-                onPick={pickOrg}
-                disabled={busy}
-              />
-            )}
-            {manyChannels && (
-              <PickList
-                title={t.ownerShell.ctxChannel}
-                items={channels.map((c) => ({
-                  id: c.channel_id,
-                  name: c.name || c.channel_id,
-                  sub: c.niche || c.channel_id,
-                  active: c.channel_id === selection,
-                  tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
-                }))}
-                onPick={pickChannel}
-                disabled={busy}
-              />
-            )}
+            <div ref={optionsRef} className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-1">
+              {manyOrgs && (
+                <PickList
+                  title={t.ownerShell.ctxOrg}
+                  items={orgs.map((o) => ({
+                    id: o.id,
+                    name: o.name,
+                    sub: `${o.slug}${o.is_default ? ` · ${t.org.defaultBadge}` : ""}`,
+                    active: o.id === currentOrgId,
+                  }))}
+                  onPick={pickOrg}
+                  disabled={busy}
+                />
+              )}
+              {manyChannels && (
+                <PickList
+                  title={t.ownerShell.ctxChannel}
+                  items={channels.map((c) => ({
+                    id: c.channel_id,
+                    name: c.name || c.channel_id,
+                    sub: c.niche || c.channel_id,
+                    active: c.channel_id === selection,
+                    tone: c.status === "ACTIVE" ? ("ok" as const) : ("idle" as const),
+                  }))}
+                  onPick={pickChannel}
+                  disabled={busy}
+                />
+              )}
+            </div>
           </div>
         </div>,
         document.body,
@@ -199,10 +222,10 @@ function PickList({
           <li key={it.id}>
             <button
               type="button"
-              disabled={disabled}
+              aria-disabled={disabled || undefined}
               aria-current={it.active ? "true" : undefined}
               onClick={() => onPick(it.id)}
-              className="btn-sky is-quiet pill min-h-11 w-full justify-start gap-3 border-transparent px-3 py-2 text-left disabled:opacity-60"
+              className="btn-sky is-quiet pill min-h-11 w-full justify-start gap-3 border-transparent px-3 py-2 text-left aria-disabled:opacity-60"
               style={{ background: it.active ? "var(--color-panel-2)" : "transparent" }}
             >
               {it.tone && (
