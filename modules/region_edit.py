@@ -604,7 +604,7 @@ def _run_loaded(arr: np.ndarray, had_alpha: bool, icc: Optional[bytes], regions:
 
 
 def adapter_edit_fn(adapter, entry, *, work_dir: Path, quality: Optional[str] = None,
-                    end_user: Optional[str] = None) -> EditFn:
+                    image_size: Optional[str] = None, end_user: Optional[str] = None) -> EditFn:
     """An ``edit_fn`` over an existing, already-integrated edit adapter: the crop
     goes as the one input picture of the model's ordinary edit call. The request
     is checked by the adapter and the registry entry first (a refusal is free),
@@ -618,8 +618,9 @@ def adapter_edit_fn(adapter, entry, *, work_dir: Path, quality: Optional[str] = 
         path.write_bytes(c.crop_png)
         words = ("Change this picture as described and keep everything the words do not mention as it is. "
                  f"Described change: {c.prompt}")
+        # image_size: the size the job was priced at (0208), on a model sold by size; None on one that is not.
         request = CapabilityRequest(capability=EDIT, prompt=words, aspect_ratio=c.aspect, quality=quality,
-                                    end_user=end_user, input_images=(str(path),))
+                                    image_size=image_size, end_user=end_user, input_images=(str(path),))
         problems = adapter.problems(request, entry)
         if problems:
             raise RegionEditError("bad_request", "; ".join(problems)[:300])
