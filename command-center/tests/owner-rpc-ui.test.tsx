@@ -728,5 +728,7 @@ describe("OwnerSecurityPanel", () => {
     expect(screen.getByText(o.security.gateOn)).toBeTruthy();
     expect(screen.getByText(/would be refused: signed in with the password only/)).toBeTruthy();
     expect(screen.getByText(o.security.eventsEmpty)).toBeTruthy();
+    expect(screen.queryByText(o.security.readyNo)).toBeNull();
+    expect(screen.queryByText(o.security.switchNote)).toBeNull();
   });
 });
