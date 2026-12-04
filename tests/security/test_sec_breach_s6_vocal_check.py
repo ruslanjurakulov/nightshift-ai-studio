@@ -65,11 +65,11 @@ from modules import vocal_check as vc
 from tools import music_check_server as srv
 
 GIB = 1 << 30
-#: The security lab installs no numpy (tests/security/requirements.txt), and the product must import without it
-#: (tests/test_vocal_check.py::ImportTests). The classes that measure with tools/vocal_activity or drive the worker suite's own
-#: fixtures (which import numpy) run where it is installed: tests.yml, and a lab with numpy.
+#: The security lab installs numpy (tests/security/requirements.txt) so the classes that measure with tools/vocal_activity
+#: run there. The product must still import without it, which tests/test_vocal_check.py::ImportTests proves with numpy
+#: blocked; the skip only keeps a bare checkout honest.
 HAVE_NUMPY = importlib.util.find_spec("numpy") is not None
-NEEDS_NUMPY = "measures with tools/vocal_activity (numpy), which the security lab does not install"
+NEEDS_NUMPY = "measures with tools/vocal_activity, which needs numpy"
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x64" + b"\x00" * 4096
 LOW = {vc.UMX_FIELD: 0.0, vc.PANNS_FIELD: 0.0, vc.UMX_RUN_FIELD: 0}
 
