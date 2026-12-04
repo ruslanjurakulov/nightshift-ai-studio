@@ -4,6 +4,23 @@ Stream S9 of the build program. The owner's goal: generate Studio clips and pict
 ChatGPT connected to Nightshift with OAuth), so Atlas can produce the site's new cinematic sample clips that way, which also
 tests the MCP end to end. This file is the evidence and the diagnosis. The build comes after it, in its own PRs (CLAUDE.md #8).
 
+## Status on 4 December 2026 (read this first)
+
+The diagnosis below is kept as written on 22 November. Since then:
+
+| Item | State |
+| :-- | :-- |
+| Route-level MCP test (`command-center/tests/mcp-studio-route.test.ts`), Breach pins, F2's TypeScript half | **Merged** (#930, 27 Nov) |
+| 0218: `creative_price` knows the model's prompt limit, the negative prompt and the seed; refusals no longer echo caller keys | **Merged and live** (#931, 27 Nov) |
+| 0219: operator-only assistant route, recorded per quote, job and audit row; ByteDance never offered; registry corrections | **Merged and live** (#936, 27 Nov). The operator workspace's connection lists the Studio's web models with `operator_only: true` |
+| `list_creative_jobs` (planned as 0221) | **Not built.** It was put on hold for budget on 27 Nov. The branch was never pushed, and the number 0221 was not used. It needs a new number from Atlas when it is picked up |
+| Parameter parity: a request the quote accepts must never be refused by the worker after Create | Measured in #998 (`S9_PARAM_PARITY.md`). G1, the picture size the worker dropped, is fixed in #999. G2 to G8 are fixed in migration **0272** (#1269) |
+| Models switched on for every connected assistant (`mcp_oauth_exposure: true`) | Still only the two Recraft entries, which need the vendor's written permission. Video for assistants goes only through the operator route (0219). The owner can clear a model's terms gate with 0227's checkbox; that is the owner's act, and it opens the model on the operator route only |
+
+What is still open for S9 after #999 and #1269: `list_creative_jobs`, if the owner still wants it.
+
+The sections below describe the state on 22 November. Where they say "missing" or "not pinned", the table above is current.
+
 ## Summary
 
 **Most of the tool set the brief proposes is already on `main`.** It shipped as #818 (`f2db2582`, migration 0191). An OAuth
