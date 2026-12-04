@@ -152,16 +152,21 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             {affectedChannels.length > 0 ? (
               <ul className="oc-record-list oc-channel-status-list" aria-label={hz.channelWatch}>
                 {affectedChannels.map((channel) => {
-                  const failures = channel.failures24h ?? 0;
-                  const held = channel.held ?? 0;
+                  // null is a count the facts did not carry: it reads "unknown", never 0 (rule 5).
+                  const failures = channel.failures24h;
+                  const held = channel.held;
                   const credentials = channel.rejected || channel.tokenStored === false ||
                     (channel.credentialStatus !== null && channel.credentialStatus !== "connected");
                   return (
                     <li key={channel.id}>
                       <bdi>{channel.name ?? channel.id}</bdi>
                       <div>
-                        {failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
-                        {held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
+                        {failures === null
+                          ? <span className="oc-flag">{hz.colFail24} · {f.tag.unknown}</span>
+                          : failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
+                        {held === null
+                          ? <span className="oc-flag">{hz.colHeld} · {f.tag.unknown}</span>
+                          : held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
                         {credentials && <span className="oc-flag">{hz.colYoutube}</span>}
                       </div>
                     </li>

@@ -171,7 +171,10 @@ function rejectedAfter(failure: When, checked: When): boolean {
 }
 
 /** A channel needs a look when it failed in the last day, holds videos for review, or its YouTube credential is not
- *  `connected` (0001: connected | not_connected | expired | error). */
+ *  `connected` (0001: connected | not_connected | expired | error). A failure or held count the facts did not carry is
+ *  unknown, not 0 (CLAUDE.md rule 5): such a channel is listed too, so "no channel is flagged" is never said about a
+ *  channel whose counts nobody read. */
 export function channelNeedsLook(c: ChannelHealth): boolean {
-  return (c.failures24h ?? 0) > 0 || (c.held ?? 0) > 0 || c.tokenStored === false || c.rejected || (c.credentialStatus !== null && c.credentialStatus !== "connected");
+  return c.failures24h === null || c.failures24h > 0 || c.held === null || c.held > 0 || c.tokenStored === false || c.rejected
+    || (c.credentialStatus !== null && c.credentialStatus !== "connected");
 }

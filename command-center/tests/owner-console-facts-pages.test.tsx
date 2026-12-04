@@ -257,6 +257,43 @@ describe("owner console pages from the owner's facts", () => {
     expect(out).not.toContain(en.ownerConsole.facts.health.noWorkers);
   });
 
+  it("health: a channel whose failure or held count was not read is listed as unknown, never as 0 or clear", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.channels = [
+      { channel_id: "ch-q", name: "Quiet", youtube: { token_stored: true, credential_status: "connected" } },
+    ];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    const hz = en.ownerConsole.facts.health;
+    const list = out.split(`aria-label="${hz.channelWatch}"`)[1]?.split("</ul>")[0] ?? "";
+    expect(list).toContain("Quiet");
+    expect(list).toContain(`${hz.colFail24} · ${en.ownerConsole.facts.tag.unknown}`);
+    expect(list).toContain(`${hz.colHeld} · ${en.ownerConsole.facts.tag.unknown}`);
+    expect(list).not.toMatch(/· 0</);
+    expect(out).not.toContain(hz.channelsClear);
+  });
+
+  it("health: only channels whose counts were read and are zero can make the list clear", async () => {
+    const f = facts();
+    if (f.health.state === "unknown") throw new Error("fixture");
+    f.health.value.channels = [
+      { channel_id: "ch-a", name: "Alpha", failure_events_24h: 0, held_videos: 0, youtube: { token_stored: true, credential_status: "connected" } },
+    ];
+    s.load = { ok: true, facts: f };
+    const out = await html(await pages.health());
+    expect(out).toContain(en.ownerConsole.facts.health.channelsClear);
+  });
+
+  it("the unknown label for a channel count exists in every language", () => {
+    for (const t of [en, ru, uz]) {
+      expect(t.ownerConsole.facts.tag.unknown.length).toBeGreaterThan(0);
+      expect(t.ownerConsole.facts.health.colFail24.length).toBeGreaterThan(0);
+      expect(t.ownerConsole.facts.health.colHeld.length).toBeGreaterThan(0);
+    }
+    expect(new Set([en, ru, uz].map((t) => t.ownerConsole.facts.tag.unknown)).size).toBe(3);
+  });
+
   it("health: a truncated 30-day job trend retains the 7-day choice and removes its CSV", async () => {
     const { period } = resolvePeriod("30d", new Date(AS_OF));
     s.load = { ok: true, facts: facts(), jobsTrend: { series: null, period, truncated: true } };
@@ -290,6 +327,9 @@ describe("reading the facts", () => {
     expect(channelNeedsLook({ ...base, credentialStatus: "expired" })).toBe(true);
     expect(channelNeedsLook({ ...base, tokenStored: false })).toBe(true);
     expect(channelNeedsLook({ ...base, rejected: true })).toBe(true);
+    // an unread count is unknown, not 0: the channel cannot be called clear
+    expect(channelNeedsLook({ ...base, failures24h: null })).toBe(true);
+    expect(channelNeedsLook({ ...base, held: null })).toBe(true);
   });
 
   it("reads a refusal after the last check as rejected, whatever the credential row still says", () => {
