@@ -217,6 +217,9 @@ class AssemblyOutcome:
     detail: Optional[str] = None
     #: Whether film_record_assembly took the outcome (S11). Read for the log only: the settle follows any returned outcome.
     recorded: Optional[bool] = None
+    #: Whether the editable cut (0257) was stored with the master: "recorded", or why not ("snapshot_invalid", "not_built",
+    #: "unsupported"). None when the assembly did not say (an older module, or a failed assembly): unknown, not "recorded".
+    editor: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +229,8 @@ class DriveOutcome:
     #: the hold was lost, a refund waits) | left (the lease is gone or the worker is stopping; nothing settled here)
     result: str
     reason: Optional[str] = None
+    #: A completed film's editable cut, as AssemblyOutcome.editor says it: set only after an assembly that completed the film.
+    editor: Optional[str] = None
 
 
 # ── the lease ───────────────────────────────────────────────────────────────
@@ -691,7 +696,16 @@ class FilmOrchestrator:
         outcome = self._run_assembly(seg, sid)
         reason = "completed" if outcome.ok else (outcome.reason if isinstance(outcome.reason, str) and _WORD.match(outcome.reason)
                                                   else "assembly_failed")
-        return self._settle(sid, reason)
+        editor = outcome.editor if outcome.ok and isinstance(outcome.editor, str) else None
+        if editor is not None and editor != "recorded":
+            # The film completes and is charged for its master (film_assembly._record_completed says why), but the person gets no
+            # "Open in editor". The settle word stays "completed", so this line and the outcome's `editor` are what name it: a
+            # refused cut is a disagreement between this worker and the database, and must not read as a plain success. No
+            # durable record yet (a film_events row needs a service-role function that does not exist).
+            logger.error("segment %s: completed WITHOUT an editable cut (editor=%s): %s", sid,
+                         editor if _WORD.match(editor) else "unrecognised", outcome.detail or "no detail")
+        out = self._settle(sid, reason)
+        return replace(out, editor=editor) if editor is not None else out
 
     @staticmethod
     def _assembly_module():
@@ -736,7 +750,8 @@ class FilmOrchestrator:
         recorded = getattr(out, "recorded", None)
         if recorded is False:
             logger.warning("segment %s: the assembly says its outcome was not recorded", sid)
-        return AssemblyOutcome(ok, getattr(out, "asset_id", None), getattr(out, "reason", None), getattr(out, "detail", None), recorded)
+        return AssemblyOutcome(ok, getattr(out, "asset_id", None), getattr(out, "reason", None), getattr(out, "detail", None), recorded,
+                               getattr(out, "editor", None))
 
     def _record_assembly_failed(self, sid: str) -> None:
         try:

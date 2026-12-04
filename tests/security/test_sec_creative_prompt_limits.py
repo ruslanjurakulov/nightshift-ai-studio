@@ -328,7 +328,7 @@ def test_on_0224s_base_the_file_keeps_0224s_line_its_rollback_puts_it_back_and_t
                                if f.name not in (sec_db.MIGRATION_0218.name, sec_db.MIGRATION_0219.name,
                                                  sec_db.MIGRATION_0224.name, sec_db.MIGRATION_0228.name, sec_db.MIGRATION_0235.name,
                                                  sec_db.MIGRATION_0236.name,
-                                                 sec_db.MIGRATION_0239.name, *sec_db.SEGMENT_MIGRATIONS,
+                                                 sec_db.MIGRATION_0239.name, sec_db.MIGRATION_0277.name, *sec_db.SEGMENT_MIGRATIONS,
                                                  sec_db.MIGRATION_0269.name)])
         d = Db(base)
         assert _md5s(d) == BEFORE
@@ -408,7 +408,7 @@ def test_the_file_refuses_a_registry_synced_from_a_ref_without_0218(lab):
                                if f.name not in (sec_db.MIGRATION_0218.name, sec_db.MIGRATION_0219.name,
                                                  sec_db.MIGRATION_0224.name, sec_db.MIGRATION_0228.name, sec_db.MIGRATION_0235.name,
                                                  sec_db.MIGRATION_0236.name,
-                                                 sec_db.MIGRATION_0239.name, *sec_db.SEGMENT_MIGRATIONS,
+                                                 sec_db.MIGRATION_0239.name, sec_db.MIGRATION_0277.name, *sec_db.SEGMENT_MIGRATIONS,
                                                  sec_db.MIGRATION_0269.name)])
         d = Db(base)
         d.su("insert into public.model_registry (id, display_name, provider, adapter, capabilities, spec, credit_unit) values "
