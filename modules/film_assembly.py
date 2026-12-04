@@ -787,7 +787,8 @@ def _record_completed(store: AssemblyStore, segment: str, worker: str, result: M
     What the person gets is the film and its download; Studio's read of the cut answers editor_snapshot_missing, so it
     shows that note and never offers "Open in editor" (FilmEditorHandoff). What must not happen is that nobody learns
     why: the refusal is a disagreement between this worker and the database, so it is logged as an error with the
-    segment, and carried on the outcome by name, never folded into a plain success."""
+    segment, and carried on the outcome by name; the orchestrator logs it again with the segment's outcome (the settle word stays
+    "completed"). The worker's log is the only signal until a durable film_events record exists."""
     snapshot = result.get("editor_snapshot")
     record_editor = getattr(store, "record_editor", None)
     if snapshot is None:
