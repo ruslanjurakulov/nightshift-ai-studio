@@ -111,3 +111,23 @@ def test_a_release_takes_back_only_this_jobs_generated_rows(db):
     live = dict(db.su("select id::text, deleted_at is null from public.media_assets where id = any(%s::uuid[])",
                       [[mine, other_job, db.assets["b_png"]]]))
     assert live == {mine: False, other_job: True, db.assets["b_png"]: True}
+
+
+def test_a_late_register_is_deleted_only_for_a_released_credit_job(db):
+    """media_assets_ended_job_guard: a 'generated' row naming a credit-paid job that ended without completing is inserted already
+    deleted (its files go to the purge worker); one naming a running or completed job, or no job at all, is inserted live."""
+    job = create(db, UB, ORG_B, "edit", "img-edit", {"prompt": "make the sky purple", "source_asset_id": db.assets["b_png"]})["job"]
+    jid, worker = job["id"], "delivery-worker-4"
+    assert svc(db, "select id::text from public.claim_creative_job(%s)", [worker]) == [(jid,)]
+    assert svc(db, "select public.start_credit_reservation(%s,%s)", [f"cj:{jid}", ORG_B]) == [(job["quoted_credits"],)]
+    for state in ("submitting", "submitted", "processing"):
+        task = f"task-{jid}" if state == "submitted" else None
+        assert svc(db, "select public.advance_creative_job(%s,%s,%s,%s)", [jid, worker, state, task]) == [(True,)]
+    while_running = asset(db, ORG_B, "image", "image/png", {"job_id": jid})
+    assert svc(db, "select public.attach_creative_job_assets(%s,%s,%s::uuid[])", [jid, worker, [while_running]]) == [(True,)]
+    assert svc(db, "select public.finish_creative_job(%s,%s,true)", [jid, worker])[0][0]["status"] == "completed"
+    after_completion = asset(db, ORG_B, "image", "image/png", {"job_id": jid})
+    no_job = asset(db, ORG_B, "image", "image/png", {"job_id": "not-a-uuid"})
+    live = dict(db.su("select id::text, deleted_at is null from public.media_assets where id = any(%s::uuid[])",
+                      [[while_running, after_completion, no_job]]))
+    assert live == {while_running: True, after_completion: True, no_job: True}

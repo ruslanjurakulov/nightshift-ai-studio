@@ -237,3 +237,89 @@ def test_a_job_released_in_full_leaves_no_generated_output_live_in_the_members_l
     # The hold went back in full: the output must not still be the member's.
     assert not _member_sees_live(db, output0), (
         "BREACH-0268-1: the job was released in full (nothing charged) yet its generated output is live in the member's library")
+
+
+# ── re-attack of 72cf23d62: what 0268's creative_end_locked soft-delete may and may not touch ──
+
+def _complete_with_output(db, worker):
+    """A credit-paid edit run to completion with one attached generated output: a delivered, charged library file."""
+    job = _running_edit(db, worker)
+    jid = job["id"]
+    out = asset(db, ORG_B, "image", "image/png", {"job_id": jid})
+    assert svc(db, "select public.attach_creative_job_assets(%s,%s,%s::uuid[])", [jid, worker, [out]]) == [(True,)]
+    assert svc(db, FINISH, [jid, worker])[0][0]["status"] == "completed"
+    return jid, out
+
+
+@pytest.mark.parametrize("how", ["worker_reports_delivery_failed", "stale_sweep_on_last_attempt",
+                                 "older_worker_reports_success_without_attach"])
+def test_a_failed_edit_never_takes_back_its_source_or_any_other_row_of_the_workspace(db, how):
+    """The soft-delete keys on provenance job_id = THIS job. The edit's source is a paid output of an earlier completed job (its
+    provenance names that job), beside a member upload naming this job, another job's output, and a pipeline row naming it: a
+    failed edit must leave every one of them live. Destroying a customer's source file on a failed job would be the regression."""
+    _clear(db)
+    _, earlier_out = _complete_with_output(db, f"w-src-earlier-{how}")
+    worker = f"w-src-{how}"
+    job = create(db, UB, ORG_B, "edit", "img-edit", {"prompt": "purple sky", "source_asset_id": earlier_out})["job"]
+    jid = job["id"]
+    assert svc(db, "select id::text from public.claim_creative_job(%s)", [worker]) == [(jid,)]
+    svc(db, "select public.start_credit_reservation(%s,%s)", [f"cj:{jid}", ORG_B])
+    for state in ("submitting", "submitted", "processing"):
+        task = f"task-{jid}" if state == "submitted" else None
+        assert svc(db, "select public.advance_creative_job(%s,%s,%s,%s)", [jid, worker, state, task]) == [(True,)]
+    upload = str(uuid.uuid4())
+    db.su("insert into public.media_assets (id, org_id, kind, storage, bytes, mime, sha256, source, provenance) "
+          "values (%s, %s, 'image', 'local', 10, 'image/png', %s, 'upload', %s::jsonb)",
+          [upload, ORG_B, uuid.uuid4().hex * 2, json.dumps({"job_id": jid})])
+    pipeline = asset(db, ORG_B, "image", "image/png", {"job_id": "x"})
+    db.su("update public.media_assets set source = 'pipeline', provenance = %s::jsonb where id = %s",
+          [json.dumps({"job_id": jid}), pipeline])
+    in_a = asset(db, ORG_A, "image", "image/png", {"job_id": jid})
+    mine = asset(db, ORG_B, "image", "image/png", {"job_id": jid, "source_asset_id": earlier_out})
+    _end(db, jid, worker, how)
+    assert not _member_sees_live(db, mine)
+    for keep in (earlier_out, upload, pipeline, db.assets["b_png"]):
+        assert _member_sees_live(db, keep), f"a failed edit soft-deleted {keep}, which is not its own generated output"
+    assert db.su("select deleted_at is null from public.media_assets where id = %s", [in_a]) == [(True,)]
+
+
+def test_no_late_end_path_takes_back_a_completed_jobs_output(db):
+    """Captured is final: a repeat finish(false), a stale sweep with the job aged and at its last attempt, expiry and a member
+    cancel after completion reach creative_end_locked only to return on the terminal status; the output stays live."""
+    _clear(db)
+    jid, out = _complete_with_output(db, "w-late-end")
+    svc(db, "select public.finish_creative_job(%s,%s,false,null,null,'delivery_failed','late')", [jid, "w-late-end"])
+    db.su("update public.creative_jobs set attempts = max_attempts, heartbeat_at = now() - interval '1 hour', "
+          "expires_at = now() - interval '1 hour' where id = %s", [jid])
+    svc(db, "select id from public.claim_creative_job('sweeper', interval '0 seconds')")
+    drain(db)
+    db.act("authenticated", UB, "select public.cancel_creative_job(%s)", [jid])
+    assert db.su("select status from public.creative_jobs where id = %s", [jid]) == [("completed",)]
+    assert _hold(db, jid) == "captured"
+    assert _member_sees_live(db, out)
+
+
+def test_an_output_registered_after_the_job_was_released_is_not_live(db):
+    """BREACH-0268-2 (OPEN). The take-back runs once, inside creative_end_locked; register_asset never asks whether the job it is
+    registering for is still running. _retry_delivery checks the lease and THEN calls store_generated (copy, hash, derived variants,
+    register_asset): a sweep that ends the job inside that window (last attempt, worker quiet past p_stale_after) soft-deletes what
+    was there, and the store finishing a moment later inserts a NEW live row (the uuid5 id was not registered yet, e.g. output 1 of
+    2). attach_assets then refuses, the worker treats it as _JobLost ('left', nothing cleaned up), and nobody claims the ended job
+    again: the hold is released in full and that output is live in the member's library. Fix sketch: register_asset (or a BEFORE INSERT trigger on media_assets) refuses, or inserts
+    already deleted, a 'generated' row whose provenance job_id names a credit-paid creative job that ended without completing."""
+    worker, how = "w-late-reg", "stale_sweep_on_last_attempt"
+    _clear(db)
+    balance, reserved = _account(db)
+    job = _running_edit(db, worker)
+    jid = job["id"]
+    output0 = asset(db, ORG_B, "image", "image/png", {"job_id": jid})
+    _end(db, jid, worker, how)
+    assert not _member_sees_live(db, output0)
+    assert (_hold(db, jid), _account(db)) == ("released", (balance, reserved))
+    output1 = None
+    try:
+        output1 = asset(db, ORG_B, "image", "image/png", {"job_id": jid})  # the store that was already in flight
+    except psycopg.Error:
+        pass  # refusing the late register is a fix
+    assert output1 is None or not _member_sees_live(db, output1), (
+        "BREACH-0268-2: an output registered after its job was released in full is live in the member's library")

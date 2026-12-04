@@ -12,7 +12,9 @@
 -- older worker reporting success without attaching) used to leave output 1 live in the library with the whole hold released:
 -- provider media for free. creative_end_locked (0036's body plus one hunk) now soft-deletes, in the same transaction as the
 -- release, every generated row of a credit-paid job that ends without completing. The purge worker removes the files and gives
--- the bytes back as for any member delete. Film jobs (payer 'film') are untouched: their takes keep their own asset discipline.
+-- the bytes back as for any member delete. An output whose register lands after that ending (the worker was mid-store) is
+-- inserted already deleted (media_assets_ended_job_guard, below). Film jobs (payer 'film') are untouched: their takes keep their
+-- own asset discipline.
 -- Unchanged: describe and captions (their own result shapes), film takes (payer 'film', settled by the film worker), api_balance
 -- jobs, every failure path, and rows already terminal. Previously completed jobs are not recalculated.
 -- Replaces 0126's finish_creative_job body and 0036's creative_end_locked body (no later migration redefined either; the guards
@@ -212,6 +214,39 @@ revoke all on function public.creative_end_locked(uuid, text, text, text) from p
 revoke all on function public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text) from public, anon, authenticated, service_role;
 grant execute on function public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text) to service_role;
 
+-- A late output of an ended job is registered already deleted. creative_end_locked takes back what was registered when the job
+-- ends, but a worker can be inside store_generated at that moment (it checked its lease, then copied, hashed and derived for
+-- seconds): its register_asset would then add a NEW live row for a job whose hold went back in full. This trigger runs for every
+-- writer of media_assets. It locks the job row FOR SHARE, so it either waits for an ending in progress (and then sees it) or makes
+-- the ending wait for this insert (whose row creative_end_locked then soft-deletes). The row is inserted, not refused, so the purge
+-- worker removes its files and gives the bytes back; refused, the files store_generated already moved into place would have no row
+-- to be purged by. Film jobs (payer 'film'), completed jobs and every other source are untouched.
+create or replace function public.media_assets_ended_job_guard() returns trigger
+  language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  jid text := new.provenance ->> 'job_id';
+  j_status text;
+  j_payer text;
+begin
+  if new.source <> 'generated' or new.deleted_at is not null or jid is null
+     or jid !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' then
+    return new;
+  end if;
+  select status, payer into j_status, j_payer from public.creative_jobs where id = jid::uuid for share;
+  if found and j_payer = 'credits' and j_status in ('failed', 'cancelled', 'expired') then
+    new.deleted_at := now();
+  end if;
+  return new;
+end
+$$;
+
+revoke all on function public.media_assets_ended_job_guard() from public, anon, authenticated, service_role;
+
+drop trigger if exists media_assets_ended_job_guard on public.media_assets;
+create trigger media_assets_ended_job_guard
+  before insert on public.media_assets
+  for each row execute function public.media_assets_ended_job_guard();
+
 -- The end state, checked before commit: a body or grant that is not this file's rolls the whole migration back.
 do $$
 declare
@@ -225,8 +260,12 @@ begin
      or has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE')
      or not has_function_privilege('service_role', f, 'EXECUTE')
      or has_function_privilege('anon', e, 'EXECUTE') or has_function_privilege('authenticated', e, 'EXECUTE')
-     or has_function_privilege('service_role', e, 'EXECUTE') then
-    raise exception '0268 did not leave finish_creative_job and creative_end_locked as written';
+     or has_function_privilege('service_role', e, 'EXECUTE')
+     or (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+          where oid = 'public.media_assets_ended_job_guard()'::regprocedure) is distinct from 'c5d4b62ce763282565afec8565c550e7'
+     or not exists (select 1 from pg_trigger where tgrelid = 'public.media_assets'::regclass
+                     and tgname = 'media_assets_ended_job_guard' and tgenabled = 'O') then
+    raise exception '0268 did not leave finish_creative_job, creative_end_locked and the ended-job guard as written';
   end if;
 end
 $$;
@@ -243,6 +282,8 @@ commit;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure) = '4345b3ee2c9a01e0ae5f016783b2113a' as creative_end_locked_is_0268s,
 --   not has_function_privilege('service_role', 'public.creative_end_locked(uuid, text, text, text)', 'EXECUTE') as end_locked_internal,
+--   exists (select 1 from pg_trigger where tgrelid = 'public.media_assets'::regclass
+--            and tgname = 'media_assets_ended_job_guard' and tgenabled = 'O') as ended_job_guard_on,
 --   (select prosecdef and proconfig @> array['search_path=public, pg_temp'] from pg_proc
 --     where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure) as definer_and_path,
 --   not has_function_privilege('anon', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')

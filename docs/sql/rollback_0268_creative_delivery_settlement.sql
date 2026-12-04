@@ -7,7 +7,8 @@
 --   and creative_end_locked 0036's a22314d13f14437a65b70401364a1bbc, with their grants (finish: service_role only; end_locked: no API
 --   role; CREATE OR REPLACE keeps them).
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if either live body is neither 0268's (finish d807fb8aaf183577fa02c0b2f6c9c22d, end_locked
---   4345b3ee2c9a01e0ae5f016783b2113a) nor the one 0268 was written on. 1. Puts both bodies back. 2. Asserts it.
+--   4345b3ee2c9a01e0ae5f016783b2113a) nor the one 0268 was written on. 1. Drops 0268's trigger media_assets_ended_job_guard and its
+--   function, and puts both bodies back. 2. Asserts it.
 -- Generated rows 0268 soft-deleted when it released a job stay deleted (the purge worker may already have removed their files).
 -- Afterwards a credit-paid media job whose result never reached the library is charged again when an older worker reports success. Run
 --   this only with a worker that refuses to report success without attached results (modules/creative_worker.py after 0268), or with
@@ -32,6 +33,10 @@ begin
   end if;
 end
 $$;
+
+-- 0268's ended-job guard on media_assets: an output registered after its job ended is live again, as before 0268.
+drop trigger if exists media_assets_ended_job_guard on public.media_assets;
+drop function if exists public.media_assets_ended_job_guard();
 
 -- 0036's creative_end_locked, verbatim.
 create or replace function public.creative_end_locked(
@@ -185,6 +190,7 @@ begin
           where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure)
      is distinct from 'a22314d13f14437a65b70401364a1bbc'
      or has_function_privilege('service_role', 'public.creative_end_locked(uuid, text, text, text)', 'EXECUTE')
+     or to_regprocedure('public.media_assets_ended_job_guard()') is not null
      or has_function_privilege('anon', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE') then
