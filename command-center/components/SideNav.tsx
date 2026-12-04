@@ -168,7 +168,9 @@ function OwnerToolNavigation({ section }: { section: OwnerPrimaryKey | null }) {
         data-owner-tool-nav
         className="owner-tool-nav-mobile overflow-x-auto border-b border-[var(--color-border)] px-2 py-1 lg:hidden"
         onFocus={(event) => {
-          if (event.target instanceof HTMLAnchorElement) revealCurrentTab(event.currentTarget, false, event.target);
+          if (event.target instanceof HTMLAnchorElement && event.target.matches(":focus-visible")) {
+            revealCurrentTab(event.currentTarget, false, event.target);
+          }
         }}
       >
         <ul className="flex w-max gap-1" role="list">{links}</ul>

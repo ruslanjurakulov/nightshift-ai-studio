@@ -1163,7 +1163,16 @@ option {
   max-inline-size: 100%;
 }
 .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab:focus-visible {
-  outline-offset: -3px;
+  position: relative;
+  outline: none;
+}
+.app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-tab:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--ns-focus);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .ns-tab[aria-current="page"] .ns-tab-icon { color: var(--ns-amber-ink); background: var(--ns-select); }
 .owner-tool-nav-mobile .side-link {
