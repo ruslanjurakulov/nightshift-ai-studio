@@ -405,6 +405,9 @@ ON_0156 = (*ON_0156, "0236_film_clip_sound_gate.sql")
 #: 0239 (a film's key frame quoted the way it is made) replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes
 #: and refuses any other body: a sequence that leaves 0235 (so 0236) out leaves 0239 out too, and puts it back right after 0236.
 ON_0156 = (*ON_0156, "0239_film_keyframe_refs_quote.sql")
+#: 0277 (no ByteDance model in Film) replaces 0235's four-argument film_check_model and refuses to apply without it: a sequence that
+#: leaves 0235 out leaves 0277 out too, and puts it back last.
+ON_0156 = (*ON_0156, "0277_film_no_bytedance.sql")
 MIGRATION_0259 = MIGRATIONS / "0259_video_edit_source_range.sql"
 MIGRATION_0260 = MIGRATIONS / "0260_video_edit_origin.sql"
 SEGMENT_MIGRATIONS = (MIGRATION_0259.name, MIGRATION_0260.name)
@@ -463,6 +466,8 @@ ON_0139 = (*(f for f in ON_0139 if f != "0235_film_operator_preview.sql"), "0235
 ON_0139 = (*(f for f in ON_0139 if f != "0236_film_clip_sound_gate.sql"), "0236_film_clip_sound_gate.sql")
 #: 0239 sits on 0236's film_price and 0235's film_apply_settings / film_save_scenes: right after 0236.
 ON_0139 = (*(f for f in ON_0139 if f != "0239_film_keyframe_refs_quote.sql"), "0239_film_keyframe_refs_quote.sql")
+#: 0277 sits on 0235's four-argument film_check_model: after 0239, last of the Film files.
+ON_0139 = (*(f for f in ON_0139 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
 #: 0247's topic authorization reads 0198's per-organization Film switch.
 MIGRATION_0247 = MIGRATIONS / "0247_film_realtime.sql"
 ROLLBACK_0247 = REPO / "docs" / "sql" / "rollback_0247_film_realtime.sql"
@@ -509,7 +514,9 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0236 replaces 0235's film_price and 0215's film_assembly_retryable and refuses to apply without them.
            "0236_film_clip_sound_gate.sql",
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
-           "0239_film_keyframe_refs_quote.sql")
+           "0239_film_keyframe_refs_quote.sql",
+           # 0277 replaces 0235's four-argument film_check_model and refuses to apply without it: out and back with it.
+           "0277_film_no_bytedance.sql")
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
@@ -1761,6 +1768,7 @@ def take_off_0235(conn_or_session) -> None:
     take_off_0171 and take_off_0208), take_off_0215 (so take_off_0198, take_off_0192, take_off_0187) and take_off_0139 take it off first
     with its own rollback, and their put-backs put it back once every body it is written on is there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0277(conn)  # 0277 replaces 0235's four-argument film_check_model, and 0235's rollback refuses any other body
     take_off_0236(conn)  # 0236 replaces 0235's film_price, and 0235's rollback refuses any other body
     if has_0235(conn):
         text = ROLLBACK_0235.read_text(encoding="utf-8")
@@ -1773,8 +1781,8 @@ def rollback_0235_if_on() -> str:
     text = ROLLBACK_0235.read_text(encoding="utf-8")
     body = "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
     assert "$rb0235$" not in body and "$if0235$" not in body
-    # 0236 sits on 0235's film_price (0235's rollback refuses its body): off first, where it is on.
-    return rollback_0236_if_on() + "\n" + (f"do $if0235$ begin if to_regprocedure('public.film_check_model(text, text[], text, uuid)') is not null then "
+    # 0236 sits on 0235's film_price and 0277 on its film_check_model (0235's rollback refuses either): off first, where on.
+    return rollback_0236_if_on() + "\n" + rollback_0277_if_on() + "\n" + (f"do $if0235$ begin if to_regprocedure('public.film_check_model(text, text[], text, uuid)') is not null then "
             f"execute $rb0235${body}$rb0235$; end if; end $if0235$;")
 
 
@@ -1783,6 +1791,46 @@ def put_back_0235(conn_or_session) -> None:
     if not has_0235(conn) and has_0139(conn) and {sig: _md5_of(conn, sig) for sig in _BEFORE_0235} == _BEFORE_0235:
         conn.execute(MIGRATION_0235.read_text(encoding="utf-8"))
     put_back_0236(conn)
+    put_back_0277(conn)
+
+
+MIGRATION_0277 = MIGRATIONS / "0277_film_no_bytedance.sql"
+ROLLBACK_0277 = REPO / "docs" / "sql" / "rollback_0277_film_no_bytedance.sql"
+#: md5 of 0277's film_check_model(text, text[], text, uuid) (white space folded), the way its guard and end state read it.
+FILM_CHECK_MODEL_0277 = "6f4b39340b26ed9bac3401453644fe0e"
+_CHECK4 = "public.film_check_model(text, text[], text, uuid)"
+
+
+def has_0277(conn_or_session) -> bool:
+    """0277 replaces one body: the four-argument film_check_model holding 0277's body is the file."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return _md5_of(conn, _CHECK4) == FILM_CHECK_MODEL_0277
+
+
+def take_off_0277(conn_or_session) -> None:
+    """0277 (no ByteDance model in Film) replaces 0235's four-argument film_check_model, and 0235's replay and rollback refuse any
+    other body: take_off_0235 takes it off first with its own rollback, and put_back_0235 puts it back."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0277(conn):
+        text = ROLLBACK_0277.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def rollback_0277_if_on() -> str:
+    """0277's rollback as one statement that runs only where 0277 is on: rollback_0235_if_on starts with it."""
+    text = ROLLBACK_0277.read_text(encoding="utf-8")
+    body = "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    assert "$rb0277$" not in body and "$if0277$" not in body
+    return (f"do $if0277$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+            f"where oid = to_regprocedure('{_CHECK4}')) = '{FILM_CHECK_MODEL_0277}' then "
+            f"execute $rb0277${body}$rb0277$; end if; end $if0277$;")
+
+
+def put_back_0277(conn_or_session) -> None:
+    """0277 again, once 0235's four-argument check is on, and only when it is not on already."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not has_0277(conn) and _md5_of(conn, _CHECK4) == FILM_CHECK_MODEL_0235:
+        conn.execute(MIGRATION_0277.read_text(encoding="utf-8"))
 
 
 MIGRATION_0239 = MIGRATIONS / "0239_film_keyframe_refs_quote.sql"

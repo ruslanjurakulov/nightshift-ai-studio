@@ -14,16 +14,7 @@ Library holds reusable source files and outputs. Projects opens editable work. T
 
 In Studio, the control beside New chat collapses the assistant and expands the canvas. The Nightshift AI button above the canvas opens the same conversation again, including an unsent draft or a reply still arriving.
 
-### What informed the grouping
-
-| Product | Publicly documented organization | Decision for Nightshift |
-| --- | --- | --- |
-| Runway | Home leads to tools, projects and assets. Projects can contain sessions, workflows and assets. [Runway navigation](https://help.runwayml.com/hc/en-us/articles/24298206897043-Navigating-Runway) | Give the creative workspace direct links to both projects and reusable media. |
-| Canva | The editor's project picker can find a person's designs and folders, including shared content. [Find designs and folders](https://www.canva.com/help/find-designs-and-folders/) | Keep Library and Projects reachable while working, within the selected workspace. |
-| YouTube Studio | A creator can use Ask Studio with channel context and drill into detailed performance and audience information. [Ask Studio](https://support.google.com/youtube/answer/16291691) · [Channel analytics](https://support.google.com/youtube/answer/9002587?hl=en) | Keep the assistant easy to open and let the Brain dashboard lead to channel research. |
-| vidIQ | The dashboard presents a performance overview alongside dedicated AI Coach and research tools. [Dashboard navigation](https://support.vidiq.com/en/articles/9820526-navigating-your-new-dashboard) | Give research a named entry once a channel is selected. |
-
-The comparison used public product documentation. The earlier canvas proposal follows below.
+The earlier canvas proposal follows below.
 
 Status: proposal, 2026-11-14. Prototype: the prototype (kept outside the repo) (one file, mock data).
 Screenshots: `research/studio-canvas/`. Builds on `research/film-design.md` ("2200": violet is the machine,

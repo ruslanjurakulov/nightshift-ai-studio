@@ -130,6 +130,7 @@ export const ownerFactsRu: typeof ownerFactsEn = {
     development: "Development",
     channelWatch: "Каналы, требующие внимания",
     channelsClear: "В текущих записях нет отмеченных каналов.",
+    moreFlagged: "Ещё отмечено: {n}. Смотрите «Каналы» ниже.",
     refresh: "Обновить",
     freshWorkers: "Воркеры с недавним сигналом",
     staleWorkers: "Устаревших сигналов: {n}",
