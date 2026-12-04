@@ -125,6 +125,30 @@ class TheBootstrapNeverSendsOne(unittest.TestCase):
         self.assertEqual([[r["channel_id"] for r in batch] for batch in sent], [["default"]])
         self.assertTrue(any("reserved_channel_id" in line and "docs" in line for line in logs.output), logs.output)
 
+    def test_the_credential_mirror_leaves_it_out_too(self):
+        # channel_credentials is keyed by channel_id: one row for a reserved id must not cost every channel its mirror.
+        reserved = legacy_default_channel()
+        object.__setattr__(reserved, "channel_id", "docs")
+        reg = MagicMock()
+        reg.list.return_value = [legacy_default_channel(), reserved]
+        sync = SupabaseSync(url="https://demo.supabase.co", service_key="service-key-123")
+        stored = MagicMock(status_code=200, text="")
+        stored.json.return_value = [{"channel_id": "default"}]
+        created = MagicMock(status_code=201, text="")
+        created.json.return_value = []
+        seen = []
+
+        def status(ctx):
+            seen.append(ctx.channel_id)
+            return MagicMock(to_dict=lambda: {"channel_id": ctx.channel_id, "provider": "youtube"})
+
+        with patch("modules.supabase_sync.requests.get", return_value=stored), \
+             patch("modules.supabase_sync.requests.post", return_value=created), \
+             patch("modules.channel_credentials.credential_status", side_effect=status), \
+             self.assertLogs("modules.supabase_sync", level=logging.WARNING):
+            sync.mirror_channels(registry=reg)
+        self.assertEqual(seen, ["default"])
+
 
 if __name__ == "__main__":
     unittest.main()

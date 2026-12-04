@@ -957,8 +957,10 @@ def _parse_rows(rows, *, source: str) -> list[ChannelContext]:
         try:
             out.append(ChannelContext.from_dict(dict(row)))
         except Exception as e:
+            # A reserved id is a well-formed row the site cannot serve (migration 0279), not a malformed one: say so.
+            what = "reserved" if str(e).startswith("reserved_channel_id") else "malformed"
             logger.warning(
-                "Skipping malformed channel row from %s (%s: %s)", source, type(e).__name__, e
+                "Skipping %s channel row from %s (%s: %s)", what, source, type(e).__name__, e
             )
     return out
 
