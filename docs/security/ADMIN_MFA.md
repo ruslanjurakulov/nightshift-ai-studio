@@ -419,9 +419,12 @@ price the browser deleted can be restored with `owner_restore_credit_price`.
 
 ### The gate, and why it cannot lock you out
 
-`admin_aal_ok()` is asked by every owner function and, since 0271, by the two legacy credit writes
-(`grant_credits` and the `credit_prices` insert/update/delete policies). It is **not** in
-`platform_role()`, so every page and every read keeps working for a password-only session.
+`admin_aal_ok()` is asked by every owner function and, since 0271, by every platform-admin-only money
+and price write the browser can make directly: the functions `grant_credits`, `api_adjust_balance` and
+`set_friend_invite_settings`, and restrictive `<table>_<command>_mfa` write policies on `credit_prices`,
+`api_prices`, `model_registry`, `plans`, `plan_entitlements`, `entitlement_keys`, `credit_lot_policies`,
+`provider_billing_settings` and `provider_topups`. It is **not** in `platform_role()` and no policy gates a
+read, so every page keeps working for a password-only session.
 
 | Gate | The caller | Answer |
 |---|---|---|
@@ -452,7 +455,7 @@ Do the two real-token checks in the next section first.
    possible (`update public.owner_security_settings set admin_aal2_required = true;`) but skips
    those checks.
 4. An enrolled administrator's password-only session gets `mfa_required` from the owner functions.
-   After migration 0271, the same database decision applies to legacy credit grants and price writes.
+   After migration 0271, the same database decision applies to every direct money and price write listed above.
 
 ### Two checks with a real token, BEFORE switching the gate on
 
@@ -523,12 +526,15 @@ update public.owner_security_settings set grant_max_per_call = 20000, grant_max_
 
 ### What 0107 does NOT do
 
-* It does not close the old paths. 0271 (a separate migration) puts the gate in front of them:
-  `grant_credits` refuses `mfa_required` and three restrictive policies refuse `credit_prices`
-  writes for an enrolled administrator without a fresh `aal2` session, **only while the gate is on**.
-  The old paths stay open to a fresh administrator: `grant_credits` is still uncapped, has no reason
-  and no request key, and is recorded only by the ledger's `created_by`; a direct price write is
-  recorded by the triggers and price history. Retiring them (`revoke execute on grant_credits from
+* It does not close the old paths. 0271 (a separate migration) puts the gate in front of them: the
+  three functions refuse `mfa_required` and the restrictive policies refuse the table writes for an
+  enrolled administrator without a fresh `aal2` session, **only while the gate is on**. The old paths
+  stay open to a fresh administrator: `grant_credits` and `api_adjust_balance` are still uncapped, have
+  no reason and no request key, and are recorded only by their ledgers; a direct price write is
+  recorded by the triggers and price history. Not gated at all (named residuals, LEDGER BR-S-026): an
+  administrator's spend in a credits-exempt workspace, the owner AI's caps and model (`ai_chat_set_*`),
+  and the comment inbox quota. `test_every_platform_admin_only_finance_write_asks_the_second_factor`
+  reads the catalog, so a new admin-only writer that skips the gate fails until it is gated or named. Retiring them (`revoke execute on grant_credits from
   authenticated`, closing the direct price writes) is a later migration, after the screens use the
   owner functions (`NIGHTSHIFT_OWNER_RPC`) and have been used for a while. The Team page and its
   `app_members` writes were removed and closed by 0233.
@@ -581,8 +587,10 @@ only after the database gate (`enable_admin_mfa()`) is on.
 
 What it deliberately does **not** do: there is no button that switches the database gate
 (`enable_admin_mfa`); with the flag off the browser still writes `credit_prices` and calls
-`grant_credits` directly (since 0271 those writes ask the database gate when it is on; the 0107
-triggers observe them either way); and with the flag on, the Billing page still reads the raw cost rows
+`grant_credits` directly, and the Billing, Models and Invite screens write their tables as before
+(since 0271 those writes ask the database gate when it is on, and each screen names the remedy, a
+fresh sign-in with the code, when that is why it was refused; the 0107 triggers observe the price
+writes either way); and with the flag on, the Billing page still reads the raw cost rows
 for what the aggregate has no room for (unit economics per video, the ElevenLabs per-video runway,
 the top-up ledger balance).
 
@@ -597,10 +605,9 @@ audit list back to 0093's. Nothing needs it for the gate to be off: the flag is 
 - **Until the database gate is on, it does not stop a person with the password from calling the
   database directly.** Supabase's REST API accepts an `aal1` token, and `NIGHTSHIFT_ADMIN_MFA`
   (the site) and `admin_aal2_required` (the database) are separate switches. With the database gate
-  on, the owner functions (0107) and the direct credit grant and price writes (0271) refuse an
-  enrolled administrator's `aal1` session. Provider billing settings and top-up rows are still
-  written by the browser under platform-role policies that do not look at the assurance level, gate
-  on or off.
+  on, the owner functions (0107) and the direct money and price writes (0271) refuse an enrolled
+  administrator's `aal1` session. The residuals named above (exempt-workspace spend, the owner AI's
+  caps, the inbox quota) still ask only the role, gate on or off.
 - It does not stop a stolen *aal2* session cookie (see CSP, BR-S-008).
 - It does not stop real-time phishing of a code.
 - The MCP/OAuth and public API doors authenticate by their own tokens.

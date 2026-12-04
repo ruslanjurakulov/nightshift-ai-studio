@@ -30,6 +30,11 @@ from sec_db import ANON, SERVICE, REPO, Session, as_superuser, take_off_0233
 MIGRATION = REPO / "supabase" / "migrations" / "0107_owner_safety.sql"
 FINANCE_MFA = REPO / "supabase" / "migrations" / "0271_legacy_finance_mfa.sql"
 FINANCE_MFA_ROLLBACK = REPO / "docs" / "sql" / "rollback_0271_legacy_finance_mfa.sql"
+
+
+def in_tx(path: Path) -> str:
+    """A file that carries its own begin / commit, without them, to run inside a test's rolled-back transaction."""
+    return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
 GOOD = "A reason that is long enough"
 
 OWNER_FUNCTIONS = {  # name -> a call with harmless arguments
@@ -444,7 +449,7 @@ def test_the_legacy_finance_gate_replay_and_rollback(conn):
     with tx(conn) as t:
         gate_on(t)
         for _ in range(2):
-            t.conn.execute(FINANCE_MFA.read_text(encoding="utf-8"))
+            t.conn.execute(in_tx(FINANCE_MFA))
         assert t.sup("select admin_aal2_required from public.owner_security_settings") == [(True,)]
         assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(3,)]
         rollback = FINANCE_MFA_ROLLBACK.read_text(encoding="utf-8")
@@ -452,7 +457,7 @@ def test_the_legacy_finance_gate_replay_and_rollback(conn):
         assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(0,)]
         assert "admin_aal_ok" not in t.sup("select prosrc from pg_proc where oid = 'public.grant_credits(uuid,numeric,text)'::regprocedure")[0][0]
         # The rollback's own end-state check and the forward drift guard agree on 0020's body: 0271 applies again on top of it.
-        t.conn.execute(FINANCE_MFA.read_text(encoding="utf-8"))
+        t.conn.execute(in_tx(FINANCE_MFA))
         assert t.sup("select count(*) from pg_policies where tablename = 'credit_prices' and permissive = 'RESTRICTIVE'") == [(3,)]
 
 
@@ -467,7 +472,7 @@ def test_the_legacy_finance_verify_block_reads_true_in_the_lab(conn):
     # The fingerprints in the header and the Verify block are the live body's, not a guess.
     with tx(conn) as t:
         row = t.sup(finance_verify_block())[0]
-        assert len(row) == 4 and all(v is True for v in row), row
+        assert len(row) == 5 and all(v is True for v in row), row
 
 
 def test_the_legacy_finance_migration_refuses_a_grant_credits_it_did_not_expect(conn):
@@ -475,7 +480,7 @@ def test_the_legacy_finance_migration_refuses_a_grant_credits_it_did_not_expect(
     with tx(conn) as t:
         t.sup("create or replace function public.grant_credits(p_org uuid, p_amount numeric, p_note text default null) "
               "returns numeric language sql security definer set search_path = public, pg_temp as $$ select 0::numeric $$")
-        out = t.s.run(FINANCE_MFA.read_text(encoding="utf-8"))
+        out = t.s.run(in_tx(FINANCE_MFA))
         assert not out.ok and "neither 0020's body nor 0271's" in out.error, out
         rollback = FINANCE_MFA_ROLLBACK.read_text(encoding="utf-8")
         out = t.s.run("\n".join(ln for ln in rollback.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -486,8 +491,8 @@ def test_the_legacy_finance_migration_refuses_when_the_permissive_price_policies
     # Restrictive policies alone admit no row: applied over a table without 0020's write policies the price list would just close.
     with tx(conn) as t:
         t.sup("drop policy credit_prices_update on public.credit_prices")
-        out = t.s.run(FINANCE_MFA.read_text(encoding="utf-8"))
-        assert not out.ok and "three permissive write policies" in out.error, out
+        out = t.s.run(in_tx(FINANCE_MFA))
+        assert not out.ok and "permissive write policies missing: credit_prices.credit_prices_update" in out.error, out
 
 
 def test_rolling_back_0107_alone_stops_while_0271_uses_its_gate(conn):
@@ -532,6 +537,220 @@ def test_with_the_gate_on_an_aal1_administrator_still_reads_the_price_list(conn,
         assert everything > 0
         assert t.as_(sc.operator).value("select count(*) from public.credit_prices") == everything
         assert t.as_(sc.operator).value("select public.admin_aal_ok()") is False
+
+
+# Every write 0271 puts behind the gate: (id, setup as the database owner or None, the write, a read of what it would change).
+# `%s` is the scenario's customer organization. Each is shown served to a fresh aal2 administrator too, so a refusal below can only
+# be the second factor, never a missing column grant or a CHECK.
+GATED_WRITES = [
+    ("credit_prices.insert", None,
+     "insert into public.credit_prices (unit, credits_per_unit) values ('f6_unit', 1)",
+     "select count(*) from public.credit_prices where unit = 'f6_unit'"),
+    ("credit_prices.update", "insert into public.credit_prices (unit, credits_per_unit) values ('f6_unit', 1)",
+     "update public.credit_prices set credits_per_unit = 2 where unit = 'f6_unit'",
+     "select credits_per_unit from public.credit_prices where unit = 'f6_unit'"),
+    ("credit_prices.delete", "insert into public.credit_prices (unit, credits_per_unit) values ('f6_unit', 1)",
+     "delete from public.credit_prices where unit = 'f6_unit'",
+     "select count(*) from public.credit_prices where unit = 'f6_unit'"),
+    ("api_prices.update", None,
+     "update public.api_prices set cents = cents + 1 where unit = 'video_minute'",
+     "select cents from public.api_prices where unit = 'video_minute'"),
+    ("model_registry.update",
+     "insert into public.model_registry (id, display_name, provider, adapter, capabilities) values ('f6-model', 'F6 model', 'fal', 'video.fal', array['t2v'])",
+     "update public.model_registry set display_name = 'F6 renamed' where id = 'f6-model'",
+     "select display_name from public.model_registry where id = 'f6-model'"),
+    ("plans.insert", None,
+     "insert into public.plans (id, name) values ('f6_plan', 'F6')",
+     "select count(*) from public.plans where id = 'f6_plan'"),
+    ("plans.update", None,
+     "update public.plans set monthly_credits = coalesce(monthly_credits, 0) + 1 where id = 'pro'",
+     "select monthly_credits from public.plans where id = 'pro'"),
+    ("plans.delete", "insert into public.plans (id, name) values ('f6_plan', 'F6')",
+     "delete from public.plans where id = 'f6_plan'",
+     "select count(*) from public.plans where id = 'f6_plan'"),
+    ("plan_entitlements.insert", "insert into public.plans (id, name) values ('f6_plan', 'F6')",
+     "insert into public.plan_entitlements (plan_id, key, value) values ('f6_plan', 'concurrency', '2')",
+     "select count(*) from public.plan_entitlements where plan_id = 'f6_plan'"),
+    ("plan_entitlements.update",
+     "insert into public.plans (id, name) values ('f6_plan', 'F6'); "
+     "insert into public.plan_entitlements (plan_id, key, value) values ('f6_plan', 'concurrency', '2')",
+     "update public.plan_entitlements set value = '3' where plan_id = 'f6_plan' and key = 'concurrency'",
+     "select value::text from public.plan_entitlements where plan_id = 'f6_plan'"),
+    ("plan_entitlements.delete",
+     "insert into public.plans (id, name) values ('f6_plan', 'F6'); "
+     "insert into public.plan_entitlements (plan_id, key, value) values ('f6_plan', 'concurrency', '2')",
+     "delete from public.plan_entitlements where plan_id = 'f6_plan'",
+     "select count(*) from public.plan_entitlements where plan_id = 'f6_plan'"),
+    ("entitlement_keys.insert", None,
+     "insert into public.entitlement_keys (key, value_type, default_value, exempt_value) values ('f6_key', 'bool', 'false', 'true')",
+     "select count(*) from public.entitlement_keys where key = 'f6_key'"),
+    ("entitlement_keys.update", None,
+     "update public.entitlement_keys set note = 'f6 note' where key = 'api_access'",
+     "select note from public.entitlement_keys where key = 'api_access'"),
+    ("entitlement_keys.delete",
+     "insert into public.entitlement_keys (key, value_type, default_value, exempt_value) values ('f6_key', 'bool', 'false', 'true')",
+     "delete from public.entitlement_keys where key = 'f6_key'",
+     "select count(*) from public.entitlement_keys where key = 'f6_key'"),
+    ("credit_lot_policies.insert", "delete from public.credit_lot_policies where source = 'adjustment'",
+     "insert into public.credit_lot_policies (source, valid_months) values ('adjustment', 24)",
+     "select count(*) from public.credit_lot_policies where source = 'adjustment'"),
+    ("credit_lot_policies.update", None,
+     "update public.credit_lot_policies set note = 'f6 note' where source = 'pack'",
+     "select note from public.credit_lot_policies where source = 'pack'"),
+    ("credit_lot_policies.delete", None,
+     "delete from public.credit_lot_policies where source = 'adjustment'",
+     "select count(*) from public.credit_lot_policies where source = 'adjustment'"),
+    ("provider_billing_settings.insert", None,
+     "insert into public.provider_billing_settings (provider, usd_per_unit) values ('f6_provider', 1)",
+     "select count(*) from public.provider_billing_settings where provider = 'f6_provider'"),
+    ("provider_billing_settings.update", "insert into public.provider_billing_settings (provider, usd_per_unit) values ('f6_provider', 1)",
+     "update public.provider_billing_settings set usd_per_unit = 2 where provider = 'f6_provider'",
+     "select usd_per_unit from public.provider_billing_settings where provider = 'f6_provider'"),
+    ("provider_topups.insert", None,
+     "insert into public.provider_topups (provider, amount_usd) values ('f6_provider', 1)",
+     "select count(*) from public.provider_topups where provider = 'f6_provider'"),
+    ("grant_credits", None,
+     "select public.grant_credits(%s, 1, 'f6')",
+     "select balance from public.credit_accounts where org_id = %s"),
+    ("api_adjust_balance", None,
+     "select public.api_adjust_balance(%s, 100, 'f6')",
+     "select coalesce((select balance_cents from public.api_accounts where org_id = %s), 0)"),
+    ("set_friend_invite_settings", None,
+     "select public.set_friend_invite_settings(true, 2, 7, 3, null)",
+     "select reward_credits::text || '/' || required_joins from public.friend_invite_settings"),
+]
+GATED_FUNCTIONS = {"grant_credits", "api_adjust_balance", "set_friend_invite_settings"}
+
+
+def _org_for(q, sc):
+    return [sc.bob.org] if "%s" in q else None
+
+
+def gated_write(t: Tx, sc, case, who, **session):
+    """Set the case up as the owner, then make its write as `who` with these claims; the read before and after."""
+    _, setup, write, check = case
+    for stmt in (setup or "").split("; "):
+        if stmt:
+            t.sup(stmt)
+    before = t.sup(check, _org_for(check, sc))
+    out = t.as_(who, **session).run(write, _org_for(write, sc))
+    after = t.sup(check, _org_for(check, sc))
+    return out, before, after
+
+
+def refused(out) -> bool:
+    # A function or an INSERT raises 42501; an UPDATE or DELETE that row-level security refuses matches zero rows, silently.
+    return (not out.ok and out.sqlstate == "42501") or (out.ok and out.rowcount == 0)
+
+
+@pytest.mark.parametrize("session,allowed", [
+    ({}, False),
+    ({"extra": aal2(600), "aal": "aal2"}, False),
+    ({"extra": aal2(1), "aal": "aal2"}, True),
+], ids=["aal1", "stale-aal2", "fresh-aal2"])
+@pytest.mark.parametrize("case", GATED_WRITES, ids=[c[0] for c in GATED_WRITES])
+def test_with_the_gate_on_every_0271_write_needs_a_fresh_second_factor(conn, sc, case, session, allowed):
+    with tx(conn) as t:
+        gate_on(t)
+        factors(t, sc.operator, 2)
+        out, before, after = gated_write(t, sc, case, sc.operator, **session)
+        if allowed:
+            assert out.ok and out.rowcount >= 1 and after != before, (out, before, after)
+        else:
+            assert refused(out) and after == before, (out, before, after)
+            if case[0] in GATED_FUNCTIONS:
+                assert out.error == "mfa_required", out
+
+
+@pytest.mark.parametrize("case", GATED_WRITES, ids=[c[0] for c in GATED_WRITES])
+def test_with_the_gate_off_every_0271_write_still_serves_an_enrolled_aal1_administrator(conn, sc, case):
+    # 0271 is dormant until enable_admin_mfa(): applying it must not take one write away from the operator.
+    with tx(conn) as t:
+        factors(t, sc.operator, 2)
+        out, before, after = gated_write(t, sc, case, sc.operator)
+        assert out.ok and out.rowcount >= 1 and after != before, (out, before, after)
+
+
+@pytest.mark.parametrize("case", GATED_WRITES, ids=[c[0] for c in GATED_WRITES])
+def test_a_non_administrator_gets_the_same_answer_from_every_0271_write_whatever_the_gate(conn, sc, case):
+    # The second factor is asked only after the role: a customer cannot learn from these doors whether the gate is on or whether
+    # they hold a factor, and is refused either way.
+    seen = []
+    for gate, factor in ((False, False), (True, False), (True, True)):
+        with tx(conn) as t:
+            if gate:
+                gate_on(t)
+            if factor:
+                factors(t, sc.bob.actor, 2)
+            out, before, after = gated_write(t, sc, case, sc.bob.actor)
+            assert after == before, (gate, factor, out)
+            seen.append((out.ok, out.sqlstate, out.error, out.rowcount if out.ok else None))
+    assert seen[0] == seen[1] == seen[2], seen
+    assert "mfa_required" not in str(seen)
+
+
+def test_with_the_gate_on_the_service_key_still_adjusts_an_api_balance(conn, sc):
+    # The billing service and the SQL editor are the trusted path, as for grant_credits: neither has a second factor to give.
+    with tx(conn) as t:
+        gate_on(t)
+        before = t.sup("select coalesce((select balance_cents from public.api_accounts where org_id = %s), 0)", [sc.bob.org])[0][0]
+        assert t.as_(SERVICE).value("select public.api_adjust_balance(%s, 250, 'service, gate on')", [sc.bob.org]) == before + 250
+        assert t.trusted("select public.api_adjust_balance(%s, 1, 'sql editor, gate on')", [sc.bob.org])[0][0] == before + 251
+
+
+# The root cause behind Breach's findings on #1015: the second factor was asked per object, so each older admin-only writer had
+# to be found by hand. Read the catalog instead. Every exemption names why it is not a money or price decision, or which residual
+# docs/security/LEDGER.md BR-S-026 records it under.
+POLICY_EXEMPT = {
+    "alert_events": "the operator's alert inbox: a notification row, not money or a price",
+    "app_audit_log": "the audit trail itself: an appended record of an action, not the action",
+}
+_EXEMPT_ORG_SPEND = ("residual (BR-S-026): an administrator spending in a credits-exempt workspace; is_platform_admin() only lets the "
+                     "spend through there, the spend itself is held and charged like any other")
+FUNCTION_EXEMPT = {
+    **{name: _EXEMPT_ORG_SPEND for name in (
+        "advance_workflow_run", "create_creative_job", "quote_film", "quote_film_resume", "request_brand_scan",
+        "request_character_swap", "request_editor_export", "request_reply_draft", "rerun_film_assembly", "start_film",
+        "start_film_resume", "start_series_episode", "start_workflow_run")},
+    "ai_chat_set_limits": "residual (BR-S-026): the owner AI's caps (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_model": "residual (BR-S-026): the owner AI's model (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_pilot": "residual (BR-S-026): the owner AI's pilot switch (0199), behind owner_analytics_is_owner()",
+    "ai_chat_set_plan_cap": "residual (BR-S-026): the owner AI's per-plan caps (0199), behind owner_analytics_is_owner()",
+    "set_inbox_org_share": "residual (BR-S-026): the comment inbox's quota share",
+    "set_inbox_quota_ceiling": "residual (BR-S-026): the comment inbox's quota ceiling",
+    "create_channel": "not money: is_platform_admin() only lets the operator keep a label-lowering channel config",
+    "store_operator_channel_token": "not money: the operator's own YouTube token, sealed server-side",
+    "save_agent_workflow_draft": "not money: 0234 keeps Agent Builder drafts operator-only",
+    "delete_agent_workflow_draft": "not money: 0234 keeps Agent Builder drafts operator-only",
+    "public_site_stats": "a read: the operator may see unpublished counts",
+    "enable_admin_mfa": "the gate's own switch: it asks admin_mfa_state(true), a stricter test than admin_aal_ok()",
+}
+
+
+def test_every_platform_admin_only_finance_write_asks_the_second_factor(conn):
+    with tx(conn) as t:
+        writes = t.sup(
+            "select tablename, cmd from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE' "
+            "and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL') and 'authenticated' = any(roles) "
+            "and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'is_platform_admin|platform_role'")
+        gated = {(r[0], r[1]) for r in t.sup(
+            "select tablename, cmd from pg_policies where schemaname = 'public' and permissive = 'RESTRICTIVE' and cmd <> 'ALL' "
+            "and 'authenticated' = any(roles) and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'admin_aal_ok'")}
+        missing = sorted(f"{table}.{c}" for table, cmd in writes if table not in POLICY_EXEMPT
+                         for c in (("INSERT", "UPDATE", "DELETE") if cmd == "ALL" else (cmd,)) if (table, c) not in gated)
+        assert missing == [], f"admin-only writes with no restrictive admin_aal_ok() policy: {missing}"
+        assert set(POLICY_EXEMPT) <= {table for table, _ in writes}, "an exemption names a table that no longer has such a policy"
+        # A restrictive `for all` policy would gate reads too: a password-only administrator must still see every page.
+        assert t.sup("select policyname from pg_policies where schemaname = 'public' and permissive = 'RESTRICTIVE' "
+                     "and cmd in ('ALL', 'SELECT') and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'admin_aal_ok'") == []
+
+        ungated = {r[0] for r in t.sup(
+            "select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.provolatile = 'v' "
+            "and has_function_privilege('authenticated', p.oid, 'EXECUTE') "
+            "and p.prosrc ~ 'is_platform_admin|platform_role|owner_analytics_is_owner' and p.prosrc !~ 'admin_aal_ok|owner_guard'")}
+        assert sorted(ungated - set(FUNCTION_EXEMPT)) == [], "admin-only functions that never ask the second factor: review them"
+        assert sorted(set(FUNCTION_EXEMPT) - ungated) == [], "an exemption names a function that now asks the gate or is gone"
+        assert not (ungated & GATED_FUNCTIONS)
 
 
 def test_the_owner_function_family_only_reads_with_the_gate_off(conn, sc):

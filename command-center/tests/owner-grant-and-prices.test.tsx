@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { en } from "../lib/i18n/en";
 import { parsePrices } from "../lib/credits";
+import { fmt } from "../lib/i18n";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   upsert: vi.fn(),
   del: vi.fn(),
+  reread: vi.fn(),
   refresh: vi.fn(),
   toast: vi.fn(),
 }));
@@ -30,7 +32,7 @@ vi.mock("@/components/feedback/ToastProvider", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     rpc: h.rpc,
-    from: () => ({ upsert: h.upsert, delete: () => ({ eq: h.del }) }),
+    from: () => ({ upsert: h.upsert, delete: () => ({ eq: h.del }), select: () => ({ eq: () => ({ maybeSingle: h.reread }) }) }),
   }),
 }));
 
@@ -41,6 +43,8 @@ beforeEach(() => {
   h.rpc.mockReset().mockResolvedValue({ error: null });
   h.upsert.mockReset().mockResolvedValue({ error: null });
   h.del.mockReset().mockResolvedValue({ error: null, count: 1 });
+  // The re-read after a zero-row delete: by default the price is still there (so the zero rows were a refusal).
+  h.reread.mockReset().mockResolvedValue({ data: { unit: "custom_thing" }, error: null });
   h.refresh.mockReset();
   h.toast.mockReset();
 });
@@ -123,6 +127,30 @@ describe("GrantCreditsForm", () => {
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.grantConfirm }));
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerRpc.err.mfa_required);
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a grant refused with 42501 for another reason is not reported as a second-factor problem", async () => {
+    h.rpc.mockResolvedValueOnce({ error: { message: "only a platform owner or admin may grant credits", code: "42501" }, status: 403 });
+    show();
+    type(en.credits.grantAmount, "10");
+    await tap(screen.getByRole("button", { name: en.credits.grant }));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.grantConfirm }));
+    const alert = within(sheet()).getByRole("alert").textContent;
+    expect(alert).not.toBe(en.ownerRpc.err.mfa_required);
+    expect(alert).toContain(en.ownerTruth.forbidden);
+    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
+  });
+
+  it("a grant refused for the second factor offers 'Sign in again' back to this page", async () => {
+    window.history.replaceState(null, "", "/acme/credits");
+    h.rpc.mockResolvedValueOnce({ error: { message: "mfa_required", code: "42501" }, status: 403 });
+    show();
+    type(en.credits.grantAmount, "10");
+    await tap(screen.getByRole("button", { name: en.credits.grant }));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.grantConfirm }));
+    expect(within(sheet()).getByRole("link", { name: en.ownerTruth.signInAgain }).getAttribute("href")).toBe(
+      `/login?next=${encodeURIComponent("/acme/credits")}`,
+    );
   });
 
   it("a large grant must be typed back before the key works", async () => {
@@ -208,14 +236,71 @@ describe("CreditPricesEditor", () => {
     expect(h.refresh).not.toHaveBeenCalled();
   });
 
-  it("a delete whose row count did not come back is not called a success or a refusal", async () => {
+  it("a delete whose row count did not come back says it could not confirm it and reloads the list", async () => {
     h.del.mockResolvedValueOnce({ error: null, count: null, status: 200 });
     show();
     await tap(removeKey("custom_thing"));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
-    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.serverError);
+    expect(within(sheet()).getByRole("alert").textContent).toBe(fmt(en.ownerSafety.priceDeleteUnconfirmed, { name: "custom_thing" }));
     expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it("a zero-row delete of a price someone already removed says so and reloads the list, not 'not allowed'", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    h.rpc.mockResolvedValueOnce({ data: true, error: null });
+    h.reread.mockResolvedValueOnce({ data: null, error: null });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(fmt(en.ownerSafety.priceAlreadyGone, { name: "custom_thing" }));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it("a zero-row delete whose re-read fails is not called a refusal either", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    h.rpc.mockResolvedValueOnce({ data: true, error: null });
+    h.reread.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(fmt(en.ownerSafety.priceDeleteUnconfirmed, { name: "custom_thing" }));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the gate cannot be asked, a refused delete keeps the plain refusal (never guessed as a second-factor problem)", async () => {
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    h.rpc.mockResolvedValueOnce({ data: null, error: { message: "function public.admin_aal_ok() does not exist" } });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
+    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
+  });
+
+  it("a delete refused with 42501 by a fresh session is 'not allowed', with no sign-in link", async () => {
+    h.del.mockResolvedValueOnce({ error: { code: "42501", message: "permission denied for table credit_prices" }, status: 403 });
+    h.rpc.mockResolvedValueOnce({ data: true, error: null });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    expect(within(sheet()).getByRole("alert").textContent).toBe(en.ownerTruth.forbidden);
+    expect(within(sheet()).queryByRole("link", { name: en.ownerTruth.signInAgain })).toBeNull();
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it("the second-factor refusal offers the way out: sign in again and come back to the price list", async () => {
+    window.history.replaceState(null, "", "/acme/credits?tab=prices");
+    h.del.mockResolvedValueOnce({ error: null, count: 0, status: 200 });
+    h.rpc.mockResolvedValueOnce({ data: false, error: null });
+    show();
+    await tap(removeKey("custom_thing"));
+    await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.priceDeleteConfirm }));
+    const link = within(sheet()).getByRole("link", { name: en.ownerTruth.signInAgain });
+    expect(link.getAttribute("href")).toBe(`/login?next=${encodeURIComponent("/acme/credits?tab=prices#credit-prices")}`);
+    expect(link.getAttribute("href")).not.toContain("/login/verify");
   });
 
   it.each([

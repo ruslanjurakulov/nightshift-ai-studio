@@ -187,6 +187,15 @@ describe("the operator's panel", () => {
     fireEvent.click(screen.getByRole("button", { name: en.invite.adminSave }));
     expect(await screen.findByText(en.invite.adminSaveFailed)).toBeTruthy();
   });
+
+  it("asks for the authenticator code when the database's second-factor gate refuses the save (0271)", async () => {
+    h.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "mfa_required" } });
+    render(<InviteAdminPanel admin={admin} />);
+    fireEvent.click(screen.getByRole("button", { name: en.invite.adminSave }));
+    expect(await screen.findByText(en.ownerTruth.mfaRequired)).toBeTruthy();
+    expect(screen.queryByText(en.invite.adminSaveFailed)).toBeNull();
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
 });
 
 describe("the sign-up page", () => {

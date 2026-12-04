@@ -104,6 +104,13 @@ export function CreditPricesEditor({
     return !e && data === false ? t.ownerRpc.err.mfa_required : t.ownerTruth.forbidden;
   }
 
+  /** The way out of the one refusal a page of its own fixes: sign in again with the code, and come back to this list. */
+  function signInAgain(failure: string) {
+    if (failure !== t.ownerRpc.err.mfa_required) return null;
+    const back = `${window.location.pathname}${window.location.search}#credit-prices`;
+    return { href: `/login?next=${encodeURIComponent(back)}`, label: t.ownerTruth.signInAgain };
+  }
+
   async function save() {
     if (busy) return;
     if (rpc) return saveViaServer(rpc.maxRatio);
@@ -136,6 +143,7 @@ export function CreditPricesEditor({
         { rate: next.creditsPerUnit, margin: next.margin, charged: chargePerUnit(next) },
       ),
       successMessage: fmt(t.ownerSafety.priceSaved, { name }),
+      failureAction: signInAgain,
       run: async () => {
         const { error: e, status } = await supabase.from("credit_prices").upsert(row, { onConflict: "unit" });
         if (e?.code === DATED_PRICE_SQLSTATE) return t.ownerRpc.err.dated_price_scheduled;
@@ -171,6 +179,7 @@ export function CreditPricesEditor({
         { label: t.ownerSafety.dCharged, value: figure(chargePerUnit(p), 6) },
       ],
       successMessage: fmt(t.ownerSafety.priceDeleted, { name }),
+      failureAction: signInAgain,
       run: async () => {
         const { error: e, status, count } = await supabase.from("credit_prices").delete({ count: "exact" }).eq("unit", p.unit);
         if (e) {
@@ -179,10 +188,25 @@ export function CreditPricesEditor({
           return operatorFailureText(t, { kind, data: {} }, t.ownerTruth.serverError);
         }
         if (count === 1) return true;
-        // Row-level security refuses a delete by matching no row, with no error: zero rows is a refusal, not a success.
-        // No count at all is an answer we did not get, so it is not called either.
-        if (count === 0) return refusalText(supabase);
-        return t.ownerTruth.serverError;
+        if (count === 0) {
+          // Row-level security refuses a delete by matching no row, with no error; so does a row someone else already removed.
+          const refused = await refusalText(supabase);
+          if (refused !== t.ownerTruth.forbidden) return refused;
+          const { data: still, error: readError } = await supabase.from("credit_prices").select("unit").eq("unit", p.unit).maybeSingle();
+          if (readError) {
+            router.refresh();
+            return fmt(t.ownerSafety.priceDeleteUnconfirmed, { name });
+          }
+          if (!still) {
+            router.refresh();
+            return fmt(t.ownerSafety.priceAlreadyGone, { name });
+          }
+          return refused;
+        }
+        // No count came back: whether the row went is unknown, so it is called neither a success nor a refusal. In each of these
+        // cases the list no longer matches what the database holds, so it is reloaded behind the sheet.
+        router.refresh();
+        return fmt(t.ownerSafety.priceDeleteUnconfirmed, { name });
       },
     });
     setBusy(false);
@@ -528,11 +552,10 @@ export function CreditPricesEditor({
       ) : (
         <p className="text-xs text-[var(--color-muted)]">{t.credits.readOnlyPrices}</p>
       )}
-      {error && (
-        <p className="text-xs text-[var(--color-fail)]" aria-live="polite">
-          {error}
-        </p>
-      )}
+      {/* Always mounted, so a screen reader hears an error that appears later. */}
+      <p className={error ? "text-xs text-[var(--color-fail)]" : "sr-only"} aria-live="polite">
+        {error}
+      </p>
     </div>
   );
 }

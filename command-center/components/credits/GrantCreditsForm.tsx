@@ -75,6 +75,14 @@ export function GrantCreditsForm({
       ],
       typeToConfirm: tier === 3 ? typedFigure(credits) : undefined,
       successMessage: fmt(t.ownerSafety.grantDone, { credits: shown, unit, org: orgName }),
+      // A refusal for a stale second factor is fixed only by signing in again with the code: offer that page, and come back here.
+      failureAction: (failure) =>
+        failure === t.ownerRpc.err.mfa_required
+          ? {
+              href: `/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`,
+              label: t.ownerTruth.signInAgain,
+            }
+          : null,
       run: async () => {
         const { error, status } = await supabase.rpc("grant_credits", {
           p_org: orgId,
