@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useState } from "react";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import type { PeopleView } from "@/lib/owner-console/facts-view";
 import { fill, int } from "@/lib/owner-analytics/format";
 import { normalizeQuery } from "@/components/media/libraryView";
 import { OwnerPlanChangeRows } from "./OwnerPlanChangeRows";
+import { OwnerTablePagination } from "./OwnerTablePagination";
 
 const PAGE_SIZE = 5;
 
@@ -23,10 +24,15 @@ export function OwnerPlanChanges({
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(0);
   const query = normalizeQuery(search);
-  const matches = rows.filter((row) =>
-    (!status || row.status === status) &&
-    (!query || [row.workspace, row.workspaceId, row.plan].some((label) => label !== null && normalizeQuery(label).includes(query))),
-  );
+  const matches = rows.filter((row) => {
+    if (status && row.status !== status) return false;
+    if (!query) return true;
+    const label = row.status && Object.hasOwn(u.status, row.status)
+      ? u.status[row.status as keyof typeof u.status]
+      : null;
+    return [row.workspace, row.workspaceId, row.plan, row.status, label]
+      .some((value) => value !== null && normalizeQuery(value).includes(query));
+  });
 
   const lastPage = Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -62,16 +68,7 @@ export function OwnerPlanChanges({
             <p className="oc-note" role="status">
               {fill(pagination.rows, { first: n(first + 1), last: n(first + visible.length), total: n(matches.length) })}
             </p>
-            {lastPage > 0 && (
-              <div className="oc-payment-page">
-                <button type="button" className="oc-tool" aria-label={pagination.previous} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-                  <ChevronLeft size={16} aria-hidden />
-                </button>
-                <button type="button" className="oc-tool" aria-label={pagination.next} disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
-                  <ChevronRight size={16} aria-hidden />
-                </button>
-              </div>
-            )}
+            <OwnerTablePagination page={currentPage} lastPage={lastPage} previous={pagination.previous} next={pagination.next} onPageChange={setPage} />
           </div>
         </>
       ) : (

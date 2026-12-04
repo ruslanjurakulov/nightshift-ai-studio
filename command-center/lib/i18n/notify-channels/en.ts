@@ -8,6 +8,7 @@ export const notifyChannelsEn = {
   title: "Notifications",
   sub: "Get a short message in Telegram when something needs you. A message holds one sentence and a link back here: never your titles, prompts or files.",
   telegram: "Telegram",
+  readFailed: "Could not load your Telegram settings.",
   connect: "Connect Telegram",
   connectAnother: "Connect another chat",
   opening: "Opening…",
@@ -39,6 +40,7 @@ export const notifyChannelsEn = {
   disconnect: "Disconnect",
   disconnectAsk: "Disconnect this chat? You stop getting messages there.",
   disconnectYes: "Disconnect",
+  disconnected: "Chat disconnected. It gets no more messages from Nightshift.",
   keep: "Keep it",
   eventsTitle: "Send me a message when",
   events: {

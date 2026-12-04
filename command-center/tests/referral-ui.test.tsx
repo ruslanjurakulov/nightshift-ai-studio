@@ -109,10 +109,13 @@ describe("the referral card", () => {
   it("before a link: Create, which makes the link for this workspace and then shows it", async () => {
     h.rpc.mockResolvedValue({ data: { enabled: true, required: 5, reward: 100, joined: 0, paid: false, pending: false, link: { token: TOKEN, created_at: "2026-11-01T00:00:00Z", org_id: "o" } }, error: null });
     render(<ReferralCard referrals={base} orgId="org-1" />);
-    fireEvent.click(screen.getByRole("button", { name: en.referral.create }));
+    const create = screen.getByRole("button", { name: en.referral.create });
+    create.focus();
+    fireEvent.click(create);
     const field = (await screen.findByLabelText(en.referral.linkLabel)) as HTMLTextAreaElement;
     expect(h.rpc).toHaveBeenCalledWith("create_friend_invite", { p_org: "org-1" });
     expect(field.value).toBe(`${window.location.origin}/i/${TOKEN}`);
+    expect(document.activeElement).toBe(field);
     expect(screen.getByText(en.referral.empty)).toBeTruthy();
   });
 
@@ -186,6 +189,27 @@ describe("the referral card", () => {
     render(<ReferralCard referrals={withLink()} orgId="org-1" />);
     fireEvent.click(await screen.findByRole("button", { name: en.referral.share }));
     await waitFor(() => expect(share).toHaveBeenCalledWith(expect.objectContaining({ url: `${window.location.origin}/i/${TOKEN}` })));
+  });
+
+  it("reports a rejected share and leaves focus on Share when the sheet is dismissed", async () => {
+    const share = vi.fn()
+      .mockRejectedValueOnce(new DOMException("Blocked", "NotAllowedError"))
+      .mockRejectedValueOnce(new DOMException("Dismissed", "AbortError"));
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    render(<ReferralCard referrals={withLink()} orgId="org-1" />);
+    const button = await screen.findByRole("button", { name: en.referral.share });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(en.referral.shareFailed);
+    expect(button.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(share).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    await waitFor(() => expect(button.hasAttribute("aria-busy")).toBe(false));
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 
   it("loading: a labelled, busy placeholder, no numbers", () => {

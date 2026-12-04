@@ -599,4 +599,30 @@ describe("the project list", () => {
     ).toBe(`/chronos/editor/${PID}`);
     expect(screen.queryByRole("button", { name: te.create })).toBeNull();
   });
+
+  it("keeps saved projects available while the source video read recovers", () => {
+    const projects = [{ id: PID, title: "Trip", updatedAt: null }];
+    const { rerender } = render(withI18n(<EditorHome orgId={ORG} projects={projects} videos={null} />));
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toContain(te.sourceVideosReadFailed);
+    expect(screen.getByRole("link", { name: /Trip/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: te.create })).toBeNull();
+
+    rerender(withI18n(<EditorHome orgId={ORG} projects={projects} videos={[ASSET, OTHER]} />));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /beach\.mp4/ }).checked).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: te.create }).disabled).toBe(false);
+  });
+
+  it("keeps an explicit source selection when the library reloads in a different order", () => {
+    const { rerender } = render(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[ASSET, OTHER]} />));
+    fireEvent.click(screen.getByRole("radio", { name: /city\.mp4/ }));
+    const newest = { ...ASSET, id: "33333333-3333-4333-8333-333333333333", name: "forest.mp4" };
+    rerender(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[newest, OTHER, ASSET]} />));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /city\.mp4/ }).checked).toBe(true);
+
+    rerender(withI18n(<EditorHome orgId={ORG} projects={[]} videos={[ASSET]} />));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /beach\.mp4/ }).checked).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: te.create }).disabled).toBe(true);
+  });
 });

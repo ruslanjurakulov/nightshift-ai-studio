@@ -1,9 +1,9 @@
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
-import { ArrowUpRight, ChartBar, ChartPie, Layers3, List } from "lucide-react";
-import Link from "next/link";
+import { ChartBar, ChartPie, Layers3, List } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { Count } from "./OwnerFacts";
+import { OwnerToolLink } from "./OwnerToolLink";
 
 type ReadoutItem = {
   label: string;
@@ -50,10 +50,9 @@ export function OwnerReadout({
       <div className="oc-chart-head">
         <h2 className="oc-h2"><HeadingIcon size={15} className="oc-readout-heading-icon" aria-hidden />{title}</h2>
         {link && (
-          <Link href={ownerToolHref(link.href)} className="oc-tool oc-readout-detail" aria-label={link.label} title={link.label}>
+          <OwnerToolLink opening={f.openingTool} href={ownerToolHref(link.href)} className="oc-tool oc-readout-detail" label={link.label} title={link.label}>
             <span className="oc-panel-detail-label">{link.label}</span>
-            <ArrowUpRight size={15} aria-hidden />
-          </Link>
+          </OwnerToolLink>
         )}
       </div>
       {items.length > 0 ? (

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { hydrateRoot } from "react-dom/client";
+import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import type { ReactNode } from "react";
 
@@ -18,7 +18,11 @@ vi.mock("next/navigation", () => ({
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { EditorHome } from "@/components/editor/EditorHome";
-import { formatDayTime } from "@/lib/date-format";
+import { BalanceHero } from "@/components/credits/BalanceHero";
+import { PlanPanel } from "@/components/credits/PlanPanel";
+import { CreditActivity } from "@/components/credits/CreditActivity";
+import { CreditLots } from "@/components/credits/CreditLots";
+import { formatDay, formatDayTime } from "@/lib/date-format";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 // 20:30 UTC on the 24th is already the 25th, 01:30, in Tashkent (UTC+5).
@@ -67,6 +71,45 @@ describe("the editor's project list hydrates for a viewer who is not on UTC", ()
     spy.mockRestore();
     expect(host.textContent).toContain(formatDayTime(new Date(WHEN), locale));
     expect(host.textContent).not.toContain(formatDayTime(new Date(WHEN), locale, "UTC"));
+  });
+});
+
+describe("credit records hydrate before switching to the viewer's time zone", () => {
+  it.each(["en", "ru", "uz"] as const)("%s: transactions, credit expiry and plan dates cross midnight in Tashkent", async (locale) => {
+    process.env.TZ = "Asia/Tashkent";
+    const records = <I18nProvider locale={locale}>
+      <BalanceHero split={{ available: 20, held: 0, total: 20, sources: [{ source: "plan", credits: 20, expiresAt: WHEN }] }}
+        rates={null} offers={{ plans: false, packs: false }} />
+      <PlanPanel summary={{
+        plan: { id: "pro", name: "Pro", monthlyCredits: 20, isDefault: false },
+        subscription: { planId: "pro", status: "active", periodEnd: WHEN, live: true, manageable: false, cancelAtPeriodEnd: false },
+        exempt: false, credits: { subscription: 20, pack: 0, other: 0, held: 0 }, nextExpiry: null, runSlots: null,
+      }} matrix={null} access="hidden" orgId={ORG} userId={null} email={null} />
+      <CreditActivity rows={[{ id: 1, kind: "purchase", label: "purchase", amount: 20, balanceAfter: 20,
+        reservedAfter: 0, supportRef: null, createdAt: WHEN }]} />
+      <CreditLots read={{ state: "ok", value: [{ id: 1, source: "pack", amount: 20, remaining: 20, held: 0,
+        expiresAt: WHEN, expired: false, createdAt: WHEN, note: null }] }} />
+    </I18nProvider>;
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(records);
+    const displayed = () => Array.from(host.querySelectorAll("time"), (el) => el.textContent);
+    const date = new Date(WHEN);
+    const checkPlanDates = (day: string) => {
+      expect(host.querySelector('[aria-labelledby="balance-title"]')?.textContent).toContain(day);
+      expect(host.querySelector('[aria-labelledby="plan-title"]')?.textContent).toContain(day);
+    };
+    checkPlanDates(formatDay(date, locale, "UTC"));
+    expect(displayed()).toEqual([formatDayTime(date, locale, "UTC"), formatDay(date, locale, "UTC")]);
+
+    const errors: unknown[] = [];
+    let root!: Root;
+    await act(async () => {
+      root = hydrateRoot(host, records, { onRecoverableError: (error) => errors.push(error) });
+    });
+    expect(errors).toEqual([]);
+    checkPlanDates(formatDay(date, locale));
+    expect(displayed()).toEqual([formatDayTime(date, locale), formatDay(date, locale)]);
+    await act(async () => root.unmount());
   });
 });
 

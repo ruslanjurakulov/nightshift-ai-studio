@@ -111,7 +111,7 @@ export default async function AlertsPage() {
                 live={slackConfigured}
               />
             </div>
-            <p className="mono g4-muted text-sm m-0">SLACK_WEBHOOK_URL</p>
+            <p className="mono g4-muted text-sm m-0 [overflow-wrap:anywhere]">SLACK_WEBHOOK_URL</p>
           </div>
 
           <div className="flex flex-col gap-3">
@@ -123,7 +123,7 @@ export default async function AlertsPage() {
                 live={emailConfigured}
               />
             </div>
-            <p className="tnum g4-muted text-sm m-0">RESEND_API_KEY · ALERT_EMAIL_TO · ALERT_EMAIL_FROM</p>
+            <p className="tnum g4-muted text-sm m-0 [overflow-wrap:anywhere]">RESEND_API_KEY · ALERT_EMAIL_TO · ALERT_EMAIL_FROM</p>
           </div>
         </div>
 
@@ -134,10 +134,10 @@ export default async function AlertsPage() {
       </section>
 
       {/* The durable feed */}
-      <Section title={t.alerts.feedTitle}>
+      <Section title={t.alerts.feedTitle} titleFocusId="alerts-feed-heading">
         {feedFailed ? (
           // A failed read is not "no alerts": the owner would take silence for safety.
-          <ErrorState />
+          <ErrorState retryFocusId="alerts-feed-heading" />
         ) : events.length === 0 ? (
           <EmptyState>{t.alerts.empty}</EmptyState>
         ) : (

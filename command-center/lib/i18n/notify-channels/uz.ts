@@ -4,6 +4,7 @@ export const notifyChannelsUz: NotifyChannelsDictionary = {
   title: "Bildirishnomalar",
   sub: "Biror narsa sizdan javob kutsa, Telegramda qisqa xabar oling. Xabarda bitta gap va bu yerga qaytish havolasi boʻladi: sarlavhalar, promptlar yoki fayllar hech qachon yuborilmaydi.",
   telegram: "Telegram",
+  readFailed: "Telegram sozlamalarini yuklab boʻlmadi.",
   connect: "Telegramni ulash",
   connectAnother: "Yana bitta chatni ulash",
   opening: "Ochilmoqda…",
@@ -35,6 +36,7 @@ export const notifyChannelsUz: NotifyChannelsDictionary = {
   disconnect: "Uzish",
   disconnectAsk: "Bu chatni uzamizmi? U yerga xabar kelmay qoladi.",
   disconnectYes: "Uzish",
+  disconnected: "Chat uzildi. Nightshift unga boshqa xabar yubormaydi.",
   keep: "Qoldirish",
   eventsTitle: "Quyidagi holatda xabar yuborilsin",
   events: {

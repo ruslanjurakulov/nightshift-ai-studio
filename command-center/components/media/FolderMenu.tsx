@@ -1,121 +1,128 @@
 "use client";
 
-import { forwardRef, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { forwardRef, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/Popover";
 
 /**
  * The open folder's small menu: Rename, Delete folder. A button that opens a
- * list of two menu items; ↑/↓ move between them, Escape (or a tap outside)
- * closes it and puts focus back on the button. Choosing an item only opens
- * that item's dialog — nothing changes until it is confirmed there.
+ * list of two menu items; ↑/↓ move between them. Choosing an item opens
+ * its confirmation dialog.
  */
 export const FolderMenu = forwardRef<
   HTMLButtonElement,
   { label: string; renameLabel: string; deleteLabel: string; onRename: () => void; onDelete: () => void }
 >(function FolderMenu({ label, renameLabel, deleteLabel, onRename, onDelete }, ref) {
   const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement | null>(null);
   const items = useRef<Array<HTMLButtonElement | null>>([]);
-  const menuId = useId();
+  const skipRestoreFocus = useRef(false);
 
-  useEffect(() => {
-    if (!open) return;
-    items.current[0]?.focus();
-    function onDown(e: PointerEvent) {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [open]);
-
-  function closeToButton() {
-    setOpen(false);
-    button.current?.focus();
+  function focusItem(menu: HTMLDivElement, item: HTMLButtonElement | undefined) {
+    if (!item) return;
+    item.focus({ preventScroll: true });
+    // Move only the menu's scrollbar; scrolling the page also moves its anchor.
+    const top = menu.getBoundingClientRect().top + menu.clientTop;
+    const bottom = top + menu.clientHeight;
+    const bounds = item.getBoundingClientRect();
+    if (bounds.top < top) menu.scrollTop -= top - bounds.top;
+    else if (bounds.bottom > bottom) menu.scrollTop += bounds.bottom - bottom;
   }
 
   function onMenuKey(e: KeyboardEvent<HTMLDivElement>) {
     const list = items.current.filter((x): x is HTMLButtonElement => Boolean(x));
     const at = list.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeToButton();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const next = (at + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
-      list[next]?.focus();
+      focusItem(e.currentTarget, list[next]);
     } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
-      list[e.key === "Home" ? 0 : list.length - 1]?.focus();
+      focusItem(e.currentTarget, list[e.key === "Home" ? 0 : list.length - 1]);
     } else if (e.key === "Tab") {
+      // Continue the page's tab order from the trigger, since the menu is portaled.
+      skipRestoreFocus.current = true;
+      button.current?.focus({ preventScroll: true });
+      if (e.shiftKey) e.preventDefault();
       setOpen(false);
     }
   }
 
   const choose = (fn: () => void) => () => {
+    skipRestoreFocus.current = true;
     setOpen(false);
     fn();
   };
 
   return (
-    <div ref={wrap} className="relative shrink-0">
-      <button
-        ref={(el) => {
-          button.current = el;
-          if (typeof ref === "function") ref(el);
-          else if (ref) ref.current = el;
-        }}
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((v) => !v)}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && !open) {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="press grid size-9 place-items-center max-sm:size-11 rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-muted)] hover:border-[var(--color-primary)] hover:text-[var(--color-fg)]"
-      >
-        <MoreHorizontal className="size-4" aria-hidden />
-      </button>
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          ref={(el) => {
+            button.current = el;
+            if (typeof ref === "function") ref(el);
+            else if (ref) ref.current = el;
+          }}
+          type="button"
           aria-label={label}
-          onKeyDown={onMenuKey}
-          className="absolute right-0 top-[calc(100%+6px)] z-30 flex min-w-[12rem] flex-col rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-elevated)]"
+          aria-haspopup="menu"
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && !open) {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
+          className="press grid size-9 shrink-0 place-items-center max-sm:size-11 rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] text-[var(--color-muted)] hover:border-[var(--color-primary)] hover:text-[var(--color-fg)]"
         >
-          <button
-            ref={(el) => {
-              items.current[0] = el;
-            }}
-            type="button"
-            role="menuitem"
-            onClick={choose(onRename)}
-            className="flex items-center gap-2.5 rounded-[var(--ns-r-key)] px-3 py-2.5 text-left text-sm text-[var(--color-fg)] hover:bg-[var(--color-panel-2)] focus-visible:bg-[var(--color-panel-2)]"
-          >
-            <Pencil className="size-4 text-[var(--color-muted)]" aria-hidden />
-            {renameLabel}
-          </button>
-          <button
-            ref={(el) => {
-              items.current[1] = el;
-            }}
-            type="button"
-            role="menuitem"
-            onClick={choose(onDelete)}
-            className="flex items-center gap-2.5 rounded-[var(--ns-r-key)] px-3 py-2.5 text-left text-sm text-[var(--color-fail)] hover:bg-[var(--color-panel-2)] focus-visible:bg-[var(--color-panel-2)]"
-          >
-            <Trash2 className="size-4" aria-hidden />
-            {deleteLabel}
-          </button>
-        </div>
-      )}
-    </div>
+          <MoreHorizontal className="size-4" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        role="menu"
+        aria-label={label}
+        onKeyDown={onMenuKey}
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation();
+          button.current?.focus({ preventScroll: true });
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          items.current[0]?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(event) => {
+          if (skipRestoreFocus.current) event.preventDefault();
+          skipRestoreFocus.current = false;
+        }}
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-48 max-w-[var(--radix-popover-content-available-width)] flex-col overflow-y-auto rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-elevated)] data-[state=closed]:animate-none"
+      >
+        <button
+          ref={(el) => {
+            items.current[0] = el;
+          }}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={choose(onRename)}
+          className="flex shrink-0 items-center gap-2.5 rounded-[var(--ns-r-key)] px-3 py-2.5 text-left text-sm text-[var(--color-fg)] [overflow-wrap:anywhere] hover:bg-[var(--color-panel-2)] focus-visible:bg-[var(--color-panel-2)]"
+        >
+          <Pencil className="size-4 shrink-0 text-[var(--color-muted)]" aria-hidden />
+          <span className="min-w-0">{renameLabel}</span>
+        </button>
+        <button
+          ref={(el) => {
+            items.current[1] = el;
+          }}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={choose(onDelete)}
+          className="flex shrink-0 items-center gap-2.5 rounded-[var(--ns-r-key)] px-3 py-2.5 text-left text-sm text-[var(--color-fail)] [overflow-wrap:anywhere] hover:bg-[var(--color-panel-2)] focus-visible:bg-[var(--color-panel-2)]"
+        >
+          <Trash2 className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0">{deleteLabel}</span>
+        </button>
+      </PopoverContent>
+    </Popover>
   );
 });

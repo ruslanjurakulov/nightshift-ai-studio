@@ -61,7 +61,7 @@ function ScopedSystemStatus({ initial, dbOk, scope }: SystemStatusProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <StatusLamp tone={bannerTone} label={banner} size="md" />
+      <StatusLamp tone={bannerTone} label={banner} size="md" className="g5-system-status-summary" />
       <ul className="g5-tiles">
         {subs.map((s) => (
           <li key={s.key} className="g5-tile">
