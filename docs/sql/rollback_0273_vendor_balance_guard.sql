@@ -74,9 +74,12 @@ end $rb$;
 drop trigger if exists creative_jobs_vendor_balance on public.creative_jobs;
 drop trigger if exists provider_balances_guard_alert on public.provider_balances;
 drop trigger if exists provider_balance_floors_guard_alert on public.provider_balance_floors;
+-- The floors table stays (the owner's floors); its updated_at trigger goes with every other function 0273 made, and a re-apply makes it again.
+drop trigger if exists provider_balance_floors_touch on public.provider_balance_floors;
 drop function if exists public.creative_jobs_vendor_balance();
 drop function if exists public.provider_balances_guard_alert();
 drop function if exists public.provider_balance_floors_guard_alert();
+drop function if exists public.provider_balance_floors_touch();
 drop function if exists public.vendor_balance_stop_unsent(public.creative_jobs, text);
 drop function if exists public.vendor_balance_stop_unsent(public.creative_jobs);
 drop function if exists public.provider_balance_alert(text, jsonb);
