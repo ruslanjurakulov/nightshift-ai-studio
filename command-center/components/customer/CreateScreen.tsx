@@ -53,7 +53,7 @@ type TemplateState =
   | { state: "failed" };
 
 /**
- * The customer's Create screen (Krea/Higgsfield-style): the kind tabs, the prompt with its chips (model cards, format,
+ * The customer's Create screen (in the style of the leading studios): the kind tabs, the prompt with its chips (model cards, format,
  * length, quality, the reference "+"), a live price pill, the Director, and the results grid.
  *
  * Everything that prices or spends is the existing composer (components/studio/GeneratePanel): it asks the server's

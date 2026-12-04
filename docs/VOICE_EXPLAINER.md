@@ -5,7 +5,7 @@ small kicker line, a big headline with one marked word, one drawn visual and an 
 accent line, with word-timed captions, a music bed and a whoosh on every cut. Everything
 is drawn in code (Remotion), nothing by an image or video model.
 
-Why: competitors sell this as a one-tap format (docs/research/competitors.md §10). We
+Why: the leading studios sell this as a one-tap format. We
 already had the parts (Whisper word timings, the Remotion engine, music and effects); this
 slice joins them.
 

@@ -289,7 +289,9 @@ export function LiveLaneWithMedia({
             cell?.state === "ready" ? (
               <>
                 <div data-testid="live-lane-download">
-                  <AssetDownloads assetId={cell.assetId} preview="ready" compact />
+                  {/* Subtitles only when the reading's master is this very file and names its own captions file (S4 G3). */}
+                  <AssetDownloads assetId={cell.assetId} preview="ready" compact
+                    captions={reading?.master?.assetId === cell.assetId && reading.master.captions ? "film" : false} />
                 </div>
                 {!stale && film.status === "ready" && editorScope?.orgId === film.orgId && filmEditorChannelMatches(film.channelId, editorScope.channelId) ? (
                   <FilmEditorHandoff key={`${editorScope.userId}:${film.id}:${cell.assetId}:${editorScope.channel}`}
