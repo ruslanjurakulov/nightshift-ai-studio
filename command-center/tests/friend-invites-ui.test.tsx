@@ -115,6 +115,7 @@ describe("Invite friends card", () => {
     await waitFor(() => expect(exec).toHaveBeenCalledWith("copy"));
     await waitFor(() => expect(screen.getAllByText(en.invite.copied).length).toBeGreaterThan(0));
     expect(document.activeElement).toBe(copy);
+    expect(screen.getByRole("button", { name: en.invite.copy })).toBe(copy);
     cleanup();
     (document as unknown as { execCommand: unknown }).execCommand = () => false;
     render(<InviteFriendsCard invite={withLink()} orgId="org-1" />);

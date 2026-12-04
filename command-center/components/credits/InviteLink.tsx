@@ -153,10 +153,10 @@ export function InviteLink({
           aria-disabled={copy === "copying" || undefined}
           aria-busy={copy === "copying" || undefined}
           aria-describedby={feedback ? statusId : undefined}
-          className="btn-quiet min-h-12 gap-2 px-4 text-sm disabled:opacity-40 sm:min-w-[7.5rem]"
+          className="btn-quiet min-h-12 gap-2 px-4 text-sm disabled:opacity-40 max-sm:!gap-1.5 max-sm:!px-2 sm:min-w-[7.5rem]"
         >
           {copy === "copied" ? <Check aria-hidden className="size-4 shrink-0" /> : <Copy aria-hidden className="size-4 shrink-0" />}
-          {copy === "copied" ? labels.copied : labels.copy}
+          {labels.copy}
         </button>
         {children}
       </div>
