@@ -421,6 +421,20 @@ class AdapterSeamTests(unittest.TestCase):
         self.assertEqual(len([p for p in parts if "inlineData" in p]), 1)    # exactly the one crop
         self.assertEqual(len(session.calls), 1)                              # one call, one model
 
+    def test_the_size_the_job_was_priced_at_goes_as_the_vendors_image_size(self):
+        # A model sold by size (0208): the crop's edit call carries the quoted size, never Google's own 1K default.
+        import base64
+        body = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png",
+                                                                       "data": base64.b64encode(png(picture(size=(256, 256)))).decode()}}]}}]}
+        session = FakeSession([("POST", ":generateContent", FakeResp(200, body))])
+        adapter = build_adapter("image.gemini", env={"GEMINI_API_KEY": "AIzaTOPSECRETgoogle0123456789abcdefgh"}, session=session)
+        entry = reg.get("gemini-3.1-flash-image")
+        with tempfile.TemporaryDirectory() as d:
+            fn = adapter_edit_fn(adapter, entry, work_dir=Path(d), image_size="2K")
+            res = run_region_edit(png(picture()), [reg_(100, 80, 100, 100)], fn, aspects=entry.aspects_for("edit"))
+        self.assertEqual(res.applied, 1)
+        self.assertEqual(session.calls[0][2]["json"]["generationConfig"]["imageConfig"]["imageSize"], "2K")
+
     def test_a_vendor_refusal_surfaces_as_a_failed_region(self):
         session = FakeSession([("POST", ":generateContent", FakeResp(400, "blocked by safety policy"))])
         adapter = build_adapter("image.gemini", env={"GEMINI_API_KEY": "AIzaTOPSECRETgoogle0123456789abcdefgh"}, session=session)

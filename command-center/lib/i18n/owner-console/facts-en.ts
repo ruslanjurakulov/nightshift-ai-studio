@@ -128,6 +128,7 @@ export const ownerFactsEn = {
     development: "Development",
     channelWatch: "Channels needing attention",
     channelsClear: "No channel is flagged in the current records.",
+    moreFlagged: "{n} more flagged: see Channels below.",
     refresh: "Refresh",
     freshWorkers: "Recent worker heartbeats",
     staleWorkers: "{n} stale",
