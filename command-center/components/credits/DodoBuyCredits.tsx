@@ -15,7 +15,7 @@ import { Equivalents } from "@/components/credits/Equivalents";
 import { Chip } from "@/components/ui/Chip";
 import { PriceButton } from "@/components/ui/PriceButton";
 import { Timecode } from "@/components/ui/Timecode";
-import "./dodo-checkout.css";
+import "./credit-purchase.css";
 
 /**
  * Buy a credit pack through Dodo Payments (PAYMENTS_PROVIDER=dodo). The same

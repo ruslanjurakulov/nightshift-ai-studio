@@ -32,6 +32,7 @@ export const addCreditsUz: AddCreditsDictionary = {
   submit: "Kredit qoʻshish",
   processing: "Bajarilmoqda…",
   checkoutFailed: "To‘lov sahifasini ochib bo‘lmadi. Bir ozdan so‘ng qayta urinib ko‘ring.",
+  checkoutIssue: "To‘lovda muammo yuz berdi. To‘lovni yuborgan bo‘lsangiz, qayta urinishdan oldin uning holatini tekshiring.",
   tooMany: "Bugun toʻlov sahifasi juda koʻp marta ochildi. Ertaga qayta urinib koʻring yoki qoʻllab-quvvatlash xizmatiga yozing.",
   notOnSale: "Bu hozir sotuvda yoʻq. Sahifani yangilab, qayta urinib koʻring.",
   packsTitle: "Paketlar · foydaliroq",

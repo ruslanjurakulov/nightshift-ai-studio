@@ -22,6 +22,11 @@
   font-size: .875rem;
 }
 
+.credit-purchase-action .ns-price-tag .ns-tc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .credit-purchase-action[aria-disabled="true"]:not(:disabled) {
   cursor: wait;
   color: var(--color-muted);
