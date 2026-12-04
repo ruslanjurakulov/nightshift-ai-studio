@@ -68,6 +68,7 @@ export const addCreditsRu: AddCreditsDictionary = {
     limit: "Показаны последние 100 платежей.",
     download: "Скачать",
     preparing: "Готовим…",
+    downloadStarted: "Скачивание счёта началось.",
     invoiceError: {
       rate_limited: "Dodo выдаёт лишь несколько счетов в минуту. Попробуйте через минуту.",
       not_found: "У Dodo пока нет счёта для этого платежа. Попробуйте позже или воспользуйтесь ссылкой из чека.",

@@ -71,6 +71,7 @@ export const addCreditsEn = {
     limit: "Showing the latest 100 payments.",
     download: "Download",
     preparing: "Preparing…",
+    downloadStarted: "Invoice download started.",
     invoiceError: {
       rate_limited: "Dodo allows only a few invoice downloads a minute. Try again in a minute.",
       not_found: "Dodo has no invoice for this payment yet. Try again later, or use the link in your payment receipt.",

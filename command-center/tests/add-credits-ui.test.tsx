@@ -287,9 +287,8 @@ describe("the purchase history", () => {
     expect(body[1].textContent).toContain("Starter pack");
     expect(body[2].textContent).toContain(ac.history.itemPlan);
     expect(body[2].textContent).toContain(ac.history.status.refunded);
-    const unknown = within(body[3]).getAllByRole("cell").map((c) => c.textContent);
-    expect(unknown.slice(0, 4)).toEqual(["—", "—", "—", "—"]);
-    expect(unknown[4]).toBe(ac.history.status.paid);
+    expect(within(body[3]).getAllByRole("cell", { name: ac.history.unknown })).toHaveLength(4);
+    expect(within(body[3]).getByRole("cell", { name: ac.history.status.paid })).toBeTruthy();
     expect(within(body[3]).getByRole("button", { name: ac.history.download })).toBeTruthy();
     expect(screen.getByText(ac.history.amountNote)).toBeTruthy();
   });
@@ -312,15 +311,22 @@ describe("the purchase history", () => {
     answer = () => new Promise<Response>((resolve) => (release = resolve));
     renderHistory({ state: "ok", rows: rows.slice(1, 2) });
     const key = screen.getByRole("button", { name: ac.history.download });
+    key.focus();
     await act(async () => {
+      fireEvent.click(key);
       fireEvent.click(key);
     });
     expect(fetchCalls.map((c) => c.url)).toEqual(["/api/billing/dodo/invoice?payment=pay_Starter00000000001"]);
     expect(screen.getByRole("button", { name: ac.history.preparing })).toBeTruthy();
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(key);
     await act(async () => {
       release(new Response(JSON.stringify({ error: "invoice_rate_limited" }), { status: 429 }));
     });
-    expect(screen.getByRole("alert").textContent).toBe(ac.history.invoiceError.rate_limited);
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toBe(ac.history.invoiceError.rate_limited);
+    expect(key.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+    expect(document.activeElement).toBe(key);
     // And it can be asked again.
     answer = async () => new Response(JSON.stringify({ error: "invoice_not_found" }), { status: 404 });
     await act(async () => {
