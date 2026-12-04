@@ -778,7 +778,7 @@ export function providerLedger(x: LedgerInputs): ProviderLedger {
       amount: snapLeft,
       unit: snap.unit,
       checkedAt: snap.checked_at,
-      usd: snap.unit === "credits" && p.creditUsd ? snapLeft * p.creditUsd : null,
+      usd: snap.unit === "usd" ? snapLeft : snap.unit === "credits" && p.creditUsd ? snapLeft * p.creditUsd : null,
     };
   } else if (bought.state === "ok" && used.usd !== null) {
     const left = bought.usd - used.usd;

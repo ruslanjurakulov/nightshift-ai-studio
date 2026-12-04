@@ -15,6 +15,7 @@ measurement of the body, not of a request that never got that far.
 import dataclasses
 import os
 import struct
+from pathlib import Path
 import tempfile
 import unittest
 import zlib
@@ -92,8 +93,14 @@ def _submit(entry, picture, negative):
     hosts = getattr(cls, "upload_hosts", None)
     session = _Session(upload_url=f"https://{hosts[0]}/lab.png" if hosts else None)
     adapter = cls(env=_Env(), session=session)
+    video = picture
+    if entry.adapter == "video.xai_edit":
+        from tools.probe_models import probe_video
+        video = Path(picture).with_suffix(".mp4")
+        if not video.exists():
+            probe_video(video)
     req = entry.probe_request(voice_id="A" * 20, generated_image=picture, generated_speech=picture,
-                              generated_end_image=picture, generated_video=picture)
+                              generated_end_image=picture, generated_video=str(video))
     cap = next((c for c in _PREFERRED if c in entry.capabilities), req.capability)
     if cap != req.capability:
         # The probe's own settings where the two capabilities share them (a clip model probed by i2v keeps its resolution and length).

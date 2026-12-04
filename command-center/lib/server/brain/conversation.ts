@@ -1,4 +1,5 @@
 import "server-only";
+import { readResearchContext } from "@/lib/brain/research-context";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readScenario, readSlots, type Scenario } from "@/lib/brain/logic";
 import { withPlanTurns } from "@/lib/brain/plan";
@@ -35,7 +36,10 @@ export async function conversationView(supabase: SupabaseClient, s: Conversation
       ? withPlanTurns(p.scenarios.map((x) => readScenario(x, slots)).filter((x): x is Scenario => x !== null), slots.kind)
       : undefined;
     return { id: row.id, role: row.role, content: row.content, created_at: row.created_at,
-             payload: p ? { scenarios, factsState: typeof p.factsState === "string" ? p.factsState : undefined } : null };
+             payload: p ? {
+               scenarios, factsState: typeof p.factsState === "string" ? p.factsState : undefined,
+               researchContext: s.channel_id && row.role === "assistant" ? readResearchContext(p.researchContext) : undefined,
+             } : null };
   });
   return {
     ok: true,

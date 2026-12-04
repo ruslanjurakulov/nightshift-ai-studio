@@ -29,6 +29,8 @@
 # The cases the channel card's risk editors and the worker's reader (modules/channels.py) are both checked against
 # (command-center/tests/channel-risk.test.ts, tests/test_channel_risk_values.py): made-up values, no credentials.
 !command-center/tests/fixtures/channel-risk-cases.json
+# Synthetic Film assembly output for the Editor round-trip contract.
+!command-center/tests/fixtures/film-editor-cut.json
 # Command Center (Next.js app) config — no credentials, and Vercel needs the
 # lockfile for reproducible `npm ci` builds.
 !command-center/tsconfig.json
