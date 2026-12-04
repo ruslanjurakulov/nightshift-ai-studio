@@ -13,6 +13,7 @@ import { columnPrice, type BillingSummary, type GenerationRates, type PlanMatrix
 import { ensurePaddle, previewPrices, type PaddleEventData } from "@/lib/paddle-client";
 import { ErrorState } from "@/components/ReadError";
 import { entitlementText } from "@/components/pricing/PlanMatrix";
+import { useDay } from "@/components/usage/useDay";
 import { Equivalents, shortDate } from "@/components/credits/Equivalents";
 import { Chip } from "@/components/ui/Chip";
 import { PriceButton } from "@/components/ui/PriceButton";
@@ -63,12 +64,13 @@ export function planDateLine(
   p: Pick<Dictionary["plans"], "renews" | "renewsUnknown" | "endsOn" | "endsUnknown">,
   sub: { status: string; cancelAtPeriodEnd: boolean; periodEnd: string | null } | null,
   locale: string,
+  day = (iso: string | null) => shortDate(iso, locale),
 ): string | null {
   if (!sub) return null;
   const ends = sub.status === "canceled" || sub.cancelAtPeriodEnd;
   const known = sub.periodEnd !== null && Number.isFinite(new Date(sub.periodEnd).getTime());
   if (!known) return ends ? p.endsUnknown : p.renewsUnknown;
-  const date = shortDate(sub.periodEnd, locale);
+  const date = day(sub.periodEnd);
   return fmt(ends ? p.endsOn : p.renews, { date });
 }
 
@@ -98,6 +100,7 @@ export function PlanPanel({
   dodo?: DodoView | null;
 }) {
   const { t, locale } = useI18n();
+  const day = useDay();
   const p = t.plans;
   const cp = t.creditsPage;
   const router = useRouter();
@@ -248,7 +251,7 @@ export function PlanPanel({
   const planName = summary?.plan ? (summary.plan.isDefault ? p.freeName : summary.plan.name) : t.common.unknown;
   const currentId = summary?.plan?.id ?? null;
   const statusText = sub ? p.status[sub.status] : null;
-  const dateLine = planDateLine(p, sub, locale);
+  const dateLine = planDateLine(p, sub, locale, day);
   const message: Partial<Record<Phase, { text: string; ok?: boolean }>> = {
     paid: { text: cp.planPaid, ok: true },
     arrived: { text: cp.planArrived, ok: true },
