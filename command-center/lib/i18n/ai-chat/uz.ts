@@ -123,7 +123,7 @@ export const aiChatUz: AiChatDictionary = {
     check_connection_no_email: "Nightshift AI uchun hududingizni tasdiqlab boʻlmadi. VPN yoki proksini oʻchirib, sahifani yangilang; bu takrorlansa, sayt kontaktlar sahifasi orqali qoʻllab-quvvatlash xizmatiga yozing.",
     contact_support: "Nightshift AI hozir bu hisobda ishlatilmaydi va buni bu yerda oʻzgartirib boʻlmaydi. {email} manziliga yozing, biz hal qilamiz.",
     contact_support_no_email: "Nightshift AI hozir bu hisobda ishlatilmaydi va buni bu yerda oʻzgartirib boʻlmaydi. Sayt kontaktlar sahifasi orqali qoʻllab-quvvatlash xizmatiga murojaat qiling.",
-    contact: "Qoʻllab-quvvatlashga yozish",
+    contact: "Qoʻllab-quvvatlash xizmatiga yozish",
   },
   checkAgain: "Qayta tekshirish",
   seePlans: "Tariflarni koʻrish",

@@ -113,7 +113,7 @@ describe("FilmCreateButton", () => {
     expect(key()!.textContent).toBe(studioTimelineEn.create.tryAgain);
   });
 
-  it.each(Object.keys(DICTS))("%s: country_blocked leaves only the support link focused, and nothing re-quotes or starts", async (lang) => {
+  it.each(Object.keys(DICTS))("%s: country_blocked focuses Open Nightshift AI, support beside it, and nothing re-quotes or starts", async (lang) => {
     locale = lang;
     const c = DICTS[lang as keyof typeof DICTS];
     answers = [{ ok: false, reason: "country_blocked" }];
@@ -122,8 +122,12 @@ describe("FilmCreateButton", () => {
     await pressAndConfirm(key());
     await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_blocked));
     expect(key()).toBeNull();
+    // Pixel N4: the Timeline's ways on, in its order: Nightshift AI (primary, focused), then support.
+    const ai = screen.getByRole("link", { name: c.openAi });
     const support = screen.getByRole("link", { name: c.create.support });
-    await waitFor(() => expect(document.activeElement).toBe(support));
+    expect(ai.getAttribute("href")).toBe("/synthetic-channel/brain");
+    expect(ai.compareDocumentPosition(support) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(ai));
     for (const b of screen.queryAllByRole("button")) fireEvent.click(b);
     expect(requote).not.toHaveBeenCalled();
     expect(starts).toHaveLength(1);
@@ -170,9 +174,25 @@ describe("AssemblePanel", () => {
     expect(starts[1]).toEqual(starts[0]);
   });
 
+  it("country_blocked: inside Nightshift AI (inPlace) the button offers support only, never a link to where the person already is", async () => {
+    answers = [{ ok: false, reason: "country_blocked" }];
+    render(<FilmCreateButton filmId="synthetic" quote={q()} onStarted={vi.fn()} requote={vi.fn(async () => null)} inPlace />);
+    fireEvent.click(screen.getByTestId("film-create-key"));
+    fireEvent.click(await screen.findByTestId("film-create-confirm-key"));
+    await waitFor(() => expect(screen.getByRole("link", { name: studioTimelineEn.create.support })).toBeTruthy());
+    expect(screen.queryByRole("link", { name: studioTimelineEn.openAi })).toBeNull();
+  });
+
   it("country_blocked: the key is disabled, and the note links to support and to Nightshift AI", async () => {
     const key = await refusedWith("country_blocked");
     expect(key.disabled).toBe(true);
+    // Pixel N5: the disabled key says why, never "Get the price".
+    expect(screen.getByTestId("assemble-amount").textContent).toBe(studioTimelineEn.unavailableHere);
+    // Pixel N1: focus is on the first way on, not on the unnamed panel.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("assemble-open-ai")));
+    // Pixel N2: two separate 44px keys, not two words in the sentence.
+    for (const id of ["assemble-open-ai", "assemble-support"]) expect(screen.getByTestId(id).className).toMatch(/btn-quiet .*min-h-11/);
+    expect(screen.getByTestId("assemble-open-ai").parentElement).toBe(screen.getByTestId("assemble-support").parentElement);
     expect(screen.getByTestId("assemble-support").getAttribute("href")).toBe("/terms#contact-details");
     expect(screen.getByTestId("assemble-support").textContent).toBe(studioTimelineEn.create.support);
     expect(screen.getByTestId("assemble-open-ai").getAttribute("href")).toBe("/synthetic-channel/brain");

@@ -124,7 +124,16 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     if (word === "not_a_member") return { key: null, actions: [] };
     // 0266: a model of this project is not available in the visitor's country. Its models were chosen when the film was planned, so a
     // new price would only be refused again: the way forward is to plan it with another model, or support (Pixel H1).
-    if (word === "country_blocked") return { key: null, actions: [supportLink("primary")] };
+    // Pixel N4: the same ways on as the Timeline, in the same order: Nightshift AI first, then support. Not from inside Nightshift AI
+    // itself (inPlace), where a link to it would lead nowhere new.
+    if (word === "country_blocked") {
+      return {
+        key: null,
+        actions: inPlace
+          ? [supportLink("primary")]
+          : [<Link key="ai" href={path("/brain")} className={keyClass("primary")} data-primary>{c.openAi}</Link>, supportLink("secondary")],
+      };
+    }
     if (isProviderDown(word)) return { key: { label: k.tryAgain }, actions: [providerDown(true)] };
     switch (remedy) {
       case "add_credits":

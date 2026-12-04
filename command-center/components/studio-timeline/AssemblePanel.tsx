@@ -60,6 +60,7 @@ export function AssemblePanel({
 
   const assembleKey = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const wayOn = useRef<HTMLAnchorElement>(null);
   const quoteRef = useRef<FilmQuote | null>(null);
   const starter = useMemo(
     () =>
@@ -249,8 +250,9 @@ export function AssemblePanel({
   const countryBlocked = sayingCountry && phase.at === "refused" && phase.reason === "country_blocked";
   const countryRefusal = countryBlocked || (sayingCountry && phase.at === "failed" && phase.reason === "country_unverified");
 
+  // After country_blocked the key is off for good on this project: it says why, never "Get the price" it will not do (Pixel N5).
   const right =
-    phase.at === "quoting" ? c.quoting : phase.at === "starting" ? c.starting : label.kind === "credits" ? fmt(compact ? c.creditsShort : c.credits, { n: label.total }) : c.getPrice;
+    phase.at === "quoting" ? c.quoting : phase.at === "starting" ? c.starting : countryBlocked ? c.unavailableHere : label.kind === "credits" ? fmt(compact ? c.creditsShort : c.credits, { n: label.total }) : c.getPrice;
 
   // Confirm closes the dialog while the key is disabled ("starting"), so its focus return would drop to the page body: the
   // panel takes focus instead, and the key takes it back once it is usable (Pixel M1, Lens nit 5).
@@ -260,6 +262,8 @@ export function AssemblePanel({
     const lost = !document.activeElement || document.activeElement === document.body || document.activeElement === panelRef.current;
     if (!lost || phase.at === "confirm" || phase.at === "idle") return;
     if (assembleKey.current && !assembleKey.current.disabled) assembleKey.current.focus();
+    // country_blocked disables the key: the first way on (Nightshift AI) takes focus, never the unnamed panel (Pixel N1).
+    else if (wayOn.current) wayOn.current.focus();
     else if (phase.at === "starting" || phase.at === "started") panelRef.current?.focus();
   }, [phase.at]);
 
@@ -283,21 +287,18 @@ export function AssemblePanel({
                 </Link>
               </>
             )}
-            {countryBlocked && (
-              <>
-                {" "}
-                <Link href={path("/brain")} data-testid="assemble-open-ai">
-                  {c.openAi}
-                </Link>
-              </>
-            )}
+            {/* Separate keys of their own, each at least 44px tall, not two words run together in the sentence (Pixel N2). */}
             {countryRefusal && (
-              <>
-                {" "}
-                <a href={supportHref()} data-testid="assemble-support">
+              <span className="tl-note-ways">
+                {countryBlocked && (
+                  <Link href={path("/brain")} ref={wayOn} className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" data-testid="assemble-open-ai">
+                    {c.openAi}
+                  </Link>
+                )}
+                <a href={supportHref()} className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" data-testid="assemble-support">
                   {c.create.support}
                 </a>
-              </>
+              </span>
             )}
           </>
         )}

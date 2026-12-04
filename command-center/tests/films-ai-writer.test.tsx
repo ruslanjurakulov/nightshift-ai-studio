@@ -553,8 +553,17 @@ describe("Pixel round: focus, live regions, dead ends, a hung or lost answer", (
       answer = (url) => (url.startsWith("/api/brain/film") ? { status: 451, body: { error } } : { status: 200, body: { film: filmJson() } });
       writer();
       await waitFor(() => expect(alertText()).toBe(text));
-      const link = within(screen.getByTestId("fs-ai-alert")).getByTestId("fs-ai-support");
+      const link = screen.getByTestId("fs-ai-support");
       expect(link.textContent).toBe(w.contactSupport);
+      if (error === "country_unverified") {
+        // Pixel N6: on the GET path Check again is offered, and it comes first; support after it, once.
+        const check = screen.getByTestId("fs-ai-check");
+        expect(check.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } else {
+        expect(within(screen.getByTestId("fs-ai-alert")).getByTestId("fs-ai-support")).toBe(link);
+        expect(screen.queryByTestId("fs-ai-check")).toBeNull();
+      }
+      expect(screen.getAllByTestId("fs-ai-support")).toHaveLength(1);
       // No NEXT_PUBLIC_CONTACT_EMAIL in tests: the site's own contact block (lib/legal supportHref).
       expect(link.getAttribute("href")).toBe("/terms#contact-details");
     },

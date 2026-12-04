@@ -330,6 +330,7 @@ describe("FilmCreateButton", () => {
     expect(screen.queryByRole("button", { name: k.checkAgain })).toBeNull();
     expect(screen.queryByRole("button", { name: k.tryAgain })).toBeNull();
     expect(screen.getByRole("link", { name: k.support })).toBeTruthy();
+    expect(screen.getByRole("link", { name: c.openAi })).toBeTruthy();
     for (const b of screen.queryAllByRole("button")) fireEvent.click(b);
     expect(requote).not.toHaveBeenCalled();
     expect(starts).toHaveLength(1);

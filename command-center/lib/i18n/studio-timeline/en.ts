@@ -169,6 +169,8 @@ export const studioTimelineEn = {
   addCredits: "Add credits",
   // 0266 country_blocked: a project's models are chosen when the film is planned, so the way on is planning it again there.
   openAi: "Open Nightshift AI",
+  // The Assemble key after country_blocked: off for this project, and why (never "Get the price").
+  unavailableHere: "Not available in your region",
   notAdmin: "Only a workspace admin can start a paid project.",
   notEditable: "This project is {status}: it is not priced again.",
   quoteFailed: "The price could not be read. Nothing was held.",

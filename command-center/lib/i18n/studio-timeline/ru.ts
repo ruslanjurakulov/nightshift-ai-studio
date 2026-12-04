@@ -161,6 +161,7 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   startNoAnswer: "Сервер не ответил. Запуск мог пройти: повторное нажатие повторяет тот же запуск и не списывает дважды.",
   addCredits: "Пополнить кредиты",
   openAi: "Открыть Nightshift AI",
+  unavailableHere: "Недоступно в вашем регионе",
   notAdmin: "Платный проект может запустить только администратор пространства.",
   notEditable: "Проект в состоянии «{status}»: повторно не оценивается.",
   quoteFailed: "Не удалось получить цену. Ничего не удержано.",

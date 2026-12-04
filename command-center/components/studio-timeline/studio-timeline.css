@@ -129,6 +129,10 @@ main > .cv-root.tl-root { flex: 1 1 0; height: 0; min-height: 0; }
 .tl-price:disabled { opacity: 0.6; cursor: not-allowed; }
 .tl-note { margin: 0; font-size: 12px; color: var(--dim); }
 .tl-note a { color: var(--run-hi); font-weight: 600; }
+/* A refusal's ways on (country_blocked, country_unverified): a row of keys under the sentence, each a 44px target (Pixel N2); they
+   wrap one under the other at 360px. The note's link colour is for words inside the sentence, not for these keys. */
+.tl-note-ways { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.tl-note .tl-note-ways a { color: var(--color-fg); font-weight: 500; }
 .tl-confirm { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
 .tl-confirm-card { width: min(420px, 100%); padding: 20px; border-radius: 16px; border: 1px solid var(--rule); background: var(--console); box-shadow: var(--lift-3); display: grid; gap: 10px; }
 .tl-confirm-card h2 { margin: 0; font-size: 18px; }
