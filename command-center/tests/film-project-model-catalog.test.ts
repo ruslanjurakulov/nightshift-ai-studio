@@ -48,7 +48,7 @@ describe("the film settings catalogue", () => {
 
   it("offers hidden previews only in operator view in the operator workspace", async () => {
     h.rpc.mockImplementation(async (name: string) => ({
-      data: name === "operator_preview_models" ? [{ id: "preview", display_name: "Preview", capabilities: ["i2v"], spec: {} }] : [], error: null,
+      data: name === "operator_preview_models" ? [{ id: "preview", display_name: "Preview", provider: "video-provider", capabilities: ["i2v"], spec: {} }] : [], error: null,
     }));
     h.operator.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     expect(await readFilmProjectModels(DEFAULT_ORG_ID)).toEqual([]);
