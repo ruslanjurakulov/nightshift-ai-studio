@@ -102,6 +102,8 @@ export function CanvasView({
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
   const archiveOpener = useRef<HTMLButtonElement | null>(null);
+  // Set by a successful archive: the Archive button and the confirmation are gone, so the archived notice takes focus.
+  const focusArchived = useRef(false);
 
   function askArchive(opener: HTMLButtonElement | null) {
     archiveOpener.current = opener;
@@ -496,6 +498,7 @@ export function CanvasView({
                         // A refused archive leaves the project editable and its Archive button in place: focus goes back
                         // there instead of to the page body with the removed confirmation.
                         if (!ok) archiveOpener.current?.focus({ preventScroll: true });
+                        else focusArchived.current = true;
                       }}
                       disabled={p.archiving}
                     >
@@ -504,7 +507,7 @@ export function CanvasView({
                   </div>
                 </div>
               )}
-              <Notices t={t} view={view} canEdit={canEdit} conflict={conflict} failure={failure} onReload={() => void p.reload()} />
+              <Notices t={t} view={view} canEdit={canEdit} conflict={conflict} failure={failure} onReload={() => void p.reload()} focusArchived={focusArchived} />
               {p.recovered === "restored" && (
                 <div className="fs-notice" data-tone="human" role="status" data-testid="fs-recovered">
                   <span className="fs-lamp" data-s="human" aria-hidden="true" />
@@ -675,12 +678,14 @@ function Notices({
   conflict,
   failure,
   onReload,
+  focusArchived,
 }: {
   t: FilmStudioDictionary;
   view: FilmView;
   canEdit: boolean;
   conflict: boolean;
   failure: FilmProject["failure"];
+  focusArchived: React.MutableRefObject<boolean>;
   onReload: () => void;
 }) {
   return (
@@ -700,7 +705,18 @@ function Notices({
         <FilmErrorNotice t={t} error={failure.error} detail={failure.detail} />
       ) : null}
       {view.film.status === "archived" ? (
-        <div className="fs-notice" data-tone="human" data-testid="fs-archived">
+        <div
+          className="fs-notice"
+          data-tone="human"
+          data-testid="fs-archived"
+          tabIndex={-1}
+          ref={(el) => {
+            if (el && focusArchived.current) {
+              focusArchived.current = false;
+              el.focus({ preventScroll: true });
+            }
+          }}
+        >
           <span className="fs-lamp" data-s="human" aria-hidden="true" />
           <p>{t.canvas.archived}</p>
         </div>

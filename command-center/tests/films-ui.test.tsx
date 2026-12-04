@@ -267,6 +267,8 @@ describe("the canvas", () => {
     fireEvent.click(opener);
     fireEvent.click(confirm().getByRole("button", { name: t.canvas.archiveYes }));
     await waitFor(() => expect(screen.getByTestId("fs-archived")).toBeTruthy());
+    // The Archive button is gone with the editable project: focus lands on the notice saying why, not the page body.
+    expect(document.activeElement).toBe(screen.getByTestId("fs-archived"));
     expect(calls.filter(({ method }) => method === "POST")).toEqual([
       { method: "POST", url: `/api/films/${FILM}/archive`, body: {} },
     ]);
@@ -289,6 +291,20 @@ describe("the canvas", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByTestId("fs-archived")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("Escape in the archive confirmation closes only the confirmation, not the scene sheet behind it", () => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+    canvas();
+    fireEvent.click(screen.getByRole("button", { name: /^Scene 1,/ }));
+    expect(screen.getByTestId("fs-sheet")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: t.canvas.archive }));
+    const keep = within(screen.getByRole("alertdialog", { name: t.canvas.archiveTitle })).getByRole("button", { name: t.canvas.archiveNo });
+    fireEvent.keyDown(keep, { key: "Escape" });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByTestId("fs-sheet")).toBeTruthy();
   });
 
   it("a stale save says someone else changed it, overwrites nothing, stops autosave, and loads the latest on request", async () => {
