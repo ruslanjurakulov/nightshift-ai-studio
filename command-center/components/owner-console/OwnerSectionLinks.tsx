@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { Activity, Coins, CreditCard, LayoutDashboard, Plug, ShieldCheck, Users } from "lucide-react";
+import { Activity, Boxes, Coins, CreditCard, LayoutDashboard, Plug, ShieldCheck, Users } from "lucide-react";
 import type { OwnerConsoleDictionary } from "@/lib/i18n/owner-console/en";
 import { OWNER_PRIMARY_SECTIONS, type OwnerSectionKey } from "@/lib/owner-console/nav";
-
 import { OwnerLinkStatus } from "./OwnerToolLink";
 
-const ICONS = { overview: LayoutDashboard, users: Users, revenue: Coins, subscriptions: CreditCard, providers: Plug, health: Activity, settings: ShieldCheck };
+const ICONS = { overview: LayoutDashboard, users: Users, revenue: Coins, subscriptions: CreditCard, providers: Plug, models: Boxes, health: Activity, settings: ShieldCheck };
 
 export function OwnerSectionLinks({ nav, current, detailed = false, className, opening }: {
   nav: OwnerConsoleDictionary["nav"];

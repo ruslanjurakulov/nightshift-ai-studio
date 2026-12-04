@@ -9,7 +9,7 @@ means for the build (CLAUDE.md rule 8). Paths are under `command-center/` unless
 2. A click opens the Studio with that prompt and the model it was made with preselected (sign-up first when signed out). The
    model becomes known only in the Studio.
 3. Below the fold of the Studio: trends, samples, topic videos, brand-style image variants, all media-first.
-4. Kling-style captions: bold ~22 px white title and a ~16 px grey one-line description; section headings bold ~48 px.
+4. Leader F-style captions: bold ~22 px white title and a ~16 px grey one-line description; section headings bold ~48 px.
 
 ## Which page is the homepage
 
@@ -93,7 +93,7 @@ const effectiveModel = pickedOff ? "" : available.some((m) => m.id === model) ? 
 ## What S8 builds (one draft PR each)
 
 - **PR 1 `claude/nsai-s8-media-cards`**: a shared media-first card (CSS + a tiny client hook for touch: first tap shows the
-  caption, second opens) applied to #1, #2, #3, #4; Kling caption scale on S5's values; the model name gone from text, alt and
+  caption, second opens) applied to #1, #2, #3, #4; Leader F's caption scale on S5's values; the model name gone from text, alt and
   `data-*` on public cards (still server-side in the link); tests that pinned the model on a card updated to pin "owner decision
   22 Nov".
 - **PR 2 `claude/nsai-s8-model-handoff`**: the Studio's honest handling of a linked model that is not on sale for the tool

@@ -40,16 +40,30 @@ export function formatNumber(n: number, locale = "en", maxFraction = 2): string 
   return `${sign}${grouped}${fraction ? decimal + fraction : ""}`;
 }
 
+/** Decimals past which a significant-digit figure stops: 1e15 times a value under 1 still fits a double exactly. */
+const MAX_SIGNIFICANT_DECIMALS = 15;
+
 /**
- * `n` to at most `digits` significant digits (what `Intl.NumberFormat(locale, { maximumSignificantDigits })` prints),
- * by the same table as formatNumber. Small rates such as 0.008 credits per character keep their figures.
+ * `n` rounded to `sig` significant digits, and the decimals that leaves: Intl's maximumSignificantDigits, by hand. A whole
+ * part longer than `sig` is rounded at its own digits (123456 to four is 123500), as Intl does.
  */
-export function formatSignificant(n: number, locale = "en", digits = 8): string {
+export function roundSignificant(n: number, sig: number): { value: number; decimals: number } {
+  if (n === 0 || !Number.isFinite(n)) return { value: n, decimals: 0 };
+  const decimals = Math.max(1, Math.floor(sig)) - 1 - Math.floor(Math.log10(Math.abs(n)));
+  if (decimals >= 0) return { value: n, decimals: Math.min(decimals, MAX_SIGNIFICANT_DECIMALS) };
+  const step = 10 ** -decimals;
+  return { value: Math.round(n / step) * step, decimals: 0 };
+}
+
+/**
+ * `n` to at most `sig` significant digits, trailing zeros dropped: what `Intl.NumberFormat(locale, { maximumSignificantDigits })`
+ * prints for en / ru / uz, without asking the runtime (a price of 0.008 credits must not read 0.01, and must read the same
+ * on the server and in the browser).
+ */
+export function formatSignificant(n: number, locale = "en", sig = 8): string {
   if (!Number.isFinite(n)) return "—";
-  if (n === 0) return formatNumber(0, locale, 0);
-  // Decimals needed for `digits` significant figures; capped so n * 10^fraction stays a safe integer.
-  const fraction = Math.max(0, digits - 1 - Math.floor(Math.log10(Math.abs(n))));
-  return formatNumber(n, locale, Math.min(fraction, 20));
+  const { value, decimals } = roundSignificant(n, sig);
+  return formatNumber(value, locale, decimals);
 }
 
 /**

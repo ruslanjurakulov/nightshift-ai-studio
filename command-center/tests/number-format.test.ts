@@ -6,7 +6,7 @@
  */
 import { formatUsdOwner } from "../lib/number-format";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatNumber } from "@/lib/number-format";
+import { formatNumber, formatSignificant } from "@/lib/number-format";
 import { formatCredits } from "@/lib/credits";
 import { formatTimecode } from "@/components/ui/Timecode";
 
@@ -60,16 +60,19 @@ describe("formatUsdOwner (the owner's dollar figures)", () => {
   });
 });
 
+// The owner's Models hub and price editor printed significant-digit figures through Intl: Node wrote Uzbek "3,9", Chromium
+// "3.9", and the hub hydrated with React #418. Pinned with Intl taken away, as above.
 describe("formatSignificant", () => {
-  it("matches Intl's maximumSignificantDigits for en, by table for ru and uz", async () => {
-    const { formatSignificant } = await import("@/lib/number-format");
-    for (const n of [0.008, 0.024, 10, 25, 1234.5678, 0.0000123456789, 1.5]) {
-      expect(formatSignificant(n, "en", 8)).toBe(new Intl.NumberFormat("en", { maximumSignificantDigits: 8 }).format(n));
-      expect(formatSignificant(n, "en", 6)).toBe(new Intl.NumberFormat("en", { maximumSignificantDigits: 6 }).format(n));
-    }
-    expect(formatSignificant(0.008, "uz")).toBe("0,008");
-    expect(formatSignificant(1234.5, "ru")).toBe("1\u00a0234,5");
-    expect(formatSignificant(0, "uz")).toBe("0");
-    expect(formatSignificant(Number.NaN, "en")).toBe("—");
+  afterEach(() => vi.unstubAllGlobals());
+  it("rounds to significant digits by table, with the language's separators", () => {
+    vi.stubGlobal("Intl", undefined);
+    expect(formatSignificant(3.9, "uz", 8)).toBe("3,9");
+    expect(formatSignificant(3.9, "en", 8)).toBe("3.9");
+    expect(formatSignificant(0.0081234, "ru", 3)).toBe("0,00812");
+    expect(formatSignificant(123456, "en", 4)).toBe("123,500");
+    expect(formatSignificant(1234.5678, "uz", 6)).toBe("1 234,57");
+    expect(formatSignificant(-0.5, "en", 3)).toBe("-0.5");
+    expect(formatSignificant(0, "en", 3)).toBe("0");
+    expect(formatSignificant(Number.NaN, "en", 3)).toBe("—");
   });
 });

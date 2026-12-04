@@ -48,6 +48,8 @@ import { readGrantWindow, readOwnerSecurity, readPriceHistory } from "@/lib/serv
 import { LEDGER_UNITS } from "@/lib/server/ledger-units";
 import { ledgerUnitMeanings } from "@/lib/server/ledger-unit-labels";
 import "./credits-page.css";
+import { ownerAccess } from "@/lib/server/owner-analytics";
+import { HubLink } from "@/components/models-hub/HubLink";
 
 const FAILED_READ = { state: "failed" as const };
 
@@ -133,6 +135,8 @@ export default async function CreditsPage() {
   // the database (0084) shows a platform owner/admin only. Never read for
   // anyone else, so a member's page never carries a margin.
   const priceList = platformAdmin ? await readCreditPriceList(supabase) : null;
+  // The Models hub (/owner/models) is the platform owner's alone: an admin who is not the owner, and every member, see no way there.
+  const hubOwner = platformAdmin && (await ownerAccess()) === "owner";
   const [referralAdmin, inviteAdmin] = platformAdmin ? await Promise.all([readReferralAdmin(supabase), readInviteAdmin(supabase)]) : [null, null];
   // NIGHTSHIFT_OWNER_RPC=on: grants, prices and their history go through the server's audited, capped functions
   // (migration 0107). Off, or 0107 not applied yet (owner_security_get does not exist): the page is what it was.
@@ -362,6 +366,7 @@ export default async function CreditsPage() {
                   unitMeanings={ledgerUnitMeanings(t.credits.unitMeaning)}
                 />
               )}
+              {hubOwner && <HubLink label={t.modelsHub.links.hub} />}
             </>
           )}
         </>

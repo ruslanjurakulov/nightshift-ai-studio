@@ -211,7 +211,12 @@ def worker_submit(db, o, tj, model, like, ref_caps, tmp_path, monkeypatch):
         p.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 64)
         return p
     monkeypatch.setattr(cw.ml, "copy_source", fake_copy)
-    entry = dataclasses.replace(mr.get(like), id=model)
+    base = mr.get(like)
+    # The lab row borrows the real row's shape (references, capabilities) but is priced flat (_add_model: one credit_prices
+    # row, no spec.pricing.variants). The worker's entry must agree with the row the database priced, or the adapter's
+    # by-size guard (#988) refuses a job the database priced at no size: a fixture mismatch, never a production pair.
+    pricing = {k: v for k, v in (base.raw.get("pricing") or {}).items() if k != "variants"}
+    entry = dataclasses.replace(base, id=model, raw={**base.raw, "pricing": pricing})
     adapter = ca.RegistryAdapter(entry, _StubAdapter(ref_caps), sync_store={})
     orch = object.__new__(fo.FilmOrchestrator)
     orch.media = _Media()
