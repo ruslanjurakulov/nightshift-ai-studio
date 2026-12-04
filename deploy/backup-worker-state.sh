@@ -42,6 +42,10 @@ loose=$(find "$config" -perm /077 -print -quit)
 # Film media stays on our server and in our own off-site repository; Supabase
 # Storage (including its S3-compatible endpoint) is never a home for it.
 # Neither the URL nor the file holding it is ever printed: it can carry keys.
+# docker --env-file fills a line holding only a name from the caller's shell,
+# so its value would escape every check below. The file is the whole config.
+bare=$(grep -Evc '^[[:space:]]*(#.*)?$|=' "$config/env" || true)
+(( bare == 0 )) || die "$config/env has a line with a name but no '=': docker would take its value from your shell. Write NAME=value for every line."
 supabase_repo="RESTIC_REPOSITORY points at Supabase. Private media is never copied to Supabase Storage; use a dedicated off-site repository."
 if grep -Eiq '^[[:space:]]*(export[[:space:]]+)?RESTIC_REPOSITORY=.*supabase' "$config/env"; then
   die "$supabase_repo"
@@ -85,10 +89,13 @@ for c in json.load(sys.stdin):
         continue
     seen.add(who)
     state = c.get("State") or {}
-    for m in c.get("Mounts") or []:
-        if m.get("Type") == "volume" and m.get("Name") in names and m.get("RW") and state.get("Running"):
-            print(who, "can still write", m["Name"])
-            break
+    # A read-only mount cannot change the snapshot, running or restarted.
+    rw = [m["Name"] for m in c.get("Mounts") or []
+          if m.get("Type") == "volume" and m.get("Name") in names and m.get("RW")]
+    if not rw:
+        continue
+    if state.get("Running"):
+        print(who, "can still write", rw[0])
     if since:
         match = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)", state.get("StartedAt") or "")
         if not match:
