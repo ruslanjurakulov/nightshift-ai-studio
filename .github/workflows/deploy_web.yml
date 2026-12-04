@@ -24,7 +24,13 @@ name: Deploy web
 # deployed with failing unit tests because this workflow used to start beside
 # the suites instead of after them. Both suites run on every push to main for
 # this reason (their path filters apply to pull requests only). A manual run is
-# gated the same way, on the commit it was started on.
+# gated the same way, on the commit it was started on, and only on main: the
+# gate counts only push or manual runs ON MAIN (a green pull_request run of an
+# unmerged branch is not a pass), it fails on any other ref, and `deploy` itself
+# refuses any ref but main. A dispatch on another branch runs that branch's copy
+# of this file, so the lasting guard is the environment's own rule (Settings ->
+# Environments -> production -> Deployment branches: main only), which no
+# branch can edit; docs/DEPLOY_AX42.md.
 #
 # While the variable NIGHTSHIFT_WORKER is `on`, the same run also deploys the
 # pipeline worker next to it, with its own env file built from the repository's
@@ -103,8 +109,10 @@ jobs:
   ci-green:
     name: Tests and Frontend passed for this commit
     runs-on: ubuntu-latest
-    # Tests can take 21 minutes (tests.yml) and Frontend 35 at most (frontend.yml), and they start together with this job.
-    timeout-minutes: 60
+    # Tests may run 40 minutes (tests.yml timeout-minutes) and Frontend 35 (frontend.yml), after a runner queue, and they
+    # start together with this job. The gate itself gives up at 55 (GATE_WAIT_MINUTES), so its own message, which names
+    # the suite or the API that kept it waiting, is what a slow day ends with, not this job's timeout.
+    timeout-minutes: 65
     permissions:
       actions: read
       contents: read
@@ -121,6 +129,9 @@ jobs:
 
   deploy:
     needs: ci-green
+    # Only main reaches the production environment. ci-green has no such `if` on purpose: on another ref it runs and
+    # fails with the reason, instead of both jobs being skipped without a word.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # A worker mid-render gets up to 15 minutes to finish (docker-compose.yml).
     timeout-minutes: 45

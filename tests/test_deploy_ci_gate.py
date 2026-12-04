@@ -33,9 +33,9 @@ def load():
 gate = load()
 
 
-def run(status, conclusion=None, sha=SHA, created="2026-12-04T10:00:00Z", rid=1):
+def run(status, conclusion=None, sha=SHA, created="2026-12-04T10:00:00Z", rid=1, event="push", branch="main"):
     return {"id": rid, "head_sha": sha, "status": status, "conclusion": conclusion, "created_at": created,
-            "html_url": f"https://github.com/o/r/actions/runs/{rid}"}
+            "event": event, "head_branch": branch, "html_url": f"https://github.com/o/r/actions/runs/{rid}"}
 
 
 class Clock:
@@ -63,7 +63,8 @@ def drive(answers, env=None):
         return item
 
     clock = Clock()
-    base = {"GITHUB_SHA": SHA, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": TOKEN, "GITHUB_STEP_SUMMARY": ""}
+    base = {"GITHUB_SHA": SHA, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": TOKEN, "GITHUB_STEP_SUMMARY": "",
+            "GITHUB_REF": "refs/heads/main"}
     out = io.StringIO()
     with mock.patch.dict(os.environ, {**base, **(env or {})}, clear=False), contextlib.redirect_stdout(out):
         code = gate.main(fetch=fetch, sleep=clock.sleep, clock=clock)
@@ -85,6 +86,29 @@ class VerdictTest(unittest.TestCase):
         for c in ("cancelled", "skipped", "timed_out", "neutral", None):
             with self.subTest(c):
                 self.assertEqual(gate.verdict([run("completed", c)], SHA)[0], "red")
+
+    def test_a_green_run_of_another_branch_or_a_pull_request_is_not_a_pass_for_main(self):
+        # Breach #1267: a PR's green runs carry the branch tip's sha; a dispatch of Deploy web on that branch must not ride them.
+        for kw in ({"event": "pull_request", "branch": "attacker/unreviewed"}, {"event": "pull_request", "branch": "main"},
+                   {"event": "push", "branch": "feature"}, {"event": "workflow_dispatch", "branch": "feature"},
+                   {"event": "schedule", "branch": "main"}):
+            with self.subTest(**kw):
+                state, detail = gate.verdict([run("completed", "success", **kw)], SHA)
+                self.assertEqual(state, "missing")
+                self.assertIn("do not count", detail)
+
+    def test_a_manual_run_on_main_counts_like_the_push_run(self):
+        self.assertEqual(gate.verdict([run("completed", "success", event="workflow_dispatch")], SHA)[0], "green")
+
+    def test_a_newer_pull_request_run_does_not_hide_the_main_verdict(self):
+        main_red = run("completed", "failure", rid=1)
+        pr_green = run("completed", "success", rid=2, created="2026-12-04T11:00:00Z", event="pull_request", branch="b")
+        self.assertEqual(gate.verdict([main_red, pr_green], SHA)[0], "red")
+
+    def test_an_unknown_not_completed_status_is_waited_for_never_read_as_a_verdict(self):
+        for status in ("action_required", "waiting", "requested", "pending", "some_new_status", None):
+            with self.subTest(status):
+                self.assertEqual(gate.verdict([run(status)], SHA)[0], "wait")
 
 
 class GateTest(unittest.TestCase):
@@ -109,7 +133,16 @@ class GateTest(unittest.TestCase):
     def test_a_suite_that_never_ran_for_the_commit_is_not_a_pass(self):
         code, out, _ = drive({"tests.yml": [[run("completed", "success")]], "frontend.yml": [[]]})
         self.assertEqual(code, 1)
-        self.assertIn("Frontend has no run for", out)
+        self.assertIn("Frontend has no run on main for", out)
+
+    def test_a_run_on_another_ref_fails_before_reading_any_suite(self):
+        for ref in ("refs/heads/attacker/unreviewed", "refs/pull/7/merge", ""):
+            with self.subTest(ref=ref):
+                code, out, polls = drive({"tests.yml": [[run("completed", "success")]],
+                                          "frontend.yml": [[run("completed", "success")]]}, env={"GITHUB_REF": ref})
+                self.assertEqual(code, 1)
+                self.assertIn("runs only on main", out)
+                self.assertEqual(polls, {"tests.yml": 0, "frontend.yml": 0})
 
     def test_a_run_registered_after_the_gate_started_is_waited_for(self):
         code, out, _ = drive({"tests.yml": [[], [run("completed", "success")]],
@@ -120,7 +153,17 @@ class GateTest(unittest.TestCase):
         code, out, _ = drive({"tests.yml": [[run("in_progress")]], "frontend.yml": [[run("completed", "success")]]},
                              env={"GATE_WAIT_MINUTES": "2"})
         self.assertEqual(code, 1)
-        self.assertIn("still not finished", out)
+        self.assertIn("Tests still not finished", out)
+        self.assertNotIn("Actions API", out)
+
+    def test_an_api_that_never_answers_names_the_api_not_the_suite(self):
+        err = gate.ApiError("GitHub answered HTTP 502 for tests.yml", retry=True)
+        code, out, _ = drive({"tests.yml": [err], "frontend.yml": [[run("completed", "success")]]},
+                             env={"GATE_WAIT_MINUTES": "2"})
+        self.assertEqual(code, 1)
+        self.assertIn("The Actions API did not answer for Tests", out)
+        self.assertIn("HTTP 502", out)
+        self.assertNotIn("still not finished", out)
 
     def test_a_permission_error_fails_at_once_and_never_prints_the_token(self):
         err = gate.ApiError("GitHub answered HTTP 403 for tests.yml", retry=False)
@@ -154,6 +197,13 @@ class WiringTest(unittest.TestCase):
     def test_deploy_needs_the_gate_and_the_gate_holds_no_secret(self):
         doc = wf("deploy_web.yml")
         self.assertEqual(doc["jobs"]["deploy"]["needs"], "ci-green")
+        # Exactly the ref pin: an `always()` / `!cancelled()` / `failure()` here would deploy after a red gate.
+        self.assertEqual(doc["jobs"]["deploy"]["if"], "github.ref == 'refs/heads/main'")
+        for name, job in doc["jobs"].items():
+            if name != "ci-green":
+                with self.subTest(job=name):
+                    needs = job.get("needs")
+                    self.assertIn("ci-green", [needs] if isinstance(needs, str) else (needs or []))
         g = doc["jobs"]["ci-green"]
         self.assertNotIn("environment", g)
         self.assertEqual(g["permissions"], {"actions": "read", "contents": "read"})
@@ -181,6 +231,20 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(wf("tests.yml")["name"], "Tests")
         self.assertEqual(wf("frontend.yml")["name"], "Frontend")
         self.assertEqual(gate.REQUIRED, (("tests.yml", "Tests"), ("frontend.yml", "Frontend")))
+
+    def test_tests_never_cancels_a_main_run(self):
+        # A cancelled run is a red gate: superseding main commits would stop every deploy but the newest.
+        conc = wf("tests.yml").get("concurrency")
+        if conc is not None:
+            self.assertIsInstance(conc, dict)
+            self.assertIn(conc.get("cancel-in-progress", False), (False, "${{ github.ref != 'refs/heads/main' }}"))
+
+    def test_the_gate_outwaits_the_suites_own_limits(self):
+        tests_limit = max(j.get("timeout-minutes", 360) for j in wf("tests.yml")["jobs"].values())
+        frontend_limit = max(j.get("timeout-minutes", 360) for j in wf("frontend.yml")["jobs"].values())
+        wait = gate.DEFAULT_WAIT_MINUTES
+        self.assertGreater(wait, max(tests_limit, frontend_limit))
+        self.assertGreater(wf("deploy_web.yml")["jobs"]["ci-green"]["timeout-minutes"], wait)
 
     def test_frontend_never_cancels_a_main_run(self):
         conc = wf("frontend.yml")["concurrency"]

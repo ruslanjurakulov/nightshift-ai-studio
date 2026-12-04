@@ -5,15 +5,20 @@ Why it exists: deploy_web.yml used to deploy on every push to main at once, besi
 them, and #1064 reached the server with failing unit tests. The deploy job now `needs:` the job that runs this, so
 the server only ever receives a commit whose own Tests and Frontend runs concluded `success`.
 
-What counts. For each workflow, the newest run whose head_sha is exactly $GITHUB_SHA (any event: the push run, or a
-manual run of that workflow on the same commit). Its verdict is the verdict:
+What counts. Only main: the gate refuses to run unless $GITHUB_REF is refs/heads/main, and for each workflow it counts only
+the runs whose head_sha is exactly $GITHUB_SHA, whose head_branch is main and whose event is push or workflow_dispatch
+(the push run, or a manual run of that workflow on main). A green pull_request run, or a run on another branch whose tip
+happens to be this commit, is not a pass for main: a pull_request run tested refs/pull/N/merge, not this commit, and a
+dispatch of Deploy web on an unmerged branch must never reach the production environment on such a run. The newest
+qualifying run's verdict is the verdict:
   success                         -> green
-  queued / in_progress / waiting  -> wait and ask again
+  not yet completed (any status)  -> wait and ask again
   anything else (failure, cancelled, timed_out, skipped, ...) -> red, the deploy does not run
-  no run at all for this commit   -> wait a few minutes (a run can be registered after this job starts), then red:
+  no qualifying run               -> wait a few minutes (a run can be registered after this job starts), then red:
                                      "did not run" is never read as "passed" (CLAUDE.md rule 5).
 Both suites run on every push to main (their path filters apply to pull requests only), so on a push a missing
-run is a real gap, not a filter.
+run is a real gap, not a filter. When the Actions API itself keeps failing until the wait limit, the error says so
+(the API, not the suite), because the remedy differs: re-run later, not "fix the suite".
 
 It reads only the Actions API with the job's own GITHUB_TOKEN (actions: read). The token is read from the
 environment and sent only in the Authorization header: it is never printed, and neither is any part of it.
@@ -27,13 +32,26 @@ import urllib.error
 import urllib.request
 
 REQUIRED = (("tests.yml", "Tests"), ("frontend.yml", "Frontend"))
-PENDING = {"queued", "in_progress", "waiting", "requested", "pending"}
+MAIN_REF = "refs/heads/main"
+MAIN_BRANCH = "main"
+#: The events whose run tested this commit on main itself. pull_request runs test a merge ref and belong to a branch.
+MAIN_EVENTS = ("push", "workflow_dispatch")
+#: tests.yml may run 40 minutes and frontend.yml 35 (their timeout-minutes), after a runner queue: 55 outwaits both, and
+#: deploy_web.yml's ci-green job (65) outwaits this, so the gate's own message is what a slow day ends with.
+DEFAULT_WAIT_MINUTES = 55
 
 
 def verdict(runs, sha):
-    """("green" | "wait" | "missing" | "red", detail) for one workflow, from the API's workflow_runs list."""
-    mine = [r for r in runs if r.get("head_sha") == sha]
+    """("green" | "wait" | "missing" | "red", detail) for one workflow, from the API's workflow_runs list.
+
+    Any status other than "completed" is waited for, whatever GitHub calls it (queued, waiting, action_required, a new
+    one): the wait limit ends it, and only a completed run's conclusion can make it green."""
+    same = [r for r in runs if r.get("head_sha") == sha]
+    mine = [r for r in same if r.get("head_branch") == MAIN_BRANCH and r.get("event") in MAIN_EVENTS]
     if not mine:
+        if same:
+            return "missing", (f"no push or manual run on main for this commit ({len(same)} run(s) on another branch or "
+                               "event do not count)")
         return "missing", "no run for this commit"
     newest = max(mine, key=lambda r: (r.get("created_at") or "", r.get("id") or 0))
     url = newest.get("html_url") or ""
@@ -86,7 +104,14 @@ def main(fetch=fetch_runs, sleep=time.sleep, clock=time.monotonic):
     if not (sha and repo and token):
         print("::error::GITHUB_SHA, GITHUB_REPOSITORY and GH_TOKEN must be set (the workflow passes github.token as GH_TOKEN).")
         return 1
-    deadline = clock() + 60 * float(os.environ.get("GATE_WAIT_MINUTES", "50"))
+    ref = os.environ.get("GITHUB_REF", "")
+    if ref != MAIN_REF:
+        # deploy_web.yml pins the ref too; this is the same rule where the verdict is made, for a copy that lost its `if`.
+        print(f"::error::Deploy web runs only on main, and this run is on {ref or 'an unknown ref'}. Merge the change, then "
+              "deploy from main. Nothing was deployed.")
+        summary([f"Deploy web: **not deployed** — started on `{ref or 'unknown'}`, not main."])
+        return 1
+    deadline = clock() + 60 * float(os.environ.get("GATE_WAIT_MINUTES", DEFAULT_WAIT_MINUTES))
     missing_until = clock() + 60 * float(os.environ.get("GATE_MISSING_MINUTES", "5"))
     interval = float(os.environ.get("GATE_POLL_SECONDS", "30"))
 
@@ -99,7 +124,7 @@ def main(fetch=fetch_runs, sleep=time.sleep, clock=time.monotonic):
                 if not e.retry:
                     print(f"::error::{e}. The job needs `permissions: actions: read`, and {workflow} must exist on this commit.")
                     return 1
-                results[name] = ("wait", str(e))
+                results[name] = ("api", str(e))
         for name, (state, detail) in results.items():
             print(f"{name}: {state} {detail}".rstrip())
 
@@ -113,18 +138,26 @@ def main(fetch=fetch_runs, sleep=time.sleep, clock=time.monotonic):
         missing = [n for n, (s, _) in results.items() if s == "missing"]
         if missing and clock() >= missing_until:
             for name in missing:
-                print(f"::error::{name} has no run for {sha}. Run it on this commit (Actions -> {name} -> Run workflow, "
-                      "on main), then re-run this deploy. Nothing was deployed.")
+                print(f"::error::{name} has no run on main for {sha} ({results[name][1]}). Run it on this commit (Actions -> "
+                      f"{name} -> Run workflow, on main), then re-run this deploy. Nothing was deployed.")
             summary([f"Deploy web: **not deployed** — {n} did not run for `{sha}`." for n in missing])
             return 1
         if all(s == "green" for s, _ in results.values()):
             print(f"Tests and Frontend passed for {sha}: deploying.")
             return 0
         if clock() >= deadline:
-            waiting = ", ".join(n for n, (s, _) in results.items() if s != "green")
-            print(f"::error::{waiting} still not finished for {sha} after the wait limit. Re-run this deploy once it has "
-                  "finished green. Nothing was deployed.")
-            summary([f"Deploy web: **not deployed** — {waiting} had not finished for `{sha}`."])
+            lines = []
+            for name, (state, detail) in results.items():
+                if state == "api":
+                    # The suite may well have finished green: what failed is the question, not the answer.
+                    print(f"::error::The Actions API did not answer for {name} until the wait limit (last: {detail}). Check "
+                          f"{name}'s run for {sha}; once GitHub answers again, re-run this deploy. Nothing was deployed.")
+                    lines.append(f"Deploy web: **not deployed** — the Actions API did not answer for {name} ({detail}).")
+                elif state != "green":
+                    print(f"::error::{name} still not finished for {sha} after the wait limit ({detail}). Re-run this deploy "
+                          "once it has finished green. Nothing was deployed.")
+                    lines.append(f"Deploy web: **not deployed** — {name} had not finished for `{sha}`.")
+            summary(lines)
             return 1
         sleep(interval)
 
