@@ -217,10 +217,14 @@ class TheLabAndTheDocs(unittest.TestCase):
         for fn in ("has_0159", "has_0208", "has_0218"):
             seg = LAB[LAB.index(f"def {fn}("):]
             self.assertIn("CREATIVE_PRICE_0265", seg[:seg.index("\ndef ")], fn)
+        # ON_0124's tuple ends at main's 0239 and main appends its newer files after it; 0265 is appended last, after all of them.
         on_0124 = LAB[LAB.index("ON_0124 = ("):]
         on_0124 = on_0124[:on_0124.index(")\n")]
-        self.assertTrue(on_0124.rstrip().endswith('"0265_preview_price_by_image_size.sql"'))
-        self.assertLess(on_0124.index('"0228_music_per_request_price.sql"'), on_0124.index('"0265_preview_price_by_image_size.sql"'))
+        self.assertIn('"0228_music_per_request_price.sql"', on_0124)
+        last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
+        self.assertIn(last, LAB)
+        self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
+        self.assertEqual(LAB.rindex("ON_0124 = "), LAB.index(last), "nothing is appended to ON_0124 after 0265")
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
 
