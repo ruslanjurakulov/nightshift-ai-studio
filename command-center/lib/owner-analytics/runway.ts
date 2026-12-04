@@ -22,6 +22,7 @@ import {
   type BalanceRow,
   type BilledProvider,
   REFUSED_BEFORE_WORK,
+  isFailedCall,
   type BillingSettingsRow,
   type CostRowLite,
   type LedgerInputs,
@@ -132,6 +133,9 @@ export interface ModelRunway {
   unitsFloor: boolean;
   /** Probes (each a paid call) over 7 days. */
   probes7d: number;
+  /** Studio calls over 7 days that delivered nothing (FAILED_CALL rows): never priced, and they keep `usd7d` unknown. Null when
+   *  the Studio cost rows could not be read: not counted is not none. */
+  failedCalls7d: number | null;
   /** USD of the model's Studio cost rows and probes over 7 days; null when any is unpriced. */
   usd7d: number | null;
   usd7dPriced: number;
@@ -231,7 +235,9 @@ function modelsOf(p: BilledProvider, x: RunwayData): ModelRunway[] {
         units7d: x.activity.d7 ? 0 : null,
         unitsFloor: false,
         probes7d: 0,
-        usd7d: 0,
+        // An unread Studio cost table is not a measured zero (rule 5): the count and the 7-day USD are unknown.
+        failedCalls7d: x.studioUnread ? null : 0,
+        usd7d: x.studioUnread ? null : 0,
         usd7dPriced: 0,
         usd7dEstimate: false,
         lastAt: null,
@@ -270,6 +276,12 @@ function modelsOf(p: BilledProvider, x: RunwayData): ModelRunway[] {
     const t = Date.parse(c.recorded_at);
     if (billingIdFor(c.provider, c.vendor_model) !== p.id || !(t >= from7 && t <= x.now)) continue;
     const r = row(regOfVendor(c.vendor_model) ?? c.vendor_model ?? "unknown");
+    if (isFailedCall(c)) {
+      // A call that delivered nothing: its quantity is what was asked, and whether the vendor billed it is unknown (billing.ts).
+      r.failedCalls7d = (r.failedCalls7d ?? 0) + 1;
+      r.usd7d = null;
+      continue;
+    }
     const usd = num(c.usd_estimate);
     const model = mine.get(r.model);
     const qty = num(c.quantity);
