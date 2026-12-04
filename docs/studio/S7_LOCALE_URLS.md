@@ -29,6 +29,10 @@ it. Nothing else decides the language.
 
 ## 2. Every public route (signed out, `lib/public-paths.ts`)
 
+Re-checked against main `ce9134a77` (4 Dec 2026): main added no public page and no reserved segment since this was
+written. `SITEMAP_PATHS` and `UNCOUNTED_PAGE_PATHS` are as listed below, so `LOCALIZED_PATHS` (their union, pinned by
+`tests/locale-path.test.ts`) still holds all 16 indexable pages.
+
 Indexable pages — the sitemap list (`lib/site-pages.ts listedPagePaths`): `/`, `/studio`, `/pricing`, `/solutions`,
 `/solutions/youtube-channels`, `/solutions/creative-studio`, `/solutions/developers`, `/docs/api`, `/mcp`, `/privacy`,
 `/terms`, and the uncounted ones `/roadmap`, `/refund`, `/trust`, `/referral`, `/data-deletion`. Behind `DEV_CLI_PAGE=1`:
@@ -48,12 +52,20 @@ section link). `gateDecision()` encodes both.
 
 ## 3. Every place that builds a public link
 
-Server-built: `components/legal/PublicShell.tsx` (header nav, logo `/`, `/login`, `/signup`; passes items to
-`PublicMenu.tsx`, which matches the active item with `usePathname()`), `PublicFooter.tsx`, `LegalFooter.tsx`
-(`/pricing`, `/privacy`, `/terms`), `app/not-found.tsx`, `app/solutions/page.tsx`, `lib/solutions.ts solutionHref`.
+Header (S5's mega-menu, on main since late Nov): `lib/public-nav.ts publicNav()` is the one un-prefixed list of
+destinations; `components/legal/PublicShell.tsx` (wordmark `/`, `/login`, `/signup`), `PublicMegaMenu.tsx` (the bar's
+triggers, the panels, the no-JS links) and `PublicMenu.tsx` (the phone sheet) draw every href through
+`lib/public-menu-href.ts menuHref()`, and match the lit item with `isCurrentPage()`/`menuPath()`.
+`tests/public-megamenu.test.tsx` fails if any header href bypasses `menuHref`.
+
+Other server-built: `PublicFooter.tsx`, `LegalFooter.tsx` (`/pricing`, `/privacy`, `/terms`), `app/not-found.tsx`,
+`app/solutions/page.tsx`, `lib/solutions.ts solutionHref`.
 
 Body components: `components/site/StudioPage.tsx`, `SolutionView.tsx`, `AutopilotPillar.tsx`, `AutopilotDemo.tsx`;
-`components/landing/*` and `components/landing/home/HomePage.tsx` (**owned by PR #889 — not edited here**).
+the homepage, which on main is again `components/landing/Landing.tsx` (owner, 22 Nov; `components/landing/home/HomePage.tsx`
+of #824/#889 stays in the repo unused); `components/docs/McpLanding.tsx` (`/docs/api`, `/pricing`, and the flag-gated
+`/docs/cli`, `/docs/skills`, which have no language URL); `components/pricing/PlanCostTable.tsx` (`/login?next=/pricing`,
+the sign-in flow, stays unprefixed).
 
 Machine-built: `app/sitemap.ts`, `app/llms.txt/route.ts`, `shareMetadata` (canonical, `og:url`), JSON-LD in `app/page.tsx`.
 
@@ -150,9 +162,20 @@ Measured on a production build (`next build && next start`, Chromium through Pla
   with its own (`res.setHeader('Vary', …)` in its app-page template), so the middleware's value does not survive there;
   those pages already go out `Cache-Control: private, no-cache, no-store`, which is what keeps a cache from storing them.
 - **A language prefix over a non-page** (`/ru/chronos/videos`, `/ru/login`) is the public 404 rendered in that language.
-- **Interim, until S5 and the body-link PR land:** a soft navigation from a `/ru` page through a link that is still
-  unprefixed (the header nav, owned by S5; the body components) reaches the English URL with the Russian layout kept
-  (the same mechanism as above). The footers, `LegalFooter` and the 404 are already localized here.
+- **The header follows the page's language** (merge of main `ce9134a77`, 4 Dec). S5's `menuHref(path)` was identity
+  by agreement; it is now `menuHref(locale, path)` = `localeHref(locale, path)`, and `menuPath(pathname)` =
+  `splitLocalePath(pathname).path`, so `/ru/trust` lights Trust. The locale is the page's, read by `PublicShell` from its
+  dictionary on the server and passed to `MegaMenu` and `PublicMenu` as a prop, not `usePublicI18n().locale`: that one
+  shows the switcher's pending choice at once, which would flip every header link before the reload. The list in
+  `lib/public-nav.ts` stays un-prefixed (its tests resolve those paths to route files). `/login`, `/signup` and the
+  flag-gated developer pages come back unchanged from `localeHref`.
+- **Interim, until the body-link PR lands:** a soft navigation from a `/ru` page through a body link that is still
+  unprefixed (§3's body components) reaches the English URL with the Russian layout kept (the same mechanism as
+  above). The header, the footers, `LegalFooter` and the 404 are localized here.
+- **The homepage's brand intro (main, `lib/site/brand-intro.ts`) plays on `/` only**, by a `location.pathname !== "/"`
+  check in both the inline script and `introBlocked()`. On `/ru` and `/uz` it does not play. That is the safe direction
+  (no intro is one of its own "do not play" cases) and the script is CSP-hashed, so it is left to its owner rather than
+  changed in this PR; widening it to `/ru` and `/uz` means changing the script and its hash together.
 
 Open item for Atlas: confirm no live channel has the id `en`, `ru` or `uz`
 (`select id from channels where id in ('en','ru','uz')`); such a channel's screens would become unreachable.
