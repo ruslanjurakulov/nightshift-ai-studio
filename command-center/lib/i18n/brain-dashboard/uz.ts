@@ -51,6 +51,8 @@ export const brainDashUz: BrainDashDictionary = {
     byTool30: "Asboblar boʻyicha sof kredit sarfi · 30 kun",
     days14: "14 kun",
     days30: "30 kun",
+    toolSpendPeriod: "Asboblar bo‘yicha sarf davri",
+    netToolRefund: "Sof qaytim",
     noToolSpend: "Bu davrda asboblar boʻyicha sof kredit sarfi nol boʻlgan.",
   },
   channel: {
