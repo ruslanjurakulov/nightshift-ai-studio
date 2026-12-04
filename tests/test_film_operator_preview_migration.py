@@ -238,6 +238,12 @@ class FilmOperatorPreviewMigration(unittest.TestCase):
                     self.assertIn("'4115ba8800b1b1a702585267d27af17c', '420d937da2cb58700bfafb4e76394a12'" if name == "film_save_scenes"
                                   else "'02016cc4a695a54c5693a5066247269b', '0a290ff6a655cbd2a930257027926892'", text)
                     continue
+                if f == "0277_film_no_bytedance.sql" and name == "film_check_model":
+                    # 0277 replaces this file's four-argument check with one more refusal (ByteDance), and refuses any other base;
+                    # its rollback puts this file's body back (tests/security/test_sec_film_bytedance_server.py).
+                    self.assertIn(f"array['{AFTER[('film_check_model', 4)]}', ", text)
+                    self.assertNotIn("function public.film_check_model(p_model text, p_caps text[], p_field text) ", text)
+                    continue
                 self.assertNotIn(f"function public.{name}(", text, (f, name))
 
     def test_the_number_is_unique_and_the_lab_knows_the_chain(self):
@@ -266,6 +272,7 @@ class FilmOperatorPreviewMigration(unittest.TestCase):
         # ... or on 0236, which sits on this file's film_price and comes right after it, then 0239 (on 0236's), then 0264 (on 0239's).
         self.assertRegex(on_0124, r'"0235_film_operator_preview\.sql"(,\s*(#[^\n]*\s*)*"0236_film_clip_sound_gate\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0239_film_keyframe_refs_quote\.sql")?'
+                                  r'(,\s*(#[^\n]*\s*)*"0277_film_no_bytedance\.sql")?'
                                   r'(,\s*(#[^\n]*\s*)*"0264_film_scene_dialogue\.sql")?\s*$')
         self.assertLess(LAB.index('ON_0156 = (*(f for f in ON_0156 if f != "0230_geo_gate_allow_list.sql")'),
                         LAB.index('ON_0156 = (*ON_0156, "0235_film_operator_preview.sql")'))

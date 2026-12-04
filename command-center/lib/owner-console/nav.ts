@@ -10,7 +10,7 @@ import { navGroupsFor, splitPath, STUDIO_SCREENS, type NavItem, type NavKey } fr
 
 export const OWNER_CONSOLE_PATH = "/owner";
 
-export const OWNER_SECTION_KEYS = ["overview", "providers", "users", "subscriptions", "revenue", "health", "settings", "ai"] as const;
+export const OWNER_SECTION_KEYS = ["overview", "providers", "models", "users", "subscriptions", "revenue", "health", "settings", "ai"] as const;
 export type OwnerSectionKey = (typeof OWNER_SECTION_KEYS)[number];
 export type OwnerPrimaryKey = Exclude<OwnerSectionKey, "ai">;
 
@@ -43,6 +43,9 @@ export const OWNER_SECTIONS: readonly OwnerSection[] = [
       { key: "billing", href: "/billing" },
     ],
   },
+  // The Models hub: every model with its price, vendor cost, balance, probes and terms on one screen (app/owner/models). Its
+  // own page, not a tool: the owner should not have to cross three sections to answer one question about one model.
+  { key: "models", href: `${OWNER_CONSOLE_PATH}/models`, tools: [] },
   {
     key: "users",
     href: `${OWNER_CONSOLE_PATH}/users`,
@@ -94,6 +97,7 @@ const LEGACY_GROUPS: Record<OwnerPrimaryKey, readonly NavKey[]> = {
   overview: ["command", "studio", "inbox", "analytics", "brain", "channels", "portfolio", "series", "advisory", "intelligence",
     "decisions", "learning", "memory", "topics", "research", "measure", "feedback", "autonomy", "marketing"],
   providers: ["providers", "models", "modelKeys", "developers"],
+  models: [],
   users: ["customers", "accounts"],
   subscriptions: ["billing", "credits", "usage"],
   revenue: ["ownerAnalytics", "margin"],

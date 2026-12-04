@@ -5,13 +5,14 @@ on:
     # main only. Without this, every push to a PR branch ran the suite once for
     # the push AND once for the pull_request event — two identical runs on the
     # same SHA, doubling the minutes for no extra signal.
+    # On main it runs for EVERY commit, with no path filter: deploy_web.yml deploys
+    # a commit only after this workflow (and frontend.yml) succeeded for that exact
+    # commit, and a run skipped by a filter is not a pass (#1064 shipped red).
     branches: [main]
-    # The Command Center is a self-contained Next.js app with its own tooling;
-    # the Python suite has nothing to say about it, so don't run (and fail) on
-    # frontend-only changes.
-    paths-ignore: ["command-center/**"]
   pull_request:
     branches: [main]
+    # The Command Center is a self-contained Next.js app with its own tooling;
+    # the Python suite has nothing to say about a frontend-only pull request.
     paths-ignore: ["command-center/**"]
   workflow_dispatch:
 

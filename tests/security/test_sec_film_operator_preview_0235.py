@@ -346,7 +346,8 @@ def test_the_two_overloads_are_internal_and_the_three_argument_check_is_unchange
                      "where oid = to_regprocedure(%s)", [sig])[0][0] is True
     assert md5(db, SIGS["check3"]) == "864da632969ae05f964eee1b568a671f"
     assert md5(db, SIGS["problem3"]) == "d828ee349aa5da3aa05ea9db4d8f1b94"
-    assert md5(db, SIGS["check4"]) == sec_db.FILM_CHECK_MODEL_0235
+    # 0277 (no ByteDance model in Film) replaces this file's check with one more refusal; either is 0235's line of bodies.
+    assert md5(db, SIGS["check4"]) in (sec_db.FILM_CHECK_MODEL_0235, sec_db.FILM_CHECK_MODEL_0277)
     assert md5(db, SIGS["problem4"]) == sec_db.FILM_MODEL_PROBLEM_0235
     # 0236 (next in Atlas's order) replaces this file's film_price with one marked hunk; 0239 replaces 0236's, 0264 0239's; any is 0235's
     # line of bodies.
@@ -374,6 +375,7 @@ def scratch():
     dsn = sec_db.build(admin, name)
     with psycopg.connect(dsn, autocommit=True) as c:
         sec_db.take_off_0239(c)
+        sec_db.take_off_0277(c)  # 0277 sits on this file's check, which this file's replay and rollback refuse otherwise
     try:
         yield dsn
     finally:
@@ -420,10 +422,14 @@ def test_the_rollback_puts_every_body_back_drops_the_overloads_and_0235_applies_
 def test_the_lab_chain_takes_0235_off_before_0218_and_0215_and_puts_it_back(scratch):
     with psycopg.connect(scratch, autocommit=True) as c:
         assert sec_db.has_0235(c)
+        sec_db.put_back_0277(c)  # the scratch database starts with 0277 off
+        assert sec_db.has_0277(c)
         sec_db.take_off_0218(c)
         assert not sec_db.has_0235(c) and not sec_db.has_0218(c)
+        assert not sec_db.has_0277(c)   # 0277 comes off with 0235
         sec_db.put_back_0218(c)
         assert sec_db.has_0218(c) and sec_db.has_0235(c) and sec_db.has_0236(c)   # 0236 comes off and back with it
+        assert sec_db.has_0277(c)   # and 0277
         sec_db.take_off_0215(c)
         assert not sec_db.has_0235(c) and not sec_db.has_0215(c)
         sec_db.put_back_0215(c)
