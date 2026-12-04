@@ -263,7 +263,7 @@ export function ChannelCard({
     if (asking.current) return;
     asking.current = true;
     try {
-      if (ask && !(await confirm(ask))) return;
+      if (ask && !(await confirm({ ...ask, focusTitleWhenCancelClipped: true }))) return;
       await go();
     } finally {
       asking.current = false;
