@@ -533,8 +533,8 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
             {project.updatedAt && <span>{film.list.changed} <LocalTime iso={project.updatedAt} locale={locale} /></span>}
           </p>
         </div>
-        <Link className="btn-quiet min-h-11 text-sm no-underline" href={href}>
-          {story ? c.openStoryboard : c.openLive}<ArrowUpRight aria-hidden className="size-4" />
+        <Link className="brain-project-action btn-quiet min-h-11 text-sm no-underline" href={href}>
+          <span>{story ? c.openStoryboard : c.openLive}</span><ArrowUpRight aria-hidden size={16} />
         </Link>
       </div>
     );
@@ -543,7 +543,7 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   } else if (read.state === "empty") {
     body = (
       <StateBlock compact actions={
-        <Link className="btn-quiet min-h-11 text-sm no-underline" href={path("/studio?shelf=projects")}>{c.browse}</Link>
+        <Link className="brain-project-action btn-quiet min-h-11 text-sm no-underline" href={path("/studio?shelf=projects")}>{c.browse}</Link>
       }>
         {c.empty}
       </StateBlock>
