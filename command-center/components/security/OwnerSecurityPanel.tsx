@@ -71,7 +71,7 @@ export function OwnerSecurityPanel({
 
           <div className="flex flex-col gap-1.5">
             <h3 className="text-sm font-semibold text-[var(--color-fg)]">{s.limitsTitle}</h3>
-            <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] text-sm">
+            <dl className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] text-sm [overflow-wrap:anywhere]">
               {[
                 [s.limitCall, credits(security.grantMaxPerCall)],
                 [s.limitDay, credits(security.grantMax24h)],
