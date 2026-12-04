@@ -439,7 +439,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: .38rem;
-  padding: .46rem .55rem;
+  padding: .46rem min(.55rem, 3.75vw);
   margin-block-start: auto;
   border: 1px solid color-mix(in srgb, var(--tile-ink, var(--color-primary)) 45%, var(--oc-rule));
   border-radius: .42rem;
