@@ -49,8 +49,8 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
 # 0277 (no ByteDance model in Film) sits on 0235's four-argument film_check_model, and 0235's rollback refuses it: off first.
 LATER = [(sec_db.MIGRATION_0274, sec_db.ROLLBACK_0274),  # 0274 sits on 0231's create_creative_job and 0265's creative_price
-         (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267),  # 0267 sits on 0192's sellable_models, which 0192's rollback refuses
+         (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),
          (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),
          (sec_db.MIGRATION_0235, sec_db.ROLLBACK_0235),
