@@ -250,7 +250,7 @@
     min-height: inherit;
   }
   .studio-split[data-tab="chat"] .chat-thread { flex: 1 0 auto; overflow-y: visible; }
-  .studio-split[data-tab="chat"] .chat-composer { position: static; }
+  .studio-split[data-tab="chat"] :is(.chat-head, .chat-composer) { position: static; }
 }
 
 @media (prefers-reduced-motion: reduce) {
