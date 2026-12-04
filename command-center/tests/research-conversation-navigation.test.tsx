@@ -2,10 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResearchPage from "../app/(app)/[channel]/research/page";
 import { ALL_CHANNELS, ALL_CHANNELS_SLUG } from "../lib/channels";
+import { en } from "../lib/i18n/en";
+import { I18nProvider } from "../lib/i18n/context";
 
 const { getChannelContext, rpc, role } = vi.hoisted(() => ({ getChannelContext: vi.fn(), rpc: vi.fn(), role: vi.fn() }));
 
 vi.mock("@/lib/config", () => ({ isSupabaseConfigured: true }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/all-channels/research" }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
 vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole: role }));
@@ -60,6 +63,16 @@ describe("Research navigation from Nightshift AI", () => {
     expect(html).toContain('href="/all-channels/channels"');
     expect(html).toContain("No channels are available");
     expect(html).not.toContain("Return to conversation");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("says the channel list could not be read, not that there are no channels, when that read failed", async () => {
+    getChannelContext.mockResolvedValue({ selection: ALL_CHANNELS, slug: ALL_CHANNELS_SLUG, channels: [], channelListFailed: true });
+    // ErrorState reads the dictionary from context, as it does under the app's layout.
+    const page = await ResearchPage({ searchParams: Promise.resolve({}) });
+    const html = renderToStaticMarkup(<I18nProvider locale="en">{page}</I18nProvider>);
+    expect(html).toContain(en.channels.listReadFailed);
+    expect(html).not.toContain(en.research.noChannels);
     expect(rpc).not.toHaveBeenCalled();
   });
 

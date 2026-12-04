@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ErrorState } from "@/components/ReadError";
 import { ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/config";
@@ -46,7 +47,7 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
   if (!isSupabaseConfigured) return <NotConfigured />;
   const { t } = await getDictionary();
   const header = <PageHeader icon="research" title={t.research.title} subtitle={t.research.subtitle} />;
-  const { selection, slug, channels } = await getChannelContext();
+  const { selection, slug, channels, channelListFailed } = await getChannelContext();
   const query = await searchParams;
   const raw = query.topic;
   // As typed (trimmed, capped): the database normalizes it, the same way it did when the search was asked for.
@@ -56,7 +57,10 @@ export default async function ResearchPage({ searchParams }: { searchParams: Pro
     return (
       <div className="rhythm ns-open stagger-enter">
         {header}
-        {channels.length > 0 ? (
+        {channelListFailed ? (
+          // A failed read is not an empty workspace: "no channels" would send someone to add one they already have.
+          <ErrorState message={t.channels.listReadFailed} retryFocusId="main" />
+        ) : channels.length > 0 ? (
           <section aria-labelledby="research-channel-title" className="flex flex-col gap-3">
             <h2 id="research-channel-title" className="m-0 text-base font-semibold">{t.research.pickChannel}</h2>
             <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3">
