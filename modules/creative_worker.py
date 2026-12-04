@@ -32,11 +32,14 @@ file, a refusal after the poll, or a task id that could not be stored writes
 the adapter's usage for what was asked, ``price_source`` 'failed_call' with no
 USD (a picture count NULL): an estimate, never a measurement. A job left with
 its task id stored (the database out of reach, the worker stopping, the job no
-longer ours) writes nothing: the claim that polls the task next writes it,
+longer ours) before its poll answered writes nothing: the claim that polls
+the task next writes it,
 after asking the database whether the call has a row already
-(``resumed_call``). Recording is reporting only: it never raises and never
-changes the outcome. Not covered: a submit that raised (nothing says whether
-the vendor took it).
+(``resumed_call``). A step storing the task id that raised writes the
+estimate only once the database says no task id was stored; stored, or not
+readable, it writes nothing (``task_may_be_stored``). Recording is reporting
+only: it never raises and never changes the outcome. Not covered: a submit
+that raised (nothing says whether the vendor took it).
 
 No silent substitution
 ----------------------
@@ -477,6 +480,22 @@ def resumed_call(sink: Any, job_id: str) -> VendorCall:
         return VendorCall(recorded=True)
 
 
+def task_may_be_stored(sink: Any, job_id: str) -> bool:
+    """After the step that stores a task id raised: whether the database may hold it anyway (it stored the id and only its answer
+    was lost). True when the job's row names a task id, and when that cannot be read: a claim may then poll the task and write
+    its delivered row, which a failed_call estimate written here would hide (resumed_call finds a row and writes none). A missing
+    row reads as unknown; an estimate for a call that may deliver reads as spend that may be wrong."""
+    ask = getattr(sink, "job_task", None)
+    if not callable(ask):
+        return True
+    try:
+        return ask(job_id) is not None
+    except Exception as e:  # noqa: BLE001 — reporting only
+        logger.warning("job %s: whether its task id was stored could not be read (%s); no cost row is written", job_id,
+                       type(e).__name__)
+        return True
+
+
 def failed_call_usage(adapter: Any, request: GenerationRequest,
                       reported: Optional[ProviderUsage] = None) -> Optional[ProviderUsage]:
     """The usage row for a call that delivered nothing: the adapter's own ``usage(request, 0)`` (the requested seconds, the
@@ -696,6 +715,28 @@ class CreativeRest:
         except ValueError:
             raise CreativeUnavailable("creative_job_costs: unreadable answer") from None
         return isinstance(rows, list) and len(rows) > 0
+
+    def job_task(self, job_id: str) -> Optional[str]:
+        """The job's stored provider task id, or None when it has none (0036 grants the service role select). Asked only after
+        the step that stores it raised. Raises CreativeUnavailable when the job cannot be read, a missing row included: that is
+        not an answer that no task was stored."""
+        try:
+            with self._lock:
+                r = self._http.get(f"{self.url}/rest/v1/creative_jobs",
+                                   params={"select": "provider_task_id", "id": f"eq.{job_id}"}, timeout=self._timeout,
+                                   headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"})
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_jobs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_jobs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_jobs: unreadable answer") from None
+        if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            raise CreativeUnavailable("creative_jobs: the job could not be read")
+        task = rows[0].get("provider_task_id")
+        return task if isinstance(task, str) and task else None
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -1065,10 +1106,11 @@ class CreativeWorker:
         try:
             stored = self.queue.advance(job_id, self.worker_id, "submitted", task_id, {"model": model})
         except BaseException:
-            # Most likely not stored, and then no later claim polls this call (the stale sweep fails the job), so its row is
-            # written here. If the database did store it before the answer was lost, the claim that polls it finds this row
-            # (resumed_call) and writes none.
-            record_unfinished_call(self.queue, adapter, request, call)
+            # Not stored: no later claim polls this call (the stale sweep fails the job), so its row is written here. Stored
+            # before the answer was lost, or unknown: a claim may poll it and write the delivered row, which an estimate written
+            # here would hide, so nothing is written (task_may_be_stored).
+            if not task_may_be_stored(self.queue, job_id):
+                record_unfinished_call(self.queue, adapter, request, call)
             raise
         if not stored:
             logger.error("job %s: the task id could not be stored; leaving it", job_id)

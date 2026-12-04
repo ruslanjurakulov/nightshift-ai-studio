@@ -40,7 +40,8 @@ next writes its row, after asking the database whether the call has one already 
 never written twice. A take 0171 ended as worker_lost with a task id stored and no row gets its failed_call estimate from the claim
 that finds it.
 A retry is a second call and a second row; each narration scene is one call and one row. Not covered: a submit that raised (nothing
-says whether the vendor took it), and a worker that died between storing a ``sync:`` key and polling it.
+says whether the vendor took it), and a worker that died between storing a ``sync:`` key and polling it. A 'submitted' step that
+raised writes the estimate only once the database says no task id was stored (cw.task_may_be_stored).
 
 The narration is voiced one scene at a time and laid out on the film's clock (docs/FILM_STUDIO.md, P4a): each scene's words start
 NARRATION_LEAD_S into the scene. The file's provenance carries the per-scene ``segments`` and the measured ``loudness_lufs`` /
@@ -831,7 +832,14 @@ class FilmOrchestrator:
         try:
             if not task or not isinstance(task, str):
                 raise _TakeFailed("no_output", "the provider accepted the take without a task id")
-            if not self.db.advance_job(job, self.worker_id, "submitted", task, {"model": model}):
+            try:
+                ok = self.db.advance_job(job, self.worker_id, "submitted", task, {"model": model})
+            except BaseException:
+                # The database may have stored the task id and lost only its answer; then a claim polls the task and writes
+                # its delivered row, which an estimate written here would hide. Written only once it says none was stored.
+                stored = cw.task_may_be_stored(self.db, job)
+                raise
+            if not ok:
                 raise _Stop("job_lost")
             stored = True
             files = self._poll(adapter, task, request, work / "out", lease, call, self._take_progress(tid))
@@ -840,8 +848,8 @@ class FilmOrchestrator:
             cw.record_unfinished_call(self.db, adapter, request, call)
             raise
         except BaseException:
-            # Left without an outcome. With its task id stored, the next claim polls the same task and writes the row; without
-            # it, no claim ever will (submit_started with no task fails as worker_lost), so it is written here.
+            # Left without an outcome. With its task id stored (or maybe stored), the next claim polls the same task and writes
+            # the row; without it, no claim ever will (submit_started with no task fails as worker_lost), so it is written here.
             if not stored:
                 cw.record_unfinished_call(self.db, adapter, request, call)
             raise
@@ -1244,6 +1252,9 @@ class FilmRest:
 
     def has_cost(self, job) -> bool:
         return self.creative.has_cost(job)
+
+    def job_task(self, job) -> Optional[str]:
+        return self.creative.job_task(job)
 
     # still on sale, right before a take's paid call (cw.not_on_sale)
     def on_sale(self, capability):

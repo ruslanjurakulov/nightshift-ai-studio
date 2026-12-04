@@ -83,6 +83,9 @@ class CostDb(tfo.FakeDb):
     def has_cost(self, job):
         return any(j == job for j, _ in self.costs)
 
+    def job_task(self, job):
+        return self.jobs[job].get("task")
+
     def rows(self, kind, attempt=None):
         """Cost rows of the takes of one kind (and attempt), in the order written."""
         jobs = {t["job"] for t in self.takes_ if t["kind"] == kind and (attempt is None or t["attempt"] == attempt) and t["job"]}
@@ -190,6 +193,42 @@ class FilmFailureExits(unittest.TestCase):
         self.assertEqual(out.result, "left")
         # Nobody will poll it again (submit_started with no task id fails as worker_lost): its row is written now.
         self.assert_one_failed_call(db.rows("keyframe"), None)
+
+    def _submitted_raises(self, *, store, db=None):
+        h, db, _ = film(db)
+        real = db.advance_job
+
+        def adv(job, w, step, task=None, route=None):
+            if step == "submitted":
+                if store:
+                    real(job, w, step, task, route)  # stored; only the database's answer was lost
+                raise cw.CreativeUnavailable("advance_creative_job: HTTP 503")
+            return real(job, w, step, task, route)
+
+        db.advance_job = adv
+        try:
+            h.run()
+        except cw.CreativeUnavailable:
+            pass
+        return db
+
+    def test_a_submitted_step_that_stored_then_raised_writes_no_estimate_for_the_claim_that_polls_it(self):
+        # An estimate here would make the resuming claim's delivered answer read as failed (resumed_call finds a row).
+        db = self._submitted_raises(store=True)
+        self.assertEqual(db.rows("keyframe"), [])
+
+    def test_a_submitted_step_that_did_not_store_then_raised_writes_one_failed_call_row(self):
+        db = self._submitted_raises(store=False)
+        self.assert_one_failed_call(db.rows("keyframe"), None)
+
+    def test_a_submitted_step_that_raised_with_the_job_unreadable_writes_nothing(self):
+        db = CostDb()
+
+        def down(job):
+            raise cw.CreativeUnavailable("creative_jobs: HTTP 503")
+
+        db.job_task = down
+        self.assertEqual(self._submitted_raises(store=False, db=db).rows("keyframe"), [])
 
     def test_a_lease_lost_mid_poll_leaves_the_row_to_the_claim_that_polls_the_task_next(self):
         db = CostDb()
@@ -460,10 +499,14 @@ class CreativeAdapterWithUsage(tcw.FakeAdapter):
 
 
 class CostQueue(tcw.FakeQueue):
-    """The fake 0036 queue, with the cost-row read a resumed claim asks (CreativeRest.has_cost)."""
+    """The fake 0036 queue, with the cost-row read a resumed claim asks (CreativeRest.has_cost) and the task-id read a
+    'submitted' step that raised asks (CreativeRest.job_task)."""
 
     def has_cost(self, job_id):
         return bool(self.costs)
+
+    def job_task(self, job_id):
+        return self.current.get("provider_task_id")
 
 
 class RaisingQueue(CostQueue):
@@ -523,6 +566,49 @@ class CreativeWorkerCosts(tcw.Base):
             False if step == "submitted" else real(job_id, w, step, task_id, route))
         self.run_job(["ok"], q=q)
         self.assert_one_failed_call(q)
+
+    def _submitted_raises(self, *, store):
+        q = CostQueue(tcw.job())
+        real = q.advance
+
+        def adv(job_id, w, step, task_id=None, route=None):
+            if step == "submitted":
+                if store:
+                    real(job_id, w, step, task_id, route)  # the database stored it; only its answer was lost
+                raise cw.CreativeUnavailable("advance_creative_job: HTTP 503")
+            return real(job_id, w, step, task_id, route)
+
+        q.advance = adv
+        self.run_job(["ok"], q=q)
+        return q
+
+    def test_a_submitted_step_that_stored_then_raised_leaves_the_row_to_the_resuming_claim(self):
+        # A failed_call row written here would make the resuming claim's delivered answer read as failed (resumed_call finds a
+        # row and writes none): the database is asked again, and a stored task id means the call is that claim's to record.
+        q = self._submitted_raises(store=True)
+        self.assertEqual(q.costs, [])
+        q.job = dict(q.current, status="provider_pending")
+        self.run_job(["ok"], q=q)
+        self.assertTrue(q.finished["ok"])
+        self.assertEqual([u.price_source for u in q.costs], [None])
+
+    def test_a_submitted_step_that_did_not_store_then_raised_writes_one_failed_call_row(self):
+        self.assert_one_failed_call(self._submitted_raises(store=False))
+
+    def test_a_submitted_step_that_raised_with_the_job_unreadable_writes_nothing(self):
+        # Unknown either way: a missing row reads as unknown, a failed_call estimate for a call that may deliver as measured
+        # spend that may be wrong.
+        q = CostQueue(tcw.job())
+        real = q.advance
+        q.advance = lambda job_id, w, step, task_id=None, route=None: (
+            (_ for _ in ()).throw(cw.CreativeUnavailable("down")) if step == "submitted" else real(job_id, w, step, task_id, route))
+
+        def down(job_id):
+            raise cw.CreativeUnavailable("creative_jobs: HTTP 503")
+
+        q.job_task = down
+        self.run_job(["ok"], q=q)
+        self.assertEqual(q.costs, [])
 
     def test_the_database_out_of_reach_while_settling_keeps_the_delivered_row_and_the_next_claim_writes_none(self):
         # The job is left with its task id stored; its delivered row was written as the vendor answered, so the claim that
@@ -638,6 +724,24 @@ class HasCostRead(unittest.TestCase):
             rest = cw.CreativeRest("https://db.example", tfo.SECRET, session=sess)
             with self.assertRaises(cw.CreativeUnavailable) as e:
                 rest.has_cost("job-1")
+            self.assertNotIn(tfo.SECRET, str(e.exception))
+            self.assertNotIn(URL, str(e.exception))
+
+    def test_job_task_reads_this_jobs_task_id_and_refuses_what_it_cannot_read(self):
+        for body, want in (([{"provider_task_id": "task-9"}], "task-9"), ([{"provider_task_id": None}], None)):
+            with self.subTest(body=body):
+                sess = self.Session(body=body)
+                rest = cw.CreativeRest("https://db.example", tfo.SECRET, session=sess)
+                self.assertEqual(rest.job_task("job-1"), want)
+                url, params = sess.calls[0]
+                self.assertEqual(url, "https://db.example/rest/v1/creative_jobs")
+                self.assertEqual(params, {"select": "provider_task_id", "id": "eq.job-1"})
+        # No row is not "no task id": the job cannot be read.
+        for sess in (self.Session(body=[]), self.Session(body={"x": 1}), self.Session(status=503),
+                     self.Session(boom=OSError(f"{URL} {tfo.SECRET}"))):
+            rest = cw.CreativeRest("https://db.example", tfo.SECRET, session=sess)
+            with self.assertRaises(cw.CreativeUnavailable) as e:
+                rest.job_task("job-1")
             self.assertNotIn(tfo.SECRET, str(e.exception))
             self.assertNotIn(URL, str(e.exception))
 
