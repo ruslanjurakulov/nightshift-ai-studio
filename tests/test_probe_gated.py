@@ -132,7 +132,11 @@ class MainTests(unittest.TestCase):
         self.assertTrue(called)
         self.assertFalse(set(called) & gated, set(called) & gated)
         for mid in ("seedance-2.0", "seedream-4.5", "luma-ray-3.2", *GROK, *GOOGLE_DARK):
-            self.assertIn(f"gated {mid}", text)             # said in the log, nothing else about it
+            # A gated model past its announced shutdown is reported once, as shutdown (shutdown_left_out wins), so the
+            # expected word follows the registry date rather than the day this test was written: gemini-omni-1.1-flash
+            # crossed 2026-12-03 and turned this pin red with no code change.
+            word = "shutdown" if reg.get(mid).shut_down() else "gated"
+            self.assertIn(f"{word} {mid}", text)            # said in the log, nothing else about it
             self.assertNotIn(f"ok {mid}", text)
 
     def test_naming_a_grok_model_probes_it_and_only_it(self):
@@ -172,7 +176,9 @@ class MainTests(unittest.TestCase):
         for mid in (*GROK, *GOOGLE_DARK):
             self.assertNotRegex(text, rf"(?m)^{mid.replace('.', chr(92) + '.')} ")
         for mid in GOOGLE_DARK:
-            self.assertIn(f"SKIP {mid}: terms gate terms_review_required is open", text)
+            e = reg.get(mid)
+            why = f"past its announced shutdown date {e.shutdown_on.isoformat()}" if e.shut_down() else "terms gate terms_review_required is open"
+            self.assertIn(f"SKIP {mid}: {why}", text)
 
 
 class WorkflowTests(unittest.TestCase):
