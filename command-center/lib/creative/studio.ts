@@ -1376,6 +1376,8 @@ const REASON_GROUPS: Record<string, keyof Dictionary["gen"]["reasons"]> = {
   estimate_unreadable_uncancelled: "service",
   // 0268: the result could not be put into the workspace's library, so the hold was released. Our side failed, not the request.
   delivery_failed: "service",
+  // 0268: refused before anything was sent, because the worker could not have stored the result (no writable library, a full disk).
+  library_unavailable: "service",
   credits_unavailable: "credits",
   no_credit_hold: "credits",
   hold_not_open: "credits",

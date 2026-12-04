@@ -184,6 +184,7 @@ import json
 import logging
 import math
 import mimetypes
+import os
 import re
 import shutil
 import threading
@@ -259,6 +260,10 @@ MEDIA_CAPABILITIES = frozenset(cap for cap, kind in OUTPUT_KIND.items() if kind 
 MEDIA_DELIVERY_ATTEMPTS = 3
 MAX_MEDIA_OUTPUTS = 16  # attach_creative_job_assets accepts at most this many IDs.
 DELIVERY_CHECKPOINT = ".delivery.json"
+#: Free space the media volume must have before a new media job is sent to a provider: room for the output, its scratch copy and
+#: the thumbnail / proxy store_generated derives. A job refused here costs nobody anything; one whose output cannot be stored after
+#: the provider was paid is a loss for the platform (the hold is released).
+MEDIA_MIN_FREE_BYTES = {"image": 256 * 1024 * 1024, "audio": 256 * 1024 * 1024, "video": 2 * 1024 * 1024 * 1024}
 #: The largest provider answer read for a caption track (20 000 words fit well inside).
 CAPTIONS_MAX_BYTES = 8 * 1024 * 1024
 #: The languages a description is written in (0055); absent = English.
@@ -746,6 +751,7 @@ class _SavedDelivery:
     result: ProviderPoll
     style: Optional[dict]
     end_frame_verified: bool
+    cost_recorded: bool = False
 
 
 def _save_delivery(task_id: str, output_dir: Path, request: GenerationRequest, result: ProviderPoll) -> None:
@@ -788,9 +794,27 @@ def _load_delivery(folder: Path, task_id: str) -> Optional[_SavedDelivery]:
         if (style is not None and not isinstance(style, dict)) or not isinstance(provenance, dict):
             return None
         return _SavedDelivery(ProviderPoll(SUCCEEDED, files=files, usage=usage, provenance=provenance),
-                              style, data.get("end_frame_verified") is True)
+                              style, data.get("end_frame_verified") is True, data.get("cost_recorded") is True)
     except (OSError, ValueError, TypeError):
         return None
+
+
+def _mark_cost_recorded(folder: Path) -> None:
+    """Note in the checkpoint that the call's cost row is written, so a reclaim that delivers from it does not write a second one.
+    Best effort: a reporting row, never the job's outcome."""
+    marker = folder / DELIVERY_CHECKPOINT
+    try:
+        if marker.is_symlink() or not marker.is_file():
+            return
+        data = json.loads(marker.read_text(encoding="utf-8")[:32_768])
+        if not isinstance(data, dict):
+            return
+        data["cost_recorded"] = True
+        temp = folder / (DELIVERY_CHECKPOINT + ".tmp")
+        temp.write_text(json.dumps(data), encoding="utf-8")
+        temp.replace(marker)
+    except (OSError, ValueError, TypeError) as e:
+        logger.warning("delivery checkpoint not updated (%s)", type(e).__name__)
 
 
 def _complete_output(path: Path) -> bool:
@@ -1019,13 +1043,17 @@ class CreativeWorker:
             if task_id:
                 saved = _load_delivery(self.out_dir / job_id, str(task_id))
                 if saved is not None:
-                    return self._deliver_media(replace(request, style=saved.style), saved.result, beat, VendorCall(),
+                    return self._deliver_media(replace(request, style=saved.style), saved.result, beat,
+                                               VendorCall(recorded=saved.cost_recorded),
                                                end_frame_verified=saved.end_frame_verified)
                 attached = self._attached_media(job)
                 if attached:
                     return self._finish_media(job_id, {"storage": "library", "asset_ids": attached}, beat)
-            if self.library is None:
-                raise _Refused("delivery_failed", "the media library is unavailable; nothing was charged")
+            # A resumed task is polled even without a library: the provider was already paid, and _deliver_media writes the
+            # call's cost row before it refuses (delivery_failed), which a refusal here would lose.
+        elif request.capability not in TEXT_CAPABILITIES | CAPTION_CAPABILITIES and not task_id:
+            # Nothing this worker could store or settle: refused before anything is sent.
+            raise _Refused("capability_not_supported", "this worker cannot deliver this capability's output")
         if task_id:
             # Resuming: the task is this model's; it is polled, never moved.
             adapter = self.resolve_adapter(model)
@@ -1045,6 +1073,8 @@ class CreativeWorker:
             request = replace(request, input_files=(path,), source_size=_pixel_size(info), source_duration_s=duration)
             if request.params.get("end_asset_id"):
                 request = replace(request, end_file=self._end_frame(request, info))
+        if request.capability in MEDIA_CAPABILITIES:
+            self._check_library(request)
         base = request
         failovers = 0
         while True:
@@ -1445,6 +1475,29 @@ class CreativeWorker:
         if self.enforce and float(amount) + 1e-9 < quoted:
             raise _Refused("hold_below_quote", "the credit hold is smaller than the quote")
 
+    def _check_library(self, request: GenerationRequest) -> None:
+        """Per job, before 'submitting' (rule 6): the output can be stored. A library that was writable at start-up can since have
+        been remounted read-only or filled up, and a provider paid for an output that cannot be stored is money nobody gets back.
+        The same code as a region edit's refusal: nothing was sent, nothing was charged."""
+        library = self.library
+        if library is None:
+            raise _Refused("library_unavailable", "this worker has no writable media library; nothing was charged")
+        try:
+            for d in (library.media_root, self.out_dir):
+                d.mkdir(parents=True, exist_ok=True)  # what store_generated and the poll would do first anyway
+            writable = all(os.access(d, os.W_OK) for d in (library.media_root, self.out_dir))
+            free = shutil.disk_usage(library.media_root).free
+        except OSError:
+            writable, free = False, 0
+        if not writable:
+            raise _Refused("library_unavailable", "the media library is not writable; nothing was charged")
+        if free < MEDIA_MIN_FREE_BYTES.get(OUTPUT_KIND[request.capability], 0):
+            raise _Refused("library_unavailable", "the media volume is too full to store the result; nothing was charged")
+        # register_asset goes to the same Supabase project, with the same service key, as this queue (tools/creative_worker.py):
+        # a heartbeat that answers proves the store is reachable now, without a write of its own.
+        if self.queue.heartbeat(request.job_id, self.worker_id) is False:
+            raise _JobLost()
+
     def _poll(self, request: GenerationRequest, adapter: CreativeAdapter, task_id: str, beat: _Heartbeat, call: VendorCall) -> str:
         """Poll the stored task to its end, and give the call its one cost row. A job that ends here (refused, failed, timed
         out, an unexpected error) records it here; one left with its task id stored (the database out of reach, the job no longer
@@ -1519,8 +1572,8 @@ class CreativeWorker:
         try:
             _save_delivery(task_id, output_dir, request, result)
         except (OSError, TypeError, ValueError) as e:
-            # Still deliver on this lease if possible. A later claim may poll
-            # an asynchronous task again when its checkpoint could not be saved.
+            # A warning is enough: the checkpoint only spares a reclaim a second poll. This lease still delivers the files it has,
+            # and a reclaim without it polls the same stored task again (never a second submit) or finds the ids already attached.
             logger.warning("job %s: media delivery checkpoint not saved (%s)", request.job_id, type(e).__name__)
         return self._deliver_media(request, result, beat, call)
 
@@ -1551,10 +1604,10 @@ class CreativeWorker:
             asset_ids = self._to_library(request, result.files, result.usage, result.provenance, beat,
                                          end_frame_verified=end_frame_verified)
         except OSError:
-            record_call_cost(self.queue, job_id, result.usage, call)
+            self._record_delivery_cost(job_id, result.usage, call)
             raise _Refused("delivery_failed", "the generated media file could not be read; nothing was charged") from None
         except _Refused:
-            record_call_cost(self.queue, job_id, result.usage, call)
+            self._record_delivery_cost(job_id, result.usage, call)
             raise
         out = {"files": described, "storage": "library", "asset_ids": asset_ids}
         if request.style:
@@ -1563,6 +1616,14 @@ class CreativeWorker:
         if status != "left":
             record_call_cost(self.queue, job_id, result.usage, call)
         return f"completed:{len(described)}" if status == "completed" else status
+
+    def _record_delivery_cost(self, job_id: str, usage: Optional[ProviderUsage], call: VendorCall) -> None:
+        """The call's one cost row, noted in the checkpoint: if the failure that follows cannot be recorded (the database out of
+        reach), the job's files stay for the next claim, which must not write the row again."""
+        if call.recorded:
+            return
+        record_call_cost(self.queue, job_id, usage, call)
+        _mark_cost_recorded(self.out_dir / job_id)
 
     def _finish_media(self, job_id: str, out: dict, beat: _Heartbeat) -> str:
         if beat.lost.is_set():
@@ -1660,6 +1721,14 @@ class CreativeWorker:
             provenance["end_asset_id"] = end
         ids = [str(uuid.uuid5(ASSET_NS, f"{request.job_id}:{i}")) for i in range(len(files))]
         library = self.library
+        # Every file passes the library's type checks before the first is registered: a registered output is a live library row,
+        # and a refused second file must not leave the first one behind on a job whose hold is then released (BREACH-0268-1;
+        # 0268's creative_end_locked also soft-deletes whatever was registered when a job ends without completing).
+        for f in files:
+            try:
+                ml.check_generated(f, OUTPUT_KIND[request.capability])
+            except ml.IngestReject as e:
+                raise _Refused("delivery_failed", f"the media library refused the output ({e.reason}); nothing was charged") from None
         for f, aid in zip(files, ids):
             self._retry_delivery(request.job_id, beat, lambda: ml.store_generated(
                 f, asset_id=aid, org_id=request.org_id, store=library.store,

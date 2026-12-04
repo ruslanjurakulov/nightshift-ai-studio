@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest import mock
+import shutil
 import uuid
 from pathlib import Path
 
@@ -229,8 +231,69 @@ class OutputsIntoTheLibrary(Base):
         a = RecordingAdapter()
         self.worker(q, a, library=None).run_once()
         self.assertEqual(a.log, [])
-        self.assertEqual(q.finished["error_code"], "delivery_failed")
+        # The region editor's code for the same refusal: nothing was sent, so nothing was delivered or charged.
+        self.assertEqual(q.finished["error_code"], "library_unavailable")
         self.assertFalse(q.finished["ok"])
+
+    def test_a_read_only_library_stops_before_submit(self):
+        q = SourceQueue(job())
+        a = RecordingAdapter()
+        with mock.patch.object(cw.os, "access", return_value=False):
+            self.worker(q, a).run_once()
+        self.assertEqual(a.log, [])
+        self.assertEqual((q.finished["ok"], q.finished["error_code"]), (False, "library_unavailable"))
+
+    def test_a_full_media_volume_stops_before_submit(self):
+        q = SourceQueue(job())
+        a = RecordingAdapter()
+        with mock.patch.object(cw.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(10 ** 12, 10 ** 12, 1024)):
+            self.worker(q, a).run_once()
+        self.assertEqual(a.log, [])
+        self.assertEqual((q.finished["ok"], q.finished["error_code"]), (False, "library_unavailable"))
+
+    def test_a_resumed_task_without_a_library_still_writes_its_cost_row(self):
+        """The provider was paid before this claim: refusing before the poll would lose the call's one cost row."""
+        usage = cw.ProviderUsage(provider="acme", unit="image", quantity=1)
+        q = SourceQueue(job(provider_task_id="task-7"))
+        a = RecordingAdapter(usage=usage)
+        self.worker(q, a, library=None).run_once()
+        self.assertEqual(a.log, [("poll", "task-7")])
+        self.assertEqual((q.finished["ok"], q.finished["error_code"]), (False, "delivery_failed"))
+        self.assertEqual(q.costs, [usage])
+
+    def test_a_capability_with_no_deliverable_output_is_refused_before_submit(self):
+        q = SourceQueue(job(capability="hologram"))
+        a = RecordingAdapter()
+        self.worker(q, a).run_once()
+        self.assertEqual(a.log, [])
+        self.assertEqual((q.finished["ok"], q.finished["error_code"]), (False, "capability_not_supported"))
+
+    def test_a_reclaim_after_an_unrecorded_failure_does_not_write_the_cost_twice(self):
+        """The first claim wrote the cost row, then could not record the failure (database out of reach): its checkpoint says the
+        row exists, so the claim that delivers from it does not write a second."""
+        usage = cw.ProviderUsage(provider="acme", unit="image", quantity=1)
+
+        class LibraryDown(FakeStore):
+            def register(self, **kw):
+                raise RuntimeError("library outage")
+
+        class FinishDown(SourceQueue):
+            def finish(self, *a, **kw):
+                if not kw.get("result") and a[2] is False and not getattr(self, "up", False):
+                    raise cw.CreativeUnavailable("down")
+                return super().finish(*a, **kw)
+
+        q = FinishDown(job())
+        a = RecordingAdapter(usage=usage)
+        self.worker(q, a, library=cw.Library(LibraryDown(), self.media)).run_once()
+        self.assertEqual(q.costs, [usage])
+        checkpoint = json.loads((self.out / JOB / cw.DELIVERY_CHECKPOINT).read_text())
+        self.assertTrue(checkpoint["cost_recorded"])
+        q.up = True
+        q.finished = None
+        self.worker(q, a).process(dict(q.current, status="provider_pending"))  # the next claim of the same row
+        self.assertTrue(q.finished["ok"])
+        self.assertEqual(q.costs, [usage])
 
     def test_a_transient_library_error_retries_delivery_without_repeating_provider(self):
         class FirstAttemptFails(FakeStore):

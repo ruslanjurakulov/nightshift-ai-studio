@@ -3,10 +3,12 @@
 --
 -- WHEN YOU NEED IT. If 0268 fails jobs it should settle, or before the rollback (or a replay) of 0126: 0126 and its rollback refuse a
 -- finish_creative_job body that is not 0126's own.
--- WHAT COMES BACK, byte for byte (md5 of prosrc with white space folded): finish_creative_job 0126's 6af709d6345f32e8eef6e9dd64d04c44, with
---   its grant unchanged (service_role only; CREATE OR REPLACE keeps it).
--- WHAT IT DOES: 0. REFUSES (changes nothing) if the live body is neither 0268's (d807fb8aaf183577fa02c0b2f6c9c22d) nor 0126's. 1. Puts 0126's
---   body back. 2. Asserts it.
+-- WHAT COMES BACK, byte for byte (md5 of prosrc with white space folded): finish_creative_job 0126's 6af709d6345f32e8eef6e9dd64d04c44
+--   and creative_end_locked 0036's a22314d13f14437a65b70401364a1bbc, with their grants (finish: service_role only; end_locked: no API
+--   role; CREATE OR REPLACE keeps them).
+-- WHAT IT DOES: 0. REFUSES (changes nothing) if either live body is neither 0268's (finish d807fb8aaf183577fa02c0b2f6c9c22d, end_locked
+--   4345b3ee2c9a01e0ae5f016783b2113a) nor the one 0268 was written on. 1. Puts both bodies back. 2. Asserts it.
+-- Generated rows 0268 soft-deleted when it released a job stay deleted (the purge worker may already have removed their files).
 -- Afterwards a credit-paid media job whose result never reached the library is charged again when an older worker reports success. Run
 --   this only with a worker that refuses to report success without attached results (modules/creative_worker.py after 0268), or with
 --   the creative worker stopped.
@@ -23,10 +25,49 @@ begin
   if h is null or h not in ('d807fb8aaf183577fa02c0b2f6c9c22d', '6af709d6345f32e8eef6e9dd64d04c44') then
     raise exception 'rollback_0268 found a finish_creative_job body that is neither 0268''s nor 0126''s (%); read it first', h;
   end if;
+  select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) into h
+    from pg_proc where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure;
+  if h is null or h not in ('4345b3ee2c9a01e0ae5f016783b2113a', 'a22314d13f14437a65b70401364a1bbc') then
+    raise exception 'rollback_0268 found a creative_end_locked body that is neither 0268''s nor 0036''s (%); read it first', h;
+  end if;
 end
 $$;
 
--- 0126's body, verbatim.
+-- 0036's creative_end_locked, verbatim.
+create or replace function public.creative_end_locked(
+  p_job uuid, p_status text, p_code text, p_error text
+) returns numeric
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  j public.creative_jobs;
+  org uuid;
+  released numeric := 0;
+begin
+  -- The account first, then the job: the order every function here and in
+  -- 0020 takes, so two of them never wait on each other.
+  select org_id into org from public.creative_jobs where id = p_job;
+  if org is null then
+    return 0;
+  end if;
+  perform public.credit_account_lock(org);
+  select * into j from public.creative_jobs where id = p_job for update;
+  if j.status in ('completed', 'failed', 'cancelled', 'expired') then
+    return 0;
+  end if;
+  update public.creative_jobs
+     set status = p_status, error_code = p_code, error = left(p_error, 2000),
+         charged_credits = 0, worker_id = null, finished_at = now(), updated_at = now()
+   where id = p_job;
+  if j.payer = 'credits' then
+    released := public.creative_platform_release(j.credit_ref);
+  end if;
+  perform public.creative_job_log(p_job, j.org_id, p_status, p_status,
+    jsonb_build_object('code', p_code, 'released', released));
+  return released;
+end
+$$;
+
+-- 0126's finish_creative_job, verbatim.
 create or replace function public.finish_creative_job(
   p_job uuid, p_worker text, p_ok boolean,
   p_charge numeric default null, p_result jsonb default null,
@@ -140,10 +181,14 @@ begin
   if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
        where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure)
      is distinct from '6af709d6345f32e8eef6e9dd64d04c44'
+     or (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+          where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure)
+     is distinct from 'a22314d13f14437a65b70401364a1bbc'
+     or has_function_privilege('service_role', 'public.creative_end_locked(uuid, text, text, text)', 'EXECUTE')
      or has_function_privilege('anon', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')
      or not has_function_privilege('service_role', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE') then
-    raise exception 'rollback_0268 did not restore 0126''s finish_creative_job';
+    raise exception 'rollback_0268 did not restore 0126''s finish_creative_job and 0036''s creative_end_locked';
   end if;
 end
 $$;

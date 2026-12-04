@@ -1499,6 +1499,22 @@ def copy_source(media_root: Path, asset_id, mime: str, variants: Sequence[str], 
 STORED_SOURCES = ("generated", "render", "pipeline")
 
 
+def check_generated(path: Path, expect_kind: Optional[str] = None) -> Tuple[str, str]:
+    """The type checks store_generated applies to a generated file before anything is written, as (mime, kind). Callers that
+    store several outputs as one result run it on every file first, so a refused second file never leaves the first registered."""
+    src = Path(path)
+    if not src.is_file() or src.is_symlink() or src.stat().st_size <= 0:
+        raise IngestReject("file_missing", "the generated file is missing")
+    with open(src, "rb") as f:
+        sniffed = sniff(f.read(4096))
+    kind = ALLOWED_MIME.get(sniffed or "")
+    if kind is None or kind == "caption" or sniffed in HEIF_MIMES:
+        raise IngestReject("unsupported_type", "the provider's output is not an accepted image, video or audio file")
+    if expect_kind and kind != expect_kind:
+        raise IngestReject("type_mismatch", f"expected {expect_kind}, the provider sent {kind}")
+    return sniffed, kind
+
+
 def store_generated(path: Path, *, asset_id, org_id: str, store: MediaStore, media_root: Path,
                     tools: Optional[Tools], provenance: Mapping, expect_kind: Optional[str] = None,
                     parent_asset_id: Optional[str] = None, source: str = "generated",
@@ -1514,15 +1530,7 @@ def store_generated(path: Path, *, asset_id, org_id: str, store: MediaStore, med
         raise ValueError("not a stored-file source")
     aid = canonical_id(asset_id)
     src = Path(path)
-    if not src.is_file() or src.is_symlink() or src.stat().st_size <= 0:
-        raise IngestReject("file_missing", "the generated file is missing")
-    with open(src, "rb") as f:
-        sniffed = sniff(f.read(4096))
-    kind = ALLOWED_MIME.get(sniffed or "")
-    if kind is None or kind == "caption" or sniffed in HEIF_MIMES:
-        raise IngestReject("unsupported_type", "the provider's output is not an accepted image, video or audio file")
-    if expect_kind and kind != expect_kind:
-        raise IngestReject("type_mismatch", f"expected {expect_kind}, the provider sent {kind}")
+    sniffed, kind = check_generated(src, expect_kind)
     info = prober(tools.ffprobe, src, sniffed) if tools else Probe(kind, sniffed, None, None, None)
     final = asset_dir(media_root, aid)
     work = final.with_name(f".{aid}.part")

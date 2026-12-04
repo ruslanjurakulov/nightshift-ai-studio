@@ -7,10 +7,16 @@
 -- failed library copy are held to the same rule.
 -- A member deleting a delivered result before settlement does not undo the delivery: the row was in their library (they could open
 -- and download it), so it is charged. Only a result that never reached the library is released.
+-- A release takes back what was registered. The worker registers each output (a live library row a member can open) before it
+-- attaches them, so a delivery that fails half way (output 2 refused, retries exhausted, the lease lost on the last attempt, an
+-- older worker reporting success without attaching) used to leave output 1 live in the library with the whole hold released:
+-- provider media for free. creative_end_locked (0036's body plus one hunk) now soft-deletes, in the same transaction as the
+-- release, every generated row of a credit-paid job that ends without completing. The purge worker removes the files and gives
+-- the bytes back as for any member delete. Film jobs (payer 'film') are untouched: their takes keep their own asset discipline.
 -- Unchanged: describe and captions (their own result shapes), film takes (payer 'film', settled by the film worker), api_balance
 -- jobs, every failure path, and rows already terminal. Previously completed jobs are not recalculated.
--- Replaces 0126's finish_creative_job body (no later migration redefined it; the guard below refuses any other body) and keeps its
--- service-only grant. Rollback: docs/sql/rollback_0268_creative_delivery_settlement.sql. Apply as one transaction.
+-- Replaces 0126's finish_creative_job body and 0036's creative_end_locked body (no later migration redefined either; the guards
+-- below refuse any other body) and restates their grants. Rollback: docs/sql/rollback_0268_creative_delivery_settlement.sql. Apply as one transaction.
 begin;
 set local lock_timeout = '5s';
 
@@ -28,6 +34,11 @@ begin
     from pg_proc where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure;
   if body_hash is null or body_hash not in ('6af709d6345f32e8eef6e9dd64d04c44', 'd807fb8aaf183577fa02c0b2f6c9c22d') then
     raise exception '0268 found an unexpected finish_creative_job body (%); check 0126 before applying', body_hash;
+  end if;
+  select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) into body_hash
+    from pg_proc where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure;
+  if body_hash is null or body_hash not in ('a22314d13f14437a65b70401364a1bbc', '4345b3ee2c9a01e0ae5f016783b2113a') then
+    raise exception '0268 found an unexpected creative_end_locked body (%); check 0036 before applying', body_hash;
   end if;
 end
 $$;
@@ -156,6 +167,70 @@ begin
 end
 $$;
 
+-- 0036's body plus the 0268 hunk (marked). Every path that ends a job without completing it comes through here: the worker's
+-- failure, 0268's delivery_failed, the stale sweeps, expiry, cancel, the model switch and the region refusals.
+create or replace function public.creative_end_locked(
+  p_job uuid, p_status text, p_code text, p_error text
+) returns numeric
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  j public.creative_jobs;
+  org uuid;
+  released numeric := 0;
+begin
+  -- The account first, then the job: the order every function here and in
+  -- 0020 takes, so two of them never wait on each other.
+  select org_id into org from public.creative_jobs where id = p_job;
+  if org is null then
+    return 0;
+  end if;
+  perform public.credit_account_lock(org);
+  select * into j from public.creative_jobs where id = p_job for update;
+  if j.status in ('completed', 'failed', 'cancelled', 'expired') then
+    return 0;
+  end if;
+  update public.creative_jobs
+     set status = p_status, error_code = p_code, error = left(p_error, 2000),
+         charged_credits = 0, worker_id = null, finished_at = now(), updated_at = now()
+   where id = p_job;
+  if j.payer = 'credits' then
+    released := public.creative_platform_release(j.credit_ref);
+    -- 0268: nothing was charged, so nothing the job generated stays the workspace's. Rows are only ever registered after the job
+    -- was created, which keeps this on the (org_id, created_at) index instead of the whole library.
+    update public.media_assets a
+       set deleted_at = now()
+     where a.org_id = j.org_id and a.created_at >= j.created_at and a.deleted_at is null
+       and a.source = 'generated' and a.provenance ->> 'job_id' = j.id::text;
+  end if;
+  perform public.creative_job_log(p_job, j.org_id, p_status, p_status,
+    jsonb_build_object('code', p_code, 'released', released));
+  return released;
+end
+$$;
+
+revoke all on function public.creative_end_locked(uuid, text, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text) from public, anon, authenticated, service_role;
+grant execute on function public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text) to service_role;
+
+-- The end state, checked before commit: a body or grant that is not this file's rolls the whole migration back.
+do $$
+declare
+  f text := 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)';
+  e text := 'public.creative_end_locked(uuid, text, text, text)';
+begin
+  if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = f::regprocedure) is distinct from 'd807fb8aaf183577fa02c0b2f6c9c22d'
+     or (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = e::regprocedure) is distinct from '4345b3ee2c9a01e0ae5f016783b2113a'
+     or exists (select 1 from pg_proc where oid in (f::regprocedure, e::regprocedure)
+                 and (not prosecdef or proconfig is distinct from array['search_path=public, pg_temp']))
+     or has_function_privilege('anon', f, 'EXECUTE') or has_function_privilege('authenticated', f, 'EXECUTE')
+     or not has_function_privilege('service_role', f, 'EXECUTE')
+     or has_function_privilege('anon', e, 'EXECUTE') or has_function_privilege('authenticated', e, 'EXECUTE')
+     or has_function_privilege('service_role', e, 'EXECUTE') then
+    raise exception '0268 did not leave finish_creative_job and creative_end_locked as written';
+  end if;
+end
+$$;
+
 commit;
 
 -- ───────────────────────────────────────────────────────────────────────────
@@ -165,6 +240,9 @@ commit;
 --   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
 --     where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure)
 --     = 'd807fb8aaf183577fa02c0b2f6c9c22d' as finish_creative_job_is_0268s,
+--   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--     where oid = 'public.creative_end_locked(uuid, text, text, text)'::regprocedure) = '4345b3ee2c9a01e0ae5f016783b2113a' as creative_end_locked_is_0268s,
+--   not has_function_privilege('service_role', 'public.creative_end_locked(uuid, text, text, text)', 'EXECUTE') as end_locked_internal,
 --   (select prosecdef and proconfig @> array['search_path=public, pg_temp'] from pg_proc
 --     where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure) as definer_and_path,
 --   not has_function_privilege('anon', 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)', 'EXECUTE')

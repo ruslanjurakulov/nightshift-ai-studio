@@ -77,18 +77,37 @@ def test_replay_keeps_settlement_service_only(db):
 
 
 def _body_md5(db):
-    return db.su("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
-                 "where oid = 'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure")[0][0]
+    return tuple(db.su("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = any(array["
+                       "'public.finish_creative_job(uuid, text, boolean, numeric, jsonb, text, text)'::regprocedure, "
+                       "'public.creative_end_locked(uuid, text, text, text)'::regprocedure]) order by proname desc")[i][0]
+                 for i in range(2))
 
 
 def test_rollback_restores_0126_and_replay_restores_0268(db):
     rollback = (MIGRATIONS.parent.parent / "docs" / "sql" / "rollback_0268_creative_delivery_settlement.sql").read_text(encoding="utf-8")
     migration = (MIGRATIONS / "0268_creative_delivery_settlement.sql").read_text(encoding="utf-8")
-    assert _body_md5(db) == "d807fb8aaf183577fa02c0b2f6c9c22d"
+    assert _body_md5(db) == ("d807fb8aaf183577fa02c0b2f6c9c22d", "4345b3ee2c9a01e0ae5f016783b2113a")
     try:
         db.su(rollback)
-        assert _body_md5(db) == "6af709d6345f32e8eef6e9dd64d04c44"
+        assert _body_md5(db) == ("6af709d6345f32e8eef6e9dd64d04c44", "a22314d13f14437a65b70401364a1bbc")
         db.su(rollback)  # idempotent
     finally:
         db.su(migration)
-    assert _body_md5(db) == "d807fb8aaf183577fa02c0b2f6c9c22d"
+    assert _body_md5(db) == ("d807fb8aaf183577fa02c0b2f6c9c22d", "4345b3ee2c9a01e0ae5f016783b2113a")
+
+
+def test_a_release_takes_back_only_this_jobs_generated_rows(db):
+    """creative_end_locked soft-deletes a released job's own generated rows, never another job's output or a member's upload."""
+    job = create(db, UB, ORG_B, "edit", "img-edit", {"prompt": "make the sky purple", "source_asset_id": db.assets["b_png"]})["job"]
+    jid, worker = job["id"], "delivery-worker-3"
+    assert svc(db, "select id::text from public.claim_creative_job(%s)", [worker]) == [(jid,)]
+    assert svc(db, "select public.start_credit_reservation(%s,%s)", [f"cj:{jid}", ORG_B]) == [(job["quoted_credits"],)]
+    for state in ("submitting", "submitted", "processing"):
+        task = f"task-{jid}" if state == "submitted" else None
+        assert svc(db, "select public.advance_creative_job(%s,%s,%s,%s)", [jid, worker, state, task]) == [(True,)]
+    mine = asset(db, ORG_B, "image", "image/png", {"job_id": jid})
+    other_job = asset(db, ORG_B, "image", "image/png", {"job_id": "00000000-0000-0000-0000-00000000cafe"})
+    svc(db, "select public.finish_creative_job(%s,%s,false,null,null,'delivery_failed','x')", [jid, worker])
+    live = dict(db.su("select id::text, deleted_at is null from public.media_assets where id = any(%s::uuid[])",
+                      [[mine, other_job, db.assets["b_png"]]]))
+    assert live == {mine: False, other_job: True, db.assets["b_png"]: True}
