@@ -15,6 +15,8 @@ vi.mock("@/lib/i18n/server", async () => {
   return { getDictionary: async () => ({ locale: "en", t: en }), getLocale: async () => "en" };
 });
 
+const age = vi.hoisted(() => ({ state: "unknown" as import("@/lib/age").AgeState }));
+vi.mock("@/lib/server/age", () => ({ readAgeState: async () => age.state }));
 const org = vi.hoisted(() => ({ current: { id: "org-1", is_default: false } as { id: string; is_default: boolean } | null }));
 vi.mock("@/lib/channels-server", () => ({ getChannelContext: async () => ({ selection: "all-channels", channels: [] }) }));
 vi.mock("@/lib/server/run-backend", () => ({ isRunNowConfigured: false, runBackend: "none" }));
@@ -57,6 +59,19 @@ describe("/create with no channel", () => {
     const found = await desks({ desk: "youtube" });
     expect(found).toContain("YouTubeDesk");
     expect(found).not.toContain("GenerateSection");
+  });
+
+  it("keeps the age result mounted while refreshing the desks, and closes them for a minor", async () => {
+    try {
+      for (const state of ["none", "adult", "minor"] as const) {
+        age.state = state;
+        const found = await desks({ desk: "image" });
+        expect(found).toContain("AgeGate");
+        expect(found.includes("GenerateSection")).toBe(state !== "minor");
+      }
+    } finally {
+      age.state = "unknown";
+    }
   });
 
   it("without an open organization the media desk says so instead of rendering a composer nobody can bill", async () => {

@@ -2,9 +2,8 @@
    Scoped to .fs-*: nothing here touches another page.
 
    Two rules carry the whole look and must survive every edit:
-   1. Light is information. Violet is the machine working, amber is a person's mark (focus, selection, the current station). In this
-      release nothing is ever being made, so nothing breathes, flows or spills: the board is calm because the project is calm.
-   2. The quote dock owns its own band. On a wide screen it is a grid row under the board, so the board's scroll area ends above it;
+   1. Light is information. Violet is the machine working, amber is a person's mark (focus, selection, the current station).
+   2. The save dock owns its own band. On a wide screen it is a grid row under the board, so the board's scroll area ends above it;
       on a phone it is a band in the page's own flow. It never floats over a scene. Nothing below 13px. */
 
 .fs-root {
@@ -207,12 +206,9 @@
 .fs-status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fs-board-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 28px 24px; border-radius: var(--ns-r-panel); border: 1px solid var(--ns-rule); background: var(--ns-console); }
 
-/* The dock: quote and start. Its own band, never over the board. */
+/* The save dock occupies its own band below the board. */
 .fs-dock { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--ns-rule); }
 .fs-dock-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.fs-dock-quote { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-left: auto; min-width: 0; }
-.fs-dock-why { font-size: 13px; line-height: 1.35; color: var(--ns-text-dim); max-width: 34ch; margin: 0; }
-.fs-start { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 14px; border: 1px solid var(--ns-rule-strong); background: var(--ns-key); color: var(--ns-text-dim); font: inherit; font-size: 15px; font-weight: 600; cursor: not-allowed; }
 
 /* The inspector */
 .fs-inspector { min-width: 0; border-radius: var(--ns-r-sheet); padding: 18px; display: flex; flex-direction: column; gap: 18px; }
@@ -299,7 +295,6 @@
   .fs-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   .fs-cell-title { font-size: 14px; }
   .fs-dock { border-top: 0; border-radius: var(--ns-r-sheet); border: 1px solid var(--ns-rule); background: var(--ns-console); }
-  .fs-dock-quote { margin-left: 0; }
   .fs-tl-body { grid-template-columns: 64px minmax(0, 1fr); }
   .fs-strip { height: 46px; padding: 8px 2px; }
 }

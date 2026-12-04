@@ -116,11 +116,12 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from modules import hires_export
+from modules import editor_film_mix, film_mix, hires_export
 from modules import media_library as ml
 from modules import render_backend
 from modules import timeline as tl
@@ -412,7 +413,12 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
             # captured is that quote (the database's settling trigger); nothing here computes or sends an amount.
             priced = export.get("quoted_credits") is not None
             try:
-                norm = tl.load(framed_doc(doc, frame))
+                timeline_doc, mix = editor_film_mix.split_document(framed_doc(doc, frame))
+                # The queue stamps this from an authorized Film source link. Legacy jobs lack the stamp.
+                if mix is not None and export.get("film_mix_authorized") is not True:
+                    raise ExportFailed("invalid_timeline")
+                norm = tl.load(timeline_doc)
+                imported = editor_film_mix.validate(mix, norm)
                 length = tl.duration_s(norm)
                 if length > EXPORT_MAX_S:
                     raise ExportFailed("too_long")
@@ -469,9 +475,30 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
                 # A paid export is never delivered from the backend's compact-encode fallback (low
                 # disk, or a failed parallel pass redone with the old settings): that would sell a
                 # lower-quality file as the paid one (CLAUDE.md rule 4). Strict: it fails instead.
-                strict = {"allow_compact": False} if priced else {}
+                strict = {"allow_compact": False} if priced or imported else {}
+                if imported:
+                    deadline = time.monotonic() + budget
+                    cut, speech = editor_film_mix.prepare(norm, imported, resolver)
+                    stem_shots = len(cut.sound["stem"]) if cut.sound else 0
+                    if stem_shots or speech or any(t["clips"] for t in norm["tracks"] if t["kind"] == tl.KIND_A):
+                        wav_bytes = film_mix.sound_files_on_disk(stem_shots) * film_mix.WAV_MB_PER_S * length * 1048576
+                        if shutil.disk_usage(work).free < wav_bytes:
+                            logger.warning("editor export %s: insufficient space for the Film mix", eid)
+                            raise ExportFailed("render_failed")
+                    mix = film_mix.master(norm, cut, resolver, ffmpeg=tools.ffmpeg, workdir=str(work),
+                                          timeout_s=deadline - time.monotonic(), editor_speech=speech if cut.sound else None)
+                    budget = deadline - time.monotonic()
+                    if budget <= 0:
+                        raise ExportFailed("timed_out")
+                    strict.update(audio=mix.tracks, burn_captions=imported.burn_captions)
                 render(norm, resolver, str(out), ffmpeg=tools.ffmpeg, workdir=str(work), jobs=1,
                        timeout_s=budget, **strict)
+            except ExportFailed:
+                raise
+            except film_mix.MixFailed as e:
+                logger.warning("editor export %s: film mix failed (%s)", eid, e.reason)
+                raise ExportFailed({"render_timed_out": "timed_out", "clip_without_sound": "asset_unavailable"}
+                                   .get(e.reason, "render_failed")) from None
             except render_backend.RenderTimeout:
                 logger.warning("editor export %s: render ran past its time limit", eid)
                 raise ExportFailed("timed_out") from None
@@ -489,6 +516,8 @@ def run_export(export: Mapping, *, store: ml.MediaStore, media_root: Path, worke
                                     original_name="export.mp4",
                                     provenance={"tool": "editor", "editor_project": project,
                                                 "editor_export": eid, "rev": export.get("rev"),
+                                                **({"film_mix_format": editor_film_mix.MIX_FORMAT,
+                                                    "caption_mode": imported.caption_mode} if imported else {}),
                                                 **({"frame": frame.id} if frame is not None else {})})
             except (ml.IngestReject, ml.StoreUnavailable) as e:
                 logger.warning("editor export %s: storing failed (%s)", eid, type(e).__name__)

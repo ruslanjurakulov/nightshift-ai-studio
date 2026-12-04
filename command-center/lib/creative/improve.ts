@@ -13,9 +13,9 @@
  * the editor from a clip (components/editor/CaptionsPanel), so for them the
  * entry opens the editor on its Captions panel instead of a link here.
  */
-import { isUuid } from "@/lib/creative/operations";
+import { isSourceRange, isUuid, parseEditorCut } from "@/lib/creative/operations";
 import { MODEL_ID_RE } from "@/lib/models-admin";
-import { modelsFor, promptRule, wordsMax, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
+import { modelsFor, promptRule, wordsMax, type StudioJob, type StudioModel, type StudioPrefill } from "@/lib/creative/studio";
 
 export type ImproveKind = "image" | "video" | "audio";
 
@@ -24,7 +24,7 @@ export function isImproveKind(v: unknown): v is ImproveKind {
 }
 
 /** Studio tools that start from a file, plus captions (made in the editor). */
-export const IMPROVE_STUDIO_TOOLS = ["upscale", "remove_bg", "edit", "i2v", "video_upscale", "dub", "voice_change"] as const;
+export const IMPROVE_STUDIO_TOOLS = ["upscale", "remove_bg", "edit", "i2v", "video_upscale", "dub", "voice_change", "video_edit"] as const;
 export type ImproveStudioTool = (typeof IMPROVE_STUDIO_TOOLS)[number];
 export type ImproveTool = ImproveStudioTool | "captions";
 
@@ -33,7 +33,7 @@ export const IMPROVE_TOOLS: Record<ImproveKind, readonly ImproveTool[]> = {
   // Sharper and bigger, background out, change by words, bring to life.
   image: ["upscale", "remove_bg", "edit", "i2v"],
   // Sharper and bigger, subtitles, another language, another voice.
-  video: ["video_upscale", "captions", "dub", "voice_change"],
+  video: ["video_upscale", "video_edit", "captions", "dub", "voice_change"],
   // Another voice, another language.
   audio: ["voice_change", "dub"],
 };
@@ -149,11 +149,12 @@ export function improveHref(
   tool: ImproveTool,
   assetId: string,
   project?: string | null,
-  pick: { model?: string | null; prompt?: string | null } = {},
+  pick: { model?: string | null; prompt?: string | null; target?: ClipReturnTarget } = {},
 ): string | null {
   if (!isStudioTool(tool) || !isUuid(assetId)) return null;
   const q = new URLSearchParams({ tool, source: assetId });
   if (project && isUuid(project)) q.set("project", project);
+  if (q.has("project") && pick.target?.source === assetId) setClipParams(q, pick.target);
   if (pick.model && (pick.model === AUTO_MODEL || MODEL_ID_RE.test(pick.model))) q.set("model", pick.model);
   const words = cleanImprovePrompt(tool, pick.prompt);
   if (words) q.set("prompt", words);
@@ -164,10 +165,15 @@ export function improveHref(
  * The models the panel may offer for a tool: the Studio's own list for that capability, in its order. null = the
  * list was not read (the Studio picks). "Auto" is offered where the Studio offers it: more than one model to choose.
  */
-export function improveModels(models: readonly StudioModel[] | null, tool: ImproveTool): { models: StudioModel[]; auto: boolean } | null {
+export function improveModels(models: readonly StudioModel[] | null, tool: ImproveTool, durationS?: number | null): { models: StudioModel[]; auto: boolean } | null {
   if (models === null) return null;
   if (!isStudioTool(tool)) return { models: [], auto: false };
   const list = modelsFor([...models], tool);
+  if (tool === "video_edit") {
+    const eligible = list.filter(m => !m.preview && !m.lock && typeof durationS === "number" &&
+      Number.isFinite(durationS) && durationS > 0 && m.maxSourceSeconds != null && durationS <= m.maxSourceSeconds);
+    return { models: eligible, auto: false };
+  }
   return { models: list, auto: list.length > 1 };
 }
 
@@ -207,10 +213,68 @@ export function parseIdParam(v: unknown): string | null {
   return typeof s === "string" && isUuid(s) ? s : null;
 }
 
+/** A navigation hint only. The editor checks the saved clip's source and trim before selecting it. */
+export interface ClipReturnTarget { id: string; source: string; inS: number; outS: number; offsetMs?: number }
+
+function setClipParams(q: URLSearchParams, target: ClipReturnTarget) {
+  q.set("source", target.source);
+  q.set("clip", [target.id, target.inS, target.outS].join(":"));
+  if (target.offsetMs && Number.isSafeInteger(target.offsetMs) && target.offsetMs > 0) q.set("offset", String(target.offsetMs));
+}
+
+export function parseClipReturnTarget(value: unknown, source: unknown, offset?: unknown): ClipReturnTarget | null {
+  if (typeof value !== "string" || typeof source !== "string" || !isUuid(source)) return null;
+  const parts = /^([A-Za-z0-9_-]{1,64}):(\d{1,10}(?:\.\d{1,3})?):(\d{1,10}(?:\.\d{1,3})?)$/.exec(value);
+  if (!parts || Number(parts[3]) <= Number(parts[2])) return null;
+  const offsetMs = typeof offset === "string" && /^[1-9]\d{0,9}$/.test(offset) ? Number(offset) : undefined;
+  return { id: parts[1], source, inS: Number(parts[2]), outS: Number(parts[3]), ...(offsetMs ? { offsetMs } : {}) };
+}
+
+export function editorReturnHref(projectId: string, target?: ClipReturnTarget | null): string {
+  const q = new URLSearchParams();
+  if (target) setClipParams(q, target);
+  return `/editor/${projectId}${q.size ? `?${q}` : ""}`;
+}
+
 /** The editor link that offers a finished result for the project ("Add to project"). */
-export function editorAddHref(projectId: string, assetId: string): string | null {
+export function editorAddHref(projectId: string, assetId: string, target?: ClipReturnTarget | null, segmentOnly = false): string | null {
   if (!isUuid(projectId) || !isUuid(assetId)) return null;
-  return `/editor/${projectId}?add=${assetId}`;
+  const q = new URLSearchParams({ add: assetId });
+  if (target) setClipParams(q, target);
+  if (segmentOnly) q.set("segment", "1");
+  return `/editor/${projectId}?${q.toString()}`;
+}
+
+export function editorCutParams(project: string, target: ClipReturnTarget) {
+  return {
+    editor_cut: `${project}:${target.id}`,
+    source_asset_id: target.source,
+    source_range_ms: [Math.round(target.inS * 1000), Math.round(target.outS * 1000)],
+  };
+}
+
+/** An acknowledgement or progress read must still describe the cut the person submitted. */
+export function sameVideoCut(job: StudioJob, params: Record<string, unknown>): boolean {
+  const asked = params.source_range_ms;
+  const got = job.params.source_range_ms;
+  return job.capability === "video_edit" && isSourceRange(asked) && isSourceRange(got) &&
+    got[0] === asked[0] && got[1] === asked[1] && job.params.source_asset_id === params.source_asset_id &&
+    job.params.editor_cut === params.editor_cut;
+}
+
+/** Open the completed job's own cut. Carry the playhead only when it belongs to that exact trim. */
+export function completedCutHref(job: StudioJob, project?: string | null, target?: ClipReturnTarget | null): string | null {
+  if (job.capability !== "video_edit" || job.status !== "completed") return null;
+  const { editor_cut, source_asset_id: source, source_range_ms: range } = job.params;
+  const origin = parseEditorCut(editor_cut);
+  const asset = job.result_asset_ids[0];
+  if (!origin || !isUuid(source) || !isSourceRange(range) || !asset) return null;
+  const sameCut = project === origin.project && target?.id === origin.clip && target.source === source &&
+    Math.round(target.inS * 1000) === range[0] && Math.round(target.outS * 1000) === range[1];
+  return editorAddHref(origin.project, asset, {
+    id: origin.clip, source, inS: range[0] / 1000, outS: range[1] / 1000,
+    offsetMs: sameCut ? target.offsetMs : undefined,
+  }, true);
 }
 
 /** The capabilities, as the registry lists them, that the menu can offer (for the server read). */

@@ -48,6 +48,8 @@ interface PieceBase {
 
 export interface VideoPiece extends PieceBase {
   track: "video";
+  /** The worker’s measured cut in-point in this file, when the scene fits the plan. */
+  inPoint?: number;
   sceneId: string;
   /** 1-based, in scene position order. */
   scene: number;
@@ -247,11 +249,15 @@ export function liveLane(reading: FilmReading, durations: AssetDurations, master
     slots.forEach((s, k) => {
       const assetId = s.state === "landed" ? (s.take?.resultAssetId ?? null) : null;
       let place: Place;
+      let inPoint: number | undefined;
       if (win?.state === "ok") {
         const cut = win.segments.find((g) => g.assetId === assetId);
         // A shot the cut keeps no footage of sits, with no length, where the previous one ends.
         place = cut ? { start: cut.start, startKnown: true, length: cut.length, lengthBasis: "measured" } : { start: cursor, startKnown: true, length: 0, lengthBasis: "measured" };
-        if (cut) cursor = cut.start + cut.length;
+        if (cut) {
+          cursor = cut.start + cut.length;
+          inPoint = cut.inPoint;
+        }
       } else {
         const start = clock !== null && share !== null ? clock + k * share : null;
         const requested = s.take?.requestedS ?? null;
@@ -269,6 +275,7 @@ export function liveLane(reading: FilmReading, durations: AssetDurations, master
         sceneId: scene.id,
         scene: i + 1,
         shot: k + 1,
+        ...(inPoint === undefined ? {} : { inPoint }),
         tag: `clip-${pad2(i + 1)}${n > 1 ? `.${k + 1}` : ""}`,
         state: s.state,
         ...place,
