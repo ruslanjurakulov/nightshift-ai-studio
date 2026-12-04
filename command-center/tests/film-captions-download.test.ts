@@ -1,8 +1,17 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { filmCaptionsPointer, isFilmCaptionsOf, vttCues, vttToSrt } from "@/lib/libraryDownload";
+import {
+  CAPTIONS_FILE_MAX_BYTES,
+  canRetryDownload,
+  downloadRefusal,
+  filmCaptionsPointer,
+  isFilmCaptionsOf,
+  vttCues,
+  vttToSrt,
+} from "@/lib/libraryDownload";
 
 /**
  * S4 G3: a film master has no editor export, so `?variant=captions` used to be
@@ -29,14 +38,33 @@ const PURGED_VTT = "abababab-2222-4222-8333-444444444444";
 
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>>,
-  failIds: new Set<string>(),
+  failIds: new Map<string, { message: string; code: string }>(),
+  exports: {} as Record<string, unknown>,
   selects: [] as string[],
+  /** Bytes asked of an opened file, and an errno the next open() of a captions file should fail with. */
+  readCalls: 0,
+  openErrno: null as string | null,
   rpc: vi.fn(),
   writes: vi.fn(),
   from: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
+// The route's only file reads go through open(); this counts them and can make an open fail like the disk would.
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const open: typeof actual.open = async (...args: Parameters<typeof actual.open>) => {
+    if (h.openErrno) throw Object.assign(new Error(h.openErrno), { code: h.openErrno });
+    const fh = await actual.open(...args);
+    const read = fh.read.bind(fh) as (...a: unknown[]) => unknown;
+    (fh as unknown as { read: unknown }).read = (...a: unknown[]) => {
+      h.readCalls++;
+      return read(...a);
+    };
+    return fh;
+  };
+  return { ...actual, default: { ...actual, open }, open };
+});
 vi.mock("@/lib/i18n/server", async () => {
   const { en } = await import("../lib/i18n/en");
   return { getDictionary: async () => ({ locale: "en", t: en }), getLocale: async () => "en" };
@@ -67,8 +95,13 @@ function table(name: string) {
     maybeSingle: async () => {
       if (name === "media_assets") {
         const id = String(filters.id);
-        if (h.failIds.has(id)) return { data: null, error: { message: "boom", code: "XX000" } };
+        const fail = h.failIds.get(id);
+        if (fail) return { data: null, error: fail };
         return { data: h.rows[id] ?? null, error: null };
+      }
+      if (name === "editor_exports") {
+        const c = h.exports[String(filters.asset_id)];
+        return { data: c === undefined ? null : c, error: null };
       }
       return { data: null, error: null };
     },
@@ -140,8 +173,8 @@ function caption(id: string, extra: Record<string, unknown> = {}, p: Record<stri
   };
 }
 
-function get(id = MASTER, headers: Record<string, string> = {}) {
-  return GET(new Request(`https://nightshift.test/api/library/${id}/download?variant=captions`, { headers }), {
+function get(id = MASTER, headers: Record<string, string> = {}, method = "GET") {
+  return GET(new Request(`https://nightshift.test/api/library/${id}/download?variant=captions`, { headers, method }), {
     params: Promise.resolve({ asset: id }),
   });
 }
@@ -160,13 +193,22 @@ beforeEach(() => {
     [BROKEN_VTT]: caption(BROKEN_VTT),
     [PURGED_VTT]: caption(PURGED_VTT),
   };
-  h.failIds = new Set();
+  h.failIds = new Map();
+  h.exports = {};
   h.selects = [];
+  h.readCalls = 0;
+  h.openErrno = null;
   h.rpc.mockReset();
   h.writes.mockReset();
   h.from.mockReset().mockImplementation((name: string) => table(name));
 });
-afterAll(() => rmSync(media, { recursive: true, force: true }));
+const MEDIA_DIR_BEFORE = process.env.NIGHTSHIFT_MEDIA_DIR;
+afterAll(() => {
+  // Other files in the same worker must not inherit this test's media dir.
+  if (MEDIA_DIR_BEFORE === undefined) delete process.env.NIGHTSHIFT_MEDIA_DIR;
+  else process.env.NIGHTSHIFT_MEDIA_DIR = MEDIA_DIR_BEFORE;
+  rmSync(media, { recursive: true, force: true });
+});
 
 describe("a film master's captions download", () => {
   it("is the film's captions file as an SRT attachment, renumbered, with decimal commas", async () => {
@@ -238,19 +280,128 @@ describe("a film master's captions download", () => {
     expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });
   });
 
-  it("a failed read of the captions row is 502 read_failed, never 'no captions'", async () => {
-    h.failIds.add(VTT);
+  it("a failed read of the captions row is 502 read_failed (worth another try), never 'no captions'", async () => {
+    h.failIds.set(VTT, { message: "boom", code: "XX000" });
     expect(await refusal(await get())).toEqual({ status: 502, body: { error: "read_failed" } });
+    expect(canRetryDownload(downloadRefusal(502, "read_failed"))).toBe(true);
   });
 
-  it("a malformed captions file is 502 read_failed with no partial body", async () => {
+  it("a captions-row read refused for the session is not reported as a server fault", async () => {
+    h.failIds.set(VTT, { message: "JWT expired", code: "PGRST303" });
+    expect(await refusal(await get())).toEqual({ status: 401, body: { error: "unauthorized" } });
+    h.failIds.set(VTT, { message: "permission denied", code: "42501" });
+    expect(await refusal(await get())).toEqual({ status: 403, body: { error: "forbidden" } });
+  });
+
+  it("a finished unpinned export beats the film's file: its SRT is served and the captions row is never read", async () => {
+    h.exports[MASTER] = { captions: { cues: [{ id: "e", start_s: 0, end_s: 1, text: "from the export" }] } };
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("1\n00:00:00,000 --> 00:00:01,000\nfrom the export\n");
+    expect(h.selects).toHaveLength(1);
+    expect(h.readCalls).toBe(0);
+  });
+
+  it("a caption row in another subtitle type (kind caption, application/x-subrip) is refused", async () => {
+    h.rows[VTT] = caption(VTT, { mime: "application/x-subrip" });
+    expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });
+  });
+
+  it("a caption row not written by film_assembly is refused (0257's rule)", async () => {
+    h.rows[VTT] = caption(VTT, {}, { tool: "upload" });
+    expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });
+  });
+
+  it("a master pointing at itself is no captions, and is not read twice", async () => {
+    h.rows[MASTER] = master(MASTER);
+    expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });
+    expect(h.selects).toHaveLength(1);
+  });
+
+  it("an empty org_id on both rows is not 'the same workspace'", async () => {
+    h.rows[MASTER] = master(VTT, { org_id: "" });
+    h.rows[VTT] = caption(VTT, { org_id: "" });
+    expect(await refusal(await get())).toEqual({ status: 404, body: { error: "no_captions" } });
+  });
+
+  it("an oversized file is refused from its size alone: no byte of it is read", async () => {
+    const BIG = "a1a1a1a1-2222-4222-8333-444444444444";
+    put(BIG, Buffer.concat([Buffer.from(FILM_VTT), Buffer.alloc(CAPTIONS_FILE_MAX_BYTES, 0x61)]));
+    h.rows[BIG] = caption(BIG);
+    h.rows[MASTER] = master(BIG);
+    expect(await refusal(await get())).toEqual({ status: 502, body: { error: "captions_unreadable" } });
+    expect(h.readCalls).toBe(0);
+  });
+
+  it("a directory where the file should be is 410 gone", async () => {
+    const DIR = "a2a2a2a2-2222-4222-8333-444444444444";
+    mkdirSync(join(media, DIR.slice(0, 2), DIR, "original"), { recursive: true });
+    h.rows[DIR] = caption(DIR);
+    h.rows[MASTER] = master(DIR);
+    expect(await refusal(await get())).toEqual({ status: 410, body: { error: "gone" } });
+  });
+
+  it("a FIFO where the file should be is 410 gone, and does not hang the request", async () => {
+    const FIFO = "a4a4a4a4-2222-4222-8333-444444444444";
+    const d = join(media, FIFO.slice(0, 2), FIFO);
+    mkdirSync(d, { recursive: true });
+    execFileSync("mkfifo", [join(d, "original")]);
+    h.rows[FIFO] = caption(FIFO);
+    h.rows[MASTER] = master(FIFO);
+    expect(await refusal(await get())).toEqual({ status: 410, body: { error: "gone" } });
+  });
+
+  it("a symlink in place of the file is not followed: captions_unreadable, even to a valid WebVTT", async () => {
+    const LINK = "a3a3a3a3-2222-4222-8333-444444444444";
+    const d = join(media, LINK.slice(0, 2), LINK);
+    mkdirSync(d, { recursive: true });
+    symlinkSync(join(media, VTT.slice(0, 2), VTT, "original"), join(d, "original"));
+    h.rows[LINK] = caption(LINK);
+    h.rows[MASTER] = master(LINK);
+    expect(await refusal(await get())).toEqual({ status: 502, body: { error: "captions_unreadable" } });
+    expect(h.readCalls).toBe(0);
+  });
+
+  it("a permission or I/O error is read_failed, never 'gone'", async () => {
+    for (const errno of ["EACCES", "EIO", "EMFILE"]) {
+      h.openErrno = errno;
+      expect(await refusal(await get())).toEqual({ status: 502, body: { error: "read_failed" } });
+    }
+    for (const errno of ["ENOENT", "ENOTDIR"]) {
+      h.openErrno = errno;
+      expect(await refusal(await get())).toEqual({ status: 410, body: { error: "gone" } });
+    }
+  });
+
+  it("HEAD on the captions variant answers like GET: the same status and headers", async () => {
+    const res = await get(MASTER, {}, "HEAD");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/x-subrip; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="film\.srt"/);
+    h.rows[MASTER] = master(BROKEN_VTT);
+    expect((await get(MASTER, {}, "HEAD")).status).toBe(502);
+  });
+
+  it("a malformed captions file is 502 captions_unreadable with no partial body, and offers no Try again", async () => {
     h.rows[MASTER] = master(BROKEN_VTT);
     const res = await get();
     expect(res.status).toBe(502);
     expect(res.headers.get("content-disposition")).toBeNull();
     const text = await res.text();
-    expect(JSON.parse(text)).toEqual({ error: "read_failed" });
+    expect(JSON.parse(text)).toEqual({ error: "captions_unreadable" });
     expect(text).not.toContain("The river");
+    const word = downloadRefusal(502, "captions_unreadable");
+    expect(word).toBe("captions_unreadable");
+    expect(canRetryDownload(word)).toBe(false);
+  });
+
+  it("a tab opened on a damaged file gets the sentence that names the fix", async () => {
+    h.rows[MASTER] = master(BROKEN_VTT);
+    const res = await get(MASTER, { "sec-fetch-mode": "navigate" });
+    expect(res.status).toBe(502);
+    const html = await res.text();
+    expect(html).toContain("Assemble the film again");
+    expect(html).not.toContain("Try again");
   });
 
   it("a captions row whose file was purged is 410 gone", async () => {
@@ -269,7 +420,7 @@ describe("WebVTT to SRT", () => {
 
   it("drops the header, NOTE, STYLE and REGION blocks, cue settings and voice tags; keeps <i>; renumbers", () => {
     const vtt = [
-      "﻿WEBVTT - a film",
+      "\ufeffWEBVTT - a film",
       "Kind: captions",
       "",
       "NOTE written by film_assembly",
@@ -299,6 +450,21 @@ describe("WebVTT to SRT", () => {
     expect(vttCues(new Uint8Array([0x57, 0x45, 0x42, 0x56, 0x54, 0x54, 0x0a, 0xff, 0xfe]))).toBeNull(); // not UTF-8
     expect(vttCues(enc("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\na\u0000b\n"))).toBeNull();
     expect(vttCues(new Uint8Array(2 * 1024 * 1024 + 1))).toBeNull();
+  });
+
+  it("a whitespace-only line inside a cue is cue text, not a cue boundary", () => {
+    const srt = vttToSrt(enc("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nhi\n \t\n00:00:05.000 --> 00:00:09.000\nX\n"));
+    expect(srt).toBe("1\n00:00:00,000 --> 00:00:01,000\nhi\n00:00:05.000 - -> 00:00:09.000\nX\n");
+  });
+
+  it("a cue glued to the header is refused, not silently dropped", () => {
+    expect(vttCues(enc("WEBVTT\n00:00:00.000 --> 00:00:01.000\nlost\n\n00:00:02.000 --> 00:00:03.000\nkept\n"))).toBeNull();
+  });
+
+  it("cues empty after their tags are dropped; a file of nothing but those is refused", () => {
+    const one = vttCues(enc("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Bob></v>\n\n00:00:02.000 --> 00:00:03.000\nyes\n"));
+    expect(one?.map((c) => c.text.trim())).toEqual(["yes"]);
+    expect(vttCues(enc("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Bob></v>\n\n00:00:02.000 --> 00:00:03.000\n<c.x>\u200b</c>\n"))).toBeNull();
   });
 
   it("a forged timing line inside a cue's text cannot become a second cue", () => {

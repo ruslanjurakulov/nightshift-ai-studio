@@ -127,12 +127,21 @@ export type DownloadRefusal =
   | "media_unavailable"
   | "no_captions"
   | "no_preview"
+  | "captions_unreadable"
   | "server"
   | "failed";
 
 export function downloadRefusal(status: number, error: unknown): DownloadRefusal {
   if (status === 401) return "unauthorized";
-  const known: readonly DownloadRefusal[] = ["not_found", "gone", "media_unavailable", "no_captions", "no_preview"];
+  const known: readonly DownloadRefusal[] = [
+    "not_found",
+    "gone",
+    "media_unavailable",
+    "no_captions",
+    "no_preview",
+    // A stored captions file that is damaged stays damaged: a word of its own, so no "Try again" is offered (rule 6).
+    "captions_unreadable",
+  ];
   if (typeof error === "string" && (known as readonly string[]).includes(error)) return error as DownloadRefusal;
   if (status === 404) return "not_found";
   if (status === 410) return "gone";
@@ -151,6 +160,17 @@ export function canRetryDownload(r: DownloadRefusal): boolean {
 /** The most a captions file may be (modules/media_library.py CAPTION_MAX_BYTES); a bigger one is not read. */
 export const CAPTIONS_FILE_MAX_BYTES = 2 * 1024 * 1024;
 
+/** A row's workspace and provenance, as read; the rest of the row is coerceAssets' business. */
+export function readOrgProvenance(row: unknown): { org_id: unknown; provenance: unknown } {
+  if (!row || typeof row !== "object") return { org_id: undefined, provenance: undefined };
+  const r = row as Record<string, unknown>;
+  return { org_id: r.org_id, provenance: r.provenance };
+}
+
+function objectOf(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
 /**
  * The id of the captions file a film master names in its provenance, or null.
  *
@@ -160,25 +180,24 @@ export const CAPTIONS_FILE_MAX_BYTES = 2 * 1024 * 1024;
  * nothing else ever reaches a path ("../../etc/passwd" is simply no captions).
  */
 export function filmCaptionsPointer(provenance: unknown): string | null {
-  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance)) return null;
-  return parseMediaId((provenance as Record<string, unknown>).captions_asset_id);
+  return parseMediaId(objectOf(provenance)?.captions_asset_id);
 }
 
 /**
  * Whether a captions row really is this master's captions file. The pointer is
- * data, so it is trusted only as far as the row it names agrees with it: a
- * caption in WebVTT, the master's own workspace, the same film segment and the
- * same cut, written as the film's captions. Otherwise a master's provenance
- * could hand out another film's (or, were RLS ever wrong, another workspace's)
- * subtitles under this film's name.
+ * data, so it is trusted only as far as the row it names agrees with it, by the
+ * rule the database applies to a film cut (0257): both written by
+ * film_assembly, a caption in WebVTT, the master's own workspace, the same film
+ * segment and the same cut, written as the film's captions. Otherwise a
+ * master's provenance could hand out another film's (or, were RLS ever wrong,
+ * another workspace's) subtitles under this film's name.
  */
 export function isFilmCaptionsOf(
   master: { org_id: unknown; provenance: unknown },
   captions: { org_id: unknown; kind: unknown; mime: unknown; provenance: unknown },
 ): boolean {
-  const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-  const mp = obj(master.provenance);
-  const cp = obj(captions.provenance);
+  const mp = objectOf(master.provenance);
+  const cp = objectOf(captions.provenance);
   if (!mp || !cp) return false;
   const seg = parseMediaId(mp.film_segment_id);
   const sha = typeof mp.cut_sha256 === "string" && /^[0-9a-f]{64}$/.test(mp.cut_sha256) ? mp.cut_sha256 : null;
@@ -188,6 +207,8 @@ export function isFilmCaptionsOf(
     typeof master.org_id === "string" &&
     master.org_id !== "" &&
     captions.org_id === master.org_id &&
+    mp.tool === "film_assembly" &&
+    cp.tool === "film_assembly" &&
     seg !== null &&
     cp.film_segment_id === seg &&
     sha !== null &&
@@ -213,9 +234,14 @@ function vttText(lines: string[]): string {
     .replace(VTT_TAG, "")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&nbsp;/g, "\u00a0")
     .replace(/&lrm;|&rlm;/g, "")
     .replace(/&amp;/g, "&");
+}
+
+/** Nothing a viewer could read: whitespace, control and format characters only (what buildSrt drops). */
+function isBlankText(text: string): boolean {
+  return text.replace(/[\s\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "") === "";
 }
 
 /**
@@ -228,22 +254,24 @@ export function vttCues(bytes: Uint8Array): Cue[] | null {
   if (bytes.byteLength === 0 || bytes.byteLength > CAPTIONS_FILE_MAX_BYTES) return null;
   let text: string;
   try {
+    // The decoder drops a leading byte order mark itself.
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     return null;
   }
   if (text.includes("\u0000")) return null;
-  const blocks = text
-    .replace(/^﻿/, "")
-    .replace(/\r\n?/g, "\n")
-    .split(/\n[ \t]*\n/);
+  // Blocks end at a truly empty line; a line of spaces inside a cue is cue text (which buildSrt drops).
+  const blocks = text.replace(/\r\n?/g, "\n").split(/\n\n+/);
   // The signature: "WEBVTT" alone or followed by a space or tab (W3C WebVTT, file structure).
   const header = blocks.shift() ?? "";
   if (!/^WEBVTT(?:[ \t][^\n]*)?(?:\n|$)/.test(header)) return null;
+  // A cue glued to the header (no blank line after it) would be dropped with the header: refuse instead.
+  if (header.includes("-->")) return null;
   const cues: Cue[] = [];
+  let timed = 0;
   for (const block of blocks) {
     const lines = block.split("\n");
-    while (lines.length && lines[0].trim() === "") lines.shift();
+    while (lines.length && lines[0] === "") lines.shift();
     if (lines.length === 0) continue;
     if (/^(?:NOTE|STYLE|REGION)(?:[ \t]|$)/.test(lines[0])) continue;
     // An optional identifier line, then the timing line.
@@ -255,9 +283,15 @@ export function vttCues(bytes: Uint8Array): Cue[] | null {
     const start = vttSeconds(m[1]);
     const end = vttSeconds(m[2]);
     if (start === null || end === null || !(end > start)) return null;
-    cues.push({ id: String(cues.length + 1), start_s: start, end_s: end, text: vttText(lines.slice(at + 1)) });
+    timed++;
+    const cueText = vttText(lines.slice(at + 1));
+    // A cue with nothing left to read is dropped, as buildSrt would drop it.
+    if (isBlankText(cueText)) continue;
+    cues.push({ id: String(cues.length + 1), start_s: start, end_s: end, text: cueText });
   }
-  return cues.length > 0 ? cues : null;
+  // No cue at all, or every cue dropped: there are no subtitles in this file to stand behind.
+  if (timed === 0 || cues.length === 0) return null;
+  return cues;
 }
 
 /** The captions file as SubRip (numbered from 1, decimal comma), or null when it is not one this route serves. */
@@ -267,3 +301,4 @@ export function vttToSrt(bytes: Uint8Array): string | null {
   const srt = buildSrt(cues);
   return srt === "" ? null : srt;
 }
+

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { open, stat, type FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { assetFilePath, mediaDir, mediaUrlSecret, parseRange, signedMediaPath } from "@/lib/server/media";
@@ -21,6 +21,7 @@ import {
   filmCaptionsPointer,
   isFilmCaptionsOf,
   parseDownloadVariant,
+  readOrgProvenance,
   previewVariantFor,
   vttToSrt,
 } from "@/lib/libraryDownload";
@@ -85,33 +86,36 @@ function subtitleAttachment(body: string, asset: MediaAsset, format: "srt" | "vt
  * The file's row is read under the same session as the master, so RLS answers
  * for its workspace and its deletion, and then it must agree with the master
  * (isFilmCaptionsOf). Anything short of that is "no captions", never another
- * file. A read that failed is read_failed, and a file that does not parse is
- * read_failed too: the whole file or nothing.
+ * file. A row read that failed is read_failed (asking again may work). A file
+ * that is oversized, not WebVTT or does not parse is captions_unreadable: it
+ * stays that way, so no "Try again" is offered, and no part of it is served.
  */
 async function filmCaptions(
   request: Request,
   supabase: NonNullable<Awaited<ReturnType<typeof createClient>>>,
   master: MediaAsset,
   masterRow: unknown,
-) {
-  const raw = (masterRow ?? {}) as { org_id?: unknown; provenance?: unknown };
-  const capId = filmCaptionsPointer(raw.provenance);
+): Promise<Response> {
+  const own = readOrgProvenance(masterRow);
+  const capId = filmCaptionsPointer(own.provenance);
   if (!capId || capId === master.id) return refuse(request, "no_captions", 404);
   const { data, error } = await supabase
     .from("media_assets")
     .select(`${MEDIA_ASSET_COLUMNS}, ${FILM_CAPTIONS_COLUMNS}`)
     .eq("id", capId)
     .maybeSingle();
-  if (error) return refuse(request, "read_failed", 502);
+  if (error) {
+    // An expired session is a sign-in, a refusal is a refusal: neither is a server fault (rule 6).
+    if (error.code === "PGRST301" || error.code === "PGRST303") return refuse(request, "unauthorized", 401);
+    const mapped = mapMediaError(error);
+    return mapped.error === "failed" ? refuse(request, "read_failed", 502) : refuse(request, mapped.error, mapped.status);
+  }
   const cap = coerceAssets(data ? [data] : [])[0];
-  const capRow = (data ?? {}) as { org_id?: unknown; provenance?: unknown };
+  const capRow = readOrgProvenance(data);
   if (
     !cap ||
     cap.id !== capId ||
-    !isFilmCaptionsOf(
-      { org_id: raw.org_id, provenance: raw.provenance },
-      { org_id: capRow.org_id, kind: cap.kind, mime: cap.mime, provenance: capRow.provenance },
-    )
+    !isFilmCaptionsOf(own, { org_id: capRow.org_id, kind: cap.kind, mime: cap.mime, provenance: capRow.provenance })
   )
     return refuse(request, "no_captions", 404);
 
@@ -119,26 +123,58 @@ async function filmCaptions(
   if (!dir) return refuse(request, "media_unavailable", 503);
   const file = assetFilePath(dir, cap.id, "original");
   if (!file) return refuse(request, "bad_request", 400);
-  let size: number;
-  try {
-    const s = await stat(file);
-    if (!s.isFile()) throw new Error("not a file");
-    size = s.size;
-  } catch {
-    // The row is live but the file was purged, or never written: the same answer the original gets.
-    return refuse(request, "gone", 410);
+  const read = await readCaptionsFile(file);
+  if (!read.ok) {
+    if (read.error === "gone") return refuse(request, "gone", 410);
+    return refuse(request, read.error, 502);
   }
-  // An oversized file is never read into memory: it is not one film_assembly wrote.
-  if (size > CAPTIONS_FILE_MAX_BYTES) return refuse(request, "read_failed", 502);
-  let bytes: Buffer;
-  try {
-    bytes = await readFile(file);
-  } catch {
-    return refuse(request, "read_failed", 502);
-  }
-  const srt = vttToSrt(bytes);
-  if (!srt) return refuse(request, "read_failed", 502);
+  const srt = vttToSrt(read.bytes);
+  if (!srt) return refuse(request, "captions_unreadable", 502);
   return subtitleAttachment(srt, master, "srt");
+}
+
+type CaptionsFileRead =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; error: "gone" | "captions_unreadable" | "read_failed" };
+
+/**
+ * The captions file's bytes, read through one descriptor: opened without
+ * following a symlink, checked with fstat on that same descriptor (so the file
+ * checked is the file read), and read into a fixed buffer one byte larger than
+ * the cap, so a file that grew after the check is still refused, never
+ * truncated. Only "it is not there" is gone; a permission or I/O error is a
+ * failed read, which asking again may fix.
+ */
+async function readCaptionsFile(file: string): Promise<CaptionsFileRead> {
+  let fh: FileHandle;
+  try {
+    // O_NONBLOCK: a FIFO planted in its place must not hang the request in open(); fstat then refuses it.
+    fh = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { ok: false, error: "gone" };
+    // film_assembly writes a regular file; a symlink in its place is not a captions file we can stand behind.
+    if (code === "ELOOP") return { ok: false, error: "captions_unreadable" };
+    return { ok: false, error: "read_failed" };
+  }
+  try {
+    const s = await fh.stat();
+    if (!s.isFile()) return { ok: false, error: "gone" };
+    if (s.size > CAPTIONS_FILE_MAX_BYTES) return { ok: false, error: "captions_unreadable" };
+    const buf = Buffer.alloc(CAPTIONS_FILE_MAX_BYTES + 1);
+    let n = 0;
+    while (n < buf.length) {
+      const { bytesRead } = await fh.read(buf, n, buf.length - n, n);
+      if (bytesRead === 0) break;
+      n += bytesRead;
+    }
+    if (n > CAPTIONS_FILE_MAX_BYTES) return { ok: false, error: "captions_unreadable" };
+    return { ok: true, bytes: buf.subarray(0, n) };
+  } catch {
+    return { ok: false, error: "read_failed" };
+  } finally {
+    await fh.close().catch(() => undefined);
+  }
 }
 
 /**

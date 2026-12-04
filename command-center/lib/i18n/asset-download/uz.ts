@@ -20,6 +20,7 @@ export const assetDownloadUz: AssetDownloadDictionary = {
     media_unavailable: "Fayllarni faqat oʻz serveridagi Nightshift ilovasi beradi. Faylni yuklab olish uchun Nightshiftni oʻsha yerda oching.",
     no_captions: "Bu eksportda subtitr yoʻq.",
     no_preview: "Bu faylning hali koʻrib chiqish nusxasi yoʻq.",
+    captions_unreadable: "Filmning subtitr fayli shikastlangan, uni oʻgirib boʻlmaydi. Yangisini olish uchun filmni qayta yigʻing.",
     server: "Server faylni hozir tayyorlay olmadi. Bir daqiqadan soʻng qayta urinib koʻring.",
     failed: "Yuklab olish boshlanmadi. Internetni tekshirib, qayta urinib koʻring.",
   },
