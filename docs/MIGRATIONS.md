@@ -3635,5 +3635,7 @@ To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_
   read the same way (a failed picture written with quantity 0 is unknown, never a measured $0). A delivered row written twice
   for one film call (#964's resume window) is not dropped by any reader: the only safe key needs `creative_jobs.payer` and
   `capability`, which the dashboards do not read. The owner's one-off, read-first cleanup is
-  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE under the same predicate;
-  the lab runs both, `tests/security/test_sec_operator_film_spend.py`).
+  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE of exactly the ids the
+  owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
+  deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
+  `tests/security/test_sec_breach_0263_provider_spend.py`).

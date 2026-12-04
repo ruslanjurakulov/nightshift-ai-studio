@@ -324,8 +324,11 @@ def test_the_owners_one_off_cleanup_lists_and_removes_only_a_second_delivered_ro
     assert job == str(job_kf) and dup_id != kept_id
     before = dict(db.su("select job_id::text, count(*) from public.creative_job_costs where job_id::text = any(%s) group by 1", [ours]))
 
+    # Step 2 deletes exactly the ids step 1 listed, pasted by the owner (and raises on any other paste).
+    paste = "ids bigint[] := '{}';"
+    assert delete.count(paste) == 1, delete
     with psycopg.connect(db.dsn, autocommit=False) as c:
-        c.execute(delete)
+        c.execute(delete.replace(paste, "ids bigint[] := '{%s}';" % dup_id))
         c.commit()
     after = dict(db.su("select job_id::text, count(*) from public.creative_job_costs where job_id::text = any(%s) group by 1", [ours]))
     assert after[str(job_kf)] == before[str(job_kf)] - 1 == 1

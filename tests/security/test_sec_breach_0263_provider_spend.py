@@ -260,6 +260,39 @@ def _oneoff_parts():
     return read, delete
 
 
+PASTE = "ids bigint[] := '{}';"
+
+
+def _paste(delete, ids):
+    assert delete.count(PASTE) == 1, delete
+    return delete.replace(PASTE, "ids bigint[] := '{%s}';" % ",".join(str(i) for i in ids))
+
+
+def test_the_oneoffs_delete_refuses_a_paste_that_is_not_exactly_the_second_copies(conn, sc):
+    """Sentinel B-obs2: step 2 once recomputed the predicate, so it deleted whatever was a candidate at that moment, not the
+    rows the owner read in step 1. It now deletes only pasted ids, and refuses (raising, so the transaction is rolled
+    back) an empty paste, an id pasted twice, or an id that is not a second copy now: a kept row, a failed call, another
+    job's row."""
+    _read, delete = _oneoff_parts()
+    org = sc.alice.org
+    with as_superuser(conn, commit=False) as su:
+        clip = _job(su, org, film=True)
+        kept = _cc(su, clip, org, "lab-op", qty=5, model="v1", at="09:00:00")
+        dup = _cc(su, clip, org, "lab-op", qty=5, model="v1", at="09:00:05")
+        failed = _cc(su, clip, org, "lab-op", qty=5, model="v1", source="failed_call", at="09:00:06")
+        for ids, words in (([], "no id pasted"), ([dup, dup], "pasted twice"), ([dup, kept], "1 of the 2"),
+                           ([failed], "0 of the 1")):
+            su.conn.execute("savepoint paste")
+            with pytest.raises(psycopg.errors.RaiseException, match=words):
+                su.conn.execute(_paste(delete, ids))
+            su.conn.execute("rollback to savepoint paste")
+            assert {r[0] for r in su.rows("select id from public.creative_job_costs where job_id = %s", [clip])} == {
+                kept, dup, failed}, ids
+        su.conn.execute(_paste(delete, [dup]))
+        left = {r[0] for r in su.rows("select id from public.creative_job_costs where job_id = %s", [clip])}
+    assert left == {kept, failed}
+
+
 def test_the_oneoff_lists_and_deletes_only_the_second_copy_of_one_film_call(conn, sc):
     read, delete = _oneoff_parts()
     org = sc.alice.org
@@ -287,10 +320,8 @@ def test_the_oneoff_lists_and_deletes_only_the_second_copy_of_one_film_call(conn
         ]
         listed = [r for r in su.rows(read) if r[2] in (clip, tts, credits, other)]
         assert [(r[0], r[1]) for r in listed] == [(dup, kept)], listed
-        stmt = "delete from public.creative_job_costs d using c where d.id = c.id and c.n > 1"
-        assert stmt in delete
-        # Only this test's jobs: the lab's scenario may hold film jobs of its own.
-        su.conn.execute(delete.replace(stmt, stmt + " and d.job_id in ('%s', '%s', '%s', '%s')" % (clip, tts, credits, other)))
+        # Step 2 deletes the ids pasted from step 1 and nothing else (only this test's: the lab may hold film jobs of its own).
+        su.conn.execute(_paste(delete, [dup]))
         left = {r[0] for r in su.rows("select id from public.creative_job_costs where job_id in (%s, %s, %s, %s)",
                                       [clip, tts, credits, other])}
         enabled = su.value("select tgenabled from pg_trigger where tgname = 'creative_job_costs_append_only'")
