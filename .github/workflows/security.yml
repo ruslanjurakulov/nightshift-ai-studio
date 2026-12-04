@@ -14,12 +14,10 @@ on:
       - "supabase/**"
       - "tests/security/**"
       - ".github/workflows/security.yml"
+  # Every main commit, unfiltered: deploy/require-green-ci.py waits for this run before Deploy web may ship the
+  # commit, and a filtered-out run would read as "did not run", never as "passed".
   push:
     branches: [main]
-    paths:
-      - "supabase/**"
-      - "tests/security/**"
-      - ".github/workflows/security.yml"
   workflow_dispatch:
 
 permissions:

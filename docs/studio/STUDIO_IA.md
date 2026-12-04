@@ -14,24 +14,15 @@ Library holds reusable source files and outputs. Projects opens editable work. T
 
 In Studio, the control beside New chat collapses the assistant and expands the canvas. The Nightshift AI button above the canvas opens the same conversation again, including an unsent draft or a reply still arriving.
 
-### What informed the grouping
-
-| Product | Publicly documented organization | Decision for Nightshift |
-| --- | --- | --- |
-| Runway | Home leads to tools, projects and assets. Projects can contain sessions, workflows and assets. [Runway navigation](https://help.runwayml.com/hc/en-us/articles/24298206897043-Navigating-Runway) | Give the creative workspace direct links to both projects and reusable media. |
-| Canva | The editor's project picker can find a person's designs and folders, including shared content. [Find designs and folders](https://www.canva.com/help/find-designs-and-folders/) | Keep Library and Projects reachable while working, within the selected workspace. |
-| YouTube Studio | A creator can use Ask Studio with channel context and drill into detailed performance and audience information. [Ask Studio](https://support.google.com/youtube/answer/16291691) · [Channel analytics](https://support.google.com/youtube/answer/9002587?hl=en) | Keep the assistant easy to open and let the Brain dashboard lead to channel research. |
-| vidIQ | The dashboard presents a performance overview alongside dedicated AI Coach and research tools. [Dashboard navigation](https://support.vidiq.com/en/articles/9820526-navigating-your-new-dashboard) | Give research a named entry once a channel is selected. |
-
-The comparison used public product documentation. The earlier canvas proposal follows below.
+The earlier canvas proposal follows below.
 
 Status: proposal, 2026-11-14. Prototype: the prototype (kept outside the repo) (one file, mock data).
 Screenshots: `research/studio-canvas/`. Builds on `research/film-design.md` ("2200": violet is the machine,
 amber is a person's mark, light only from real state, the dock never covers content), `docs/FILM_STUDIO.md`
 and migration `0166_films_core.sql`. The competitor benchmark (`studio-benchmark.md`) did not exist when this
 landed while this was being written and is folded in: §7a maps its 25 must-beat items onto the canvas. Also
-used: `studio-bench/` (Krea Nodes and Higgsfield Canvas help pages) and the buzzy.now ad frames
-(`buzzy/frame_01..18.png`).
+used: `studio-bench/` (the node and canvas help pages of Leaders B and A, letters as in
+`docs/design/S5_BENCHMARK.md`) and Leader D's ad frames (kept outside the repository).
 
 The owner's complaint: *"buni qara hammasi hozir har joyda ular bitta joyda umuman bir biriga aloqasi yo'qdek"*.
 Everything is in a different place, and nothing looks related to anything else.
@@ -95,7 +86,7 @@ shows that path. The autopilot's run (Pipeline) and its storyboard (Videos) are 
   | `recipe` | a saved workflow (0073) | the person; its steps are the nodes |
 
 - **Canvas and Timeline are two views of the same project.** Selecting a block on the timeline selects
-  the same node, and the same inspector opens. Toggling never reloads or loses the selection. (Buzzy
+  the same node, and the same inspector opens. Toggling never reloads or loses the selection. (Leader D
   shows canvas and timeline as separate screens; we keep them one object.)
 - **Edges are data, not drawing.** Every line is a stored input relation, as below. Drawing a line
   writes that relation, and it is free and rate-limited like any save. A line never starts a job.

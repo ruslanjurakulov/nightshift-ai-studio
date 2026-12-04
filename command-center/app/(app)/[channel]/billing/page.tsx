@@ -44,6 +44,8 @@ import {
   type TopupRow,
 } from "@/lib/billing";
 import { daysLeft, oldestRowMs, providerHistoryStart, utcDayStart } from "@/lib/stats";
+import { ownerAccess } from "@/lib/server/owner-analytics";
+import { HubLink } from "@/components/models-hub/HubLink";
 
 /** A day, and how far back the spend ledger is ever read for a top-up older than 90 days. */
 const DAY = 86_400_000;
@@ -198,7 +200,7 @@ export default async function BillingPage() {
             timed(
               supabase
                 .from("creative_job_costs")
-                .select("id,provider,vendor_model,unit,quantity,usd_estimate,recorded_at", from === 0 ? { count: "exact" } : undefined)
+                .select("id,provider,vendor_model,unit,quantity,usd_estimate,price_source,recorded_at", from === 0 ? { count: "exact" } : undefined)
                 .gte("recorded_at", sinceIso)
                 .order("recorded_at", { ascending: false })
                 .order("id", { ascending: false })
@@ -429,6 +431,8 @@ export default async function BillingPage() {
         </section>
       )}
       {costsFailed ? null : <UnitEconomicsCard ue={ue} scope={ueScope} unitLabels={ledgerUnitLabels(locale, "long")} />}
+      {/* The platform owner's way to every model with its vendor balance (the hub answers the 404 to anyone else). */}
+      {operatorView && (await ownerAccess()) === "owner" && <HubLink label={t.modelsHub.links.hub} />}
       {operatorView ? (
         <BillingBoard
           unitLabels={ledgerUnitLabels(locale, "measure")}
