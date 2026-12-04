@@ -199,7 +199,7 @@ export function Header({
   }
 
   return (
-    <header data-operator-topbar="" className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-bg)_78%,transparent)] px-[clamp(0.75rem,3vw,56px)] py-2 backdrop-blur-md sm:py-5">
+    <header data-operator-topbar="" className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-bg)_78%,transparent)] px-[clamp(0.75rem,3vw,56px)] py-2 sm:py-5">
       <div className="operator-topbar-row bar-measure flex items-center justify-between gap-x-2 sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
         <div className="operator-topbar-brand flex min-w-0 shrink-0 items-center gap-6 xl:gap-10">
           <Link

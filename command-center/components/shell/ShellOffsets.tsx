@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * Publishes the real height of the app's sticky top bar as `--ns-shell-h` on
@@ -11,15 +12,20 @@ import { useEffect } from "react";
  * shell's and is never removed by it.
  */
 export function ShellOffsets() {
+  const pathname = usePathname();
+
   useEffect(() => {
     const root = document.documentElement;
-    const header = document.querySelector<HTMLElement>("header.sticky");
+    const header = document.querySelector<HTMLElement>("header[data-customer-topbar], header[data-operator-topbar]");
     if (!header) return;
-    const customerTopbar = header.hasAttribute("data-customer-topbar");
+    const stickyAttribute = header.hasAttribute("data-customer-topbar")
+      ? "data-customer-topbar-sticky"
+      : "data-operator-topbar-sticky";
     const measure = () => {
       const height = Math.ceil(header.getBoundingClientRect().height);
-      const sticky = !customerTopbar || height <= window.innerHeight / 3;
-      if (customerTopbar) header.toggleAttribute("data-customer-topbar-sticky", sticky);
+      // Leave room to read and reach page actions when the header wraps or text is enlarged.
+      const sticky = height <= window.innerHeight / 3;
+      header.toggleAttribute(stickyAttribute, sticky);
       root.style.setProperty("--ns-shell-h", `${sticky ? height : 0}px`);
     };
     measure();
@@ -29,9 +35,9 @@ export function ShellOffsets() {
     return () => {
       observer?.disconnect();
       window.removeEventListener("resize", measure);
-      header.removeAttribute("data-customer-topbar-sticky");
+      header.removeAttribute(stickyAttribute);
       root.style.removeProperty("--ns-shell-h");
     };
-  }, []);
+  }, [pathname]);
   return null;
 }
