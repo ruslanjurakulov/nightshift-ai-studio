@@ -12,13 +12,16 @@
 --   render_jobs.result_held_at   for a held id only: the held row's exact held_at. A held id is reused by every run of a topic on
 --     the channel, so the time is what names THIS run's hold; a later hold or a promotion of that row makes the link expire (NULL,
 --     "not known"), never point at another cut.
---   render_jobs_primary_result_guard()  a browser insert must leave both empty; they are written once, by the worker that holds the
---     running job, together with the succeeded status, a result_slug, and a consistent (held id <=> held_at) pair.
+--   render_jobs_primary_result_guard()  an insert must leave both empty; they are written once, in the update that takes a running
+--     daily job to succeeded, with a result_slug, a non-null worker_id left unchanged, and a consistent (held id <=> held_at) pair.
+--     It does NOT prove which worker wrote them: the service key can write any row. Ownership is the worker's own PostgREST filter
+--     (tools/queue_worker.py: worker_id = me AND status = running), and a browser has no update grant on render_jobs at all.
 --   render_job_video_id(job)  0189's body replaced: the row whose id the worker recorded, in the job's own channel (so never another
 --     channel's or organization's video), with the recorded slug, long format, no parent (never the Short); an upload only for an
 --     upload id, the exact hold only for a held id. Anything else is NULL. Jobs that recorded only a slug (before this file) read
 --     NULL: a slug does not identify a run, and an unknown is not rendered as a guess.
--- NOT CHANGED: api_get_job, oauth_get_job and api_list_videos (0189's bodies call this helper), what a job, video or key may see,
+-- NOT CHANGED: api_get_job and oauth_get_job (0189's bodies, which call this helper; api_list_videos does not), what a job, video or
+--   key may see,
 --   every price, hold and capture, and every publish and privacy rule. Nothing here publishes or changes a video.
 --
 -- NUMBER. 0270, assigned by Atlas. Needs 0003 (video_format, parent_video_id), 0016 (held_at) and 0189 (result_slug, the helper).
@@ -55,7 +58,7 @@ begin
   end if;
   select md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')) into h
     from pg_proc p where p.oid = to_regprocedure('public.render_jobs_primary_result_guard()');
-  if h is not null and h <> '15c9e1543c2867fc83eb6cd901cd3787' then
+  if h is not null and h <> 'b69dda1fb7186cbe1cc310d3eb43b36f' then
     raise exception '0270 found render_jobs_primary_result_guard with a body that is not this file''s (md5 %): read the live body first', h;
   end if;
 end $$;
@@ -69,7 +72,9 @@ comment on column public.render_jobs.result_held_at is
   'For a held result_video_id only: the held row''s exact held_at, which names this run''s hold of a reusable held id (0270).';
 
 -- A foreign key cannot hold either lifecycle: an upload's id is acknowledged before its videos row is mirrored, and a held id is
--- re-used (and re-keyed on promotion) per topic. So the write itself is what is guarded.
+-- re-used (and re-keyed on promotion) per topic. So the write itself is what is guarded: its shape and its moment (the finish of a
+-- running daily job), not its author. worker_id = old.worker_id only says the finish does not re-assign the job; which worker may
+-- finish it is decided by the worker's PostgREST filter (worker_id = me AND status = running), not here.
 create or replace function public.render_jobs_primary_result_guard() returns trigger
   language plpgsql set search_path = public, pg_temp as $$
 begin
@@ -79,7 +84,7 @@ begin
     end if;
     if old.result_video_id is null and old.result_held_at is null
        and old.status = 'running' and new.status = 'succeeded'
-       and old.worker_id is not null and new.worker_id = old.worker_id
+       and new.worker_id is not null and new.worker_id = old.worker_id
        and new.kind = 'daily' and new.result_slug is not null
        and new.result_video_id ~ '^[A-Za-z0-9_-]{1,128}$'
        and ((new.result_video_id ~ '^run-[0-9a-f]{20}$') = (new.result_held_at is not null)) then
@@ -88,7 +93,7 @@ begin
   elsif new.result_video_id is null and new.result_held_at is null then
     return new;
   end if;
-  raise exception 'the primary render result is written once, by the worker that finishes the job' using errcode = '42501';
+  raise exception 'the primary render result is written once, when a running daily job succeeds' using errcode = '42501';
 end
 $$;
 

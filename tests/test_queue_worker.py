@@ -698,8 +698,9 @@ class QueueClientFilters(unittest.TestCase):
         self.assertEqual(kw["params"]["id"], "eq.5")
 
     def test_a_refused_receipt_never_keeps_a_charged_job_running(self):
-        # A 4xx on the finish (0270 not applied yet: PGRST204; a guard trigger: 42501 -> 403) is about the receipt, not the job.
-        # The worker sheds the video identity first, then the slug, and finishes. A 5xx is not a refusal: unknown, retried.
+        # A definite refusal of the receipt (0270 not applied yet: PGRST204; a guard trigger: 42501 -> 403; a check: 23514)
+        # is about the receipt, not the job: the worker sheds the video identity first, then the slug, and finishes.
+        # Anything else (5xx, 429, 408, an auth error with no such code) is unknown and retried with the full payload.
         result = {"result_slug": "topic", "result_video_id": "yt-primary", "result_held_at": None}
         missing = self.Resp(400, {"code": "PGRST204", "message": "Could not find the 'result_video_id' column"})
         guard = self.Resp(403, {"code": "42501", "message": "result_slug is written once"})
@@ -708,6 +709,13 @@ class QueueClientFilters(unittest.TestCase):
             ("columns missing", [missing, ok], True, [set(result), {"result_slug"}]),
             ("slug guard too", [guard, guard, ok], True, [set(result), {"result_slug"}, set()]),
             ("server error", [self.Resp(503, {"message": "service unavailable"})], None, [set(result)]),
+            # Rate limited, timed out, or an auth error without a refusal code: not about the receipt. Unknown (None), so
+            # _with_retries resends the whole payload, receipt and slug included.
+            ("rate limited", [self.Resp(429, {"message": "too many requests"})], None, [set(result)]),
+            ("timed out", [self.Resp(408, {"message": "timeout"})], None, [set(result)]),
+            ("auth, no code", [self.Resp(403, {"message": "forbidden"})], None, [set(result)]),
+            ("check constraint", [self.Resp(400, {"code": "23514", "message": "check"}), ok], True,
+             [set(result), {"result_slug"}]),
         ):
             with self.subTest(label):
                 session = self.Session(ok)

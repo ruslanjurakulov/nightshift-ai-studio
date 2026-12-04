@@ -224,6 +224,8 @@ def write_primary_result(slug: str, video_path, video_id: str, *, held_at: Optio
 
 
 def _write_result(receipt: dict) -> None:
+    """Replace the receipt atomically. Never raises: main.py calls this unguarded right after a successful upload or
+    hold, and an exception there would fail a run whose video already exists. A failed write only loses the receipt."""
     from modules.run_request import RESULT_FILE_ENV  # noqa: PLC0415
 
     target = os.environ.get(RESULT_FILE_ENV, "").strip()
@@ -234,17 +236,17 @@ def _write_result(receipt: dict) -> None:
     temp = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=Path(target).parent,
-                                         delete=False) as f:
+                                         prefix=".run_result_", suffix=".tmp", delete=False) as f:
             temp = f.name
             json.dump(receipt, f)
         os.replace(temp, target)
-    except OSError as e:
+    except Exception as e:
         logger.warning("Could not write the run result (%s: %s) — continuing", type(e).__name__, e)
     finally:
         if temp is not None:
             try:
                 Path(temp).unlink(missing_ok=True)
-            except OSError:
+            except Exception:
                 pass
 
 

@@ -288,6 +288,12 @@ def format_error(header: str, tail: Iterable[str], secrets: Iterable[str],
 
 # ── the queue (PostgREST, service key) ──────────────────────────────────────
 
+# The error codes that mean "this row will never take these receipt columns", as opposed to "try again": PostgREST's
+# unknown column (PGRST204), Postgres's undefined column (42703), a guard trigger's refusal (42501) and a check
+# constraint (23514, render_jobs_result_slug_check).
+RECEIPT_REFUSALS = frozenset({"PGRST204", "42703", "42501", "23514"})
+
+
 class QueueClient:
     """``render_jobs`` over Supabase's REST API with the service key.
 
@@ -345,11 +351,13 @@ class QueueClient:
             return None
         if r.status_code >= 300:
             # The result columns are bookkeeping; the terminal status is not. A finish that carries them can be refused
-            # for a reason that has nothing to do with the job: a worker deployed ahead of 0270 (PGRST204, no such
-            # column), or a guard trigger (0189 result_slug written once, 0270 write-once receipt). Left as a failed
-            # update, the job would stay "running" after its credits were captured, be re-queued, and refuse the same
-            # write again on every attempt. So shed the identity and finish: the job reads video_id NULL, "not known".
-            if 400 <= r.status_code < 500:
+            # for a reason that has nothing to do with the job: a worker deployed ahead of 0270 (PGRST204 / 42703, no such
+            # column), or a guard (0189 result_slug written once, 0270 write-once receipt: 42501; a check: 23514). Left as a
+            # failed update, the job would stay "running" after its credits were captured, be re-queued, and refuse the
+            # same write again on every attempt. So shed the identity and finish: the job reads video_id NULL, "not known".
+            # Only those definite refusals: a 429, a 408 or an auth error is not about the receipt, and answers "unknown"
+            # (None) so _with_retries resends the FULL payload after its backoff instead of dropping a good receipt.
+            if 400 <= r.status_code < 500 and self._refusal_code(r) in RECEIPT_REFUSALS:
                 shed = (("result_video_id", "result_held_at") if any(k in values for k in ("result_video_id", "result_held_at"))
                         else ("result_slug",) if "result_slug" in values else ())
                 if shed:
@@ -359,6 +367,15 @@ class QueueClient:
             logger.warning("job %s: update failed: HTTP %s", job_id, r.status_code)
             return None
         return bool(r.json())
+
+    @staticmethod
+    def _refusal_code(r) -> str:
+        """The PostgREST / Postgres error code of a refused write, or "" when the body carries none."""
+        try:
+            body = r.json()
+        except ValueError:
+            return ""
+        return str(body.get("code") or "") if isinstance(body, dict) else ""
 
     def heartbeat(self, job_id: int, worker_id: str) -> Optional[bool]:
         return self._patch_mine(job_id, worker_id, {"heartbeat_at": _now()})

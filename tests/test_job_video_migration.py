@@ -64,10 +64,6 @@ class Migration0189(unittest.TestCase):
             self.assertEqual(definition(RB, name), latest(name)[1], name)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 M270 = (MIG / "0270_render_job_primary_video.sql").read_text(encoding="utf-8")
 RB270 = (ROOT / "docs" / "sql" / "rollback_0270_render_job_primary_video.sql").read_text(encoding="utf-8")
 
@@ -107,3 +103,7 @@ class Migration0270(unittest.TestCase):
 
     def test_it_ends_with_a_verify_block(self):
         self.assertIn("-- Verify (every column should read true):", M270.split("revoke all on function", 1)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

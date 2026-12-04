@@ -135,6 +135,10 @@ GOOGLE_OAUTH_CLIENT_SECRET=
 
 # Worker sozlamalari (ixtiyoriy)
 # NIGHTSHIFT_WORKER_ID=vps-1
+#   Must be unique per worker PROCESS, not per machine. Unset, it defaults to <hostname>-<pid>, which is.
+#   A shared constant lets a stalled process and its replacement both own the same job (every write is
+#   filtered on worker_id) and share its result file (.run_result_<job>.json, the receipt that decides the
+#   charge and the job's video id). Set it only to give one process a fixed, distinct name.
 # WORKER_POLL_SECONDS=15
 # WORKER_STALE_MINUTES=10
 # WORKER_STOP_GRACE_SECONDS=3300

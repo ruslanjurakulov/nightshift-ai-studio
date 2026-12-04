@@ -3619,3 +3619,5 @@ neither 0189's nor its own.
   result columns is refused, it finishes the job without them (no video id). The SQL can stay if the worker is rolled back.
 - **Undo.** `docs/sql/rollback_0270_render_job_primary_video.sql` (owner-applied): 0189's `render_job_video_id` back verbatim and
   the write guard dropped; both columns and their values stay.
+- **Order.** Roll back 0270 before 0189, never the other way round: 0189's own drift check accepts only its own
+  `render_job_video_id` body, so 0189 cannot be replayed (or rolled back cleanly) over 0270. Re-apply 0270 after any replay of 0189.
