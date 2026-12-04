@@ -231,6 +231,17 @@ describe("the owner's phone header", () => {
     expect(screen.queryByRole("button", { name: en.nav.menu })).toBeNull();
   });
 
+  it("opens the command palette from the operator's search button and keeps its opener focused", () => {
+    header();
+    const opened = vi.fn();
+    window.addEventListener("chronos:palette-open", opened, { once: true });
+    const search = screen.getByRole("button", { name: en.ops.palettePlaceholder });
+    expect(search.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(search);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(search);
+  });
+
   it("opens a sheet with the FULL names, and picking a channel keeps the screen", () => {
     pathname = "/chronos/billing";
     header();

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import "./shell/studio-appbar.css";
+import "./shell/operator-topbar.css";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { PROJECTS, titleKey } from "@/lib/navigation";
@@ -177,12 +178,9 @@ export function Header({
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-bg)_78%,transparent)] px-[clamp(0.75rem,3vw,56px)] py-2 backdrop-blur-md sm:py-5">
-      {/* One row on a phone, as the customer's bar is: the mark, ONE workspace picker (organization above
-          channel, full names in its sheet), the bell and the account. Navigation is the bottom bar
-          (SideNav), not a second row. From `sm` the bar is the desktop one, wrapping as it always did. */}
-      <div className="bar-measure flex items-center justify-between gap-x-2 sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
-        <div className="flex min-w-0 shrink-0 items-center gap-6 xl:gap-10">
+    <header data-operator-topbar="" className="sticky top-0 z-30 border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-bg)_78%,transparent)] px-[clamp(0.75rem,3vw,56px)] py-2 backdrop-blur-md sm:py-5">
+      <div className="operator-topbar-row bar-measure flex items-center justify-between gap-x-2 sm:flex-wrap sm:gap-x-6 sm:gap-y-3">
+        <div className="operator-topbar-brand flex min-w-0 shrink-0 items-center gap-6 xl:gap-10">
           <Link
             href={path("/command-center")}
             aria-label={t.brand.name}
@@ -197,31 +195,33 @@ export function Header({
           </Link>
         </div>
 
-        {/* Below `sm` the bar keeps only what a phone needs every minute: the workspace, the bell and the
-            account. Credits, language and theme move into the account menu (which shows them anyway), and the
-            ⌘K search has no keyboard on a phone. The wrappers are `contents` from `sm` up, so the desktop bar
-            is unchanged. They are spans rather than a `hidden` class on the control because `.btn-sky` sets
-            its own display, which beats the utility. */}
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none sm:flex-nowrap sm:gap-3">
-          <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
+        {(orgs.length >= 2 || channels.length >= 2) && (
+          <div className="operator-topbar-context min-w-0 sm:hidden">
+            <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
+          </div>
+        )}
+        <div className="operator-topbar-actions flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none sm:flex-nowrap sm:gap-3">
           <span className="hidden sm:contents">
             <OrgSwitcher orgs={orgs} currentId={currentOrgId} />
             <CreditBalanceChip account={account} />
             <ChannelSwitcher channels={channels} selection={selection} />
-            <button
-              type="button"
-              onClick={openPalette}
-              aria-label={t.ops.palettePlaceholder}
-              className="btn-sky is-quiet pill h-10 gap-2 px-3.5"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <span className="tnum pill border border-[var(--color-border)] px-1.5 text-xs">⌘K</span>
-            </button>
           </span>
-          <NotificationsCenter scope={scope} />
+          <button
+            type="button"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              openPalette();
+            }}
+            aria-label={t.ops.palettePlaceholder}
+            aria-haspopup="dialog"
+            className="operator-topbar-search btn-sky is-quiet pill h-10 gap-2 px-3.5"
+          >
+            <Search aria-hidden className="size-4" strokeWidth={2} />
+            <span className="tnum pill hidden border border-[var(--color-border)] px-1.5 text-xs sm:inline">⌘K</span>
+          </button>
+          <div className="operator-topbar-notifications contents">
+            <NotificationsCenter scope={scope} />
+          </div>
           <span className="hidden sm:contents">
             <LanguageSelector />
             <ThemeToggle />
@@ -229,7 +229,9 @@ export function Header({
               <ViewModeToggle showLabel compact />
             </span>
           </span>
-          <AccountMenu email={email} avatarV={avatarV} />
+          <div className="operator-topbar-account contents">
+            <AccountMenu email={email} avatarV={avatarV} />
+          </div>
         </div>
       </div>
     </header>
