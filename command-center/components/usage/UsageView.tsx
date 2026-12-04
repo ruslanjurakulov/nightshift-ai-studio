@@ -95,9 +95,7 @@ function withFigure(template: string, n: number, locale: string, unit: string) {
   return (
     <>
       {before}
-      <span className="t-figure">
-        <Timecode value={n} locale={locale} />
-      </span>
+      <Timecode value={n} locale={locale} className="t-figure" wrapGroups />
       {after}
     </>
   );
@@ -108,6 +106,29 @@ function unitOf(n: number, locale: string, forms: Parameters<typeof pluralForm>[
 }
 
 // ── plan credits ─────────────────────────────────────────────────────────────
+
+function PlanHeading({ id, title, lead, name, status, pastDue }: {
+  id: string;
+  title: string;
+  lead: string;
+  name: string;
+  status?: string;
+  pastDue?: boolean;
+}) {
+  const chipClass = "min-w-0 max-w-full py-1 [&>span]:whitespace-normal [&>span]:[overflow-wrap:anywhere]";
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 grow basis-56 flex-col gap-1.5">
+        <h2 id={id} className="t-section [overflow-wrap:anywhere]">{title}</h2>
+        <p className="text-sm font-light text-[var(--color-muted)]">{lead}</p>
+      </div>
+      <div className="flex min-w-0 max-w-full flex-wrap items-start gap-1.5 sm:justify-end">
+        <Chip plain tone="lit" className={chipClass}>{name}</Chip>
+        {status && <Chip plain tone={pastDue ? "warn" : undefined} className={chipClass}>{status}</Chip>}
+      </div>
+    </div>
+  );
+}
 
 function PlanCredits({ summary, allowance, nowMs, canChange }: {
   summary: UsageSummary;
@@ -120,29 +141,18 @@ function PlanCredits({ summary, allowance, nowMs, canChange }: {
   const forms = t.shell.creditUnit;
   const titleId = useId();
   const day = useDay();
-  const planName = summary.plan?.name ?? t.common.unknown;
-  const status = summary.subscription ? t.plans.status[summary.subscription.status] : null;
+  const status = summary.subscription?.status;
 
   return (
     <section id="plan" className="panel ns-desk flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id={titleId} className="t-section">
-            {u.plan.title}
-          </h2>
-          <p className="text-sm font-light text-[var(--color-muted)]">{u.plan.lead}</p>
-        </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <Chip plain tone="lit">
-            {planName}
-          </Chip>
-          {status && summary.subscription?.status !== "active" && (
-            <Chip plain tone={summary.subscription?.status === "past_due" ? "warn" : undefined}>
-              {status}
-            </Chip>
-          )}
-        </div>
-      </div>
+      <PlanHeading
+        id={titleId}
+        title={u.plan.title}
+        lead={u.plan.lead}
+        name={summary.plan?.name ?? t.common.unknown}
+        status={status && status !== "active" ? t.plans.status[status] : undefined}
+        pastDue={status === "past_due"}
+      />
 
       {allowance.kind === "period" && <Period summary={summary} allowance={allowance} nowMs={nowMs} canChange={canChange} />}
 
@@ -228,8 +238,8 @@ function Period({
           valueText={`${fmt(u.plan.usedPercent, { pct })}: ${fmt(u.plan.usedOf, { used, total, unit: unitOf(allowance.granted, locale, forms) })}`}
         />
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-          <span>
-            <Timecode value={allowance.spent} locale={locale} /> / <Timecode value={allowance.granted} locale={locale} />{" "}
+          <span className="min-w-0">
+            <Timecode value={allowance.spent} locale={locale} wrapGroups /> / <Timecode value={allowance.granted} locale={locale} wrapGroups />{" "}
             <span className="text-[var(--color-muted)]">{unitOf(allowance.granted, locale, forms)}</span>
           </span>
           <span className="text-[var(--color-muted)]">
@@ -339,20 +349,10 @@ function FreePlan({ summary, gaps, canUpgrade }: { summary: UsageSummary; gaps: 
   };
   return (
     <section id="plan" className="panel ns-desk flex scroll-mt-7 flex-col gap-5" aria-labelledby={titleId}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 id={titleId} className="t-section">
-            {u.free.title}
-          </h2>
-          <p className="text-sm font-light text-[var(--color-muted)]">{u.free.lead}</p>
-        </div>
-        <Chip plain tone="lit" className="shrink-0">
-          {summary.plan?.name ?? t.common.unknown}
-        </Chip>
-      </div>
+      <PlanHeading id={titleId} title={u.free.title} lead={u.free.lead} name={summary.plan?.name ?? t.common.unknown} />
       <div className="flex flex-col gap-1">
         {left > 0 ? (
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-[15px]" data-free-left>
+          <p className="min-w-0 text-[15px]" data-free-left>
             {withFigure(u.free.left, left, locale, unitOf(left, locale, t.shell.creditUnit))}
           </p>
         ) : (
@@ -520,8 +520,8 @@ function ExtraCredits({
       <dl className="flex flex-col gap-1 rounded-[var(--ns-r-key)] border border-[var(--color-border)] p-4">
         <dt className="text-xs text-[var(--color-muted)]">{u.extra.balance}</dt>
         <dd className="flex flex-wrap items-baseline gap-x-2">
-          <span className="t-figure" data-extra-balance>
-            <Timecode value={extra} locale={locale} />
+          <span className="t-figure min-w-0 max-w-full" data-extra-balance>
+            <Timecode value={extra} locale={locale} wrapGroups />
           </span>
           <span className="text-sm text-[var(--color-muted)]">{unitOf(extra, locale, forms)}</span>
         </dd>

@@ -192,6 +192,16 @@ describe("what the page offers", () => {
     expect(meters[0].getAttribute("aria-valuetext")).toContain("62%");
     expect(meters[0].getAttribute("aria-valuetext")).toContain("1,240");
   });
+
+  it("lets a large extra balance wrap while keeping its final credit group and decimals together", () => {
+    const { container } = view("en", {
+      summary: summary({ extra_credits: { available: 110246864.27, soonest_expiry: null } }),
+    });
+    const figure = container.querySelector("[data-extra-balance] .ns-tc");
+    expect(figure?.textContent).toBe("110,246,864.27");
+    expect(figure?.querySelectorAll("wbr")).toHaveLength(2);
+    expect(figure?.querySelector(".whitespace-nowrap:last-child")?.textContent).toBe("864.27");
+  });
 });
 
 describe.each(["en", "ru", "uz"] as const)("in %s", (locale) => {
