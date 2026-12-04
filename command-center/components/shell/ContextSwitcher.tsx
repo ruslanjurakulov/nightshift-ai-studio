@@ -27,11 +27,13 @@ export function ContextSwitcher({
   currentOrgId,
   channels,
   selection,
+  panelClassName,
 }: {
   orgs: OrgSummary[];
   currentOrgId: string | null;
   channels: ChannelRow[];
   selection: ChannelSelection;
+  panelClassName?: string;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -122,7 +124,7 @@ export function ContextSwitcher({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className="sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none"
+            className={`sheet-enter absolute inset-x-0 bottom-0 flex max-h-[80dvh] flex-col gap-4 overflow-y-auto rounded-t-2xl border border-[var(--color-border)] bg-[var(--color-panel)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] outline-none ${panelClassName ?? ""}`}
           >
             <div className="flex items-center justify-between gap-3">
               <h2 id={titleId} className="min-w-0 text-base font-semibold text-[var(--color-fg)]">

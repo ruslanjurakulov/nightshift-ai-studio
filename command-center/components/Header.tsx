@@ -197,7 +197,13 @@ export function Header({
 
         {(orgs.length >= 2 || channels.length >= 2) && (
           <div className="operator-topbar-context min-w-0 sm:hidden">
-            <ContextSwitcher orgs={orgs} currentOrgId={currentOrgId} channels={channels} selection={selection} />
+            <ContextSwitcher
+              orgs={orgs}
+              currentOrgId={currentOrgId}
+              channels={channels}
+              selection={selection}
+              panelClassName="operator-topbar-context-sheet"
+            />
           </div>
         )}
         <div className="operator-topbar-actions flex min-w-0 flex-1 items-center justify-end gap-2 sm:flex-none sm:flex-nowrap sm:gap-3">
