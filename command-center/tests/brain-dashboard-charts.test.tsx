@@ -32,6 +32,20 @@ const facts = coerceFacts({
   },
 })!;
 
+describe("Brain overview credit metric", () => {
+  it.each([
+    ["en", "Spendable credits", 0, "0"],
+    ["ru", "Доступные для трат кредиты", null, "неизвестно"],
+    ["uz", "Sarflash mumkin boʻlgan kreditlar", "exempt", "Kredit yechilmaydi"],
+  ] as const)("identifies the spendable amount and its state in %s", (locale, label, spendable, expected) => {
+    render(<I18nProvider locale={locale}>
+      <BrainOverview facts={{ ...facts, spendable }} channel={{ state: "not_connected", channelId: "channel", fetchedAt: null, remedy: null }} />
+    </I18nProvider>);
+    const term = screen.getByText(label, { selector: "dt" });
+    expect(term.nextElementSibling?.textContent).toBe(expected);
+  });
+});
+
 describe("Brain charts use measured amounts", () => {
   it("labels the recent upload ranking and leaves an unmeasured view count out of the bars", () => {
     const channel = coerceChannel("science", {
