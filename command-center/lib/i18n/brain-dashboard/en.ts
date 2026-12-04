@@ -137,6 +137,7 @@ export const brainDashEn = {
     title: "Continue a Studio project",
     untitled: "Untitled project",
     openStoryboard: "Open storyboard",
+    browse: "Browse Studio projects",
     openLive: "Open Live",
     empty: "No active Studio project in this selection.",
     failed: "Could not read the active Studio project.",

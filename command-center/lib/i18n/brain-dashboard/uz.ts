@@ -133,6 +133,7 @@ export const brainDashUz: BrainDashDictionary = {
     title: "Studio loyihasini davom ettirish",
     untitled: "Nomsiz loyiha",
     openStoryboard: "Sahnalarni ochish",
+    browse: "Studio loyihalarini ko‘rish",
     openLive: "Jonli jarayonni ochish",
     empty: "Bu tanlovda faol Studio loyihasi yoʻq.",
     failed: "Faol Studio loyihasini oʻqib boʻlmadi.",

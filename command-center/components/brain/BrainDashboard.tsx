@@ -516,8 +516,16 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
     );
   } else if (read.state === "failed") {
     body = <StateBlock tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{c.failed}</StateBlock>;
+  } else if (read.state === "empty") {
+    body = (
+      <StateBlock compact actions={
+        <Link className="btn-quiet min-h-11 text-sm no-underline" href={path("/studio?shelf=projects")}>{c.browse}</Link>
+      }>
+        {c.empty}
+      </StateBlock>
+    );
   } else {
-    body = <p className="m-0 text-sm text-[var(--color-muted)]">{read.state === "empty" ? c.empty : c.unavailable}</p>;
+    body = <p className="m-0 text-sm text-[var(--color-muted)]">{c.unavailable}</p>;
   }
 
   return (
@@ -690,8 +698,8 @@ export function BrainDashboard({
       <BrainOverview facts={facts} channel={displayedChannel} channelStale={channelStale} />
       <div className="brain-layout">
         <div className="brain-stack">
-          {facts ? <><BrainActivity facts={facts} videoHrefs={videoHrefs} /><ProjectsCard facts={facts} videoHrefs={videoHrefs} /></> : factsState}
           {activeProject}
+          {facts ? <><BrainActivity facts={facts} videoHrefs={videoHrefs} /><ProjectsCard facts={facts} videoHrefs={videoHrefs} /></> : factsState}
         </div>
         <div className="brain-stack">
           <ChannelCard read={displayedChannel} now={now} canRefresh={canRefresh} researchHref={researchHref} readInterrupted={channelStale} />
