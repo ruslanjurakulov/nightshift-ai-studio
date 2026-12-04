@@ -266,4 +266,6 @@
 .lv-recovery .cv-kbtn { height: auto; min-height: 44px; white-space: normal; }
 .lv-recovery a { text-decoration: underline; }
 .lv-recovery-links { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-inline-start: 4px; }
-.lv-recovery-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.lv-recovery-links a, .lv-recovery a.lv-recovery-link { display: inline-flex; align-items: center; min-height: 44px; }
+.lv-recovery-alert, .lv-recovery-status { display: grid; gap: 8px; }
+.lv-recovery-alert:focus, .lv-recovery-status:focus { outline: 2px solid var(--focus, currentColor); outline-offset: 2px; }

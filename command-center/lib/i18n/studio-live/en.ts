@@ -113,7 +113,7 @@ export const studioLiveEn = {
     credits: "Add credits",
     reasons: {
       failed: "Recovery couldn’t be confirmed. Check the live project and try again.",
-      forbidden: "Ask a workspace owner or admin member to recover this project.",
+      forbidden: "Ask a workspace owner or admin to recover this project.",
       film_not_resumable: "This project can no longer be resumed. Refresh the live view for its current status.",
       nothing_to_resume: "There is no remaining work to resume for this project.",
       assembly_not_retryable: "This assembly can’t be retried with the same takes. Make a new project from this storyboard: open the storyboard, then start a new project with its scenes.",
@@ -192,7 +192,7 @@ export const studioLiveEn = {
       remedyAgain: "Start the project again.",
       remedyOurs: "This is on our side, not yours. Starting again now would fail the same way.",
       remedyPanel: "Check whether it can be retried in “Recover paused project” on this page.",
-      remedyAskAdmin: "A workspace owner or admin can check whether this project can be recovered.",
+      remedyAskAdmin: "Only a workspace owner or admin can recover this project. If you are one, open this project’s workspace and reload this page; otherwise ask one of them.",
     },
     master: {
       name: "Final video",

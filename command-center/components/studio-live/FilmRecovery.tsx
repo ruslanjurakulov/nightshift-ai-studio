@@ -30,7 +30,7 @@ const SETTLED_AFTER_REPLAY = new Set(["film_not_resumable", "film_changed", "not
  * Refusals no retry of this film can cure. 0215's remedy is a new film from the storyboard, so the panel links to both halves of
  * that (this storyboard, and the Projects shelf with its New project key) instead of a support route the app does not have.
  */
-const NEW_FILM_REMEDY = new Set(["assembly_not_retryable", "regional_recovery_unavailable"]);
+const NEW_FILM_REMEDY = new Set(["assembly_not_retryable", "regional_recovery_unavailable", "country_blocked"]);
 
 function savedReceipt(key: string): RecoveryReceipt | null {
   try {
@@ -93,12 +93,26 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
   const busy = useRef(false);
   const mounted = useRef(false);
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  // Focus follows the person's own presses only: a panel restored from storage on load must not take focus from the page.
+  const acted = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
-    if (stage.at === "quoted" && stage.quote.startable) confirmButton.current?.focus();
+    if (!acted.current) return;
+    // The key that was pressed is often removed or replaced by this stage; without a target, focus falls to <body> (Pixel M1).
+    const target =
+      stage.at === "quoted" ? (stage.quote.startable ? confirmButton.current : statusRef.current)
+      : stage.at === "idle" ? (stage.error ? alertRef.current : checkButton.current)
+      : stage.at === "unknown" ? retryButton.current
+      : stage.at === "starting" || stage.at === "queued" ? statusRef.current
+      : null;
+    target?.focus();
   }, [stage]);
   const reason = (word: string) => {
     if (Object.prototype.hasOwnProperty.call(c.reasons, word)) return c.reasons[word];
@@ -108,6 +122,7 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
 
   async function getQuote() {
     if (busy.current || stale) return;
+    acted.current = true;
     busy.current = true;
     setStage({ at: "quoting" });
     const result = await submit(film.id, "quote", { version: film.version });
@@ -121,6 +136,7 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
 
   async function send(receipt: RecoveryReceipt, retry: boolean) {
     if (busy.current || stale) return;
+    acted.current = true;
     busy.current = true;
     writeReceipt(key, receipt);
     setStage({ at: "starting" });
@@ -158,38 +174,50 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
   );
   const login = () => `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 
+  const links = (word: string) => (
+    <>
+      {word === "session_expired" ? <Link className="lv-recovery-link" href={typeof window === "undefined" ? "/login" : login()}>{t.studioLive.signIn}</Link> : null}
+      {word === "insufficient_credits" ? <Link className="lv-recovery-link" href={path("/billing")}>{c.credits}</Link> : null}
+      {NEW_FILM_REMEDY.has(word) ? newFilmLinks : null}
+    </>
+  );
+  const quoting = stage.at === "quoting";
+
   return (
     <section className="lv-recovery" aria-labelledby={headingId} data-testid="live-film-recovery">
       <h2 id={headingId}>{c.heading}</h2>
       {stage.at === "idle" || stage.at === "quoting" ? <p>{c.intro}</p> : null}
-      {error ? (
-        <p role="alert">
-          {reason(error)}{" "}
-          {error === "session_expired" ? <Link href={typeof window === "undefined" ? "/login" : login()}>{t.studioLive.signIn}</Link> : null}
-          {error === "insufficient_credits" ? <Link href={path("/billing")}>{c.credits}</Link> : null}
-          {NEW_FILM_REMEDY.has(error) ? newFilmLinks : null}
-        </p>
+      {error || stage.at === "unknown" ? (
+        // One alert: a lost answer with a refusal says both in one message, never two alerts stacked.
+        <div role="alert" tabIndex={-1} ref={alertRef} className="lv-recovery-alert">
+          {stage.at === "unknown" ? <p>{c.unknown}</p> : null}
+          {error ? <p>{reason(error)} {links(error)}</p> : null}
+        </div>
       ) : null}
-      {stage.at === "unknown" ? <p role="alert">{c.unknown}</p> : null}
-      {stage.at === "starting" || stage.at === "queued" ? <p role="status">{stage.at === "starting" ? c.starting : c.queued}</p> : null}
       {quote ? (
         <>
-          <p>{quote.mode === "assembly" ? c.assemblyOnly : c.remaining}</p>
+          {quote.startable ? <p>{quote.mode === "assembly" ? c.assemblyOnly : c.remaining}</p> : null}
           {quote.carried > 0 ? <p>{fmt(c.carried, { n: quote.carried })}</p> : null}
           {quote.total !== null ? <p>{quote.exempt || quote.total === 0 ? c.noHold : fmt(c.total, { n: formatCredits(quote.total, locale) })}</p> : null}
-          {!quote.startable ? (
-            <ul role="status">
-              {(quote.blockedBy.length ? quote.blockedBy : ["failed"]).map((word) => (
-                <li key={word}>{reason(word)} {word === "insufficient_credits" ? <Link href={path("/billing")}>{c.credits}</Link> : null}{NEW_FILM_REMEDY.has(word) ? newFilmLinks : null}</li>
-              ))}
-            </ul>
-          ) : null}
         </>
       ) : null}
+      {/* Always in the page, so the live region exists before its words arrive and screen readers announce them. */}
+      <div role="status" tabIndex={-1} ref={statusRef} className="lv-recovery-status" data-testid="recovery-status">
+        {stage.at === "starting" || stage.at === "queued" ? <p>{stage.at === "starting" ? c.starting : c.queued}</p> : null}
+        {quote && !quote.startable ? (
+          <ul>
+            {(quote.blockedBy.length ? quote.blockedBy : ["failed"]).map((word) => (
+              <li key={word}>{reason(word)} {links(word)}</li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       <div className="lv-recovery-actions">
-        {stage.at === "idle" || stage.at === "quoting" || (quote && !quote.startable) ? (
-          <button type="button" className="cv-kbtn" disabled={stale || stage.at === "quoting"} onClick={() => void getQuote()}>
-            {stage.at === "quoting" ? c.quoting : stage.at === "idle" && !error ? c.getQuote : c.checkAgain}
+        {stage.at === "idle" || quoting || (quote && !quote.startable) ? (
+          // aria-disabled, not disabled, while asking: a disabled key drops focus to <body> (Pixel M1); busy guards a second press.
+          <button ref={checkButton} type="button" className="cv-kbtn" disabled={stale} aria-disabled={quoting || undefined}
+            onClick={() => void getQuote()}>
+            {quoting ? c.quoting : stage.at === "idle" && !error ? c.getQuote : c.checkAgain}
           </button>
         ) : null}
         {quote?.startable && quote.quoteId ? (
@@ -198,11 +226,11 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
               onClick={() => quote.quoteId && void send({ quote_id: quote.quoteId, idem: newIdempotencyKey(), mode: quote.mode }, false)}>
               {quote.mode === "assembly" ? c.confirmAssembly : c.confirmResume}
             </button>
-            <button type="button" className="cv-kbtn" onClick={() => setStage({ at: "idle" })}>{c.back}</button>
+            <button type="button" className="cv-kbtn" onClick={() => { acted.current = true; setStage({ at: "idle" }); }}>{c.back}</button>
           </>
         ) : null}
         {stage.at === "unknown" ? (
-          <button type="button" className="cv-kbtn" disabled={stale} onClick={() => void send(stage.receipt, true)}>
+          <button ref={retryButton} type="button" className="cv-kbtn" disabled={stale} onClick={() => void send(stage.receipt, true)}>
             {c.retryConfirmation}
           </button>
         ) : null}

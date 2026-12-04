@@ -69,13 +69,17 @@ const panel = (props: Partial<{ viewer: string; stale: boolean; onQueued: () => 
 );
 
 describe("recovery panel states (#1008)", () => {
-  it("loading: while the quote is asked, the button reads 'Checking' and is disabled, so a second press sends nothing", async () => {
+  it("loading: while the quote is asked, the button reads 'Checking', is aria-disabled and keeps focus, so a second press sends nothing", async () => {
     let release: (a: { status: number; body: unknown }) => void = () => {};
     answer = (url) => (url.endsWith("/resume/quote") ? new Promise((r) => { release = r; }) : { status: 200, body: {} });
     render(panel());
-    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    const key = screen.getByRole("button", { name: c.recovery.getQuote });
+    key.focus();
+    fireEvent.click(key);
     const busy = await screen.findByRole("button", { name: c.recovery.quoting });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    // aria-disabled, not disabled: a disabled key drops focus to <body> (Pixel M1). The panel's own guard refuses the second press.
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(busy);
     fireEvent.click(busy);
     expect(calls.filter((x) => x.url.endsWith("/resume/quote"))).toHaveLength(1);
     await act(async () => release(quote()));
@@ -252,5 +256,68 @@ describe("recovery copy in en/ru/uz (#1008)", () => {
       }
       for (const k of ["remedyPanel", "remedyAskAdmin"] as const) expect(d.lane.assembly[k], k).not.toBe(c.lane.assembly[k]);
     }
+  });
+});
+
+describe("recovery panel focus and live regions (Pixel on #1008)", () => {
+  it("the status region exists before any words arrive, so its announcements are heard", () => {
+    answer = () => quote();
+    render(panel());
+    const region = screen.getByTestId("recovery-status");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+  });
+
+  it("a blocked quote moves focus to its reasons, inside the persistent region, with each li in a ul", async () => {
+    answer = () => quote({ startable: false, total: null, quoteId: null, blockedBy: ["country_blocked"] });
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    const region = screen.getByTestId("recovery-status");
+    await waitFor(() => expect(document.activeElement).toBe(region));
+    for (const li of region.querySelectorAll("li")) expect(li.parentElement?.tagName).toBe("UL");
+    expect(screen.queryByText(c.recovery.remaining)).toBeNull();
+    // country_blocked gets the new-film remedy, not a dead end.
+    expect(screen.getByTestId("recovery-open-storyboard")).toBeTruthy();
+    expect(screen.getByTestId("recovery-new-project")).toBeTruthy();
+  });
+
+  it("a refused quote moves focus to the one alert that says why", async () => {
+    answer = () => ({ status: 403, body: { error: "forbidden" } });
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(alert.textContent).toContain(c.recovery.reasons.forbidden);
+  });
+
+  it("Confirm (removed while starting) hands focus to the status; Back hands it to Check", async () => {
+    let release: (a: { status: number; body: unknown }) => void = () => {};
+    answer = (url) => (url.endsWith("/resume/start") ? new Promise((r) => { release = r; }) : quote());
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.back }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: c.recovery.getQuote })));
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.confirmResume }));
+    await screen.findByText(c.recovery.starting);
+    expect(document.activeElement).toBe(screen.getByTestId("recovery-status"));
+    await act(async () => release({ status: 200, body: { start: { ok: true, id: NEXT, replayed: false } } }));
+  });
+
+  it("a lost answer with a refusal shows one alert (not two stacked) and focuses the retry key", async () => {
+    let n = 0;
+    answer = (url) => {
+      if (!url.endsWith("/resume/start")) return quote();
+      n += 1;
+      return n === 1 ? { status: 503, body: {} } : { status: 401, body: { error: "session_expired" } };
+    };
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: c.recovery.getQuote }));
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.confirmResume }));
+    fireEvent.click(await screen.findByRole("button", { name: c.recovery.retryConfirmation }));
+    await screen.findByRole("link", { name: "Sign in" });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert").textContent).toContain(c.recovery.unknown);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: c.recovery.retryConfirmation })));
   });
 });
