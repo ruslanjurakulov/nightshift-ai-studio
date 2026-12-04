@@ -3313,7 +3313,7 @@ export const en = {
     title: "Credits",
     subtitle: "Your balance, what is held for videos in progress, and every change.",
     headerLabel: "Credits",
-    headerTitle: "{available} available · {reserved} on hold",
+    headerTitle: "{available} after holds · {reserved} on hold",
     available: "Available",
     reserved: "On hold",
     balance: "Balance",

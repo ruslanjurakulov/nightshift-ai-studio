@@ -37,6 +37,7 @@ import { SideNav } from "@/components/SideNav";
 import { Header } from "@/components/Header";
 import { SectionShell } from "@/components/SectionShell";
 import { SectionTabs } from "@/components/navigation/SectionTabs";
+import { CreditBalanceChip } from "@/components/credits/CreditBalanceChip";
 import { CreditMenu } from "@/components/shell/CreditMenu";
 import { ShellProvider } from "@/components/shell/ShellContext";
 import {
@@ -354,6 +355,20 @@ describe("credit pill and menu", () => {
     expect(container.textContent).toBe("");
     expect(creditPillAmount(null)).toBeNull();
     expect(creditPillAmount({ balance: 0, reserved: 0, available: 0 })).toBe(0);
+  });
+
+  it.each([
+    ["en", "500 after holds · 0 on hold"],
+    ["ru", "500 за вычетом резерва · 0 в резерве"],
+    ["uz", "Band kreditlar ayirilganda 500 qoladi · 0 band"],
+  ] as const)("describes the payable workspace ledger in both operator chip labels in %s", (locale, title) => {
+    // All 500 credits can be unreserved packs with spending turned off.
+    render(withI18n(<CreditBalanceChip account={{ balance: 500, reserved: 0, available: 500 }} />, locale));
+    const label = `${dictionaries[locale].credits.headerLabel}: ${title}`;
+    const chip = screen.getByRole("link", { name: label });
+    expect(chip.title).toBe(title);
+    expect(chip.textContent).toBe("500");
+    expect(chip.getAttribute("href")).toBe("/chronos/credits");
   });
 
   it("is hidden in the customer top bar when the layout has no balance", () => {
