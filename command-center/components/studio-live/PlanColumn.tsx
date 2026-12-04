@@ -48,7 +48,7 @@ const FAILED_WORDS = new Set(["take_failed", "assembly_failed"]);
  * The film's activity log under its lane, folded (Pixel's proposal: the board keeps its rows). The summary counts lines that arrived
  * since the person last looked; the first reading is not news. A failed step opens it, so a failure is never only behind a fold.
  */
-function PlanActivity({ activity, reading, plan }: { activity: Activity; reading: FilmReading | null; plan: string }) {
+function PlanActivity({ activity, reading, plan, stale }: { activity: Activity; reading: FilmReading | null; plan: string; stale: boolean }) {
   const { t } = useI18n();
   // The same tagged log as the live page (one line per recorded film_events row, lib/studio/liveLane.ts): without it the Studio's
   // own column fell back to the untagged list. Lines of this plan carry over, so a tag survives its row leaving the window.
@@ -79,7 +79,8 @@ function PlanActivity({ activity, reading, plan }: { activity: Activity; reading
         {w.label}
         <span aria-live="polite" data-testid="plan-activity-new">{fresh.length > 0 ? ` · ${fmt(w.fresh, { n: fresh.length })}` : ""}</span>
       </summary>
-      <ActivityPanel activity={activity} run={false} lines={lines} plan={plan} />
+      {/* Stale: the last good reading's lines, dimmed where they are; the sentence itself is the column's own (plan-stale). */}
+      <ActivityPanel activity={activity} run={false} lines={lines} plan={plan} stale={stale} />
     </details>
   );
 }
@@ -681,7 +682,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
               </div>
             ) : null}
             {body}
-            {making && filmKey && graph?.activity ? <PlanActivity activity={graph.activity} reading={live.load.state === "ready" && live.load.key === filmKey ? live.load.film : null} plan={filmKey} /> : null}
+            {making && filmKey && graph?.activity ? <PlanActivity activity={graph.activity} reading={live.load.state === "ready" && live.load.key === filmKey ? live.load.film : null} plan={filmKey} stale={live.stale} /> : null}
             {!showingProposals && items && absentLine ? <p className="ds-t-caption plan-absent">{absentLine}</p> : null}
           </section>
         ) : null}
