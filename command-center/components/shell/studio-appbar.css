@@ -111,7 +111,19 @@
 
 @media (max-width: 1023.98px) {
   /* This keeps fixed menus anchored below the whole bar when the controls wrap. */
-  .cv-appbar { contain: layout; }
+  .cv-appbar { contain: layout; flex-wrap: wrap; }
+  .cv-appbar-tools { max-inline-size: 100%; margin-inline-start: auto; }
+  .cv-appbar-tools button:is(.size-10, [data-view-toggle]):not(:where([role="dialog"], [role="listbox"]) *) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .cv-appbar-tools :is([data-context-switcher], .shell-pill, button[aria-haspopup="listbox"]) {
+    height: auto;
+    min-height: 44px;
+    padding-block: 6px;
+  }
   .cv-appbar-tools :is([data-topbar-popup], [role="listbox"], .g5-notif) {
     position: fixed;
     inset-inline: 12px;
