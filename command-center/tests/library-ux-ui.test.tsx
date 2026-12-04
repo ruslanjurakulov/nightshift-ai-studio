@@ -462,7 +462,7 @@ describe("selection stays on what is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Videos/ }));
     expect(count("1 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
-    expect(count()).toBe("1 selected");
+    expect(count("1 selected")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: tm.search }), { target: { value: "alpha" } });
     expect(count("0 selected")).toBeTruthy();
   });
