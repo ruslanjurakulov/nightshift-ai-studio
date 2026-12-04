@@ -847,7 +847,7 @@ bu faqat vaqtinchalik chora.
 
 ### Worker va media fayllarini boshqa serverga saqlash
 
-Docker hostda Bash va Python 3 kerak. Backup uchun alohida restic repository oching, masalan, boshqa hisobdagi S3 bucket. `/etc/nightshift-backup` katalogiga faqat operator kira olsin (0700), ichidagi fayllar 0600 bo'lsin; aks holda helper ishlamaydi. Repository hech qachon Supabase Storage (uning S3 endpointi ham) bo'lmasin: film media faqat serverimizda va o'z off-site nusxamizda turadi, helper bunday manzilni rad etadi. `env` fayliga Docker env-file formatida `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE=/run/backup/password` va backend talab qilgan kirish sozlamalarini yozing. Restic parolini `password` faylida va serverdan tashqaridagi parol menejerida saqlang. Agar backend vaqtinchalik token ishlatsa, tiklash vaqtida yangisini olish imkonini ham tekshiring.
+Docker hostda Bash va Python 3 kerak. Backup uchun alohida restic repository oching, masalan, boshqa hisobdagi S3 bucket. `/etc/nightshift-backup` katalogiga faqat operator kira olsin (0700), ichidagi fayllar 0600 bo'lsin; aks holda helper ishlamaydi. Repository hech qachon Supabase Storage (uning S3 endpointi ham) bo'lmasin: film media faqat serverimizda va o'z off-site nusxamizda turadi, helper bunday manzilni rad etadi. `env` fayliga Docker env-file formatida `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_FILE=/run/backup/password` va backend talab qilgan kirish sozlamalarini yozing. Restic parolini `password` faylida va serverdan tashqaridagi parol menejerida saqlang. Parolni faqat `RESTIC_PASSWORD_FILE` orqali bering; `RESTIC_PASSWORD` ni `env` fayliga yozmang. Repository manzilini fayldan bermoqchi bo'lsangiz, `RESTIC_REPOSITORY_FILE` shu katalogdagi faylni (`/run/backup/...`) ko'rsatsin. Agar backend vaqtinchalik token ishlatsa, tiklash vaqtida yangisini olish imkonini ham tekshiring.
 
 Bo'sh, maxsus repository uchun bir marta `init` bajaring. Mavjud repository uchun `snapshots` bilan ulanishni tekshiring. Quyidagi buyruqlarni loyiha katalogidan bajaring.
 
@@ -861,11 +861,11 @@ restic_remote() {
 restic_remote init
 ```
 
-Bir-biriga mos nusxalar uchun yangi ishlarni qabul qilishni vaqtincha to'xtating, boshlangan ishlar tugashini kuting va volume hamda tegishli DB yozuvlarini o'zgartiruvchi servislarni tinch holatga keltiring. Shu oraliqda olingan DB backup ID yoki PITR vaqtini belgilang. Helper yozuvchilarni o'zi to'xtatmaydi, lekin uch volumedan biriga yoza oladigan ishlayotgan konteyner bo'lsa, backupni boshlamaydi (`docker compose --profile worker --profile brandscan stop`). Faqat o'qiydigan `web` ishlashda davom etishi mumkin. Restic ba'zi fayllarni o'qiy olmasa (exit 3), qisman snapshot `nightshift-worker-state-incomplete` tegi bilan qayta belgilanadi va tiklash uni rad etadi. Boshqa Compose project nomi ishlatilsa, uning haqiqiy nomini `COMPOSE_PROJECT_NAME` orqali bering. Quyidagi interaktiv o'zgaruvchilar maxfiy ma'lumot talab qilmaydi.
+Bir-biriga mos nusxalar uchun yangi ishlarni qabul qilishni vaqtincha to'xtating, boshlangan ishlar tugashini kuting va volume hamda tegishli DB yozuvlarini o'zgartiruvchi servislarni tinch holatga keltiring. Shu oraliqda olingan DB backup ID yoki PITR vaqtini belgilang. Helper yozuvchilarni o'zi to'xtatmaydi, lekin uch volumedan biriga yoza oladigan ishlayotgan konteyner bo'lsa, backupni boshlamaydi (`docker compose --profile worker --profile brandscan stop`). Faqat o'qiydigan `web` ishlashda davom etishi mumkin. Backup oynasida GitHub'dagi deploy workflow'ini o'chirib qo'ying (Actions → workflow → Disable workflow), keyin qayta yoqing: snapshot paytida qayta ishga tushgan yoki yozishga ulangan konteyner bo'lsa, helper snapshotni `nightshift-worker-state-incomplete` deb belgilaydi va xato bilan tugaydi. Volumelar `COMPOSE_PROJECT_NAME` dagi loyihaga tegishli bo'lmasa, backup boshlanmaydi. Restic ba'zi fayllarni o'qiy olmasa (exit 3), qisman snapshot `nightshift-worker-state-incomplete` tegi bilan qayta belgilanadi va tiklash uni rad etadi. Boshqa Compose project nomi ishlatilsa, uning haqiqiy nomini `COMPOSE_PROJECT_NAME` orqali bering. Quyidagi interaktiv o'zgaruvchilar maxfiy ma'lumot talab qilmaydi.
 
 ```bash
 read -r -p "DB backup ID or UTC recovery point: " db_point
-snapshot=$(deploy/backup-worker-state.sh backup "$cfg" "$db_point") || exit 1
+snapshot=$(deploy/backup-worker-state.sh backup "$cfg" "$db_point") || { echo "backup failed" >&2; false; }
 printf '%s %s\n' "$db_point" "$snapshot"
 restic_remote snapshots --tag "db-$db_point"
 ```

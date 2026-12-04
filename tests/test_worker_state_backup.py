@@ -27,14 +27,22 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 env = os.environ.get
 if args[:2] == ["volume", "inspect"]:
     if "--format" in args:
-        print(env("FAKE_VOLUME_MOUNTPOINT", ""))
+        fmt = args[args.index("--format") + 1]
+        if fmt == '{{index .Labels "com.docker.compose.project"}}':
+            print(env("FAKE_VOLUME_PROJECT", "nightshift"))
+        elif fmt == "{{.Mountpoint}}":
+            print(env("FAKE_VOLUME_MOUNTPOINT", ""))
+        else:
+            sys.exit(8)
     sys.exit(0)
 if args[0] == "ps":
-    print(env("FAKE_PS", ""))
+    assert "--all" in args, "exited containers must be listed too"
+    print(" ".join(c["Id"] for c in json.loads(env("FAKE_CONTAINERS", "[]"))))
     sys.exit(0)
 if args[0] == "inspect":
-    fmt = args[args.index("--format") + 1]
-    print("/nightshift-worker-1" if fmt == "{{.Name}}" else env("FAKE_RW", ""))
+    # Like `docker inspect ID...`: the full JSON objects, Mounts included.
+    wanted = set(args[args.index("--") + 1:])
+    print(json.dumps([c for c in json.loads(env("FAKE_CONTAINERS", "[]")) if c["Id"] in wanted]))
     sys.exit(0)
 if args[0] == "info":
     print(env("FAKE_DOCKER_ROOT", "/var/lib/docker"))
@@ -63,6 +71,18 @@ if args[0] == "run":
         sys.exit(int(env("FAKE_RESTORE_STATUS", "0")))
 sys.exit(9)
 '''.replace("#!PYTHON", "#!" + sys.executable)
+
+
+def container(volume="nightshift_media", rw=True, running=True, started="2020-01-01T00:00:00.123456789Z"):
+    return {
+        "Id": "abc123", "Name": "/nightshift-worker-1",
+        "State": {"Running": running, "StartedAt": started},
+        "Mounts": [{"Type": "volume", "Name": volume, "RW": rw, "Destination": "/app/media"}],
+    }
+
+
+def containers(*items):
+    return json.dumps(list(items))
 
 
 def snapshots(paths=GOOD_PATHS, tags=("nightshift-worker-state-v1",)):
@@ -153,15 +173,44 @@ class WorkerStateBackupTests(unittest.TestCase):
         self.assertEqual(r.stdout, "")
 
     def test_backup_refuses_while_a_worker_can_still_write(self):
-        r = self.run_helper("backup", self.config, "db1", FAKE_PS="abc123", FAKE_RW="rw")
+        r = self.run_helper("backup", self.config, "db1", FAKE_CONTAINERS=containers(container()))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("nightshift-worker-1", r.stderr)
         self.assertNotIn("backup", self.restic_cmds())
 
     def test_read_only_reader_does_not_block_backup(self):
         # The web container mounts media read-only; it may keep serving.
-        r = self.run_helper("backup", self.config, "db1", FAKE_PS="abc123", FAKE_RW="")
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for c in (container(rw=False), container(volume="nightshift_media_staging"), container(running=False)):
+            with self.subTest(c=c["Mounts"][0]["Name"]):
+                r = self.run_helper("backup", self.config, "db1", FAKE_CONTAINERS=containers(c))
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_writer_started_during_the_snapshot_quarantines_it(self):
+        # An auto-deploy restarted a worker mid-backup; it has since exited.
+        late = container(running=False, started="2999-01-01T00:00:00.5Z")
+        r = self.run_helper("backup", self.config, "db1", FAKE_CONTAINERS=containers(late))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("started during the backup", r.stderr)
+        self.assertEqual(self.restic_cmds(), ["backup", "tag"])
+        tag_call = next(c for c in self.calls() if c[0] == "run" and "--set" in c)
+        self.assertIn("nightshift-worker-state-incomplete", tag_call)
+
+    def test_volume_of_another_compose_project_is_refused(self):
+        r = self.run_helper("backup", self.config, "db1", FAKE_VOLUME_PROJECT="nightshift-old")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("COMPOSE_PROJECT_NAME", r.stderr)
+        self.assertEqual(self.restic_cmds(), [])
+
+    def test_supabase_repository_file_is_refused_without_echoing_it(self):
+        (self.config / "repository").write_text("s3:https://abc.supabase.co/storage/v1/s3/b\n")
+        (self.config / "repository").chmod(0o600)
+        self.env_file.write_text("RESTIC_REPOSITORY_FILE=/run/backup/repository\n")
+        r = self.run_helper("backup", self.config, "db1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Supabase", r.stderr)
+        self.assertNotIn("abc.supabase.co", r.stderr + r.stdout)
+        self.assertEqual(self.calls(), [])
 
     def test_loose_config_permissions_are_refused(self):
         self.env_file.chmod(0o644)
@@ -225,6 +274,30 @@ class WorkerStateBackupTests(unittest.TestCase):
         r = self.run_helper("restore", self.config, SNAPSHOT, target)
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(target.exists())
+        self.assertEqual(self.calls(), [])
+
+    def test_comma_through_a_symlink_cannot_inject_a_mount_source(self):
+        # link -> a,src=<live>/vol: the typed path is clean, its realpath is not.
+        live = self.root / "live" / "vol"
+        live.mkdir(parents=True)
+        # A real directory chain named "a,src=" followed by the live path.
+        evil = Path(f"{self.root}/a,src={live}")
+        evil.mkdir(parents=True)
+        link = self.drill / "link"
+        link.symlink_to(evil)
+        r = self.run_helper("restore", self.config, SNAPSHOT, link / "drill")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse((evil / "drill").exists())
+        self.assertNotIn("restore", self.restic_cmds())
+        self.assertEqual(list(live.iterdir()), [])
+
+    def test_comma_in_config_realpath_is_refused(self):
+        evil = self.root / "c,src=x"
+        self.config.rename(evil)
+        link = self.root / "cfg"
+        link.symlink_to(evil)
+        r = self.run_helper("backup", link, "db1")
+        self.assertNotEqual(r.returncode, 0)
         self.assertEqual(self.calls(), [])
 
     def test_restore_refuses_when_the_disk_cannot_hold_it(self):
