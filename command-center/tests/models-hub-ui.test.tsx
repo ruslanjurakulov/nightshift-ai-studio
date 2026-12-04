@@ -76,6 +76,8 @@ const tap = async (el: Element) => {
 const posted = () => h.fetch.mock.calls.map(([url]) => String(url));
 
 beforeEach(() => {
+  // jsdom keeps one history for the whole file: an entry an earlier test pushed (with the list mark) must not leak into the next.
+  window.history.replaceState(null, "", "/owner/models");
   h.model = null;
   h.fetch.mockReset().mockImplementation(async () => jsonRes({ ok: true }));
   h.refresh.mockReset();
@@ -92,7 +94,7 @@ describe("choosing a model", () => {
     const push = vi.spyOn(window.history, "pushState");
     show();
     await tap(document.querySelector('[data-model="voice-b"]')!);
-    expect(push).toHaveBeenCalledWith(null, "", "/owner/models?model=voice-b");
+    expect(push).toHaveBeenCalledWith({ nsModelsHubFromList: true }, "", "/owner/models?model=voice-b");
     expect(h.fetch).not.toHaveBeenCalled();
     expect(h.refresh).not.toHaveBeenCalled();
   });
@@ -100,11 +102,14 @@ describe("choosing a model", () => {
   it("opens from the address, and the back key returns to the list", async () => {
     h.model = "clip-a";
     const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
     show();
     expect(screen.getByRole("heading", { level: 2, name: "Lab clip-a" })).toBeTruthy();
     expect(document.querySelector('[data-model="clip-a"]')?.getAttribute("aria-current")).toBe("true");
     await tap(screen.getByText(en.modelsHub.back));
-    expect(push).toHaveBeenCalledWith(null, "", "/owner/models");
+    // Opened from the address, there is no list entry behind it: the address is replaced, nothing is stacked.
+    expect(replace).toHaveBeenCalledWith(null, "", "/owner/models");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("an id the registry does not have says so, instead of an empty detail", () => {

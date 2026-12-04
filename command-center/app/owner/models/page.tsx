@@ -7,6 +7,9 @@ import { StateBlock } from "@/components/states/StateBlock";
 import { ErrorState } from "@/components/ReadError";
 import { AsOfLine, ModelsHub } from "@/components/models-hub/ModelsHub";
 import type { HubDoc } from "@/lib/models-hub-view";
+// The balance form (components/owner-analytics/CostForms) draws with the owner-analytics classes (oa-picker, oa-slider,
+// oa-chip). Next loads a route's CSS only from what that route imports: opened directly, without this the form is unstyled.
+import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
 
 export const dynamic = "force-dynamic";
 

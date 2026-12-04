@@ -18,6 +18,7 @@ import { BILLED_PROVIDERS, registryPrices } from "@/lib/billing";
 import type { SwitchDoc } from "@/lib/model-switch";
 import type { BalanceRow } from "@/lib/owner-analytics/costs";
 import type { ModelActivity, ProviderRunway } from "@/lib/owner-analytics/runway";
+import { balanceKnown, type HubReason, type HubSaleState } from "@/lib/models-hub-view";
 import type {
   AttentionFlag,
   HubAccount,
@@ -232,12 +233,16 @@ export function attentionOf(m: Pick<HubModel, "admin" | "probes" | "price" | "ac
   if (m.admin.termsGate) flags.push("terms_open");
   // The catalog's own verdict (fromAdminRow): no unit, or a price list that was read and lacks the base row or every variant.
   if (m.reasons.some((r) => r.kind === "no_unit" || r.kind === "unpriced")) flags.push("unpriced");
+  // A price list that did not answer cannot say the model is priced: that is the owner's to-do as much as a missing price, and
+  // dropping the flag would let an unpriced model look settled while the list is down.
+  else if (m.price.kind === "unread") flags.push("price_unknown");
   // 0184 also records a refusal for want of balance met while ROUTING (a failover that never ran a job here): jobs and
   // quota_failed can both be 0 with last_quota_at set. That refusal is the vendor's empty balance all the same.
   if (m.failures && (m.failures.quotaFailed > 0 || m.failures.lastQuotaAt !== null)) flags.push("quota_failures");
   const status = m.account.status;
   if (status === "low" || status === "empty") flags.push("balance_low");
-  else if (status === "unknown") flags.push("balance_unknown");
+  // `unknown` is the runway's verdict, not the balance's: with an amount on hand it is the runway that is unknown.
+  else if (status === "unknown") flags.push(balanceKnown(m.account) ? "runway_unknown" : "balance_unknown");
   if (m.shutdown && (m.shutdown.past || m.shutdown.soon)) flags.push("shutdown_soon");
   return flags;
 }
@@ -287,6 +292,11 @@ export function buildHubModels(input: HubInput): HubModel[] {
     };
     const shutdownOn = budget?.shutdownOn ?? null;
     const units = unitList.get(admin.id) ?? [];
+    // fromAdminRow says "unpriced" only from a list it read; with no list a priced-or-not model passes as on sale. The hub keeps
+    // the catalog's verdict where price does not decide it (needs a probe, unavailable) and says "unknown" where it would.
+    const priceUnread = input.prices === null && admin.creditUnit !== null;
+    const reasons: HubReason[] = priceUnread ? [...discovery.reasons, { kind: "price_unread" }] : discovery.reasons;
+    const state: HubSaleState = priceUnread && (discovery.state === "available" || discovery.state === "plan_gated") ? "price_unknown" : discovery.state;
     const partial = {
       admin,
       probes: probes ? probes.get(admin.id) ?? [] : null,
@@ -294,7 +304,7 @@ export function buildHubModels(input: HubInput): HubModel[] {
       account: accountOf(billing.get(admin.id) ?? null, admin.provider, input.runway, input.balances),
       failures: failures ? failures.get(admin.id) ?? emptyFailures() : null,
       shutdown: shutdownOn ? { on: shutdownOn, past: shutdownOn <= today, soon: shutdownOn > today && shutdownOn <= soonDay } : null,
-      reasons: discovery.reasons,
+      reasons,
     };
     return {
       ...partial,
@@ -303,7 +313,7 @@ export function buildHubModels(input: HubInput): HubModel[] {
       provider: admin.provider,
       providerName: input.providerNames[admin.provider] ?? admin.provider,
       capabilities: discovery.capabilities,
-      state: discovery.state,
+      state,
       units: units.map((u) => u.unit),
       shared: shared.get(admin.id) ?? [],
       vendor,

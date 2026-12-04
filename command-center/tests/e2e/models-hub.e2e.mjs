@@ -183,6 +183,7 @@ for (const width of [360, 1440]) {
   await go(page, null);
   check("phone: the list shows, the detail does not", (await visible(page, ".mh-list")) && !(await visible(page, ".mh-detail")));
   await page.evaluate(() => window.scrollTo(0, 400));
+  const lenBeforeOpen = await page.evaluate(() => window.history.length);
   await page.tap(`[data-model="${M}"]`);
   await page.waitForFunction((m) => new URL(location.href).searchParams.get("model") === m, M, { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(300);
@@ -196,6 +197,10 @@ for (const width of [360, 1440]) {
   await page.waitForTimeout(400);
   check("phone: back removes ?model=", !new URL(page.url()).searchParams.has("model"), page.url());
   check("phone: back shows the list again", (await visible(page, ".mh-list")) && !(await visible(page, ".mh-detail")));
+  // The back key is the browser's Back here (the model was opened from the list): no second list entry is stacked, so one
+  // browser Back from this list leaves the page instead of reopening the model just closed.
+  const lenAfterBack = await page.evaluate(() => window.history.length);
+  check("phone: the back key stacks no entry (list -> model -> back is one entry deep)", lenAfterBack === lenBeforeOpen + 1, `before=${lenBeforeOpen} after=${lenAfterBack}`);
 
   // The browser's own Back after opening a model returns to the list too.
   await page.tap(`[data-model="${M}"]`);
@@ -283,6 +288,32 @@ for (const width of [360, 1440]) {
   check("partial: Retry asks the server for the page again (one RSC request)", rsc.length >= 1, `rsc=${rsc.length}`);
   check("partial: Retry keeps the chosen model", new URL(page.url()).searchParams.get("model") === M && (await page.textContent(".mh-model-name"))?.trim() === "QA Clip Alpha");
   check("partial: Retry writes nothing", writes.length === 0, writes.join(", "));
+  await context.close();
+}
+
+// ── 5. the price list unread, and Uzbek figures ─────────────────────────────
+{
+  // "pricefail": the price list answers 500. A model that passes every other check must not read "On sale" anywhere.
+  const G = "qa-image-gamma";
+  const { context, page, errors } = await open({ width: 1440, hub: "pricefail" });
+  await go(page, G);
+  const rowText = await page.textContent(`[data-model="${G}"]`);
+  const headText = await page.textContent(".mh-model-head");
+  const statusText = await page.textContent('[data-section="status"]');
+  const unknown = "Sale state unknown";
+  check("pricefail: the row says the sale state is unknown", rowText?.includes(unknown) && !/On sale/.test(rowText ?? ""), String(rowText).slice(0, 160));
+  check("pricefail: the detail head says it", headText?.includes(unknown) && !/On sale/.test(headText ?? ""), String(headText).slice(0, 160));
+  check("pricefail: the Status section says it", statusText?.includes(unknown), String(statusText).slice(0, 160));
+  check("pricefail: no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await context.close();
+}
+{
+  // Node's ICU prints Uzbek "3,9" and Chromium's "3.9": a figure formatted by the runtime made React discard the server HTML.
+  const { context, page, errors } = await open({ width: 1440, loc: "uz" });
+  await go(page, M);
+  await page.waitForTimeout(800);
+  const hydration = errors.filter((e) => /418|hydrat/i.test(e));
+  check("uz: the detail hydrates without a mismatch (#418)", hydration.length === 0, hydration.slice(0, 2).join(" | "));
   await context.close();
 }
 

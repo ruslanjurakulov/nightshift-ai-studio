@@ -124,6 +124,8 @@ const sent = (n = 0) => {
 const sectionEl = (id: string) => document.querySelector(`[data-section="${id}"]`) as HTMLElement;
 const sheet = () => screen.getByRole("alertdialog");
 const H = en.modelsHub;
+/** The mark ModelsHub puts on an entry it pushed from the list (components/models-hub/ModelsHub.tsx FROM_LIST). */
+const FROM_LIST = { nsModelsHubFromList: true };
 
 beforeEach(() => {
   h.model = null;
@@ -158,6 +160,8 @@ describe("states of the list", () => {
     expect(screen.getByText(H.list.none)).toBeTruthy();
     await tap(screen.getByRole("button", { name: H.list.clear }));
     expect(document.querySelectorAll("[data-model]")).toHaveLength(2);
+    // Clear is unmounted with the empty state: focus goes to the search, not to <body>.
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
     expect((screen.getByRole("combobox", { name: H.list.provider }) as HTMLSelectElement).value).toBe("all");
     expect((screen.getByRole("combobox", { name: H.list.capability }) as HTMLSelectElement).value).toBe("all");
     expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
@@ -232,14 +236,55 @@ describe("keyboard", () => {
     const row = document.querySelector<HTMLAnchorElement>('[data-model="voice-b"]')!;
     row.focus();
     await tap(row);
-    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/owner/models?model=voice-b");
+    expect(window.history.pushState).toHaveBeenCalledWith(FROM_LIST, "", "/owner/models?model=voice-b");
     navigate("voice-b");
+    // The entry the tap pushed carries the list mark; the back key is then the browser's Back, whose popstate redraws the list.
+    vi.spyOn(window.history, "state", "get").mockReturnValue({ ...FROM_LIST });
+    const goBack = vi.spyOn(window.history, "back").mockImplementation(() => navigate(null));
     const back = screen.getByText(H.back).closest("a")!;
     back.focus();
     await tap(back);
-    expect(window.history.pushState).toHaveBeenLastCalledWith(null, "", "/owner/models");
-    navigate(null);
+    expect(goBack).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(document.querySelector('[data-model="voice-b"]'));
+  });
+});
+
+// One list -> model -> back key round trip must leave one entry behind, so one browser Back then leaves the page. Pushing the
+// list again stacked [list, model, list]: Back returned to the model the owner had just closed.
+describe("the back key and the browser's history", () => {
+  it("after opening a model from the list, it goes back (no new entry, no replace)", async () => {
+    const { navigate } = show();
+    await tap(document.querySelector('[data-model="clip-a"]')!);
+    navigate("clip-a");
+    vi.spyOn(window.history, "state", "get").mockReturnValue({ ...FROM_LIST, __NA: true });
+    const goBack = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    await tap(screen.getByText(H.back).closest("a")!);
+    expect(goBack).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.history.pushState).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["opened from a link or a refresh (no list behind it)", null],
+    ["an entry Next wrote, without the list mark", { __NA: true }],
+  ])("%s: replaces the address, never goes back out of the page or pushes", async (_n, state) => {
+    h.model = "clip-a";
+    show();
+    vi.spyOn(window.history, "state", "get").mockReturnValue(state);
+    const goBack = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    await tap(screen.getByText(H.back).closest("a")!);
+    expect(goBack).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith(null, "", "/owner/models");
+    expect(window.history.pushState).not.toHaveBeenCalled();
+  });
+
+  it("a row chosen while another model is open is not marked: its entry before is that model, not the list", async () => {
+    h.model = "clip-a";
+    show();
+    await tap(document.querySelector('[data-model="voice-b"]')!);
+    expect(window.history.pushState).toHaveBeenCalledWith(null, "", "/owner/models?model=voice-b");
   });
 });
 

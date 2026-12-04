@@ -71,6 +71,56 @@ function input(over: Partial<HubInput> = {}): HubInput {
 const one = (over: Partial<HubInput> = {}) => buildHubModels(input(over))[0];
 
 describe("unknowns stay unknown", () => {
+  // Pixel H1: fromAdminRow says "unpriced" only from a list it read, so with the list down a model that may have no price read
+  // "On sale". The sale state is unknown then, the reason says why, and the to-do says the price is unknown.
+  it("an unread price list makes an otherwise on-sale model's sale state unknown, never 'on sale'", () => {
+    const m = one({ prices: null });
+    expect(m.state).toBe("price_unknown");
+    expect(m.reasons).toContainEqual({ kind: "price_unread" });
+    expect(m.attention).toContain("price_unknown");
+    // The same model with a read, priced list is on sale: the unknown comes from the read, not from the model.
+    expect(one().state).toBe("available");
+    expect(one().attention).not.toContain("price_unknown");
+  });
+
+  it("an unread price list leaves a verdict price does not decide (needs a probe, disabled, no unit) as it was", () => {
+    expect(one({ prices: null, registry: [row("kling-a", { verified_at: null })] }).state).toBe("needs_probe");
+    const off = one({ prices: null, registry: [row("kling-a", { availability: "disabled" })] });
+    expect(off.state).toBe("unavailable");
+    expect(off.attention).toEqual([]);
+    const noUnit = one({ prices: null, registry: [row("kling-a", { credit_unit: null })] });
+    expect(noUnit.state).toBe("unavailable");
+    expect(noUnit.reasons).not.toContainEqual({ kind: "price_unread" });
+    expect(noUnit.attention).toContain("unpriced");
+    expect(noUnit.attention).not.toContain("price_unknown");
+  });
+
+  it("the 'On sale' filter does not match a model whose sale state is unknown; its own filter does", () => {
+    const models = buildHubModels(input({ prices: null }));
+    expect(filterHubModels(models, { ...NO_HUB_FILTERS, state: "available" })).toEqual([]);
+    expect(filterHubModels(models, { ...NO_HUB_FILTERS, state: "price_unknown" }).map((m) => m.id)).toEqual(["kling-a"]);
+  });
+
+  // Pixel M2: the runway's `unknown` beside a balance with an amount read "Balance: Unknown". It is the runway that is unknown.
+  it("a runway 'unknown' with a known amount flags the runway, not the balance", () => {
+    const withAmount = one({ runway: [runwayLine({ status: "unknown", leftUsd: 40, runsOut: null })] });
+    expect(withAmount.attention).toContain("runway_unknown");
+    expect(withAmount.attention).not.toContain("balance_unknown");
+    const typedIn = one({
+      runway: [],
+      balances: [{ provider: "kling", metric: "credits", remaining: 120, total: null, unit: "credits", source: "manual", checkedAt: "2026-12-01T00:00:00Z" }],
+    });
+    expect(typedIn.account.status).toBe("unknown");
+    expect(typedIn.attention).toContain("runway_unknown");
+    // A reading with no figure is not an amount.
+    const blank = one({
+      runway: [],
+      balances: [{ provider: "kling", metric: "credits", remaining: null, total: null, unit: "credits", source: "api", checkedAt: "2026-12-01T00:00:00Z" }],
+    });
+    expect(blank.attention).toContain("balance_unknown");
+    expect(blank.attention).not.toContain("runway_unknown");
+  });
+
   it("an unread price list is an unknown price, never 'not priced' and never 0", () => {
     const m = one({ prices: null });
     expect(m.price).toEqual({ kind: "unread" });

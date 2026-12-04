@@ -9,7 +9,7 @@
  * but the platform owner; no customer route imports it (tests/models-hub-boundary.test.ts).
  */
 import type { AdminModel, ModelTermsAcceptance } from "@/lib/models-admin";
-import type { DiscoveryState, Reason, RegistryCapability } from "@/lib/models-discovery";
+import { DISCOVERY_STATES, type DiscoveryState, type Reason, type RegistryCapability } from "@/lib/models-discovery";
 import type { SwitchInfo, SwitchModel, SwitchProvider } from "@/lib/model-switch";
 import type { RunwayStatus } from "@/lib/owner-analytics/runway";
 import type { PriceHistoryEntry } from "@/lib/owner-reads";
@@ -18,12 +18,25 @@ import type { CreditPrice } from "@/lib/credits";
 /** One read behind a section. `failed` = it was asked and did not answer; `missing` = its migration is not on this database. */
 export type SectionRead = "ok" | "failed" | "missing";
 
+/**
+ * The hub's sale state: the catalog's (fromAdminRow), plus `price_unknown`. The database sells only a model with a price, so
+ * when the price list could not be read, a model that passes every other check is neither "on sale" nor "not priced": the
+ * catalog's verdict would read "on sale" only because no list was there to say a rate is missing (CLAUDE.md #5).
+ */
+export type HubSaleState = DiscoveryState | "price_unknown";
+export const HUB_STATES: readonly HubSaleState[] = [...DISCOVERY_STATES, "price_unknown"];
+
+/** The catalog's reasons, plus the hub's own: the price list was not read, so whether this model has a price is unknown. */
+export type HubReason = Reason | { kind: "price_unread" };
+
 export type AttentionFlag =
   | "not_verified"
   | "probe_failed"
   | "unpriced"
+  | "price_unknown"
   | "balance_low"
   | "balance_unknown"
+  | "runway_unknown"
   | "quota_failures"
   | "terms_open"
   | "shutdown_soon";
@@ -34,9 +47,11 @@ export const ATTENTION_FLAGS: readonly AttentionFlag[] = [
   "probe_failed",
   "terms_open",
   "unpriced",
+  "price_unknown",
   "quota_failures",
   "balance_low",
   "balance_unknown",
+  "runway_unknown",
   "shutdown_soon",
 ];
 
@@ -116,6 +131,15 @@ export interface HubAccount {
   balancesRead: boolean;
 }
 
+/**
+ * Whether the vendor balance itself is known: the runway's amount, or a reading (the vendor's API or one the owner typed) with
+ * a figure. The runway can still be `unknown` then, for want of a spend rate or of the job counts that show a refusal: that is
+ * "how long it lasts is unknown", never "the balance is unknown" beside an amount on the same screen.
+ */
+export function balanceKnown(a: Pick<HubAccount, "left" | "api" | "manual">): boolean {
+  return a.left !== null || (a.api !== null && a.api.remaining !== null) || (a.manual !== null && a.manual.remaining !== null);
+}
+
 export interface HubFailures {
   jobs: number;
   completed: number;
@@ -151,9 +175,9 @@ export interface HubModel {
   provider: string;
   providerName: string;
   capabilities: RegistryCapability[];
-  /** The state the database would give it, in the catalog's words (lib/models-discovery fromAdminRow). */
-  state: DiscoveryState;
-  reasons: Reason[];
+  /** The state the database would give it, in the catalog's words (lib/models-discovery fromAdminRow), or `price_unknown`. */
+  state: HubSaleState;
+  reasons: HubReason[];
   /** The newest probes, newest first; null when the probe log could not be read. */
   probes: HubProbe[] | null;
   price: HubPrice;
@@ -209,7 +233,7 @@ export interface HubFilters {
   q: string;
   provider: string;
   capability: string;
-  state: DiscoveryState | "all";
+  state: HubSaleState | "all";
   attention: boolean;
 }
 

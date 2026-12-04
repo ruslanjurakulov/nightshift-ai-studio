@@ -8,6 +8,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { en } from "../lib/i18n/en";
 import { fmt } from "../lib/i18n";
@@ -267,5 +269,45 @@ describe("the owner switch", () => {
     const html = await page();
     expect(section(html, "status")).toContain(h.status.switchOff);
     expect(s.calls).not.toContain("rpc:owner_model_switches");
+  });
+});
+
+// The visual-QA fake's "pricefail" mode, through the real loader: the price list answers 500. A model that passes every other
+// check used to read "On sale" in the row, the detail head and the Status section, because the catalog's verdict says
+// "unpriced" only from a list it read.
+describe("the price list fails (pricefail)", () => {
+  it("the sale state reads unknown in the list row, the detail head and Status, and never 'On sale'", async () => {
+    s.answers["from:credit_prices"] = { data: null, error: { code: "500" } };
+    s.model = "kling-a";
+    const html = await page();
+    const row = html.slice(html.indexOf('data-model="kling-a"'), html.indexOf("</a>", html.indexOf('data-model="kling-a"')));
+    expect(row).toContain(h.state.price_unknown);
+    const head = html.slice(html.indexOf('class="mh-model-head"'), html.indexOf("</header>", html.indexOf('class="mh-model-head"')));
+    expect(head).toContain(h.state.price_unknown);
+    const status = section(html, "status");
+    expect(status).toContain(h.state.price_unknown);
+    expect(status).toContain(h.status.reason.price_unread);
+    // "On sale" is left only as the filter's own option.
+    expect(html.replace(/<option[^>]*>[^<]*<\/option>/g, "")).not.toContain(`>${h.state.available}<`);
+    // The to-do says the price is unknown; it neither claims "no customer price" nor drops the question.
+    expect(html).toContain(h.attention.price_unknown);
+    expect(html).not.toContain(h.attention.unpriced);
+    // The status filter offers the unknown as its own choice, apart from "On sale".
+    expect(html).toContain(`<option value="price_unknown">${h.state.price_unknown}</option>`);
+  });
+});
+
+// Pixel H2: the balance form (CostForms) draws with owner-analytics.css's classes; Next loads a route's CSS only from what
+// the route imports, so opened directly the form was unstyled. The providers page imports the same sheet for the same form.
+describe("the page's stylesheets", () => {
+  it("imports owner-analytics.css, which styles the balance form's oa-picker, oa-slider and oa-chip", () => {
+    const src = readFileSync(path.join(__dirname, "..", "app", "owner", "models", "page.tsx"), "utf8");
+    expect(src).toMatch(/^import "@\/app\/\(app\)\/\[channel\]\/owner-analytics\/owner-analytics\.css";$/m);
+    const form = readFileSync(path.join(__dirname, "..", "components", "owner-analytics", "CostForms.tsx"), "utf8");
+    const sheet = readFileSync(path.join(__dirname, "..", "app", "(app)", "[channel]", "owner-analytics", "owner-analytics.css"), "utf8");
+    for (const cls of ["oa-picker", "oa-slider", "oa-chip"]) {
+      expect(form, cls).toContain(cls);
+      expect(sheet, cls).toContain(`.${cls}`);
+    }
   });
 });

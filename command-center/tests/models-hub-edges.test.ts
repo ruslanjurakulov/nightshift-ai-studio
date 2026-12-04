@@ -392,8 +392,15 @@ describe("the list's search, at its edges", () => {
 });
 
 describe("attentionOf on its own", () => {
-  it("an unread probe log, price list, runway or job log raises no flag (unknown is not a to-do)", () => {
-    const m = one({ probes: null, prices: null, runway: null, activity: null, registry: [row("kling-a")] });
+  it("an unread probe log, runway or job log raises no flag (unknown is not a to-do)", () => {
+    const m = one({ probes: null, runway: null, activity: null, registry: [row("kling-a")] });
     expect(attentionOf(m)).toEqual([]);
+  });
+
+  // The one exception: an unread price list hides whether the model is priced at all, which is exactly the "No customer price"
+  // to-do. Dropping the flag let a model with no price look settled for as long as the list was down.
+  it("an unread price list raises 'price unknown', never 'unpriced' and never nothing", () => {
+    const m = one({ probes: null, prices: null, runway: null, activity: null, registry: [row("kling-a")] });
+    expect(attentionOf(m)).toEqual(["price_unknown"]);
   });
 });

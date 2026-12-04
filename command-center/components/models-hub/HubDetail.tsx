@@ -6,11 +6,12 @@ import { ArrowUpRight, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
+import { formatNumber, formatSignificant } from "@/lib/number-format";
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
-import { dayOf, type Reason } from "@/lib/models-discovery";
+import { dayOf } from "@/lib/models-discovery";
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
-import { ATTENTION_FLAGS, type HubDoc, type HubModel, type SectionRead } from "@/lib/models-hub-view";
+import { ATTENTION_FLAGS, balanceKnown, type HubDoc, type HubModel, type HubReason, type SectionRead } from "@/lib/models-hub-view";
 import { AvailabilityField, ModelTerms, useAvailabilityChange } from "@/components/models/ModelAvailabilityBoard";
 import { SwitchRow, useModelSwitchActions } from "@/components/models/ModelSwitchBoard";
 import { CreditPricesEditor } from "@/components/credits/CreditPricesEditor";
@@ -21,7 +22,7 @@ import { Chip } from "@/components/ui/Chip";
 import { StateBlock } from "@/components/states/StateBlock";
 import { ErrorState } from "@/components/ReadError";
 import { CapabilityIcons } from "./CapabilityIcons";
-import { STATE_TONE, balanceShort } from "./hub-text";
+import { STATE_TONE, amountFigure, balanceShort, usdFigure } from "./hub-text";
 import { providerLabel } from "@/lib/model-switch-text";
 
 type H = ReturnType<typeof useI18n>["t"]["modelsHub"];
@@ -136,7 +137,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function reasonText(r: Reason, h: H): string {
+function reasonText(r: HubReason, h: H): string {
   const w = h.status.reason;
   if (r.kind === "probe_failed") return fmt(w.probe_failed, { code: r.code ?? "?" });
   if (r.kind === "terms_gate") return w.terms_gate;
@@ -266,9 +267,11 @@ function readNote(read: SectionRead, unread: string, missing: string): ReactNode
 }
 
 function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const p = h.priceSec;
-  const figure = (n: number, digits = 8) => new Intl.NumberFormat(locale, { maximumSignificantDigits: digits }).format(n);
+  // By table, not Intl: the server and the browser must print the same figure (lib/number-format.ts).
+  const figure = (n: number, digits = 8) => formatSignificant(n, locale, digits);
+  const partName = (part: string) => (p.parts as Record<string, string>)[part] ?? part;
   const unitSet = new Set(m.units);
   const priceList = doc.priceList?.filter((x) => unitSet.has(x.unit)) ?? [];
   const history = doc.history?.state === "ok" ? doc.history.entries.filter((e) => unitSet.has(e.unit)) : null;
@@ -284,7 +287,8 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
             {p.noUnit}
           </StateBlock>
         ) : m.price.kind === "priced" ? (
-          <div className="mh-table-wrap">
+          // A focusable scroll region: on a phone the table is wider than its card, and a keyboard must be able to scroll it.
+          <div className="mh-table-wrap scroll-focus" tabIndex={0} role="region" aria-label={`${h.sections.price} · ${t.common.scrollTable}`}>
             <table className="mh-table">
               <thead>
                 <tr>
@@ -305,7 +309,7 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
                 {m.price.rows.map((r) => (
                   <tr key={r.unit}>
                     <th scope="row">
-                      <span className="block">{r.base ? p.baseRow : r.parts.length ? r.parts.join(" · ") : p.flat}</span>
+                      <span className="block">{r.base ? p.baseRow : r.parts.length ? r.parts.map(partName).join(" · ") : p.flat}</span>
                       <span className="mh-muted mh-mono block">{r.unit}</span>
                     </th>
                     {r.rate === null ? (
@@ -382,10 +386,6 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
 
 // ── c. vendor cost ──────────────────────────────────────────────────────────
 
-function usdText(v: number, locale: string): string {
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", maximumSignificantDigits: 4 }).format(v);
-}
-
 function VendorSection({ m, h }: { m: HubModel; h: H }) {
   const { locale } = useI18n();
   const v = m.vendor;
@@ -410,7 +410,7 @@ function VendorSection({ m, h }: { m: HubModel; h: H }) {
             {v.options.map((o) => (
               <li key={o.key}>
                 <span>{o.key === "base" ? h.vendor.base : o.key}</span>
-                <span className="mh-num">{fmt(h.vendor.perUnit, { usd: usdText(o.usd, locale), unit })}</span>
+                <span className="mh-num">{fmt(h.vendor.perUnit, { usd: usdFigure(o.usd, locale), unit })}</span>
               </li>
             ))}
           </ul>
@@ -423,10 +423,6 @@ function VendorSection({ m, h }: { m: HubModel; h: H }) {
 
 // ── d. vendor account ───────────────────────────────────────────────────────
 
-function amountText(amount: number, unit: string, locale: string): string {
-  return unit === "usd" ? usdText(amount, locale) : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(amount)} ${unit}`;
-}
-
 function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
   const { locale } = useI18n();
   const a = m.account;
@@ -435,7 +431,7 @@ function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
   const reading = (r: typeof a.api) =>
     r ? (
       fmt(ac.reading, {
-        amount: r.remaining === null ? ac.unknown : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(r.remaining),
+        amount: r.remaining === null ? ac.unknown : formatNumber(r.remaining, locale, 2),
         unit: r.unit,
         when: relativeTime(r.checkedAt, locale),
       })
@@ -450,12 +446,15 @@ function AccountSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
         {doc.reads.runway === "ok" || a.status !== null ? (
           <>
             <Row label={ac.status}>
-              <StatusLamp tone={balance.tone} label={a.status ? ac.statusWord[a.status] : ac.unknown} />
+              <StatusLamp
+                tone={balance.tone}
+                label={a.status === "unknown" && balanceKnown(a) ? ac.runwayUnknown : a.status ? ac.statusWord[a.status] : ac.unknown}
+              />
             </Row>
             <Row label={ac.left}>
               {a.left ? (
                 <>
-                  {amountText(a.left.amount, a.left.unit, locale)} {a.leftEstimate && <span className="mh-muted">({ac.estimate})</span>}
+                  {amountFigure(a.left.amount, a.left.unit, locale)} {a.leftEstimate && <span className="mh-muted">({ac.estimate})</span>}
                 </>
               ) : (
                 <span className="mh-muted">{ac.unknown}</span>

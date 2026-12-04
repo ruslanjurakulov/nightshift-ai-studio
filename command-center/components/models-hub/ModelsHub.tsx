@@ -6,8 +6,7 @@ import { ArrowLeft, Search, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
-import { DISCOVERY_STATES, type DiscoveryState } from "@/lib/models-discovery";
-import { NO_HUB_FILTERS, filterHubModels, hubFacets, type HubDoc, type HubFilters, type HubModel } from "@/lib/models-hub-view";
+import { HUB_STATES, NO_HUB_FILTERS, filterHubModels, hubFacets, type HubDoc, type HubFilters, type HubModel, type HubSaleState } from "@/lib/models-hub-view";
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { StateBlock } from "@/components/states/StateBlock";
 import { CapabilityIcons } from "./CapabilityIcons";
@@ -21,6 +20,9 @@ import "./models-hub.css";
  * with useSearchParams): nothing is read again, and nothing is written. On a phone the list and the detail take turns, with a
  * back key; from 768 px they sit side by side, the list compact until 1280 px.
  */
+/** The history-state key on an entry pushed by opening a model from the list (the back key reads it). */
+const FROM_LIST = "nsModelsHubFromList";
+
 export function ModelsHub({ doc }: { doc: HubDoc }) {
   const { t } = useI18n();
   const h = t.modelsHub;
@@ -33,10 +35,19 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
   const selected = selectedId ? doc.models.find((m) => m.id === selectedId) ?? null : null;
   const attentionTotal = doc.models.filter((m) => m.attention.length > 0).length;
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  const go = (id: string | null) => {
-    const url = id ? `${pathname}?model=${encodeURIComponent(id)}` : pathname;
-    window.history.pushState(null, "", url);
+  // A model opened from the list marks its history entry, so the back key knows the entry before it is that list.
+  const openModel = (id: string) => {
+    window.history.pushState(selectedId ? null : { [FROM_LIST]: true }, "", `${pathname}?model=${encodeURIComponent(id)}`);
+  };
+  // The back key is the browser's Back when the list is the entry before: pushing the list again would leave two entries,
+  // and one Back would only return to the model instead of leaving the page. Opened from a link, a refresh or another model,
+  // there is no list behind it to go back to, so the address is replaced rather than stacked.
+  const back = () => {
+    const state: unknown = window.history.state;
+    if (state && typeof state === "object" && (state as Record<string, unknown>)[FROM_LIST] === true) window.history.back();
+    else window.history.replaceState(null, "", pathname);
   };
 
   // The model last open: where focus returns when the list comes back (the back key, or the browser's own Back).
@@ -71,6 +82,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
             <Search aria-hidden size={16} />
             <span className="sr-only">{h.list.search}</span>
             <input
+              ref={searchRef}
               id={searchId}
               type="search"
               value={filters.q}
@@ -105,9 +117,9 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
             </label>
             <label>
               <span className="sr-only">{h.list.status}</span>
-              <select value={filters.state} onChange={(e) => set("state", e.target.value as DiscoveryState | "all")} aria-label={h.list.status}>
+              <select value={filters.state} onChange={(e) => set("state", e.target.value as HubSaleState | "all")} aria-label={h.list.status}>
                 <option value="all">{h.list.allStatuses}</option>
-                {DISCOVERY_STATES.map((s) => (
+                {HUB_STATES.map((s) => (
                   <option key={s} value={s}>
                     {h.state[s]}
                   </option>
@@ -131,7 +143,15 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
           <div className="mh-empty">
             <StateBlock compact>{h.list.none}</StateBlock>
             {filtered && (
-              <button type="button" className="mh-toggle" onClick={() => setFilters(NO_HUB_FILTERS)}>
+              <button
+                type="button"
+                className="mh-toggle"
+                onClick={() => {
+                  setFilters(NO_HUB_FILTERS);
+                  // The button is gone once the list refills: focus would fall to <body>. The search is where a new look starts.
+                  searchRef.current?.focus();
+                }}
+              >
                 {h.list.clear}
               </button>
             )}
@@ -140,7 +160,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
           <ul className="mh-rows" role="list">
             {shown.map((m) => (
               <li key={m.id}>
-                <HubRow m={m} current={m.id === selectedId} onOpen={() => go(m.id)} pathname={pathname} />
+                <HubRow m={m} current={m.id === selectedId} onOpen={() => openModel(m.id)} pathname={pathname} />
               </li>
             ))}
           </ul>
@@ -154,7 +174,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
             href={pathname}
             onClick={(e) => {
               e.preventDefault();
-              go(null);
+              back();
             }}
           >
             <ArrowLeft aria-hidden size={16} />
