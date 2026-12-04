@@ -9,6 +9,7 @@ import { TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { relativeTime } from "@/lib/format";
+import { formatDay } from "@/lib/date-format";
 import { formatCredits } from "@/lib/credits";
 import { useChannelPath } from "@/lib/channels-client";
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -372,7 +373,8 @@ export function ModelTerms({
         <p className={gate ? "g2-note" : "g2-ok"}>
           {fmt(gate ? c.previousAcceptance : acceptance.acceptedByYou ? c.acceptedByYou : c.accepted, {
             gate: requirementCopy(acceptance.gate, c.requirements).label,
-            date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(acceptance.acceptedAt)),
+            // By table (lib/date-format.ts): Chromium has no Uzbek dates and printed "2026 M10 24" where the server wrote "24-okt, 2026".
+            date: formatDay(new Date(acceptance.acceptedAt), locale, "UTC"),
           })}
         </p>
       )}
