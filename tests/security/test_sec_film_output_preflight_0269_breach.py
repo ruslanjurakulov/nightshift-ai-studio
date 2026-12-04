@@ -7,6 +7,7 @@ test until it is fixed.
 import json
 import threading
 import uuid
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -246,3 +247,169 @@ def test_0269_touches_no_publish_or_privacy_object():
     text = sec_db.MIGRATION_0269.read_text(encoding="utf-8").lower()
     for word in ("privacy", "publish", "visibility", "youtube", "grant ", "security invoker"):
         assert word not in text, word
+
+
+# ── 6. the paused-film exception in save_film (0269's second hunk) ──────────────────────────────────────────────────────────
+
+from test_sec_film_output_preflight_0269 import _paused_before_0269  # noqa: E402
+
+
+def _film_state(db, fid):
+    """Everything a resolution-only save on a paused film must leave alone (the film row minus its resolution and version)."""
+    return (db.su("select title, source_text, channel_id, language, aspect, target_seconds, style_kit_id, keyframe_model, clip_model, "
+                  "voice, music_asset_id, music_gain_db, duck_db, captions_mode, transition_default, status, pause_reason "
+                  "from public.films where id = %s", [fid]),
+            db.su("select id, position, title, narration, visual_prompt, planned_seconds, shot_count, clip_params, current_version "
+                  "from public.film_scenes where film_id = %s order by position", [fid]),
+            db.su("select id from public.film_refs where film_id = %s order by id", [fid]),
+            db.su("select id, status, confirmed_credits, charged_credits, params, result_asset_id from public.film_takes "
+                  "where film_id = %s order by id", [fid]))
+
+
+def _raw_save(db, who, fid, raw):
+    return db.one("authenticated", who, "select public.save_film(%s::uuid, %s::integer, %s::jsonb)", [fid, db.version(fid), raw])
+
+
+@pytest.mark.parametrize("raw", [
+    '{"resolution": "1080p", "title": "smuggled"}',
+    '{"title": "smuggled", "resolution": "1080p", "resolution": "1080p"}',
+    '{"resolution": "1080p", "aspect": "9:16"}',
+    '{"resolution": "1080p", "clip_model": "vid-runway"}',
+    '{"resolution": "1080p", "scenes": []}',
+    '{"resolution": "1080p", "refs": []}',
+    '{"Resolution": "1080p"}',
+    '{"resolution ": "1080p"}',
+    '{" resolution": "1080p"}',
+    '{"resolution\\u0000": "1080p"}',
+    '{"resolution": {"title": "smuggled"}}',
+    '{"resolution": ["1080p"]}',
+    '{}', '[]', '"resolution"', 'null', '[{"resolution": "1080p"}]',
+])
+def test_nothing_but_the_resolution_passes_the_paused_film_exception(db, a, raw):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "2k"})
+    before, ver, holds = _film_state(db, fid), db.version(fid), db.holds(a.org)
+    with pytest.raises(psycopg.Error) as e:
+        _raw_save(db, a.editor, fid, raw)
+    assert str(e.value).splitlines()[0] in ("film_not_editable", "invalid_params") or e.value.sqlstate == "22P05", str(e.value)
+    assert _film_state(db, fid) == before and db.version(fid) == ver and db.holds(a.org) == holds
+    assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "2k"
+
+
+def test_a_duplicate_resolution_key_collapses_to_one_and_touches_nothing_else(db, a):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "2k"})
+    before = _film_state(db, fid)
+    _raw_save(db, a.editor, fid, '{"resolution": "4k", "resolution": "720p"}')
+    assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "720p"
+    assert _film_state(db, fid) == before
+
+
+@pytest.mark.parametrize("status", ["queued", "running", "draining", "assembling", "ready", "failed", "cancelled", "archived"])
+def test_only_a_paused_film_takes_the_resolution_only_patch(db, a, status):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "2k"})
+    db.su("update public.films set status = %s, archived_at = case when %s = 'archived' then now() end where id = %s",
+          [status, status, fid])
+    try:
+        _c, word, _ = err(lambda: db.save(a.editor, fid, db.version(fid), {"resolution": "1080p"}))
+        assert word == "film_not_editable", (status, word)
+        assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "2k"
+    finally:
+        db.su("update public.films set status = 'paused', archived_at = null where id = %s", [fid])
+
+
+def test_another_org_cannot_change_a_paused_films_resolution_or_learn_it_is_paused(db, a, b):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "2k"})
+    missing = str(uuid.uuid4())
+    for who in (b.owner, b.admin, b.editor):
+        assert err(lambda: db.save(who, fid, db.version(fid), {"resolution": "1080p"})) == \
+            err(lambda: db.save(who, missing, 1, {"resolution": "1080p"}))
+    assert db.su("select resolution from public.films where id = %s", [fid])[0][0] == "2k"
+
+
+def test_a_resume_quote_taken_before_a_resolution_change_is_refused_and_a_save_back_does_not_revive_it(db, a):
+    fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "1080p"})
+    q = rquote(db, a.admin, fid)
+    assert q["priced"] and q["quote_id"]
+    db.save(a.editor, fid, db.version(fid), {"resolution": "720p"})
+    db.save(a.editor, fid, db.version(fid), {"resolution": "1080p"})
+    holds = db.holds(a.org)
+    code, word, _ = err(lambda: resume(db, a.admin, fid, q["quote_id"]))
+    assert (code, word) == ("NS409", "film_changed")
+    assert db.holds(a.org) == holds and db.film_row(fid)[0] == "paused"
+
+
+def test_a_resolution_change_never_reprices_or_recharges_a_made_take(db, a):
+    fid, seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "1080p"})
+    made = {str(t[0]): (t[5], t[6]) for t in db.takes(seg["id"]) if t[4] == "completed"}
+    first = rquote(db, a.admin, fid)
+    db.su("update public.credit_prices set credits_per_unit = 1 where unit = 'model_vid_clip_second_720p'")
+    try:
+        db.save(a.editor, fid, db.version(fid), {"resolution": "720p"})
+        q = rquote(db, a.admin, fid)
+        assert q["priced"] and q["quote_id"]
+        # The same made takes are carried, at 0, with what they were charged; only the clip still to make is priced at 720p.
+        assert sorted(c["take_id"] for c in q["carried"]) == sorted(c["take_id"] for c in first["carried"])
+        assert all(Decimal(str(c["credits"])) == 0 for c in q["carried"])
+        clip = [ln for ln in q["lines"] if ln["line"] in ("clip", "extend")]
+        assert clip and all((ln.get("params") or {}).get("resolution") == "720p" for ln in clip), clip
+        out = resume(db, a.admin, fid, q["quote_id"])
+        assert out["ok"] is True, out
+        assert Decimal(str(out["confirmed_credits"])) == Decimal(str(q["total"]))
+        new = db.su("select params ->> 'resolution', charged_credits, carried_from_take_id from public.film_takes "
+                    "where segment_id = %s and kind in ('clip', 'extend')", [out["id"]])
+        assert all(r[0] == "720p" for r in new if r[2] is None), new
+        assert all(r[1] in (0, None) for r in new if r[2] is not None), new
+        assert {str(t[0]): (t[5], t[6]) for t in db.takes(seg["id"]) if str(t[0]) in made} == made
+    finally:
+        db.su("update public.credit_prices set credits_per_unit = 2 where unit = 'model_vid_clip_second_720p'")
+
+
+def test_a_paused_film_too_long_to_finish_is_not_made_startable_by_a_resolution_change(db):
+    scenes = [{**SCENES[0], "planned_seconds": 20, "shot_count": 2, "narration": ""} for _ in range(30)]
+    scenes[-1] = {**scenes[-1], "planned_seconds": 21, "shot_count": 3}
+    rich = db.new_org(credits=3000)
+    fid, _seg = _paused_before_0269(db, rich, scenes=scenes)
+    for res in ("720p", "768p", None):
+        db.save(rich.editor, fid, db.version(fid), {"resolution": res})
+        q = rquote(db, rich.admin, fid)
+        assert q["priced"] is False and q["quote_id"] is None
+        assert [r["reason"] for r in q["refusals"]] == ["film_too_long_to_finish"]
+
+
+def test_a_resolution_save_racing_a_resume_never_lets_both_through(db):
+    """start_film_resume and save_film both lock the film row: a resume is charged and rendered at one resolution, never two."""
+    for _ in range(6):
+        a = db.new_org(credits=500)
+        fid, _seg = _paused_before_0269(db, a, settings={**SETTINGS, "resolution": "1080p"})
+        q = rquote(db, a.admin, fid)
+        ver = db.version(fid)
+        got, barrier = {}, threading.Barrier(2)
+
+        def do_resume():
+            barrier.wait()
+            try:
+                got["resume"] = resume(db, a.admin, fid, q["quote_id"])
+            except psycopg.Error as e:
+                got["resume"] = {"ok": False, "reason": str(e).splitlines()[0]}
+
+        def do_save():
+            barrier.wait()
+            try:
+                db.save(a.editor, fid, ver, {"resolution": "720p"})
+                got["save"] = True
+            except psycopg.Error as e:
+                got["save"] = str(e).splitlines()[0]
+
+        ts = [threading.Thread(target=do_resume), threading.Thread(target=do_save)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert not (got["resume"].get("ok") is True and got["save"] is True), got
+        res = db.su("select resolution, status from public.films where id = %s", [fid])[0]
+        if got["resume"].get("ok") is True:
+            assert res == ("1080p", "queued") and got["save"] == "film_not_editable", (res, got)
+            params = db.su("select distinct params ->> 'resolution' from public.film_takes where segment_id = %s "
+                           "and kind in ('clip', 'extend') and carried_from_take_id is null", [got["resume"]["id"]])
+            assert params == [("1080p",)], params
+        else:
+            assert res == ("720p", "paused") and got["resume"]["reason"] in ("film_changed", "price_changed"), (res, got)
