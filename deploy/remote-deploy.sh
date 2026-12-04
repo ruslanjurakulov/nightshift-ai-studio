@@ -93,6 +93,7 @@
 #   NIGHTSHIFT_DOCKER         docker binary            (docker)
 #   NIGHTSHIFT_HEALTH_TIMEOUT seconds to wait for web  (420)
 #   NIGHTSHIFT_WORKER_SETTLE_SECONDS  pause before the worker state line (20)
+#   NIGHTSHIFT_MEDIA_PROBE_TIMEOUT  seconds for each media probe call (60)
 #   NIGHTSHIFT_CURL           curl binary              (curl)
 #   NIGHTSHIFT_CADDYFILE_APPROVED_SHA256  the pinned hash (see CADDYFILE_APPROVED_SHA256)
 #   NIGHTSHIFT_CADDY_STATE_DIR where the last loaded Caddyfile is kept (dir of the env file)
@@ -129,6 +130,7 @@ CADDY_VERIFY_HOST="${NIGHTSHIFT_CADDY_VERIFY_HOST:-}"
 CADDY_VERIFY_SCHEME="${NIGHTSHIFT_CADDY_VERIFY_SCHEME:-https}"
 CADDY_VERIFY_PORT="${NIGHTSHIFT_CADDY_VERIFY_PORT:-443}"
 CADDY_VERIFY_TIMEOUT="${NIGHTSHIFT_CADDY_VERIFY_TIMEOUT:-30}"
+MEDIA_PROBE_TIMEOUT="${NIGHTSHIFT_MEDIA_PROBE_TIMEOUT:-60}"
 CADDY_RETRY_SLEEP="${NIGHTSHIFT_CADDY_RETRY_SLEEP:-2}"
 # Set only for one `compose run` of caddy_prepare_mount (the candidate it checks); never taken from
 # the environment, so nothing outside this script can point the caddy mount anywhere else.
@@ -221,10 +223,14 @@ compose() {
   # CADDYFILE_LOADED is the file the caddy service mounts as /etc/caddy/Caddyfile: the LAST
   # VERIFIED Caddyfile (caddy_prepare_mount, caddy_apply), never the checkout's. CADDY_MOUNT
   # points one `compose run` at a candidate instead (caddy_prepare_mount's checks only).
+  # COMPOSE_TIMEOUT (seconds), set for one call, bounds that call: a stuck
+  # container must not hold the deploy lock with 8b and Caddy still to run.
+  local -a bound=()
+  [[ -n "${COMPOSE_TIMEOUT:-}" ]] && bound=(timeout -k 5 "$COMPOSE_TIMEOUT")
   CADDYFILE_LOADED="${CADDY_MOUNT:-$CADDY_STATE_DIR/.caddyfile.loaded}" \
   WEB_ENV_FILE="$ENV_FILE" WORKER_ENV_FILE="$WORKER_ENV_FILE" \
     NOTIFY_ENV_FILE="$NOTIFY_ENV_FILE" EMAIL_ENV_FILE="$EMAIL_ENV_FILE" \
-    OPERATOR_ENV_FILE="$OPERATOR_ENV_FILE" MARKETING_ENV_FILE="$MARKETING_ENV_FILE" BRANDSCAN_ENV_FILE="$BRANDSCAN_ENV_FILE" "$DOCKER" compose \
+    OPERATOR_ENV_FILE="$OPERATOR_ENV_FILE" MARKETING_ENV_FILE="$MARKETING_ENV_FILE" BRANDSCAN_ENV_FILE="$BRANDSCAN_ENV_FILE" "${bound[@]}" "$DOCKER" compose \
     --profile worker --profile notify --profile email --profile operator --profile marketing --profile brandscan \
     --env-file "$ENV_FILE" -f "$APP_DIR/deploy/docker-compose.yml" "$@"
 }
@@ -1082,7 +1088,7 @@ main() {
     # Check the actual media worker container's user, configuration and mounts.
     # Only a complete diagnostic made of the probe's fixed words is public.
     local probe_out probe_rc=0 probe_report probe_pattern probe_ready fallback_out fallback_rc=0 fallback_report
-    probe_out="$(compose exec -T media-worker python tools/media_worker.py --probe 2>&1)" || probe_rc=$?
+    probe_out="$(COMPOSE_TIMEOUT="$MEDIA_PROBE_TIMEOUT" compose exec -T media-worker python tools/media_worker.py --probe 2>&1)" || probe_rc=$?
     local dir_state='(unset|relative|missing|not_writable|writable)'
     probe_pattern="^probe: uid=[0-9]{1,10} url_set=(true|false) key_set=(true|false) media_dir=${dir_state} staging_dir=${dir_state} ffmpeg=(true|false) heic=(true|false) report=([1-5][0-9]{2}|unknown|skipped|error)$"
     probe_ready='^probe: uid=[0-9]{1,10} url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=(true|false) report=2[0-9]{2}$'
@@ -1098,11 +1104,12 @@ main() {
       media_unready=1
     fi
     # A crash-looping media worker cannot be exec'd into, and that is exactly
-    # when the reason matters (a volume uid 1000 cannot write, say). Ask again in
-    # a fresh container of the same configuration, for the diagnosis only: the
+    # when the reason matters (a volume uid 1000 cannot write, say); an exec that
+    # exits 0 with nothing to show, or times out (124), needs the same. Ask again
+    # in a fresh container of the same configuration, for the diagnosis only: the
     # deploy has already failed and nothing this prints can make it pass.
-    if [[ -z "$probe_report" ]] && (( probe_rc != 0 )); then
-      fallback_out="$(compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" || fallback_rc=$?
+    if [[ -z "$probe_report" ]]; then
+      fallback_out="$(COMPOSE_TIMEOUT="$MEDIA_PROBE_TIMEOUT" compose run --rm --no-deps -T media-worker python tools/media_worker.py --probe 2>&1)" || fallback_rc=$?
       fallback_report="$(grep -E "$probe_pattern" <<<"$fallback_out" || true)"
       if [[ -n "$fallback_report" && "$fallback_report" != *$'\n'* ]]; then
         printf 'probe (fresh container): %s\n' "${fallback_report#probe: }"

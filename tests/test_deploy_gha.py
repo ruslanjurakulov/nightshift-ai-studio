@@ -1916,6 +1916,15 @@ class RemoteDeployWorkerTests(_RemoteDeployFixture):
         self.assertNotEqual(good.returncode, 0)
         self.assertNotIn("fresh container", good.stdout)
 
+    def test_an_exec_that_exits_zero_with_no_output_is_still_diagnosed_in_a_fresh_container(self):
+        line = "probe: uid=1000 url_set=true key_set=false media_dir=writable staging_dir=writable ffmpeg=true heic=true report=skipped"
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="", FAKE_MEDIA_PROBE_RC="0", FAKE_MEDIA_RUN_PROBE=line)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=0", proc.stdout)
+        self.assertIn("probe (fresh container): uid=1000 url_set=true key_set=false", proc.stdout)
+        self.assertIn("the worker env section (NIGHTSHIFT_WORKER_ENV)", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+
     def test_the_final_failure_names_the_remedy_for_each_failing_field(self):
         base = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"
         cases = {
