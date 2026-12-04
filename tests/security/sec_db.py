@@ -472,6 +472,9 @@ MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
+#: 0280 (the failed-job cap) replaces 0231's create_creative_job and workflow_advance_locked, 0226's start_workflow_run and 0192's
+#: api_creative_refusal, and refuses any other body: after every file main put back, last.
+ON_0139 = (*(f for f in ON_0139 if f != "0280_failed_job_cap.sql"), "0280_failed_job_cap.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -510,7 +513,9 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            "0236_film_clip_sound_gate.sql",
            # 0239 replaces 0236's film_price and 0235's film_apply_settings and film_save_scenes: last.
            "0239_film_keyframe_refs_quote.sql")
-ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
+ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS,
+           # 0280 replaces 0231's, 0226's and 0192's bodies of the creative job doors and refuses any other: last.
+           "0280_failed_job_cap.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -1367,6 +1372,7 @@ def take_off_0192(conn_or_session) -> None:
     takes 0192 off first as well. Its rollback puts the fifteen earlier bodies back and drops its functions and triggers;
     adult_attestations (the record, with its append-only triggers) stays, and put_back_0192 picks it up again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0280(conn)  # 0280 sits on 0192's api_creative_refusal, and 0192's rollback refuses any other body
     take_off_0219(conn)  # 0219 sits on 0192's oauth_creative_quote and oauth_creative_models, and 0192's rollback refuses them
     take_off_0198(conn)  # 0198 sits on 0192's quote_film and start_film, and 0192's rollback refuses any other body
     take_off_0196(conn)  # 0196 sits on 0192's route_model, api_create_video and oauth_create_video; 0192's rollback refuses them
@@ -1534,6 +1540,7 @@ def take_off_0226(conn_or_session) -> None:
     whose bodies it replaced, refuse while it is on, and 0215's rollback drops what it calls: take_off_0215 takes it off first
     (take_off_0198, take_off_0192, take_off_0187 and take_off_0171 reach it through it), and so do the take-offs of the other files."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0280(conn)  # 0280 sits on 0226's start_workflow_run, which 0226's guard and rollback refuse
     take_off_0231(conn)  # 0231 asks for 0226's cancel_workflow_run: off first
     take_off_0232(conn)  # 0232 sits on 0226's ai_chat_reserve_turn and ai_chat_plan_end, which 0226's guard and rollback refuse
     if has_0226(conn):
@@ -1583,6 +1590,7 @@ def take_off_0231(conn_or_session) -> None:
     and 0192's workflow_advance_locked, which those files' rollbacks and guards refuse: take_off_0226 takes it off first (take_off_0215,
     take_off_0198 and take_off_0192 reach it through it)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0280(conn)  # 0280 sits on 0231's create_creative_job and workflow_advance_locked, which 0231's guard and rollback refuse
     if has_0231(conn):
         # Whole first (its guard takes a mix of the earlier and its own bodies), so that its rollback, which asks for all four, runs.
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
@@ -1597,6 +1605,48 @@ def put_back_0231(conn_or_session) -> None:
     if (not has_0231(conn) and has_0226(conn)
             and all(_live_md5(session, sig) == was for sig, _src, was, _now in _0231_bodies())):
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
+    put_back_0280(conn)
+
+
+MIGRATION_0280 = MIGRATIONS / "0280_failed_job_cap.sql"
+ROLLBACK_0280 = REPO / "docs" / "sql" / "rollback_0280_failed_job_cap.sql"
+
+
+def _0280_bodies():
+    import sec_failed_job_cap_0280  # the one list of the four bodies: signature, earlier file, earlier md5, 0280's md5
+
+    return sec_failed_job_cap_0280.BODIES
+
+
+def has_0280(conn_or_session) -> bool:
+    """0280's gate exists, or any of the four bodies is 0280's. Not all: a lab that replays 0036, 0073 or 0083 puts one body back
+    silently and leaves the rest, which still has to come off before an earlier rollback runs."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if conn.execute("select to_regprocedure('public.creative_failed_job_gate(uuid)') is not null").fetchone()[0]:
+        return True
+    session = SimpleSession(conn)
+    return any(_live_md5(session, sig) == now_ for sig, _src, _was, now_ in _0280_bodies())
+
+
+def take_off_0280(conn_or_session) -> None:
+    """0280 (the failed-job cap) replaces 0231's create_creative_job and workflow_advance_locked, 0226's start_workflow_run and 0192's
+    api_creative_refusal, which those files' guards and rollbacks refuse: take_off_0231, take_off_0226 and take_off_0192 take it off
+    first (everything that reaches them reaches it). 0280 writes no row."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0280(conn):
+        # Whole first (its guard takes a mix of the earlier and its own bodies), so that its rollback, which asks for all four, runs.
+        conn.execute(MIGRATION_0280.read_text(encoding="utf-8"))
+        text = ROLLBACK_0280.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0280(conn_or_session) -> None:
+    """0280 again, when it is not on and its guard would take it: each of the four bodies the earlier file's (0231 on, so 0226 and
+    0192 under it)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    session = SimpleSession(conn)
+    if not has_0280(conn) and all(_live_md5(session, sig) == was for sig, _src, was, _now in _0280_bodies()):
+        conn.execute(MIGRATION_0280.read_text(encoding="utf-8"))
 
 
 MIGRATION_0232 = MIGRATIONS / "0232_ai_chat_film_plan_leases.sql"

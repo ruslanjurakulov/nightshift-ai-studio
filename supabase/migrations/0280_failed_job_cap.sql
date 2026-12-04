@@ -1,84 +1,97 @@
--- 0177_failed_job_cap.sql — an organization whose creative jobs failed or were refused 5 times in a rolling 24 hours starts no
--- new one until the oldest of those leaves the window. Refused before anything is held, with the remedy.
+-- 0280_failed_job_cap.sql — an organization whose own credit-paid creative jobs were refused 5 times in a rolling 24 hours (the
+-- provider's safety filter, or a request the provider or the worker could not take) starts no new one until the oldest of those
+-- leaves the window. Refused before anything is held, with the remedy.
 --
 -- EVIDENCE:
---   * Owner decision, 2026-11-14: seven models go on sale with 0173, open to every account. A creative job that fails or is
---     refused releases its whole hold (creative_end_locked, 0036: charged_credits = 0), so the customer pays nothing for it.
---   * Some of those refusals come AFTER the vendor generated: Ideogram answers is_image_safe:false on a finished picture
---     (modules/capabilities/image.py, "the vendor marked the image unsafe" -> policy); a task polled to FAILED ends the same
---     way (creative_worker._poll -> the adapter's code, or provider_error). If the vendor bills those calls, a free account
---     with 100 welcome credits can loop them and our spend has no bound: nothing in create_creative_job (0174) counts failures.
---   * The owner approved: at most 5 failed or refused creative jobs per organization per rolling 24 hours; after that, new
+--   * Owner decision, 2026-11-14: at most 5 failed or refused creative jobs per organization per rolling 24 hours; after that, new
 --     creative jobs are refused before any hold, with a clear remedy.
+--   * A creative job that fails releases its whole hold (creative_end_locked, 0036: charged_credits = 0), so the customer pays
+--     nothing for it. Some refusals come AFTER the vendor generated: Ideogram answers is_image_safe:false on a finished picture
+--     (modules/capabilities/image.py -> E_POLICY, 'policy'). If the vendor bills those calls, an account can loop them and our spend
+--     has no bound: nothing in create_creative_job (0231's body, live) counts refusals.
 --
--- DIAGNOSIS: every creative_jobs row is written by create_creative_job (0036 to 0174; the Studio, the public API's
---   api_creative_create, the MCP server through the API, region edit, and each workflow step through workflow_advance_locked).
---   A workflow run is confirmed and started by start_workflow_run before its steps create their jobs. Those two are the doors.
+-- DIAGNOSIS: every credit-paid creative_jobs row is written by create_creative_job (the Studio, the public API's
+--   api_creative_create, the MCP server and connected apps through it, region edit, and each workflow step through
+--   workflow_advance_locked). A workflow run is confirmed and started by start_workflow_run before its steps create their jobs.
+--   Those two are the doors. Film Studio's take jobs (payer 'film') are written by film_take_job (0198) under the film's own money
+--   rules; they are not counted here and not gated by this file.
 --
--- WHICH FAILURES COUNT (creative_failed_job_codes(), a closed list; status = 'failed', finished_at in the last 24 hours):
+-- WHICH REFUSALS COUNT (creative_failed_job_codes(), a closed list; status = 'failed', payer = 'credits', finished_at in the last
+--   24 hours), checked against what today's worker writes (modules/creative_worker.py, modules/capabilities/base.py):
 --     policy               the vendor's safety filter refused the prompt or the result (E_POLICY, incl. is_image_safe:false)
---     bad_request          the request itself is wrong (E_BAD_REQUEST): the person changes the input
---     invalid_params       a setting the worker found invalid
---     source_unavailable   the input file is gone or unusable (the person deleted or replaced it)
---     source_too_large     the input file is larger than the model takes
---     provider_error       the vendor failed the task without a narrower code (a late failure), or an adapter raised without one
---   NOT counted, because they are not the customer's doing (a closed list is the safe direction: a code a later worker adds is
---   not counted until a migration names it): an outage or quota of a provider (unavailable, unreachable, network,
---   rate_limited, quota, provider_quota, auth, not_configured), a stale registry or our adapter (not_found, bad_response,
---   vendor_tool_unsupported, adapter_missing), our own worker (worker_error, worker_lost, submit_interrupted, provider_timeout
---   (our worker's poll deadline), output_lost, result_not_stored, credits_unavailable, hold_below_quote, no_credit_hold,
---   hold_not_open), a model switched off (model_temporarily_off), the region editor's no_region_applied and
---   region_quote_mismatch (a region is edited by several vendor calls whose own codes are mixed; the editor is off by default,
---   NIGHTSHIFT_REGION_EDITOR), and every job that ended expired or cancelled rather than failed.
+--     bad_request          the vendor refused the request itself (E_BAD_REQUEST): the person changes the input
+--     invalid_params       a setting the worker found unusable (the region editor: no usable regions)
+--     source_too_large     the input picture is larger than the region editor takes
+--   NOT counted, because the failure is not shown to be the customer's doing (a closed list is the safe direction: a code a later
+--   worker adds is not counted until a migration names it):
+--     provider_error       what the worker writes for an exception that carries no code of its own (error_code_of's default) and for
+--                          a vendor task FAILED without one: an unclassified failure, which includes our own adapter's bugs. Today's
+--                          adapters name a vendor's failed task by its own code ('unavailable' when the vendor gives no reason).
+--     source_unavailable   written for a deleted or replaced input, but equally for this worker not reaching the media library
+--                          ("this worker cannot read the media library", an OSError reading the file, an ffmpeg cut that failed,
+--                          "the end frame cannot be used on this deployment yet"): our outage as often as the customer's act,
+--                          and always before any vendor call.
+--     an outage or quota of a provider (unavailable, unreachable, network, rate_limited, quota, provider_quota, auth,
+--     not_configured, plan_required), a stale registry or our adapter (not_found, bad_response, vendor_tool_unsupported,
+--     adapter_missing), our own worker and its sweeps (worker_error, worker_lost, submit_interrupted, provider_timeout (our poll
+--     deadline), output_lost, result_not_stored, library_unavailable, credits_unavailable, hold_below_quote, no_credit_hold,
+--     hold_not_open, payer_not_supported, mode_not_supported, style_unavailable, capability_not_supported, region_editor_off), a model
+--     switched off or past its shutdown (model_temporarily_off and the other not_on_sale words), the region editor's
+--     no_region_applied and region_quote_mismatch, and every job that ended expired or cancelled rather than failed. A failover
+--     (0075/0115's reroute_creative_job) moves a job without failing it, so a failover attempt is never a row of its own.
 --
--- CHANGE (additive; four function bodies replaced, one marked hunk each):
+-- CHANGE (additive; four function bodies replaced, one marked 0280 hunk each, nothing else in them changed):
 --   creative_failed_job_codes()      the list above (immutable).
---   creative_failed_job_gate(org)    counts the org's counted failures in the last 24 hours. At 5 or more it raises NS429
+--   creative_failed_job_gate(org)    counts the org's counted refusals in the last 24 hours. At 5 or more it raises NS429
 --     'failed_job_limit' with detail 'failed=<n> limit=5 retry_at=<YYYY-MM-DDTHH:MI:SSZ>': retry_at is the moment the count
---     drops below the limit, i.e. when the (n - 5 + 1)-th oldest counted failure leaves the window (with exactly 5, the
+--     drops below the limit, i.e. when the (n - 5 + 1)-th oldest counted refusal leaves the window (with exactly 5, the
 --     oldest). The operator's credits-exempt organization (credits_exempt) is not counted. The limit is a NAMED CONSTANT in
 --     this function (failed_job_limit = 5): no existing settings table covers creative jobs, so changing it is a migration,
 --     reviewed like one.
 --   index creative_jobs_failed_window_idx (org_id, status, finished_at): the count reads only that window.
---   create_creative_job (0174's body): the gate after the idempotent replay (a job already made is answered, never refused) and
---     BEFORE the routing, the price, the acknowledgement, the ceiling, the hold and the job row. Nothing is held.
---   start_workflow_run (0174's body): the same gate after the run's replay and before the run row; nothing is held.
---   workflow_advance_locked (0083's body): a step whose job is refused by the gate WAITS (like run_limit_reached: the window
+--   create_creative_job (0231's body): the gate after the idempotent replay (a job already made is answered, never refused) and
+--     BEFORE the expiry sweep, the routing, the price, the acknowledgement, the ceiling, the hold and the job row. Nothing is held.
+--   start_workflow_run (0226's body): the same gate after the run's replay and before the run row; nothing is held.
+--   workflow_advance_locked (0231's body): a step whose job is refused by the gate WAITS (like run_limit_reached: the window
 --     moves on its own) under its own word 'failed_job_limit', not as "your plan's runs are busy" (CLAUDE.md rule 5).
---   api_creative_refusal (0174's body): NS429 failed_job_limit answers 429 failed_job_limit with the count, the limit and
+--   api_creative_refusal (0192's body): NS429 failed_job_limit answers 429 failed_job_limit with the count, the limit and
 --     retry_at, and the remedy (change the prompt or the input, try after the time, or contact support). The MCP server
 --     answers through the API.
 --
 -- THE RACE BOUND. Creates for one organization queue on its credit account (credit_account_lock, taken before the gate), so
---   each counts every failure committed before it. A job that is still running is not a failure yet: when the 5th counted
---   failure lands, the jobs accepted earlier and not finished can still fail. So within any 24 hours the counted failures are
+--   each counts every refusal committed before it. A job that is still running is not refused yet: when the 5th counted
+--   refusal lands, the jobs accepted earlier and not finished can still be refused. So within any 24 hours the counted refusals are
 --   at most 4 + A, where A is the number of the org's jobs that were accepted and unfinished when the last create was allowed;
 --   jobs that hold credits are bounded by the plan's parallel-run limit (0034, NS429 run_limit_reached). No create is allowed
 --   once 5 are recorded, however many race. tests/security/test_sec_failed_job_cap.py measures this.
 --
--- REPLACES (md5 drift guard: the earlier body, or this file's own on a replay; whitespace runs read as one space):
---   create_creative_job 88107b00b0a8c143606ed17f5898c98d, start_workflow_run 8b3c4b4afbc19e6f336c09b4692ad7ed and
---   api_creative_refusal e6ec45d0d912389a05eb2d40261c2c2a (0174), workflow_advance_locked 2d63f9fb091efa71d8ae466cba0b42db
---   (0083). Signatures, SECURITY DEFINER, the pinned search_path and the grants stay as they were (restated below).
+-- REPLACES (md5 drift guard: the live body, or this file's own on a replay; whitespace runs folded with [[:space:]]+):
+--   create_creative_job 88c83aa87050731c96ce8a0a5bb28b0a (0231), start_workflow_run 04d4ac338fbce93ceec279aac3fce89d (0226),
+--   workflow_advance_locked 37fda6dc6caf182483f10314d166579c (0231), api_creative_refusal 2553f7ab2715949762b6fc6fd7cf3300 (0192).
+--   Signatures, SECURITY DEFINER (or not), the pinned search_path and the grants stay as they were (restated below).
 -- NOT CHANGED: workflow_quote_steps (a quote holds nothing and is not refused; start is), quote_creative_job, creative_price,
---   every price, hold and ledger rule, every model's availability, the worker.
+--   every price, hold and ledger rule, every model's availability, the worker, Film Studio.
+--
+-- NO BACKSLASH in this file or its rollback: an apply tool can rewrite escape sequences. The md5 fold is written with
+--   [[:space:]]+; api_creative_refusal's live body holds two backslashes (0062's NS402 and NS429 patterns), so it is written as an
+--   EXECUTE whose backslashes are a token that replace() turns back into chr(92). Its source, and its md5, is 0192's plus the hunk.
 --
 -- REPLAY. This file replays onto itself (drift guards accept its own bodies; create index if not exists). The EARLIER files do
---   NOT protect it: 0174's guard accepts 0174's bodies only, so re-running 0174 after this file fails loudly, but 0083 has no
---   guard and re-running it SILENTLY puts back a workflow_advance_locked that calls the refusal run_limit_reached. Undo 0177
---   (its rollback) before re-running 0174 or 0083, then apply 0177 again, and run the Verify query below.
+--   not all protect it: 0192's, 0226's and 0231's guards refuse this file's bodies (loud), but 0083, 0073 and 0036 have none, and
+--   re-running one SILENTLY puts back an older body without the gate. Undo 0280 (its rollback) before re-running any of them, then
+--   apply 0280 again, and run the Verify query below.
 --
--- NUMBER. 0177: 0171, 0172 and 0173 are held by open pull requests and 0174 (#780) replaces create_creative_job; this file is
---   built on 0174's bodies and auto-applies to the live database on merge, so it merges AFTER 0174. Needs 0020, 0036, 0083, 0174.
+-- NUMBER. 0280, assigned by the coordinator; first written as 0175, then 0177, on bodies (0174's and 0083's) that are no longer the
+--   live ones. Needs 0020, 0036, 0083, 0192, 0215, 0226, 0231.
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only):
---   select p.oid::regprocedure, md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc p
+--   select p.oid::regprocedure, md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p
 --    where p.oid in ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)'::regprocedure,
 --                    'public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'::regprocedure,
 --                    'public.workflow_advance_locked(uuid, boolean)'::regprocedure,
 --                    'public.api_creative_refusal(text, text, text)'::regprocedure);
---   expected BEFORE the four md5s under REPLACES; AFTER 959e88d70d9f64a389c145ac9b9648a8, ac0085f999928487f3f24399f78c9234, 4e4495597f219ff9b1fe24d45a3f8193, 62c50fde21d472630c931b694952a6da (this file).
--- Undo: docs/sql/rollback_0177_failed_job_cap.sql (owner-applied). It puts the four earlier bodies back and drops the two new
+--   expected BEFORE the four md5s under REPLACES; AFTER 4ec51098e77b61fdc03e3b027413eda2, e5a8329f633cb446618259c3f36bc34f, 1f9eb83425828cb20d7061cf2b391efd, a1cb2527d6e1def5b5953c7d5b7374ae (this file).
+-- Undo: docs/sql/rollback_0280_failed_job_cap.sql (owner-applied). It puts the four earlier bodies back and drops the two new
 --   functions and the index. No row is written by this file, so there is nothing else to undo.
 
 -- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1).
@@ -90,57 +103,58 @@ declare
   h text;
 begin
   if to_regprocedure('public.credits_exempt(uuid)') is null or to_regprocedure('public.credit_account_lock(uuid)') is null then
-    raise exception '0177 needs the credits: apply 0020_credits.sql first';
+    raise exception '0280 needs the credits: apply 0020_credits.sql first';
   end if;
   if to_regprocedure('public.creative_refuse(text, text, text)') is null or to_regclass('public.creative_jobs') is null then
-    raise exception '0177 needs the creative jobs: apply 0036_creative_jobs.sql first';
+    raise exception '0280 needs the creative jobs: apply 0036_creative_jobs.sql first';
   end if;
-  if to_regprocedure('public.acknowledge_rights(text, text, text, text)') is null then
-    raise exception '0177 is built on 0174''s create_creative_job: apply 0174_rights_acknowledgement.sql first';
+  if to_regprocedure('public.is_org_spender(uuid, text)') is null then
+    raise exception '0280 is built on 0226''s and 0231''s bodies: apply 0215, 0226 and 0231 first';
   end if;
-  -- The four bodies this file replaces: the earlier one, or this file's own (a replay).
+  -- The four bodies this file replaces: the live one it was built on, or this file's own (a replay).
   for r in select * from (values
-      ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '88107b00b0a8c143606ed17f5898c98d', '959e88d70d9f64a389c145ac9b9648a8', '0174'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '8b3c4b4afbc19e6f336c09b4692ad7ed', 'ac0085f999928487f3f24399f78c9234', '0174'),
-      ('public.workflow_advance_locked(uuid, boolean)', '2d63f9fb091efa71d8ae466cba0b42db', '4e4495597f219ff9b1fe24d45a3f8193', '0083'),
-      ('public.api_creative_refusal(text, text, text)', 'e6ec45d0d912389a05eb2d40261c2c2a', '62c50fde21d472630c931b694952a6da', '0174')) v(sig, was, now_, src) loop
-    select md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
+      ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '88c83aa87050731c96ce8a0a5bb28b0a', '4ec51098e77b61fdc03e3b027413eda2', '0231'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '04d4ac338fbce93ceec279aac3fce89d', 'e5a8329f633cb446618259c3f36bc34f', '0226'),
+      ('public.workflow_advance_locked(uuid, boolean)', '37fda6dc6caf182483f10314d166579c', '1f9eb83425828cb20d7061cf2b391efd', '0231'),
+      ('public.api_creative_refusal(text, text, text)', '2553f7ab2715949762b6fc6fd7cf3300', 'a1cb2527d6e1def5b5953c7d5b7374ae', '0192')) v(sig, was, now_, src) loop
+    select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is null or h <> all (array[r.was, r.now_]) then
-      raise exception '0177 found % with a body that is neither %''s nor 0177''s (md5 %): read the live body first', r.sig, r.src, h;
+      raise exception '0280 found % with a body that is neither %''s nor 0280''s (md5 %): read the live body first', r.sig, r.src, h;
     end if;
   end loop;
-  -- The functions this file creates: absent, or this file's own bodies (a replay).
+  -- The functions this file creates: absent, or this file's own bodies (a replay). An earlier draft of this file (numbered 0175 and
+  -- 0177, never applied) counted two more codes; a body that is not this one is refused here rather than silently replaced.
   for r in select * from (values
-      ('public.creative_failed_job_codes()', '2abde1f23d4729dec2ee73935f0c1c6c'),
-      ('public.creative_failed_job_gate(uuid)', 'db8553de657fe2ee8c801879fe8b8735')) v(sig, want) loop
-    select md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
+      ('public.creative_failed_job_codes()', '11101216e1e970b9bff6311e7dd362c2'),
+      ('public.creative_failed_job_gate(uuid)', '69f99669397c926b126adb37a89a66b0')) v(sig, want) loop
+    select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is not null and h <> r.want then
-      raise exception '0177 found % with a body that is not this file''s (md5 %): read the live body first', r.sig, h;
+      raise exception '0280 found % with a body that is not this file''s (md5 %): read the live body first', r.sig, h;
     end if;
   end loop;
   -- The index this file creates: absent, or this file's own columns.
   if to_regclass('public.creative_jobs_failed_window_idx') is not null
      and pg_get_indexdef(to_regclass('public.creative_jobs_failed_window_idx'))
          <> 'CREATE INDEX creative_jobs_failed_window_idx ON public.creative_jobs USING btree (org_id, status, finished_at)' then
-    raise exception '0177 found an index creative_jobs_failed_window_idx that is not this file''s: read it first';
+    raise exception '0280 found an index creative_jobs_failed_window_idx that is not this file''s: read it first';
   end if;
 end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 1. Which failures count, and the gate
+-- 1. Which refusals count, and the gate
 -- ───────────────────────────────────────────────────────────────────────────
 
 -- The window's count reads (org_id, status = 'failed', finished_at > now() - 24 h) and nothing else.
 create index if not exists creative_jobs_failed_window_idx on public.creative_jobs (org_id, status, finished_at);
 
--- The customer's doing, or a vendor task that failed: see WHICH FAILURES COUNT in the header. A closed list, so a code a later
--- worker writes is not held against a customer until a migration names it here.
+-- The customer's request refused: see WHICH REFUSALS COUNT in the header. A closed list, so a code a later worker writes is not held
+-- against a customer until a migration names it here.
 create or replace function public.creative_failed_job_codes() returns text[]
   language sql immutable set search_path = public, pg_temp as $$
-  select array['policy', 'bad_request', 'invalid_params', 'source_unavailable', 'source_too_large', 'provider_error']::text[]
+  select array['policy', 'bad_request', 'invalid_params', 'source_too_large']::text[]
 $$;
 
--- Raises NS429 'failed_job_limit' when p_org has failed_job_limit or more counted failures in the last 24 hours. Called by
+-- Raises NS429 'failed_job_limit' when p_org has failed_job_limit or more counted refusals in the last 24 hours. Called by
 -- create_creative_job and start_workflow_run under the org's credit account lock, before anything is held.
 create or replace function public.creative_failed_job_gate(p_org uuid) returns void
   language plpgsql stable set search_path = public, pg_temp as $$
@@ -155,10 +169,12 @@ begin
   if p_org is null or public.credits_exempt(p_org) then
     return;
   end if;
+  -- Only the jobs create_creative_job wrote (payer 'credits'): a Film Studio take's job (payer 'film', written by film_take_job,
+  -- 0198) is the film's, paid and retried under the film's own rules, and is neither counted here nor gated by this.
   select count(*) into n
     from public.creative_jobs j
    where j.org_id = p_org and j.status = 'failed' and j.finished_at > now() - interval '24 hours'
-     and j.error_code = any (public.creative_failed_job_codes());
+     and j.payer = 'credits' and j.error_code = any (public.creative_failed_job_codes());
   if n < failed_job_limit then
     return;
   end if;
@@ -166,7 +182,7 @@ begin
   select j.finished_at + interval '24 hours' into frees
     from public.creative_jobs j
    where j.org_id = p_org and j.status = 'failed' and j.finished_at > now() - interval '24 hours'
-     and j.error_code = any (public.creative_failed_job_codes())
+     and j.payer = 'credits' and j.error_code = any (public.creative_failed_job_codes())
    order by j.finished_at, j.id
   offset n - failed_job_limit
    limit 1;
@@ -180,7 +196,7 @@ revoke all on function public.creative_failed_job_codes() from public, anon, aut
 revoke all on function public.creative_failed_job_gate(uuid) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 2. The job start path: 0174's create_creative_job, one marked hunk
+-- 2. The job start path: 0231's create_creative_job, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.create_creative_job(
@@ -223,6 +239,13 @@ begin
     raise exception 'forbidden' using errcode = '42501',
       detail = 'generations in the operator''s organization are started by a platform admin';
   end if;
+  -- 0226 (the owner's decision, 22 Nov; 0215's is_org_spender): spending an organization's credits takes a seat in it. 0043's
+  -- accessible_org_ids makes a platform owner or admin an admin of every organization; that stays read-only support access. In the
+  -- exempt organization the credits are the platform's own, so its platform owner or admin may, as before. Asked of the session's person, an API key's or a connected app's (api_act_as) and a workflow's confirmer
+  -- (workflow_advance_locked acts as them), before the account is locked, a replay answered or anything priced or held.
+  if not public.is_org_spender(p_org, 'viewer') then
+    perform public.creative_refuse('not_a_member', 'you are not a member of this workspace; ask the workspace''s owner to add you as a member', 'NS400');
+  end if;
   if md not in ('exact', 'auto', 'cheap', 'fast', 'quality') then
     perform public.creative_refuse('invalid_params', 'mode must be exact, auto, cheap, fast or quality');
   end if;
@@ -237,6 +260,15 @@ begin
   if idem is not null and idem !~ '^[A-Za-z0-9_:.-]{1,255}$' then
     perform public.creative_refuse('invalid_idempotency_key',
       'idempotency key: 1-255 characters of A-Z a-z 0-9 _ : . -');
+  end if;
+  -- 0231 (Breach 0231-R4-1): keys beginning wf: are a workflow run's own steps ('wf:<run>:<step>', made by workflow_advance_locked).
+  -- A key is unique per organization, and run ids are readable by every member, so a member who took a later step's key first made
+  -- that step fail (idempotency_conflict) and stopped the run around cancel_workflow_run's rule. Only the exact key the advance is
+  -- making now, which it names in a transaction-local setting right before this call, may begin with wf:. No exposed function sets a
+  -- setting a caller names, and the API and connected apps make their own keys (api-..., oa-...). Before anything is locked.
+  if idem like 'wf:%' and idem is distinct from nullif(current_setting('nightshift.workflow_step_key', true), '') then
+    perform public.creative_refuse('invalid_idempotency_key',
+      'keys beginning wf: belong to a workflow run''s own steps: choose a key that does not begin with wf:');
   end if;
 
   -- The org's credit account, locked for the rest of this transaction: every
@@ -260,9 +292,9 @@ begin
     end if;
   end if;
 
-  -- 0177: an organization with 5 failed or refused jobs in the last 24 hours (creative_failed_job_gate) starts no new one.
-  -- Here: after the replay (a job already made is answered, never refused), under the account lock (concurrent creates
-  -- queue behind it and each counts what the one before it committed), and before the price, the ceiling, the hold and
+  -- 0280: an organization with 5 counted refusals of its own credit-paid jobs in the last 24 hours (creative_failed_job_gate)
+  -- starts no new one. Here: after the replay (a job already made is answered, never refused), under the account lock (concurrent
+  -- creates queue behind it and each counts what the one before it committed), and before the price, the ceiling, the hold and
   -- the job row: nothing is held. The operator's credits-exempt organization is not counted.
   perform public.creative_failed_job_gate(p_org);
 
@@ -295,6 +327,11 @@ begin
 
   q := public.creative_price(p_org, p_capability, p_model, p_params);
   price := (q ->> 'credits')::numeric;
+  -- 0192: after the price and before 0174's acknowledgement, the ceiling, the hold and the job row: a person who said they are
+  -- under 18 is refused every model (adult_only_service), and a requires_adult model is refused to a person without an adult
+  -- attestation (adult_attestation_required). The person is auth.uid(): the session, or the key's / grant's person for the API
+  -- and MCP (api_act_as). A replay of a job already created was answered above; a routed pick was made without such a model.
+  perform public.adult_attestation_gate(uid, q ->> 'model');
   -- 0174: a model whose provider (or the law) makes the person confirm their rights to an input refuses here: after the
   -- price (a model refused anyway never asks) and before the ceiling, the hold and the job row, unless THIS person
   -- acknowledged THIS input in THIS organization at the CURRENT text version (rights_acknowledgement_missing). A replay of
@@ -372,7 +409,7 @@ revoke all on function public.create_creative_job(uuid, text, text, jsonb, text,
 grant execute on function public.create_creative_job(uuid, text, text, jsonb, text, text, numeric) to authenticated;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 3. Workflows: 0174's start_workflow_run, one marked hunk
+-- 3. Workflows: 0226's start_workflow_run, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.start_workflow_run(
@@ -413,6 +450,12 @@ begin
     raise exception 'forbidden' using errcode = '42501',
       detail = 'runs in the operator''s organization are started by a platform admin';
   end if;
+  -- 0226 (the owner's decision, 22 Nov; 0215's is_org_spender): spending an organization's credits takes a seat in it. 0043's
+  -- accessible_org_ids makes a platform owner or admin an admin of every organization; that stays read-only support access. In the
+  -- exempt organization the credits are the platform's own, so its platform owner or admin may, as before. Before the account is locked, a replay answered or a run written.
+  if not public.is_org_spender(w.org_id, 'editor') then
+    perform public.creative_refuse('not_a_member', 'you are not an owner, admin or editor member of this workspace; ask the workspace''s owner to add you as a member', 'NS400');
+  end if;
   if p_max_credits is null or p_max_credits < 0 then
     perform public.creative_refuse('confirm_price', 'the confirmed total is required');
   end if;
@@ -436,7 +479,7 @@ begin
     return public.workflow_run_json(prior.id) || jsonb_build_object('replay', true);
   end if;
 
-  -- 0177: the same gate as create_creative_job, before the run row and before anything is held. A replay of a run already
+  -- 0280: the same gate as create_creative_job, before the run row and before anything is held. A replay of a run already
   -- started was answered above.
   perform public.creative_failed_job_gate(w.org_id);
 
@@ -447,6 +490,12 @@ begin
 
   vals := public.workflow_bind_inputs(w, p_inputs);
   q := public.workflow_quote_steps(w, vals);
+  -- 0192: every step's adult problem before step 1 is held (rule 6, as film_adult_refusals for a film): a person who said they are
+  -- under 18 starts nothing (adult_only_service); a step whose model's vendor terms are 18+ needs an adult answer
+  -- (adult_attestation_required, the model named). The later steps ask again when they are made, as the confirmer.
+  for st in select v, ord from jsonb_array_elements(w.steps) with ordinality as t(v, ord) loop
+    perform public.adult_attestation_gate(uid, st.v ->> 'model');
+  end loop;
   -- 0174: named, before the generic 'unpriced': which steps need the Studio's acknowledgement (workflow_quote_steps).
   if exists (select 1 from jsonb_array_elements(q -> 'steps') e where e.value ->> 'reason' = 'acknowledgement_required') then
     perform public.creative_refuse('acknowledgement_required',
@@ -491,7 +540,7 @@ revoke all on function public.start_workflow_run(uuid, uuid, integer, jsonb, num
 grant execute on function public.start_workflow_run(uuid, uuid, integer, jsonb, numeric) to authenticated;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 4. A waiting workflow step: 0083's workflow_advance_locked, one marked hunk
+-- 4. A waiting workflow step: 0231's workflow_advance_locked, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.workflow_advance_locked(p_run uuid, p_strict boolean default false)
@@ -513,6 +562,10 @@ declare
   guard    integer := 0;
   -- BR-L-011: the step could not start for a reason that passes; it waits.
   wait_    boolean := false;
+  -- 0192: the session's claims while a later step is made as the member who confirmed the run (see below).
+  saved_c  text;  -- 0192
+  saved_s  text;  -- 0192
+  saved_e  text;  -- 0192
 begin
   select * into r from public.workflow_runs where id = p_run for update;
   if not found then
@@ -631,9 +684,26 @@ begin
 
     if why_code is null then
       begin
+        -- 0192: a step spends on the confirmation of the member who pressed Run now (BR-L-006), so it is made AS that member:
+        -- create_creative_job's gates (the adult answer, membership, rights acknowledgements) read the confirmer, never whoever's
+        -- page carries the run on. A minor viewer neither fails an adult's paid run nor, as an adult viewer, makes an adults-only
+        -- step for a member without an answer (or a paid one for a member who answered "under 18" after Run now). Only this
+        -- internal function acts as the confirmer, and only for a run of theirs; a direct create_creative_job is still the caller's.
+        saved_c := current_setting('request.jwt.claims', true);
+        saved_s := current_setting('request.jwt.claim.sub', true);
+        saved_e := current_setting('request.jwt.claim.email', true);
+        perform public.api_act_as(r.started_by);
+        -- 0231 (Breach 0231-R4-1): create_creative_job takes a wf: key only when it is the one named here, for this call only (the
+        -- block's rollback puts the setting back on a refusal, and it is cleared right after).
+        perform set_config('nightshift.workflow_step_key', 'wf:' || r.id::text || ':' || s.step_index::text, true);
         out_ := public.create_creative_job(
           r.org_id, s.capability, s.model, params, 'exact',
           'wf:' || r.id::text || ':' || s.step_index::text, s.quoted_credits);
+        perform set_config('nightshift.workflow_step_key', '', true);   -- 0231
+        -- 0192: the session is the viewer's again (on a refusal the block's rollback puts the claims back by itself).
+        perform set_config('request.jwt.claims', coalesce(saved_c, ''), true);
+        perform set_config('request.jwt.claim.sub', coalesce(saved_s, ''), true);
+        perform set_config('request.jwt.claim.email', coalesce(saved_e, ''), true);
         if out_ is null or (out_ -> 'job' ->> 'id') is null or (out_ -> 'job' ->> 'org_id')::uuid <> r.org_id then
           raise exception 'creative job not created' using errcode = 'NS400';
         end if;
@@ -672,7 +742,7 @@ begin
         wait_ := sqlstate in ('NS429', 'NS402');
         why_code := case
           when sqlstate = 'NS402' then 'insufficient_credits'
-          -- 0177: the failed-job limit is NS429 too, and it passes too (the window moves); the step waits under its own word.
+          -- 0280: the failed-job limit is NS429 too, and it passes too (the window moves); the step waits under its own word.
           when sqlstate = 'NS429' and sqlerrm = 'failed_job_limit' then 'failed_job_limit'
           when sqlstate = 'NS429' then 'run_limit_reached'
           when sqlstate = '42501' then 'forbidden'
@@ -717,10 +787,15 @@ $$;
 revoke all on function public.workflow_advance_locked(uuid, boolean) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 5. The public API's answer: 0174's api_creative_refusal, one marked hunk
+-- 5. The public API's answer: 0192's api_creative_refusal, one marked hunk
 -- ───────────────────────────────────────────────────────────────────────────
 
-create or replace function public.api_creative_refusal(p_state text, p_msg text, p_detail text)
+-- This body holds a backslash (0062's two NS402 / NS429 patterns, unchanged). A backslash can be rewritten on its way through an
+-- apply tool, so this file holds none: the statement is run through EXECUTE, each backslash spelled <0280:backslash> and turned back into
+-- chr(92). Its source is 0192's plus the marked hunk, which itself uses [[:space:]]+.
+do $bsfn0280$
+begin
+  execute replace($fn0280$create or replace function public.api_creative_refusal(p_state text, p_msg text, p_detail text)
   returns jsonb
   language plpgsql immutable set search_path = public, pg_temp as $$
 declare
@@ -737,28 +812,29 @@ begin
     when '22023' then
       return public.api_err(400, 'invalid_params', 'The request has a parameter this API does not accept.');
     when 'NS402' then
-      m := regexp_match(coalesce(p_detail, ''), 'available=(-?[0-9.]+)\s+needed=([0-9.]+)');
+      m := regexp_match(coalesce(p_detail, ''), 'available=(-?[0-9.]+)<0280:backslash>s+needed=([0-9.]+)');
       return public.api_err(402, 'insufficient_credits',
         'The organization does not have enough credits for this generation. Nothing was held.',
         case when m is null then '{}'::jsonb
              else jsonb_build_object('available_credits', m[1]::numeric, 'needed_credits', m[2]::numeric) end);
     when 'NS429' then
-      -- 0177: too many failed or refused generations in 24 hours. The detail names the count, the limit and the moment the
-      -- count drops below the limit (UTC); without it the answer says so and names no number.
+      -- 0280: too many of the organization's generations were refused in 24 hours (the provider's safety filter, or a request
+      -- it could not take). The detail names the count, the limit and the moment the count drops below the limit (UTC);
+      -- without it the answer says so and names no number.
       if word = 'failed_job_limit' then
         m := regexp_match(coalesce(p_detail, ''),
-          'failed=([0-9]+)\s+limit=([0-9]+)\s+retry_at=([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}):([0-9]{2})Z');
+          'failed=([0-9]+)[[:space:]]+limit=([0-9]+)[[:space:]]+retry_at=([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}):([0-9]{2})Z');
         if m is null then
           return public.api_err(429, 'failed_job_limit',
-            'Too many generations in this organization failed or were refused in the last 24 hours, so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.');
+            'Too many generations in this organization were refused in the last 24 hours (by the provider''s safety filter, or as a request it could not take), so new ones are paused for now. Nothing was held or charged. Change the prompt or the input file, or contact support.');
         end if;
         return public.api_err(429, 'failed_job_limit',
-          format('%s generations in this organization failed or were refused in the last 24 hours (the limit is %s), so new ones are paused. Nothing was held or charged. Try again after %s %s UTC; change the prompt or the input file (a refusal is usually the provider''s safety filter), or contact support.',
+          format('%s generations in this organization were refused in the last 24 hours (the limit is %s), so new ones are paused. Nothing was held or charged. Try again after %s %s UTC; change the prompt or the input file (a refusal is usually the provider''s safety filter), or contact support.',
                  m[1], m[2], m[3], m[4]),
           jsonb_build_object('failed_jobs', m[1]::int, 'limit', m[2]::int,
                              'retry_at', m[3] || 'T' || m[4] || ':' || m[5] || 'Z'));
       end if;
-      m := regexp_match(coalesce(p_detail, ''), 'active=([0-9]+)\s+limit=([0-9]+)');
+      m := regexp_match(coalesce(p_detail, ''), 'active=([0-9]+)<0280:backslash>s+limit=([0-9]+)');
       return public.api_err(429, 'run_limit_reached',
         'All of the plan''s parallel runs are in use. Wait for one to finish.',
         jsonb_build_object('retry_after', 60) || case when m is null then '{}'::jsonb
@@ -785,6 +861,10 @@ begin
         when 'source_unavailable' then public.api_err(422, 'source_unavailable', 'A media-library file in the request is not available to this organization.', extra)
         -- 0174: the model needs the person to confirm their rights to an input file; the API has no call for that.
         when 'acknowledgement_required' then public.api_err(428, 'acknowledgement_required', 'This model needs a person to confirm, in the Studio, their rights to the input file (for example the consent of every person shown). Confirm it there, then retry. Nothing was held or charged.', extra)
+        -- 0192: the model's vendor's terms are 18+ and the key's person has not confirmed their age (in the app; the API has no call
+        -- for it), or that person said they are under 18 (nothing is sold to them).
+        when 'adult_attestation_required' then public.api_err(428, 'adult_attestation_required', 'This model is for adults only: its provider''s terms require users to be 18 or older. Confirm you are 18 or older in the app, then retry. Nothing was held or charged.', extra)
+        when 'adult_only_service' then public.api_err(403, 'adult_only_service', 'Nightshift is for adults (18 or older). Nothing was held or charged.')
         when 'style_unavailable' then public.api_err(422, 'style_unavailable', 'The style kit in the request is not available to this organization.')
         when 'mode_not_supported' then public.api_err(422, 'mode_not_supported', 'Only mode "exact" (the model you named) is available.')
         -- 0075: no available, priced model of this plan takes these settings.
@@ -800,7 +880,8 @@ begin
   return public.api_err(500, 'internal_error',
     'The request failed inside the database. Nothing was created or charged; retry with backoff.');
 end
-$$;
+$$$fn0280$, '<0280:backslash>', chr(92));
+end $bsfn0280$;
 revoke all on function public.api_creative_refusal(text, text, text) from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
@@ -812,14 +893,14 @@ declare
   r record;
 begin
   for r in select * from (values
-      ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '959e88d70d9f64a389c145ac9b9648a8'),
-      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'ac0085f999928487f3f24399f78c9234'),
-      ('public.workflow_advance_locked(uuid, boolean)', '4e4495597f219ff9b1fe24d45a3f8193'),
-      ('public.api_creative_refusal(text, text, text)', '62c50fde21d472630c931b694952a6da'),
-      ('public.creative_failed_job_codes()', '2abde1f23d4729dec2ee73935f0c1c6c'),
-      ('public.creative_failed_job_gate(uuid)', 'db8553de657fe2ee8c801879fe8b8735')) v(sig, want) loop
-    if (select md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc where oid = to_regprocedure(r.sig)) is distinct from r.want then
-      raise exception '0177 end state: % is not 0177''s body', r.sig;
+      ('public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)', '4ec51098e77b61fdc03e3b027413eda2'),
+      ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'e5a8329f633cb446618259c3f36bc34f'),
+      ('public.workflow_advance_locked(uuid, boolean)', '1f9eb83425828cb20d7061cf2b391efd'),
+      ('public.api_creative_refusal(text, text, text)', 'a1cb2527d6e1def5b5953c7d5b7374ae'),
+      ('public.creative_failed_job_codes()', '11101216e1e970b9bff6311e7dd362c2'),
+      ('public.creative_failed_job_gate(uuid)', '69f99669397c926b126adb37a89a66b0')) v(sig, want) loop
+    if (select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from r.want then
+      raise exception '0280 end state: % is not 0280''s body', r.sig;
     end if;
   end loop;
   -- The two doors a member calls stay SECURITY DEFINER with the pinned search_path, executable by signed-in users only.
@@ -833,7 +914,7 @@ begin
        or has_function_privilege('anon', r.sig, 'EXECUTE')
        or has_function_privilege('service_role', r.sig, 'EXECUTE')
        or has_function_privilege('authenticated', r.sig, 'EXECUTE') is distinct from r.member then
-      raise exception '0177 end state: % is not a SECURITY DEFINER with the pinned search_path and the intended grants', r.sig;
+      raise exception '0280 end state: % is not a SECURITY DEFINER with the pinned search_path and the intended grants', r.sig;
     end if;
   end loop;
   -- Internal: no API role calls these; the gate is not a way to read another organization's failures.
@@ -841,29 +922,29 @@ begin
                                       'public.creative_failed_job_gate(uuid)']) sig,
                          unnest(array['anon', 'authenticated', 'service_role']) role_ loop
     if has_function_privilege(r.role_, r.sig, 'EXECUTE') then
-      raise exception '0177 end state: % may call %', r.role_, r.sig;
+      raise exception '0280 end state: % may call %', r.role_, r.sig;
     end if;
   end loop;
   if pg_get_indexdef(to_regclass('public.creative_jobs_failed_window_idx'))
      is distinct from 'CREATE INDEX creative_jobs_failed_window_idx ON public.creative_jobs USING btree (org_id, status, finished_at)' then
-    raise exception '0177 end state: the failed-window index is missing or not this file''s';
+    raise exception '0280 end state: the failed-window index is missing or not this file''s';
   end if;
 end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- Verify (run after applying, AND after any manual replay of 0083 or 0174; every column should read true). A false gate column
--- means an older file was re-run over this one and the cap is gone: apply 0177 again (see REPLAY above).
+-- Verify (run after applying, AND after any manual replay of 0083, 0192, 0226 or 0231; every column should read true). A false
+-- gate column means an older file was re-run over this one and the cap is gone: apply 0280 again (see REPLAY above).
 -- ───────────────────────────────────────────────────────────────────────────
 -- select
---   (select md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc
---     where oid = 'public.create_creative_job(uuid,text,text,jsonb,text,text,numeric)'::regprocedure) = '959e88d70d9f64a389c145ac9b9648a8' as job_gate,
---   (select md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc
---     where oid = 'public.start_workflow_run(uuid,uuid,integer,jsonb,numeric)'::regprocedure) = 'ac0085f999928487f3f24399f78c9234'         as workflow_start_gate,
---   (select md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc
---     where oid = 'public.workflow_advance_locked(uuid,boolean)'::regprocedure) = '4e4495597f219ff9b1fe24d45a3f8193'                        as workflow_wait_word,
---   (select md5(regexp_replace(prosrc, '\s+', ' ', 'g')) from pg_proc
---     where oid = 'public.api_creative_refusal(text,text,text)'::regprocedure) = '62c50fde21d472630c931b694952a6da'                         as api_answer,
---   public.creative_failed_job_codes() = array['policy','bad_request','invalid_params','source_unavailable','source_too_large','provider_error'] as counted_codes,
+--   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--     where oid = 'public.create_creative_job(uuid,text,text,jsonb,text,text,numeric)'::regprocedure) = '4ec51098e77b61fdc03e3b027413eda2' as job_gate,
+--   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--     where oid = 'public.start_workflow_run(uuid,uuid,integer,jsonb,numeric)'::regprocedure) = 'e5a8329f633cb446618259c3f36bc34f'         as workflow_start_gate,
+--   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--     where oid = 'public.workflow_advance_locked(uuid,boolean)'::regprocedure) = '1f9eb83425828cb20d7061cf2b391efd'                        as workflow_wait_word,
+--   (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--     where oid = 'public.api_creative_refusal(text,text,text)'::regprocedure) = 'a1cb2527d6e1def5b5953c7d5b7374ae'                         as api_answer,
+--   public.creative_failed_job_codes() = array['policy','bad_request','invalid_params','source_too_large']           as counted_codes,
 --   to_regclass('public.creative_jobs_failed_window_idx') is not null                                                as window_index,
 --   not has_function_privilege('authenticated', 'public.creative_failed_job_gate(uuid)', 'EXECUTE')
 --     and not has_function_privilege('service_role', 'public.creative_failed_job_gate(uuid)', 'EXECUTE')             as gate_internal;

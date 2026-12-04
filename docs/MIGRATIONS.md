@@ -3599,3 +3599,54 @@ select film_studio_enabled, new_orgs_enabled from public.film_studio_settings wh
 Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future workspaces. For a particular workspace use `set_org_film_studio_enabled(org_id, false)` or `true` as appropriate. The global generation switch still controls quotes, starts and workers. `NIGHTSHIFT_FILM_STUDIO` still controls the web rollout mode.
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
+
+## The failed-job cap: at most 5 refused creative jobs in 24 hours (0280)
+
+0280 (`0280_failed_job_cap.sql`) refuses a new creative job in an organization whose own credit-paid creative jobs were refused 5
+times in the last 24 hours, before anything is held, until the window frees. The owner's decision of 2026-11-14. First written as
+0175, then 0177, on 0174's and 0083's bodies; re-ported to 0280 on the live bodies.
+
+- **Evidence.** A failed or refused job releases its whole hold (0036), so the customer pays nothing for it, while some refusals
+  come after the vendor generated (Ideogram `is_image_safe:false` → `policy`). Nothing in `create_creative_job` counted them.
+- **What counts** (`creative_failed_job_codes()`, a closed list): `policy`, `bad_request`, `invalid_params`, `source_too_large`, on
+  jobs with `status = 'failed'`, `payer = 'credits'` and `finished_at` in the last 24 hours.
+- **Not counted**, because the failure is not shown to be the customer's doing:
+  - `provider_error`: the worker's default for an exception that carries no code (`error_code_of`), our adapter's bugs included.
+    Today's adapters name a vendor's failed task by their own code (`unavailable` when the vendor gives no reason). The 0175/0177
+    drafts counted it.
+  - `source_unavailable`: written for a deleted input, but equally when this worker cannot read the media library (an `OSError`,
+    a failed ffmpeg cut, "this worker cannot read the media library"), and always before any vendor call. The drafts counted it.
+  - a provider's outage or quota, a stale registry or adapter, our worker and its sweeps (`worker_lost`, `submit_interrupted`,
+    `provider_timeout`, …), a model switched off, the region editor's own outcome codes, anything cancelled or expired. A failover
+    (`reroute_creative_job`) moves a job without failing it.
+  - a Film Studio take's job (`payer = 'film'`, written by `film_take_job`, 0198): the film's own money rules. Film is not gated by
+    this cap either.
+  - A code a later worker writes is not counted until a migration names it.
+- **The gate.** `creative_failed_job_gate(org)`: at 5 or more, NS429 `failed_job_limit` with detail
+  `failed=<n> limit=5 retry_at=<UTC>`, where `retry_at` is when the count drops below the limit. The operator's
+  **credits-exempt** organization is not counted. The limit is a named constant (no settings table covers creative jobs). Index
+  `creative_jobs_failed_window_idx (org_id, status, finished_at)`.
+- **Where.** `create_creative_job` (0231's body + one hunk), after the idempotent replay and under the account lock, before the
+  expiry sweep, routing, price, acknowledgement, ceiling, hold and job row. `start_workflow_run` (0226's body + one hunk), after the
+  run's replay and before the run row. `workflow_advance_locked` (0231's body + one hunk): a step refused by the gate waits under
+  `failed_job_limit`, not `run_limit_reached`. `api_creative_refusal` (0192's body + one hunk): HTTP 429 `failed_job_limit` with
+  `failed_jobs`, `limit`, `retry_at` and the remedy (change the prompt or the input file, try after the time, or contact support);
+  without a readable detail it names no number. The Studio, the workflow panel, OpenAPI and the MCP remedies map the same code
+  (en / ru / uz).
+- **The race bound.** Creates queue on the organization's credit account, so none passes once 5 are recorded. A job still
+  running is not yet refused: counted refusals in 24 hours are at most 4 + the jobs accepted and unfinished when the last create
+  was allowed (for credit-holding jobs, the plan's parallel-run limit). Measured in the lab.
+- **md5** (`[[:space:]]+` fold). `create_creative_job` 88c83aa87050731c96ce8a0a5bb28b0a (0231) → 4ec51098e77b61fdc03e3b027413eda2;
+  `start_workflow_run` 04d4ac338fbce93ceec279aac3fce89d (0226) → e5a8329f633cb446618259c3f36bc34f; `workflow_advance_locked`
+  37fda6dc6caf182483f10314d166579c (0231) → 1f9eb83425828cb20d7061cf2b391efd; `api_creative_refusal`
+  2553f7ab2715949762b6fc6fd7cf3300 (0192) → a1cb2527d6e1def5b5953c7d5b7374ae. The four "before" values are the live ones.
+- **No backslash** in the file or its rollback. 0192's `api_creative_refusal` holds two (0062's NS402 / NS429 patterns), so both
+  files carry it as an EXECUTE whose backslashes are the token `<0280:backslash>`, turned back by `replace(..., chr(92))`.
+- **Replay.** 0280 replays onto itself. 0192's, 0226's and 0231's guards refuse its bodies (loud); 0083, 0073 and 0036 have no
+  guard, so re-running one silently removes the gate from that body. Undo 0280 first, then run its Verify query. The lab chains
+  it: `sec_db.take_off_0192`, `take_off_0226` and `take_off_0231` take it off first, `put_back_0231` puts it back, and
+  `ON_0139` / `ON_0124` list it last.
+- **Undo.** `docs/sql/rollback_0280_failed_job_cap.sql` (owner-applied): refuses unless all four bodies are 0280's, puts the
+  earlier four back byte for byte with their grants, drops the two functions and the index. 0280 writes no row.
+- **Tests.** `tests/security/test_sec_failed_job_cap.py`, `sec_failed_job_cap_0280.py`, `tests/test_failed_job_cap_migration.py`,
+  `command-center/tests/failed-job-limit.test.ts`.

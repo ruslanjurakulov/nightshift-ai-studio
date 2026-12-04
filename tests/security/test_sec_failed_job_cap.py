@@ -1,8 +1,8 @@
-"""The failed-job cap (0177), attacked in a real database.
+"""The failed-job cap (0280), attacked in a real database.
 
 A creative job that fails or is refused releases its whole hold, so the customer pays nothing for it, while a vendor may have
-billed us for the call (a picture generated and then refused as unsafe, a task that failed late). 0177: an organization with 5
-counted failures in the last 24 hours starts no new creative job; create_creative_job and start_workflow_run refuse NS429
+billed us for the call (a picture generated and then refused as unsafe). 0280: an organization with 5 counted refusals of its own
+credit-paid jobs in the last 24 hours starts no new creative job; create_creative_job and start_workflow_run refuse NS429
 failed_job_limit before anything is held, naming when the window frees.
 
 What would break, and which test says so:
@@ -10,6 +10,7 @@ What would break, and which test says so:
   * the time named is not when the count drops below the limit                     test_retry_at_is_when_the_count_drops_below_the_limit
   * our outage, quota, lost worker or switched-off model is held against a customer test_failures_that_are_not_the_customers_do_not_count
   * one of the customer's own codes is not counted                                  test_each_counted_code_counts
+  * a Film Studio take's job (the film's money, not create_creative_job's) counts   test_a_film_takes_failed_job_does_not_count
   * yesterday's failures still count                                                test_failures_older_than_24_hours_do_not_count
   * another organization's failures count against mine                              test_another_orgs_failures_do_not_count
   * the operator's own organization is capped                                       test_the_operators_organization_is_not_capped
@@ -43,8 +44,11 @@ from test_sec_workflows import (  # noqa: F401  (db: this module's own scratch d
 DEFAULT_ORG = "00000000-0000-0000-0000-000000000001"
 DETAIL_RE = re.compile(r"^failed=(\d+) limit=5 retry_at=(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$")
 
-COUNTED = ["policy", "bad_request", "invalid_params", "source_unavailable", "source_too_large", "provider_error"]
-NOT_COUNTED = ["unavailable", "unreachable", "network", "rate_limited", "quota", "provider_quota", "auth", "not_configured",
+COUNTED = ["policy", "bad_request", "invalid_params", "source_too_large"]
+# provider_error is what the worker writes for an exception without a code of its own (our adapter's bugs included), and
+# source_unavailable is written as often for this worker not reaching the media library as for a deleted input: neither is shown to
+# be the customer's doing (0280's header).
+NOT_COUNTED = ["provider_error", "source_unavailable", "plan_required", "library_unavailable", "style_unavailable", "unavailable", "unreachable", "network", "rate_limited", "quota", "provider_quota", "auth", "not_configured",
                "not_found", "bad_response", "vendor_tool_unsupported", "adapter_missing", "worker_error", "worker_lost",
                "submit_interrupted", "provider_timeout", "output_lost", "result_not_stored", "credits_unavailable",
                "hold_below_quote", "model_temporarily_off", "no_region_applied", "region_quote_mismatch", "drained"]
@@ -110,7 +114,7 @@ def refused(fn):
 def counted_finish_times(db, org):
     return [r[0] for r in db.su(
         "select finished_at from public.creative_jobs where org_id = %s and status = 'failed' "
-        "and error_code = any (public.creative_failed_job_codes()) and finished_at > now() - interval '24 hours' "
+        "and payer = 'credits' and error_code = any (public.creative_failed_job_codes()) and finished_at > now() - interval '24 hours' "
         "order by finished_at, id", [org])]
 
 
@@ -180,6 +184,25 @@ def test_the_list_in_the_database_is_the_one_this_file_names(db):
     assert db.su("select public.creative_failed_job_codes()")[0][0] == COUNTED
 
 
+def test_a_film_takes_failed_job_does_not_count(db):
+    """A Film Studio take's job (payer 'film', written by film_take_job, 0198) is paid and retried under the film's own rules: it is
+    neither written by create_creative_job nor counted against the organization's Studio. Made here the way the lab ages jobs, in
+    this module's own database: two refused Studio jobs relabelled as a film's (0171's check wants a take id and no credit hold;
+    the take row itself is not what the gate reads, so its foreign key is held off for the relabel)."""
+    o = db.new_org()
+    fail(db, o, 4, code="policy")
+    db.su("alter table public.creative_jobs disable trigger all")
+    try:
+        db.su("update public.creative_jobs set payer = 'film', film_take_id = gen_random_uuid(), credit_ref = null "
+              "where id in (select id from public.creative_jobs where org_id = %s and status = 'failed' "
+              "order by finished_at desc limit 2)", [o.org])
+    finally:
+        db.su("alter table public.creative_jobs enable trigger all")
+    fail(db, o, 2, code="policy")
+    assert len(counted_finish_times(db, o.org)) == 4
+    assert press(db, o)["job"]["status"] == "queued", "4 Studio refusals and 2 film takes' still start a Studio job"
+
+
 def test_failures_older_than_24_hours_do_not_count(db):
     o = db.new_org()
     fail(db, o, 5)
@@ -228,7 +251,7 @@ def test_a_replay_is_answered_and_a_new_key_is_refused(db):
     fail(db, o, 4)
     key = f"cap-replay-{uuid.uuid4()}"
     first = press(db, o, idem=key)["job"]
-    db.worker(first["id"], ok=False)
+    db.worker(first["id"], ok=False, code="policy")
     again = press(db, o, idem=key)
     assert again["replay"] is True and again["job"]["id"] == first["id"], "a job already made is answered, never refused"
     refused(lambda: press(db, o))
@@ -356,7 +379,7 @@ def test_a_race_at_the_limit_starts_nothing(db):
 
 
 def test_a_race_below_the_limit_overshoots_by_at_most_the_jobs_in_flight(db):
-    """THE BOUND (header of 0177): creates queue on the account lock and each counts the failures committed before it; a job in
+    """THE BOUND (header of 0280): creates queue on the account lock and each counts the failures committed before it; a job in
     flight is not a failure yet. With 4 counted failures, N concurrent presses all start, and if all N then fail the window holds
     4 + N; the next press is refused. N is the jobs accepted and unfinished, which the plan's parallel-run limit bounds for jobs
     that hold credits."""

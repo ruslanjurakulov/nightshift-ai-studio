@@ -22,7 +22,6 @@ production does.
 """
 import json
 import os
-import re
 import uuid
 
 import psycopg
@@ -592,13 +591,8 @@ def test_replaying_0174_changes_nothing_and_rollback_keeps_the_record(db):
         sec_db.take_off_0192(c)  # put_back_0187 puts 0192 back on; the comparison is of 0174's own body
     assert _gate_md5(db) == gate
     with psycopg.connect(db.dsn, autocommit=True) as c:
-        sec_db.take_off_0177(c)
+        sec_db.take_off_0174(c)
     try:
-        own = _gate_md5(db)
-        db.su((sec_db.MIGRATIONS / "0174_rights_acknowledgement.sql").read_text(encoding="utf-8"))
-        assert _gate_md5(db) == own
-        with psycopg.connect(db.dsn, autocommit=True) as c:
-            sec_db.take_off_0174(c)
         assert _gate_md5(db) == "4c74918fd9d938c8fe4f5a3d26a09d84"
         assert db.su("select count(*) from public.rights_acknowledgements")[0][0] == rows
         assert db.su("select requires_acknowledgement from public.model_registry where id='vid-col'")[0][0] == ["likeness_photo"]

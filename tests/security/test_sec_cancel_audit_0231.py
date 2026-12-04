@@ -320,9 +320,18 @@ def _tamper(c, sig):
     c.execute(TAMPER.replace("%s", "'" + sig + "'"))
 
 
+def _off_0280(c):
+    """0280 (the failed-job cap) sits on 0231's create_creative_job and workflow_advance_locked, and 0231's guard and rollback refuse
+    its bodies: off first, in the test's own transaction (rolled back), so what is read and replayed is 0231's."""
+    sec_db.take_off_0280(c)
+
+
 def test_the_live_bodies_and_policy_are_the_files(conn):
-    assert _state(conn) == (NOWS, [("a", False, "{authenticated}",
-                                    "(action <> ALL (ARRAY['workflow.cancel'::text, 'creative.cancel'::text]))")])
+    with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
+        assert _state(c) == (NOWS, [("a", False, "{authenticated}",
+                                     "(action <> ALL (ARRAY['workflow.cancel'::text, 'creative.cancel'::text]))")])
+        c.rollback()
 
 
 def test_the_file_replaces_exactly_these_four_bodies_and_names_them_in_its_header():
@@ -340,6 +349,7 @@ def test_neither_the_file_nor_its_rollback_holds_a_backslash():
 
 def test_a_replay_changes_nothing(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         before = _state(c)
         c.execute(MIGRATION.read_text(encoding="utf-8"))
         c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -351,6 +361,7 @@ def test_a_replay_changes_nothing(conn):
 def test_the_drift_guard_refuses_a_body_that_is_not_its_own(conn, sig):
     src = dict((b[0], b[1]) for b in audit0231.BODIES)[sig]
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         _tamper(c, sig)
         with pytest.raises(psycopg.Error) as e:
             c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -360,6 +371,7 @@ def test_the_drift_guard_refuses_a_body_that_is_not_its_own(conn, sig):
 
 def test_the_drift_guard_refuses_a_policy_that_is_not_its_own(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         c.execute("drop policy app_audit_log_no_cancel_rows on public.app_audit_log; create policy app_audit_log_no_cancel_rows on "
                   "public.app_audit_log as restrictive for insert to authenticated with check (true)")
         with pytest.raises(psycopg.Error) as e:
@@ -373,6 +385,7 @@ def test_it_refuses_to_apply_when_a_cancel_action_is_off_the_audit_list(conn, dr
     """Breach's note on round 4: with either action off 0087's list app_audit_log_stamp refuses the definer's own insert, so every
     cancel would fail, and cancel_workflow_run's step cancel swallows that in its when others. The file refuses to apply instead."""
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         c.execute("create or replace function public.audit_action_allowed(p_action text) returns boolean language sql immutable "
                   "set search_path = public, pg_temp as $$ select coalesce(p_action, '') <> '" + dropped + "' $$")
         with pytest.raises(psycopg.Error) as e:
@@ -395,6 +408,7 @@ def test_it_refuses_to_apply_without_0226(conn):
 
 def test_the_rollback_puts_the_four_earlier_bodies_back_drops_the_policy_and_0231_applies_again(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         c.execute(_body(ROLLBACK))
         assert _state(c) == (WASES, [])
         c.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -405,6 +419,7 @@ def test_the_rollback_puts_the_four_earlier_bodies_back_drops_the_policy_and_023
 @pytest.mark.parametrize("sig", list(FAKES))
 def test_the_rollback_refuses_a_body_that_is_not_0231s(conn, sig):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        _off_0280(c)
         _tamper(c, sig)
         with pytest.raises(psycopg.Error) as e:
             c.execute(_body(ROLLBACK))
@@ -421,7 +436,10 @@ def test_sec_dbs_take_off_and_put_back_chain_goes_through_0231(conn):
             off(c)
             assert not sec_db.has_0231(c), off.__name__
             back(c)
-            assert sec_db.has_0231(c) and _state(c)[0] == NOWS and len(_policy(c)) == 1, back.__name__
+            # put_back_0231 puts 0280 back on 0231's two bodies too; under it, 0231's are the ones that were there.
+            assert sec_db.has_0231(c) and sec_db.has_0280(c) and len(_policy(c)) == 1, back.__name__
+            _off_0280(c)
+            assert _state(c)[0] == NOWS, back.__name__
             c.rollback()
 
 

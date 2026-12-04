@@ -47,7 +47,10 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0231 (cancel audit) asks for 0226: off before it.
 # 0239 (a film's key frame quoted the way it is made) sits on 0236's film_price and 0235's callers, and both rollbacks refuse it: off first.
 # 0236 (clip sound refused until the cut keeps it) sits on 0235's film_price, and 0235's rollback refuses it: off first.
-LATER = [(sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
+# 0280 (the failed-job cap) sits on 0231's create_creative_job and workflow_advance_locked, 0226's start_workflow_run and 0192's
+# api_creative_refusal, and their rollbacks refuse it: off first of all.
+LATER = [(sec_db.MIGRATION_0280, sec_db.ROLLBACK_0280),
+         (sec_db.MIGRATION_0239, sec_db.ROLLBACK_0239),
          (sec_db.MIGRATION_0236, sec_db.ROLLBACK_0236),
          (sec_db.MIGRATION_0235, sec_db.ROLLBACK_0235),
          (sec_db.MIGRATION_0232, sec_db.ROLLBACK_0232),  # 0232 sits on 0226's chat bodies, which 0226's rollback refuses

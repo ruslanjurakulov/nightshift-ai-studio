@@ -943,3 +943,9 @@ FUNCTIONS.update({
     "import_film_editor_cut": USER,
     "get_editor_film_source": USER,
 })
+
+# Migration 0280 (the failed-job cap: create_creative_job and start_workflow_run refuse a new creative job after 5 refused ones in
+# 24 hours): tests/security/sec_failed_job_cap_0280.py
+import sec_failed_job_cap_0280  # noqa: E402
+
+sec_failed_job_cap_0280.extend(TABLES, FUNCTIONS)

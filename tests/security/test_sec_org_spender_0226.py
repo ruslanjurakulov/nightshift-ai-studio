@@ -911,8 +911,16 @@ def md5_of(c, sig):
 
 def is_0226s(c, sig, now_) -> bool:
     """0226's body, or, where a later file sits on it, that file's: 0232 (one plan per film) for two chat bodies, 0231 (cancel audit)
-    for create_creative_job and cancel_workflow_run. The lab applies every file."""
-    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_))
+    for create_creative_job and cancel_workflow_run, 0280 (the failed-job cap) for create_creative_job and start_workflow_run. The
+    lab applies every file."""
+    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), _live_now(sig, now_), _on_0280(sig))
+
+
+def _on_0280(sig):
+    """0280's body for the two of 0226's it sits on (create_creative_job on 0231's, start_workflow_run on 0226's), once it is on."""
+    import sec_failed_job_cap_0280
+
+    return {b[0]: b[3] for b in sec_failed_job_cap_0280.BODIES}.get(sig)
 
 
 def _bodies() -> dict:
