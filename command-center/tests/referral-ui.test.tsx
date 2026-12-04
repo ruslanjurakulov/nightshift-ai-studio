@@ -109,10 +109,13 @@ describe("the referral card", () => {
   it("before a link: Create, which makes the link for this workspace and then shows it", async () => {
     h.rpc.mockResolvedValue({ data: { enabled: true, required: 5, reward: 100, joined: 0, paid: false, pending: false, link: { token: TOKEN, created_at: "2026-11-01T00:00:00Z", org_id: "o" } }, error: null });
     render(<ReferralCard referrals={base} orgId="org-1" />);
-    fireEvent.click(screen.getByRole("button", { name: en.referral.create }));
+    const create = screen.getByRole("button", { name: en.referral.create });
+    create.focus();
+    fireEvent.click(create);
     const field = (await screen.findByLabelText(en.referral.linkLabel)) as HTMLTextAreaElement;
     expect(h.rpc).toHaveBeenCalledWith("create_friend_invite", { p_org: "org-1" });
     expect(field.value).toBe(`${window.location.origin}/i/${TOKEN}`);
+    expect(document.activeElement).toBe(field);
     expect(screen.getByText(en.referral.empty)).toBeTruthy();
   });
 
