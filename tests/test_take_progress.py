@@ -36,7 +36,9 @@ SECRET = "sk-live-THIS-IS-A-SECRET-0123456789"
 class VendorFigures(unittest.TestCase):
     def test_a_percent_is_kept_only_inside_0_to_100_and_never_clamped(self):
         for v, want in ((0, 0.0), (37.256, 37.26), (100, 100.0), (100.01, None), (-0.5, None), (140, None),
-                        (float("nan"), None), (float("inf"), None), (True, None), ("50", None), (None, None)):
+                        (float("nan"), None), (float("inf"), None), (True, None), ("50", None), (None, None),
+                        # BR-S6V-09: an integer too big for a float is valid JSON; float() raises OverflowError on it.
+                        (10 ** 400, None), (-(10 ** 400), None)):
             with self.subTest(v=v):
                 self.assertEqual(cw.vendor_percent(v), want)
 
@@ -49,7 +51,7 @@ class VendorFigures(unittest.TestCase):
 
     def test_runways_fraction_becomes_a_percent_and_anything_else_is_dropped(self):
         for v, want in ((0, 0.0), (0.48, 48.0), (1, 100.0), (1.2, None), (45, None), (-0.1, None), (True, None),
-                        ("0.5", None), (None, None)):
+                        ("0.5", None), (None, None), (10 ** 400, None), (-(10 ** 400), None)):
             with self.subTest(v=v):
                 self.assertEqual(cap_video._runway_percent(v), want)
 

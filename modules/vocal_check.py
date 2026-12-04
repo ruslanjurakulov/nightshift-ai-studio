@@ -16,9 +16,11 @@ too (rules 4 and 5): an absent number is never read as "no vocals".
 
 WHERE IT RUNS. The detectors (torch, about 360 MB of weights) never load in the creative worker. A separate service,
 tools/music_check_server.py, runs tools/vocal_activity.py's own detectors on one song at a time, in a child process per song, and
-answers three numbers. ``MusicCheckClient`` is the worker's side of that: it sends the MP3 bytes and reads the numbers back.
+answers its numbers. ``MusicCheckClient`` is the worker's side of that: it sends the MP3 bytes and reads the numbers back.
 
     NIGHTSHIFT_MUSIC_CHECK_URL         the service, e.g. http://music-check:8765 (unset: every Lyria job is refused before any call)
+    NIGHTSHIFT_MUSIC_CHECK_TOKEN       the shared secret the service requires on every request (the same value on both); without
+                                       it, with the URL set, every Lyria job is refused before any call. Never logged or echoed
     NIGHTSHIFT_MUSIC_CHECK_TIMEOUT_S   how long one song's check may take, waiting for the service's lock included (default 900)
 
 Nothing in this file imports numpy, torch or the measurement tool: the adapter imports it, every capability import reaches it
@@ -83,7 +85,10 @@ def _share(value, name: str) -> float:
     # bool is an int in Python: True must not read as a share of 1.0.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise CheckDidNotRun(f"the {name} is missing or not a number")
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:   # BR-S6V-09: an integer too big for a float is valid JSON and a Python int
+        raise CheckDidNotRun(f"the {name} is not a number between 0 and 1") from None
     if not math.isfinite(v) or v < 0.0 or v > 1.0:
         raise CheckDidNotRun(f"the {name} is not a number between 0 and 1")
     return v
@@ -92,7 +97,10 @@ def _share(value, name: str) -> float:
 def _seconds(value, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise CheckDidNotRun(f"the {name} is missing or not a number")
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:   # BR-S6V-09, as in _share
+        raise CheckDidNotRun(f"the {name} is not a number of seconds between 0 and {_MAX_RUN_S}") from None
     if not math.isfinite(v) or v < 0.0 or v > _MAX_RUN_S:
         raise CheckDidNotRun(f"the {name} is not a number of seconds between 0 and {_MAX_RUN_S}")
     return v
@@ -151,6 +159,15 @@ def refused_as_sung(returned_singing: bool, signals: Optional[Signals]) -> bool:
 
 URL_ENV = "NIGHTSHIFT_MUSIC_CHECK_URL"
 TIMEOUT_ENV = "NIGHTSHIFT_MUSIC_CHECK_TIMEOUT_S"
+#: The caller authentication of the music-check service (BR-S6V-06/07: without it, anything on the worker's network could take
+#: its upload slots or fill its waiting book). The service and the creative worker read the same variable.
+TOKEN_ENV = "NIGHTSHIFT_MUSIC_CHECK_TOKEN"
+#: ``openssl rand -hex 32`` gives 64; 32 characters is the floor either side accepts.
+MIN_TOKEN_CHARS = 32
+#: Characters a header value carries as is (hex and base64 both fit), so a token is never re-encoded on the way.
+_TOKEN_OK = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/=")
+TOKEN_REMEDY = (f"{TOKEN_ENV} must be set, on the music-check service and on the creative worker, to the same random value of at "
+                f"least {MIN_TOKEN_CHARS} characters (generate it on the server: openssl rand -hex 32)")
 #: One 3-minute song took 17 to 27 s of UMX and 5.6 to 7.2 s of PANNs on a 2-core runner, plus a model load per song (the child
 #: process). The creative worker runs up to 4 jobs at once and the service checks one song at a time, so a song may first wait
 #: for three others: 900 s covers four songs of about a minute each with a margin of more than three times.
@@ -180,6 +197,18 @@ def timeout_from(env: Mapping[str, str]) -> float:
     return v
 
 
+def checked_token(raw: Optional[str]) -> str:
+    """The token, or ValueError naming only the variable (CLAUDE.md rule 1: never the value, its length or any part of it)."""
+    token = (raw or "").strip()
+    if len(token) < MIN_TOKEN_CHARS or not set(token) <= _TOKEN_OK:
+        raise ValueError(TOKEN_REMEDY)
+    return token
+
+
+def auth_header(token: str) -> str:
+    return "Bearer " + token
+
+
 def checked_url(raw: str) -> str:
     """``raw`` without a trailing slash when it is a plain http(s) address with a host and no user, query or fragment."""
     parts = urlsplit((raw or "").strip())
@@ -198,35 +227,46 @@ REQUEST_ID_HEADER = "X-Music-Check-Id"
 MAX_ANSWER_BYTES = 65536
 
 
+#: ready()'s own budget: a service that cannot say whether it is ready within this is not ready.
+READY_BUDGET_S = 15.0
+UNAUTHORIZED_REMEDY = f"the music-check service refused this worker's {TOKEN_ENV}: set it to the service's value"
+
+
 class MusicCheckClient:
-    def __init__(self, url: str, *, timeout_s: float = DEFAULT_TIMEOUT_S,
+    def __init__(self, url: str, *, token: str, timeout_s: float = DEFAULT_TIMEOUT_S,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         import requests
 
         self.url = checked_url(url)
         self.timeout_s = float(timeout_s)
         # Its own session, never a caller's: the service is on the worker's own network, so no proxy from the environment may
-        # stand in front of it (trust_env off), and that setting must not leak into anyone else's requests.
+        # stand in front of it (trust_env off), and that setting must not leak into anyone else's requests. The token rides on
+        # this session only, so no other request of the worker can carry it (and redirects are never followed, _call).
         self.session = requests.Session()
         self.session.trust_env = False
+        self.session.headers["Authorization"] = auth_header(checked_token(token))
         self.sleep = sleep
         self.clock = clock
 
     @classmethod
     def from_env(cls, env: Mapping[str, str], **kw) -> Optional["MusicCheckClient"]:
-        """None when the URL is not set. A URL or timeout that is set but malformed raises: a typo is not "not configured"."""
+        """None when the URL is not set. A URL, token or timeout that is set but malformed raises, and so does a URL without its
+        token (ValueError naming the variable): a typo is not "not configured"."""
         raw = (env.get(URL_ENV) or "").strip()
         if not raw:
             return None
-        return cls(raw, timeout_s=timeout_from(env), **kw)
+        return cls(raw, token=checked_token(env.get(TOKEN_ENV)), timeout_s=timeout_from(env), **kw)
 
     def ready(self) -> None:
         """Raises ``MusicCheckNotReady`` with the remedy unless the service answers that it can check a song now: reachable, with
         the memory, and with fewer than ``MAX_QUEUE_DEPTH`` songs in flight or waiting. A depth that is not reported is not 0."""
         try:
-            status, body = self._call("GET", "/ready", None, {}, self.clock() + 15.0, read_timeout=10.0)
+            status, body = self._call("GET", "/ready", None, {}, self.clock() + READY_BUDGET_S, read_timeout=10.0,
+                                      budget_s=READY_BUDGET_S)
         except CheckDidNotRun as e:
             raise MusicCheckNotReady(f"the music-check service did not answer ({e}): start it, or fix {URL_ENV}") from None
+        if status == 401:
+            raise MusicCheckNotReady(UNAUTHORIZED_REMEDY)
         body = body if isinstance(body, dict) else {}
         if status != 200 or body.get("ready") is not True:
             remedy = body.get("remedy") if isinstance(body.get("remedy"), str) else None
@@ -237,27 +277,29 @@ class MusicCheckClient:
         if depth >= MAX_QUEUE_DEPTH:
             raise MusicCheckNotReady(f"the music check already has {depth} songs in flight or waiting; try again in a few minutes")
 
-    def _call(self, method: str, path: str, data, headers, deadline: float, *, read_timeout: Optional[float] = None):
+    def _call(self, method: str, path: str, data, headers, deadline: float, *, read_timeout: Optional[float] = None,
+              budget_s: Optional[float] = None):
         """(status, parsed JSON or None), read by streaming against ``deadline`` (BR-S6V-01): ``requests``' read timeout is per
         socket read, so an answer sent one byte at a time would outlast any timeout. Past the deadline the connection is dropped
-        and nothing that arrived is used."""
+        and nothing that arrived is used. ``budget_s`` is what the messages name (ready()'s 15 s, or the whole check's)."""
         import requests
 
+        budget = self.timeout_s if budget_s is None else budget_s
         left = deadline - self.clock()
         if left <= 0:
-            raise CheckDidNotRun(f"the music check did not answer within {self.timeout_s:g} s")
+            raise CheckDidNotRun(f"the music check did not answer within {budget:g} s")
         try:
             r = self.session.request(method, self.url + path, data=data, headers=headers, stream=True, allow_redirects=False,
                                      timeout=(min(CONNECT_TIMEOUT_S, left), min(left, read_timeout or left)))
         except requests.exceptions.Timeout:
-            raise CheckDidNotRun(f"the music check did not answer within {self.timeout_s:g} s") from None
+            raise CheckDidNotRun(f"the music check did not answer within {budget:g} s") from None
         except Exception as e:
             raise CheckDidNotRun(f"the music-check service could not be reached ({type(e).__name__})") from None
         try:
             buf = bytearray()
             while True:
                 if self.clock() >= deadline:
-                    raise CheckDidNotRun(f"the music check did not answer within {self.timeout_s:g} s")
+                    raise CheckDidNotRun(f"the music check did not answer within {budget:g} s")
                 try:
                     chunk = r.raw.read1(8192)
                 except Exception as e:
@@ -268,7 +310,7 @@ class MusicCheckClient:
                 if len(buf) > MAX_ANSWER_BYTES:
                     return r.status_code, None
             if self.clock() >= deadline:
-                raise CheckDidNotRun(f"the music check did not answer within {self.timeout_s:g} s")
+                raise CheckDidNotRun(f"the music check did not answer within {budget:g} s")
         finally:
             r.close()
         try:
@@ -283,7 +325,9 @@ class MusicCheckClient:
         deadline = self.clock() + self.timeout_s
         headers = {"Content-Type": mime, REQUEST_ID_HEADER: uuid.uuid4().hex}
         while True:
-            status, body = self._call("POST", "/check", audio, headers, deadline)
+            status, body = self._call("POST", "/check", audio, headers, deadline, budget_s=self.timeout_s)
+            if status == 401:
+                raise CheckDidNotRun(UNAUTHORIZED_REMEDY)
             if status == 503 and isinstance(body, dict) and body.get("code") == "busy":
                 self.sleep(min(BUSY_RETRY_S, max(0.0, deadline - self.clock())))
                 continue

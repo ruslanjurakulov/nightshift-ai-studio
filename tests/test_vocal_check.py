@@ -42,7 +42,7 @@ from modules.capabilities import build_adapter
 from modules.capabilities.base import E_BAD_RESPONSE, E_NOT_CONFIGURED, E_UNAVAILABLE, MUSIC, AdapterError, CapabilityRequest
 from modules.capabilities.safe_fetch import AFTER_COMPLETION
 from tests.loopback_vendor import FakeVendor, Resp, cleanup_certificate
-from tests.music_check_fakes import INSTRUMENTAL, FakeMusicCheck, with_check
+from tests.music_check_fakes import INSTRUMENTAL, TOKEN, FakeMusicCheck, with_check
 from tests.test_creative_worker import FakeCredits, FakeQueue
 from tools import music_check_server as srv
 from tools import vocal_activity as va
@@ -340,7 +340,7 @@ class ClientTests(unittest.TestCase):
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         kw.setdefault("timeout_s", 5.0)
-        return vc.MusicCheckClient(url, sleep=lambda s: None, **kw)
+        return vc.MusicCheckClient(url, token=TOKEN, sleep=lambda s: None, **kw)
 
     def test_the_two_numbers_come_back_and_the_song_was_sent_as_is(self):
         c = self.client([(200, NUMBERS, 0)])
@@ -379,9 +379,9 @@ class ClientTests(unittest.TestCase):
         httpd.shutdown()
         httpd.server_close()
         with self.assertRaises(vc.CheckDidNotRun):
-            vc.MusicCheckClient(url, timeout_s=2.0).measure(MP3)
+            vc.MusicCheckClient(url, token=TOKEN, timeout_s=2.0).measure(MP3)
         with self.assertRaises(vc.MusicCheckNotReady):
-            vc.MusicCheckClient(url, timeout_s=2.0).ready()
+            vc.MusicCheckClient(url, token=TOKEN, timeout_s=2.0).ready()
 
     def test_busy_is_asked_again_within_the_timeout_and_never_after_it(self):
         busy = (503, {"code": "busy"}, 0)
@@ -407,15 +407,83 @@ class ClientTests(unittest.TestCase):
 
     def test_the_env(self):
         self.assertIsNone(vc.MusicCheckClient.from_env({}))
-        c = vc.MusicCheckClient.from_env({vc.URL_ENV: "http://music-check:8765/"})
+        self.assertIsNone(vc.MusicCheckClient.from_env({vc.TOKEN_ENV: TOKEN}))
+        c = vc.MusicCheckClient.from_env({vc.URL_ENV: "http://music-check:8765/", vc.TOKEN_ENV: TOKEN})
         self.assertEqual((c.url, c.timeout_s), ("http://music-check:8765", vc.DEFAULT_TIMEOUT_S))
         self.assertGreaterEqual(vc.DEFAULT_TIMEOUT_S, 4 * 180)
-        self.assertEqual(vc.MusicCheckClient.from_env({vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "120"}).timeout_s, 120.0)
-        for bad in ({vc.URL_ENV: "ftp://x"}, {vc.URL_ENV: "http://u:p@x:1"}, {vc.URL_ENV: "http://x:1/?a=1"},
-                    {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "soon"}, {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "1"},
-                    {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "nan"}):
+        self.assertEqual(vc.MusicCheckClient.from_env({vc.URL_ENV: "http://x:1", vc.TOKEN_ENV: TOKEN,
+                                                       vc.TIMEOUT_ENV: "120"}).timeout_s, 120.0)
+        ok = {vc.TOKEN_ENV: TOKEN}
+        for bad in ({vc.URL_ENV: "ftp://x", **ok}, {vc.URL_ENV: "http://u:p@x:1", **ok}, {vc.URL_ENV: "http://x:1/?a=1", **ok},
+                    {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "soon", **ok}, {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "1", **ok},
+                    {vc.URL_ENV: "http://x:1", vc.TIMEOUT_ENV: "nan", **ok}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 vc.MusicCheckClient.from_env(bad)
+
+    def test_a_url_without_its_token_is_misconfigured_and_says_only_the_variable(self):
+        # A URL set without NIGHTSHIFT_MUSIC_CHECK_TOKEN (or with one too short, or with characters a header would mangle) is a
+        # configuration error, not "not configured"; its message names the variable and never the value or its length.
+        for value in (None, "", "   ", "short-but-real-0123", TOKEN + " x", TOKEN + "\u00e9"):
+            env = {vc.URL_ENV: "http://music-check:8765"}
+            if value is not None:
+                env[vc.TOKEN_ENV] = value
+            with self.subTest(value=value), self.assertRaises(ValueError) as cm:
+                vc.MusicCheckClient.from_env(env)
+            msg = str(cm.exception)
+            self.assertIn(vc.TOKEN_ENV, msg)
+            if value and value.strip():
+                self.assertNotIn(value.strip(), msg)
+                self.assertNotIn(value.strip()[:6], msg)
+                self.assertNotIn(str(len(value.strip())), msg)
+
+    def test_the_token_rides_on_the_clients_own_session_and_never_in_a_message(self):
+        seen = []
+
+        class Recorder(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _answer(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(401)
+                data = b'{"code": "unauthorized"}'
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = _answer
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Recorder)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        client = vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", token=TOKEN, timeout_s=5.0)
+        with self.assertLogs(level="DEBUG") as logs:
+            import logging
+
+            logging.getLogger("music-check-test").debug("marker")
+            with self.assertRaises(vc.MusicCheckNotReady) as ready:
+                client.ready()
+            with self.assertRaises(vc.CheckDidNotRun) as check:
+                client.measure(MP3)
+        self.assertEqual(seen, [vc.auth_header(TOKEN)] * 2)
+        for text in (str(ready.exception), str(check.exception), "\n".join(logs.output)):
+            self.assertNotIn(TOKEN, text)
+            self.assertNotIn(TOKEN[:8], text)
+        self.assertIn(vc.TOKEN_ENV, str(ready.exception))
+        # Only this client's session carries it: a fresh requests session has no such header.
+        import requests
+
+        self.assertNotIn("Authorization", requests.Session().headers)
+
+    def test_ready_names_its_own_budget_not_the_checks(self):
+        c = self.client([(200, {"ready": True, "depth": 0}, 0)], timeout_s=900.0,
+                        clock=iter([0.0] + [100.0] * 10).__next__)
+        with self.assertRaises(vc.MusicCheckNotReady) as cm:
+            c.ready()
+        self.assertIn(f"{vc.READY_BUDGET_S:g} s", str(cm.exception))
+        self.assertNotIn("900", str(cm.exception))
 
 
 # ── the adapter ───────────────────────────────────────────────────────────────────
@@ -486,6 +554,17 @@ class AdapterTests(unittest.TestCase):
             a.ready(music())
         self.assertEqual((cm.exception.code, cm.exception.not_accepted), (vc.MUSIC_CHECK_UNAVAILABLE, False))
         self.assertIn(vc.URL_ENV, cm.exception.message)
+
+    def test_a_url_without_its_token_refuses_before_anything_is_sent_and_never_fails_over(self):
+        a = self.lyria(check=False, env={**self.env, vc.URL_ENV: "http://127.0.0.1:9"})
+        with self.assertRaises(AdapterError) as cm:
+            a.ready(music())
+        self.assertEqual((cm.exception.code, cm.exception.not_accepted), (vc.MUSIC_CHECK_UNAVAILABLE, False))
+        self.assertIn(vc.TOKEN_ENV, cm.exception.message)
+        with self.assertRaises(AdapterError) as cm:
+            a.submit(music(), VENDOR)
+        self.assertEqual((cm.exception.code, cm.exception.not_accepted), (E_NOT_CONFIGURED, False))
+        self.assertEqual(self.vendor.seen("POST", POST), [])
 
     def test_ready_refuses_an_unreachable_or_short_service_before_anything_is_sent(self):
         with self.assertRaises(AdapterError) as cm:
@@ -677,7 +756,7 @@ class ServiceTests(unittest.TestCase):
                 live[0] -= 1
             return dict(NUMBERS)
 
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(srv.Checker(run=run, memory=lambda: None)))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(srv.Checker(run=run, memory=lambda: None), token=TOKEN))
         httpd.daemon_threads = True
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
@@ -686,7 +765,7 @@ class ServiceTests(unittest.TestCase):
         results = []
 
         def one():
-            results.append(vc.MusicCheckClient(url, timeout_s=10.0, sleep=lambda s: time.sleep(0.05)).measure(MP3))
+            results.append(vc.MusicCheckClient(url, token=TOKEN, timeout_s=10.0, sleep=lambda s: time.sleep(0.05)).measure(MP3))
 
         threads = [threading.Thread(target=one) for _ in range(2)]
         for t in threads:
@@ -710,12 +789,13 @@ class ServiceTests(unittest.TestCase):
     def test_an_oversized_body_is_refused_without_being_read(self):
         import http.client
 
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(srv.Checker(run=lambda p: {}, memory=lambda: None)))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(srv.Checker(run=lambda p: {}, memory=lambda: None), token=TOKEN))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
         conn.putrequest("POST", "/check")
+        conn.putheader("Authorization", vc.auth_header(TOKEN))
         conn.putheader("Content-Length", str(srv.MAX_BYTES + 1))
         conn.endheaders()
         r = conn.getresponse()
@@ -840,13 +920,18 @@ class ChildTests(unittest.TestCase):
         out = self.run_with(f"import json; print(json.dumps({json.dumps(NUMBERS)}))")
         self.assertEqual(vc.parse_signals(out), vc.Signals(0.0, 0.032, 0))
 
-    def test_a_failing_child_is_a_failure_with_its_reason(self):
-        code = ("import json, sys; print(json.dumps({'error': 'MeasurementError', 'detail': 'PANNs Cnn14 did not load'}), "
+    def test_a_failing_child_is_a_failure_and_its_reason_stays_in_the_services_log(self):
+        # BR-S6V-11: the child's words can name the weights cache (a path on the server); they go to the service's own stderr,
+        # and the caller gets the fixed vocabulary only.
+        code = ("import json, sys; print(json.dumps({'error': 'MeasurementError', 'detail': "
+                "'vocals-b62c91ce.pth: delete /home/x/.cache/nightshift-vocal-measure and fetch again'}), "
                 "file=sys.stderr); sys.exit(1)")
-        with self.assertRaises(srv.Refused) as cm:
+        with mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(srv.Refused) as cm:
             self.run_with(code)
-        self.assertEqual(cm.exception.code, "check_failed")
-        self.assertIn("PANNs Cnn14 did not load", cm.exception.remedy)
+        self.assertEqual((cm.exception.code, cm.exception.remedy), ("check_failed", srv.CHECK_FAILED_REMEDY))
+        self.assertNotIn("/home/x", cm.exception.remedy)
+        self.assertIn("/home/x/.cache", err.getvalue())
+        self.assertIn('"exit": 1', err.getvalue())
 
     def test_a_child_that_answers_half_the_numbers_or_hangs_is_a_failure(self):
         with self.assertRaises(srv.Refused):
@@ -867,10 +952,10 @@ class ChildTests(unittest.TestCase):
         for pin in (va.UMX_VOCALS, va.PANNS_CNN14, va.PANNS_LABELS):
             (cache / pin.name).write_bytes(b"not the pinned file")
         env = {**os.environ, "VOCAL_MEASURE_CACHE": str(cache)}
-        with self.assertRaises(srv.Refused) as cm:
+        with mock.patch("sys.stderr", io.StringIO()) as err, self.assertRaises(srv.Refused) as cm:
             srv.run_child(bad, timeout_s=120.0, env=env)
-        self.assertEqual(cm.exception.code, "check_failed")
-        self.assertIn("exit 1", cm.exception.remedy)
+        self.assertEqual((cm.exception.code, cm.exception.remedy), ("check_failed", srv.CHECK_FAILED_REMEDY))
+        self.assertIn('"exit": 1', err.getvalue())
 
 
 class ImportTests(unittest.TestCase):
@@ -908,12 +993,12 @@ class AdmissionTests(unittest.TestCase):
 
     def test_ready_over_http_reports_the_depth_and_the_client_refuses_a_full_queue(self):
         checker = srv.Checker(run=lambda p: dict(NUMBERS), memory=lambda: None)
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(checker))
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(checker, token=TOKEN))
         httpd.daemon_threads = True
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
-        client = vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", timeout_s=5.0)
+        client = vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", token=TOKEN, timeout_s=5.0)
         client.ready()
         checker.note_waiting("x")
         client.ready()                            # one waiting: still room
@@ -944,7 +1029,7 @@ class AdmissionTests(unittest.TestCase):
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
-        vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", timeout_s=5.0, sleep=lambda s: None).measure(MP3)
+        vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", token=TOKEN, timeout_s=5.0, sleep=lambda s: None).measure(MP3)
         self.assertEqual(len(seen), 2)
         self.assertEqual(seen[0], seen[1])
         self.assertTrue(seen[0])
@@ -953,7 +1038,7 @@ class AdmissionTests(unittest.TestCase):
         import inspect
 
         self.assertNotIn("session", inspect.signature(vc.MusicCheckClient).parameters)
-        self.assertFalse(vc.MusicCheckClient("http://x:1").session.trust_env)
+        self.assertFalse(vc.MusicCheckClient("http://x:1", token=TOKEN).session.trust_env)
 
 
 class ServiceConfigTests(unittest.TestCase):
@@ -975,9 +1060,267 @@ class ServiceConfigTests(unittest.TestCase):
                     self.assertEqual(srv.serve(env), 2)
                 self.assertIn(name, err.getvalue())
 
+    def test_the_service_does_not_start_without_its_token_and_never_says_it(self):
+        base = {"NIGHTSHIFT_MUSIC_CHECK_BIND": "127.0.0.1", "NIGHTSHIFT_MUSIC_CHECK_PORT": "8765"}
+        for value in (None, "", "seventeen-chars-x", "x" * 31, TOKEN + "\u00e9"):
+            env = dict(base)
+            if value is not None:
+                env[vc.TOKEN_ENV] = value
+            with self.subTest(value=value), \
+                    mock.patch.object(srv, "ThreadingHTTPServer", side_effect=AssertionError("started")), \
+                    mock.patch.object(srv, "preflight", side_effect=AssertionError("got past the token")), \
+                    mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(srv.serve(env), 2)
+            said = err.getvalue()
+            self.assertIn(vc.TOKEN_ENV, said)
+            self.assertIn("bad_config", said)
+            if value:
+                self.assertNotIn(value, said)
+                self.assertNotIn(value[:6], said)
+                self.assertNotIn(str(len(value)), said)
+
     def test_the_handler_times_its_sockets_out(self):
-        self.assertEqual(srv.make_handler(srv.Checker(run=lambda p: {})).timeout, srv.SOCKET_TIMEOUT_S)
+        self.assertEqual(srv.make_handler(srv.Checker(run=lambda p: {}), token=TOKEN).timeout, srv.SOCKET_TIMEOUT_S)
         self.assertLessEqual(srv.MAX_UPLOADS, 2)
+
+
+def _service(checker, **kw):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(checker, token=TOKEN, **kw))
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def _raw(port, request: bytes, *, timeout=5.0) -> bytes:
+    import socket
+
+    c = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    try:
+        c.sendall(request)
+        out = b""
+        while True:
+            got = c.recv(65536)
+            if not got:
+                return out
+            out += got
+    finally:
+        c.close()
+
+
+class AuthTests(unittest.TestCase):
+    """NIGHTSHIFT_MUSIC_CHECK_TOKEN: only the creative worker may take an upload slot, be counted as waiting, or ask /ready."""
+
+    class Slots:
+        def __init__(self):
+            self.acquired = 0
+
+        def acquire(self, blocking=True):
+            self.acquired += 1
+            return True
+
+        def release(self):
+            pass
+
+    def setUp(self):
+        self.slots = self.Slots()
+        self.checker = srv.Checker(run=lambda p: self.fail("measured"), memory=lambda: None)
+        self.httpd = _service(self.checker, uploads=self.slots)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.port = self.httpd.server_address[1]
+
+    def test_a_check_without_the_token_is_401_before_a_slot_a_waiting_id_or_a_byte_of_the_body(self):
+        for auth in (b"", b"Authorization: Bearer wrong-token-of-plenty-length-000000000000\r\n",
+                     b"Authorization: " + TOKEN.encode() + b"\r\n",                 # the bare value is not the header
+                     b"Authorization: Bearer " + TOKEN[:-1].encode() + b"\r\n"):
+            with self.subTest(auth=auth[:30]):
+                t = time.monotonic()
+                # 1 MB declared and never sent: a server that read the body would wait for it (the socket timeout is 30 s).
+                head = (b"POST /check HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n" + auth
+                        + vc.REQUEST_ID_HEADER.encode() + b": spoof1\r\n\r\nID3")
+                out = _raw(self.port, head)
+                self.assertLess(time.monotonic() - t, 5.0)
+                self.assertTrue(out.startswith(b"HTTP/1.0 401") or out.startswith(b"HTTP/1.1 401"), out[:40])
+                self.assertEqual(json.loads(out.split(b"\r\n\r\n", 1)[1]), {"code": "unauthorized"})
+                self.assertEqual(self.slots.acquired, 0)
+                self.assertEqual(self.checker._waiting, {})
+                self.assertEqual(self.checker.depth(), 0)
+
+    def test_ready_without_the_token_is_401(self):
+        for auth in (b"", b"Authorization: Bearer nope-nope-nope-nope-nope-nope-nope-nope\r\n"):
+            with self.subTest(auth=auth[:30]):
+                out = _raw(self.port, b"GET /ready HTTP/1.1\r\nHost: x\r\n" + auth + b"\r\n")
+                self.assertIn(b" 401 ", out.split(b"\r\n", 1)[0] + b" ")
+                self.assertNotIn(b"ready", out.split(b"\r\n\r\n", 1)[1])
+        ok = _raw(self.port, b"GET /ready HTTP/1.1\r\nHost: x\r\nAuthorization: " + vc.auth_header(TOKEN).encode()
+                  + b"\r\nConnection: close\r\n\r\n")
+        self.assertIn(b" 200 ", ok.split(b"\r\n", 1)[0] + b" ")
+
+    def test_a_client_with_the_wrong_token_is_told_which_variable_to_fix(self):
+        client = vc.MusicCheckClient(f"http://127.0.0.1:{self.port}", token="w" * 40, timeout_s=5.0)
+        with self.assertRaises(vc.MusicCheckNotReady) as cm:
+            client.ready()
+        self.assertIn(vc.TOKEN_ENV, str(cm.exception))
+        with self.assertRaises(vc.CheckDidNotRun):
+            client.measure(MP3)
+        self.assertEqual(self.slots.acquired, 0)
+
+    def test_the_handler_has_no_open_mode(self):
+        for bad in (None, "", "short"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                srv.make_handler(self.checker, token=bad)
+        with self.assertRaises(TypeError):
+            srv.make_handler(self.checker)  # noqa  (the token is required)
+
+
+class WaitingBookTests(unittest.TestCase):
+    def test_the_waiting_book_is_pruned_on_insert_and_capped_oldest_first(self):
+        # BR-S6V-07: busy answers note their id; ids the worker never sent cannot grow it or the depth without bound.
+        now = [0.0]
+        c = srv.Checker(run=lambda p: dict(NUMBERS), memory=lambda: None, clock=lambda: now[0])
+        for k in range(500):
+            c.note_waiting(f"spoof{k}")
+        self.assertEqual(len(c._waiting), srv.WAITING_MAX)
+        self.assertEqual(list(c._waiting)[-1], "spoof499")
+        self.assertNotIn("spoof0", c._waiting)
+        now[0] = srv.WAITING_TTL_S + 1
+        c.note_waiting("real")                     # an insert prunes what expired, without a /ready in between
+        self.assertEqual(list(c._waiting), ["real"])
+
+
+class ServiceErrorTextTests(unittest.TestCase):
+    def test_a_failed_measurement_tells_the_worker_no_path(self):
+        # BR-S6V-11: the child names the cache in its detail; neither the 500 body nor the client's error carries it.
+        detail = "vocals-b62c91ce.pth: the cached file's sha256 is not the pinned one; delete /home/x/.cache/nv and fetch again"
+        code = f"import json, sys; print(json.dumps({{'error': 'MeasurementError', 'detail': {detail!r}}}), file=sys.stderr); sys.exit(1)"
+        checker = srv.Checker(run=lambda p: srv.run_child(p, timeout_s=30.0, command=lambda q: [sys.executable, "-c", code]),
+                              memory=lambda: None)
+        httpd = _service(checker)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        port = httpd.server_address[1]
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            out = _raw(port, b"POST /check HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: "
+                       + vc.auth_header(TOKEN).encode() + b"\r\nContent-Length: %d\r\n\r\n" % len(MP3) + MP3, timeout=30)
+            with self.assertRaises(vc.CheckDidNotRun) as cm:
+                vc.MusicCheckClient(f"http://127.0.0.1:{port}", token=TOKEN, timeout_s=30.0).measure(MP3)
+        body = json.loads(out.split(b"\r\n\r\n", 1)[1])
+        self.assertEqual(body, {"code": "check_failed", "remedy": srv.CHECK_FAILED_REMEDY})
+        for text in (json.dumps(body), str(cm.exception)):
+            self.assertNotIn("/home/x", text)
+            self.assertNotIn(".cache", text)
+        self.assertIn(srv.CHECK_FAILED_REMEDY, str(cm.exception))
+        self.assertIn("/home/x/.cache", err.getvalue())        # the operator still sees it, in the service's own log
+
+
+def _pinned_cache(root: Path) -> Path:
+    """A weights cache whose files match pins made for them (the real pins name 360 MB of weights)."""
+    import hashlib
+
+    from tools import vocal_pins
+
+    cache = root / "cache"
+    cache.mkdir()
+    pins = []
+    for n, pin in enumerate(vocal_pins.RULE_PINS):
+        body = f"weights {n}".encode()
+        (cache / pin.name).write_bytes(body)
+        pins.append(vocal_pins.Pinned(pin.name, pin.url, hashlib.sha256(body).hexdigest(), len(body), pin.licence))
+    return cache, tuple(pins)
+
+
+class PreflightTests(unittest.TestCase):
+    """Lens M2: the service proves the detectors can run before it listens, /ready notices weights that went away, and a paid
+    check never downloads."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
+        self.env = {"NIGHTSHIFT_MUSIC_CHECK_BIND": "127.0.0.1", "NIGHTSHIFT_MUSIC_CHECK_PORT": "8765", vc.TOKEN_ENV: TOKEN}
+
+    def serve(self, env, **kw):
+        kw.setdefault("find_spec", lambda name: object())
+        kw.setdefault("preflight_child", lambda e: None)
+        with mock.patch.object(srv, "ThreadingHTTPServer", side_effect=AssertionError("a server was built")), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            code = srv.serve(env, **kw)
+        return code, err.getvalue()
+
+    def test_an_empty_cache_stops_the_service_before_a_server_is_built(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        code, err = self.serve({**self.env, "VOCAL_MEASURE_CACHE": str(empty)})
+        self.assertEqual(code, 2)
+        self.assertIn('"not_installed"', err)
+        self.assertIn("tools/vocal_activity.py --fetch-only", err)
+
+    def test_a_missing_package_or_a_failed_load_stops_it_too(self):
+        cache, pins = _pinned_cache(self.tmp)
+        env = {**self.env, "VOCAL_MEASURE_CACHE": str(cache)}
+        with mock.patch("tools.vocal_pins.RULE_PINS", pins):
+            code, err = self.serve(env, find_spec=lambda name: None if name == "openunmix" else object())
+            self.assertEqual(code, 2)
+            self.assertIn("openunmix", err)
+
+            def child(e):
+                raise srv._not_installed("the detectors did not load from the weights cache")
+
+            code, err = self.serve(env, preflight_child=child)
+            self.assertEqual(code, 2)
+            self.assertIn('"not_installed"', err)
+            # A file one byte off its pin is refused at start (sha256 once).
+            (cache / pins[0].name).write_bytes(b"weights 0!")
+            code, err = self.serve(env)
+            self.assertEqual(code, 2)
+            self.assertIn(pins[0].name, err)
+
+    def test_the_children_never_see_the_token(self):
+        cache, pins = _pinned_cache(self.tmp)
+        seen = []
+        with mock.patch("tools.vocal_pins.RULE_PINS", pins), self.assertRaises(AssertionError):
+            # Past the preflight, the (patched) server is built: that is as far as this test goes.
+            self.serve({**self.env, "VOCAL_MEASURE_CACHE": str(cache)}, preflight_child=seen.append)
+        (env,) = seen
+        self.assertNotIn(vc.TOKEN_ENV, env)
+        self.assertEqual(env["VOCAL_MEASURE_CACHE"], str(cache))
+
+    def test_a_weight_removed_or_changed_after_start_makes_ready_503_not_installed(self):
+        cache, pins = _pinned_cache(self.tmp)
+        with mock.patch("tools.vocal_pins.RULE_PINS", pins):
+            installed = srv.preflight({"VOCAL_MEASURE_CACHE": str(cache)}, find_spec=lambda n: object(), child=lambda e: None)
+        checker = srv.Checker(run=lambda p: self.fail("measured"), memory=lambda: None, installed=installed.refusal)
+        httpd = _service(checker)
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        client = vc.MusicCheckClient(f"http://127.0.0.1:{httpd.server_address[1]}", token=TOKEN, timeout_s=5.0)
+        client.ready()
+        (cache / pins[1].name).unlink()
+        with self.assertRaises(vc.MusicCheckNotReady) as cm:
+            client.ready()
+        self.assertIn("--fetch-only", str(cm.exception))
+        out = _raw(httpd.server_address[1], b"GET /ready HTTP/1.1\r\nHost: x\r\nConnection: close\r\nAuthorization: "
+                   + vc.auth_header(TOKEN).encode() + b"\r\n\r\n")
+        self.assertIn(b" 503 ", out.split(b"\r\n", 1)[0] + b" ")
+        self.assertEqual(json.loads(out.split(b"\r\n\r\n", 1)[1])["code"], "not_installed")
+        # The lock path refuses too, without running the child.
+        with self.assertRaises(srv.Refused) as rc:
+            checker.check(MP3)
+        self.assertEqual(rc.exception.code, "not_installed")
+        # A file rewritten in place (same name, other mtime) is noticed by a stat, without a rehash.
+        (cache / pins[1].name).write_bytes(b"weights 1")
+        os.utime(cache / pins[2].name, ns=(1, 1))
+        self.assertEqual(installed.refusal().code, "not_installed")
+
+    def test_a_check_with_a_missing_weight_fails_and_never_downloads(self):
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        with mock.patch.dict(os.environ, {"VOCAL_MEASURE_CACHE": str(empty)}), \
+                mock.patch.object(va, "_download", side_effect=AssertionError("downloaded during a paid check")) as dl:
+            with self.assertRaises(va.MeasurementError) as cm:
+                srv.measure_file(self.tmp / "song.mp3")
+        dl.assert_not_called()
+        self.assertIn("--fetch-only", str(cm.exception))
+        self.assertEqual(list(empty.iterdir()), [])            # no partial file left behind either
 
 
 class ChildTextTests(unittest.TestCase):

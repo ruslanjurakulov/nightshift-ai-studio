@@ -239,6 +239,12 @@ class RegistryAdapter:
             slots = max(0, self.entry.image_refs_max - len(request.input_files))
         return StyleSupport(reference_slots=slots, max_prompt_chars=self.entry.max_prompt_chars)
 
+    @property
+    def failover_out(self) -> bool:
+        """False when a routed job on this model must never be moved to another (the adapter carries an output check other
+        models lack: Lyria, BR-S6V-08). Adapters that say nothing may fail over as before."""
+        return getattr(self.adapter, "failover_out", True) is not False
+
     def ready(self, request: GenerationRequest) -> None:
         """The adapter's own "can I run a job now?" (rule 6), for the worker to ask BEFORE it marks the job as submitting: Lyria
         refuses while its music check is not configured, out of reach or short of memory, because a song that cannot be checked

@@ -697,6 +697,10 @@ class GoogleLyriaAdapter(_InteractionsBase):
     #: A few minutes of MP3 is well under 16 MB; an answer far beyond that is not a song, and is not decoded.
     max_inline_bytes = 32 * 1024 * 1024
     SPECS = {"lyria-3.5": {"vocal_languages": ()}}
+    #: BR-S6V-08: a routed Lyria job is never moved to another model, whatever Google or this worker refused it for (a 429, a key,
+    #: a model not found). This adapter carries an output check no other model has (the instrumental audio check), so a move
+    #: could deliver a sung song as a success. Read by the creative worker's _failover through RegistryAdapter.failover_out.
+    failover_out = False
     #: The music-check client (modules/vocal_check.py). None: built from this adapter's env, so a test can hand one in and a
     #: deployment can only point at a service, never switch the check off.
     music_check: Optional["vocal_check.MusicCheckClient"] = None

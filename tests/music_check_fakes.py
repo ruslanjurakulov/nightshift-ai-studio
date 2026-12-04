@@ -7,6 +7,9 @@ from typing import List, Optional
 
 from modules import vocal_check
 
+#: The shared secret every test service and client uses. Not a real secret: nothing outside the tests accepts it.
+TOKEN = "Zt9-test-only-not-a-secret-" + "7f3a" * 8
+
 #: N1 of run 46132895972: plain solo piano.
 INSTRUMENTAL = vocal_check.Signals(umx_share_above=0.0, panns_voice_max=0.032, umx_longest_run_s=0)
 
