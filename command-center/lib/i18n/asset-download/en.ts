@@ -23,7 +23,7 @@ export const assetDownloadEn = {
     media_unavailable: "Files are served only by the Nightshift app on its own server. Open Nightshift there to download this file.",
     no_captions: "This export has no subtitles.",
     no_preview: "This file has no preview yet.",
-    captions_unreadable: "The film's subtitle file is damaged and cannot be converted. Start the film again to make a new one.",
+    captions_unreadable: "The film's subtitle file is damaged, so it cannot be turned into SRT. The video itself still downloads. Subtitles for a finished film cannot be made again yet.",
     server: "The server could not prepare the file just now. Try again in a minute.",
     failed: "The download could not start. Check your connection and try again.",
   },

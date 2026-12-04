@@ -400,7 +400,8 @@ describe("a film master's captions download", () => {
     const res = await get(MASTER, { "sec-fetch-mode": "navigate" });
     expect(res.status).toBe(502);
     const html = await res.text();
-    expect(html).toContain("Start the film again");
+    expect(html).toContain("The video itself still downloads");
+    expect(html).not.toMatch(/start the film again|assemble the film again|try again/i);
     expect(html).not.toContain("Try again");
   });
 
