@@ -297,6 +297,24 @@ select.ns-field { padding-right: 12px; }
 .g5-notif-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; }
 .g5-notif-empty p { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--color-muted); }
 
+/* Below a tall sticky toolbar there may only be a few pixels of screen left.
+   On short screens, the tray uses the viewport instead of the space below it. */
+@media (max-width: 1279.98px) and (max-height: 480px) {
+  header:not([data-studio-bar]) .g5-notif {
+    position: fixed;
+    inset: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
+    width: min(440px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+    max-height: calc(100dvh - max(8px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  header:not([data-studio-bar]) .g5-notif-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
 /* ── First run: the room, a rail of steps, and the desk ───────────────────── */
 .g5-welcome { position: relative; isolation: isolate; display: flex; min-height: 100dvh; flex-direction: column; background: var(--color-bg); }
 .g5-welcome::before {
