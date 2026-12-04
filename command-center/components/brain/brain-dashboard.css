@@ -305,12 +305,12 @@
   border-radius: inherit;
   background: linear-gradient(90deg, color-mix(in srgb, var(--brain-accent) 55%, var(--brain-panel)), var(--brain-accent));
 }
-.brain-table-wrap { overflow-x: auto; }
+.brain-table-wrap { container: brain-recent / inline-size; }
 .brain-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
-.brain-table :is(th, td) { padding: 7px; text-align: end; font-variant-numeric: tabular-nums; }
+.brain-table :is(th, td) { padding: 7px; text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .brain-table th:first-child { text-align: start; min-width: 9rem; }
-.brain-table :is(td, thead th:not(:first-child)) { white-space: nowrap; }
 .brain-table thead { background: var(--brain-surface); color: var(--brain-muted); }
+.brain-table-label { display: none; }
 .brain-table tbody tr { border-bottom: 1px solid var(--brain-edge); }
 .brain-table tbody tr:last-child { border-bottom: 0; }
 .brain-table tbody tr:hover, .brain-table tbody tr:focus-within { background: var(--brain-surface); }
@@ -319,6 +319,43 @@
 .brain-video-link svg { flex: none; color: var(--brain-violet); }
 .brain-table th span { overflow-wrap: anywhere; }
 @media (pointer: coarse) { .brain-video-link { min-height: 44px; } }
+
+@container brain-recent (max-width: 34rem) {
+  .brain-table { display: block; }
+  .brain-table thead {
+    /* Keep the column headers in the accessibility tree for the card layout. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .brain-table tbody { display: grid; gap: 8px; }
+  .brain-table tbody tr,
+  .brain-table tbody tr:last-child {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+    gap: 8px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--brain-edge);
+    border-radius: 8px;
+    background: var(--brain-surface);
+  }
+  .brain-table tbody :is(th, td) { min-width: 0; padding: 0; text-align: start; }
+  .brain-table tbody th:first-child,
+  .brain-table tbody .brain-table-snapshot { grid-column: 1 / -1; min-width: 0; }
+  .brain-table tbody a { min-block-size: 44px; }
+  .brain-table-label { display: block; color: var(--brain-muted); font-size: .75rem; }
+  .brain-table tbody .brain-table-snapshot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding-block-start: 6px;
+    border-block-start: 1px solid var(--brain-edge);
+  }
+}
+
 .brain-retention { padding: 4px 12px 8px; border: 1px solid var(--brain-edge); border-radius: 8px; background: var(--brain-panel); }
 
 @media (pointer: coarse), (max-width: 40rem) {

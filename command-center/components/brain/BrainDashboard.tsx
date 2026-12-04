@@ -531,6 +531,9 @@ function ProjectsCard({ facts, videoHrefs }: {
   const path = useChannelPath();
   const { n, date } = useFormat(locale);
   const stat = (value: number | null) => value === null ? td.unknown : n(value);
+  const columns = [
+    ["views", c.viewCount], ["likes", c.likes], ["comments", c.comments], ["snapshotDate", c.snapshot],
+  ] as const;
   return (
     <Card title={c.recent} icon={Film}>
       {facts.recentVideos.length === 0 ? (
@@ -538,23 +541,28 @@ function ProjectsCard({ facts, videoHrefs }: {
           {td.projects.empty}
         </StateBlock>
       ) : (
-        <div className="brain-table-wrap" tabIndex={0} role="region" aria-label={c.recent}>
-          <table className="brain-table">
-            <thead>
-              <tr>
-                {[c.title, c.viewCount, c.likes, c.comments, c.snapshot].map((label) => <th key={label} scope="col">{label}</th>)}
+        <div className="brain-table-wrap">
+          <table className="brain-table" role="table" aria-label={c.recent}>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{c.title}</th>
+                {columns.map(([key, label]) => <th key={key} scope="col" role="columnheader">{label}</th>)}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {facts.recentVideos.map((video) => {
                 const href = Object.hasOwn(videoHrefs, video.videoId) ? videoHrefs[video.videoId] : undefined;
                 return (
-                  <tr key={`${video.channelId ?? ""}:${video.videoId}`}>
-                    <th scope="row"><BrainVideoLink title={video.title ?? video.videoId} href={href} /></th>
-                    <td>{stat(video.views)}</td>
-                    <td>{stat(video.likes)}</td>
-                    <td>{stat(video.comments)}</td>
-                    <td>{video.snapshotDate ? date(video.snapshotDate) : td.unknown}</td>
+                  <tr key={`${video.channelId ?? ""}:${video.videoId}`} role="row">
+                    <th scope="row" role="rowheader"><BrainVideoLink title={video.title ?? video.videoId} href={href} /></th>
+                    {columns.map(([key, label]) => (
+                      <td key={key} role="cell" className={key === "snapshotDate" ? "brain-table-snapshot" : undefined}>
+                        <span className="brain-table-label" aria-hidden>{label}</span>
+                        <span>{key === "snapshotDate"
+                          ? (video.snapshotDate ? date(video.snapshotDate) : td.unknown)
+                          : stat(video[key])}</span>
+                      </td>
+                    ))}
                   </tr>
                 );
               })}

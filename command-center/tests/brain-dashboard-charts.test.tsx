@@ -93,6 +93,21 @@ describe("Brain charts use measured amounts", () => {
     const recent = within(screen.getByRole("table"));
     expect(recent.getByRole("link", { name: "First video" }).getAttribute("href")).toBe(href);
   });
+
+  it("keeps recent video headers and a single set of accessible values", () => {
+    render(<I18nProvider locale="en">
+      <BrainDashboard read={{ state: "ok", facts }} channel={{ state: "not_enabled" }}
+        renderedAt="2026-12-02T00:00:00Z" canRefresh={false} activeProject={null} researchHref={null} />
+    </I18nProvider>);
+    const table = screen.getByRole("table", { name: "Recent workspace videos" });
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Video", "Views", "Likes", "Comments", "Statistics date",
+    ]);
+    const second = within(table).getByRole("row", { name: /Second video/ });
+    expect(within(second).getByRole("cell", { name: "30" })).toBeTruthy();
+    expect(within(second).getAllByRole("cell", { name: "unknown" })).toHaveLength(3);
+    expect(table.parentElement?.tabIndex).toBe(-1);
+  });
 });
 
 describe("Brain channel monitoring", () => {
