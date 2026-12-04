@@ -14,6 +14,7 @@ import { atLeast } from "@/lib/auth/roles-shared";
 import { getOrgContext } from "@/lib/orgs-server";
 import { createClient } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
+import { txnLabel } from "@/lib/account";
 import { UNIT_USD, chargePerUnit, coerceTransactions, inviteCardShown, isCreditExempt } from "@/lib/credits";
 import { creditsEnforced, readCreditAccount, readCreditPriceList, readCreditPrices } from "@/lib/server/credits";
 import { buyAccess, paddleClient, paddleConfig } from "@/lib/paddle";
@@ -136,8 +137,18 @@ export default async function CreditsPage() {
   // and no figure, purchase flow or "no prices" line may stand in for it.
   const account = acct.account;
   const balanceUnknown = acct.failed || account === null;
-  const activity = coerceTransactions(txns.data);
-  const ledgerFailed = readFailed(txns) || !Array.isArray(txns.data) || activity.length !== txns.data.length;
+  const transactions = coerceTransactions(txns.data);
+  const ledgerFailed = readFailed(txns) || !Array.isArray(txns.data) || transactions.length !== txns.data.length;
+  const activity = ledgerFailed ? null : transactions.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    amount: row.amount,
+    balanceAfter: row.balanceAfter,
+    reservedAfter: row.reservedAfter,
+    createdAt: row.createdAt,
+    label: txnLabel(row),
+    supportRef: platformAdmin ? row.jobId : null,
+  }));
   const user = userRes.data.user;
   // PAYMENTS_PROVIDER (lib/payments.ts): `paddle` (empty, the default) reads exactly what it always read; `dodo` sells
   // the same packs and plans through Dodo's checkout instead, and Paddle's checkout is not offered at all.
@@ -253,7 +264,7 @@ export default async function CreditsPage() {
         </Suspense>
       )}
 
-      <CreditActivity rows={ledgerFailed ? null : activity} showRefs={platformAdmin} />
+      <CreditActivity rows={activity} />
 
       {!exempt && lotsRead.state !== "unsupported" && <CreditLots read={lotsRead} />}
 
