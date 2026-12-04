@@ -17,6 +17,15 @@ name: Deploy web
 # Never on pull_request: a PR run would hand the deploy key to code that has
 # not been reviewed.
 #
+# Never before the tests. Job `ci-green` (deploy/require-green-ci.py) waits for
+# the Tests (tests.yml) and Frontend (frontend.yml) runs of this exact commit
+# ($GITHUB_SHA) and fails unless both concluded `success`; `deploy` needs it, so
+# a red, cancelled or missing suite means nothing reaches the server. #1064 was
+# deployed with failing unit tests because this workflow used to start beside
+# the suites instead of after them. Both suites run on every push to main for
+# this reason (their path filters apply to pull requests only). A manual run is
+# gated the same way, on the commit it was started on.
+#
 # While the variable NIGHTSHIFT_WORKER is `on`, the same run also deploys the
 # pipeline worker next to it, with its own env file built from the repository's
 # Actions secrets (step "Build the worker env"; docs/DEPLOY_AX42.md, g).
@@ -88,7 +97,30 @@ permissions:
   contents: read
 
 jobs:
+  # Holds no secret and no environment: only the job token, read-only, to read
+  # this commit's workflow runs. The deploy key is never in reach of a run whose
+  # suites have not passed.
+  ci-green:
+    name: Tests and Frontend passed for this commit
+    runs-on: ubuntu-latest
+    # Tests can take 21 minutes (tests.yml) and Frontend 35 at most (frontend.yml), and they start together with this job.
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for Tests and Frontend on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/require-green-ci.py
+
   deploy:
+    needs: ci-green
     runs-on: ubuntu-latest
     # A worker mid-render gets up to 15 minutes to finish (docker-compose.yml).
     timeout-minutes: 45

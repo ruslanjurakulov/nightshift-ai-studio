@@ -71,6 +71,12 @@ Xavfsizlik:
 - Qiymatlar hech qachon logga chiqmaydi (repozitoriy public — Actions logi ham
   hammaga ko'rinadi). Xatoda faqat **nomi** aytiladi, qiymati emas.
 - Pull request'da workflow **ishlamaydi**.
+- Deploy faqat **shu commit** uchun **Tests** (`tests.yml`) va **Frontend**
+  (`frontend.yml`) muvaffaqiyatli tugagandan keyin boshlanadi (`ci-green` job,
+  `deploy/require-green-ci.py`). Biri qizil, bekor qilingan yoki umuman
+  ishlamagan bo'lsa, hech narsa deploy qilinmaydi; tuzatib (yoki flaky bo'lsa
+  qayta ishga tushirib), deploy'ni qayta ishga tushiring. Qo'lda ishga
+  tushirish ham xuddi shu tekshiruvdan o'tadi.
 - Supabase **service key** bu yerga hech qachon kirmaydi (u faqat bot uchun).
 
 ### Caddyfile o'zgarsa (avtomatik reload)
