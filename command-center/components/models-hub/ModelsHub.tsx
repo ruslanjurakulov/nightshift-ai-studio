@@ -211,5 +211,10 @@ function HubRow({ m, current, onOpen, pathname }: { m: HubModel; current: boolea
 /** "Read 3 minutes ago", for the page's head. */
 export function AsOfLine({ iso }: { iso: string }) {
   const { t, locale } = useI18n();
-  return <span className="mh-muted">{fmt(t.modelsHub.asOf, { when: relativeTime(iso, locale) })}</span>;
+  // Seconds tick between the server's render and the browser's: the words may differ by one, which is not an error.
+  return (
+    <span className="mh-muted" suppressHydrationWarning>
+      {fmt(t.modelsHub.asOf, { when: relativeTime(iso, locale) })}
+    </span>
+  );
 }

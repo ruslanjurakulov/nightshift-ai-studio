@@ -139,6 +139,7 @@ export const modelsHubUz: ModelsHubDictionary = {
   },
   priceSec: {
     variant: "Variant",
+    baseRow: "Asosiy qator (sotuv uchun kerak)",
     flat: "Yagona narx",
     unit: "Narxlar roʻyxati birligi",
     rate: "Asosiy stavka",

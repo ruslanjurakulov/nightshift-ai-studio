@@ -144,6 +144,7 @@ export const modelsHubEn = {
   },
   priceSec: {
     variant: "Variant",
+    baseRow: "Base row (needed for sale)",
     flat: "One price",
     unit: "Price-list unit",
     rate: "Base rate",

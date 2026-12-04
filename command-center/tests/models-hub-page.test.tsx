@@ -240,6 +240,16 @@ describe("the price edit", () => {
     expect(p).toContain(en.ownerRpc.prices.historyTitle);
   });
 
+  it("with the switch on but the price list unread, offers no editor and does not blame the switch", async () => {
+    vi.stubEnv("NIGHTSHIFT_OWNER_RPC", "on");
+    s.answers["from:credit_prices"] = { data: null, error: { code: "500" } };
+    s.model = "kling-a";
+    const p = section(await page(), "price");
+    expect(p).toContain(h.priceSec.unread);
+    expect(p).not.toContain(h.priceSec.editOff);
+    expect(p).not.toContain(en.credits.savePrice);
+  });
+
   it("stays read-only when migration 0107 is missing", async () => {
     vi.stubEnv("NIGHTSHIFT_OWNER_RPC", "on");
     s.answers["rpc:owner_security_get"] = { data: null, error: { code: "PGRST202" } };

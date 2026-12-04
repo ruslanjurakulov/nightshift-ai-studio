@@ -77,31 +77,40 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const codes = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && /^[A-Z]{2}$/.test(x)) : []);
 const later = (a: string | null, b: string | null): string | null => (a === null ? b : b === null ? a : Date.parse(b) > Date.parse(a) ? b : a);
 
-/** Every price-list key a model is quoted from: its unit, or its variant rows (the shape creative_price reads, 0060/0070). */
-export function unitsOf(creditUnit: string | null, spec: unknown): { unit: string; parts: string[] }[] {
+/**
+ * Every price-list key a model is quoted from: its unit, then its variant rows (the shape creative_price reads, 0060/0070).
+ * A variant-priced model still needs its base row: the database sells a model only with a positive base price (sellable_models,
+ * and the catalog's "unpriced" reason), so the owner must see that row too, marked `base`.
+ */
+export function unitsOf(creditUnit: string | null, spec: unknown): { unit: string; parts: string[]; base: boolean }[] {
   if (!creditUnit) return [];
   const variants = priceVariants(creditUnit, discoverySpec(publicSpecOf(spec)));
-  return variants ? variants.map((v) => ({ unit: v.key, parts: v.parts })) : [{ unit: creditUnit, parts: [] }];
+  return variants
+    ? [{ unit: creditUnit, parts: [], base: true }, ...variants.map((v) => ({ unit: v.key, parts: v.parts, base: false }))]
+    : [{ unit: creditUnit, parts: [], base: false }];
 }
 
-export function hubPrice(units: { unit: string; parts: string[] }[], creditUnit: string | null, prices: readonly CreditPrice[] | null): HubPrice {
+export function hubPrice(units: { unit: string; parts: string[]; base?: boolean }[], creditUnit: string | null, prices: readonly CreditPrice[] | null): HubPrice {
   if (!creditUnit) return { kind: "no_unit" };
   if (prices === null) return { kind: "unread" };
   const byUnit = new Map(prices.map((p) => [p.unit, p]));
-  const rows: HubPriceRow[] = units.map(({ unit, parts }) => {
+  const rows: HubPriceRow[] = units.map(({ unit, parts, base = false }) => {
     const p = byUnit.get(unit);
     // A row with a zero or broken rate is no price: the quote refuses it (rateOf), so it is never "0 credits".
     const rate = p ? rateOf({ [unit]: p.creditsPerUnit }, unit) : null;
     return {
       unit,
       parts,
+      base,
       rate,
       margin: p && rate !== null ? p.margin : null,
       charged: p && rate !== null ? chargePerUnit(p) : null,
       updatedAt: p?.updatedAt ?? null,
     };
   });
-  const known = rows.map((r) => r.charged).filter((c): c is number => c !== null && c > 0);
+  // What a customer pays: a variant-priced job is charged its variant row, never the base row.
+  const charged = rows.some((r) => !r.base) ? rows.filter((r) => !r.base) : rows;
+  const known = charged.map((r) => r.charged).filter((c): c is number => c !== null && c > 0);
   return { kind: "priced", rows, from: known.length ? Math.min(...known) : null };
 }
 
@@ -221,7 +230,8 @@ export function attentionOf(m: Pick<HubModel, "admin" | "probes" | "price" | "ac
   if (!m.admin.verifiedAt) flags.push("not_verified");
   if (m.probes && m.probes[0] && !m.probes[0].ok) flags.push("probe_failed");
   if (m.admin.termsGate) flags.push("terms_open");
-  if (m.price.kind === "no_unit" || (m.price.kind === "priced" && m.price.from === null)) flags.push("unpriced");
+  // The catalog's own verdict (fromAdminRow): no unit, or a price list that was read and lacks the base row or every variant.
+  if (m.reasons.some((r) => r.kind === "no_unit" || r.kind === "unpriced")) flags.push("unpriced");
   if (m.failures && m.failures.quotaFailed > 0) flags.push("quota_failures");
   const status = m.account.status;
   if (status === "low" || status === "empty") flags.push("balance_low");

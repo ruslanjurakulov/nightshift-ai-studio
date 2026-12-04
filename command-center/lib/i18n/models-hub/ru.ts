@@ -139,6 +139,7 @@ export const modelsHubRu: ModelsHubDictionary = {
   },
   priceSec: {
     variant: "Вариант",
+    baseRow: "Базовая строка (нужна для продажи)",
     flat: "Одна цена",
     unit: "Единица прайс-листа",
     rate: "Базовая ставка",

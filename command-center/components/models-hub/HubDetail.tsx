@@ -303,7 +303,7 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
                 {m.price.rows.map((r) => (
                   <tr key={r.unit}>
                     <th scope="row">
-                      <span className="block">{r.parts.length ? r.parts.join(" · ") : p.flat}</span>
+                      <span className="block">{r.base ? p.baseRow : r.parts.length ? r.parts.join(" · ") : p.flat}</span>
                       <span className="mh-muted mh-mono block">{r.unit}</span>
                     </th>
                     {r.rate === null ? (
@@ -346,6 +346,9 @@ function PriceSection({ m, doc, h }: { m: HubModel; doc: HubDoc; h: H }) {
                 <OwnerPriceHistory history={history} prices={priceList} maxRatio={doc.priceEdit.maxRatio} />
               )}
             </>
+          ) : doc.priceEdit.state === "on" ? (
+            // Editing is on, but the list itself could not be read: nothing to edit against, and the read note above says why.
+            <p className="mh-muted">{p.unread}</p>
           ) : (
             <StateBlock compact>
               <span className="block">{doc.priceEdit.state === "unsupported" ? p.editUnsupported : p.editOff}</span>

@@ -139,10 +139,20 @@ describe("a credit unit several models share", () => {
 
   it("covers variant rows too: the keys the quote reads", () => {
     const spec = { resolutions: ["720p", "1080p"], default_resolution: "720p", pricing: { unit: "second", provider_usd_per_unit: 0.05, variants: { by: "resolution", prices: { "720p": 0.05, "1080p": 0.08 } } } };
-    expect(unitsOf("clip", spec).map((u) => u.unit)).toEqual(["clip_720p", "clip_1080p"]);
-    const p = hubPrice(unitsOf("clip", spec), "clip", [price("clip_720p", 4, 0)]);
+    // The base row first: the database sells a variant-priced model only with a positive base price.
+    expect(unitsOf("clip", spec).map((u) => [u.unit, u.base])).toEqual([["clip", true], ["clip_720p", false], ["clip_1080p", false]]);
+    const p = hubPrice(unitsOf("clip", spec), "clip", [price("clip", 99, 0), price("clip_720p", 4, 0)]);
+    // "From" is what a job is charged: a variant row, never the base row.
     expect(p).toMatchObject({ kind: "priced", from: 4 });
-    expect(p.kind === "priced" && p.rows.map((r) => r.rate)).toEqual([4, null]);
+    expect(p.kind === "priced" && p.rows.map((r) => r.rate)).toEqual([99, 4, null]);
+  });
+
+  it("flags a variant-priced model whose base row is missing, as the catalog does", () => {
+    const spec = { resolutions: ["720p"], default_resolution: "720p", pricing: { unit: "second", provider_usd_per_unit: 0.05, variants: { by: "resolution", prices: { "720p": 0.05 } } } };
+    const m = one({ registry: [row("kling-a", { credit_unit: "clip" }, spec)], prices: [price("clip_720p", 4, 0)] });
+    expect(m.price).toMatchObject({ kind: "priced", from: 4 });
+    expect(m.state).toBe("unavailable");
+    expect(m.attention).toContain("unpriced");
   });
 });
 

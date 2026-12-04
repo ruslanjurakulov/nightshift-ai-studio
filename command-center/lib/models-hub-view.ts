@@ -45,6 +45,8 @@ export interface HubPriceRow {
   unit: string;
   /** The variant this row prices ("1080p", "audio"…); empty for the flat unit. */
   parts: string[];
+  /** The base row of a variant-priced model: needed for the model to be sold, never what a job is charged. */
+  base: boolean;
   /** Base credits per unit, its margin and what a customer is charged; all null when the list has no row for the unit. */
   rate: number | null;
   margin: number | null;

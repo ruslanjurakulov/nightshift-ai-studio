@@ -193,6 +193,11 @@
 }
 .mh-sec-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; min-width: 0; }
 .mh-sec-body p { margin: 0; }
+.mh-sec-body p.mh-muted { font-size: 0.875rem; line-height: 1.45; }
+/* A lamp's words and a flag's words wrap rather than run out of their card. */
+.mh-root .ns-lamp-row { white-space: normal; min-width: 0; }
+.mh-attention .ns-chip { height: auto; min-height: 1.75rem; white-space: normal; text-align: left; }
+.mh-attention .ns-chip .truncate { overflow: visible; white-space: normal; text-overflow: clip; }
 .mh-sub { display: flex; flex-direction: column; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--color-border); }
 .mh-sub-title { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--color-fg); }
 .mh-label { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--color-muted); }
@@ -256,4 +261,6 @@
   .mh-detail .mh-model > .mh-attention,
   .mh-detail .mh-model > .mh-sec[data-section="status"],
   .mh-detail .mh-model > .mh-sec[data-section="price"] { grid-column: 1 / -1; }
+  /* The half-width cards are narrow: the label column shrinks with them. */
+  .mh-detail .mh-sec:not([data-section="status"], [data-section="price"]) .mh-def { grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr); gap: 0.75rem; }
 }
