@@ -599,6 +599,41 @@ class Stops(unittest.TestCase):
         self.assertEqual(h.db.count("begin"), 0)
         self.assertEqual(h.db.settles, ["deadline"])
 
+    def test_a_take_the_last_gate_ended_reads_provider_unavailable_not_provider_error(self):
+        """0273: the vendor behind the key-frame model turned empty after the job was made, so advance 'submitting' ended the job
+        (provider_unavailable) and answered False. The take keeps that word, and the job the database already ended is not
+        finished a second time (BR-L-225)."""
+        h = Harness()
+        orig = h.db.advance_job
+
+        def advance(job, worker, step, task=None, route=None):
+            if step == "submitting" and h.db.jobs[job].get("capability", "t2i") == "t2i" and not h.db.jobs[job].get("gated"):
+                h.db.jobs[job]["gated"] = True
+                h.db.jobs[job]["status"] = "failed"
+                h.db.jobs[job]["error_code"] = "provider_unavailable"
+                return False
+            return orig(job, worker, step, task, route)
+
+        h.db.advance_job = advance
+        h.db.job_error_code = lambda job: h.db.jobs[job].get("error_code")
+        h.run()
+        fails = [c for c in h.db.calls if c[0] == "failed"]
+        self.assertTrue(fails, h.db.calls)
+        self.assertEqual(fails[0][3], "provider_unavailable")
+        self.assertTrue([j for j in h.db.jobs.values() if j.get("gated")])
+        self.assertTrue(all(j["finished"] is None for j in h.db.jobs.values() if j.get("gated")), "an ended job is not finished again")
+
+    def test_a_take_refused_at_advance_for_another_reason_stays_provider_error(self):
+        h = Harness()
+        orig = h.db.advance_job
+        h.db.advance_job = lambda job, worker, step, task=None, route=None: (
+            False if step == "submitting" else orig(job, worker, step, task, route))
+        h.db.job_error_code = lambda job: None
+        h.run()
+        fails = [c for c in h.db.calls if c[0] == "failed"]
+        self.assertTrue(fails)
+        self.assertEqual({f[3] for f in fails}, {"provider_error"})
+
     def test_the_organizations_switch_going_off_stops_new_takes_and_settles(self):
         h = Harness()
         orig = h.db.begin_take

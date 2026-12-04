@@ -196,9 +196,11 @@ class FilmRefused(RuntimeError):
 class _TakeFailed(Exception):
     """The take ends now without a result; ``code`` is one of FILM_ERROR_CODES."""
 
-    def __init__(self, code: str, message: str, units_done: Optional[int] = None):
+    def __init__(self, code: str, message: str, units_done: Optional[int] = None, job_ended: bool = False):
         super().__init__(message)
         self.code = code if code in FILM_ERROR_CODES else "provider_error"
+        #: The database already ended the take's job (0273's last gate): it is not finished a second time.
+        self.job_ended = job_ended
         self.message = message
         self.units_done = units_done
 
@@ -761,10 +763,25 @@ class FilmOrchestrator:
         try:
             return self._make(seg, take, tj, job, lease, scene)
         except _TakeFailed as f:
-            return self._fail(tid, job, f.code, f.message, f.units_done)
+            return self._fail(tid, None if f.job_ended else job, f.code, f.message, f.units_done)
         finally:
             lease.job_id = None
             shutil.rmtree(self.out_dir / str(seg["id"]) / tid, ignore_errors=True)
+
+    def _refused_at_the_last_gate(self, job: str) -> None:
+        """advance 'submitting' answered False. When 0273's last gate is why (the model's vendor turned empty or low after the job
+        was made: the database ended the job with provider_unavailable), the take ends with that word, not provider_error, and the
+        job, already ended, is not finished again. Any other reason, or a job that cannot be read, leaves the caller's provider_error
+        (model_temporarily_off is a follow-up)."""
+        try:
+            code = self.db.job_error_code(job)
+        except Exception as e:  # noqa: BLE001 - the word is a refinement; the take fails either way
+            logger.warning("job %s: its end reason was not read (%s)", job, type(e).__name__)
+            return
+        if code == "provider_unavailable":
+            raise _TakeFailed("provider_unavailable",
+                              "the model was temporarily unavailable from its provider; nothing was sent and nothing is charged",
+                              job_ended=True)
 
     def _fail(self, take_id: str, job_id: Optional[str], code: str, message: str, units_done: Optional[int] = None) -> str:
         code = code if code in FILM_ERROR_CODES else "provider_error"
@@ -817,6 +834,7 @@ class FilmOrchestrator:
         request = self._inputs(request, tj, adapter, work)
         self._still_on_sale(request)
         if not self.db.advance_job(job, self.worker_id, "submitting"):
+            self._refused_at_the_last_gate(job)
             raise _TakeFailed("provider_error", "the take's job could not be sent (the model may be switched off)")
         try:
             task = adapter.submit(request)
@@ -958,6 +976,7 @@ class FilmOrchestrator:
             raise _TakeFailed("bad_request", "the film has no narration text")
         self._still_on_sale(request)
         if not self.db.advance_job(job, self.worker_id, "submitting"):
+            self._refused_at_the_last_gate(job)
             raise _TakeFailed("provider_error", "the narration's job could not be sent (the model may be switched off)")
         voiced, clips, segments, first_task = 0, [], [], None
         for n, (s, text, scene_start) in enumerate(plan):
@@ -1203,6 +1222,12 @@ class FilmRest:
 
     def advance_job(self, job, worker_id, step, task=None, route=None) -> bool:
         return self.creative.advance(job, worker_id, step, task, route)
+
+    def job_error_code(self, job) -> Optional[str]:
+        """Why the take's job ended, when it did (0273's last gate writes provider_unavailable). The service key reads the row."""
+        rows = self._select("creative_jobs", {"select": "error_code", "id": f"eq.{job}", "limit": "1"})
+        code = rows[0].get("error_code") if rows and isinstance(rows[0], dict) else None
+        return code if isinstance(code, str) else None
 
     def attach_job_assets(self, job, worker_id, assets) -> bool:
         return self.creative.attach_assets(job, worker_id, assets)

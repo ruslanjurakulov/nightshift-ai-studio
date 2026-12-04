@@ -15,6 +15,7 @@ import {
   newRunId,
   runBlock,
   valuesProblem,
+  stepsRefusedFor,
   workflowErrorMessage,
   type Workflow,
   type WorkflowQuote,
@@ -125,7 +126,9 @@ export function WorkflowRunPanel({
 
   const unpricedList = quote ? quote.unpriced_steps.map((i) => i + 1).join(", ") : "";
   // 0174: steps refused because their model asks for a rights acknowledgement, which only the Studio can ask: the remedy, not "no price".
-  const ackList = quote ? quote.steps.filter((s) => s.reason === "acknowledgement_required").map((s) => s.step_index + 1).join(", ") : "";
+  const ackList = stepsRefusedFor(quote, "acknowledgement_required");
+  // 0273: steps whose model is temporarily unavailable from its provider: try later or choose another model, not "no price".
+  const providerList = stepsRefusedFor(quote, "provider_unavailable");
 
   return (
     <div className="flex flex-col gap-8">
@@ -207,7 +210,11 @@ export function WorkflowRunPanel({
             ) : null}
             {block === "unpriced" ? (
               <p role="alert" className="m-0 text-sm text-[var(--color-fail)]">
-                {ackList ? fmt(r.ackStepsWhy, { steps: ackList }) : fmt(r.noTotalWhy, { steps: unpricedList })}
+                {ackList
+                  ? fmt(r.ackStepsWhy, { steps: ackList })
+                  : providerList
+                    ? fmt(r.providerStepsWhy, { steps: providerList })
+                    : fmt(r.noTotalWhy, { steps: unpricedList })}
               </p>
             ) : null}
             {block === "insufficient" && total !== null ? (

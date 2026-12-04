@@ -185,6 +185,14 @@ export function coerceQuote(data: unknown): WorkflowQuote | null {
 }
 
 /** Run now is possible only with ONE real total, and (unless the organization is exempt) enough credits for all of it. */
+/**
+ * The steps (1-based) a quote refused because their model asks for something only the Studio can give, or is temporarily unavailable
+ * from its provider: each has its own remedy, so the run panel names it instead of "has no price yet" (0174, 0273). Lens M1.
+ */
+export function stepsRefusedFor(q: WorkflowQuote | null, reason: "acknowledgement_required" | "provider_unavailable"): string {
+  return q ? q.steps.filter((s) => s.reason === reason).map((s) => s.step_index + 1).join(", ") : "";
+}
+
 export type RunBlock = "unpriced" | "insufficient" | null;
 export function runBlock(q: WorkflowQuote | null): RunBlock {
   if (!q || q.total === null || !q.priced) return "unpriced";
@@ -403,7 +411,11 @@ export function workflowErrorMessage(t: Dictionary, code: unknown): string {
   return creative.failed;
 }
 
-/** Why a step stopped, in words: the database's code -> a clause that completes "This step stopped: …". */
+/**
+ * Why a step stopped, in words: the database's code -> a clause that completes "This step stopped: …". A step's job ended at the
+ * worker's last gate carries the database's own word (0124 model_temporarily_off, 0273 provider_unavailable): each has its clause,
+ * never the generic "could not be completed", and none of them names the vendor's money.
+ */
 export function stepFailureReason(t: Dictionary, code: string | null): string {
   const m = t.workflows.stepErrors as Record<string, string>;
   return (code && m[code]) || m.other;
