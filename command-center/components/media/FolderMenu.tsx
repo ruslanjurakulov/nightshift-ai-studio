@@ -94,7 +94,7 @@ export const FolderMenu = forwardRef<
           if (skipRestoreFocus.current) event.preventDefault();
           skipRestoreFocus.current = false;
         }}
-        className="flex max-h-[var(--radix-popover-content-available-height)] w-48 max-w-[var(--radix-popover-content-available-width)] flex-col overflow-y-auto rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-elevated)]"
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-48 max-w-[var(--radix-popover-content-available-width)] flex-col overflow-y-auto rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel)] p-1.5 shadow-[var(--shadow-elevated)] data-[state=closed]:animate-none"
       >
         <button
           ref={(el) => {
