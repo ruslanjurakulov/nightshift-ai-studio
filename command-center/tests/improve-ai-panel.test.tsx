@@ -148,7 +148,7 @@ describe("the library viewer shows exactly one 'Improve with AI'", () => {
 describe("the tool list fits the file", () => {
   it.each([
     ["image", ["upscale", "remove_bg", "edit", "i2v"]],
-    ["video", ["video_upscale", "captions", "dub", "voice_change"]],
+    ["video", ["video_upscale", "video_edit", "captions", "dub", "voice_change"]],
     ["audio", ["voice_change", "dub"]],
   ] as const)("a %s offers %j, as radios in one group", (kind, expected) => {
     mount(<ImproveWithAi assetId={FILE} kind={kind} available={null} models={null} orgId={ORG} />);
