@@ -646,7 +646,7 @@ reported as the pages state them.
 | Leaders K–P (six more video and avatar studios) | ElevenLabs in four of them; two use their own voices | TTS, cloning, dubbing, translation, lip sync | plans and credits | one lists Uzbek; the others do not, or it is unverified |
 
 What this tells us:
-- **ElevenLabs is the common voice layer** of the video studios: eight of the twelve use it. Voice is not
+- **ElevenLabs is the common voice layer** of the video studios: eight of the eleven use it. Voice is not
   where any of them is different, so it is not where we will be different either. What we can do differently
   is **language honesty and timing**: Leader B defaults to a model with no Uzbek, and two others advertise a
   29-language model. A picker that disables voices for Oʻzbekcha (benchmark item 24) is a real gap in the
