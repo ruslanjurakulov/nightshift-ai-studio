@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { Ellipsis } from "lucide-react";
+import { revealCurrentTab } from "@/components/navigation/SectionTabs";
 import { useCustomerCurrent } from "@/components/navigation/useCustomerCurrent";
 import { revealHiddenStudioAi } from "@/lib/brain/dock-nav";
 import { ICONS } from "@/components/navigation/navIcons";
@@ -137,13 +139,38 @@ export function SideNav({
 
 function OwnerToolNavigation({ section }: { section: OwnerPrimaryKey | null }) {
   const { t } = useI18n();
+  const mobileNav = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const nav = mobileNav.current;
+    const list = nav?.firstElementChild;
+    if (!nav || !list) return;
+    const reveal = () => {
+      if (nav.clientWidth) revealCurrentTab(nav, false);
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [section]);
+
   const links = <OwnerSectionLinks nav={t.ownerConsole.nav} opening={t.ownerConsole.facts.openingTool} current={section} className="side-link whitespace-nowrap" detailed />;
   return (
     <>
       <aside className="sticky top-[72px] z-30 hidden h-[calc(100dvh-72px)] w-[236px] shrink-0 overflow-y-auto border-r border-[var(--color-border)] px-3 py-5 lg:block">
         <nav aria-label={t.ownerConsole.navLabel} data-owner-tool-nav><ul className="flex flex-col gap-0.5" role="list">{links}</ul></nav>
       </aside>
-      <nav aria-label={t.ownerConsole.navLabel} data-owner-tool-nav className="overflow-x-auto border-b border-[var(--color-border)] px-2 py-1 lg:hidden">
+      <nav
+        ref={mobileNav}
+        aria-label={t.ownerConsole.navLabel}
+        data-owner-tool-nav
+        className="owner-tool-nav-mobile overflow-x-auto border-b border-[var(--color-border)] px-2 py-1 lg:hidden"
+        onFocus={(event) => {
+          if (event.target instanceof HTMLAnchorElement) revealCurrentTab(event.currentTarget, false, event.target);
+        }}
+      >
         <ul className="flex w-max gap-1" role="list">{links}</ul>
       </nav>
     </>
