@@ -184,6 +184,20 @@ export function ConfirmDialog({
           e.preventDefault();
           focusQuestion();
         }}
+        onFocus={(e) => {
+          if (!focusTitleWhenCancelClipped || e.target === titleRef.current) return;
+          const { currentTarget: sheet, target } = e;
+          // WebKit can scroll only part of a newly focused field into the sheet.
+          requestAnimationFrame(() => {
+            if (document.activeElement !== target || sheet.scrollHeight <= sheet.clientHeight) return;
+            const top = sheet.getBoundingClientRect().top + sheet.clientTop;
+            const bottom = top + sheet.clientHeight;
+            const control = target.getBoundingClientRect();
+            if (control.top < top + 4 || control.bottom > bottom - 4) {
+              sheet.scrollTop += (control.top + control.bottom - top - bottom) / 2;
+            }
+          });
+        }}
         // While the work runs nothing closes it: the answer has somewhere to land, and the lock stays honest. Radix marks a
         // dismissing Escape as handled (preventDefault), so SectionShell's page-level Escape still knows it was spent here.
         onEscapeKeyDown={(e) => {
