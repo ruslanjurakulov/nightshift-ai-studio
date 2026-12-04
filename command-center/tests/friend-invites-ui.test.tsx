@@ -109,14 +109,21 @@ describe("Invite friends card", () => {
     const exec = vi.fn(() => true);
     (document as unknown as { execCommand: unknown }).execCommand = exec;
     render(<InviteFriendsCard invite={withLink()} orgId="org-1" />);
-    fireEvent.click(screen.getByRole("button", { name: en.invite.copy }));
+    const copy = screen.getByRole("button", { name: en.invite.copy });
+    copy.focus();
+    fireEvent.click(copy);
     await waitFor(() => expect(exec).toHaveBeenCalledWith("copy"));
     await waitFor(() => expect(screen.getAllByText(en.invite.copied).length).toBeGreaterThan(0));
+    expect(document.activeElement).toBe(copy);
     cleanup();
     (document as unknown as { execCommand: unknown }).execCommand = () => false;
     render(<InviteFriendsCard invite={withLink()} orgId="org-1" />);
     fireEvent.click(screen.getByRole("button", { name: en.invite.copy }));
     expect(await screen.findByText(en.invite.copyFailed)).toBeTruthy();
+    const field = screen.getByLabelText<HTMLTextAreaElement>(en.invite.linkLabel);
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(0);
+    expect(field.selectionEnd).toBe(field.value.length);
   });
 
   it("shows what was earned once paid, and asks for nothing more", () => {
