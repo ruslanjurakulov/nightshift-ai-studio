@@ -15,6 +15,7 @@ import { Lamp } from "@/components/studio-canvas/parts";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
 import { JOB_ERROR_CODES } from "@/lib/job-errors";
 import { utc } from "@/lib/studio/utc";
+import { stopReasonText } from "@/lib/studio/liveLaneRows";
 import type { LiveNode, RunVideoRef } from "@/lib/studio/liveGraph";
 import type { MasterSound } from "@/lib/studio/masterSound";
 import { nodeName, TONE } from "./StoryBoard";
@@ -250,6 +251,18 @@ export function Details({
             <div className="lv-fail" role="status" data-testid="live-failure">
               <p>{f.reason}</p>
               {f.remedy ? <p>{f.remedy}</p> : null}
+            </div>
+          );
+        })()
+      ) : null}
+      {node.kind === "assembly" && node.stoppedOn && node.status !== "failed" ? (
+        (() => {
+          // The run stopped before its assembly: the step reads "Not reached", so say why and what works (Probe, S4; rule 5).
+          const why = stopReasonText(node.error ?? null, node.stoppedOn, c.lane.assembly);
+          return (
+            <div className="lv-fail" role="status" data-testid="live-stop">
+              <p>{why.text}</p>
+              <p>{why.remedy}</p>
             </div>
           );
         })()

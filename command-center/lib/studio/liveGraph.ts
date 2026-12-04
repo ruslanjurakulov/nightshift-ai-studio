@@ -53,6 +53,8 @@ export interface LiveNode {
   credits?: LiveCredits | null;
   /** The stored error word (film_takes.error_code, an assembly or run error), mapped to a reason by the UI. */
   error?: string | null;
+  /** assembly: the run stopped before (or without) an assembly failure; `error` then holds films.pause_reason (null: not recorded). */
+  stoppedOn?: StoppedOn;
   /** upload: the privacy the uploader recorded (video.published metadata), or null when it was not recorded. */
   privacy?: string | null;
   /** final: what the finished file records about its sound (lib/studio/masterSound.ts); unknown when not recorded. */
@@ -396,6 +398,22 @@ export function filmPhase(filmStatus: string, segments: readonly { status: strin
   return "over";
 }
 
+/** Film statuses a stop reason is shown on: `paused` (something was charged) or `draft` (0171 sent a run that charged nothing back). */
+export type StoppedOn = "paused" | "draft";
+
+/**
+ * Why the film's run stopped, when no failed assembly already says it: films.pause_reason on a paused film, or on a draft that a
+ * run went back to (a fresh draft has none). A film paused before its assembly (film_studio_off, deadline, takes_failed) otherwise
+ * showed only "Not reached" steps, with no reason and no remedy (Probe, S4; rule 5). `reason` null is "not recorded", never a
+ * cause. Null when the run did not stop, or when the assembly failed (that failure carries the reason).
+ */
+export function filmStop(filmStatus: string, pauseReason: string | null | undefined, assemblyFailed: boolean): { reason: string | null; on: StoppedOn } | null {
+  if (assemblyFailed) return null;
+  if (filmStatus === "paused") return { reason: pauseReason ?? null, on: "paused" };
+  if (filmStatus === "draft" && pauseReason) return { reason: pauseReason, on: "draft" };
+  return null;
+}
+
 /** One slot's reading (one kind and shot of a scene, or the narration), shared by the canvas (filmGraph) and the lane (liveLane). */
 export interface SlotPick {
   /** The take the slot stands for now: the newest non-superseded row, or null. */
@@ -599,12 +617,14 @@ export function filmGraph(r: FilmReading): LiveGraph {
 
   const seg = r.segments === null ? null : ([...r.segments].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0] ?? null);
   const asm: LiveStatus = r.segments === null ? "unknown" : seg ? assemblyStatus(seg.assemblyStatus) : noRow(fs, phase);
+  const stop = filmStop(fs, r.pauseReason, asm === "failed");
   nodes.push({
     id: "assembly",
     kind: "assembly",
     status: asm,
     credits: seg ? { held: seg.assemblyConfirmedCredits, charged: seg.assemblyChargedCredits } : null,
-    error: asm === "failed" ? (r.pauseReason ?? "assembly_failed") : null,
+    error: asm === "failed" ? (r.pauseReason ?? "assembly_failed") : (stop?.reason ?? null),
+    ...(stop ? { stoppedOn: stop.on } : {}),
     col: 5,
     row: mid,
   });

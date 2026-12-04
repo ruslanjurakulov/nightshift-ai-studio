@@ -314,6 +314,11 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 #: How much of the child's stderr reaches the log: enough for Python's last traceback line and whisper's message.
 _STDERR_TAIL_BYTES = 600
 
+#: captions_failed when no word lands in the narration's speech. Assembling the same narration again hears the same words.
+#: A resume carries the made narration take, so only a new narration file (a new project) or captions_mode 'none' (no screen
+#: sets it yet: save_film's key, docs/studio/NIGHTSHIFT_AI.md "Film pause reasons and their remedies") changes the outcome.
+NO_TIMED_WORDS_REMEDY = ("assembling this narration again hears the same words, so a re-run cannot fix it: listen to the "
+                         "narration, then make the film as a new project (a new narration), or with captions_mode none")
 CAPTIONS_UNAVAILABLE_REMEDY = ("the captions model is not installed on this worker: rebuild the worker image "
                                "(Dockerfile.worker bakes it), or set captions to none")
 #: Until S2's assembly-only re-run exists (0221), the one thing a person can do after a failed assembly is to start
@@ -536,29 +541,38 @@ def whisper_words(path: Path, language: Optional[str], mime: str) -> List[fw.Wor
 
 
 def cached_words(media_root: Path, narration_id: str, path: Path, language: Optional[str], mime: str,
-                 transcribe: Callable[[Path, Optional[str], str], List[dict]]) -> List[dict]:
+                 transcribe: Callable[[Path, Optional[str], str], List[dict]],
+                 usable: Optional[Callable[[List[dict]], bool]] = None) -> List[dict]:
     """The narration's word timings, transcribed once per file: a second attempt reads the same words back.
 
     Only a non-empty, well-formed list is kept or read back: an empty or damaged entry would otherwise pin the same
-    failure (or a wrong cut) on every attempt for 14 days (Breach BR-L-207, -208)."""
+    failure (or a wrong cut) on every attempt for 14 days (Breach BR-L-207, -208). ``usable`` is the caller's own test
+    of a well-formed list (the assembly's: at least one word lands inside the narration's spoken segments). A cached
+    entry that fails it is dropped and the file transcribed once more, and a fresh list that fails it is returned but
+    never cached: every word zero-length, empty or in a silence would otherwise be read back on every attempt for the
+    same 14 days, behind a remedy ("start the film again") that could only repeat it (Probe, S4)."""
     cache = Path(media_root) / CACHE_DIRNAME / f"{narration_id}.json"
     try:
         data = _read_words(cache)
-        usable = valid_words(data)
+        ok = valid_words(data)
     except FileNotFoundError:
-        data, usable = None, None
+        data, ok = None, None
     except _UnreadableWords:
-        data, usable = None, False
-    if usable:
+        data, ok = None, False
+    if ok and usable is not None and not usable(data):
+        logger.warning("film assembly: a cached transcription of %s has no word inside the narration's speech; "
+                       "transcribing it again", narration_id)
+        ok = False
+    if ok:
         return data
-    if usable is False:
+    if ok is False:
         logger.warning("film assembly: dropping an unusable cached transcription of %s", narration_id)
         try:
             cache.unlink()
         except OSError:
             pass
     words = transcribe(path, language, mime)
-    if not valid_words(words):
+    if not valid_words(words) or (usable is not None and not usable(words)):
         return words
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1348,8 +1362,12 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
                 # row with no such pair is not a narration this worker will decode.
                 raise AssemblyFailed("asset_unavailable", "the narration is not an audio file of a known type: generate "
                                      "the narration again")
+            spoken = narration["segments"]
+
+            def lands(ws: List[dict]) -> bool:
+                return bool(cues_from_words(ws, spoken, layout["max_chars"]))
             try:
-                words = cached_words(media_root, nid, path, film.get("language"), mime, deps.transcribe)
+                words = cached_words(media_root, nid, path, film.get("language"), mime, deps.transcribe, usable=lands)
             except CaptionsUnavailable as e:
                 # Not "retry": a retry finds the same image without the model (S4_GAPS G1, rule 6).
                 logger.warning("film assembly %s: %s", seg_id, e)
@@ -1364,8 +1382,11 @@ def _assemble(segment: Mapping, seg_id: str, org: str, worker: str, work: Path, 
         if dropped_words:
             logger.warning("film assembly %s: %s", seg_id, _dropped_detail(dropped_words))
         if not captions:
-            raise AssemblyFailed("captions_failed", f"no words of the narration could be timed for captions: "
-                                 f"{_START_AGAIN}")
+            # Not "start the film again": Whisper runs at temperature 0, so the same narration file gives the same words,
+            # and the vendor's words are the take's own. Only another narration file, or no captions, changes the outcome.
+            why = _dropped_detail(dropped_words) if dropped_words else "no word was transcribed"
+            raise AssemblyFailed("captions_failed", f"no word of the narration falls inside its spoken segments ({why}): "
+                                 f"{NO_TIMED_WORDS_REMEDY}")
 
     try:
         cut = ft.build_cut(film, _with_versions(scenes, takes), takes, by_id, narration, captions)

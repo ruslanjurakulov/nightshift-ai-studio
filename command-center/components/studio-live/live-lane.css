@@ -28,6 +28,7 @@
 .ll-stale { color: var(--caution); }
 .ll-grow { flex: 1; }
 .ll-note { margin: 0; color: var(--dim); font-size: 13px; }
+.ll-stop { display: grid; gap: 4px; padding: 8px 0; overflow-wrap: anywhere; }
 .ll-empty { padding: 16px 14px; }
 .ll-skeleton { display: grid; gap: 8px; padding: 14px; }
 .ll-skeleton i { display: block; height: 40px; border-radius: 8px; background: color-mix(in srgb, var(--rule) 70%, transparent); animation: ll-pulse 1.4s ease-in-out infinite; }

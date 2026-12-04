@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { coerceTimelineFilm } from "../lib/studio/timeline";
 import type { FilmReading, LiveSegment } from "../lib/studio/liveGraph";
 import { liveLane, type LanePiece } from "../lib/studio/liveLane";
-import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
+import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, stopReasonText, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
+import { filmGraph } from "../lib/studio/liveGraph";
 import { fmt } from "../lib/i18n";
 import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { S1, S2, filmJson, sceneJson } from "./films-fixtures";
@@ -213,14 +214,102 @@ describe("assemblyReasonText", () => {
     }
   });
 
-  it("a cause on our side says there is nothing to do; a cause in the project says start it again; an unknown one starts again", () => {
+  it("a cause on our side says contact support; a cause in the project, or an unknown one, says what works on a paused project", () => {
     const w = c.lane.assembly;
-    for (const r of ["assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded"]) {
+    for (const r of ["assembly_failed", "assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded",
+      "output_mismatch", "render_failed", "render_timed_out"]) {
       expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyOurs });
     }
-    for (const r of ["narration_missing", "scene_not_shot", "captions_failed", "output_mismatch", "render_failed", "render_timed_out"]) {
-      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyAgain });
+    for (const r of ["narration_missing", "scene_not_shot", "captions_failed"]) {
+      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyPaused });
     }
-    expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyAgain });
+    expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyPaused });
+  });
+
+  it("never tells a paused project to 'start again': start_film refuses a paused film and no resume route exists yet", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const w = dictionaries[loc].studioLive.lane.assembly;
+      for (const r of [...CONTRACT, "takes_failed", "deadline", "gpu_on_fire", null]) {
+        const remedy = assemblyReasonText(r, w).remedy;
+        expect([w.remedyOurs, w.remedyPaused], `${loc} ${r}`).toContain(remedy);
+        expect(remedy).not.toBe(w.remedyDraft);
+        expect(remedy).not.toBe(w.remedyOursDraft);
+      }
+    }
+  });
+});
+
+describe("a run that stopped before its assembly (Probe, S4: only 'Not reached' steps, no reason)", () => {
+  const STOPS = ["film_studio_off", "deadline", "takes_failed", "worker_lost", "hold_expired", "worker_unavailable", "incomplete"];
+
+  it("every stop word has its own sentence in every language, never the word itself", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const w = dictionaries[loc].studioLive.lane.assembly;
+      for (const r of STOPS) {
+        for (const on of ["paused", "draft"] as const) {
+          const out = stopReasonText(r, on, w);
+          expect(out.text, `${loc} ${r}`).toBe(w.reasons[r]);
+          expect(out.text).not.toContain(r);
+          expect(out.remedy.length, `${loc} ${r} ${on}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it("film_studio_off is only a platform owner's or admin's to switch back (0198): contact support, paused or draft", () => {
+    const w = c.lane.assembly;
+    for (const on of ["paused", "draft"] as const) expect(stopReasonText("film_studio_off", on, w).remedy).toBe(w.remedyOurs);
+  });
+
+  it("a paused film is never told to start again; a draft (nothing charged) is", () => {
+    const w = c.lane.assembly;
+    expect(stopReasonText("takes_failed", "paused", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyPaused });
+    expect(stopReasonText("takes_failed", "draft", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyDraft });
+    expect(stopReasonText("deadline", "paused", w).remedy).toBe(w.remedyOurs);
+    expect(stopReasonText("deadline", "draft", w).remedy).toBe(w.remedyOursDraft);
+    expect(stopReasonText("worker_unavailable", "draft", w).remedy).toBe(w.remedyOursDraft);
+  });
+
+  it("an unknown or unrecorded reason reads as such, never a guessed cause, and never echoes the word", () => {
+    const w = c.lane.assembly;
+    for (const r of ["gpu_on_fire", "__proto__", null]) {
+      const out = stopReasonText(r, "paused", w);
+      expect(out).toEqual({ text: w.stoppedGeneric, remedy: w.remedyPaused });
+      if (r) expect(out.text).not.toContain(r);
+    }
+  });
+
+  it("the lane carries the stop of a film paused before its assembly, with the stored reason", () => {
+    const over = { segments: [seg({ status: "settled", assemblyStatus: "skipped" })] };
+    for (const reason of ["film_studio_off", "deadline", "takes_failed"]) {
+      const lane = liveLane(twoScenes([take("c1", "clip", "failed")], [], { status: "paused" }, { ...over, pauseReason: reason }), none);
+      expect(lane.stop, reason).toEqual({ reason, on: "paused" });
+      expect(lane.master?.state).toBe("skipped");
+    }
+    // Paused with no reason recorded: the stop is still shown, as "not recorded".
+    expect(liveLane(twoScenes([], [], { status: "paused" }, over), none).stop).toEqual({ reason: null, on: "paused" });
+  });
+
+  it("a draft a run went back to carries its reason; a fresh draft, a running film and a failed assembly do not", () => {
+    const released = { segments: [seg({ status: "released", assemblyStatus: "skipped" })] };
+    expect(liveLane(twoScenes([], [], { status: "draft" }, { ...released, pauseReason: "worker_unavailable" }), none).stop).toEqual({ reason: "worker_unavailable", on: "draft" });
+    expect(liveLane(twoScenes([], [], { status: "draft" }, { segments: [] }), none).stop).toBeNull();
+    expect(liveLane(twoScenes([], [], { status: "running" }, { pauseReason: "deadline" }), none).stop).toBeNull();
+    const failed = liveLane(twoScenes([], [], { status: "paused" }, { segments: [seg({ status: "settled", assemblyStatus: "failed" })], pauseReason: "render_failed" }), none);
+    expect(failed.stop).toBeNull();
+    expect(failed.master?.error).toBe("render_failed");
+  });
+
+  it("the board's assembly step carries the same stop, so its details can say why it was not reached", () => {
+    const r = twoScenes([take("c1", "clip", "failed")], [], { status: "paused" }, { segments: [seg({ status: "settled", assemblyStatus: "skipped" })], pauseReason: "film_studio_off" });
+    const node = filmGraph(r).nodes.find((n) => n.id === "assembly")!;
+    expect(node.status).not.toBe("failed");
+    expect(node.error).toBe("film_studio_off");
+    expect(node.stoppedOn).toBe("paused");
+    const running = filmGraph(twoScenes([], [], { status: "running" })).nodes.find((n) => n.id === "assembly")!;
+    expect(running.stoppedOn).toBeUndefined();
+    expect(running.error).toBeNull();
   });
 });

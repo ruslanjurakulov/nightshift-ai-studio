@@ -6,6 +6,7 @@
  * (never done), a length keeps its basis all the way to the pill, and the master is "ready" only with a file to download.
  */
 import type { LaneLength, LaneRow, LaneTone } from "@/lib/studio/lane";
+import type { StoppedOn } from "@/lib/studio/liveGraph";
 import { landedSince, type LanePiece, type LiveLane, type MasterPiece, type PieceState } from "@/lib/studio/liveLane";
 
 export interface LaneRowWords {
@@ -109,31 +110,63 @@ export function masterCell(m: MasterPiece | null): MasterCell | null {
 
 export interface AssemblyReasonWords {
   reasons: Record<string, string>;
+  /** An assembly failed with a word this build does not know. */
   generic: string;
-  /** For a cause in the person's project: start it again. */
-  remedyAgain: string;
-  /** For a cause on our side: nothing for the person to do. */
+  /** A run stopped before its assembly with a word this build does not know, or none recorded. */
+  stoppedGeneric: string;
+  /** Paused (something was charged): nothing in the Studio continues or assembles it yet, so the way that works is a new project. */
+  remedyPaused: string;
+  /** Back to draft (nothing was charged): Start works again, so fixing what is named and starting again is real. */
+  remedyDraft: string;
+  /** A cause on our side, or a switch only a platform owner or admin moves: contact support. */
   remedyOurs: string;
+  /** A cause on our side that charged nothing: the draft can be started again, and support if it repeats. */
+  remedyOursDraft: string;
 }
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 /**
- * The reasons whose cause is on our side (the server, its disk, storage, a switch, a render below its quality floor): starting the
- * project again would spend again and fail the same way, so the remedy is that there is nothing for the person to do. Every other
- * reason, a known content cause or a word this build does not know, is "start the project again" (S2's assembly-only re-run will
- * change that).
+ * The reasons whose cause is on our side (the server, its disk, storage, a worker, a deadline, a render below its quality floor):
+ * the person's project is not what to change. docs/studio/NIGHTSHIFT_AI.md, "Film pause reasons and their remedies", is the table
+ * this follows; a word missing here reads as a cause in the project, which never claims a fix we would have to make.
  */
-const OUR_SIDE = new Set(["assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded", "review_copy_missing", "review_copy_too_large"]);
+const OUR_SIDE = new Set([
+  "assembly_failed", "assembly_unavailable", "assembly_not_enabled", "assembly_crashed", "film_unavailable", "film_studio_off",
+  "disk_low", "store_failed", "render_failed", "render_timed_out", "render_degraded", "output_mismatch", "sound_mix_failed", "mix_silent",
+  "review_copy_missing", "review_copy_too_large", "captions_unavailable", "asset_unprobed",
+  "deadline", "incomplete", "worker_unavailable", "worker_lost", "hold_expired",
+]);
+
+/**
+ * The remedy for a stop word on a film in `on`. Only a platform owner or admin switches Film Studio back on (0198), so its remedy is
+ * support on every status. Otherwise a paused film cannot be started, resumed or re-assembled from the Studio yet (0215's resume and
+ * re-run have no route), so "start again" is offered only on a draft, where Start works.
+ */
+function remedyFor(reason: string | null, on: StoppedOn, w: AssemblyReasonWords): string {
+  if (reason === "film_studio_off") return w.remedyOurs;
+  const ours = reason !== null && OUR_SIDE.has(reason);
+  if (on === "draft") return ours ? w.remedyOursDraft : w.remedyDraft;
+  return ours ? w.remedyOurs : w.remedyPaused;
+}
 
 /**
  * Why an assembly failed, in words, with what to do. The stored reason (films.pause_reason) is a code and is never shown: a word the
- * contract names (docs/studio/NIGHTSHIFT_AI.md, "Where an assembly failure shows") gets its sentence, any other the generic line. The
- * remedy is text only (rule 3).
+ * contract names (docs/studio/NIGHTSHIFT_AI.md, "Film pause reasons and their remedies") gets its sentence, any other the generic
+ * line. A failed assembly leaves the film paused (its takes were charged). The remedy is text only (rule 3).
  */
 export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords): { text: string; remedy: string } {
   const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
-  return { text: known ?? w.generic, remedy: known !== null && OUR_SIDE.has(reason!) ? w.remedyOurs : w.remedyAgain };
+  return { text: known ?? w.generic, remedy: remedyFor(known !== null ? reason : null, "paused", w) };
+}
+
+/**
+ * Why a run stopped before (or without) a failed assembly: films.pause_reason on a paused film, or on a draft a run sent back at 0
+ * (Probe, S4: such a film showed only "Not reached" steps and no reason). Unknown or unrecorded reads as such, never a guess (rule 5).
+ */
+export function stopReasonText(reason: string | null, on: StoppedOn, w: AssemblyReasonWords): { text: string; remedy: string } {
+  const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
+  return { text: known ?? w.stoppedGeneric, remedy: remedyFor(known !== null ? reason : null, on, w) };
 }
 
 export interface MasterWords {

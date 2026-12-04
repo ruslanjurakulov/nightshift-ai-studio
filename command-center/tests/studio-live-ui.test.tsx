@@ -151,6 +151,22 @@ describe("details", () => {
     expect(calls.every(call => call.method === "GET")).toBe(true);
   });
 
+  it("an assembly not reached because the run stopped says why and what works (Probe, S4), with no key", async () => {
+    answer = live({
+      film: filmJson({ status: "paused", pause_reason: "film_studio_off" }, [sceneJson(S1, 0, { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "skipped", version: 1, shot_index: 1, attempt: 1 }] })]),
+      segments: [seg({ status: "settled", assembly_status: "skipped" })],
+      takes: [],
+    });
+    render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
+    await screen.findByTestId("live-list");
+    fireEvent.click(node("assembly"));
+    const stop = within(screen.getByTestId("live-details")).getByTestId("live-stop");
+    expect(stop.textContent).toContain(c.lane.assembly.reasons.film_studio_off);
+    expect(stop.textContent).toContain(c.lane.assembly.remedyOurs);
+    expect(stop.textContent).not.toContain("film_studio_off");
+    expect(stop.querySelector("button, a")).toBeNull();
+  });
+
   it("a failed step shows its reason and remedy, and its credits as stored", async () => {
     answer = live({
       film: film("running", { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] }),

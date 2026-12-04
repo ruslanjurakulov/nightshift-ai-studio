@@ -22,6 +22,7 @@ import {
   laneRows,
   masterCell,
   masterRow,
+  stopReasonText,
   type LaneRowWords,
   type MasterCell,
   type MasterWords,
@@ -274,6 +275,18 @@ export function LiveLaneWithMedia({
         <span className="ll-grow" />
       </div>
       <LiveFilmProgress reading={reading} stale={stale} onInspect={inspect} />
+      {lane.stop ? (
+        (() => {
+          // Why a run stopped short of a failed assembly (that one says it on the master); words only, never a key (rule 3).
+          const why = stopReasonText(lane.stop.reason, lane.stop.on, w.assembly);
+          return (
+            <div className="ll-stop" role="status" data-testid="live-lane-stop" data-on={lane.stop.on}>
+              <p className="ll-note" data-testid="live-lane-stop-reason">{why.text}</p>
+              <p className="ll-note" data-testid="live-lane-stop-remedy">{why.remedy}</p>
+            </div>
+          );
+        })()
+      ) : null}
       {empty ? (
         <p className="ll-note ll-empty" data-testid="live-lane-empty">
           {w.empty}{" "}
