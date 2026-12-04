@@ -30,7 +30,7 @@ organization's id.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: Capabilities a look can steer (0048 creative_params_problem: style_kit_id).
@@ -184,6 +184,34 @@ def parse_answer(info: Mapping[str, Any], *, org_id: str, kit_id: Optional[str],
     # In the order the prompt mentions them.
     ordered = tuple(chars[n] for n in asked if n in chars)
     return StyleInputs(kit, ordered)
+
+
+def restrict(inputs: StyleInputs, snapshot: Any) -> StyleInputs:
+    """A started film's style, held to the pictures it was started with (migration 0264's ``films.ref_snapshot -> 'style'``, which
+    film_take_job hands the film worker as ``style_refs``): ``{"kit": [asset ids] | null, "characters": {character id: [asset ids]}}``.
+
+    creative_job_style reads the kit's and the @characters' pictures live, so a picture added after Start would reach a film the
+    person was quoted without it. Each owner keeps only its snapshotted pictures, in the live answer's order; a character the
+    snapshot does not name (made, or renamed to a mentioned @name, after Start) is left out, as it was at Start. A picture deleted
+    since is not in the live answer and is not sent (0048's rule for any style picture); an owner left with nothing to give is then
+    refused by the caller (``unusable``), never sent as nothing. A snapshot that cannot be read refuses the job: a running film is
+    never quietly given its live pictures instead."""
+    unreadable = StyleProblem("the pictures this film was started with could not be read")
+    if not isinstance(snapshot, Mapping):
+        raise unreadable
+    kit_ids, chars = snapshot.get("kit"), snapshot.get("characters")
+    if (kit_ids is not None and not isinstance(kit_ids, list)) or not isinstance(chars, Mapping):
+        raise unreadable
+
+    def keep(owner: StyleOwner, allowed: Any) -> StyleOwner:
+        if not isinstance(allowed, list):
+            raise unreadable
+        ids = {str(a).lower() for a in allowed}
+        return replace(owner, references=tuple(r for r in owner.references if r.asset_id in ids))
+
+    kit = keep(inputs.kit, kit_ids or []) if inputs.kit is not None else None
+    characters = tuple(keep(c, chars[c.id]) for c in inputs.characters if c.id in chars)
+    return StyleInputs(kit, characters)
 
 
 def pick_references(inputs: StyleInputs, slots: int) -> List[Tuple[StyleOwner, StyleRef]]:

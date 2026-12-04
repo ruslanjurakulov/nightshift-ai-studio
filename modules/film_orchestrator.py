@@ -964,8 +964,9 @@ class FilmOrchestrator:
                                              "nothing was sent and this take is not charged. Choose another model and start again")
 
     def _inputs(self, request: cw.GenerationRequest, tj: Mapping[str, Any], adapter, work: Path) -> cw.GenerationRequest:
-        """The take's pictures, as the database named them (film_take_job), copied by id; the style kit and @characters through the
-        creative worker's own path (creative_job_style, which asks the rights acknowledgement again)."""
+        """The take's pictures, as the database named them (film_take_job: since 0264 the film's references as they were at Start),
+        copied by id; the style kit and @characters through the creative worker's own path (creative_job_style, which asks the rights
+        acknowledgement again), held to the pictures the film was started with."""
         first, end, refs = None, None, []
         try:
             for i, item in enumerate(tj.get("inputs") or []):
@@ -996,7 +997,12 @@ class FilmOrchestrator:
             try:
                 # The film's own references go in front of the style pictures (below), so the kit and the @characters get only the
                 # slots they leave: counted the way film_price counts them (0239), never more than the adapter takes.
-                request = helper._style(replace(request, job_id=request.job_id), adapter, reserved_slots=len(refs))
+                # A film queued since 0264 sends the kit's and the @characters' pictures it was started with (film_take_job's
+                # style_refs, films.ref_snapshot): a picture added after Start does not change a running film. A film queued before
+                # 0264 has none (style_refs null, or no key from a database without 0264) and reads them live, as it always did: that
+                # fallback is about the film's history, not a quieter way to send something else.
+                request = helper._style(replace(request, job_id=request.job_id), adapter, reserved_slots=len(refs),
+                                        snapshot=tj.get("style_refs"))
             except cw._Refused as r:
                 raise _TakeFailed("bad_request", r.message) from None
         if refs:

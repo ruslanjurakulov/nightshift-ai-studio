@@ -114,6 +114,28 @@ class FilmSceneDialogueMigration(unittest.TestCase):
         self.assertIn("revoke all on function public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer)",
                       MIGRATION)
 
+    def test_film_take_job_is_0198s_plus_only_the_marked_hunks_and_the_rollback_puts_it_back(self):
+        """Review of 0239, finding (b): a key frame's references come from the snapshot taken when the film was queued, and the worker
+        is handed the style part; nothing else of 0198's take job moves."""
+        m0198 = (ROOT / "supabase" / "migrations" / "0198_film_studio_org_switch.sql").read_text(encoding="utf-8")
+        take = r"(create or replace function public\.film_take_job\(p_take uuid, p_worker text\).*?\n\$\$;)"
+        ours = re.search(take, MIGRATION, re.S).group(1)
+        theirs = re.search(take, m0198, re.S).group(1)
+        self.assertEqual(marked(ours), 8)
+        restored = "".join(ln for ln in ours.splitlines(keepends=True)
+                           if "-- 0264" not in ln and not ln.lstrip().startswith("-- character given"))
+        self.assertEqual(restored.replace("narr,\n", "narr);\n"), theirs)
+        self.assertEqual(re.search(take, ROLLBACK, re.S).group(1), theirs)
+        self.assertEqual(ours.count("'style_refs', f.ref_snapshot -> 'style'"), 2)
+        for what in ("before update of status on public.films for each row",
+                     "when (new.status = 'queued' and old.status is distinct from 'queued')",
+                     "add column if not exists ref_snapshot jsonb;", "revoke all (ref_snapshot) on public.films from public, anon, authenticated;",
+                     "'8a28484a7992a4aa2195d78878f3b399', 'f1b25644e717b1f3d2108759d468e8e6'"):
+            self.assertIn(what, MIGRATION)
+        for what in ("drop trigger if exists films_ref_snapshot on public.films;", "alter table public.films drop column if exists ref_snapshot;",
+                     "drop function if exists public.film_ref_snapshot(public.films);"):
+            self.assertIn(what, ROLLBACK)
+
 
 if __name__ == "__main__":
     unittest.main()

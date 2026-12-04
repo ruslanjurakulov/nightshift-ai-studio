@@ -6,7 +6,9 @@
 --   visual prompt alone again.
 -- WHAT GOES: film_scenes.sound_role and film_scenes.dialogue (their values with them), film_scenes_sound_check, and the helpers
 --   film_dialogue, film_dialogue_prompt, film_clip_prompt, film_sound_problem and film_prompt_problem (the style guide counted at the
---   quote: after the rollback a composed prompt over a model's limit is refused by the worker after the hold again, as under 0239).
+--   quote: after the rollback a composed prompt over a model's limit is refused by the worker after the hold again, as under 0239);
+--   films.ref_snapshot (the pictures each film was queued with), the films_ref_snapshot trigger, film_ref_snapshot, and film_take_job
+--   goes back to 0198's body (md5 8a28484a7992a4aa2195d78878f3b399): a running film's takes then read the pictures live again, as before 0264.
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if film_save_scenes is neither 0264's body nor 0239's, or film_price neither 0264's nor
 --   0239's (a later file changed it: take that out first); and while any scene holds a sound role or lines, unless this is set first,
 --   in the same transaction, by someone who means to throw them away:
@@ -36,6 +38,11 @@ begin
    where p.oid = to_regprocedure('public.film_price(public.films)');
   if h is null or h <> all (array['0a290ff6a655cbd2a930257027926892', '02016cc4a695a54c5693a5066247269b']) then
     raise exception 'rollback 0264: film_price is neither 0264''s body nor 0239''s (md5 %): read it first', h;
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.film_take_job(uuid, text)');
+  if h is null or h <> all (array['f1b25644e717b1f3d2108759d468e8e6', '8a28484a7992a4aa2195d78878f3b399']) then
+    raise exception 'rollback 0264: film_take_job is neither 0264''s body nor 0198''s (md5 %): read it first', h;
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
                 and c.column_name = 'dialogue')
@@ -632,6 +639,176 @@ end
 $fp$;
 revoke all on function public.film_price(public.films) from public, anon, authenticated, service_role;
 
+-- 0198's film_take_job, verbatim: a key frame reads its references live again, and the worker gets no style_refs (it reads live).
+create or replace function public.film_take_job(p_take uuid, p_worker text) returns jsonb
+  language plpgsql volatile security definer set search_path = public, pg_temp as $$
+declare
+  t      public.film_takes := public.film_lock_take(p_take, p_worker);
+  w      text := left(btrim(coalesce(p_worker, '')), 120);
+  s      public.film_segments;
+  f      public.films;
+  sc     public.film_scenes;
+  nb     public.film_scenes;
+  j      public.creative_jobs;
+  cap    text;
+  jp     jsonb;
+  first_ uuid;
+  last_  uuid;
+  parent uuid;
+  rfs    uuid[] := '{}';
+  narr   jsonb := null;
+  msg    text;
+  hint_  text;
+begin
+  select * into s from public.film_segments where id = t.segment_id;
+  if t.status <> 'running' or s.status not in ('running', 'draining') then
+    perform public.creative_refuse('take_not_running', format('the take is %s and its segment %s', t.status, s.status), 'NS409');
+  end if;
+  select * into f from public.films where id = t.film_id;
+  if t.kind = 'narration' then
+    select jsonb_agg(jsonb_build_object('scene_id', x.id, 'position', x.position, 'planned_seconds', x.planned_seconds,
+                                        'narration', x.narration) order by x.position)
+      into narr from public.film_scenes x where x.film_id = t.film_id;
+  end if;
+  if t.creative_job_id is not null then
+    select * into j from public.creative_jobs where id = t.creative_job_id;
+    -- Switched off (the platform's or the organization's switch): a job that never reached the vendor is not started now; one
+    -- whose submit began may still be resumed and polled, so a task the vendor may be billing is never abandoned.
+    if j.submit_started_at is null and j.provider_task_id is null and not public.film_studio_on_for(t.org_id) then
+      perform public.creative_refuse('film_studio_disabled', 'Film Studio is switched off: no new take is sent', 'NS409');
+    end if;
+    -- A worker that took over the segment's lease (its predecessor died) takes over the take's live job with it: 0036's calls
+    -- (advance, attach, finish) check the job's worker id (film_claim_segment already moved it; this covers a job the queue
+    -- handed back). A job the creative queue handed back ('queued') is taken back as its claim would (polled when it has a task
+    -- id). A job that ended stays ended.
+    update public.creative_jobs
+       set worker_id = w, heartbeat_at = now(), updated_at = now(),
+           status = case when status = 'queued' then case when provider_task_id is not null then 'provider_pending' else 'running' end
+                         else status end
+     where id = t.creative_job_id and status in ('queued', 'running', 'provider_pending', 'processing', 'rendering');
+    select * into j from public.creative_jobs where id = t.creative_job_id;
+    return jsonb_build_object('ok', true, 'replayed', true, 'job_id', j.id, 'job_status', j.status, 'capability', j.capability,
+                              'params', j.params, 'provider_task_id', j.provider_task_id,
+                              'submit_started', j.submit_started_at is not null, 'job_worker', j.worker_id,
+                              'inputs', public.film_take_inputs(t), 'narration', narr);
+  end if;
+  -- Switched off: no new job, so no new paid provider call (the same rule film_begin_take holds).
+  if not public.film_studio_on_for(t.org_id) then
+    perform public.creative_refuse('film_studio_disabled', 'Film Studio is switched off: no new take is sent', 'NS409');
+  end if;
+  if t.scene_id is not null then
+    select * into sc from public.film_scenes where id = t.scene_id;
+  end if;
+
+  if t.kind = 'keyframe' then
+    if not exists (select 1 from public.model_registry m where m.id = t.model and 't2i' = any (m.capabilities)) then
+      return jsonb_build_object('ok', false, 'reason', 'bad_request',
+        'detail', 'this key-frame model edits a picture and the scene names none to edit; choose a model that makes a picture from words');
+    end if;
+    cap := 't2i';
+    select coalesce(array_agg(x.id order by x.o1, x.o2, x.o3), '{}') into rfs from (
+      select r.asset_id as id, (r.scene_id is not null)::int as o1, r.position as o2, 0 as o3
+        from public.film_refs r where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.asset_id is not null
+      union all
+      select cr.asset_id, (r.scene_id is not null)::int, r.position, cr.position
+        from public.film_refs r join public.character_references cr on cr.character_id = r.character_id and cr.org_id = r.org_id
+       where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.character_id is not null) x;
+    if cardinality(rfs) > 16 or exists (select 1 from unnest(rfs) r(id) where not public.film_asset_live(t.org_id, r.id, 'image')) then
+      return jsonb_build_object('ok', false, 'reason', 'input_missing',
+                                'detail', 'a reference picture of this scene is gone or there are more than 16; edit the references');
+    end if;
+    jp := t.params || jsonb_build_object('prompt', sc.visual_prompt)
+              || case when btrim(sc.negative_prompt) <> '' then jsonb_build_object('negative_prompt', sc.negative_prompt)
+                      else '{}'::jsonb end;
+  elsif t.kind in ('clip', 'extend') then
+    cap := 'i2v';
+    if t.kind = 'extend' then
+      select x.id, x.result_last_frame_asset_id into parent, first_ from public.film_takes x
+       where x.segment_id = t.segment_id and x.scene_id = t.scene_id and x.kind in ('clip', 'extend')
+         and x.shot_index = t.shot_index - 1 and x.status = 'completed'
+       order by x.attempt desc limit 1;
+    elsif sc.first_frame = 'keyframe' then
+      select x.result_asset_id into first_ from public.film_takes x
+       where x.segment_id = t.segment_id and x.scene_id = t.scene_id and x.kind = 'keyframe' and x.status = 'completed'
+       order by x.attempt desc limit 1;
+    elsif sc.first_frame = 'asset' then
+      first_ := sc.first_frame_asset_id;
+    else
+      select * into nb from public.film_scenes x where x.film_id = t.film_id and x.position < sc.position
+       order by x.position desc limit 1;
+      select x.result_last_frame_asset_id into first_ from public.film_takes x
+       where x.segment_id = t.segment_id and x.scene_id = nb.id and x.kind in ('clip', 'extend')
+         and x.shot_index = nb.shot_count and x.status = 'completed'
+       order by x.attempt desc limit 1;
+    end if;
+    if t.params ? 'end_frame' then
+      if sc.last_frame = 'asset' then
+        last_ := sc.last_frame_asset_id;
+      elsif sc.last_frame = 'next_keyframe' then
+        select * into nb from public.film_scenes x where x.film_id = t.film_id and x.position > sc.position
+         order by x.position limit 1;
+        select x.result_asset_id into last_ from public.film_takes x
+         where x.segment_id = t.segment_id and x.scene_id = nb.id and x.kind = 'keyframe' and x.status = 'completed'
+         order by x.attempt desc limit 1;
+      end if;
+      if last_ is null or not public.film_asset_live(t.org_id, last_, 'image') then
+        return jsonb_build_object('ok', false, 'reason', 'input_missing',
+                                  'detail', 'the picture this shot must end on is not there; shoot it again');
+      end if;
+    end if;
+    if first_ is null or not public.film_asset_live(t.org_id, first_, 'image') then
+      return jsonb_build_object('ok', false, 'reason', 'input_missing',
+                                'detail', 'the picture this shot starts from is not there; shoot the shot before it again');
+    end if;
+    jp := (t.params - 'end_frame') || jsonb_build_object('source_asset_id', first_, 'prompt', sc.visual_prompt)
+              || case when btrim(sc.negative_prompt) <> '' then jsonb_build_object('negative_prompt', sc.negative_prompt)
+                      else '{}'::jsonb end
+              || case when last_ is not null then jsonb_build_object('end_asset_id', last_) else '{}'::jsonb end;
+  elsif t.kind = 'narration' then
+    cap := 'tts';
+    -- 0117's guard reads every tts insert as a TEST (a voice still 'testing' passes for its owner); a film narrates for real, so
+    -- the voice must be usable for 'use' by the person who started it.
+    if not public.voice_usable_by(s.created_by, t.params ->> 'voice_id', t.org_id, f.channel_id, 'use') then
+      return jsonb_build_object('ok', false, 'reason', 'voice_not_found',
+                                'detail', 'the film''s voice is not one its starter may narrate with; pick another voice');
+    end if;
+    jp := t.params || jsonb_build_object('language', f.language);
+  else
+    return jsonb_build_object('ok', false, 'reason', 'bad_request', 'detail', format('a %s take is not made by this worker', t.kind));
+  end if;
+
+  begin
+    insert into public.creative_jobs (org_id, kind, capability, mode, requested_model, params, status, worker_id, attempts,
+                                      max_attempts, started_at, heartbeat_at, expires_at, payer, film_take_id, credit_unit, quantity,
+                                      quoted_credits, requested_by)
+    values (t.org_id, 'generate', cap, 'exact', t.model, jp, 'running', w, 1, 1, now(), now(),
+            greatest(coalesce(s.deadline_at, now()), now()) + interval '2 hours', 'film', t.id, t.credit_unit, t.quantity, 0,
+            s.created_by)
+    returning * into j;
+  exception when sqlstate '42501' then
+    -- 0117's voice guard: the voice the film was priced with is not one its starter may use any more.
+    get stacked diagnostics msg = message_text, hint_ = pg_exception_hint;
+    if hint_ = 'voice_not_allowed' then
+      return jsonb_build_object('ok', false, 'reason', 'voice_not_found',
+                                'detail', 'the film''s voice is no longer available to the person who started it; pick another voice');
+    end if;
+    raise;
+  end;
+  update public.film_takes
+     set creative_job_id = j.id, first_frame_asset_id = first_, last_frame_asset_id = last_, reference_asset_ids = rfs,
+         parent_take_id = coalesce(parent, parent_take_id), prompt_final = left(jp ->> 'prompt', 8000), updated_at = now()
+   where id = t.id
+  returning * into t;
+  return jsonb_build_object('ok', true, 'replayed', false, 'job_id', j.id, 'job_status', j.status, 'capability', cap,
+                            'params', jp, 'provider_task_id', null, 'submit_started', false, 'job_worker', j.worker_id,
+                            'inputs', public.film_take_inputs(t), 'narration', narr);
+end
+$$;
+
+drop trigger if exists films_ref_snapshot on public.films;
+drop function if exists public.films_ref_snapshot();
+drop function if exists public.film_ref_snapshot(public.films);
+alter table public.films drop column if exists ref_snapshot;
 drop function if exists public.film_sound_problem(text, jsonb, jsonb, text, text);
 drop function if exists public.film_prompt_problem(public.films, text, text, jsonb, text, text, boolean, integer);
 drop function if exists public.film_dialogue(jsonb, text);
@@ -654,6 +831,16 @@ begin
    where p.oid = 'public.film_price(public.films)'::regprocedure;
   if got <> '02016cc4a695a54c5693a5066247269b' then
     raise exception 'rollback 0264 end state: film_price is not 0239''s body (md5 %)', got;
+  end if;
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc p
+   where p.oid = 'public.film_take_job(uuid, text)'::regprocedure;
+  if got <> '8a28484a7992a4aa2195d78878f3b399' then
+    raise exception 'rollback 0264 end state: film_take_job is not 0198''s body (md5 %)', got;
+  end if;
+  if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'films'
+                and c.column_name = 'ref_snapshot')
+     or exists (select 1 from pg_trigger g where g.tgrelid = 'public.films'::regclass and g.tgname = 'films_ref_snapshot') then
+    raise exception 'rollback 0264 end state: films.ref_snapshot or its trigger is still there';
   end if;
   if exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = 'film_scenes'
                 and c.column_name in ('sound_role', 'dialogue')) then

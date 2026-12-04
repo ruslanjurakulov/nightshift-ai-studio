@@ -1862,7 +1862,8 @@ def rollback_0264_body() -> str:
 
 
 def take_off_0264(conn_or_session) -> None:
-    """0264 (a scene's own sound and its spoken lines) replaces 0239's film_price and film_save_scenes, and 0239's replay and rollback
+    """0264 (a scene's own sound and its spoken lines) replaces 0239's film_price and film_save_scenes (and 0198's film_take_job, which
+    take_off_0198 reaches through take_off_0215 -> take_off_0236 -> take_off_0239), and 0239's replay and rollback
     refuse any other body: take_off_0239 (so take_off_0236, take_off_0235 and everything that reaches them) takes it off first with its
     own rollback, told to discard the lab's lines, and put_back_0239 puts it back once 0239's bodies are there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)

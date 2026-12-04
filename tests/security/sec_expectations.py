@@ -954,4 +954,6 @@ FUNCTIONS.update({
     "film_sound_problem": SERVICE,
     # The review of live 0239, finding (a): the prompt a take sends with its style guide, counted inside film_price.
     "film_prompt_problem": SERVICE,
+    # Finding (b): the pictures a film is queued with, read by the films_ref_snapshot trigger (trigger functions are not listed).
+    "film_ref_snapshot": SERVICE,
 })
