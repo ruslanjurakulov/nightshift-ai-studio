@@ -307,6 +307,9 @@
   .oc-ai-page { --chat-offset: 0px; }
 }
 .oc-ai-page .chat-shell { container: owner-chat / inline-size; }
+@media (pointer: coarse) {
+  .oc-ai-page .chat-send { min-width: 44px; min-height: 44px; }
+}
 /* Keep the composer clear of the title and history button when it wraps into many lines. */
 @container owner-chat (max-width: 22rem) {
   .oc-ai-page .chat-composer { position: relative; }
