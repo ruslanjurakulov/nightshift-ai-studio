@@ -189,6 +189,23 @@ describe("command palette", () => {
     expect(push).toHaveBeenCalledWith("/chronos/videos/film-1");
   });
 
+  it("keeps an arrow selection until a mouse pointer actually moves over a result", () => {
+    render(withI18n(<CommandPalette scope={unscopedScope()} />));
+    open();
+    const input = within(screen.getByRole("dialog")).getByRole("combobox");
+    const [first, second] = screen.getAllByRole("option");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toBe(second);
+    fireEvent.mouseOver(first);
+    const move = (pointerType: string, movementX: number) => fireEvent(first,
+      Object.assign(new Event("pointermove", { bubbles: true }), { pointerType, movementX, movementY: 0 }));
+    move("mouse", 0);
+    move("touch", 1);
+    expect(input.getAttribute("aria-activedescendant")).toBe(second.id);
+    move("mouse", 1);
+    expect(input.getAttribute("aria-activedescendant")).toBe(first.id);
+  });
+
   it("keeps the Studio editor launcher and its Escape behavior", () => {
     pathname = "/chronos/studio";
     render(withI18n(<><button type="button">opener</button><CommandPalette scope={unscopedScope()} /></>));
