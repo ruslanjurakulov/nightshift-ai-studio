@@ -133,6 +133,7 @@ export const brainDashRu: BrainDashDictionary = {
     title: "Продолжить проект Studio",
     untitled: "Проект без названия",
     openStoryboard: "Открыть раскадровку",
+    browse: "К проектам Studio",
     openLive: "Открыть Live",
     empty: "В выбранной области нет активных проектов Studio.",
     failed: "Не удалось загрузить активный проект Studio.",
