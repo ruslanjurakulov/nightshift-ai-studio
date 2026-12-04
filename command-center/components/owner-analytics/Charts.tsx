@@ -31,11 +31,22 @@ export interface Series {
 }
 
 /**
- * Categorical greys on the black canvas (mono, owner 4 Dec 2026), in fixed order: light and dark alternate so neighbours differ
- * most, and every step keeps >= 3:1 on the #1c1c1e card (the darkest, #7c7c80, 4.1:1). A series is named in its legend, so the
- * shade only tells lines apart. Identity follows the series key's position, never its rank.
+ * Categorical greys (mono, owner 4 Dec 2026): each series is the card's text colour mixed into the card's own surface at
+ * these percentages, so the ramp turns over with the theme (white on the dark card, black on paper) instead of being six
+ * fixed greys that vanish on a light card (they did: #e5e5ea on #fff is 1.3:1). Light and dark steps alternate so neighbours
+ * differ by >= 1.7:1, and every step is >= 3:1 on its card in both themes (WCAG 1.4.11; the lowest, 46%, is 3.5:1 on paper and
+ * 4.6:1 on #1c1c1e). tests/ds-mono.test.tsx computes both. A series is named in its legend, so the shade only tells lines
+ * apart. Identity follows the series key's position, never its rank.
  */
-export const SERIES_COLORS = ["#ffffff", "#aeaeb2", "#7c7c80", "#e5e5ea", "#c7c7cc", "#98989d"];
+export const SERIES_MIX = [100, 46, 72, 50, 86, 60];
+
+/** `--oa-series-N` where a card themes it (owner-analytics.css, owner-console.css), else the same mix from the tokens. */
+export function seriesColor(index: number): string {
+  const p = SERIES_MIX[index % SERIES_MIX.length];
+  const ink = "var(--oa-ink, var(--ds-text))";
+  const fallback = p === 100 ? ink : `color-mix(in srgb, ${ink} ${p}%, var(--oa-surface, var(--ds-surface-1)))`;
+  return `var(--oa-series-${index + 1}, ${fallback})`;
+}
 
 export interface ChartLabels {
   unknown: string;
@@ -127,7 +138,7 @@ export function LineChart({
     return <p className="oa-empty">{labels.noData}</p>;
   }
 
-  const colorFor = (index: number) => `var(--oa-series-${index + 1}, ${SERIES_COLORS[index % SERIES_COLORS.length]})`;
+  const colorFor = seriesColor;
 
   function pathFor(s: Series, fillArea = false): string {
     let d = "";
@@ -224,16 +235,6 @@ export function LineChart({
           onClick={() => hx && onSelectX?.(hx)}
           onKeyDown={key}
         >
-          {area && gradientArea && (
-            <defs>
-              {series.map((s, i) => (
-                <linearGradient key={s.key} id={`${id}-fill-${i}`} x1="0%" x2="0%" y1="0%" y2="100%">
-                  <stop offset="0%" stopColor={colorFor(i)} stopOpacity=".36" />
-                  <stop offset="100%" stopColor={colorFor(i)} stopOpacity=".03" />
-                </linearGradient>
-              ))}
-            </defs>
-          )}
           {ticks.map(({ value, label }) => (
             <g key={value}>
               <line x1={left} x2={W - PAD.r} y1={yAt(value)} y2={yAt(value)} className="oa-grid" />
@@ -260,7 +261,8 @@ export function LineChart({
               <g key={s.key}>
                 {band && <path d={band} fill={color} opacity={0.12} />}
                 {area && !s.projected && (
-                  <path d={pathFor(s, true)} fill={gradientArea ? `url(#${id}-fill-${i})` : color} opacity={gradientArea ? undefined : .16} />
+                  // Mono: a flat wash under the line, no fade (the owner's brief has no gradients behind the login).
+                  <path d={pathFor(s, true)} fill={color} opacity={gradientArea ? .12 : .16} />
                 )}
                 <path
                   d={pathFor(s)}
@@ -429,8 +431,9 @@ export function CohortHeatmap({
                   <td
                     key={i}
                     className="oa-num oa-heat-cell"
-                    // White at most 32% over the card, so the white ink on the fullest cell keeps at least 4.5:1 (5.9:1).
-                    style={{ background: `color-mix(in srgb, #ffffff ${Math.round(6 + v * 26)}%, transparent)` }}
+                    // The card's ink at most 32% over the card, so the ink on the fullest cell keeps at least 4.5:1 (5.9:1 white on
+                    // #1c1c1e, 9.4:1 black on paper). It was fixed white, which vanished on the owner console's paper card.
+                    style={{ background: `color-mix(in srgb, var(--oa-ink, var(--ds-text)) ${Math.round(6 + v * 26)}%, transparent)` }}
                     title={`${r.label} · ${monthLabel(i)}: ${percent(v)}`}
                   >
                     {percent(v)}

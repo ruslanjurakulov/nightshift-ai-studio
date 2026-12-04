@@ -13,6 +13,15 @@
   --oa-lime: #ffffff;
   --oa-bad: #ff6961;
   --oa-good: #30d158;
+  /* A chart's series: the card's ink mixed into the card's surface (components/owner-analytics/Charts.tsx SERIES_MIX), so a
+     card that re-themes --oa-ink / --oa-surface (.oc-detail .oa on paper, the owner console's trend cards) re-themes its
+     lines with it. Declared on the element that declares the ink and surface, so each var() resolves against that card. */
+  --oa-series-1: var(--oa-ink);
+  --oa-series-2: color-mix(in srgb, var(--oa-ink) 46%, var(--oa-surface));
+  --oa-series-3: color-mix(in srgb, var(--oa-ink) 72%, var(--oa-surface));
+  --oa-series-4: color-mix(in srgb, var(--oa-ink) 50%, var(--oa-surface));
+  --oa-series-5: color-mix(in srgb, var(--oa-ink) 86%, var(--oa-surface));
+  --oa-series-6: color-mix(in srgb, var(--oa-ink) 60%, var(--oa-surface));
   font-family: "Onest", ui-sans-serif, system-ui, sans-serif;
   color: var(--oa-ink);
   background: var(--oa-canvas);

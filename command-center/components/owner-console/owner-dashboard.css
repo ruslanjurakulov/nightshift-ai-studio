@@ -40,14 +40,11 @@
   --oc-metric-ink: var(--color-primary);
   position: relative;
   padding: .55rem .65rem;
-  border-color: color-mix(in srgb, var(--oc-metric-ink) 37%, var(--oc-rule));
-  background:
-    radial-gradient(ellipse at 9% 6%, color-mix(in srgb, var(--oc-metric-ink) 24%, transparent), transparent 78%),
-    var(--oc-panel-glass, var(--oc-surface));
+  /* Mono: a figure's card is flat; green, amber and red only for a figure whose tone says so (data-tone, with its words),
+     never by its position in the row (the 1st and 4th were green and amber whatever they held). */
+  border-color: var(--oc-rule);
+  background: var(--oc-panel-glass, var(--oc-surface));
 }
-.oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi):nth-child(4n + 1) { --oc-metric-ink: var(--color-ok); }
-.oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi):nth-child(4n + 3) { --oc-metric-ink: var(--oc-plot-3); }
-.oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi):nth-child(4n + 4) { --oc-metric-ink: var(--color-warn); }
 .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi)[data-tone="fail"] { --oc-metric-ink: var(--color-fail); }
 .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi)[data-tone="warn"] { --oc-metric-ink: var(--color-warn); }
 .oc-root[data-dashboard] :is(.oc-kpi-ic, .ai-kpi-ic) {
@@ -217,8 +214,7 @@
   border: 1px solid color-mix(in srgb, var(--oc-lock-ink) 44%, var(--oc-rule));
   border-radius: .8rem;
   color: var(--oc-lock-ink);
-  background: radial-gradient(circle, color-mix(in srgb, var(--oc-lock-ink) 30%, transparent), transparent 75%), var(--oc-surface);
-  box-shadow: inset 0 0 22px color-mix(in srgb, var(--oc-lock-ink) 16%, transparent);
+  background: var(--oc-surface);
 }
 .oc-login-lock[data-tone="ok"] { --oc-lock-ink: var(--color-ok); }
 .oc-login-lock[data-tone="warn"] { --oc-lock-ink: var(--color-warn); }
@@ -307,7 +303,7 @@
   background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--oc-rule) calc(25% - 1px) 25%);
 }
 .oc-audit-bars li { position: relative; display: flex; align-items: flex-end; }
-.oc-audit-bar { width: 100%; max-width: 1.3rem; margin-inline: auto; border-radius: .2rem .2rem 0 0; background: linear-gradient(to top, var(--color-primary-dim), var(--color-primary)); }
+.oc-audit-bar { width: 100%; max-width: 1.3rem; margin-inline: auto; border-radius: .2rem .2rem 0 0; background: var(--color-primary); }
 .oc-audit-dates { display: flex; justify-content: space-between; gap: .4rem; color: var(--color-muted); font-size: .7rem; }
 .oc-root[data-section="settings"] #owner-safety { margin: 0; border-radius: .5rem; }
 @media (min-width: 64rem) {
@@ -353,8 +349,8 @@
   gap: .14rem;
   padding: .38rem .48rem;
   border-radius: .38rem;
-  border: 1px solid color-mix(in srgb, var(--tile-ink) 35%, var(--oc-rule));
-  background: linear-gradient(146deg, color-mix(in srgb, var(--tile-ink) 17%, transparent), transparent), var(--oc-surface);
+  border: 1px solid var(--oc-rule);
+  background: var(--oc-surface);
 }
 .oc-root[data-dashboard] .oc-metric-tiles .oc-readout-item[data-tone="ok"],
 .oc-root[data-dashboard] .oc-readout-featured[data-tone="ok"] { --tile-ink: var(--color-ok); }
@@ -370,11 +366,9 @@
   gap: .38rem;
   padding: .46rem .55rem;
   margin-block-start: auto;
-  border: 1px solid color-mix(in srgb, var(--tile-ink, var(--color-primary)) 45%, var(--oc-rule));
+  border: 1px solid var(--oc-rule);
   border-radius: .42rem;
-  background:
-    radial-gradient(ellipse at 100% 130%, color-mix(in srgb, var(--tile-ink, var(--color-primary)) 30%, transparent), transparent 76%),
-    var(--oc-surface);
+  background: var(--oc-surface);
 }
 .oc-root[data-dashboard] .oc-readout-featured .oc-val {
   color: var(--tile-ink, var(--color-primary));
@@ -409,7 +403,8 @@
 .oc-root[data-dashboard] .oc-plan-pill[data-status="canceled"] { color: var(--color-fail); background: color-mix(in srgb, var(--color-fail) 13%, transparent); }
 
 .oc-root[data-dashboard] .oc-margin-card {
-  --oc-margin-ink: var(--color-ok);
+  /* The meter is the text colour; a negative margin (data-tone="fail", the value shows its minus) turns it red. */
+  --oc-margin-ink: var(--color-fg);
   align-items: center;
   justify-content: center;
 }
@@ -422,7 +417,6 @@
   aspect-ratio: 2;
   border-radius: 10rem 10rem 0 0;
   margin: .65rem auto 0;
-  box-shadow: 0 -3px 20px color-mix(in srgb, var(--oc-margin-ink) 18%, transparent);
 }
 .oc-margin-meter::after {
   content: "";
@@ -434,7 +428,6 @@
 .oc-margin-value { margin: -2rem auto 0; z-index: 1; font-size: 1.35rem; font-weight: 700; }
 .oc-margin-card:not(:has(.oc-margin-meter)) .oc-margin-value { margin-block-start: 1rem; }
 .oc-margin-scale { display: flex; justify-content: space-between; width: min(100%, 9rem); margin-block-end: auto; color: var(--color-muted); font-size: .7rem; }
-.oc-root[data-dashboard] .oc-finance-summary .oc-trend-card { --oa-series-1: var(--color-ok); --oa-series-2: var(--color-primary); }
 .oc-finance-mrr-reading {
   display: flex;
   align-items: end;
@@ -444,7 +437,7 @@
   font-size: 1.2rem;
   font-weight: 700;
 }
-.oc-finance-mrr-trend { width: clamp(4rem, 32%, 8rem); flex: none; color: var(--color-ok); }
+.oc-finance-mrr-trend { width: clamp(4rem, 32%, 8rem); flex: none; color: var(--color-fg); }
 .oc-finance-statement .oc-table th { white-space: normal; line-height: 1.3; }
 .oc-root[data-dashboard] .oc-finance-statement tbody th { background: transparent; color: var(--color-fg); font-weight: 500; }
 .oc-finance-statement .oc-table :is(td, thead th):not(:first-child) { text-align: end; }
@@ -481,7 +474,7 @@
     margin: 0;
     color: var(--oc-metric-ink);
   }
-  .oc-kpi-spark svg { width: 100%; filter: drop-shadow(0 0 3px currentColor); }
+  .oc-kpi-spark svg { width: 100%; }
 }
 
 .oc-record-list { display: grid; gap: .3rem; padding: 0; margin: 0; list-style: none; }
@@ -610,7 +603,7 @@
   padding: .34rem .46rem;
   border: 1px solid var(--oc-rule);
   border-radius: .36rem;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--oc-infra-ink) 10%, transparent), transparent), var(--oc-surface);
+  background: var(--oc-surface);
 }
 .oc-infra-tile-strip > [data-tone="warn"] { --oc-infra-ink: var(--color-warn); }
 .oc-infra-tile-strip > [data-tone="fail"] { --oc-infra-ink: var(--color-fail); }
@@ -628,10 +621,8 @@
   isolation: isolate;
   min-height: 9rem;
   --oc-profit-ink: var(--color-primary);
-  border-color: color-mix(in srgb, var(--oc-profit-ink) 45%, var(--oc-rule));
-  background:
-    radial-gradient(ellipse at 100% 121%, color-mix(in srgb, var(--oc-profit-ink) 25%, transparent), transparent 78%),
-    var(--oc-panel-glass, var(--oc-surface));
+  border-color: var(--oc-rule);
+  background: var(--oc-panel-glass, var(--oc-surface));
 }
 .oc-root[data-dashboard] .oc-profit-hero[data-tone="ok"] { --oc-profit-ink: var(--color-ok); }
 .oc-root[data-dashboard] .oc-profit-hero[data-tone="fail"] { --oc-profit-ink: var(--color-fail); }
@@ -643,7 +634,6 @@
   width: 56%;
   z-index: -1;
   color: var(--oc-profit-ink);
-  filter: drop-shadow(0 0 5px currentColor);
 }
 .oc-root[data-dashboard] .oc-finance-metrics .oc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (min-width: 64rem) {
@@ -767,15 +757,11 @@
 .oc-provider-coverage::-webkit-progress-value { border-radius: 1rem; background: var(--oc-coverage-ink); }
 .oc-provider-coverage::-moz-progress-bar { border-radius: 1rem; background: var(--oc-coverage-ink); }
 :root:not([data-theme="light"]) .oc-root[data-dashboard] :is(.oc-kpi, .ai-kpi) {
-  background:
-    radial-gradient(ellipse at 6% 134%, color-mix(in srgb, var(--oc-metric-ink) 35%, transparent), transparent 68%),
-    linear-gradient(113deg, color-mix(in srgb, var(--oc-metric-ink) 19%, var(--oc-surface)), var(--oc-surface) 67%, color-mix(in srgb, var(--oc-metric-ink) 13%, var(--oc-surface)));
-  box-shadow: inset 0 1px 9px color-mix(in srgb, var(--oc-metric-ink) 25%, transparent),
-    0 2px 9px color-mix(in srgb, var(--oc-metric-ink) 15%, transparent);
+  background: var(--oc-panel-glass, var(--oc-surface));
+  box-shadow: var(--ds-elev-1);
 }
 :root:not([data-theme="light"]) .oc-root[data-dashboard] :is(.oc-kpi-ic, .ai-kpi-ic) {
-  box-shadow: inset 0 0 7px color-mix(in srgb, var(--oc-metric-ink) 17%, transparent),
-    0 0 8px color-mix(in srgb, var(--oc-metric-ink) 21%, transparent);
+  box-shadow: none;
 }
 @media (min-width: 64rem) {
   .oc-root[data-dashboard] .oc-provider-balance { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .38rem; }
@@ -850,17 +836,9 @@
   .oc-root[data-dashboard] .oc-payment-card .oc-table-wrap { max-block-size: 9.5rem; }
 }
 
-.oc-customer-main .oc-trend-card {
-  --oa-series-1: var(--color-primary);
-  --oa-series-2: var(--color-ok);
-  --oa-series-3: var(--oc-plot-3);
-}
-
 .oc-root[data-dashboard] .oc-customer-churn {
-  border-color: color-mix(in srgb, var(--color-fail) 30%, var(--oc-rule));
-  background:
-    radial-gradient(ellipse at 1% 48%, color-mix(in srgb, var(--color-fail) 12%, transparent), transparent 80%),
-    var(--oc-panel-glass, var(--oc-surface));
+  border-color: var(--oc-rule);
+  background: var(--oc-panel-glass, var(--oc-surface));
 }
 .oc-customer-churn-metrics {
   display: grid;
@@ -894,7 +872,7 @@
 }
 
 .oc-subscription-mrr { display: flex; min-inline-size: 0; }
-.oc-root[data-dashboard] .oc-subscription-mrr .oc-trend-card { --oa-series-1: var(--color-ok); flex: 1; }
+.oc-root[data-dashboard] .oc-subscription-mrr .oc-trend-card { flex: 1; }
 .oc-billing-outcomes { display: grid; gap: .3rem; margin: 0; }
 .oc-billing-outcomes > div {
   --oc-outcome-ink: var(--color-primary);
@@ -923,14 +901,11 @@
   --oc-plan-ink: var(--color-primary);
   min-inline-size: 0;
   padding: .36rem .46rem;
-  border: 1px solid color-mix(in srgb, var(--oc-plan-ink) 32%, var(--oc-rule));
+  border: 1px solid var(--oc-rule);
   border-radius: .4rem;
-  background: linear-gradient(146deg, color-mix(in srgb, var(--oc-plan-ink) 16%, transparent), transparent), var(--oc-surface);
+  background: var(--oc-surface);
   overflow-wrap: anywhere;
 }
-.oc-subscription-plan-list > li:nth-child(2) { --oc-plan-ink: var(--oc-plot-3); }
-.oc-subscription-plan-list > li:nth-child(3) { --oc-plan-ink: var(--color-ok); }
-.oc-subscription-plan-list > li:nth-child(4) { --oc-plan-ink: var(--color-warn); }
 .oc-root[data-dashboard] .oc-subscription-plan-list h3 { margin: 0 0 .22rem; font-size: .8rem; }
 .oc-subscription-plan-list dl { display: grid; grid-template-columns: 1fr 1fr; gap: .28rem; margin: 0; }
 .oc-subscription-plan-list dt { font-size: .67rem; color: var(--color-muted); }

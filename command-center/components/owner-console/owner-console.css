@@ -371,7 +371,7 @@
 .oc-readout-item dt { color: var(--color-muted); }
 .oc-readout-item dd { display: grid; gap: .3rem; margin: 0; font-variant-numeric: tabular-nums; }
 .oc-readout-track { height: .45rem; background: var(--color-panel-2); border-radius: 999px; overflow: hidden; }
-.oc-readout-track > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--color-primary-dim), var(--color-primary)); }
+.oc-readout-track > span { display: block; height: 100%; border-radius: inherit; background: var(--color-primary); }
 .oc-readout-item[data-tone="ok"] .oc-readout-track > span { background: var(--color-ok); }
 .oc-readout-item[data-tone="warn"] .oc-readout-track > span { background: var(--color-warn); }
 .oc-readout-item[data-tone="fail"] .oc-readout-track > span { background: var(--color-fail); }
@@ -411,14 +411,16 @@
 }
 
 /* A plot's parts in steps of one grey (mono): each part is named in its legend with its value, so the shade only groups, it
-   never carries the meaning alone. Mixed from the text colour, so the ramp turns over on paper. */
+   never carries the meaning alone. Mixed from the text colour into the card, so the ramp turns over on paper. The steps are
+   the chart series' (Charts.tsx SERIES_MIX): every one >= 3:1 on its card in both themes (the old 24% step was 1.9:1 on
+   #1c1c1e), light and dark alternating so neighbouring segments of a ring differ by >= 1.7:1 (tests/ds-mono.test.tsx). */
 .oc-root {
   --oc-plot-1: var(--ds-text);
-  --oc-plot-2: color-mix(in srgb, var(--ds-text) 74%, var(--ds-surface-1));
-  --oc-plot-3: color-mix(in srgb, var(--ds-text) 52%, var(--ds-surface-1));
-  --oc-plot-4: color-mix(in srgb, var(--ds-text) 36%, var(--ds-surface-1));
-  --oc-plot-5: color-mix(in srgb, var(--ds-text) 24%, var(--ds-surface-1));
-  --oc-plot-6: var(--color-muted);
+  --oc-plot-2: color-mix(in srgb, var(--ds-text) 46%, var(--ds-surface-1));
+  --oc-plot-3: color-mix(in srgb, var(--ds-text) 72%, var(--ds-surface-1));
+  --oc-plot-4: color-mix(in srgb, var(--ds-text) 50%, var(--ds-surface-1));
+  --oc-plot-5: color-mix(in srgb, var(--ds-text) 86%, var(--ds-surface-1));
+  --oc-plot-6: color-mix(in srgb, var(--ds-text) 60%, var(--ds-surface-1));
 }
 .oc-readout-ring-layout {
   display: grid;
@@ -462,8 +464,13 @@
   --oa-rule: var(--color-border);
   --oa-ink: var(--color-fg);
   --oa-dim: var(--color-muted);
-  --oa-series-1: var(--ds-text);
-  --oa-series-2: color-mix(in srgb, var(--ds-text) 50%, var(--ds-surface-1));
+  /* The same ramp as .oa (owner-analytics.css), against this card's own ink and surface, in both themes. */
+  --oa-series-1: var(--oa-ink);
+  --oa-series-2: color-mix(in srgb, var(--oa-ink) 46%, var(--oa-surface));
+  --oa-series-3: color-mix(in srgb, var(--oa-ink) 72%, var(--oa-surface));
+  --oa-series-4: color-mix(in srgb, var(--oa-ink) 50%, var(--oa-surface));
+  --oa-series-5: color-mix(in srgb, var(--oa-ink) 86%, var(--oa-surface));
+  --oa-series-6: color-mix(in srgb, var(--oa-ink) 60%, var(--oa-surface));
 }
 .oc-chart-head { display: flex; justify-content: space-between; align-items: center; gap: .65rem; flex-wrap: wrap; }
 .oc-chart-head h2 { display: inline-flex; align-items: center; gap: .45rem; }
