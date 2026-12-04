@@ -339,9 +339,11 @@ select.ns-field { padding-right: 12px; }
 }
 .g5-welcome-in { width: 100%; max-width: 64rem; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 32px; flex: 1; }
 @media (min-width: 768px) { .g5-welcome-in { padding: 28px 32px 64px; gap: 48px; } }
-.g5-welcome-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.g5-welcome-grid { display: grid; gap: 28px 64px; align-items: start; }
+.g5-welcome-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.g5-welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; min-width: 0; margin-inline-start: auto; gap: 8px; }
+.g5-welcome-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 64px; align-items: start; }
 @media (min-width: 900px) { .g5-welcome-grid { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); } }
+.g5-welcome-lead, .g5-welcome-desk { overflow-wrap: anywhere; }
 .g5-welcome-lead { display: flex; flex-direction: column; gap: 16px; }
 .g5-welcome-title { margin: 0; font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem); font-weight: 600; line-height: 1.1; letter-spacing: -0.025em; text-wrap: balance; }
 .g5-rail { list-style: none; margin: 8px 0 0; padding: 0; display: none; }
@@ -360,6 +362,13 @@ select.ns-field { padding-right: 12px; }
 .g5-state-head[data-bare="true"] { align-items: flex-start; }
 .g5-state-head[data-bare="true"] .ns-lamp { margin-top: 0.5rem; }
 .g5-welcome-desk { padding: 24px 20px; min-width: 0; }
+.g5-welcome-desk :is(.g5-actions > button, .g5-actions > a, .g5-next-step a) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+}
 @media (min-width: 640px) { .g5-welcome-desk { padding: 32px; } }
 
 /* Page roots wear .g5-page: labels read at 14px here, and a section that holds only ruled rows drops its own rule. */
