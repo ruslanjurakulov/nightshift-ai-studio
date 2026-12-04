@@ -44,10 +44,10 @@ import requests
 
 from modules.capabilities.base import (
     E_BAD_RESPONSE,
-    E_NOT_FOUND,
     E_UNAVAILABLE,
     AdapterError,
     PollResult,
+    download_code,
 )
 
 #: Printable ASCII, no space, no backslash: the characters on which two URL
@@ -131,12 +131,8 @@ def checked_polling_url(url, domain: str, ports: Sequence[Optional[int]] = (None
 
 
 def _download_code(status: int) -> str:
-    """The code for a refused DOWNLOAD. A result link is a signed URL: its 401/403/404/410 means the
-    link expired or is gone, never that our API key is wrong (the key is not sent to it), so it must
-    not read as ``auth``. Overload and server errors are worth another try with the same task."""
-    if status in (408, 425, 429) or status >= 500:
-        return E_UNAVAILABLE
-    return E_NOT_FOUND
+    """The code for a refused DOWNLOAD: base.download_code, the one rule HttpAdapter._download reads too."""
+    return download_code(status)
 
 
 def _looks_like(mime: str, head: bytes) -> bool:

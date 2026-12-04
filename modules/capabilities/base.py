@@ -249,11 +249,25 @@ def classify_http(status: int, text: str = "") -> str:
         return E_QUOTA if any(w in low for w in _QUOTA_WORDS) else E_RATE_LIMITED
     if status == 404:
         return E_NOT_FOUND
+    # 408 Request Timeout and 425 Too Early describe the transport (a slow upload of ours, an early replay), never the customer's
+    # prompt or input: worth another try, and never bad_request, which a refusal count would hold against the customer (0280).
+    if status in (408, 425):
+        return E_UNAVAILABLE
     if 400 <= status < 500:
         if any(p in low for p in _EMPTY_BALANCE_PHRASES):
             return E_QUOTA
         return E_POLICY if any(w in low for w in _POLICY_WORDS) else E_BAD_REQUEST
     return E_UNAVAILABLE
+
+
+def download_code(status: int) -> str:
+    """The code for a refused DOWNLOAD of a result. A result link is a signed URL: its 4xx means the link expired or is gone (an
+    expired signature answers 400 on some stores), never that our key is wrong or that the customer's request was bad. The vendor
+    already made the file, so this is our fetch failing: never ``auth``, ``bad_request`` or ``policy``. Overload and server errors
+    are worth another try with the same task. safe_fetch's downloader reads the same rule."""
+    if status in (408, 425, 429) or status >= 500:
+        return E_UNAVAILABLE
+    return E_NOT_FOUND
 
 
 # Token shapes that must never survive into stored text even when we do not
@@ -628,7 +642,7 @@ class HttpAdapter:
                     self._download(nxt, dest, None, _hops + 1)
                     return
                 if status >= 300:
-                    raise AdapterError(classify_http(status), f"download: HTTP {status}",
+                    raise AdapterError(download_code(status), f"download: HTTP {status}",
                                        http_status=status)
                 with open(dest, "wb") as fh:
                     for chunk in resp.iter_content(chunk_size=1 << 16):
