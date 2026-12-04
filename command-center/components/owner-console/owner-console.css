@@ -337,7 +337,8 @@
 .oc-content { min-width: 0; }
 .oc-desktop-top { display: none; }
 .oc-context { display: flex; align-items: center; gap: .6rem; min-width: 0; font-weight: 600; }
-.oc-context svg { color: var(--color-ok); flex: none; }
+/* The shield beside the console's name is its mark, not a state (aria-hidden, no words): the text colour, not green (mono). */
+.oc-context svg { color: var(--color-fg); flex: none; }
 .oc-owner-name { margin: 0; font-size: .88rem; font-weight: 600; }
 .oc-owner-mark { display: grid; place-items: center; min-width: 2rem; min-height: 2rem; border-radius: .55rem; background: var(--color-accent-soft); color: var(--color-primary); }
 .oc-foot { flex-direction: row; align-items: center; padding: .65rem; border: 1px solid var(--color-border); border-radius: .7rem; background: var(--workspace-panel, var(--color-panel)); }

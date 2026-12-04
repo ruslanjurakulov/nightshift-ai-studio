@@ -133,7 +133,7 @@
     font-size: 1.13rem;
     font-weight: 650;
   }
-  .oc-root[data-dashboard] .oc-desktop-top .oc-context svg { color: var(--color-ok); }
+  .oc-root[data-dashboard] .oc-desktop-top .oc-context svg { color: var(--color-fg); }
   .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-row { min-height: 36px; }
   .oc-root[data-dashboard] .acct-switch[data-compact] .acct-switch-nm { font-size: .78rem; }
   .oc-root[data-dashboard] .oc-page { padding: .46rem 1.03rem .9rem; }
