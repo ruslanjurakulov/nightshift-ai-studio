@@ -10,6 +10,8 @@ export const ownerAnalyticsUz: OwnerAnalyticsDictionary = {
   sessionEnded: "Sessiya tugadi. Raqamlarni koʻrish uchun qayta kiring.",
   retry: "Qayta urinish",
   signInAgain: "Qayta kirish",
+  needsSecondFactor: "Daromad va mijozlar raqamlari uchun ikkinchi omil kerak. Autentifikator kodini tasdiqlang, shunda shu sahifaga qaytasiz. Agar kod soʻralmasdan darhol qaytarilsangiz, chiqib, kod bilan qayta kiring.",
+  verifySecondFactor: "Kodni tasdiqlash",
   loading: "Raqamlar yuklanmoqda…",
   tabOverview: "Umumiy",
   tabRevenue: "Daromad",

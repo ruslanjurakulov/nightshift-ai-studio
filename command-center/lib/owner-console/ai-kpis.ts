@@ -39,7 +39,7 @@ export interface AiKpis {
 }
 
 /** Money read result, as lib/server/owner-analytics returns it (kept structural so this file stays importable anywhere). */
-export type MoneyRead = { ok: true; data: MoneyRow[]; truncated: boolean } | { ok: false; reason: "missing" | "forbidden" | "session" | "error" };
+export type MoneyRead = { ok: true; data: MoneyRow[]; truncated: boolean } | { ok: false; reason: "missing" | "forbidden" | "second_factor" | "session" | "error" };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 

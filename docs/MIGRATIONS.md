@@ -3637,3 +3637,29 @@ lists, Seedream included: a direct `save_film` call could have put Seedream on a
 - **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
 - **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
 - Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
+
+[0286](../supabase/migrations/0286_owner_reads_second_factor.sql) closes a gap older than the Owner Console: 0182's
+`owner_analytics_set_internal` and `owner_analytics_record_export` refuse a session that fails `admin_aal_ok()` (0107), but its
+four reads, `owner_analytics_money`, `_people`, `_activity` and `_jobs`, checked only that the caller is the platform owner. With
+`owner_security_settings.admin_aal2_required` on, an owner session that proved only a password (aal1), or whose authenticator code
+is older than `recent_mfa_minutes`, still read every payment and every person, on the owner-analytics pages or with the raw token.
+
+- **What changes.** Each of the four gets the three lines 0182's gated functions carry, right after the owner check:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. A non-owner is refused exactly as
+  before (42501 `not available`, asked first). Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp` and execute for
+  `authenticated` only are unchanged; the end state asserts each.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone, and so does an owner with no
+  verified factor: nothing changes for them.
+- **Live body.** Only 0182 defines the four functions in the chain. The guard accepts 0182's bodies (md5, white space folded:
+  money `bdfaa4744c8ac591314a48f4f343b52f`, people `65601b04ab14a5cc8f4ad022639ebc60`, activity
+  `e1c1d3054c6324d66e9f2b66155d2934`, jobs `72019f1f345661acc1416e1f500b9ac0`) or 0286's own, and refuses anything else by
+  name. Read the live md5s before applying.
+- **The app.** `lib/server/owner-analytics.ts` reads NS401 as `second_factor`; every owner-analytics page then shows the
+  second-factor refusal with a link to `/login/verify?next=<this page>`, never an empty chart, and the export route answers
+  `mfa_required`.
+- **Undo.** [`docs/sql/rollback_0286_owner_reads_second_factor.sql`](sql/rollback_0286_owner_reads_second_factor.sql) puts 0182's
+  bodies and comments back (guarded the same way). It reopens B882-5; the break-glass UPDATE is the way to let a password-only
+  owner read.
+- Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`.

@@ -3,7 +3,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { getDictionary } from "@/lib/i18n/server";
 import type { Dictionary } from "@/lib/i18n";
+import { headers } from "next/headers";
 import { getChannelPath } from "@/lib/channels-path-server";
+import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
+import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type ReadFailure } from "@/lib/server/owner-analytics";
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
@@ -56,8 +59,34 @@ async function currentPath(): Promise<string> {
   return path("owner-analytics");
 }
 
+/**
+ * The exact page and period the owner is on (a section page, at /{channel}/owner-analytics/… or /owner/…/tools/…), so the code
+ * page sends them back to it. The middleware sets both headers; the hub's root is the fallback. /login/verify validates `next`.
+ */
+async function thisPage(): Promise<string> {
+  const h = await headers();
+  const path = h.get(PATH_HEADER);
+  return path ? `${path}${h.get(SEARCH_HEADER) ?? ""}` : await currentPath();
+}
+
 export async function HubState({ state, ctx }: { state: Access | ReadFailure; ctx: HubContext }) {
   const { d } = ctx;
+  // 0107's gate is on and this session's code is missing or stale (0286): the owner is asked for the code, not told "no".
+  if (state === "second_factor") {
+    return (
+      <div className="oa" role="alert">
+        <h1>{d.title}</h1>
+        <div className="oa-card">
+          <p className="oa-note">{d.needsSecondFactor}</p>
+          <div className="oa-export">
+            <Link href={mfaVerifyUrl(await thisPage())} className="oa-chip">
+              {d.verifySecondFactor}
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
   const text =
     state === "missing"
       ? d.notEnabled

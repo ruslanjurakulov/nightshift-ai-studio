@@ -21,11 +21,15 @@ import { coerceActivityRows, coerceJobRows, coercePeopleRows, type ActivityRow, 
  * service key: each function refuses everyone but the platform owner itself, which is the protection — hiding the link and
  * this file's own check are only the courtesy in front of it.
  *
- * Every read answers one of five ways, and the page has a sentence for each, so "the database did not answer" never renders
+ * Every read answers one of six ways, and the page has a sentence for each, so "the database did not answer" never renders
  * as an empty chart or a zero.
  */
 
-export type ReadFailure = "missing" | "forbidden" | "session" | "error";
+/**
+ * `second_factor`: 0107's gate is on and this session's authenticator code is missing (aal1) or stale. Migration 0286 made the four
+ * reads raise it (NS401), as 0182's export record already did; the page asks for the code rather than calling it "forbidden".
+ */
+export type ReadFailure = "missing" | "forbidden" | "second_factor" | "session" | "error";
 export type Read<T> = { ok: true; data: T; truncated: boolean } | { ok: false; reason: ReadFailure };
 
 export type Access = "owner" | "denied" | "signed_out" | "missing" | "error" | "not_configured";
@@ -49,6 +53,7 @@ export const ownerAccess = cache(async (): Promise<Access> => {
 function failure(error: { code?: string; message?: string }): ReadFailure {
   if (isMissingFunction(error)) return "missing";
   if (error.code === "42501") return "forbidden";
+  if (error.code === "NS401") return "second_factor";
   if (error.code === "PGRST301" || error.code === "401" || /jwt/i.test(error.message ?? "")) return "session";
   return "error";
 }

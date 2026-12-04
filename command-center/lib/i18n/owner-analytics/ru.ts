@@ -10,6 +10,8 @@ export const ownerAnalyticsRu: OwnerAnalyticsDictionary = {
   sessionEnded: "Сессия закончилась. Войдите снова, чтобы увидеть цифры.",
   retry: "Повторить",
   signInAgain: "Войти снова",
+  needsSecondFactor: "Для выручки и данных о клиентах нужен второй фактор. Подтвердите код аутентификатора, и вы вернётесь на эту страницу. Если вас сразу вернуло без запроса кода, выйдите и войдите снова с кодом.",
+  verifySecondFactor: "Подтвердить код",
   loading: "Загружаем цифры…",
   tabOverview: "Обзор",
   tabRevenue: "Выручка",
