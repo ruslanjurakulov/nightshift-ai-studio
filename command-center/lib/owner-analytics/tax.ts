@@ -13,6 +13,7 @@ import { fill, tashkentDateTime } from "./format";
 import { known, inWindow, summarize, type MoneyRow } from "./money";
 import { monthsOf, type CostEntry } from "./costs";
 import { TIMEZONE, tashkentDay, type Period } from "./period";
+import { LEGAL } from "@/lib/legal";
 
 type D = Dictionary["ownerAnalytics"];
 
@@ -161,7 +162,7 @@ export const quarterlyTotals = (rows: RegisterRow[]) =>
   groupTotals(rows, (r) => `${r.day.slice(0, 4)}-Q${Math.floor((Number(r.day.slice(5, 7)) - 1) / 3) + 1}`);
 
 /** Why expenses are not a number: each is a different fix for the owner, so none is folded into "unknown". */
-export type ExpensesGap = "partial" | "missing" | "unread";
+export type ExpensesGap = "partial" | "missing" | "unread" | "truncated";
 
 export interface PeriodTotals {
   /** Sales less refunds and disputes (USD, before provider fees); null when a payment behind it has no amount. */
@@ -169,6 +170,8 @@ export interface PeriodTotals {
   /** Payments in another currency: not added, so a non-zero count makes `income` a floor. */
   incomeOtherCurrency: number;
   incomeUnknownRows: number;
+  /** The payments read was cut short: rows that were not read may be sales or refunds, so income is unknown, not a floor. */
+  incomeTruncated: boolean;
   /** The owner's entered monthly costs for the period's months; null unless every month is whole and has an entry. */
   expenses: number | null;
   expensesGap: ExpensesGap | null;
@@ -188,17 +191,25 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * The three period totals. `money` is already scoped (internal rows out). `entries` null = the read failed or 0184 is missing.
  * Costs are entered per whole month, so a period that cuts a month has no honest expense figure (the costs tab says the same).
  */
-export function periodTotals(money: MoneyRow[], entries: CostEntry[] | null, p: Period): PeriodTotals {
+export function periodTotals(
+  money: MoneyRow[],
+  entries: CostEntry[] | null,
+  p: Period,
+  cut: { money?: boolean; entries?: boolean } = {},
+): PeriodTotals {
   const s = summarize(money, p);
   // The register lists paid-but-uncredited money as income, so the total does too: both must add up to the same rows.
   const unknownRows = s.netBeforeFees.unknownCount + s.uncredited.usd.unknownCount;
-  const income = unknownRows === 0 ? r2(s.netBeforeFees.usd + s.uncredited.usd.usd) : null;
+  const incomeTruncated = Boolean(cut.money);
+  const income = unknownRows === 0 && !incomeTruncated ? r2(s.netBeforeFees.usd + s.uncredited.usd.usd) : null;
   const incomeOtherCurrency = s.otherCurrency.reduce((a, c) => a + c.count, 0) + s.uncredited.otherCurrency;
 
   let expenses: number | null = null;
   let expensesGap: ExpensesGap | null = null;
   const missingMonths: string[] = [];
   if (entries === null) expensesGap = "unread";
+  // A cut read of entries would sum some of a month's costs and call it the month: unknown, and said as a cut read.
+  else if (cut.entries) expensesGap = "truncated";
   else {
     const months = monthsOf(p);
     const partial = months.some((m) => p.startDay > `${m}-01` || p.endDay < lastDayOf(m));
@@ -218,6 +229,7 @@ export function periodTotals(money: MoneyRow[], entries: CostEntry[] | null, p: 
     income,
     incomeOtherCurrency,
     incomeUnknownRows: unknownRows,
+    incomeTruncated,
     expenses,
     expensesGap,
     missingMonths,
@@ -249,11 +261,13 @@ export function totalsSummaryTable(d: D, t: PeriodTotals, p: Period, present: bo
 /** Why a total is unknown or partial, as sentences (page and files say the same things). */
 export function totalsNotes(d: D, t: PeriodTotals): string[] {
   const out: string[] = [];
+  if (t.incomeTruncated) out.push(d.taxIncomeTruncated);
   if (t.incomeUnknownRows > 0) out.push(fill(d.taxIncomeUnknownRows, { n: String(t.incomeUnknownRows) }));
   if (t.incomeOtherCurrency > 0) out.push(fill(d.taxIncomeOtherCurrency, { n: String(t.incomeOtherCurrency) }));
   if (t.expensesGap === "partial") out.push(d.taxExpensesPartial);
   if (t.expensesGap === "missing") out.push(fill(d.taxExpensesMissing, { months: t.missingMonths.join(", ") }));
   if (t.expensesGap === "unread") out.push(d.taxExpensesUnread);
+  if (t.expensesGap === "truncated") out.push(d.taxExpensesTruncated);
   if (t.beforeTax === null) out.push(d.taxBeforeTaxUnknown);
   return out;
 }
@@ -270,11 +284,18 @@ function totalsLines(d: D, t: PeriodTotals): string[] {
   ];
 }
 
+/**
+ * The company the register is for, by its configured legal name (NEXT_PUBLIC_LEGAL_NAME, the one the Terms print). Nobody in
+ * this repository can know it, so it is never typed in here: an unset name says it is unset, it is not guessed.
+ */
+export const companyLine = (d: D, legalName: string | null) =>
+  legalName ? fill(d.taxCompanyLine, { name: legalName }) : d.taxCompanyUnset;
+
 function preamble(d: D, title: string, p: Period, present: boolean, totals?: PeriodTotals): string[] {
   return [
     fill(d.reportTitle, { title }),
     `${d.period}: ${p.startDay} — ${p.endDay} (${TIMEZONE})`,
-    d.taxCompanyLine,
+    companyLine(d, LEGAL.legalName),
     d.taxNotADeclaration,
     d.taxFxNote,
     ...(totals ? totalsLines(d, totals) : []),

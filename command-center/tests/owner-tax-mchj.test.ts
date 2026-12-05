@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { monthlyTotals, periodTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
+import { companyLine, monthlyTotals, periodTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
 import { resolvePeriod } from "@/lib/owner-analytics/period";
 import type { CostEntry } from "@/lib/owner-analytics/costs";
 import type { MoneyRow } from "@/lib/owner-analytics/money";
@@ -14,7 +14,7 @@ const NOW = new Date("2026-11-20T10:00:00Z");
 const OCT = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-10-31" }).period;
 const PART = resolvePeriod("custom", NOW, { start: "2026-10-05", end: "2026-10-31" }).period;
 const Q3 = resolvePeriod("custom", NOW, { start: "2026-07-01", end: "2026-09-30" }).period;
-const Q4 =resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-12-31" }).period;
+const Q4 = resolvePeriod("custom", NOW, { start: "2026-10-01", end: "2026-12-31" }).period;
 const row = (p: Partial<MoneyRow> & { at: string }): MoneyRow => ({
   event: "sale", provider: "dodo", paymentRef: `pay_${p.at}`, orgRef: "o", kind: "pack", item: "x", charge: null, currency: "USD",
   amountMinor: 10000, feeMinor: null, periodStart: null, periodEnd: null, subscriptionRef: null, internal: false, ...p,
@@ -60,6 +60,18 @@ describe("owner tax: period totals", () => {
     expect(totalsNotes(ownerAnalyticsEn, other).join(" ")).toContain("other currencies");
   });
 
+  it("a cut payments read makes income unknown (missing rows may be refunds), not a floor", () => {
+    const t = periodTotals(money, [cost("2026-10-01", 30)], OCT, { money: true });
+    expect(t).toMatchObject({ income: null, incomeTruncated: true, expenses: 30, beforeTax: null });
+    expect(totalsNotes(ownerAnalyticsEn, t)).toContain(ownerAnalyticsEn.taxIncomeTruncated);
+  });
+
+  it("a cut costs read makes expenses unknown rather than the sum of what was read", () => {
+    const t = periodTotals(money, [cost("2026-10-01", 30)], OCT, { entries: true });
+    expect(t).toMatchObject({ income: 75, expenses: null, expensesGap: "truncated", beforeTax: null });
+    expect(totalsNotes(ownerAnalyticsEn, t)).toContain(ownerAnalyticsEn.taxExpensesTruncated);
+  });
+
   it("income agrees with the register the page prints (paid-but-uncredited money counts in both)", () => {
     const m = [...money, row({ at: "2026-10-06T10:00:00Z", event: "uncredited", amountMinor: 500 })];
     const reg = registerRows(m, [], OCT).reduce((a, r) => a + (r.net ?? 0), 0);
@@ -83,18 +95,21 @@ describe("owner tax: the company, not an individual", () => {
   const dicts = { en: ownerAnalyticsEn, ru: ownerAnalyticsRu, uz: ownerAnalyticsUz };
   const taxKeys = Object.keys(ownerAnalyticsEn).filter((k) => k.startsWith("tax"));
 
-  it.each(Object.entries(dicts))("%s: every tax/export string says MCHJ and none says individual", (_l, d) => {
-    expect(d.taxCompanyLine).toContain("NIGHTSHIFT AI STUDIO MCHJ");
-    expect(d.taxCompanyLine).toContain("313 498 038");
-    expect(d.taxNotADeclaration).toContain("NIGHTSHIFT AI STUDIO MCHJ");
+  it.each(Object.entries(dicts))("%s: the company is named from config, never typed in, and no string says individual", (_l, d) => {
+    expect(companyLine(d, "ACME MCHJ")).toContain("ACME MCHJ");
+    // An unset legal name says so and names the variable; it is not replaced by a guessed company.
+    expect(companyLine(d, null)).toBe(d.taxCompanyUnset);
+    expect(d.taxCompanyUnset).toContain("NEXT_PUBLIC_LEGAL_NAME");
     const all = taxKeys.map((k) => (d as Record<string, unknown>)[k] as string).join("\n");
     expect(all).not.toMatch(/individual|jismoniy shaxs|физлиц|физическ|no registered company/i);
+    // A registration number is a legal fact about a real company: it must come from the owner, not from a dictionary.
+    expect(all).not.toMatch(/STIR|ИНН|\d{3} \d{3} \d{3}/);
   });
 
   it("every file header carries the company line, and no tax rate or residency claim is made", () => {
     const rows = registerRows([], [], OCT);
-    const pre = registerTable(ownerAnalyticsEn, rows, OCT, false).preamble?.join("\n") ?? "";
-    expect(pre).toContain("NIGHTSHIFT AI STUDIO MCHJ");
+    const pre = registerTable(ownerAnalyticsEn, rows, OCT, false).preamble ?? [];
+    expect(pre).toContain(companyLine(ownerAnalyticsEn, null));
     expect(ownerAnalyticsEn.taxPointAccountant).toMatch(/calculated by the accountant/);
     expect(ownerAnalyticsEn.taxPointAccountant).not.toMatch(/\d+\s?%/);
   });

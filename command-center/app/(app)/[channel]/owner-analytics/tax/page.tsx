@@ -5,8 +5,9 @@ import { FxForm } from "@/components/owner-analytics/CostForms";
 import { readCostEntries, readFxRates } from "@/lib/server/owner-analytics";
 import { readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { applyScope } from "@/lib/owner-analytics/money";
-import { monthlyTotals, periodTotals, quarterlyTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
+import { companyLine, monthlyTotals, periodTotals, quarterlyTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
 import { tashkentDay } from "@/lib/owner-analytics/period";
+import { LEGAL } from "@/lib/legal";
 import { fill, int, num, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
 import "../owner-analytics.css";
 
@@ -16,7 +17,7 @@ export const revalidate = 0;
 /**
  * Owner analytics — the income register: every sale, refund and dispute in the period, in its own currency, with a UZS
  * equivalent only where the owner froze a rate (migration 0185). Inputs for an accountant; it says so on screen and in every
- * file, and it never claims to be a declaration. The register is for the accountant of NIGHTSHIFT AI STUDIO MCHJ; it computes no tax.
+ * file, and it never claims to be a declaration. The register is for the company's accountant (named by NEXT_PUBLIC_LEGAL_NAME); it computes no tax.
  */
 export default async function OwnerAnalyticsTax({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { access, ctx } = await hubContext(await searchParams);
@@ -32,8 +33,8 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   const scoped = applyScope(money.data, sel.includeInternal);
   const rows = registerRows(scoped, fx.ok ? fx.data : [], p);
-  // A costs read that failed (or 0184 missing) is "unknown" expenses, never 0.
-  const totals = periodTotals(scoped, entries.ok ? entries.data : null, p);
+  // A costs read that failed (or 0184 missing) is "unknown" expenses, never 0; a cut read of either side is unknown too.
+  const totals = periodTotals(scoped, entries.ok ? entries.data : null, p, { money: money.truncated, entries: entries.ok && entries.truncated });
   const totalsTbl = totalsSummaryTable(d, totals, p, present);
   const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => Boolean(c) && c !== "UZS"))];
   const amount = (n: number) => num(n, locale, 2);
@@ -44,7 +45,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
 
   return (
     <HubFrame ctx={ctx} section="tax">
-      <p className="oa-present-banner">{d.taxCompanyLine}</p>
+      <p className="oa-present-banner">{companyLine(d, LEGAL.legalName)}</p>
       <p className="oa-present-banner">{d.taxNotADeclaration}</p>
       <p className="oa-note">{d.taxFxNote}</p>
       {!fx.ok && <p className="oa-note" data-tone="warn">{fx.reason === "missing" ? d.fxNotEnabled : d.readFailed}</p>}
@@ -54,7 +55,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
         <CardHead title={d.taxTotalsTitle} what="tax.totals" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
         <DataTable
           table={{ ...totalsTbl, columns: totalsTbl.columns.slice(0, 3), rows: totalsTbl.rows.map((r) => r.slice(0, 3)) }}
-          id="oa-tax-totals"
+          id="oa-tax-totals" label={d.taxTotalsTitle}
           unknownText={d.unknown}
           emptyText={d.noData}
           format={[undefined, (n) => usd(n, locale)]}

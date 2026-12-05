@@ -136,7 +136,7 @@ export async function buildExport(
     const rows = registerRows(scoped, rates, p);
     // The same totals the page shows, from the same function; a failed costs read makes expenses unknown, never 0.
     const entries = await readCostEntries(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`);
-    const totals = periodTotals(scoped, entries.ok ? entries.data : null, p);
+    const totals = periodTotals(scoped, entries.ok ? entries.data : null, p, { money: money.truncated, entries: entries.ok && entries.truncated });
     const table =
       what === "tax.totals"
         ? totalsSummaryTable(d, totals, p, present)
