@@ -3434,6 +3434,8 @@ export const en = {
       notConfigured: "Buying credits is not set up on this deployment yet. Ask the operator to set it up.",
       testOnlyDodo: "Dodo Payments is in test mode on this deployment: only its listed test workspaces can buy, so nothing is on sale here.",
       notConfiguredDodo: "Selling through Dodo Payments is switched on but not set up yet: its API key and product ids are missing.",
+      testOnlyPaddle: "Paddle is in sandbox mode on this deployment: only its listed test workspaces can buy, so nothing is on sale here.",
+      testEnvironment: "Purchases are not available in this test environment.",
       merchant: "Payments are processed by Paddle.com, our Merchant of Record. Your card details go to Paddle and never reach us.",
       merchantDodo: "Payments are processed by Dodo Payments, our Merchant of Record. Your card details go to Dodo Payments and never reach us.",
       terms: "Terms of Service",

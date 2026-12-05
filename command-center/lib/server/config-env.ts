@@ -36,6 +36,8 @@ export const CREDITS_ENFORCE_ENV = "NIGHTSHIFT_CREDITS_ENFORCE";
 export const PAYMENTS_PROVIDER_ENV = "PAYMENTS_PROVIDER";
 export const DODO_PAYMENTS_API_KEY_ENV = "DODO_PAYMENTS_API_KEY";
 export const DODO_TEST_ORG_IDS_ENV = "DODO_TEST_ORG_IDS";
+/** lib/server/payments.ts: in Paddle's sandbox, the only workspaces offered a checkout (the webhook reads the same list). */
+export const PADDLE_TEST_ORG_IDS_ENV = "PADDLE_TEST_ORG_IDS";
 /** Prefixes: one variable per pack (DODO_PRODUCT_<PACK>) and per plan (DODO_PLAN_<PLAN>). */
 export const DODO_PRODUCT_PREFIX = "DODO_PRODUCT_";
 export const DODO_PLAN_PREFIX = "DODO_PLAN_";

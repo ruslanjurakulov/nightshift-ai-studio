@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+import sec_db
 from sec_db import MIGRATIONS, REPO, Session, as_superuser, user
 
 FROM = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -183,6 +184,7 @@ def test_a_non_owner_is_refused_as_before_and_learns_nothing_about_the_gate(conn
 
 def test_0286_is_live_with_the_earlier_owner_definer_search_path_and_grants(conn):
     with as_superuser(conn, commit=False) as su:
+        sec_db.take_off_0291(su)  # 0291 sits on 0286's owner_analytics_money, which 0286's replay and rollback pin (rolled back)
         for name, sig in SIGS.items():
             assert su.value(MD5, [sig]) == BODY_0286[name], name
             owner, definer, config = su.rows("select pg_get_userbyid(proowner), prosecdef, proconfig from pg_proc "
@@ -196,6 +198,7 @@ def test_the_guard_refuses_a_drifted_body_by_name_and_the_rollback_round_trips(c
     migration = MIGRATION.read_text(encoding="utf-8")
     rollback = ROLLBACK.read_text(encoding="utf-8").replace("begin;", "", 1).replace("commit;", "")
     with as_superuser(conn, commit=False) as su:
+        sec_db.take_off_0291(su)  # 0291 sits on 0286's owner_analytics_money, which 0286's replay and rollback pin (rolled back)
         assert su.run(migration).ok, "a replay of 0286 over itself must apply"
         out = su.run(rollback)
         assert out.ok, out
@@ -222,6 +225,7 @@ def test_a_drifted_0184_body_is_refused_by_name_as_0184s(conn):
     migration = MIGRATION.read_text(encoding="utf-8")
     rollback = ROLLBACK.read_text(encoding="utf-8").replace("begin;", "", 1).replace("commit;", "")
     with as_superuser(conn, commit=False) as su:
+        sec_db.take_off_0291(su)  # 0291 sits on 0286's owner_analytics_money, which 0286's replay and rollback pin (rolled back)
         body = su.value("select pg_get_functiondef(%s::regprocedure)", [SIGS["balances"]])
         assert su.run(body.replace("return query", "return query /* by hand */", 1)).ok
         drifted = su.run(migration)

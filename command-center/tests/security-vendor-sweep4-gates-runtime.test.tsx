@@ -100,7 +100,7 @@ vi.mock("@/lib/server/friend-invites", () => ({ readMyInvite: async () => ({ sta
 vi.mock("@/lib/server/referrals", () => ({ readReferralAdmin: async () => ({ state: "unsupported" }) }));
 vi.mock("@/lib/server/usage", () => ({ readUsageSummary: async () => ({ state: "unsupported" }) }));
 vi.mock("@/lib/server/owner-rpc", () => ({ ownerRpcOn: () => false }));
-vi.mock("@/lib/server/payments", () => ({ paymentsProvider: () => "paddle" }));
+vi.mock("@/lib/server/payments", () => ({ paymentsProvider: () => "paddle", paddleTestOrgs: () => new Set(), paddleClientFor: () => null }));
 vi.mock("@/lib/server/models-hub", () => ({
   loadModelsHub: async () => ({
     state: "ok",

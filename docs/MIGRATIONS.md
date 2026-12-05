@@ -3951,6 +3951,33 @@ with the raw token.
 - Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`. Vitest:
   `command-center/tests/owner-analytics-second-factor.test.tsx`.
 
+## 0291 — A Paddle sandbox payment is recorded as sandbox and never counted as money
+
+[0291](../supabase/migrations/0291_payment_events_sandbox.sql) closes Breach BR-787-01 (PR #787). In sandbox, `paddle-webhook`
+credits only the workspaces in `PADDLE_TEST_ORG_IDS`, but it booked their test-card payment exactly as a live one. In the lab, a
+listed test workspace whose owner had joined a real person's referral link earned that real referrer 200 production credits
+(0165 `referral_payment_paid`). The same payment also used up the workspace's "first payment ever" and counted as revenue in 0182's
+owner analytics, 0063's margin report and 0138's customer totals.
+
+- **What changes.** `payment_events.environment` (`production` | `sandbox` | NULL = not recorded, checked). There is no default,
+  so a row written by anything that does not say stays "not recorded". `record_payment_event_env(environment, …)` (service role
+  only) records an event by `record_payment_event`'s rules, then sets the environment once. The webhook uses it whenever
+  `PADDLE_WEBHOOK_ENV` is set. In production it falls back to `record_payment_event` while 0291 is not applied. In sandbox it does
+  not fall back: the delivery fails and Paddle retries. Six readers skip `environment = 'sandbox'`, each on its live body with only
+  that predicate added: `referral_payment_paid` (0165), `owner_analytics_sales_all` (0182), `owner_analytics_money` (on 0286's body, so its
+  second-factor gate stays; 0291 refuses to apply before 0286),
+  `operator_margin_report` (0063), `operator_customer_totals` and `operator_customer_accounts` (0138). `referral_settle_locked`,
+  `referral_settle_all` and `owner_analytics_people` read payments only through those, so they are not replaced.
+- **What does not.** No existing row, figure or referral changes on apply (every existing row reads NULL). `record_payment_event`,
+  every grant, and every credit already booked stay as they are.
+- **Owner steps.** Apply 0291 BEFORE setting `PADDLE_WEBHOOK_ENV=sandbox` on the function. Without 0291, a sandbox delivery fails
+  and Paddle retries it until 0291 is applied. Mark each listed test workspace as internal in the owner analytics hub, and keep
+  its owner out of friend invites (`docs/PADDLE_SETUP.md`).
+- **Undo.** `docs/sql/rollback_0291_payment_events_sandbox.sql` puts the six earlier bodies back byte for byte and drops
+  `record_payment_event_env`. The column stays. The lab's `take_off_0291` / `put_back_0291` (`tests/security/sec_db.py`) take 0291
+  off around a replay or rollback of 0165, 0138 or 0286.
+- Lab: `tests/security/test_sec_breach_787_sandbox.py` (the referral attack, its production control, and the revenue readers).
+
 ## 0268 — Charge a paid media generation only after library delivery
 
 [0268](../supabase/migrations/0268_creative_delivery_settlement.sql) is applied by the Supabase integration when it is merged, as one implicit transaction; nothing is applied by hand and the file has no BEGIN/COMMIT. Its drift guard runs first and refuses any `finish_creative_job` body other than 0126's or its own, and any `creative_end_locked` body other than 0036's or its own; everything after it is idempotent, and an end-state check of both bodies, the trigger and the grants fails the whole file if anything is not as written. Deploy the creative worker of the same commit with it; the order between them does not matter.

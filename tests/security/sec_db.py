@@ -1153,6 +1153,7 @@ def take_off_0167(conn_or_session) -> None:
     either rollback, on a database that has 0167 takes 0167 off first with its own rollback (it puts 0034's refund body and 0165's lot
     trigger back; the recoveries table stays), and puts it back with put_back_0167 where the chain goes on."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0291(conn)  # 0291 sits on 0165's referral_payment_paid, which 0165's replay and rollback pin
     take_off_0172(conn)  # 0172 sits on 0167's lot trigger, and 0167's rollback refuses any other body
     if has_0167(conn):
         text = ROLLBACK_0167.read_text(encoding="utf-8")
@@ -1164,6 +1165,7 @@ def put_back_0167(conn_or_session) -> None:
     if not has_0167(conn):
         conn.execute(MIGRATION_0167.read_text(encoding="utf-8"))
     put_back_0172(conn)
+    put_back_0291(conn)
 
 
 MIGRATION_0172 = MIGRATIONS / "0172_grant_reversal_hold_recovery.sql"
@@ -1190,6 +1192,38 @@ def put_back_0172(conn_or_session) -> None:
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if not has_0172(conn) and has_0167(conn):
         conn.execute(MIGRATION_0172.read_text(encoding="utf-8"))
+
+
+MIGRATION_0291 = MIGRATIONS / "0291_payment_events_sandbox.sql"
+ROLLBACK_0291 = REPO / "docs" / "sql" / "rollback_0291_payment_events_sandbox.sql"
+_ON_0291 = ("public.referral_payment_paid(text)", "public.owner_analytics_sales_all()",
+            "public.owner_analytics_money(timestamptz, timestamptz)", "public.operator_margin_report(date, date)",
+            "public.operator_customer_totals()", "public.operator_customer_accounts(text, text, integer, integer)")
+
+
+def has_0291(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return conn.execute("select to_regprocedure('public.record_payment_event_env(text, text, text, text, timestamptz, text, text, "
+                        "uuid, text, text, numeric, text, bigint)') is not null").fetchone()[0]
+
+
+def take_off_0291(conn_or_session) -> None:
+    """0291 (Paddle sandbox payments are not money) replaces referral_payment_paid (0165), owner_analytics_sales_all (0182),
+    owner_analytics_money (0286's body), operator_margin_report (0063) and operator_customer_totals / _accounts (0138), and each of
+    those files' replay and rollback pins its own body. A test that replays or rolls back one of them takes 0291 off first
+    with its own rollback (payment_events.environment stays) and puts it back with put_back_0291. take_off_0167 /
+    put_back_0167, which every 0165 replay already calls, do it too."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0291(conn):
+        text = ROLLBACK_0291.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0291(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    present = all(conn.execute("select to_regprocedure(%s) is not null", [sig]).fetchone()[0] for sig in _ON_0291)
+    if present and not has_0291(conn):
+        conn.execute(MIGRATION_0291.read_text(encoding="utf-8"))
 
 
 MIGRATION_0171 = MIGRATIONS / "0171_films_money.sql"

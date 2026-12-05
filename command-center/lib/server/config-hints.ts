@@ -9,6 +9,7 @@ import {
   DODO_PLAN_PREFIX,
   DODO_PRODUCT_PREFIX,
   DODO_TEST_ORG_IDS_ENV,
+  PADDLE_TEST_ORG_IDS_ENV,
   GITHUB_SECRETS_REPO_ENV,
   GITHUB_SECRETS_TOKEN_ENV,
   GOOGLE_OAUTH_CLIENT_ID_ENV,
@@ -60,7 +61,7 @@ export interface ConfigHints {
   /** The alert channels page's setup note. */
   alerts: string;
   /** The Credits page's operator tools. */
-  credits: { enforcedOff: string; buyNotConfigured: string; testOnlyDodo: string; notConfiguredDodo: string };
+  credits: { enforcedOff: string; buyNotConfigured: string; testOnlyDodo: string; testOnlyPaddle: string; notConfiguredDodo: string };
   /** The library, when preview links cannot be signed. */
   mediaNoSigning: string;
   /** The Model API keys page while its switch is off. */
@@ -95,6 +96,7 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
       enforcedOff: `Credits are not enforced on this deployment yet (${CREDITS_ENFORCE_ENV}): runs start without a hold.`,
       buyNotConfigured: "Buying credits is not configured on this deployment (NEXT_PUBLIC_PADDLE_* — see docs/PADDLE_SETUP.md).",
       testOnlyDodo: `Dodo Payments is in test mode on this deployment: only the test workspaces listed in ${DODO_TEST_ORG_IDS_ENV} can buy, so nothing is on sale here — see docs/DODO_SETUP.md.`,
+      testOnlyPaddle: `Paddle is in sandbox mode on this deployment: only the test workspaces listed in ${PADDLE_TEST_ORG_IDS_ENV} can buy, so nothing is on sale here — see docs/PADDLE_SETUP.md.`,
       notConfiguredDodo: `Selling through Dodo Payments is switched on (${PAYMENTS_PROVIDER_ENV}=dodo) but not configured: set ${DODO_PAYMENTS_API_KEY_ENV} and the ${DODO_PRODUCT_PREFIX}* / ${DODO_PLAN_PREFIX}* product ids — see docs/DODO_SETUP.md.`,
     },
     mediaNoSigning: `Previews are off on this server: ${MEDIA_URL_SECRET_ENV} is not set. Files are stored, but not shown.`,
@@ -133,6 +135,7 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
       enforcedOff: `Кредиты на этом развертывании ещё не включены (${CREDITS_ENFORCE_ENV}): запуски стартуют без удержания.`,
       buyNotConfigured: "Покупка кредитов на этом развёртывании не настроена (NEXT_PUBLIC_PADDLE_* — см. docs/PADDLE_SETUP.md).",
       testOnlyDodo: `Dodo Payments на этом развёртывании в тестовом режиме: покупать могут только тестовые пространства из ${DODO_TEST_ORG_IDS_ENV}, поэтому здесь ничего не продаётся — см. docs/DODO_SETUP.md.`,
+      testOnlyPaddle: `Paddle на этом развёртывании в режиме sandbox: покупать могут только тестовые пространства из ${PADDLE_TEST_ORG_IDS_ENV}, поэтому здесь ничего не продаётся — см. docs/PADDLE_SETUP.md.`,
       notConfiguredDodo: `Продажа через Dodo Payments включена (${PAYMENTS_PROVIDER_ENV}=dodo), но не настроена: задайте ${DODO_PAYMENTS_API_KEY_ENV} и id продуктов ${DODO_PRODUCT_PREFIX}* / ${DODO_PLAN_PREFIX}* — см. docs/DODO_SETUP.md.`,
     },
     mediaNoSigning: `Предпросмотр на этом сервере выключен: не задан ${MEDIA_URL_SECRET_ENV}. Файлы сохраняются, но не показываются.`,

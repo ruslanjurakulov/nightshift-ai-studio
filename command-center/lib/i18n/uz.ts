@@ -3414,6 +3414,8 @@ export const uz: Dictionary = {
       notConfigured: "Bu serverda kredit sotib olish ulanmagan. Sozlash uchun xizmat operatoriga murojaat qiling.",
       testOnlyDodo: "Bu serverda Dodo Payments test rejimida: faqat uning roʻyxatidagi test ish maydonlari sotib oladi, shuning uchun bu yerda hech narsa sotilmaydi.",
       notConfiguredDodo: "Dodo Payments orqali sotish yoqilgan, lekin hali sozlanmagan: uning API kaliti va mahsulot id’lari yoʻq. Sozlash uchun xizmat operatoriga murojaat qiling.",
+      testOnlyPaddle: "Bu serverda Paddle sandbox rejimida: faqat uning roʻyxatidagi test ish maydonlari sotib oladi, shuning uchun bu yerda hech narsa sotilmaydi.",
+      testEnvironment: "Bu test muhitida xarid qilib boʻlmaydi.",
       merchant: "Toʻlovlarni Merchant of Record sifatida Paddle.com qayta ishlaydi. Karta maʼlumotlaringiz Paddle’ga boradi va bizga hech qachon kelmaydi.",
       merchantDodo: "Toʻlovlarni Merchant of Record sifatida Dodo Payments qayta ishlaydi. Karta maʼlumotlaringiz Dodo Payments’ga boradi va bizga hech qachon kelmaydi.",
       terms: "Foydalanish shartlari",

@@ -18,11 +18,11 @@ import { configHints } from "@/lib/server/config-hints";
 import { txnLabel } from "@/lib/account";
 import { UNIT_USD, chargePerUnit, coerceTransactions, inviteCardShown, isCreditExempt } from "@/lib/credits";
 import { creditsEnforced, readCreditAccount, readCreditPriceList, readCreditPrices } from "@/lib/server/credits";
-import { buyAccess, paddleClient, paddleConfig } from "@/lib/paddle";
+import { buyAccess, paddleConfig } from "@/lib/paddle";
 import { PLAN_ENV, balanceSplit, generationRates, planMatrix, subscribeAccess } from "@/lib/plans";
 import { DODO_CATALOG_PLAN_PRICES, dodoBuyAccess, dodoViewFor } from "@/lib/dodo";
 import { withDodoPlans } from "@/lib/payments";
-import { paymentsProvider } from "@/lib/server/payments";
+import { paddleClientFor, paddleTestOrgs, paymentsProvider } from "@/lib/server/payments";
 import { dodoServer } from "@/lib/server/dodo-api";
 import { CREDIT_EXPIRY_MONTHS } from "@/lib/legal";
 import { readSellableModels } from "@/lib/creative/registry";
@@ -176,7 +176,10 @@ export default async function CreditsPage() {
   const dodoCfg = dodoMode ? dodoServer() : null;
   const dodo = dodoMode ? dodoViewFor(dodoCfg, orgId) : null;
   const dodoTestOnly = dodoMode && dodoCfg !== null && dodo === null;
-  const buy = dodoMode ? dodoBuyAccess(orgId, org.current.role, dodo) : buyAccess(orgId, org.current.role, paddleConfig);
+  // Paddle's sandbox, likewise, sells only to PADDLE_TEST_ORG_IDS: a test card must not buy real credits (the webhook agrees).
+  const paddleSells = !dodoMode && paddleConfig !== null && paddleClientFor(orgId) !== null;
+  const paddleTestOnly = !dodoMode && paddleConfig !== null && !paddleSells;
+  const buy = dodoMode ? dodoBuyAccess(orgId, org.current.role, dodo) : buyAccess(orgId, org.current.role, paddleConfig, paddleTestOrgs());
   const catalog = planValue(catalogRead);
   const summary = planValue(summaryRead);
   const lots = planValue(lotsRead);
@@ -184,7 +187,7 @@ export default async function CreditsPage() {
   const summaryFailed = summaryRead.state === "failed";
   const matrix = dodoMode
     ? withDodoPlans(planMatrix(catalog, PLAN_ENV, null), dodo, DODO_CATALOG_PLAN_PRICES, locale)
-    : planMatrix(catalog, PLAN_ENV, paddleClient);
+    : planMatrix(catalog, PLAN_ENV, paddleClientFor(orgId));
   // Whether the organization already has a live subscription is unknown when
   // its summary could not be read: offering a second checkout then could
   // double-charge, so nothing is offered until it reads.
@@ -279,6 +282,13 @@ export default async function CreditsPage() {
         />
       )}
       {buy === "admin_only" && <BuyCreditsAdminOnly />}
+      {/* A customer of a test-mode deployment whose workspace is not a listed test one would otherwise see no button and no
+          reason. Neutral words only: the variable and the list are the operator's, shown to a platform admin below. */}
+      {!platformAdmin && !exempt && (paddleTestOnly || dodoTestOnly) && (
+        <p role="status" className="panel p-5 text-sm text-[var(--color-muted)] sm:p-6">
+          {t.credits.buy.testEnvironment}
+        </p>
+      )}
       {history && <DodoPurchaseHistory read={history} />}
 
       {/* Invite friends: for a workspace that pays (the reward is paid into it); the database refuses anyone who does not run
@@ -300,13 +310,15 @@ export default async function CreditsPage() {
           <p className="tnum text-xs text-[var(--color-muted)]">
             {creditsEnforced ? t.credits.enforcedOn : (creditHints?.enforcedOff ?? t.credits.enforcedOff)}
           </p>
-          {!(dodoMode ? dodo : paddleConfig) && !exempt && (
+          {!(dodoMode ? dodo : paddleSells) && !exempt && (
             <p className="tnum text-xs text-[var(--color-muted)]">
               {dodoTestOnly
                 ? (creditHints?.testOnlyDodo ?? t.credits.buy.testOnlyDodo)
-                : dodoMode
-                  ? (creditHints?.notConfiguredDodo ?? t.credits.buy.notConfiguredDodo)
-                  : (creditHints?.buyNotConfigured ?? t.credits.buy.notConfigured)}
+                : paddleTestOnly
+                  ? (creditHints?.testOnlyPaddle ?? t.credits.buy.testOnlyPaddle)
+                  : dodoMode
+                    ? (creditHints?.notConfiguredDodo ?? t.credits.buy.notConfiguredDodo)
+                    : (creditHints?.buyNotConfigured ?? t.credits.buy.notConfigured)}
             </p>
           )}
           {rpcActive ? (
