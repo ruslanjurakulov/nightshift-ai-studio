@@ -944,3 +944,17 @@ FUNCTIONS.update({
     "import_film_editor_cut": USER,
     "get_editor_film_source": USER,
 })
+
+# Migration 0264 (draft number 0241; a film scene's own sound role and its spoken lines): four internal helpers, called only inside
+# film_save_scenes and film_price; no API role may call them (tests/security/test_sec_film_dialogue_0264.py). The two columns are on 0166's film_scenes,
+# whose table contract (members read 0166's column list, nobody writes) is unchanged.
+FUNCTIONS.update({
+    "film_dialogue": SERVICE,
+    "film_dialogue_prompt": SERVICE,
+    "film_clip_prompt": SERVICE,
+    "film_sound_problem": SERVICE,
+    # The review of live 0239, finding (a): the prompt a take sends with its style guide, counted inside film_price.
+    "film_prompt_problem": SERVICE,
+    # Finding (b): the pictures a film is queued with, read by the films_ref_snapshot trigger (trigger functions are not listed).
+    "film_ref_snapshot": SERVICE,
+})
