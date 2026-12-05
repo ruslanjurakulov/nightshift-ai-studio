@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ChannelMark } from "@/components/channels/ChannelMark";
@@ -119,6 +119,9 @@ export function AddChannelWizard({
   const path = useChannelPath();
 
   const [step, setStep] = useState(0);
+  const currentStep = useRef<HTMLLIElement>(null);
+  const focusStep = useRef(false);
+  const hourErrorId = useId();
   const [name, setName] = useState("");
   const [channelId, setChannelId] = useState("");
   const [idTouched, setIdTouched] = useState(false);
@@ -153,6 +156,7 @@ export function AddChannelWizard({
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [info, setInfo] = useState<ChannelInfo | null>(null);
+  const verification = useRef(0);
 
   const [voices, setVoices] = useState<Voice[] | null>(null);
   const [voicesBusy, setVoicesBusy] = useState(false);
@@ -211,7 +215,15 @@ export function AddChannelWizard({
     };
   }, []);
 
+  useEffect(() => {
+    if (!focusStep.current) return;
+    focusStep.current = false;
+    currentStep.current?.focus();
+  }, [step]);
+
   const current: Step = STEPS[step];
+  const hourValid = hour === "" || (Number.isInteger(hour) && hour >= 0 && hour <= 23);
+  const canVerify = Boolean(ytDataKey.trim() && (youtubeChannelId.trim() || handle.trim()));
   const voiceTakenBy = elevenVoice ? takenVoices[elevenVoice] : undefined;
   // ElevenLabs retires its Default voices after 31 Dec 2026 (lib/voiceRetirement). One that is retired is not offered, and
   // a channel is never created on one: its first run would stop at preflight. A leaving one is offered with the date.
@@ -222,14 +234,25 @@ export function AddChannelWizard({
     ttsProvider !== "elevenlabs" || (Boolean(elevenVoice) && !voiceTakenBy && voiceState !== "retired");
   // Nothing past "connect" is reachable without proof, so the Create button at
   // the end can never be pressed on an unconfirmed channel.
-  const canAdvance =
-    current === "identity"
-      ? Boolean(name.trim()) && idValid
-      : current === "voice"
-        ? voiceReady
-        : current === "connect"
-          ? Boolean(info)
-          : true;
+  const stepRequirements: Partial<Record<Step, boolean>> = {
+    identity: Boolean(name.trim()) && idValid,
+    schedule: hourValid,
+    voice: voiceReady,
+    connect: Boolean(info),
+  };
+  const canAdvance = stepRequirements[current] ?? true;
+
+  function goToStep(index: number) {
+    focusStep.current = true;
+    setStep(index);
+  }
+
+  function invalidateVerification() {
+    verification.current += 1;
+    setInfo(null);
+    setVerifyError(null);
+    setVerifyBusy(false);
+  }
 
   /** The secrets the operator actually filled in, keyed by their GitHub name. */
   function pendingSecrets(): Record<string, string> {
@@ -271,6 +294,8 @@ export function AddChannelWizard({
   }
 
   async function verify() {
+    if (!canVerify || verifyBusy) return;
+    const request = ++verification.current;
     setVerifyBusy(true);
     setVerifyError(null);
     setInfo(null);
@@ -279,6 +304,7 @@ export function AddChannelWizard({
       channelId: youtubeChannelId.trim(),
       handle: handle.trim(),
     });
+    if (verification.current !== request) return;
     setVerifyBusy(false);
     if (!out.ok) {
       const data = out.data;
@@ -455,6 +481,8 @@ export function AddChannelWizard({
         {STEPS.map((s, i) => (
           <li
             key={s}
+            ref={i === step ? currentStep : undefined}
+            tabIndex={i === step ? -1 : undefined}
             aria-current={i === step ? "step" : undefined}
             data-state={i === step ? "current" : i < step ? "done" : "todo"}
           >
@@ -648,11 +676,15 @@ export function AddChannelWizard({
                 type="number"
                 min={0}
                 max={23}
+                step={1}
                 value={hour}
                 onChange={(e) => setHour(e.target.value === "" ? "" : Number(e.target.value))}
                 className={inputClass}
+                aria-invalid={!hourValid || undefined}
+                aria-describedby={!hourValid ? hourErrorId : undefined}
               />
             </Field>
+            {!hourValid && <p id={hourErrorId} className="g2-fail" role="status">{t.channels.scheduleHourInvalid}</p>}
             <label className="flex min-h-[44px] items-center gap-3 text-[0.9375rem] text-[var(--color-fg)]">
               <input
                 className="size-5 accent-[var(--ns-act)]"
@@ -692,7 +724,10 @@ export function AddChannelWizard({
               <Secret
                 label={t.channels.keyYoutubeData}
                 value={ytDataKey}
-                onChange={setYtDataKey}
+                onChange={(value) => {
+                  setYtDataKey(value);
+                  invalidateVerification();
+                }}
                 name={youtubeNames.dataKey}
                 hint={t.channels.keyYoutubeDataHint}
               />
@@ -736,7 +771,11 @@ export function AddChannelWizard({
               <Field label={`${t.channels.youtube} channel id`} hint={t.channels.handleHint}>
                 <input
                   value={youtubeChannelId}
-                  onChange={(e) => setYoutubeChannelId(e.target.value)}
+                  onChange={(e) => {
+                    setYoutubeChannelId(e.target.value);
+                    if (e.target.value.trim()) setHandle("");
+                    invalidateVerification();
+                  }}
                   placeholder="UC…"
                   className={inputClass}
                 />
@@ -745,7 +784,12 @@ export function AddChannelWizard({
             <Field label={t.channels.handle}>
               <input
                 value={handle}
-                onChange={(e) => setHandle(e.target.value)}
+                onChange={(e) => {
+                  setHandle(e.target.value);
+                  // Verification looks up a supplied id before a handle. A new handle replaces an old id.
+                  if (e.target.value.trim()) setYoutubeChannelId("");
+                  invalidateVerification();
+                }}
                 placeholder="@extinctworld"
                 className={inputClass}
               />
@@ -755,8 +799,10 @@ export function AddChannelWizard({
               <button
                 type="button"
                 onClick={verify}
-                disabled={verifyBusy || !ytDataKey.trim() || (!youtubeChannelId.trim() && !handle.trim())}
-                className="btn-quiet disabled:opacity-40"
+                disabled={!canVerify}
+                aria-disabled={verifyBusy || undefined}
+                aria-busy={verifyBusy || undefined}
+                className="btn-quiet disabled:opacity-40 aria-disabled:opacity-40"
               >
                 {verifyBusy ? t.channels.verifying : t.channels.verify}
               </button>
@@ -765,7 +811,7 @@ export function AddChannelWizard({
               )}
             </div>
 
-            {verifyError && <p className="g2-fail">{verifyError}</p>}
+            {verifyError && <p className="g2-fail" role="alert">{verifyError}</p>}
             {info ? (
               <ChannelProof info={info} t={t} />
             ) : (
@@ -802,7 +848,7 @@ export function AddChannelWizard({
       <div className="flex items-center justify-between gap-3 border-t border-[var(--ns-rule)] pt-5">
         <button
           type="button"
-          onClick={() => setStep((s) => Math.max(0, s - 1))}
+          onClick={() => goToStep(step - 1)}
           disabled={step === 0 || busy}
           className="btn-sky ghost rounded-[var(--ns-r-key)] px-5 disabled:opacity-40"
         >
@@ -811,7 +857,7 @@ export function AddChannelWizard({
         {step < STEPS.length - 1 ? (
           <button
             type="button"
-            onClick={() => setStep((s) => s + 1)}
+            onClick={() => goToStep(step + 1)}
             disabled={!canAdvance}
             className="btn-quiet g2-save disabled:opacity-40"
           >

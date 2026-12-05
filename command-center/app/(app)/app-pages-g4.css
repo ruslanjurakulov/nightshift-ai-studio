@@ -15,7 +15,7 @@
 @media (min-width: 640px) {
   .g4 .g4-figures { grid-template-columns: repeat(var(--g4-cols, 4), minmax(0, 1fr)); }
 }
-.g4 .g4-figures > * { padding-inline: 0 16px; min-width: 0; }
+.g4 .g4-figures > * { padding-inline: 0 16px; min-width: 0; overflow-wrap: anywhere; }
 .g4 .g4-figures > * + * { padding-left: 16px; }
 @media (min-width: 640px) {
   .g4 .g4-figures > * { padding-inline: 24px; }
@@ -35,6 +35,11 @@
 .g4 .ns-desk .g4-figures > * { border-top: 0; padding-top: 0; }
 .g4 .ns-desk .g4-figures [class*="border-t"] { border-top: 0; padding-top: 0; }
 .g4 .g4-figures .t-figure { overflow-wrap: break-word; hyphens: none; }
+@container customer-summary (width < 12rem) {
+  .g4 .g4-figures { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .g4 .ns-desk .g4-figures > * { padding: 12px 0; border-left: 0; }
+  .g4 .ns-desk .g4-figures > * + * { border-top: 1px solid var(--ns-rule); }
+}
 /* Two figures side by side on a phone: a word like "unpriced" must fit its half whole, so the figure steps down. */
 @media (max-width: 639px) {
   .g4 .g4-figures .t-figure { font-size: clamp(1.25rem, 5.4vw, 1.625rem); }
@@ -55,14 +60,15 @@
   .g4 .g4-cols[data-wide="left"] { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 }
 .g4 .g4-stack { display: flex; flex-direction: column; gap: var(--ns-gap); min-width: 0; }
-.g4 .g4-note { font-size: 0.875rem; line-height: 1.55; color: var(--color-muted); max-width: 70ch; margin: 0; }
+.g4 .g4-note { font-size: 0.875rem; line-height: 1.55; color: var(--color-muted); max-width: 70ch; margin: 0; overflow-wrap: anywhere; }
 .g4 .g4-note[data-tone="warn"] { color: var(--color-warn); }
 
 /* A section that is a desk gets room for its content. */
+.g4 .section-open > .section-head { flex-wrap: wrap; gap: 0.5rem 1rem; overflow-wrap: anywhere; }
 .g4 .section-open.ns-desk > .section-head { margin-bottom: 1.25rem; }
 
 /* ── Ruled list for dense data ─────────────────────────────────────────────── */
-.g4 .g4-table-wrap { width: 100%; }
+.g4 .g4-table-wrap { width: 100%; container: g4-data-list / inline-size; }
 .g4 .g4-table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
 .g4 .g4-table th {
   padding: 10px 16px 10px 0;
@@ -89,7 +95,8 @@
 .g4 .g4-cell-value { min-width: 0; overflow-wrap: anywhere; }
 .g4 .g4-muted { color: var(--color-muted); }
 .g4 .g4-small { font-size: 0.8125rem; line-height: 1.45; }
-@media (max-width: 767px) {
+/* Ten-column reports need the stacked rows when the work area is narrow, even beside a desktop rail. */
+@container g4-data-list (max-width: 900px) {
   .g4 .g4-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .g4 .g4-table, .g4 .g4-table tbody { display: block; }
   .g4 .g4-table tr {
@@ -109,10 +116,15 @@
   }
   .g4 .g4-table td[data-title] { display: block; font-size: 1rem; font-weight: 500; padding-bottom: 4px; }
   .g4 .g4-table td [class].g4-cell-label,
-  .g4 .g4-table .g4-cell-label { display: block; font-size: var(--ns-t-label); color: var(--color-muted); padding-top: 1px; }
+  .g4 .g4-table .g4-cell-label { display: block; overflow-wrap: anywhere; font-size: var(--ns-t-label); color: var(--color-muted); padding-top: 1px; }
   .g4 .g4-table [data-align="end"] { text-align: left; }
   .g4 .g4-table [data-nowrap] { white-space: normal; }
   .g4 .g4-table td:last-child { padding-right: 0; }
+}
+
+@container g4-data-list (width < 14rem) {
+  .g4 .g4-table td { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .g4 .g4-table td + td { margin-top: 4px; }
 }
 
 /* ── Ranked list: a number, a title with a thin bar, the figure ────────────── */
@@ -211,8 +223,17 @@
 }
 
 /* ── Log lines ─────────────────────────────────────────────────────────────── */
-.g4 .g4-logtools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 16px; }
-@media (min-width: 768px) { .g4 .g4-logtools { grid-template-columns: minmax(12rem, 1fr) 11rem 11rem auto; align-items: center; } }
+.g4-log-viewer { container: log-viewer / inline-size; }
+.g4 .g4-logtools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  padding-bottom: 16px;
+}
+.g4 .g4-logtools .ns-field { min-inline-size: 0; max-inline-size: 100%; }
+@container log-viewer (min-width: 44rem) {
+  .g4 .g4-logtools { grid-template-columns: minmax(12rem, 1fr) 11rem 11rem auto; align-items: center; }
+}
 .g4 .g4-logs { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .g4 .g4-logs > li {
   display: grid;
@@ -223,9 +244,10 @@
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
+.g4 .g4-logs > .g4-log-empty { display: block; padding: 24px; }
 .g4 .g4-logs .g4-log-meta { white-space: nowrap; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .g4 .g4-logs .g4-log-data { color: var(--color-muted); overflow-wrap: anywhere; font-size: 0.8125rem; }
-@media (min-width: 1024px) {
+@container log-viewer (min-width: 56rem) {
   .g4 .g4-logs > li { grid-template-columns: 7.5rem 6.5rem 9rem minmax(0, 14rem) minmax(0, 1fr); align-items: baseline; gap: 16px; padding: 8px 0; }
   .g4 .g4-logs .g4-log-meta { display: contents; }
   .g4 .g4-logs .g4-log-data { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

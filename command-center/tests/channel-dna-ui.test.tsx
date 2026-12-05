@@ -10,7 +10,7 @@
  * workspace without 0056 shown an empty card as if the channel had no DNA.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 const refresh = vi.fn();
@@ -117,7 +117,7 @@ describe("the channel's DNA card", () => {
     section();
     const card = screen.getByRole("region", { name: t.dna.title });
     expect(card.id).toBe("dna-chan-a");
-    for (const text of ["Warm film", "@hero", "Adam", "O'zbek", t.dna.formats.shorts, "9:16", "calm, curious"]) {
+    for (const text of ["Warm film", "@hero", "Adam", "Oʻzbek", t.dna.formats.shorts, "9:16", "calm, curious"]) {
       expect(within(card).getByText(text)).toBeTruthy();
     }
     expect(card.textContent).not.toContain(KIT);
@@ -134,7 +134,9 @@ describe("the channel's DNA card", () => {
     fireEvent.click(screen.getByRole("button", { name: t.dna.formats.long }));
     fireEvent.click(screen.getByRole("button", { name: "1:1" }));
     fireEvent.change(screen.getByLabelText(t.dna.tone), { target: { value: "dry wit" } });
-    fireEvent.click(screen.getByRole("button", { name: t.dna.save }));
+    const save = screen.getByRole("button", { name: t.dna.save });
+    save.focus();
+    fireEvent.click(save);
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toEqual({
       channel_id: "chan-a",
@@ -148,6 +150,25 @@ describe("the channel's DNA card", () => {
     });
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(await screen.findByText(t.dna.saved)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.dna.edit }));
+  });
+
+  it("focuses the first field on Edit and returns to Edit on Cancel", () => {
+    section();
+    const edit = screen.getByRole("button", { name: t.dna.edit });
+    edit.focus();
+    fireEvent.click(edit);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: t.dna.none }));
+
+    fireEvent.change(screen.getByLabelText(t.dna.tone), { target: { value: "Discard this" } });
+    const cancel = screen.getByRole("button", { name: t.dna.cancel });
+    cancel.focus();
+    fireEvent.click(cancel);
+    const returned = screen.getByRole("button", { name: t.dna.edit });
+    expect(document.activeElement).toBe(returned);
+    expect(posts).toHaveLength(0);
+    fireEvent.click(returned);
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: t.dna.tone }).value).toBe(DNA.tone);
   });
 
   it("a voice the list cannot show is kept, not cleared", async () => {
@@ -253,14 +274,43 @@ describe("the channel's DNA card", () => {
     }
   });
 
-  it("a refusal reads as a sentence and the form stays open", async () => {
-    dnaAnswer = () => json({ error: "invalid_character" }, 400);
+  it("keeps a focused Save available for retry after a refusal and sends one request while busy", async () => {
+    let reply: (response: Response) => void = () => {};
+    dnaAnswer = () => new Promise(resolve => { reply = resolve; });
     section();
     fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
-    fireEvent.click(screen.getByRole("button", { name: t.dna.save }));
+    const save = screen.getByRole("button", { name: t.dna.save });
+    save.focus();
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(document.activeElement).toBe(save);
+    expect(save.getAttribute("aria-busy")).toBe("true");
+    expect(posts).toHaveLength(1);
+    await act(async () => reply(await json({ error: "invalid_character" }, 400)));
     expect(await screen.findByText(t.dna.errors.invalid_character)).toBeTruthy();
-    expect(screen.getByRole("button", { name: t.dna.save })).toBeTruthy();
+    expect(document.activeElement).toBe(save);
+    expect(save.getAttribute("aria-disabled")).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
+    dnaAnswer = () => json({ ok: true });
+    fireEvent.click(save);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: t.dna.edit })));
+    expect(posts).toHaveLength(2);
+  });
+
+  it("leaves focus outside the form when an earlier save completes", async () => {
+    let reply: (response: Response) => void = () => {};
+    dnaAnswer = () => new Promise(resolve => { reply = resolve; });
+    section();
+    render(<button type="button">Other control</button>);
+    fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
+    const save = screen.getByRole("button", { name: t.dna.save });
+    save.focus();
+    fireEvent.click(save);
+    const other = screen.getByRole("button", { name: "Other control" });
+    other.focus();
+    await act(async () => reply(await json({ ok: true })));
+    expect(document.activeElement).toBe(other);
+    expect(screen.getByText(t.dna.saved)).toBeTruthy();
   });
 
   it("caps characters at eight", () => {

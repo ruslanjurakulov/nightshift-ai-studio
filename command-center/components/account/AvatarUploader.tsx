@@ -124,9 +124,13 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
 
   const inputRef = useRef<HTMLInputElement>(null);
   const pickRef = useRef<HTMLButtonElement>(null);
+  const cropRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLImageElement>(null);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const working = useRef(false);
+  const choiceVersion = useRef(0);
+  const focusAfterRender = useRef<"crop" | "pick" | null>(null);
 
   // The preview is an object URL for the picked file; it is released as soon as it is not shown.
   useEffect(() => {
@@ -139,21 +143,22 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
     };
   }, [file]);
 
-  // Focus follows the step: into the crop when it opens, back to the button that opened it when it closes.
-  const refocus = useRef(false);
+  // Restore focus after replacing a control, provided the person has left it there.
   useEffect(() => {
-    if (phase === "cropping") viewportRef.current?.focus();
-    else if (phase === "idle" && refocus.current) {
-      refocus.current = false;
-      pickRef.current?.focus();
-    }
+    const next = focusAfterRender.current;
+    focusAfterRender.current = null;
+    if (document.activeElement !== document.body) return;
+    if (phase === "cropping" && next === "crop") viewportRef.current?.focus();
+    else if (phase === "idle" && next === "pick") pickRef.current?.focus();
   }, [phase]);
 
   const leaveCrop = useCallback(() => {
+    choiceVersion.current++;
+    drag.current = null;
+    focusAfterRender.current = cropRef.current?.contains(document.activeElement) ? "pick" : null;
     setFile(null);
     setDims(null);
     setFrame({ cx: 0.5, cy: 0.5, zoom: 1 });
-    refocus.current = true;
     setPhase("idle");
   }, []);
 
@@ -161,15 +166,20 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
     const picked = e.target.files?.[0] ?? null;
     // Allow picking the same file again after a cancel.
     e.target.value = "";
-    if (!picked) return;
+    if (!picked || working.current) return;
+    const choice = ++choiceVersion.current;
+    const origin = document.activeElement;
     setError(null);
     try {
       const info = await inspectAvatarFile(picked);
+      if (choice !== choiceVersion.current) return;
+      focusAfterRender.current = document.activeElement === origin ? "crop" : null;
       setDims({ w: info.width, h: info.height });
       setFrame({ cx: 0.5, cy: 0.5, zoom: 1 });
       setFile(picked);
       setPhase("cropping");
     } catch (err) {
+      if (choice !== choiceVersion.current) return;
       setError(err instanceof AvatarInputError ? err.code : "unreadable");
     }
   }
@@ -178,6 +188,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
 
   const move = useCallback(
     (dxView: number, dyView: number) => {
+      if (working.current) return;
       // dxView / dyView are fractions of the viewport; the square is `side` of the picture wide.
       setFrame((f) => {
         if (!dims) return f;
@@ -190,13 +201,14 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
 
   const zoomTo = useCallback(
     (z: number) => {
+      if (working.current) return;
       setFrame((f) => (dims ? settle({ ...f, zoom: z }, dims.w, dims.h) : f));
     },
     [dims],
   );
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (phase !== "cropping") return;
+    if (phase !== "cropping" || working.current) return;
     const big = e.shiftKey ? 4 : 1;
     switch (e.key) {
       case "ArrowLeft":
@@ -226,7 +238,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (phase !== "cropping" || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (phase !== "cropping" || working.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     e.currentTarget.setPointerCapture?.(e.pointerId);
     e.currentTarget.focus();
@@ -254,7 +266,10 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
   }
 
   async function save() {
-    if (!file || !dims || phase === "saving") return;
+    if (!file || !dims || working.current) return;
+    working.current = true;
+    choiceVersion.current++;
+    drag.current = null;
     setError(null);
     setPhase("saving");
     setBusyKind("save");
@@ -273,12 +288,16 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
       setError(err instanceof AvatarInputError ? err.code : "failed");
       setPhase("cropping");
     } finally {
+      working.current = false;
       setBusyKind(null);
     }
   }
 
-  async function removePhoto() {
-    if (phase === "saving") return;
+  async function removePhoto(e: React.MouseEvent<HTMLButtonElement>) {
+    if (working.current) return;
+    const button = e.currentTarget;
+    working.current = true;
+    choiceVersion.current++;
     setError(null);
     setPhase("saving");
     setBusyKind("remove");
@@ -286,6 +305,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
       const res = await fetch(AVATAR_ENDPOINT, { method: "DELETE" });
       if (!res.ok) throw new AvatarInputError(await codeFromResponse(res));
       if (!(await recordVersion(null))) throw new AvatarInputError("failed");
+      if (document.activeElement === button) focusAfterRender.current = "pick";
       setCurrent(null);
       toast.success(a.removed);
       router.refresh();
@@ -294,6 +314,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
       // A generic failure while removing says "removed", not "saved".
       setError(code === "failed" ? "remove_failed" : code);
     } finally {
+      working.current = false;
       setPhase("idle");
       setBusyKind(null);
     }
@@ -324,13 +345,15 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
               ref={pickRef}
               type="button"
               className="btn-quiet px-5 text-sm"
-              disabled={saving}
-              onClick={() => inputRef.current?.click()}
+              aria-disabled={saving || undefined}
+              onClick={() => {
+                if (!working.current) inputRef.current?.click();
+              }}
             >
               {current ? a.change : a.add}
             </button>
             {current && (
-              <button type="button" className="btn-quiet px-5 text-sm" disabled={saving} onClick={removePhoto}>
+              <button type="button" className="btn-quiet px-5 text-sm" aria-disabled={saving || undefined} onClick={removePhoto}>
                 {busyKind === "remove" ? a.removing : a.remove}
               </button>
             )}
@@ -349,7 +372,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
       {!cropping && <p className="g5-note">{a.hint}</p>}
 
       {cropping && (
-        <div className="flex max-w-[20rem] flex-col gap-3" role="group" aria-label={a.cropTitle}>
+        <div ref={cropRef} className="flex max-w-[20rem] flex-col gap-3" role="group" aria-label={a.cropTitle}>
           {/* Arrow keys and +/- mean nothing on a phone: a coarse pointer gets the touch wording. */}
           <p id={helpId} className="g5-note">
             <span className="[@media(pointer:coarse)]:hidden">{a.cropHelp}</span>
@@ -383,6 +406,7 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
                   if (w > 0 && h > 0) setDims((d) => (d && d.w === w && d.h === h ? d : { w, h }));
                 }}
                 onError={() => {
+                  if (working.current) return;
                   setError("unreadable");
                   leaveCrop();
                 }}
@@ -412,10 +436,17 @@ export function AvatarUploader({ email, version }: { email: string | null; versi
             />
           </div>
           <div className="g5-actions">
-            <button type="button" className="btn-primary px-5 text-sm" disabled={saving} onClick={save}>
+            <button type="button" className="btn-primary px-5 text-sm" aria-disabled={saving || undefined} onClick={save}>
               {saving ? a.saving : a.save}
             </button>
-            <button type="button" className="btn-quiet px-5 text-sm" disabled={saving} onClick={leaveCrop}>
+            <button
+              type="button"
+              className="btn-quiet px-5 text-sm"
+              aria-disabled={saving || undefined}
+              onClick={() => {
+                if (!working.current) leaveCrop();
+              }}
+            >
               {a.cancel}
             </button>
           </div>

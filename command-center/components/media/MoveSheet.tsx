@@ -1,18 +1,18 @@
 "use client";
 
-import { useId, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Check, Folder, FolderMinus, FolderPlus } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { FOLDER_NAME_MAX, cleanFolderName, type FolderError, type MediaFolder } from "@/lib/media-folders";
+import type { FolderResult } from "./folderApi";
 import { LibraryDialog } from "./LibraryDialog";
 import { fileCount } from "./libraryView";
 
 /**
  * "Move to…": where the selected files go — a folder, "No folder", or a new
- * folder made for them. One tap moves them (the database checks every file
- * and the folder, all or nothing); a refusal is said here, in a sentence, and
- * nothing has moved.
+ * folder made for them. If the folder was created but the move failed, retry
+ * the move to that folder.
  *
  * `here` is the folder every selected file is already in (null = all in no
  * folder; undefined = they are in different places): that row is marked and
@@ -23,7 +23,7 @@ export function MoveSheet({
   folders,
   here,
   onMove,
-  onCreateAndMove,
+  onCreateFolder,
   onClose,
   opener,
 }: {
@@ -31,31 +31,58 @@ export function MoveSheet({
   folders: readonly MediaFolder[];
   here: string | null | undefined;
   onMove: (folderId: string | null, name: string | null) => Promise<FolderError | null>;
-  onCreateAndMove: (name: string) => Promise<FolderError | null>;
+  onCreateFolder: (name: string) => Promise<FolderResult<Pick<MediaFolder, "id" | "name">>>;
   onClose: () => void;
   opener?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useI18n();
   const tf = t.media.folders;
+  const inFlight = useRef(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<FolderError | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [created, setCreated] = useState<Pick<MediaFolder, "id" | "name"> | null>(null);
   const first = useRef<HTMLButtonElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const clean = cleanFolderName(name);
   const nameOk = [...clean].length >= 1 && [...clean].length <= FOLDER_NAME_MAX;
 
+  useEffect(() => {
+    if (creating) nameInput.current?.focus();
+  }, [creating]);
+
   async function run(key: string, fn: () => Promise<FolderError | null>) {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(key);
     setError(null);
-    const why = await fn();
-    setBusy(null);
-    if (why) setError(why);
+    try {
+      setError(await fn());
+    } catch {
+      setError("failed");
+    } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
   }
 
+  async function submitNewDestination(): Promise<FolderError | null> {
+    let destination = created;
+    if (!destination) {
+      const result = await onCreateFolder(clean);
+      if (!result.ok) return result.error;
+      destination = result.value;
+      setCreated(destination);
+      setBusy("new");
+    }
+    const error = await onMove(destination.id, destination.name);
+    if (error === "not_found") setCreated(null);
+    return error;
+  }
+
+  const destinations = folders.filter((folder) => folder.id !== created?.id);
   const row = (key: string, on: boolean) =>
     `press flex w-full items-center gap-3 rounded-[var(--ns-r-key)] border px-3.5 py-3 text-left ${
       on
@@ -64,7 +91,8 @@ export function MoveSheet({
     } ${busy === key ? "border-[var(--color-primary)]" : ""}`;
 
   // Focus starts on the first place the files can actually go.
-  const firstKey = here !== null ? "none" : (folders.find((f) => f.id !== here)?.id ?? "new");
+  const firstKey = here !== null ? "none" : (destinations.find((f) => f.id !== here)?.id ?? "new");
+  const submitting = busy === "create" || busy === "new";
 
   return (
     <LibraryDialog
@@ -83,7 +111,9 @@ export function MoveSheet({
           <button
             ref={firstKey === "none" ? first : undefined}
             type="button"
-            disabled={here === null || busy !== null}
+            disabled={here === null}
+            aria-disabled={busy !== null || undefined}
+            aria-busy={busy === "none" || undefined}
             onClick={() => void run("none", () => onMove(null, null))}
             className={row("none", here === null)}
           >
@@ -95,14 +125,16 @@ export function MoveSheet({
             {here === null && <HereMark label={tf.here} />}
           </button>
         </li>
-        {folders.map((f) => {
+        {destinations.map((f) => {
           const on = here === f.id;
           return (
             <li key={f.id}>
               <button
                 ref={firstKey === f.id ? first : undefined}
                 type="button"
-                disabled={on || busy !== null}
+                disabled={on}
+                aria-disabled={busy !== null || undefined}
+                aria-busy={busy === f.id || undefined}
                 onClick={() => void run(f.id, () => onMove(f.id, f.name))}
                 className={row(f.id, on)}
               >
@@ -128,7 +160,7 @@ export function MoveSheet({
             className="flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (nameOk) void run("new", () => onCreateAndMove(clean));
+              if (nameOk) void run(created ? "new" : "create", submitNewDestination);
             }}
           >
             <label htmlFor={inputId} className="t-label">
@@ -147,11 +179,17 @@ export function MoveSheet({
                 autoComplete="off"
                 enterKeyHint="done"
                 placeholder={tf.namePlaceholder}
-                disabled={busy !== null}
+                readOnly={busy !== null || created !== null}
                 className="min-w-0 flex-[1_1_12rem] rounded-[var(--ns-r-key)] border border-[var(--color-border)] bg-[var(--color-panel-2)] px-3 py-2.5 text-base text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus:border-[var(--color-primary)] sm:text-[14px]"
               />
-              <button type="submit" disabled={!nameOk || busy !== null} className="btn-primary shrink-0 text-sm disabled:opacity-40">
-                {busy === "new" ? tf.moving : tf.createAndMove}
+              <button
+                type="submit"
+                disabled={!nameOk}
+                aria-disabled={busy !== null || undefined}
+                aria-busy={submitting || undefined}
+                className="btn-primary shrink-0 text-sm disabled:opacity-40 aria-disabled:opacity-40"
+              >
+                {busy === "create" ? tf.creating : busy === "new" ? tf.moving : created ? tf.retryMove : tf.createAndMove}
               </button>
             </div>
           </form>
@@ -160,11 +198,7 @@ export function MoveSheet({
             ref={firstKey === "new" ? first : undefined}
             type="button"
             disabled={busy !== null}
-            onClick={() => {
-              setCreating(true);
-              // After the input exists.
-              setTimeout(() => nameInput.current?.focus(), 0);
-            }}
+            onClick={() => setCreating(true)}
             className="press flex w-full items-center gap-3 rounded-[var(--ns-r-key)] border border-dashed border-[var(--color-border)] px-3.5 py-3 text-left text-sm font-medium text-[var(--color-fg)] hover:border-[var(--color-primary)]"
           >
             <FolderPlus className="size-5 shrink-0 text-[var(--color-muted)]" aria-hidden />
@@ -172,9 +206,10 @@ export function MoveSheet({
           </button>
         )}
         {error && (
-          <p role="alert" className="m-0 mt-3 text-sm text-[var(--color-fail)]">
-            {tf.errors[error]}
-          </p>
+          <div role="alert" className="mt-3 text-sm">
+            {created && <p className="m-0 text-[var(--color-fg)]">{fmt(tf.created, { name: created.name })}</p>}
+            <p className="m-0 text-[var(--color-fail)]">{tf.errors[error]}</p>
+          </div>
         )}
       </div>
     </LibraryDialog>

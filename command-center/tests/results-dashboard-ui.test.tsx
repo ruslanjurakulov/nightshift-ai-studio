@@ -6,7 +6,7 @@
  * switch that is not reachable from the keyboard, a control with no name, and any request other than the one /api/results read.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { en } from "../lib/i18n/en";
 import type { ResultsPayload } from "../lib/resultsDashboard/payload";
 
@@ -52,7 +52,7 @@ function payload(over: Partial<ResultsPayload> = {}): ResultsPayload {
     ],
     kpis: { videos: 2, measured: 1, noData: 0, views: fig(1200, 1, 2), watchHours: fig(2.5, 1, 2), likes: fig(10, 1, 2), comments: fig(2, 1, 2), avgViewSeconds: fig(125, 1, 2) },
     // newest first, as the server sends them
-    videos: [videoRow("vidA0000002", { reading: null, publishedAt: "2026-10-24T10:00:00.000Z" }), videoRow("vidA0000001")] as ResultsPayload["videos"],
+    videos: [videoRow("vidA0000002", { channelId: "chanA2", reading: null, publishedAt: "2026-10-24T10:00:00.000Z" }), videoRow("vidA0000001")] as ResultsPayload["videos"],
     history: [
       { key: "up:vidA0000001", kind: "upload", platform: "youtube", target: "Alpha", videoId: "vidA0000001", videoTitle: "Title vidA0000001", at: "2026-10-22T10:00:00.000Z", status: "uploaded", privacy: "private", reason: null, url: null },
       { key: "rq:1", kind: "request", platform: "instagram", target: "@alpha_ig", videoId: "vidA0000001", videoTitle: "Title vidA0000001", at: "2026-10-23T10:00:00.000Z", status: "failed", privacy: null, reason: "token_expired", url: null },
@@ -67,7 +67,7 @@ function payload(over: Partial<ResultsPayload> = {}): ResultsPayload {
 
 const fetchMock = vi.fn();
 const ok = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: async () => body });
-const mountDashboard = (initial: string | null = null) => render(<ResultsDashboard initialChannel={initial} videosHref="/alpha/videos" channelsHref="/alpha/channels" />);
+const mountDashboard = (initial: string | null = null) => render(<ResultsDashboard initialChannel={initial} videoPaths={{ chanA1: "/alpha/videos", chanA2: "/beta-history/videos" }} channelsHref="/alpha/channels" />);
 const urls = () => fetchMock.mock.calls.map((c) => String(c[0]));
 
 beforeEach(() => {
@@ -183,6 +183,7 @@ describe("the figures", () => {
     await screen.findByLabelText(r.kpisLabel);
     const details = screen.getByRole("link", { name: "Details of Title vidA0000001" });
     expect(details.getAttribute("href")).toBe("/alpha/videos/vidA0000001");
+    expect(screen.getByRole("link", { name: "Details of Title vidA0000002" }).getAttribute("href")).toBe("/beta-history/videos/vidA0000002");
     const yt = screen.getByRole("link", { name: "Watch on YouTube: Title vidA0000001" });
     expect(yt.getAttribute("href")).toBe("https://www.youtube.com/watch?v=vidA0000001");
     expect(yt.getAttribute("rel")).toContain("noopener");
@@ -326,6 +327,26 @@ describe("history and platforms", () => {
 });
 
 describe("controls", () => {
+  it("discards a previous channel response whose body finishes after the new channel has loaded", async () => {
+    let finishOld!: (value: ResultsPayload) => void;
+    const delayedBody = new Promise<ResultsPayload>((resolve) => { finishOld = resolve; });
+    const readOld = vi.fn(() => delayedBody);
+    fetchMock.mockImplementationOnce(() => ok(payload()))
+      .mockImplementationOnce(() => Promise.resolve({ ok: true, status: 200, json: readOld }))
+      .mockImplementationOnce(() => ok(payload({ selected: "chanA2", videos: [videoRow("current-channel")] as ResultsPayload["videos"] })));
+    mountDashboard();
+    await screen.findByLabelText(r.kpisLabel);
+    const select = screen.getByLabelText(r.channelLabel);
+    fireEvent.change(select, { target: { value: "chanA1" } });
+    await waitFor(() => expect(readOld).toHaveBeenCalledOnce());
+    expect(screen.queryByLabelText(r.kpisLabel)).toBeNull();
+    fireEvent.change(select, { target: { value: "chanA2" } });
+    await screen.findByRole("rowheader", { name: /current-channel/ });
+    await act(async () => finishOld(payload({ selected: "chanA1" })));
+    expect(screen.getByRole("rowheader", { name: /current-channel/ })).toBeTruthy();
+    expect(screen.queryByRole("rowheader", { name: /vidA0000001/ })).toBeNull();
+  });
+
   it("changing the channel reads that channel, and the period reads that period, and nothing else is fetched", async () => {
     fetchMock.mockImplementation(() => ok(payload()));
     mountDashboard();

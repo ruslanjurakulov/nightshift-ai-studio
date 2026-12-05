@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * The marketing pages' second pass (docs/design/SITE_KREA.md) keeps four
+ * The marketing pages' second pass (docs/design/SITE_LEADER_B.md) keeps four
  * promises in its stylesheet, pinned here so a later edit cannot quietly break
  * them: nothing moves unless the visitor allows motion, the stage's text stays
  * readable on the stage, controls keep their 44px, and the whole sheet stays

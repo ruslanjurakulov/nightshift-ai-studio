@@ -12,7 +12,6 @@ import type { Amount } from "@/lib/owner-analytics/money";
 import { financeSeries } from "@/lib/owner-console/finance";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { loadOwnerFacts } from "../_facts";
 
@@ -33,7 +32,7 @@ export default async function OwnerConsoleRevenue({ searchParams }: { searchPara
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/revenue")} retryHref="/owner/revenue" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/revenue" range={range} />
       </OwnerPage>
     );
   }

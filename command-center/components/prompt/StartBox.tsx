@@ -80,6 +80,7 @@ export function StartBox({
   aiReader = AI_READER_READY,
   available,
   channel,
+  canSetUpChannel,
   fillHere,
 }: {
   /** The server's flag (lib/brain/flag.ts aiChatOpenFor) let this workspace into Nightshift AI. */
@@ -90,6 +91,8 @@ export function StartBox({
   available: StartAvailable;
   /** The channel a channel video is for; null = none connected and verified (the key then leads to connecting one). */
   channel: StartChannel | null;
+  /** Home knows whether this role may set up a channel. */
+  canSetUpChannel?: boolean;
   /** On the Studio start: fill this page's own box for the kind rather than loading the page again. */
   fillHere?: (words: string, kind: CreateKind) => void;
 }) {
@@ -116,10 +119,10 @@ export function StartBox({
   const [refused, setRefused] = useState(false);
 
   const choice = { tab, agent: agentOn, agentOpen, aiReader, format, kind };
-  const route = startRoute(choice, words, { path, channel: channel?.slug ?? null, language: defaultLanguage(locale) });
+  const route = startRoute(choice, words, { path, channel: channel?.slug ?? null, canSetUpChannel, language: defaultLanguage(locale) });
   const viaAgent = tab === "create" && agentOn && agentOk;
-  const mode: "edit" | "agent" | "channel" | "connect" | "create" =
-    tab === "edit" ? "edit" : viaAgent ? "agent" : route.via === "connect" ? "connect" : route.via === "topic" ? "channel" : "create";
+  const needsChannel = route.via === "connect" || route.via === "channels";
+  const mode = tab === "edit" ? "edit" : viaAgent ? "agent" : needsChannel ? route.via : route.via === "topic" ? "channel" : "create";
   const cut = mode === "channel" && topicCut(words);
   const max = wordsLimit(tab);
   // Typed on the create tab, then switched to edit: the field cannot take them back, so the cut is said before the press.
@@ -323,23 +326,20 @@ export function StartBox({
   const placeholder =
     mode === "edit"
       ? s.placeholder.edit
-      : mode === "connect"
-        ? s.placeholder.connect
+      : mode === "connect" || mode === "channels"
+        ? s.placeholder[mode]
         : format === "channel"
           ? s.placeholder.channel
           : mode === "agent"
             ? s.placeholder[format]
             : s.placeholder[kind];
-  const submit =
-    mode === "edit" ? s.submit.edit : mode === "agent" ? s.submit.agent : mode === "connect" ? s.submit.connect : mode === "channel" ? s.submit.channel : s.submit.create;
+  const submit = s.submit[mode];
   const note =
     mode === "channel" && channel
       ? fmt(s.note.channel, { channel: channel.name })
-      : mode === "connect"
-        ? s.note.connect
-        : mode === "create" && fillHere
-          ? s.note.here
-          : s.note[mode === "channel" ? "create" : mode];
+      : mode === "create" && fillHere
+        ? s.note.here
+        : s.note[mode === "channel" ? "create" : mode];
 
   const after = (
     <>
@@ -379,7 +379,7 @@ export function StartBox({
         max={max}
         busy={leaving}
         onBack={() => setLeaving(false)}
-        allowEmpty={mode === "connect"}
+        allowEmpty={needsChannel}
         rows={3}
         liveAtLimit
         cls="sb"

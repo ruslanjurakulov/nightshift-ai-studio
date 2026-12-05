@@ -38,12 +38,14 @@ export function DrillChart({
         wholeNumbers={unit === "count"}
         title={title}
         format={format}
-        labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide }}
+        labels={{ unknown: d.unknown, projection: d.projection, noData: d.noData, show: d.legendShow, hide: d.legendHide, navigation: d.chartNavigation, noVisibleSeries: d.chartNoVisibleSeries }}
         onSelectX={tableId ? (x) => {
           const row = document.getElementById(`${tableId}-${x}`);
           if (!row) return;
           document.querySelectorAll(`#${CSS.escape(tableId)} tr[data-focus]`).forEach((r) => r.removeAttribute("data-focus"));
           row.setAttribute("data-focus", "");
+          row.tabIndex = -1;
+          row.focus({ preventScroll: true });
           const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
           row.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
         } : undefined}

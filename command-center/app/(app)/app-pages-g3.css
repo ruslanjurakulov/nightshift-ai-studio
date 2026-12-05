@@ -19,13 +19,6 @@
 .g3-danger { border-color: color-mix(in srgb, var(--color-fail) 55%, var(--ns-rule-strong)); color: var(--color-fail); }
 .g3-danger:hover { border-color: var(--color-fail); background: color-mix(in srgb, var(--color-fail) 10%, transparent); color: var(--color-fail); }
 
-/* ── Figures: a ledger strip of counts, ruled, no boxes ────────────────────── */
-.g3-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--ns-rule); }
-@media (min-width: 720px) { .g3-figures { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.g3-figures > * { border-top: 0 !important; padding: 20px 20px 4px 0; min-width: 0; }
-@media (min-width: 720px) { .g3-figures > * + * { padding-left: 24px; border-left: 1px solid var(--ns-rule); } }
-.g3-figures .t-figure { font-size: clamp(2rem, 1.5rem + 1.8vw, 2.75rem); line-height: 1; letter-spacing: -0.02em; }
-
 /* ── Pipeline: lanes with a rundown of stages ──────────────────────────────── */
 .g3-lanes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .g3-lane { display: flex; flex-direction: column; gap: 16px; padding: 24px 0; border-top: 1px solid var(--ns-rule); }
@@ -73,27 +66,9 @@
   .g3-pass-count { margin-left: 0; flex-basis: 100%; padding-left: 26px; }
 }
 
-/* ── Tables that turn into readable lists on a phone ───────────────────────── */
-.g3-table { width: 100%; border-collapse: collapse; font-size: var(--ns-t-ui); }
-.g3-table thead th { padding: 0 12px 10px 0; text-align: left; font-size: var(--ns-t-label); font-weight: 500; color: var(--color-muted); border-bottom: 1px solid var(--ns-rule-strong); white-space: nowrap; }
-.g3-table tbody tr { border-bottom: 1px solid var(--ns-rule); transition: background-color var(--ns-dur-1) var(--ns-ease); }
-.g3-table tbody tr:hover { background: var(--ns-act-soft); }
-.g3-table td { padding: 14px 12px 14px 0; vertical-align: top; }
-.g3-table td:last-child, .g3-table th:last-child { padding-right: 0; }
-@media (max-width: 899px) {
-  .g3-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .g3-table, .g3-table tbody { display: block; }
-  .g3-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 18px 0; }
-  .g3-table td { display: block; padding: 0; min-width: 0; }
-  .g3-table td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: var(--ns-t-label); color: var(--color-muted); }
-  .g3-table td.g3-cell-main { grid-column: 1 / -1; }
-  .g3-table td.g3-cell-main::before, .g3-table td.g3-cell-status::before { display: none; }
-  .g3-table td.g3-cell-status { grid-column: 1 / -1; }
-}
-
 /* ── Approvals: the requests are the desk; the switch and the form are ruled ─ */
 .g3-req { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; }
-.g3-switch[role="switch"][aria-checked="true"] { box-shadow: inset 0 -2px 0 var(--ns-amber); color: var(--color-fg); }
+.g3-switch[role="switch"][aria-checked="true"] { box-shadow: inset 0 -2px 0 var(--ds-focus); color: var(--color-fg); }
 .g3-asks { list-style: none; margin: 0; padding: 0; }
 .g3-ask {
   display: grid;
@@ -188,7 +163,7 @@
 .g3-pick-input { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); opacity: 0; }
 .g3-pick:has(.g3-pick-input:focus-visible) { outline: 3px solid var(--ns-focus); outline-offset: -3px; }
 .g3-picker .ns-frame:hover .ns-frame-media { outline: 2px solid color-mix(in srgb, var(--ns-act) 70%, transparent); outline-offset: -2px; }
-.g3-picker .ns-frame[data-selected="true"]:hover .ns-frame-media { outline-color: var(--ns-amber); }
+.g3-picker .ns-frame[data-selected="true"]:hover .ns-frame-media { outline-color: var(--ds-focus); }
 .g3-projects { list-style: none; margin: 0; padding: 0; }
 .g3-project { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 64px; padding: 14px 0; border-top: 1px solid var(--ns-rule); transition: background-color var(--ns-dur-1) var(--ns-ease); }
 .g3-projects > li:first-child .g3-project { border-top: 0; }
@@ -251,7 +226,7 @@
   transition: background-color var(--ns-dur-1) var(--ns-ease);
 }
 .g3-tm-event:hover { background: var(--ns-act-soft); }
-.g3-tm-event[aria-pressed="true"] { background: var(--ns-act-soft); box-shadow: inset 3px 0 0 var(--ns-act); }
+.g3-tm-event[aria-pressed="true"] { background: var(--ds-select-soft); box-shadow: inset 3px 0 0 var(--ds-focus); }
 .g3-tm-time { color: var(--color-muted); font-size: 13px; }
 .g3-tm-agent { color: var(--ns-act-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g3-tm-name { min-width: 0; overflow-wrap: anywhere; }
@@ -326,6 +301,10 @@
 .g3-pal-row[data-active="true"] { background: var(--ns-act-soft); }
 .g3-pal-row[data-active="true"]::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 3px; border-radius: 0 3px 3px 0; background: var(--ns-act); }
 .g3-pal-sub { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ns-t-ui); color: var(--color-muted); }
+.g3-pal-options { list-style: none; margin: 0; padding: 0; }
+.g3-pal-options .g3-pal-row { cursor: pointer; }
+.g3-pal-label { min-width: 0; overflow-wrap: anywhere; }
+.g3-pal-options .g3-pal-sub { white-space: normal; overflow-wrap: anywhere; }
 .g3-pal-empty { padding: 28px 14px; text-align: center; font-size: var(--ns-t-ui); color: var(--color-muted); }
 .g3-pal-foot { padding: 10px 20px; border-top: 1px solid var(--ns-rule); font-size: var(--ns-t-label); color: var(--color-muted); }
 .g3-kbd { flex: none; padding: 3px 10px; border-radius: 6px; background: var(--ns-key); box-shadow: inset 0 0 0 1px var(--ns-rule-strong), 0 1px 0 var(--ns-rule-strong); font-size: var(--ns-t-label); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--color-fg); }
@@ -335,6 +314,35 @@
   .g3-pal-sub { max-width: 100%; flex-basis: 100%; white-space: normal; }
 }
 .g3-pal .sheet-close { width: 2.75rem; height: 2.75rem; }
+
+@media (max-height: 500px) {
+  .app-shell:not(:has([data-studio-bar])) > .g3-pal-scrim {
+    padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal.sheet-enter {
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    animation-name: scrim-in;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) :is(.g3-pal-head, .g3-pal-foot) {
+    flex-shrink: 0;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-pal-list {
+    min-height: 0;
+    overscroll-behavior: contain;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar]))) .g3-help.sheet-enter {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
 
 /* Filter chips wrap on a phone too, so every one is whole. */
 .g3-chips { flex-wrap: wrap; overflow: visible; }

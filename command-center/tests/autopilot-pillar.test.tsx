@@ -7,7 +7,7 @@
  * - a stage's cost line claiming a measurement the cost ledger does not record, or a price the backend did not publish;
  * - the composer starting, pricing or fetching anything, or throwing away what the visitor typed;
  * - the page losing its one h1, its control section, its FAQ structured data, or growing an hreflang it cannot back;
- * - a competitor named in the copy (docs/research/competitors.md), or a language missing a string.
+ * - a competitor named in the copy (the owner's rule for public copy), or a language missing a string.
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";

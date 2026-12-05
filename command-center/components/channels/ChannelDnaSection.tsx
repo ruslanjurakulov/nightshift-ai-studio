@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Dna } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -78,14 +78,31 @@ export function ChannelDnaSection({
   const [, startTransition] = useTransition();
   const uid = useId();
   const [editing, setEditing] = useState(false);
-  // "Choose another narrator voice" opens the editor on the voice field itself, so the fix is one press away.
-  const focusVoice = useRef(false);
-  useEffect(() => {
-    if (!editing || !focusVoice.current) return;
-    focusVoice.current = false;
-    document.getElementById(`${uid}-voice`)?.focus();
-  }, [editing, uid]);
   const [state, setState] = useState<{ kind: "idle" | "saving" | "saved" } | { kind: "error"; code: DnaError }>({ kind: "idle" });
+  const formRef = useRef<HTMLFormElement>(null);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  // "voice": "Choose another narrator voice" opens the editor on the voice field itself, so the fix is one press away.
+  const focusAfterRender = useRef<"form" | "edit" | "voice" | null>(null);
+
+  useLayoutEffect(() => {
+    const next = focusAfterRender.current;
+    focusAfterRender.current = null;
+    if (!next) return;
+    const target = next === "edit"
+      ? editRef.current
+      : next === "voice"
+        ? document.getElementById(`${uid}-voice`)
+        : formRef.current?.querySelector<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }, [editing]);
+
+  useLayoutEffect(() => {
+    if (state.kind === "error" && document.activeElement === saveRef.current) {
+      saveRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    }
+  }, [state.kind]);
 
   const [kit, setKit] = useState<string | null>(dna.styleKitId);
   const [chars, setChars] = useState<string[]>(dna.characterIds);
@@ -127,6 +144,7 @@ export function ChannelDnaSection({
 
   async function save() {
     if (state.kind === "saving") return;
+    const form = formRef.current;
     setState({ kind: "saving" });
     try {
       const res = await fetch("/api/channels/dna", {
@@ -149,6 +167,8 @@ export function ChannelDnaSection({
         setState({ kind: "error", code: isDnaError(body.error) ? body.error : "failed" });
         return;
       }
+      // Only return focus when the form that is closing still owns it.
+      focusAfterRender.current = form === formRef.current && form?.contains(document.activeElement) ? "edit" : null;
       setState({ kind: "saved" });
       setEditing(false);
       startTransition(() => router.refresh());
@@ -182,8 +202,10 @@ export function ChannelDnaSection({
         </h3>
         {available && !failed && canEdit && !editing && (
           <button
+            ref={editRef}
             type="button"
             onClick={() => {
+              focusAfterRender.current = "form";
               reset();
               setState({ kind: "idle" });
               setEditing(true);
@@ -216,7 +238,7 @@ export function ChannelDnaSection({
                 onClick={() => {
                   reset();
                   setState({ kind: "idle" });
-                  focusVoice.current = true;
+                  focusAfterRender.current = "voice";
                   setEditing(true);
                 }}
               >
@@ -259,6 +281,7 @@ export function ChannelDnaSection({
         </>
       ) : (
         <form
+          ref={formRef}
           className="flex flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault();
@@ -416,16 +439,18 @@ export function ChannelDnaSection({
 
           <div className="flex flex-wrap items-center gap-3">
             <button
+              ref={saveRef}
               type="submit"
-              disabled={state.kind === "saving"}
-              aria-busy={state.kind === "saving"}
-              className="btn-quiet g2-save disabled:opacity-50"
+              aria-disabled={state.kind === "saving" || undefined}
+              aria-busy={state.kind === "saving" || undefined}
+              className="btn-quiet g2-save aria-disabled:opacity-50"
             >
               {state.kind === "saving" ? t.dna.saving : t.dna.save}
             </button>
             <button
               type="button"
               onClick={() => {
+                focusAfterRender.current = "edit";
                 setEditing(false);
                 setState({ kind: "idle" });
               }}

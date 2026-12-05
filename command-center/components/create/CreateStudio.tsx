@@ -9,6 +9,7 @@ import type { QueueJob, RunBackend } from "@/lib/runBackend";
 import { AttemptsFullError, createAttempt } from "@/lib/create-attempt";
 import { formatCredits, isCreditExempt } from "@/lib/credits";
 import { fmt } from "@/lib/i18n";
+import { LOCALES } from "@/lib/i18n/core";
 import { readRunAnswer, unsureRunAnswer } from "@/lib/run-answer";
 import { clearDraft, draftStore, readDraft, writeDraft, type DraftScope } from "@/lib/create-draft";
 import { ExtraOffLink } from "@/components/usage/ExtraOffLink";
@@ -28,6 +29,9 @@ import { StatusLamp } from "@/components/ui/StatusLamp";
 import { Check, ChevronDown } from "lucide-react";
 import { brainSessionFromUrl, recordRunHandoff } from "@/lib/brain/handoff";
 import "@/components/create/flow.css";
+
+// The language switcher's own name for Uzbek (with the okina, U+02BB), so one screen never names it two ways.
+const UZBEK_LABEL = LOCALES.find((l) => l.code === "uz")?.label ?? "Oʻzbek";
 
 const CUSTOM_VOICE = "__custom__";
 
@@ -730,7 +734,7 @@ export function CreateStudio({
               <span>{t.agents.runLangLabel}</span>
               <select value={language} onChange={(e) => setLanguage(e.target.value)} className={selectClass}>
                 <option value="">{t.agents.runOptChannel}</option>
-                <option value="Uzbek">O&apos;zbek</option>
+                <option value="Uzbek">{UZBEK_LABEL}</option>
                 <option value="English">English</option>
                 <option value="Arabic">العربية</option>
                 <option value="Russian">Русский</option>
