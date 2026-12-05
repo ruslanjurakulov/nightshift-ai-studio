@@ -60,12 +60,19 @@ if (prices.size === 0) {
   console.error("paddle-webhook: no PADDLE_PRICE_* is set to a valid price id — purchases cannot be credited");
 }
 
-// Said once at boot, by name and count only.
-if (mode === "unknown") console.error("paddle-webhook: PADDLE_WEBHOOK_ENV is not production or sandbox — nothing is granted until it is set; refunds still land");
-if (mode === "sandbox") console.error(`paddle-webhook: SANDBOX — only the ${testOrgs.size} organization(s) in PADDLE_TEST_ORG_IDS are credited`);
+// Said once at boot, by name and count only. The accepted words are spelled out because Dodo's word for production
+// ("live") is a natural slip here and would otherwise read only as "not set".
+if (mode === "unknown") {
+  console.error(
+    "paddle-webhook: PADDLE_WEBHOOK_ENV must be exactly `production` or `sandbox` (not `live`, not empty) — nothing is granted until it is; refunds still land",
+  );
+}
+// The normal state of a sandbox deployment: a warning, not an error.
+if (mode === "sandbox") console.warn(`paddle-webhook: SANDBOX — only the ${testOrgs.size} organization(s) in PADDLE_TEST_ORG_IDS are credited`);
 // A typo in a test workspace's uuid would otherwise surface only as that workspace's purchase being refused for good
-// (sandbox answers `rejected`, which Paddle does not redeliver), so the skip is said at boot, as a count.
-const listedTokens = new Set((env("PADDLE_TEST_ORG_IDS") ?? "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)).size;
+// (sandbox answers `rejected`, which Paddle does not redeliver), so the skip is said at boot, as a count. An entry that
+// fails to parse counts once per uuid inside it, so "A;B" (a semicolon is not a separator) is two lost workspaces, not one.
+const listedTokens = [...new Set((env("PADDLE_TEST_ORG_IDS") ?? "").split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))].reduce((n, x) => n + (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x) ? 1 : Math.max(1, (x.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? []).length)), 0);
 if (mode === "sandbox" && listedTokens > testOrgs.size) {
   console.error(`paddle-webhook: ${listedTokens - testOrgs.size} entr(y/ies) in PADDLE_TEST_ORG_IDS are not organization uuids and were skipped`);
 }
