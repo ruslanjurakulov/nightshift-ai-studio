@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { localeHref } from "@/lib/i18n/locale-path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ReactElement, type ReactNode } from "react";
@@ -310,7 +311,7 @@ describe.each(LOCALES.map((l) => l.code))("/solutions/youtube-channels in %s", (
     expect(howTo.inLanguage).toBe(locale);
   }, 60_000);
 
-  it("has its own title and description, a self-referencing canonical, and no hreflang (one URL serves every language)", async () => {
+  it("has its own title and description, its own language's canonical, and the en/ru/uz/x-default hreflang set", async () => {
     vi.stubEnv("APP_ORIGIN", "https://nightshift.example");
     try {
       dict.locale = locale;
@@ -321,8 +322,13 @@ describe.each(LOCALES.map((l) => l.code))("/solutions/youtube-channels in %s", (
       expect(m.description).toBe(p.meta.description);
       expect(m.description.length).toBeGreaterThanOrEqual(40);
       expect(m.description.length).toBeLessThanOrEqual(160);
-      expect(m.alternates?.canonical).toBe("/solutions/youtube-channels");
-      expect(m.alternates).not.toHaveProperty("languages");
+      expect(m.alternates?.canonical).toBe(localeHref(locale, "/solutions/youtube-channels"));
+      expect(m.alternates?.languages).toEqual({
+        en: "/solutions/youtube-channels",
+        ru: "/ru/solutions/youtube-channels",
+        uz: "/uz/solutions/youtube-channels",
+        "x-default": "/solutions/youtube-channels",
+      });
     } finally {
       vi.unstubAllEnvs();
     }
