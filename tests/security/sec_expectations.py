@@ -957,3 +957,9 @@ FUNCTIONS.update({
     # Finding (b): the pictures a film is queued with, read by the films_ref_snapshot trigger (trigger functions are not listed).
     "film_ref_snapshot": SERVICE,
 })
+
+# Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
+# tests/security/sec_geo_claim_carry_0266.py
+import sec_geo_claim_carry_0266  # noqa: E402
+
+sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)

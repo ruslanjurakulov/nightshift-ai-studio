@@ -813,6 +813,47 @@ class RegisterFailure(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+    def _refused_ticket(self, reject_works: bool):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        staging, media = tmp / "s", tmp / "m"
+        staging.mkdir()
+        media.mkdir()
+        store = FakeStore()
+
+        def refused(**_kw):
+            raise ml.MediaStoreRefused("register_asset", "invalid_service_key", 401)
+
+        store.register = refused
+        if not reject_works:
+            def no_reject(*_a):
+                raise ml.MediaStoreRefused("reject_media_upload", "invalid_service_key", 401)
+            store.reject = no_reject
+        tid = str(uuid.uuid4())
+        data = b"WEBVTT\n\n00:00.000 --> 00:01.000\nhi\n"
+        ml.staged_path(staging, tid).write_bytes(data)
+        t = {"id": tid, "declared_mime": "text/vtt", "original_name": "a.vtt", "declared_bytes": len(data)}
+        with self.assertLogs("modules.media_library", "ERROR") as logs:
+            out = ml.process_ticket(t, store=store, staging_root=staging, media_root=media, worker_id="w",
+                                    tools=ml.Tools("ffprobe", "ffmpeg"))
+        self.assertEqual([p for p in media.rglob("*") if p.is_file()], [], "no orphaned files")
+        return out, store, staging, tid, "\n".join(logs.output)
+
+    def test_a_refused_register_is_rejected_with_its_remedy_not_retried_forever(self):
+        # Before: wrapped as StoreUnavailable, so "retry" on every poll with the code and the remedy lost (rule 6).
+        out, store, staging, tid, said = self._refused_ticket(reject_works=True)
+        self.assertEqual(out, "rejected")
+        self.assertEqual(store.rejected, [(tid, "worker_error")])
+        self.assertIn("invalid_service_key", said)
+        self.assertIn(ml._STORE_REMEDIES["invalid_service_key"], said)
+
+    def test_a_refused_key_that_cannot_record_the_rejection_keeps_the_upload(self):
+        # The same wrong key refuses the rejection too: the member's file must survive a configuration error.
+        out, _store, staging, tid, _said = self._refused_ticket(reject_works=False)
+        self.assertEqual(out, "refused")
+        self.assertTrue(ml.staged_path(staging, tid).exists())
+
+
 class Housekeeping(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

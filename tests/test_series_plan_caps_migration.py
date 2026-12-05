@@ -210,6 +210,8 @@ class Numbering(unittest.TestCase):
         # 0258 adds a Film setting and workspace creation trigger.
         # 0259/0260 scope creative video edits to a saved interval and clip.
         # 0261 adds a read-only Brain lookup without changing these migrations.
+        # 0266 (a film take and a workflow step carry their start's country: one closed table, three internal functions, and five
+        # bodies of 0198, 0215, 0226 and 0230 replaced) was reviewed the same way: it names nothing these pin.
         # 0262 installs the pg_cron extension (the live project's enable_pg_cron step) and touches no object pinned here.
         # 0277 replaces 0235's four-argument film_check_model (Film refuses ByteDance models) and touches no object pinned here.
         # 0263 replaces only 0106's owner_provider_spend (a failed call adds no units), and names nothing of 0127's.
@@ -218,7 +220,7 @@ class Numbering(unittest.TestCase):
         # names nothing these pin.
         # 0286 adds the second-factor check to the owner analytics reads of 0182, 0184 and 0185 and touches no object pinned here.
         # 0268 guards media delivery in finish_creative_job and changes none of the objects this test pins.
-        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0277", "0265", "0263", "0264", "0286", "0268")
+        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0263", "0264", "0265", "0266", "0277", "0286", "0268")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.
