@@ -215,3 +215,29 @@ def test_the_migration_replays_and_the_rollback_takes_it_out_and_replays(conn):
         assert _snapshot(su) == applied
     with as_superuser(conn, commit=False) as su:                       # nothing of the above survived the transaction
         assert _snapshot(su) == applied
+
+
+def test_neither_the_migration_nor_the_rollback_overwrites_a_body_some_later_change_wrote(conn):
+    """The REPLACES guard (house convention since 0264): a create_channel that is neither 0114's nor 0279's is refused with
+    its md5 and a named remedy, and nothing is written, by the migration and by the rollback alike."""
+    rollback = ROLLBACK.read_text(encoding="utf-8")
+    body = "\n".join(ln for ln in rollback.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    with as_superuser(conn, commit=False) as su:
+        applied = _snapshot(su)
+        live = su.value("select pg_get_functiondef(%s::regprocedure)", [SIG])
+        # A later migration's edit, simulated: one harmless statement added to the live body.
+        su.conn.execute(live.replace("begin\n", "begin\n  perform 1;\n", 1))
+        drifted = su.value("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = %s::regprocedure", [SIG])
+        assert drifted not in ("e40317157a054c8ae467a33772d6add6", "76242be426c0ffadad2710fda9709e46")
+        for text, says in ((MIGRATION.read_text(encoding="utf-8"), "0279 found a create_channel() that is neither 0114's body nor 0279's"),
+                           (body, "rollback 0279: create_channel is neither 0279's body nor 0114's")):
+            try:
+                with su.conn.transaction():
+                    su.conn.execute(text)
+            except psycopg.Error as e:
+                assert e.sqlstate == "P0001" and says in e.diag.message_primary and drifted in e.diag.message_primary, e.diag.message_primary
+            else:
+                raise AssertionError("an unexpected create_channel body was overwritten")
+            assert su.value("select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc where oid = %s::regprocedure", [SIG]) == drifted
+    with as_superuser(conn, commit=False) as su:
+        assert _snapshot(su) == applied

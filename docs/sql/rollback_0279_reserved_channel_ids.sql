@@ -11,15 +11,26 @@
 --      it finds a channel that already has a reserved id). A short ACCESS EXCLUSIVE lock on public.channels.
 --   3. Drops is_reserved_channel_id(text) (nothing else calls it once 1 and 2 are done).
 --
--- CHECK BEFORE YOU RUN IT: this file puts create_channel back to the text it had before 0279. If a later migration has
--- redefined it, running this would silently undo that later change. Compare first:
+-- REFUSES an unexpected body: this file puts create_channel back to 0114's text (md5 e40317157a054c8ae467a33772d6add6, white space folded). It
+-- runs only when the live body is 0279's (md5 76242be426c0ffadad2710fda9709e46) or already 0114's (a replay); a body any later migration
+-- wrote is refused with its md5, because replacing it would silently undo that change. Read it first:
 --     select pg_get_functiondef('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)'::regprocedure);
--- The only difference from this file's text should be the block marked 0279.
 --
 -- tests/security/test_sec_reserved_channel_ids_0279.py applies this file to a lab database and re-applies 0279.
 
 begin;
 set local lock_timeout = '5s';
+
+do $$
+declare
+  h text;
+begin
+  select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p
+   where p.oid = to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)');
+  if h is null or h <> all (array['76242be426c0ffadad2710fda9709e46', 'e40317157a054c8ae467a33772d6add6']) then
+    raise exception 'rollback 0279: create_channel is neither 0279''s body nor 0114''s (md5 %): a later migration changed it; read it first', h;
+  end if;
+end $$;
 
 -- 0114's body.
 create or replace function public.create_channel(
@@ -120,6 +131,10 @@ begin
      or position('reserved_channel_id' in pg_get_functiondef(
           'public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)'::regprocedure)) > 0 then
     raise exception 'rollback 0279 end state: an 0279 object is still there';
+  end if;
+  if (select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p
+       where p.oid = to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)')) is distinct from 'e40317157a054c8ae467a33772d6add6' then
+    raise exception 'rollback 0279 end state: create_channel is not 0114''s body';
   end if;
 end $$;
 

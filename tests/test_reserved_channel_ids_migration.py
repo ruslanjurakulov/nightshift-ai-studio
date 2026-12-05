@@ -155,5 +155,49 @@ class RollbackPutsBack0114(unittest.TestCase):
         self.assertRegex(ROLLBACK, r"(?m)^commit;$")
 
 
+#: md5 of create_channel's prosrc with white space runs folded, the way the guards read it (measured in a lab database with
+#: every migration through 0278 applied, then with 0279).
+MD5_0114 = "e40317157a054c8ae467a33772d6add6"
+MD5_0279 = "76242be426c0ffadad2710fda9709e46"
+FOLD = "md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g'))"
+
+
+class ReplacesOnlyTheExpectedBody(unittest.TestCase):
+    """The house convention since 0264: name the md5 of the body replaced, and refuse any other (the 0064/0103 lesson)."""
+
+    def test_the_header_names_both_md5s_and_the_verify_query(self):
+        self.assertIn(f"create_channel     0114 {MD5_0114} -> 0279 {MD5_0279}", SQL)
+        self.assertIn(f"in ('{MD5_0114}', '{MD5_0279}') as create_channel_is_0114s_or_0279s", SQL)
+
+    def test_the_guard_runs_before_the_body_is_replaced_and_accepts_only_0114s_or_its_own(self):
+        guard = f"if h is null or h <> all (array['{MD5_0114}', '{MD5_0279}']) then"
+        self.assertIn(FOLD, CODE)
+        self.assertIn(guard, CODE)
+        self.assertIn("0279 found a create_channel() that is neither 0114''s body nor 0279''s (md5 %)", CODE)
+        self.assertLess(CODE.index(guard), CODE.index("create or replace function public.create_channel"))
+
+    def test_the_end_state_names_the_new_md5(self):
+        self.assertIn(f"if got is null or got <> '{MD5_0279}' then", CODE)
+        self.assertLess(CODE.index("create or replace function public.create_channel"), CODE.index(f"got <> '{MD5_0279}'"))
+
+    def test_the_rollback_refuses_an_unexpected_body_and_checks_it_put_0114s_back(self):
+        rbc = code(ROLLBACK)
+        guard = f"if h is null or h <> all (array['{MD5_0279}', '{MD5_0114}']) then"
+        self.assertIn(guard, rbc)
+        self.assertLess(rbc.index(guard), rbc.index("create or replace function public.create_channel"))
+        self.assertIn(f"is distinct from '{MD5_0114}' then", rbc)
+
+    def test_no_backslash_anywhere(self):
+        # The live apply path once rewrote backslash escapes in SQL text (0219's header); the md5 is of the text as written.
+        self.assertNotIn(chr(92), SQL)
+        self.assertNotIn(chr(92), ROLLBACK)
+
+    def test_no_migration_between_0114_and_0279_replaces_create_channel(self):
+        defines = re.compile(r"create\s+(or\s+replace\s+)?function\s+public\.create_channel\s*\(", re.I)
+        for f in sorted(MIGRATIONS.glob("*.sql")):
+            if "0114" < f.name[:4] < "0279":
+                self.assertIsNone(defines.search(code(f.read_text(encoding="utf-8"))), f.name)
+
+
 if __name__ == "__main__":
     unittest.main()

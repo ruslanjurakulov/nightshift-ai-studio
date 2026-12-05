@@ -55,6 +55,17 @@
 -- and because the ADD and the VALIDATE run in the same transaction that lock is held until commit: reads AND writes of
 -- public.channels wait for the whole validating scan. The table holds one row per channel, so that is a short wait, and
 -- lock_timeout (below) makes the file fail rather than queue behind a long transaction.
+-- REPLACES (md5 of prosrc with every run of white space read as one space):
+--   create_channel     0114 e40317157a054c8ae467a33772d6add6 -> 0279 76242be426c0ffadad2710fda9709e46
+--   No migration from 0115 to 0278 replaces create_channel (0117, 0119, 0121 and 0158 replace other functions beside it).
+--   The guard below refuses any other body, so this file never silently undoes a change made since 0114 (the 0064/0103
+--   lesson); a replay finds this file's own body and passes.
+--
+-- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, true.
+--   select (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc
+--            where oid = 'public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)'::regprocedure)
+--          in ('e40317157a054c8ae467a33772d6add6', '76242be426c0ffadad2710fda9709e46') as create_channel_is_0114s_or_0279s;
+--
 -- APPLY AS ONE TRANSACTION (SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1): `set local
 -- lock_timeout` assumes it, and section 3 holds its locks to the commit.
 -- Rollback: docs/sql/rollback_0279_reserved_channel_ids.sql (puts 0114's create_channel back, drops the constraint and
@@ -63,6 +74,8 @@
 set local lock_timeout = '5s';
 
 do $$
+declare
+  h text;
 begin
   if to_regclass('public.channels') is null or to_regprocedure('public.is_org_member(uuid, text)') is null then
     raise exception '0279 needs the organization helpers: apply 0018_organizations.sql first';
@@ -75,6 +88,13 @@ begin
   end if;
   if to_regprocedure('public.channel_label_lowering(jsonb)') is null then
     raise exception '0279 needs 0114_ai_disclosure_admin_lock.sql (create_channel''s latest body): apply it first';
+  end if;
+  -- The body this file replaces must be 0114's, or this file's own (a replay). Anything else was changed since, and replacing
+  -- it would silently undo that change.
+  select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc x
+   where x.oid = to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)');
+  if h is null or h <> all (array['e40317157a054c8ae467a33772d6add6', '76242be426c0ffadad2710fda9709e46']) then
+    raise exception '0279 found a create_channel() that is neither 0114''s body nor 0279''s (md5 %): a later migration changed it; read the live body (pg_get_functiondef) and rebuild 0279''s create_channel on it before applying', h;
   end if;
 end $$;
 
@@ -193,6 +213,18 @@ revoke all on function public.create_channel(text, uuid, text, text, jsonb, json
   from public, anon, authenticated, service_role;
 grant execute on function public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)
   to authenticated, service_role;
+
+-- End state of section 2: the body that reached the database is exactly the one hashed in REPLACES.
+do $$
+declare
+  got text;
+begin
+  select md5(regexp_replace(x.prosrc, '[[:space:]]+', ' ', 'g')) into got from pg_proc x
+   where x.oid = to_regprocedure('public.create_channel(text, uuid, text, text, jsonb, jsonb, jsonb, boolean)');
+  if got is null or got <> '76242be426c0ffadad2710fda9709e46' then
+    raise exception '0279 end state: create_channel() is not the body this file wrote (md5 %)', got;
+  end if;
+end $$;
 
 -- ───────────────────────────────────────────────────────────────────────────
 -- 3. The constraint: every writer, not only create_channel
