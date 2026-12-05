@@ -133,7 +133,8 @@ def test_with_the_mfa_gate_on_a_password_only_owner_cannot_write(conn, sc):
             read = s.run("select count(*) from public.owner_analytics_costs('2026-01-01', '2026-12-01')")
     assert not add.ok and add.sqlstate == "NS401", add
     assert not bal.ok and bal.sqlstate == "NS401", bal
-    assert read.ok, read
+    # 0286 (Lens M1): the read asks the same gate now. Before it, this session read every cost entry with a password only.
+    assert not read.ok and read.sqlstate == "NS401" and read.error == "mfa_required", read
 
 
 def test_model_activity_counts_every_workspace_and_says_how_the_newest_job_ended(conn, sc):

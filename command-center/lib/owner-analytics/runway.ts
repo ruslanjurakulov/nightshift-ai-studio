@@ -116,6 +116,8 @@ export interface RunwayData {
   registry: RegistryPrice[] | null;
   /** The job counts could not be read (a timeout, a refusal): "empty" cannot be detected. */
   activityUnread: boolean;
+  /** 0286: the job counts were refused for the second factor (NS401). The page asks for the code instead of drawing a runway. */
+  activitySecondFactor: boolean;
   /** Jobs per model since the window start, over 7 days and over 24 hours; null when 0184's function could not be read. */
   activity: { all: ModelActivity[] | null; d7: ModelActivity[] | null; d1: ModelActivity[] | null; missing: boolean };
 }
