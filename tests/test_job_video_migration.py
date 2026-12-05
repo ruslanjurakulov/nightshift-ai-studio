@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / "supabase" / "migrations"
 M = (MIG / "0189_job_video_and_list_order.sql").read_text(encoding="utf-8")
 RB = (ROOT / "docs" / "sql" / "rollback_0189_job_video_and_list_order.sql").read_text(encoding="utf-8")
-WORKER = (ROOT / "tools" / "queue_worker.py").read_text(encoding="utf-8")
 BUILT_ON = {"api_list_videos": "0042_web_api_hardening.sql", "api_get_job": "0111_video_safety.sql",
             "oauth_get_job": "0111_video_safety.sql"}
 
@@ -59,13 +58,51 @@ class Migration0189(unittest.TestCase):
         guard = definition(M, "render_jobs_result_slug_guard")
         self.assertIn("tg_op = 'INSERT' and new.result_slug is not null", guard)
         self.assertIn("old.result_slug is not null and new.result_slug is distinct from old.result_slug", guard)
-        # The worker records it only on the success path, before the job ends.
-        i = WORKER.index("if on_success is not None:")
-        self.assertLess(i, WORKER.index('return end("succeeded", None, charge=True)', i))
 
     def test_the_rollback_puts_the_earlier_bodies_back_verbatim(self):
         for name in BUILT_ON:
             self.assertEqual(definition(RB, name), latest(name)[1], name)
+
+
+M270 = (MIG / "0270_render_job_primary_video.sql").read_text(encoding="utf-8")
+RB270 = (ROOT / "docs" / "sql" / "rollback_0270_render_job_primary_video.sql").read_text(encoding="utf-8")
+
+
+def body_md5(text: str, name: str) -> str:
+    """The drift guards' own fingerprint: md5 of prosrc (the text between the dollar quotes) with whitespace runs collapsed."""
+    import hashlib  # noqa: PLC0415
+    d = definition(text, name)
+    src = d[d.index("$$") + 2:d.rindex("$$")]
+    return hashlib.md5(re.sub(r"\s+", " ", src).encode("utf-8")).hexdigest()
+
+
+class Migration0270(unittest.TestCase):
+    """What would break: a drift guard that no longer matches the body it guards (the file refuses its own replay, or accepts a
+    hand-edited live body), a rollback that does not give 0189's reader back, or a reader that answers a guess again."""
+
+    def test_the_drift_guards_name_0189s_body_and_this_files_own(self):
+        before, after = body_md5(M, "render_job_video_id"), body_md5(M270, "render_job_video_id")
+        self.assertNotEqual(before, after)
+        self.assertIn(f"array['{before}', '{after}']", M270)
+        self.assertIn(f"h <> '{body_md5(M270, 'render_jobs_primary_result_guard')}'", M270)
+        self.assertIn(f"= '{after}' as exact_video", M270)  # the Verify block checks the same body
+        self.assertIn(f"is distinct from '{after}'", RB270)
+
+    def test_the_rollback_gives_0189s_reader_back_verbatim(self):
+        self.assertEqual(definition(RB270, "render_job_video_id"), definition(M, "render_job_video_id"))
+        self.assertIn("drop trigger if exists render_jobs_primary_result_guard", RB270)
+        self.assertNotIn("drop column", RB270.lower())
+
+    def test_the_reader_answers_only_the_recorded_row_of_the_jobs_own_channel(self):
+        reader = definition(M270, "render_job_video_id")
+        for clause in ("v.video_id = j.result_video_id", "v.channel_id = j.channel_id", "v.slug = j.result_slug",
+                       "v.video_format = 'long'", "v.parent_video_id is null", "j.status = 'succeeded'",
+                       "v.held_at = j.result_held_at"):
+            self.assertIn(clause, reader)
+        self.assertNotIn("order by", reader)  # no ranking: one exact row or NULL, never the "best" of several
+
+    def test_it_ends_with_a_verify_block(self):
+        self.assertIn("-- Verify (every column should read true):", M270.split("revoke all on function", 1)[1])
 
 
 if __name__ == "__main__":

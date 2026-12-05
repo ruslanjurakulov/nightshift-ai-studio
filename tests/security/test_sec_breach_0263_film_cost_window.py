@@ -81,8 +81,11 @@ def test_a_creative_job_refused_processing_after_delivery_keeps_the_measured_row
     q.advance = lambda job_id, w, step, task_id=None, route=None: (
         False if step == "processing" else real(job_id, w, step, task_id, route))
     adapter = tfc.CreativeAdapterWithUsage(polls=["ok"])
-    worker = cw.CreativeWorker(q, lambda model: adapter, worker_id="w1", out_dir=tmp_path, credits=tcw.FakeCredits(),
-                               enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+    # A writable library, as the deployed worker has: since 0268 a worker without one refuses a media job before submitting
+    # (library_unavailable), which would never reach the delivery this test is about.
+    worker = cw.CreativeWorker(q, lambda model: adapter, worker_id="w1", out_dir=tmp_path / "jobs", credits=tcw.FakeCredits(),
+                               enforce=True, sleep=lambda s: None, heartbeat_seconds=0,
+                               library=cw.Library(tcw.FakeMediaStore(), tmp_path / "media"))
     worker.run_once()
     assert q.finished is None  # left: the job is not this worker's to settle
     assert len(q.costs) == 1, q.costs

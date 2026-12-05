@@ -101,7 +101,7 @@ describe("the Gemini request", () => {
   it("a Gemini failure is that model's failure: one call, to Google, never retried on Claude or GPT", async () => {
     const f = reply(503, { error: { code: 503, status: "UNAVAILABLE", message: "The model is overloaded." } });
     const r = await callChatModel(GEMINI, "s", "u", { fetchImpl: f, keys: { gemini: KEY, anthropic: KEY, openai: KEY } });
-    expect(r).toMatchObject({ ok: false, error: "vendor_error" });
+    expect(r).toMatchObject({ ok: false, error: "vendor_unavailable" });
     expect(callsOf(f).map(([u]) => new URL(u).hostname)).toEqual(["generativelanguage.googleapis.com"]);
   });
 });
@@ -194,7 +194,7 @@ describe("Gemini's errors, by their remedy", () => {
 
   it("an error never carries the key", async () => {
     const r = await ask(reply(500, `echo ${KEY}`));
-    expect(r).toMatchObject({ ok: false, error: "vendor_error" });
+    expect(r).toMatchObject({ ok: false, error: "vendor_unavailable" });
     expect(JSON.stringify(r)).not.toContain(KEY);
   });
 });

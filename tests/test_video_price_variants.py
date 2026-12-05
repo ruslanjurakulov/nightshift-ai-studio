@@ -171,7 +171,8 @@ class WorkerRefuses(unittest.TestCase):
         q = tcw.FakeQueue(tcw.job(capability="t2v", requested_model=model, routed_model=model, params=params))
         with tempfile.TemporaryDirectory() as tmp:
             w = cw.CreativeWorker(q, lambda m: ra, worker_id="w1", out_dir=Path(tmp), credits=tcw.FakeCredits(),
-                                  enforce=True, sleep=lambda s: None, heartbeat_seconds=0)
+                                  enforce=True, sleep=lambda s: None, heartbeat_seconds=0,
+                                  library=cw.Library(tcw.FakeMediaStore(), Path(tmp) / "media"))
             w.run_once()
         return q, sess
 

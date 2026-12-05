@@ -42,10 +42,16 @@ export interface Snapshot {
   refs: RefDraft[];
 }
 
+/** The one save a paused film accepts (0269): its output resolution and nothing else. */
+function onlyResolution(body: Record<string, unknown>): boolean {
+  return Object.keys(body).length === 1 && "resolution" in body;
+}
+
 export function snapshotOf(view: FilmView): Snapshot {
   return {
     settings: {
-      title: view.film.title, language: view.film.language, aspect: view.film.aspect, targetSeconds: view.film.targetSeconds,
+      title: view.film.title, language: view.film.language, aspect: view.film.aspect, resolution: view.film.resolution,
+      targetSeconds: view.film.targetSeconds,
       keyframeModel: view.film.keyframeModel, clipModel: view.film.clipModel, voice: view.film.voice,
     },
     scenes: view.scenes.map(sceneToDraft),
@@ -140,6 +146,7 @@ function isSnapshot(x: unknown): x is Snapshot {
   const st = d.settings as Record<string, unknown> | undefined;
   if (!st || typeof st.title !== "string" || typeof st.language !== "string" || typeof st.aspect !== "string" || typeof st.targetSeconds !== "number") return false;
   if ([st.keyframeModel, st.clipModel].some((model) => model != null && typeof model !== "string")) return false;
+  if (st.resolution != null && typeof st.resolution !== "string") return false;
   if (st.voice != null && !isFilmVoice(st.voice)) return false;
   if (!validDraftRefs(d.refs) || !Array.isArray(d.scenes)) return false;
   return d.scenes.every((s: unknown) => {
@@ -211,6 +218,9 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
   };
 
   const readOnly = !canEdit || !view.editable;
+  // 0269: a paused film the quote refuses for its output resolution may change that one setting (save_film accepts a patch of
+  // `resolution` alone on a paused film), or it could neither resume nor be fixed. Nothing else of a paused film is editable.
+  const resolutionEditable = readOnly && canEdit && view.film.status === "paused";
   const limits = view.limits;
   const problems: Problem[] = useMemo(() => draftProblems(draft.settings, draft.scenes, draft.refs, limits), [draft, limits]);
   const patch = useMemo(() => buildPatch(draft, view), [draft, view]);
@@ -423,10 +433,11 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
   const save = useCallback(
     async (): Promise<"saved" | "nothing" | "fix" | "refused" | "busy"> => {
       if (savingRef.current) return "busy";
-      if (readOnly || conflict) return "refused";
+      if ((readOnly && !resolutionEditable) || conflict) return "refused";
       const sent = draftRef.current;
       const body = buildPatch(sent, view);
       if (Object.keys(body).length === 0) return "nothing";
+      if (readOnly && !onlyResolution(body)) return "refused";
       if (draftProblems(sent.settings, sent.scenes, sent.refs, limits).length > 0) return "fix";
       savingRef.current = true;
       setSaving(true);
@@ -476,18 +487,18 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
       else setStopped(true);
       return "refused";
     },
-    [readOnly, conflict, view, limits, reload],
+    [readOnly, resolutionEditable, conflict, view, limits, reload],
   );
 
   // Autosave: after the person stops, never too often, never while a fix is needed or after a refusal that needs a person.
   useEffect(() => {
-    if (!dirty || readOnly || conflict || saving || stopped || problems.length > 0) return;
+    if (!dirty || (readOnly && !(resolutionEditable && onlyResolution(patch))) || conflict || saving || stopped || problems.length > 0) return;
     if (failure && failure.error !== "rate_limited" && failure.error !== "rate_limit_unavailable") return;
     const now = Date.now();
     const at = Math.max(now + AUTOSAVE_IDLE_MS, lastSaveAt.current + AUTOSAVE_MIN_GAP_MS, blockedUntil);
     const timer = window.setTimeout(() => void save(), at - now);
     return () => window.clearTimeout(timer);
-  }, [draft, dirty, readOnly, conflict, saving, stopped, failure, problems.length, blockedUntil, save]);
+  }, [draft, dirty, readOnly, resolutionEditable, patch, conflict, saving, stopped, failure, problems.length, blockedUntil, save]);
 
   // The pending-edit buffer: what is not saved yet is kept in this browser, per project, with the version it was made on. A refresh
   // or a closed tab loses nothing: the next load puts it back when the project has not moved on, and otherwise offers it, never
@@ -552,6 +563,7 @@ export function useFilmProject(initial: FilmView, canEdit: boolean, api: Api = f
     draft,
     limits,
     readOnly,
+    resolutionEditable,
     problems,
     dirty,
     saving,

@@ -62,10 +62,14 @@ export function isChatModelId(v: unknown): v is ChatModelId {
 /**
  * vendor_region and model_not_found are Google's alone so far: a server whose ADDRESS Google does not serve (moving the server, not
  * replacing the key, is the fix) and a model id Google does not know (the model table or the registry is wrong, not the vendor down).
+ * vendor_unavailable is the vendor's own outage (a 5xx other than 504): it clears by itself, so it is the one worth a Retry in a
+ * minute. vendor_error is what is left (an unknown 4xx, a malformed request, an answer with no text): never advertised as transient.
+ * Every name a route finishes as `vendor_error` is one of migration 0275's closed ai_chat_calls.error_code set (FAILURE_CODES in
+ * lib/brain/failure.ts); a new name here needs a new migration before it can be recorded.
  */
 export type LlmFailure =
   | "not_configured" | "vendor_auth" | "vendor_quota" | "vendor_rate_limited" | "vendor_refused" | "vendor_error" | "timeout" | "output_too_long"
-  | "vendor_region" | "model_not_found" | "fake_vendor_unflagged";
+  | "vendor_region" | "model_not_found" | "fake_vendor_unflagged" | "vendor_unavailable";
 
 export type LlmResult =
   | { ok: true; text: string; tokensIn: number | null; tokensOut: number | null }
@@ -136,6 +140,9 @@ function failure(status: number, body: string): LlmFailure {
   if (status === 401 || status === 403) return "vendor_auth";
   if (status === 402 || /billing_error|insufficient_quota|credit balance/i.test(body)) return "vendor_quota";
   if (status === 429) return "vendor_rate_limited";
+  // A gateway's deadline is a timeout (a longer wait or a smaller prompt is the remedy); any other 5xx is the vendor's own outage.
+  if (status === 504) return "timeout";
+  if (status >= 500) return "vendor_unavailable";
   return "vendor_error";
 }
 
@@ -153,9 +160,13 @@ const GOOGLE_POLICY_WORDS = /safety|blocked|prohibited|policy|violat|harm/i;
 const GOOGLE_EMPTY_ALLOWANCE = /\blimit:\s*0\b|billing (?:is )?(?:not enabled|disabled)|enable billing|billing_disabled|credits? (?:are |is )?(?:depleted|exhausted)/i;
 
 /**
- * A non-2xx from Gemini, by the remedy. Google answers a wrong key with 400 INVALID_ARGUMENT, not 401, and every 429 says "quota":
- * only a per-day quota (a QuotaFailure whose quotaId has PerDay) or an allowance of nothing (GOOGLE_EMPTY_ALLOWANCE) is an empty
- * allowance; a per-minute one clears by itself.
+ * A non-2xx from Gemini, by the remedy (aistudio.google.com/docs/api-errors: 400 API_KEY_INVALID, 402, 403 PERMISSION_DENIED, 404
+ * NOT_FOUND, 429 RESOURCE_EXHAUSTED, 500 INTERNAL, 503 UNAVAILABLE, 504 DEADLINE_EXCEEDED). Google answers a wrong key with 400
+ * INVALID_ARGUMENT, not 401, and every 429 says "quota": only a per-day quota (a QuotaFailure whose quotaId has PerDay) or an
+ * allowance of nothing (GOOGLE_EMPTY_ALLOWANCE) is an empty allowance; a per-minute one clears by itself. The PerDay, empty-allowance
+ * and region readings rest on response bodies observed from the API, not on that page: it documents the statuses, not these words.
+ * A project-level 403 (access denied, verification or payment needed) is vendor_auth too: per the same page a new key in the same
+ * project does not help, so the remedy is the provider account, never "replace the key".
  */
 function googleFailure(status: number, body: string): LlmFailure {
   let name = "";
@@ -181,6 +192,10 @@ function googleFailure(status: number, body: string): LlmFailure {
   if (status === 404 || name === "NOT_FOUND") return "model_not_found";
   if (status === 401 || status === 403) return name === "PERMISSION_DENIED" && GOOGLE_QUOTA_WORDS.test(message) ? "vendor_quota" : "vendor_auth";
   if (status === 402) return "vendor_quota";
+  // 504 DEADLINE_EXCEEDED: the documented remedy is a longer client deadline or a smaller prompt, so it is a timeout. 500 INTERNAL and
+  // 503 UNAVAILABLE (and any other 5xx) are Google's own outage, retried later.
+  if (status === 504 || name === "DEADLINE_EXCEEDED") return "timeout";
+  if (status >= 500 || name === "INTERNAL" || name === "UNAVAILABLE") return "vendor_unavailable";
   if ((name === "INVALID_ARGUMENT" || name === "FAILED_PRECONDITION") && GOOGLE_POLICY_WORDS.test(message)) return "vendor_refused";
   return "vendor_error";
 }
