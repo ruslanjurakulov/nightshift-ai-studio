@@ -9,6 +9,8 @@ import { pluralText } from "@/lib/plural";
 import { refreshCredits } from "@/lib/credits-live";
 import { filmErrorFromResponse, newIdempotencyKey, type FilmError } from "@/lib/films";
 import { assembleLabel, coerceQuote, coerceStart, startOnce, type FilmQuote, type StartOutcome } from "@/lib/studio/timeline";
+import { startRemedy } from "@/lib/studio/useFilmStart";
+import { supportHref } from "@/lib/legal";
 
 /** Line refusals of quote_film (0218) that name their own fix; each has a sentence in lib/i18n `creative.errors`. */
 const FIXABLE_LINE_REFUSALS = ["prompt_too_long", "negative_prompt_not_supported", "seed_not_supported"] as const;
@@ -22,7 +24,9 @@ type Phase =
   | { at: "starting"; quote: FilmQuote }
   | { at: "started"; replayed: boolean }
   | { at: "refused"; reason: Extract<StartOutcome, { ok: false }>["reason"] }
-  | { at: "failed" };
+  // No answer (the start may have gone through), or 0266's country_unverified (nothing was held and the quote is still good). Either
+  // way the key and the quote are kept, and the key reopens the confirmation of that same quote.
+  | { at: "failed"; reason?: "country_unverified" };
 
 /**
  * "Assemble the film": 0171's quote → the person confirms the server's number → start_film holds it (the worker captures on success
@@ -56,6 +60,7 @@ export function AssemblePanel({
 
   const assembleKey = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const wayOn = useRef<HTMLAnchorElement>(null);
   const quoteRef = useRef<FilmQuote | null>(null);
   const starter = useMemo(
     () =>
@@ -160,7 +165,14 @@ export function AssemblePanel({
         setPhase({ at: "started", replayed: out.replayed });
         void refreshCredits(orgId);
         onStarted();
+      } else if (startRemedy(out.reason) === "retry") {
+        // 0266 country_unverified: the country could not be confirmed (a VPN or proxy, most often). start_film returned before the
+        // hold and wrote no segment under this key, so the quote and the key stay good: after a reload the press reopens the
+        // confirmation of the same quote, never a new price (Sentinel S1/S2, START_REMEDIES "retry").
+        setPhase({ at: "failed", reason: "country_unverified" });
       } else {
+        // Every other refusal spends its quote (BR-790-02). country_blocked ("none") also leaves the key disabled below: the
+        // project's models were chosen when the film was planned, so a new price would only be refused again (Probe, 0266).
         forgetQuote();
         setPhase({ at: "refused", reason: out.reason });
       }
@@ -209,7 +221,8 @@ export function AssemblePanel({
     phase.at === "starting" ||
     phase.at === "started" ||
     phase.at === "confirm" ||
-    (phase.at === "quoted" && !canStart);
+    (phase.at === "quoted" && !canStart) ||
+    (phase.at === "refused" && startRemedy(phase.reason) === "none");
 
   const statusWord = (filmStudioStrings(locale).status as Record<string, string>)[status] ?? status;
   let note: React.ReactNode = null;
@@ -227,18 +240,30 @@ export function AssemblePanel({
   else if ((phase.at === "quoted" || phase.at === "confirm") && !compact) note = c.priceNote;
   else if (phase.at === "started") note = phase.replayed ? c.replayed : c.started;
   else if (phase.at === "refused") note = c.startFailed[phase.reason];
+  else if (phase.at === "failed" && phase.reason) note = c.startFailed[phase.reason];
   // No answer is not a refusal: the start may have gone through, so it never says "nothing was held" (rule 5).
   else if (phase.at === "failed") note = c.startNoAnswer;
+  // The two country refusals name support (and country_blocked, planning again in Nightshift AI) as the way on: both are links
+  // beside the sentence, never only words (Sentinel S1).
+  // Only beside the country sentence itself: a note that says something else (not editable, a failed read) gets no such links.
+  const sayingCountry = editable && !problem;
+  const countryBlocked = sayingCountry && phase.at === "refused" && phase.reason === "country_blocked";
+  const countryRefusal = countryBlocked || (sayingCountry && phase.at === "failed" && phase.reason === "country_unverified");
 
+  // After country_blocked the key is off for good on this project: it says why, never "Get the price" it will not do (Pixel N5).
   const right =
-    phase.at === "quoting" ? c.quoting : phase.at === "starting" ? c.starting : label.kind === "credits" ? fmt(compact ? c.creditsShort : c.credits, { n: label.total }) : c.getPrice;
+    phase.at === "quoting" ? c.quoting : phase.at === "starting" ? c.starting : countryBlocked ? c.unavailableHere : label.kind === "credits" ? fmt(compact ? c.creditsShort : c.credits, { n: label.total }) : c.getPrice;
 
   // Confirm closes the dialog while the key is disabled ("starting"), so its focus return would drop to the page body: the
   // panel takes focus instead, and the key takes it back once it is usable (Pixel M1, Lens nit 5).
   useEffect(() => {
-    const lost = !document.activeElement || document.activeElement === document.body;
+    // The panel itself holding focus is lost too: it took focus while the key was disabled, and the key must take it back on a
+    // refusal, or a keyboard user is left on a container with nothing to press (Pixel M4).
+    const lost = !document.activeElement || document.activeElement === document.body || document.activeElement === panelRef.current;
     if (!lost || phase.at === "confirm" || phase.at === "idle") return;
     if (assembleKey.current && !assembleKey.current.disabled) assembleKey.current.focus();
+    // country_blocked disables the key: the first way on (Nightshift AI) takes focus, never the unnamed panel (Pixel N1).
+    else if (wayOn.current) wayOn.current.focus();
     else if (phase.at === "starting" || phase.at === "started") panelRef.current?.focus();
   }, [phase.at]);
 
@@ -248,19 +273,36 @@ export function AssemblePanel({
         <span>{compact ? c.assembleShort : c.assemble}</span>
         <span data-testid="assemble-amount">{right}</span>
       </button>
-      {note && (
-        <p className="tl-note" role="status" data-testid="assemble-note">
-          {note}
-          {insufficient && (
-            <>
-              {" "}
-              <Link href={path("/billing")} data-testid="assemble-add-credits">
-                {c.addCredits}
-              </Link>
-            </>
-          )}
-        </p>
-      )}
+      {/* Always in the page, empty when there is nothing to say, so the first message is announced too (as FilmCreateButton, Pixel M4). */}
+      <p className="tl-note" role="status" aria-live="polite" data-testid="assemble-note">
+        {note && (
+          <>
+            {/* The sentence alone, apart from the links that follow it (a test reads it without their labels). */}
+            <span data-testid="assemble-note-text">{note}</span>
+            {insufficient && (
+              <>
+                {" "}
+                <Link href={path("/billing")} data-testid="assemble-add-credits">
+                  {c.addCredits}
+                </Link>
+              </>
+            )}
+            {/* Separate keys of their own, each at least 44px tall, not two words run together in the sentence (Pixel N2). */}
+            {countryRefusal && (
+              <span className="tl-note-ways">
+                {countryBlocked && (
+                  <Link href={path("/brain")} ref={wayOn} className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" data-testid="assemble-open-ai">
+                    {c.openAi}
+                  </Link>
+                )}
+                <a href={supportHref()} className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" data-testid="assemble-support">
+                  {c.create.support}
+                </a>
+              </span>
+            )}
+          </>
+        )}
+      </p>
       {phase.at === "confirm" && (
         <ConfirmDialog
           title={c.confirmTitle}

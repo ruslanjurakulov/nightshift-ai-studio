@@ -450,7 +450,11 @@ SAVE_SIG, PRICE_SIG = "public.film_save_scenes(public.films, jsonb)", "public.fi
 def test_a_replay_changes_nothing_and_keeps_the_lines(db, a):
     fid = film(db, a)
     save(db, a, fid, spoken([UZ, RU]))
-    db.su(MIGRATION.read_text(encoding="utf-8"))
+    with psycopg.connect(db.dsn) as c:
+        # 0266 sits on 0264's film_take_job (0264's guard takes only its own or 0198's): off for the replay, on again after.
+        sec_db.take_off_0266(c)
+        c.execute(MIGRATION.read_text(encoding="utf-8"))
+        sec_db.put_back_0266(c)
     with psycopg.connect(db.dsn) as c:
         assert (_md5(c, SAVE_SIG), _md5(c, PRICE_SIG)) == (sec_db.FILM_SAVE_SCENES_0264, sec_db.FILM_PRICE_0264)
     assert stored(db, fid) == ("dialogue", [UZ, RU])
@@ -482,6 +486,7 @@ def test_the_rollback_refuses_while_a_scene_holds_lines_unless_told_to_discard_t
     save(db, a, fid, spoken())
     text = "\n".join(ln for ln in ROLLBACK.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0266(c)  # 0266 sits on 0264's film_take_job, which 0264's rollback refuses: off first (rolled back below)
         with pytest.raises(psycopg.Error) as e:
             c.execute(text)
         assert "hold a sound role or spoken lines" in str(e.value)
@@ -490,6 +495,7 @@ def test_the_rollback_refuses_while_a_scene_holds_lines_unless_told_to_discard_t
         c.rollback()
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # The snapshots' flag alone does not discard the lines (Lens L3, Breach).
+        sec_db.take_off_0266(c)
         with pytest.raises(psycopg.Error) as e:
             c.execute("set local nightshift.rollback_0264_discard_snapshots = 'on';\n" + text)
         assert "hold a sound role or spoken lines" in str(e.value), e.value
@@ -687,7 +693,8 @@ def test_0264_refuses_to_apply_on_a_database_whose_character_type_reads_no_lette
         c.execute(f"create database {name} template template0 encoding 'UTF8' lc_ctype 'C' lc_collate 'C'")
     try:
         dsn = sec_db._dsn_for(admin, name)
-        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f != MIGRATION])
+        # 0266 sits on 0264's film_take_job and refuses without it: left out with it.
+        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f not in (MIGRATION, sec_db.MIGRATION_0266)])
         with pytest.raises(sec_db.ApplyError) as e:
             sec_db.apply_files(dsn, [MIGRATION])
         assert "character type (datctype C)" in str(e.value), e.value
