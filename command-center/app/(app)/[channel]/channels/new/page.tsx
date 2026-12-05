@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import "../../../app-pages-g2.css";
 import { AddChannelWizard } from "@/components/channels/AddChannelWizard";
 import { secretNameOf } from "@/lib/providers";
-import { YOUTUBE_SECRET_NAMES } from "@/lib/server/github-secrets";
+import { CHANNEL_TOKEN_SECRET_PREFIX, YOUTUBE_SECRET_NAMES } from "@/lib/server/github-secrets";
 import { getDictionary } from "@/lib/i18n/server";
 import { readChannelPrefill } from "@/lib/welcome";
 import { isOperator } from "@/lib/auth/org-roles";
@@ -45,6 +45,7 @@ export default async function NewChannelPage({
   // Only the default workspace can confirm a manually created channel here.
   const canConfirm = Boolean(workspace?.is_default && atLeast(workspace.role, "admin"));
   const orgId = workspace?.id ?? null;
+  const operator = await isOperator();
 
   return (
     <div className="rhythm ns-open mx-auto w-full max-w-3xl">
@@ -89,11 +90,13 @@ export default async function NewChannelPage({
             initialLanguage={prefill.language}
             // Secret names are server-only (lib/providers.ts): the vendor keys' names go to the platform operator alone, the only
             // one /api/setup/secrets lets write them (anyone else's wizard then draws no field for them).
-            keyNames={(await isOperator()) ? { gemini: secretNameOf("gemini"), pexels: secretNameOf("pexels"), eleven: secretNameOf("elevenlabs") } : null}
+            keyNames={operator ? { gemini: secretNameOf("gemini"), pexels: secretNameOf("pexels"), eleven: secretNameOf("elevenlabs") } : null}
             youtubeNames={{
               dataKey: YOUTUBE_SECRET_NAMES.dataKey,
               clientSecret: YOUTUBE_SECRET_NAMES.clientSecret,
               channelId: YOUTUBE_SECRET_NAMES.channelId,
+              // The token secret's naming is the operator's: a customer connects YouTube on the Channels page (Vault).
+              tokenPrefix: operator ? CHANNEL_TOKEN_SECRET_PREFIX : null,
             }}
           />
         </details>
