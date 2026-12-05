@@ -584,7 +584,7 @@ def invalidate_approvals(channel_id: str, slug: str, scene_ids: Iterable[str], *
         result["videos_reset"] = (client.update("videos", where, {"review_state": "pending", **NO_APPROVAL})
                                   or client.update("videos", where, {"review_state": "pending"}))
         now = _now_iso()
-        # Chunked: a channel with thousands of videos would make one in.() URL too long to send.
+        # Chunked as every in.() list is: the ids come from rows, not from a bound this code controls.
         result["approve_intents_consumed"] = update_in(vids, lambda in_videos: client.update(
             "review_intents",
             {"video_id": in_videos, "action": "eq.approve", "consumed_at": "is.null"},

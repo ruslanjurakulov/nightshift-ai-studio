@@ -114,8 +114,6 @@ FILM_SKIP_SECURITY_KIND = "film.segment_skipped"
 
 #: film_takes statuses (0166) after which a take's vendor call, if it made one, is over: its cost row should exist.
 FILM_TAKE_DONE = ("completed", "failed", "superseded", "skipped")
-#: How many ids go into one ``in.(...)`` filter: a uuid is 36 characters, so a chunk stays far inside any URL limit.
-IN_CHUNK = 50
 
 SITE_PAGES = ("/", "/pricing", "/login", "/signup")
 
@@ -218,12 +216,13 @@ class OperatorSources:
         self._cache[key] = out
         return out
 
-    def _read_in(self, table: str, params: dict, column: str, ids: list) -> Section:
+    def _read_in(self, table: str, params: dict, column: str, ids, cut: bool = True) -> Section:
         """:meth:`_read` with ``column`` filtered to ``ids``, one request per chunk of ids (a long ``in.()`` makes
         a URL the proxy refuses). No ids: no request, an empty section. Any chunk that fails fails the whole
         section: a partial list must not read as the whole answer (CLAUDE.md #5). Rows are merged and, when the
         query is ordered by one column, sorted again and cut to the limit, since each chunk was ordered and cut
-        on its own."""
+        on its own. ``cut`` False keeps every row read (a sum over them must not lose rows it already has); the cap
+        still says a chunk was cut."""
         parts = []
         for flt in in_filters(ids):
             sec = self._read(table, {**params, column: flt})
@@ -240,7 +239,7 @@ class OperatorSources:
             if direction.startswith("desc"):  # reverse also flipped the None-last rule: put the nulls back last
                 rows.sort(key=lambda r: r.get(col) is None)
         cap = max(p.cap for p in parts)
-        if limit and len(rows) > limit:
+        if cut and limit and len(rows) > limit:
             rows, cap = rows[:limit], limit
         return Section(True, rows, cap=cap)
 
@@ -526,16 +525,10 @@ class OperatorSources:
         return self._film_costs({film_id: rows[0].get("org_id")})
 
     def _in_chunks(self, table: str, select: str, column: str, ids, extra: Optional[dict] = None) -> Section:
-        rows, cap = [], 0
+        """The film-spend reads: :meth:`_read_in` over the distinct ids, every row kept."""
         ids = sorted({str(i) for i in ids if i})
-        for n in range(0, len(ids), IN_CHUNK):
-            sec = self._read(table, {"select": select, column: f"in.({','.join(ids[n:n + IN_CHUNK])})",
-                                     **(extra or {}), "limit": str(self.FILM_SPEND_ROWS_LIMIT)})
-            if not sec.ok:
-                return sec
-            rows += list(sec.data or [])
-            cap = cap or sec.cap
-        return Section(True, rows, cap=cap)
+        return self._read_in(table, {"select": select, **(extra or {}), "limit": str(self.FILM_SPEND_ROWS_LIMIT)},
+                             column, ids, cut=False)
 
     def _film_costs(self, films: dict) -> Section:
         from modules.operator_bot import analysis

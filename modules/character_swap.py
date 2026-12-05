@@ -203,6 +203,11 @@ def probe(ffprobe: str, path: Path, *, timeout_s: float = 30) -> Dict:
 
 
 # ── the database (0137's worker functions, the service key) ─────────────────────────────────────────────────────────────────
+#: Namespace of the stored result's asset id: uuid5(NS, "<job id>:0"), so every attempt of one job names the same asset.
+ASSET_NS = uuid.UUID("31ae67e9-f132-4fe9-a50f-095b4ee3c4ec")
+#: MediaStore refusals that are about the worker's key, not the job: the job is left for a re-claim, never failed.
+_CONFIG_REFUSALS = frozenset({"invalid_service_key", "forbidden"})
+
 class StoreUnavailable(Exception):
     """The database is out of reach: nothing is decided, the job stays as it is for the next claim."""
 
@@ -428,7 +433,9 @@ class CharacterSwapWorker:
     def _store(self, job: Mapping, entry, path: Path, task) -> Optional[str]:
         from modules import media_library  # noqa: PLC0415
 
-        out_id = str(uuid.uuid4())
+        # One id per job, not per attempt: the outage path below leaves the job for a re-claim, and a register that
+        # landed but whose answer was lost must be answered "reused" on that retry, not registered a second time.
+        out_id = str(uuid.uuid5(ASSET_NS, f"{job['job_id']}:0"))
         provenance = {"origin": "character_swap", "job_id": str(job["job_id"]), "provider": entry.provider, "model": entry.id,
                       "vendor_model": entry.vendor_model_for(CAPABILITY), "resolution": str(job.get("resolution") or ""),
                       # docs/AI_DISCLOSURE.md: an altered real scene. The label travels with the file into every export.
@@ -442,6 +449,13 @@ class CharacterSwapWorker:
             # The vendor's result is paid for: an outage while registering it leaves the job for the next claim (which resumes the
             # recorded task and fetches again) instead of a terminal store_failed that loses it.
             raise StoreUnavailable(f"register_asset: {e.code}") from None
-        except (media_library.IngestReject, media_library.StoreUnavailable, media_library.MediaStoreRefused, OSError, ValueError):
+        except media_library.MediaStoreRefused as e:
+            logger.error("character swap %s: register_asset refused (%s): %s", job.get("job_id"), e.code, e.remedy)
+            if e.code in _CONFIG_REFUSALS:
+                # A refused key is the worker's configuration, not this job's fault, and recording a failure with the same
+                # key is refused too. The paid result is left for a re-claim once the key is fixed, as an outage is.
+                raise StoreUnavailable(f"register_asset: {e.code}") from None
+            return None
+        except (media_library.IngestReject, media_library.StoreUnavailable, OSError, ValueError):
             return None
         return out_id

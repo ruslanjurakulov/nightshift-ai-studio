@@ -170,8 +170,11 @@ class CharacterSwapThroughTheRealStore(tcs.Patched):
                                    scratch=tmp / "s", origin=tcs.ORIGIN, secret=tcs.SECRET, registry=reg.registry(),
                                    build_adapter=lambda key: adapter, sleep=lambda s: None)
         # Undo Patched's fake store_generated: the real one, over the real MediaStore (no ffprobe here).
-        with mock.patch("modules.media_library.store_generated",
-                        lambda path, **kw: REAL_STORE_GENERATED(path, **{**kw, "tools": None})):
+        def real(path, **kw):
+            self.asset_ids.append(kw["asset_id"])
+            return REAL_STORE_GENERATED(path, **{**kw, "tools": None})
+
+        with mock.patch("modules.media_library.store_generated", real):
             self.assertTrue(w.run_once())
         return [c[0] if c[0] != "fail" else c for c in st.calls]
 
@@ -182,9 +185,28 @@ class CharacterSwapThroughTheRealStore(tcs.Patched):
             self.assertNotIn(("fail", "store_failed"), calls, f"{answer}: a paid result was lost as store_failed")
             self.assertNotIn("finish", calls, answer)
 
-    def test_a_refusal_while_storing_fails_the_job_now(self):
-        for status in (401, 422):
-            self.assertEqual(self.swap(status)[-1], ("fail", "store_failed"), status)
+    def setUp(self):
+        super().setUp()
+        self.asset_ids = []
+
+    def test_a_refused_call_while_storing_fails_the_job_now_and_names_the_remedy(self):
+        with self.assertLogs("modules.character_swap", "ERROR") as logs:
+            self.assertEqual(self.swap(422)[-1], ("fail", "store_failed"))
+        self.assertIn(ml._STORE_REMEDIES["http_error"], "\n".join(logs.output))
+
+    def test_a_refused_key_leaves_the_paid_result_for_a_re_claim(self):
+        # The worker's key, not the job: failing it for good would lose a paid result (and the fail is refused too).
+        for status in (401, 403):
+            calls = self.swap(status)
+            self.assertNotIn(("fail", "store_failed"), calls, status)
+            self.assertNotIn("finish", calls, status)
+
+    def test_every_attempt_of_one_job_registers_the_same_asset_id(self):
+        # A register that landed with its answer lost must be answered "reused" on the retry, not stored twice.
+        self.swap(LOST)
+        self.swap(200)
+        self.assertEqual(len(self.asset_ids), 2)
+        self.assertEqual(self.asset_ids[0], self.asset_ids[1])
 
     def test_a_working_store_still_finishes_the_job(self):
         self.assertEqual(self.swap(200)[-1], "finish")

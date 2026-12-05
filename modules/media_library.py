@@ -1215,10 +1215,7 @@ class MediaStore:
             return None  # 0038 not applied: nothing to do
         if r.status_code >= 300:
             raise _http_failure(name, r.status_code)
-        try:
-            return _response_json(r, name)
-        except requests.exceptions.JSONDecodeError:
-            raise MediaStoreUnavailable(name, "unreadable_response") from None
+        return _response_json(r, name)
 
     def claim(self, worker_id: str) -> Optional[dict]:
         rows = self._rpc("claim_media_upload", {"p_worker": worker_id})
@@ -1384,6 +1381,11 @@ def ingest(ticket: Mapping, *, store: MediaStore, staging_root: Path, media_root
             provenance={"rights": "uploaded_by_member", "upload_id": tid, "sniffed_mime": info.mime},
             derived_bytes=derived, variants=variants, upload_id=tid,
         )
+    except MediaStoreRefused:
+        # The database answered no: not an outage, so it must not become a StoreUnavailable that is retried forever
+        # with its code and remedy lost (CLAUDE.md rule 6). process_ticket rejects the ticket and names the fix.
+        shutil.rmtree(final, ignore_errors=True)
+        raise
     except Exception as e:
         shutil.rmtree(final, ignore_errors=True)
         raise StoreUnavailable(type(e).__name__) from e
@@ -1417,6 +1419,15 @@ def process_ticket(ticket: Mapping, *, store: MediaStore, staging_root: Path, me
         # Nothing is decided: keep the staged file for the retry.
         logger.warning("media upload %s: could not be recorded (%s); left for a retry", tid, e)
         return "retry"
+    except MediaStoreRefused as e:
+        # A retry gets the same answer. The reason stays the generic one the dashboard already words; the detail names
+        # the code and the fix (env var names only, never a value). With a refused key the rejection itself may be
+        # refused too: then nothing is recorded and the staged file is kept, so the member's upload is not lost to a
+        # configuration error; the stale sweep hands the ticket back once the key is fixed. Neither case is a "retry".
+        logger.error("media upload %s: register_asset refused (%s): %s", tid, e.code, e.remedy)
+        if not _reject(store, tid, worker_id, "worker_error", f"{e.code}: {e.remedy}"):
+            return "refused"
+        outcome = "rejected"
     except IngestReject as stop:
         _reject(store, tid, worker_id, stop.reason, stop.detail or None)
         logger.info("media upload %s: rejected (%s)", tid, stop.reason)
@@ -1444,11 +1455,14 @@ def _placed(out: Mapping) -> str:
         return "folder not reported"
 
 
-def _reject(store: MediaStore, tid: str, worker_id: str, reason: str, detail: Optional[str]) -> None:
+def _reject(store: MediaStore, tid: str, worker_id: str, reason: str, detail: Optional[str]) -> bool:
+    """True when the rejection was recorded."""
     try:
         store.reject(tid, worker_id, reason, detail)
+        return True
     except Exception as e:
         logger.warning("media upload %s: could not record the rejection (%s)", tid, type(e).__name__)
+        return False
 
 
 # ── housekeeping ─────────────────────────────────────────────────────────────
