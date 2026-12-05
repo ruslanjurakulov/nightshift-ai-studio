@@ -211,7 +211,7 @@ describe("the lane's remedy per film state (#1008)", () => {
     answer = liveAnswer("failed", {}, null);
     render(<LiveView filmStudio target={{ kind: "film", id: FILM }} />);
     const remedy = await screen.findByTestId("live-lane-remedy");
-    expect([c.lane.assembly.remedyAgain, c.lane.assembly.remedyOurs]).toContain(remedy.textContent);
+    expect([c.lane.assembly.remedyPaused, c.lane.assembly.remedyOurs]).toContain(remedy.textContent);
     expect(screen.queryByTestId("live-film-recovery")).toBeNull();
   });
 });

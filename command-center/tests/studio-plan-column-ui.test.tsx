@@ -31,6 +31,7 @@ let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useRouter: () => ({ refresh() {} }), useSearchParams: () => search }));
 
 const { PlanColumn } = await import("../components/studio-live/PlanColumn");
+const { studioLiveEn } = await import("../lib/i18n/studio-live/en");
 const { LiveView } = await import("../components/studio-live/LiveView");
 
 const A = "5e550000-0000-4000-8000-0000000000e1";
@@ -467,6 +468,34 @@ describe("LiveView after a handoff (React H1, Lens M1)", () => {
     });
     expect(commits - settled).toBeLessThanOrEqual(2);
     expect(document.querySelectorAll("[data-lit]").length).toBe(0);
+  });
+});
+
+describe("a paused project in the plan column (Pixel on #1284)", () => {
+  const FILMID = "0f000000-0000-4000-8000-00000000000f";
+  const paused = async (segStatus: string, viewer: string | null) => {
+    const { filmJson, sceneJson, S1 } = await import("./films-fixtures");
+    byUrl = (url) =>
+      url.includes("/api/brain/session/")
+        ? { status: 200, body: { brief: { status: "created", kind: "short", title: "x", idea: "x", scenes: [{ id: "s1", n: 1, visual_prompt: "A dune" }], handoff: { kind: "film", film_id: FILMID } } } }
+        : url.includes("/live")
+          ? { status: 200, body: {
+              film: filmJson({ status: "paused", pause_reason: "takes_failed" }, [sceneJson(S1, 0, { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] })]),
+              segments: [{ id: "5e900000-0000-4000-8000-000000000001", status: segStatus, assembly_status: "skipped", created_at: "2026-11-21T00:00:00Z" }],
+              takes: [], ...(viewer ? { viewer_id: viewer } : {}) } }
+          : { status: 200, body: { urls: {}, served: false } };
+    search = new URLSearchParams(`brain=${A}`);
+    render(ui(A));
+    return (await screen.findByTestId("live-lane-stop-remedy", {}, { timeout: 3000 })).textContent;
+  };
+
+  it("an owner or admin is pointed at the project's Live view, where the panel is; this column has none", async () => {
+    expect(await paused("settled", "5e900000-0000-4000-8000-0000000000aa")).toBe(studioLiveEn.lane.assembly.remedyLiveView);
+    expect(screen.queryByTestId("live-film-recovery")).toBeNull();
+  });
+
+  it("a run still settling says so, never 'contact support'", async () => {
+    expect(await paused("draining", "5e900000-0000-4000-8000-0000000000aa")).toBe(studioLiveEn.lane.assembly.remedySettling);
   });
 });
 
