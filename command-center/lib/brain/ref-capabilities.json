@@ -3,6 +3,8 @@
   "models": {
     "anthropic-claude-sonnet-5-5": [],
     "assemblyai-universal-2": [],
+    "elevenlabs-dialogue-v3": [],
+    "elevenlabs-dialogue-v4": [],
     "elevenlabs-dubbing-v1": [],
     "elevenlabs-dubbing-v2": [],
     "elevenlabs-flash-v2.5": [],
