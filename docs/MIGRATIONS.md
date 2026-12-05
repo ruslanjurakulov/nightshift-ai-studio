@@ -3886,7 +3886,8 @@ neither 0189's nor its own.
 - **What reads null.** A job still running or failed; a job finished before 0270 (slug only); an upload the mirror has not
   written yet (the id appears once it does); a held row that was held again or promoted since (it is no longer this run's cut).
 - **Not changed.** Who may see a job or a video, every price, hold and capture, every publish and privacy rule.
-- **Rollout.** Apply 0270 before deploying the worker. A worker ahead of it still finishes its jobs: when the update with the
+- **Rollout.** The Supabase integration applies 0270 on merge (one implicit transaction, nothing by hand), about a minute before
+  the worker deploy the same merge starts. A worker ahead of it still finishes its jobs: when the update with the
   result columns is refused, it finishes the job without them (no video id). The SQL can stay if the worker is rolled back.
 - **Undo.** `docs/sql/rollback_0270_render_job_primary_video.sql` (owner-applied): 0189's `render_job_video_id` back verbatim and
   the write guard dropped; both columns and their values stay.

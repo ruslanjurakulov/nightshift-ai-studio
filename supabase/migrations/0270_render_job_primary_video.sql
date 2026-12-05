@@ -25,7 +25,8 @@
 --   every price, hold and capture, and every publish and privacy rule. Nothing here publishes or changes a video.
 --
 -- NUMBER. 0270, assigned by Atlas. Needs 0003 (video_format, parent_video_id), 0016 (held_at) and 0189 (result_slug, the helper).
--- ROLLOUT. Apply this before deploying the worker that writes the columns. A worker ahead of this file finishes its jobs without a
+-- ROLLOUT. The Supabase integration applies this file on merge, as one implicit transaction, about a minute before the worker
+--   deploy the same merge starts; nothing is applied by hand. A worker ahead of this file finishes its jobs without a
 --   video id (tools/queue_worker.py drops the result fields when the update is refused); an older worker after it keeps working
 --   and its jobs read NULL.
 -- REPLAY. Replays onto itself.
@@ -35,7 +36,8 @@
 --   expected BEFORE 09646e55258e153d277f40e7bf03f1c3 (0189); AFTER a7dacbe13554039513d5cc3eca3e4058 (this file).
 -- Undo: docs/sql/rollback_0270_render_job_primary_video.sql (owner-applied). It keeps both columns and their values (a record).
 
--- APPLY AS ONE TRANSACTION.
+-- Applied by the Supabase integration as one implicit transaction (no begin/commit here): the guard below runs first, and
+-- everything after it is idempotent, so a replay changes nothing.
 set local lock_timeout = '5s';
 
 do $$
