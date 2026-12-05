@@ -839,7 +839,9 @@ def test_every_check_comes_first_and_nothing_asks_for_one_transaction():
         assert not re.search(r"(?i)\b(concurrently|vacuum|alter system|cluster)\b", st.split("$$")[0]), st
     first = stmts[1]
     for needle in ("current_user <> 'postgres'", "0266 needs 0264", "h <> all (array[r.was, r.now_])", "pg_inherits",
-                   "creative_geo_carry_marks_one", "bb7c09fade56559b257d0ddb606d043d", "6cb8abcd7ab3dff8fb2a4ce33afa58d6"):
+                   "creative_geo_carry_marks_one", "bb7c09fade56559b257d0ddb606d043d", "6cb8abcd7ab3dff8fb2a4ce33afa58d6",
+                   # Lens: the six bodies' owner and the gate's trigger, first too, not only in the end state.
+                   "owned by someone other than postgres", "found no enabled creative_jobs_geo_gate trigger"):
         assert needle in first, needle
 
 

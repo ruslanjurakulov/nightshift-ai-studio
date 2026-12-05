@@ -7,7 +7,8 @@ with the anon key and their own session and the route never runs.
 
 What breaks: credits are held (and a run slot taken) for a segment whose generation takes 0208/0230's creative_jobs_geo_gate will
 refuse (no geo claim on a worker's take: 0230 creative_jobs_geo_gate, "a Film Studio take: refused"). No vendor call is made, so the harm is the caller's own money locked until the segment
-settles; severity low. Pinned xfail(strict) as BR-0215-02 until the database itself refuses the resume (a migration, owner-numbered).
+settles; severity low. Filed as BR-0215-02 and fixed by 0266: start_film_resume reads the signed claim in the caller's own request
+and, with none, returns country_unverified before the hold. This test pins that refusal and that no hold is placed.
 
 Runs in the money lab's scratch database (test_sec_films_money's fixtures), as the 0215 lab does.
 """
@@ -37,13 +38,12 @@ def test_breach_hole_a_country_listed_film_is_resumed_with_a_new_hold_straight_t
         assert q["startable"] is True and q["rerun"] is False, q   # a general resume: scene 2's clip is made again
         held_before = len(db.holds(a.org))
         # No route, no geo claim: the session's own call, as a browser with the anon key can make it.
-        out = None
-        try:
-            out = resume(db, a.admin, fid, q["quote_id"])
-        except Exception as exc:  # noqa: BLE001 — a database refusal is the fix
-            out = {"ok": False, "raised": str(exc)}
+        # 0266 returns the refusal (it is counted, like every refusal after the count), never raises it: any other error, or a
+        # different word, is not this fix.
+        out = resume(db, a.admin, fid, q["quote_id"])
         new_holds = len(db.holds(a.org)) - held_before
-        assert out.get("ok") is not True and new_holds == 0, (
+        assert out.get("ok") is False and out.get("reason") == "country_unverified", out
+        assert new_holds == 0, (
             f"start_film_resume placed a new hold ({Decimal(str(out.get('confirmed_credits')))} credits, {new_holds} hold) on a "
             "film whose clip model is country-listed, which the PR's route says must never happen; the rule is only in the route")
     finally:

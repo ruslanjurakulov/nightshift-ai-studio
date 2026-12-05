@@ -242,38 +242,65 @@ def _psql_f(db):
                           capture_output=True, text=True)
 
 
-def test_br0266_r3_1_psql_f_with_its_defaults_applies_nothing_past_a_refused_check(db):
-    """LOW (apply safety). `psql -f` with psql's defaults (autocommit, ON_ERROR_STOP off) printed the first check's refusal and went
-    on: every later statement committed on its own and 0266's gate was live. The documented manual apply is psql -1 -v
-    ON_ERROR_STOP=1 -f (the file has no begin/commit of its own, see test_every_check_comes_first...): a refused check rolls back
-    the whole file. Here the check refuses
-    a lookalike marks table: afterwards the gate is the earlier one and creative_geo_carry was never made."""
+def _lookalike_marks(db) -> str:
+    """0266 off, and a marks table it did not make (its first check refuses it); the gate's md5 before."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
         c.execute("create table public.creative_geo_carry_marks (txid numeric, film_take_id uuid, workflow_run_id uuid, step_index bigint)")
         c.commit()
-        before = _gate_md5(c)
+        return _gate_md5(c)
+
+
+def _restore_0266(db) -> None:
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())          # drops whatever marks table is there, lookalike included
+        c.execute(sec_db.migration_0266_body())
+        c.commit()
+
+
+def _after(db):
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        return _gate_md5(c), c.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]
+
+
+def test_br0266_r3_1_the_documented_psql_1_on_error_stop_apply_applies_nothing_past_a_refused_check(db):
+    """BR-0266R3-1, mitigated: the documented manual apply, `psql -1 -v ON_ERROR_STOP=1 -f` (0266's header), is one transaction that
+    stops at the first error, so a refused first check (here: a lookalike marks table) leaves the earlier gate and makes no table.
+    The file carries no begin/commit of its own: an explicit one would break the CLI's implicit per-file transaction."""
+    before = _lookalike_marks(db)
     try:
         out = _psql_f(db)
         assert "creative_geo_carry_marks that is not this file's" in out.stderr, out.stderr[-800:]
-        with psycopg.connect(db.dsn, autocommit=True) as c:
-            after = _gate_md5(c)
-            table = c.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]
+        assert out.returncode != 0
+        after, table = _after(db)
     finally:
-        with psycopg.connect(db.dsn, autocommit=False) as c:
-            c.execute("drop table if exists public.creative_geo_carry_marks")
-            c.execute(sec_db.migration_0266_body())
-            c.commit()
-    assert (after, table) == (before, False), f"psql -f applied past the refused check: gate {before} -> {after}, table made: {table}"
+        _restore_0266(db)
+    assert (after, table) == (before, False), f"psql -1 applied past the refused check: gate {before} -> {after}, table made: {table}"
 
 
-def test_br0266_r3_1_psql_f_with_its_defaults_applies_the_whole_file_where_the_checks_pass(db):
-    """Control: with nothing to refuse, plain psql -f applies all of it (one transaction, by the file's own begin/commit)."""
+def test_br0266_r3_1_known_plain_psql_f_defaults_still_run_the_statements_after_a_refused_check(db):
+    """BR-0266R3-1, accepted (wontfix): plain `psql -f` with its defaults (autocommit, ON_ERROR_STOP off) prints the first check's
+    refusal and runs every later statement on its own, so 0266's bodies go live past it. The file cannot stop that without an
+    explicit begin/commit, which breaks the Supabase CLI's implicit per-file transaction (the path merged files take). Pinned so a
+    change here is seen: the documented apply above and the CLI each refuse the whole file instead."""
+    before = _lookalike_marks(db)
+    try:
+        out = subprocess.run(["psql", "-X", db.dsn, "-f", str(sec_db.MIGRATION_0266)], capture_output=True, text=True)
+        assert "creative_geo_carry_marks that is not this file's" in out.stderr, out.stderr[-800:]
+        after, table = _after(db)
+    finally:
+        _restore_0266(db)
+    now = dict((g, n) for g, _w, n in sec_db.BODIES_0266)["public.creative_jobs_geo_gate()"]
+    assert (before != now, after, table) == (True, now, True), (before, after, table)
+
+
+def test_br0266_r3_1_the_documented_apply_applies_the_whole_file_where_the_checks_pass(db):
+    """Control: with nothing to refuse, `psql -1 -v ON_ERROR_STOP=1 -f` applies all of it."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
         c.commit()
     out = _psql_f(db)
-    assert "ERROR" not in out.stderr, out.stderr[-800:]
+    assert out.returncode == 0 and "ERROR" not in out.stderr, out.stderr[-800:]
     with psycopg.connect(db.dsn, autocommit=True) as c:
         assert _gate_md5(c) == dict((g, n) for g, _w, n in sec_db.BODIES_0266)["public.creative_jobs_geo_gate()"]
 
@@ -567,3 +594,22 @@ def test_0266_applied_as_separate_statements_stops_at_the_first_check_and_change
             c.execute(src)
             c.execute(sec_db.migration_0266_body())
             c.commit()
+
+
+@pytest.mark.parametrize("change, said", [
+    ("create role lab_owner_0266 nologin; alter function public.start_film(uuid, text, text) owner to lab_owner_0266",
+     "owned by someone other than postgres"),
+    ("alter table public.creative_jobs disable trigger creative_jobs_geo_gate", "found no enabled creative_jobs_geo_gate trigger"),
+], ids=["foreign-owner", "gate-trigger-disabled"])
+def test_lens_the_owner_and_the_gate_trigger_are_refused_by_the_first_check(db, change, said):
+    """Lens (low): these were asked only by the end state, so an apply run statement by statement replaced every body and then
+    refused. Now the first DO block refuses them, so the split apply stops before anything is replaced."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(change)
+        stmts = [x for x in sec_db.split_sql(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))]
+        c.execute("savepoint s")
+        c.execute(stmts[0])                      # set local lock_timeout
+        with pytest.raises(psycopg.Error) as e:
+            c.execute(stmts[1])                  # the first DO block
+        assert said in str(e.value), e.value
+        c.rollback()

@@ -108,7 +108,8 @@
 --   the Supabase integration applies a merged file as separate statements with no transaction around them (it did so for 0264), so
 --   this file does not depend on one. Every check is in the first DO block below, which raises before anything is created or
 --   replaced: the md5 of each body it replaces (each must be the earlier body or this file's own), the two bodies it relies on, the
---   two tables (kind, typed columns, constraints, rules, triggers, policies, inheritance) and the role. Everything after it is
+--   two tables (kind, typed columns, constraints, rules, triggers, policies, inheritance), each replaced body's owner (postgres),
+--   the enabled creative_jobs_geo_gate trigger on creative_jobs, and the role. Everything after it is
 --   idempotent (create if not exists, drop-and-create, create or replace, unschedule-then-schedule), so an apply that stops halfway
 --   is completed by running the file again, and each body is asked on its own, so a half-applied database passes the first check.
 --   The file has NO begin;/commit; (nor any statement that cannot run in a transaction): the Supabase CLI sends a file's
@@ -117,6 +118,14 @@
 --   way: `psql -1 -v ON_ERROR_STOP=1 -f` (BR-0266R3-1: plain `psql -f` runs on past a refusal). Earlier
 --   drafts asked for a transaction-id mark set above the first check (BR-0266R2-1); a statement-by-statement apply loses that mark
 --   and was refused, so the mark is gone.
+-- LOCK TIMEOUT. `set local lock_timeout = '5s'` below holds for the whole file inside the CLI's implicit per-file transaction (and
+--   under psql -1). Under an apply that truly runs each statement on its own, SET LOCAL outside a transaction block is only a
+--   WARNING and sets nothing: each statement then waits on locks for as long as the session's own lock_timeout allows.
+-- PG_CRON. 0262's header says a replay must never schedule a job as a side effect. This file's prune job is an intended exception:
+--   it is the retention of a visitor's country (rule: a country kept with no reader is data kept for nothing), it is part of what
+--   this file makes rather than a job re-created behind the owner's back, it is unscheduled before it is scheduled (a replay leaves
+--   exactly one, the end state asserts it), and it touches only rows this file's own table holds. Where pg_cron is absent a NOTICE
+--   says so and nothing is scheduled.
 
 set local lock_timeout = '5s';
 
@@ -173,6 +182,21 @@ begin
       raise exception '0266 found % with a body that is neither %''s nor 0266''s (md5 %): read the live body first', r.sig, r.src, h;
     end if;
   end loop;
+  -- Asked here, not only at the end: an apply run statement by statement must not replace every body and then refuse (Lens).
+  -- Each body this file replaces is owned by postgres (create or replace keeps the owner, and the end state asks for postgres).
+  for r in select * from (values ('public.start_film(uuid, text, text)'), ('public.start_film_resume(uuid, text, text)'),
+      ('public.film_take_job(uuid, text)'), ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'),
+      ('public.creative_jobs_geo_gate()'), ('public.workflow_advance_locked(uuid, boolean)')) v(sig) loop
+    if (select pg_get_userbyid(p.proowner) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from 'postgres' then
+      raise exception '0266 found % owned by someone other than postgres: read it first', r.sig;
+    end if;
+  end loop;
+  -- The gate this file replaces must be the one creative_jobs fires, enabled (0208's trigger): replacing a function no trigger
+  -- calls would make the carry a dead letter, and the end state would refuse only after every body was replaced.
+  if not exists (select 1 from pg_trigger t where t.tgrelid = 'public.creative_jobs'::regclass and t.tgname = 'creative_jobs_geo_gate'
+                    and t.tgfoid = 'public.creative_jobs_geo_gate()'::regprocedure and not t.tgisinternal and t.tgenabled = 'O') then
+    raise exception '0266 found no enabled creative_jobs_geo_gate trigger on creative_jobs calling creative_jobs_geo_gate(): apply 0208 and 0230 first, or read it';
+  end if;
   -- A table of this name that is not this file's is not taken over (BR0244-4): a plain table, its columns with their types and
   -- NOT NULL, its constraints by name and type (the two unique keys, the two foreign keys with ON DELETE CASCADE, the one-start and
   -- country checks), no rule, no trigger but this file's own, and no policy (BR-0266R2-2: names alone kept a lookalike's rules).

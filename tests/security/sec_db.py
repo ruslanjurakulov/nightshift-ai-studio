@@ -1820,8 +1820,8 @@ def split_sql(text: str) -> list[str]:
 
 
 def migration_0266_body() -> str:
-    """0266 without its own `begin;` and `commit;` (BR-0266R3-1), for a test that runs it inside a transaction it then rolls back:
-    the file's COMMIT would otherwise commit the test's transaction. Its mark, set before the `begin;`, stays in that transaction."""
+    """0266 as a test runs it inside a transaction of its own (that it may roll back). The file has no begin/commit and no
+    transaction-id mark any more (the CLI runs it as one implicit transaction); the filter is kept so an old copy still runs."""
     text = MIGRATION_0266.read_text(encoding="utf-8")
     return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
@@ -1844,7 +1844,7 @@ def rollback_0266_if_on() -> str:
 
 def take_off_0266(conn_or_session) -> None:
     """0266 (a film take and a workflow step carry the country their start verified) replaces 0230's gate, 0215's start_film and
-    start_film_resume, 0198's film_take_job, 0226's start_workflow_run and 0231's workflow_advance_locked, whose files' guards and
+    start_film_resume, 0264's film_take_job (take_off_0264 takes 0266 off first), 0226's start_workflow_run and 0231's workflow_advance_locked, whose files' guards and
     rollbacks refuse its bodies: take_off_0231 (and so take_off_0226, take_off_0215, take_off_0198, take_off_0192 ...) and
     take_off_0208 take it off first. Its rollback takes each
     body as 0266's or the earlier one, so a mix (one earlier file replayed) comes off too; a gate replaced by a replay of 0208 is made
@@ -1856,12 +1856,17 @@ def take_off_0266(conn_or_session) -> None:
         conn.execute(MIGRATION_0230.read_text(encoding="utf-8"))
     # The rollback drops creative_geo_carry: its rows are kept here and put_back_0266 writes them again (as take_off_0232 keeps its
     # leases), so the scenario's seeded rows survive a take-off and put-back that a test commits.
+    # Each stash is tagged with the take-off's transaction id: a take-off that is rolled back left the rows where they were, so
+    # put_back_0266 drops a stash whose transaction did not commit (and is not its own) instead of writing those rows twice.
+    txid = conn.execute("select txid_current()").fetchone()[0]
+    _STASH_0266.pop(conn.info.dbname, None)
+    _STASH_0266.pop(conn.info.dbname + ":marks", None)
     if conn.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]:
-        _STASH_0266[conn.info.dbname] = conn.execute("select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)::text "
-                                                     "from public.creative_geo_carry g").fetchone()[0]
+        _STASH_0266[conn.info.dbname] = (txid, conn.execute("select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)::text "
+                                                            "from public.creative_geo_carry g").fetchone()[0])
     if conn.execute("select to_regclass('public.creative_geo_carry_marks') is not null").fetchone()[0]:
-        _STASH_0266[conn.info.dbname + ":marks"] = conn.execute("select coalesce(jsonb_agg(to_jsonb(k)), '[]'::jsonb)::text "
-                                                                "from public.creative_geo_carry_marks k").fetchone()[0]
+        _STASH_0266[conn.info.dbname + ":marks"] = (txid, conn.execute("select coalesce(jsonb_agg(to_jsonb(k)), '[]'::jsonb)::text "
+                                                                       "from public.creative_geo_carry_marks k").fetchone()[0])
     conn.execute(rollback_0266_body())
 
 
@@ -1875,7 +1880,7 @@ def put_back_0266(conn_or_session) -> None:
     if _cut_md5(conn, "public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)") != CREATE_CREATIVE_JOB_0231_CUT:
         return  # 0266's guard asks for 0231's create_creative_job (its wf: key check)
     conn.execute(migration_0266_body())
-    rows = _STASH_0266.pop(conn.info.dbname, None)
+    rows = _stashed_0266(conn, conn.info.dbname)
     if rows:
         # Rows whose segment or run went with an earlier take-off are not written back (their foreign keys would refuse).
         conn.execute("insert into public.creative_geo_carry overriding system value "
@@ -1883,14 +1888,25 @@ def put_back_0266(conn_or_session) -> None:
                      "where (r.film_segment_id is null or exists (select 1 from public.film_segments s where s.id = r.film_segment_id)) "
                      "and (r.workflow_run_id is null or exists (select 1 from public.workflow_runs w where w.id = r.workflow_run_id)) "
                      "on conflict do nothing", [rows])
-    marks = _STASH_0266.pop(conn.info.dbname + ":marks", None)
+    marks = _stashed_0266(conn, conn.info.dbname + ":marks")
     if marks:
         conn.execute("insert into public.creative_geo_carry_marks "
                      "select r.* from jsonb_populate_recordset(null::public.creative_geo_carry_marks, %s::jsonb) r", [marks])
 
 
-#: What take_off_0266 found in creative_geo_carry, by database (a take-off and its put-back may use two connections).
+#: What take_off_0266 found in creative_geo_carry, by database (a take-off and its put-back may use two connections), with the
+#: take-off's transaction id.
 _STASH_0266: dict = {}
+
+
+def _stashed_0266(conn, key: str):
+    """The stash under `key`, only if the take-off that wrote it committed (or is this transaction); a rolled-back one is dropped."""
+    entry = _STASH_0266.pop(key, None)
+    if not entry:
+        return None
+    txid, rows = entry
+    ok = conn.execute("select txid_status(%s) = 'committed' or %s = txid_current()", [txid, txid]).fetchone()[0]
+    return rows if ok else None
 
 
 class SimpleSession:
