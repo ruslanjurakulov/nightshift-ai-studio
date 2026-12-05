@@ -224,11 +224,13 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        # Any later assignment, "=" or "+=", would put something after 0265. The one exception is 0280 (the failed-job cap), which
-        # replaces four creative job bodies, not creative_price, and goes last after it.
-        after_0280 = 'ON_0124 = (*ON_0124, "0280_failed_job_cap.sql")'
-        later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() != LAB.find(after_0280)]
-        self.assertEqual(later[-1], LAB.index(last), "nothing but 0280 is appended to ON_0124 after 0265")
+        # Any later assignment, "=" or "+=", would put something after 0265; only 0264 (on 0239's film_price and film_save_scenes,
+        # which names nothing of 0265's) is appended after it, so that 0264 applies last and comes off first.
+        # 0280 (the failed-job cap) follows them: it replaces four creative job bodies, not creative_price.
+        later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() > LAB.index(last)]
+        self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later], ['ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")',
+                                                                       'ON_0124 = (*ON_0124, "0280_failed_job_cap.sql")'],
+                         "nothing but 0264, then 0280, is appended to ON_0124 after 0265")
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
         # Exactly one append per list (ON_0156, ON_0139, ON_0124). Counted on the append form: the bare quoted name also
