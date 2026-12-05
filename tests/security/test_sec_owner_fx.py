@@ -87,4 +87,5 @@ def test_with_the_mfa_gate_on_a_password_only_owner_cannot_freeze_a_rate(conn, s
             out = s.run("select public.owner_analytics_fx_set('2026-10-02', 'USD', 1, 'CBU')")
             read = s.run("select count(*) from public.owner_analytics_fx_rates('2026-01-01', '2026-12-31')")
     assert not out.ok and out.sqlstate == "NS401", out
-    assert read.ok, read
+    # 0286 (Lens M1): the read asks the same gate now. Before it, this session read every frozen rate with a password only.
+    assert not read.ok and read.sqlstate == "NS401" and read.error == "mfa_required", read

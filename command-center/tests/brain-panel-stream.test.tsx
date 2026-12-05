@@ -10,7 +10,7 @@ import { BRAIN_ACTIVITY_EVENT, BRAIN_BRIEF_EVENT } from "@/lib/brain/canvas-even
 import type { BrainStreamEvent } from "@/lib/brain/stream-events";
 import { VIEW_MEMORY_KEY } from "@/lib/studio/planBoard";
 
-vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" } }));
+vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" }, CONTACT_HREF: "/terms#contact-details", supportHref: () => "mailto:help@example.test" }));
 const replace = vi.hoisted(() => vi.fn());
 let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace }),

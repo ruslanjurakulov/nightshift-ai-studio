@@ -3601,6 +3601,64 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
+a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
+`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
+something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
+27 Nov.
+
+## A failed vendor call is not counted as units used in the owner's provider spend (0263)
+
+- **Why.** Since PR #964 every call that reached a vendor writes one `creative_job_costs` row, including the calls that failed,
+  timed out, answered without a file or were abandoned: `price_source = 'failed_call'`, `usd_estimate` NULL, `quantity` = what was
+  asked (seconds, characters; NULL for pictures). 0106's `owner_provider_spend` summed every row's quantity into `units`, so a
+  failed 10 s clip read as 10 s used on the Billing page's provider panel. Its usd was already NULL (an unpriced row).
+- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and `units` and
+  `unit` are read from the rows that are not failed calls only, so a failed call with another unit (or none) never makes a
+  measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
+  Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
+  `creative_economics` count such a row as unpriced already and are not changed.
+- **Where a `failed_call` row is and is not estimated.** The Command Center never estimates one: `lib/billing.ts` (studioUse)
+  and `lib/owner-analytics/runway.ts` keep it out of every rate-card estimate and show it as "failed calls, billing unknown"
+  (en / ru / uz), and it keeps the spend total unknown. `owner_provider_spend` (this migration) counts it as an unpriced row
+  and adds none of its units. The one place that does estimate it is the operator's film spend watch
+  (`modules/operator_bot/analysis.film_spend_rollup`, the `film:spend:*` alerts, /health, `tools/film_spend.py`): what was
+  asked times the registry figure, the most the call costs if the vendor bills it at all, kept apart from the film's known
+  sum (`failed_estimate_usd`, said as "N failed call(s) kept apart: up to USD X", en / ru / uz) and never changing the
+  known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
+  guess low. A failed picture call (no count) is an unknown line there, never USD 0.
+- **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
+  0263's `670f40d507fc4012a63a9d686ee18404`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
+  draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
+  refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
+  reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The
+  rollback accepts the same three bodies and checks the same grants. No backslash in the file or its rollback.
+- **Lab.** `tests/security/test_sec_provider_spend_failed_calls_0263.py` (the finding reproduced under 0106 and gone under 0263,
+  the rollback and the re-apply, the guard, the grants).
+- **Replay.** Re-running 0106 puts its body back (it has no guard); apply 0263 again after.
+- **Requires** 0106, 0037 and 0018.
+- **Undo.** `docs/sql/rollback_0263_provider_spend_failed_calls.sql` (owner-applied): 0106's body back, asserted by its md5.
+- **Rows already written.** Every reader keys on `price_source = 'failed_call'`, so the rows #964 wrote before this change
+  read the same way (a failed picture written with quantity 0 is unknown, never a measured $0). A delivered row written twice
+  for one film call (#964's resume window) is not dropped by any reader: the only safe key needs `creative_jobs.payer` and
+  `capability`, which the dashboards do not read. The owner's one-off, read-first cleanup is
+  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE of exactly the ids the
+  owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
+  deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
+  `tests/security/test_sec_breach_0263_provider_spend.py`).
+
 ## A film scene's own sound and its spoken lines (0264)
 
 0264 (`0264_film_scene_dialogue.sql`; filed under the draft number 0241, now 0264, so its Breach ids stay BR-0241-01/02) gives
@@ -3707,44 +3765,6 @@ which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 a
   `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
   (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
 
-## 0262 — pg_cron, committed
-
-[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
-step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
-so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
-this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
-already there: `create extension if not exists`).
-
-It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
-`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
-nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
-not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
-applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
-a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
-`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
-something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
-27 Nov.
-
-## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
-
-[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
-`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
-hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
-`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
-lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
-
-- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
-  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
-  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
-  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
-  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
-- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
-  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
-  their bodies.
-- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
-- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
-- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
-
 ## Operator preview priced by picture size (0265)
 
 0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
@@ -3787,42 +3807,146 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
   `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
 
-## A failed vendor call is not counted as units used in the owner's provider spend (0263)
+## 0266 — A film take and a workflow step carry the country their start verified
 
-- **Why.** Since PR #964 every call that reached a vendor writes one `creative_job_costs` row, including the calls that failed,
-  timed out, answered without a file or were abandoned: `price_source = 'failed_call'`, `usd_estimate` NULL, `quantity` = what was
-  asked (seconds, characters; NULL for pictures). 0106's `owner_provider_spend` summed every row's quantity into `units`, so a
-  failed 10 s clip read as 10 s used on the Billing page's provider panel. Its usd was already NULL (an unpriced row).
-- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and `units` and
-  `unit` are read from the rows that are not failed calls only, so a failed call with another unit (or none) never makes a
-  measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
-  Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
-  `creative_economics` count such a row as unpriced already and are not changed.
-- **Where a `failed_call` row is and is not estimated.** The Command Center never estimates one: `lib/billing.ts` (studioUse)
-  and `lib/owner-analytics/runway.ts` keep it out of every rate-card estimate and show it as "failed calls, billing unknown"
-  (en / ru / uz), and it keeps the spend total unknown. `owner_provider_spend` (this migration) counts it as an unpriced row
-  and adds none of its units. The one place that does estimate it is the operator's film spend watch
-  (`modules/operator_bot/analysis.film_spend_rollup`, the `film:spend:*` alerts, /health, `tools/film_spend.py`): what was
-  asked times the registry figure, the most the call costs if the vendor bills it at all, kept apart from the film's known
-  sum (`failed_estimate_usd`, said as "N failed call(s) kept apart: up to USD X", en / ru / uz) and never changing the
-  known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
-  guess low. A failed picture call (no count) is an unknown line there, never USD 0.
-- **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
-  0263's `670f40d507fc4012a63a9d686ee18404`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
-  draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
-  refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
-  reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The
-  rollback accepts the same three bodies and checks the same grants. No backslash in the file or its rollback.
-- **Lab.** `tests/security/test_sec_provider_spend_failed_calls_0263.py` (the finding reproduced under 0106 and gone under 0263,
-  the rollback and the re-apply, the guard, the grants).
-- **Replay.** Re-running 0106 puts its body back (it has no guard); apply 0263 again after.
-- **Requires** 0106, 0037 and 0018.
-- **Undo.** `docs/sql/rollback_0263_provider_spend_failed_calls.sql` (owner-applied): 0106's body back, asserted by its md5.
-- **Rows already written.** Every reader keys on `price_source = 'failed_call'`, so the rows #964 wrote before this change
-  read the same way (a failed picture written with quantity 0 is unknown, never a measured $0). A delivered row written twice
-  for one film call (#964's resume window) is not dropped by any reader: the only safe key needs `creative_jobs.payer` and
-  `capability`, which the dashboards do not read. The owner's one-off, read-first cleanup is
-  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE of exactly the ids the
-  owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
-  deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
-  `tests/security/test_sec_breach_0263_provider_spend.py`).
+0266 (`0266_geo_claim_carry.sql`, stream S10) lets a film or a workflow on a model with a country list (every Google row) run.
+0208 and 0230's `creative_jobs_geo_gate` trusts only `geo_claim_country()`, the claim our web server signs into the visitor's own
+request. A Film Studio take's job is written by the film worker (`film_take_job`, service key) and a later workflow step at an advance
+(`workflow_advance_locked`, the worker's poll or another member's page): neither carries a visitor's claim, so each was refused
+`country_unverified`, after the start had held the money. Measured in the lab before the change: the take raised
+`country_unverified`, step 2 failed `country_unverified`, and a start with no claim or an RU claim was accepted and held.
+
+- **Recorded at the start.** `start_film`, `start_film_resume` and `start_workflow_run` read `geo_claim_country()` once, in the
+  starter's own request, and write the answer (never a parameter, an input or a JSON field) into the new closed table
+  `creative_geo_carry`: one row per film segment or workflow run, the country, `recorded_at` and `recorded_by`. Row security on, no
+  policy, nothing granted to anon, authenticated or service_role; a trigger refuses every UPDATE. No claim, no row.
+- **Refused at the start, by name.** Every model in the plan is asked `creative_geo_refusal(model, country)`, 0230's allow and
+  block rule moved out of the gate (the same words and sentences; the gate asks the same function). The film starts do so right after
+  their re-pricing (`film_price`, `film_resume_price`) and return `{ok: false, reason: country_unverified | country_blocked, code:
+  NS400}` before the rights acknowledgement and the hold (counted, like every refusal after the count). `start_workflow_run` raises it,
+  the step named, right after the adult gate, before the account is read. `film_price` and `film_precheck` (stream S2's) are not
+  touched.
+- **Carried, and only so far.** The gate, on INSERT, asks `creative_geo_carried(new)`. A take's job carries its segment's country only
+  when `film_take_job` marked that take for this transaction (a row in the closed table `creative_geo_carry_marks`, keyed by
+  `txid_current()`, written right before its one insert and deleted right after), for a running take with no job yet, of the row's
+  model, of a running or draining segment, before `film_segments.deadline_at` (the 20 hours `film_claim_segment` gives it). A step's
+  job carries its run's country only when the row holds the step's key and `workflow_advance_locked` marked that step the same way,
+  for that pending step of a running run, made as its starter, within 24 hours of the run's start (the bound at which
+  `workflow_advance_locked` ends a run: `confirmation_expired`). A setting (`set_config`, `SET`, `options=-c`) is not a mark: any
+  connection can name one (Breach BR0244-2).
+- **A fresh claim is never overridden** (Breach BR0244-1). The request's own signed claim is always asked; with a carried country
+  too, either one refusing refuses; the carried country alone counts only where the request has no claim. A model change (failover)
+  reads the request's claim, as before: the API, MCP and a direct `create_creative_job` are still refused.
+- **Replaces** (0230's fingerprint: `--` comments cut, then white space folded; the earlier body or 0266's own): `start_film` and
+  `start_film_resume` (0215's), `film_take_job` (0264's), `start_workflow_run` (0226's), `creative_jobs_geo_gate` (0230's) and
+  `workflow_advance_locked` (0231's, one hunk: the step's mark); the md5s are in the file's header. Checks, not changed:
+  `geo_claim_country` is 0208's body and `create_creative_job` is 0231's (both by fingerprint). A table of either name that is not
+  this file's (its columns, its constraints by name and type: two unique keys, two foreign keys with ON DELETE CASCADE, the one-start
+  and country checks; any policy) is refused by name (Breach BR0244-4). Grants restated and asserted (starts: authenticated;
+  `film_take_job`: service_role; the gate, `workflow_advance_locked` and the four new functions: no API role). Every function is
+  SECURITY DEFINER, owned by postgres, `search_path` pinned. No backslash in the file or its rollback.
+- **Apply, as postgres; safe statement by statement.** The Supabase integration applies a merged file as separate statements with no
+  transaction around them (it applied 0264 as 36). Every check is in the first DO block, which raises before anything is created
+  or replaced: the role, the md5 of each replaced body (the earlier one or 0266's own), 0231's `create_creative_job` and 0208's
+  `geo_claim_country`, and both tables (kind, typed columns, constraints, rules, triggers, policies, inheritance parent or child:
+  BR-0266R2-2, BR-0266R3-2, -3). Everything after it is idempotent, so a stop halfway is completed by applying the file again (each
+  body is asked on its own). The file is wrapped in `begin;` ... `commit;` only so that plain `psql -f` is one transaction (a refused
+  check rolls back the rest, BR-0266R3-1); nothing relies on it. The transaction-id mark of earlier drafts (BR-0266R2-1) is gone: a
+  statement-by-statement apply loses it and was refused. Each table is created, row-secured and revoked in one statement (BR-0266R4-1), and the first check also refuses a table or a function
+  of this file owned by another role, a table with an API grant, and rows no start of 0266 could have written (BR-0266R4-1 to -3). The lab applies the file split into statements on top of 0264 and checks the
+  end state, and checks that a refused first check changes nothing (`test_0266_applied_as_separate_statements_*`).
+- **On 0264.** 0264 (live) replaced 0198's `film_take_job`; 0266's `film_take_job` is 0264's body with the carry hunk, its rollback
+  puts 0264's body back, and the first check names 0264 when it finds 0198's body. The lab order is 0262, 0263, 0264, 0265, 0266, 0277.
+- **Replay.** The file replays onto itself (each body is asked on its own). Re-running 0215, 0226, 0230, 0231 or 0238 after it fails
+  loudly; re-running 0198, 0073 or 0208 silently puts one older body back (fails closed: the take or step is refused as before 0266):
+  apply 0230 and 0266 again. `rollback_0215`, `rollback_0226`, `rollback_0230` and `rollback_0231` refuse while 0266's bodies are live (the lab's
+  `take_off_0231`, `take_off_0226` and `take_off_0208` take 0266 off first; `put_back_0226` and `put_back_0230` put it back).
+- **The app.** The workflow routes already send the claim (Run now, advance), and the film start route
+  (`app/api/films/[id]/start`) now sends it for a project whose models (the project's and each scene's key-frame and clip model, the
+  voice model) include one with a country list, through the same helper (`geoClaimHeaders`); it never reads a country from the request
+  body. When the models cannot be read it sends the start without a claim and the database decides (a gated project is refused
+  `country_unverified`, nothing held; an ungated one starts); a project the member cannot read is 404. The Timeline names
+  `country_unverified` (turn off a VPN or proxy, reload, Try again on the same quote; support if it keeps happening) and
+  `country_blocked` (the project's models are chosen when the film is planned: plan it again in Nightshift AI with another model, or
+  support; no new price is offered) in en / ru / uz, and the Brain's chat gate and film plan say the same remedies (`tests/film-start-geo-claim.test.ts`, `tests/film-start-country-copy.test.ts`).
+- **Resume.** `start_film_resume` reads the claim the same way: without one it refuses a gated project `country_unverified`, with
+  nothing held, also when called straight through PostgREST (this closes BR-0215-02, found on #1008).
+- **The prune.** `creative_geo_carry_prune()` (SECURITY DEFINER, owned by postgres, no API role) deletes a recorded country 30 days
+  after its film segment settled (`settled` or `released`, by `settled_at`) or its workflow run ended (`completed`, `failed` or
+  `cancelled`, by `finished_at`), or 30 days after its carry could no longer be used, whatever the row still says: a segment's
+  deadline (20 hours after the start when it was never claimed), a run's start plus 24 hours (Breach BR0244-3). The pg_cron job `nightshift-geo-carry-prune` runs it daily at 03:23 UTC, scheduled
+  in 0266 the way 0212 schedules its sweep (unscheduled first, so a replay leaves one job; the end state asserts the job when pg_cron is
+  present; a NOTICE says so when it is not). The rollback unschedules it.
+- **Number.** 0266, assigned by Atlas (the file was written as 0244; Breach's finding ids BR0244-1 to BR0244-4 keep that
+  number). Needs 0036, 0073, 0198, 0208, 0215, 0226, 0230, 0231. Independent of 0235, 0236 and 0239 (none replaces these bodies), of
+  0246 to 0261 (none names them) and of S10's `creative_price` PR (#988). Apply it after every one of those that is applied.
+- **Undo.** `docs/sql/rollback_0266_geo_claim_carry.sql` (owner-applied): refuses a body that is neither 0266's nor the earlier one,
+  unschedules the prune job, puts the six earlier bodies back verbatim with their grants, drops the four functions and both tables
+  (the countries had no other reader), asserts the end state. Idempotent. Its drop takes ACCESS EXCLUSIVE on `film_segments` and
+  `workflow_runs` (the foreign keys): run it when no film is mid-take.
+- **Tests.** `tests/security/test_sec_geo_claim_carry_0266.py` and `test_sec_geo_claim_carry_0266_breach.py` (a real PostgreSQL;
+  contract `tests/security/sec_geo_claim_carry_0266.py`).
+
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
+
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
+hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
+`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
+lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
+
+- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
+  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
+  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
+  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
+  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
+- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
+  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
+  their bodies.
+- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
+- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
+
+[0286](../supabase/migrations/0286_owner_reads_second_factor.sql) closes a gap older than the Owner Console: 0182's
+`owner_analytics_set_internal` and `owner_analytics_record_export`, 0184's cost writes and 0185's rate writes refuse a session that
+fails `admin_aal_ok()` (0107), but the owner analytics READS beside them checked only that the caller is the platform owner. With
+`owner_security_settings.admin_aal2_required` on, an owner session that proved only a password (aal1), or whose authenticator code
+is older than `recent_mfa_minutes`, still read every payment, every person, provider spend and balances, on the owner pages or
+with the raw token.
+
+- **What changes.** Eleven reads get the three lines 0182's gated functions carry, right after the owner check:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. 0182: `owner_analytics_money`,
+  `_people`, `_activity`, `_jobs`, `_internal_list`, `_export_log`. 0184: `owner_analytics_provider_spend`, `_balances`, `_costs`,
+  `_model_activity`. 0185: `owner_analytics_fx_rates`. A non-owner is refused exactly as before (42501 `not available`, asked
+  first). Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp` and execute for `authenticated` only are unchanged;
+  the end state asserts each.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone, and so does an owner with no
+  verified factor: nothing changes for them.
+- **The two switches must agree.** The app's `NIGHTSHIFT_ADMIN_MFA` (`off` / `warn` / `enforce`) decides whether the Command
+  Center asks for the code; the database's `admin_aal2_required` decides whether these reads refuse without it. Turn them on
+  together (`enforce` with the gate on) and off together. With the gate on and the app in `off` or `warn`, the app never asks
+  for the code on its own, so every owner analytics page, the runway, the Models hub's balances and activity, and the Owner
+  Console's charts show "verify your code" until the owner does. With the app in `enforce` and the gate off, the app asks and
+  the database does not check (0107's break-glass state).
+- **Live body.** Each of the eleven is defined once in the chain (no later file replaces it). The guard accepts that body or
+  0286's own (md5 of `prosrc`, white space folded) and refuses anything else by name. Read the live md5s before applying; the
+  seven added in review (provider_spend `5a562451cf1637c5b34278ab21d8073b`, balances `0667330504c2ca25f04dce15e2b9fd01`, costs
+  `b7b9c959bc0bc7e1ec58129f8c6fc657`, model_activity `f381a88523135b59a1bbdb5eb0ad4519`, fx_rates
+  `4b397d7db5e9455f0da14b0407ae95f5`, internal_list `21c4db89271eef97b0a0c916f5eaad0c`, export_log
+  `680f17b00756c61160170d379d2e7d45`) were read live on 2026-12-04 and equal the files. The first four: money
+  `bdfaa4744c8ac591314a48f4f343b52f`, people `65601b04ab14a5cc8f4ad022639ebc60`, activity `e1c1d3054c6324d66e9f2b66155d2934`,
+  jobs `72019f1f345661acc1416e1f500b9ac0`.
+- **The app.** `lib/server/owner-analytics.ts` reads NS401 as `second_factor`, and `secondFactorAsked()` lets a page that makes
+  several reads refuse as a whole: every owner-analytics page (costs, tax and forecast included) and the runway show the
+  second-factor card, never an empty chart, a zero balance or a thinner table. The card links to `/login/verify?next=<this page>`
+  and carries the app's own sign-out button, because `/login/verify` sends an aal2 session that is older than the database's
+  window straight back (#882). The Models hub marks balances, runway and activity `second_factor` and says so above the page; the
+  Owner Console's charts return its second-factor page; the export route answers `mfa_required` and a full report refuses rather
+  than leaving parts out; today's revenue card reads "unknown: second factor".
+- **Undo.** [`docs/sql/rollback_0286_owner_reads_second_factor.sql`](sql/rollback_0286_owner_reads_second_factor.sql) puts the
+  0182, 0184 and 0185 bodies and comments back (guarded the same way). It reopens B882-5; the break-glass UPDATE is the way to let a
+  password-only owner read.
+- Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`. Vitest:
+  `command-center/tests/owner-analytics-second-factor.test.tsx`.

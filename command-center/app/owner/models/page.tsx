@@ -8,6 +8,7 @@ import { StateBlock } from "@/components/states/StateBlock";
 import { ErrorState } from "@/components/ReadError";
 import { AsOfLine, ModelsHub } from "@/components/models-hub/ModelsHub";
 import type { HubDoc } from "@/lib/models-hub-view";
+import { SecondFactorActions } from "@/components/auth/SecondFactorActions";
 // The balance form (components/owner-analytics/CostForms) draws with the owner-analytics classes (oa-picker, oa-slider,
 // oa-chip). Next loads a route's CSS only from what that route imports: opened directly, without this the form is unstyled.
 import "@/app/(app)/[channel]/owner-analytics/owner-analytics.css";
@@ -51,9 +52,32 @@ export default async function OwnerModelsHub() {
       </OwnerPage>
     );
   }
-  const unread = (Object.keys(doc.reads) as (keyof HubDoc["reads"])[]).filter((k) => doc.reads[k] === "failed");
+  const keys = Object.keys(doc.reads) as (keyof HubDoc["reads"])[];
+  const unread = keys.filter((k) => doc.reads[k] === "failed");
+  // 0286: balances and model activity refused this session for its code. Those sections say "could not be read"; this says why
+  // and how out, so a refusal never reads as a provider with no balance or a model with no jobs.
+  const coded = keys.filter((k) => doc.reads[k] === "second_factor");
   return (
     <OwnerPage {...head} actions={<AsOfLine iso={doc.asOf} />}>
+      {coded.length > 0 && (
+        <div data-testid="hub-second-factor">
+          <StateBlock
+            tone="warn"
+            role="alert"
+            actions={
+              <SecondFactorActions
+                // The page itself, never its query: the hub's server side does not read ?model= (MH-2). The open model is the
+                // browser's, and the page reopens on the list.
+                next="/owner/models"
+                verifyLabel={t.ownerAnalytics.verifySecondFactor}
+                linkClassName="btn-sky pill h-9 px-3 text-xs"
+              />
+            }
+          >
+            {t.ownerAnalytics.needsSecondFactor} ({coded.map((k) => h.readNames[k]).join(", ")})
+          </StateBlock>
+        </div>
+      )}
       {unread.length > 0 && (
         <div data-testid="hub-partial">
           <StateBlock tone="warn" compact role="status">

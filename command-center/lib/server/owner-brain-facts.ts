@@ -67,8 +67,9 @@ async function rpcJson(name: "owner_brain_people" | "owner_brain_health"): Promi
 export const buildOwnerFacts = cache(async (nowMs: number = Date.now()): Promise<OwnerFacts> => {
   const access = await ownerAccess();
   if (access !== "owner") throw new OwnerOnlyError(access);
-  // Revenue (0182) and the provider tables carry no second-factor check of their own, and this object is what the owner's AI
-  // hands a model: with 0107's gate on, a stolen password gets none of it — asked once, before any read, never assumed.
+  // Since 0286 the owner analytics reads (0182 revenue, 0184 provider spend and activity) ask the second factor themselves; the
+  // provider tables read here directly still do not, and this object is what the owner's AI hands a model: with 0107's gate on,
+  // a stolen password gets none of it — asked once, before any read, never assumed.
   const supabase = await createClient();
   if (supabase) {
     const { data: aalOk, error: aalError } = await supabase.rpc("admin_aal_ok");

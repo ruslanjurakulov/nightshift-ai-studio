@@ -25,7 +25,8 @@ const s = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   throws: new Set<string>(),
   runway: "ok" as "ok" | "throw",
-  balances: "ok" as "ok" | "failed",
+  balances: "ok" as "ok" | "failed" | "second_factor",
+  runwayCoded: false,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -74,7 +75,7 @@ vi.mock("@/lib/server/owner-analytics", () => ({
     s.calls.push("readBalances");
     return s.balances === "ok"
       ? { ok: true, truncated: false, data: [{ provider: "kling", metric: "credits", remaining: 120, total: null, unit: "credits", source: "manual", checkedAt: "2026-12-01T00:00:00Z" }] }
-      : { ok: false, reason: "error" };
+      : { ok: false, reason: s.balances === "second_factor" ? "second_factor" : "error" };
   },
 }));
 vi.mock("@/lib/server/owner-runway", () => ({
@@ -84,7 +85,7 @@ vi.mock("@/lib/server/owner-runway", () => ({
     return {
       now: Date.now(), sinceMs: Date.now() - 90 * 86_400_000, horizonCapped: false, topups: [], topupsUnread: false, balances: [], balancesUnread: false,
       settings: [], pipelineRows: [], pipelineUnread: false, lastSyncMs: null, pipelineFromMs: null, studioRows: [], studioUnread: false, studioFromMs: null,
-      probeRows: [], probesUnread: false, probesFromMs: null, activityUnread: false, registry: [], activity: { all: [], d7: [], d1: [], missing: false },
+      probeRows: [], probesUnread: false, probesFromMs: null, activityUnread: s.runwayCoded, activitySecondFactor: s.runwayCoded, registry: [], activity: { all: [], d7: [], d1: [], missing: false },
     };
   },
 }));
@@ -125,6 +126,7 @@ beforeEach(() => {
   s.throws = new Set();
   s.runway = "ok";
   s.balances = "ok";
+  s.runwayCoded = false;
   healthy();
   vi.stubEnv("NIGHTSHIFT_OWNER_RPC", "");
   vi.stubEnv("NIGHTSHIFT_MODEL_SWITCH", "");
@@ -318,5 +320,32 @@ describe("the page's stylesheets", () => {
       expect(form, cls).toContain(cls);
       expect(sheet, cls).toContain(`.${cls}`);
     }
+  });
+});
+
+describe("the Models hub when the database asks for the second factor (0286)", () => {
+  it("says so above the page, names the sections, and offers the code and a sign-out; never a zero balance or no jobs", async () => {
+    s.balances = "second_factor";
+    s.runwayCoded = true;
+    s.answers["rpc:owner_analytics_model_activity"] = { data: null, error: { code: "NS401", message: "mfa_required" } };
+    const html = await page();
+    const banner = html.slice(html.indexOf('data-testid="hub-second-factor"'));
+    expect(html).toContain('data-testid="hub-second-factor"');
+    expect(banner).toContain(en.ownerAnalytics.needsSecondFactor);
+    for (const k of ["balances", "runway", "activity"] as const) expect(banner).toContain(en.modelsHub.readNames[k]);
+    expect(banner).toContain(`href="/login/verify?next=${encodeURIComponent("/owner/models")}"`);
+    expect(banner).toContain(en.ownerAnalytics.verifySecondFactor);
+    expect(banner).toMatch(new RegExp(`<button[^>]*>${en.common.signOut}</button>`));
+    // A refusal is not a fault: the "could not be read" banner is for reads that failed.
+    expect(html).not.toContain('data-testid="hub-partial"');
+    // The figure the refusal hid is not drawn.
+    expect(html).not.toContain(">120<");
+  });
+
+  it("an ordinary failed balance read is still 'could not be read', not 'enter your code'", async () => {
+    s.balances = "failed";
+    const html = await page();
+    expect(html).toContain('data-testid="hub-partial"');
+    expect(html).not.toContain('data-testid="hub-second-factor"');
   });
 });
