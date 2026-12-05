@@ -1367,20 +1367,20 @@ class WhisperChildProcessTest(unittest.TestCase):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words("1")
         self.assertIn("exit 1", c.exception.remedy)
-        self.assertIn("start the film again, or set captions to none", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel (or set captions to none)", c.exception.remedy)
+        self.assertNotIn("start the film again", c.exception.remedy)
         self.assertNotIn("retry", c.exception.remedy)
 
     def test_out_of_memory_says_start_again_when_idle(self):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words(str(fw.EXIT_MEMORY))
         self.assertIn("ran out of memory", c.exception.remedy)
-        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_no_words_heard_is_not_a_broken_worker(self):
-        with self.assertRaises(fa.TranscriptionFailed) as c:
+        with self.assertRaises(fa.NoSpeechHeard) as c:
             self.words("empty")
-        self.assertEqual(c.exception.remedy, "no speech was heard in the narration: generate the narration again, "
-                                             "or set captions to none")
+        self.assertEqual(c.exception.remedy, f"no speech was heard in the narration: {fa.NO_TIMED_WORDS_REMEDY}")
 
     def test_the_childs_stderr_reaches_the_log(self):
         with self.assertRaises(fa.TranscriptionFailed), self.assertLogs(fa.logger, "WARNING") as logs:
@@ -1400,7 +1400,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
             self.words("kill")
         self.assertIn("signal 9", c.exception.remedy)
-        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_a_hung_child_is_stopped_at_its_budget(self):
         with self.assertRaises(fa.TranscriptionFailed) as c, self.assertLogs(fa.logger, "WARNING"):
@@ -1408,7 +1408,7 @@ class WhisperChildProcessTest(unittest.TestCase):
         self.assertIn("did not finish within 1 s", c.exception.remedy)
         # n.mp3 does not exist, so ffprobe measured nothing: the detail must not present 600 s as measured (rule 5).
         self.assertIn("a narration of unknown length (budgeted as the longest film, 600 s)", c.exception.remedy)
-        self.assertIn("start the film again when the worker is idle", c.exception.remedy)
+        self.assertIn("assemble it again from the project's recovery panel when the worker is idle", c.exception.remedy)
 
     def test_bad_json_or_not_a_list_is_captions_failed(self):
         for mode in ("badjson", "notalist", "badword"):
@@ -1517,6 +1517,86 @@ class WordCacheTest(unittest.TestCase):
             self.assertEqual(json.loads(self.entry.read_text()), self.WORDS, bad)
 
 
+class UnusableCachedWordsTest(Base):
+    """Probe (S4): a cached transcription whose every word is zero-length, empty or in a silence failed with "start the film
+    again", and every later attempt read the same entry back for 14 days. The cache must not pin it, and the refusal must name
+    a fix that does not loop."""
+
+    GOOD = [{"word": "Scene", "start": 0.35, "end": 0.7}, {"word": "speaks.", "start": 0.7, "end": 1.2}]
+    # Zero-length, empty and outside every segment (the segments are 0.25-2.75 and 3.25-5.75 s).
+    DEAD = [{"word": "Scene", "start": 0.5, "end": 0.5}, {"word": "  ", "start": 0.6, "end": 0.9},
+            {"word": "uh", "start": 2.8, "end": 3.1}]
+
+    def entry(self):
+        return self.root / fa.CACHE_DIRNAME / f"{NARR}.json"
+
+    def plant(self, words):
+        self.entry().parent.mkdir(parents=True, exist_ok=True)
+        self.entry().write_text(json.dumps(words))
+
+    def counting(self, words):
+        calls = []
+
+        def transcribe(path, language, mime):
+            calls.append(path)
+            return [dict(w) for w in words]
+        return transcribe, calls
+
+    def test_a_cached_entry_with_no_usable_word_is_transcribed_again_and_replaced(self):
+        self.plant(self.DEAD)
+        f = self.film(captions="sidecar", words=False)
+        db = f.db()
+        transcribe, calls = self.counting(self.GOOD)
+        with self.assertLogs(fa.logger, "WARNING"):
+            out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
+        self.assertTrue(out.ok, out.detail)
+        self.assertEqual(len(calls), 1, "the dead cache entry was read back instead of transcribing once more")
+        self.assertEqual(json.loads(self.entry().read_text()), self.GOOD)
+
+    def test_a_fresh_transcription_with_no_usable_word_is_never_cached_and_names_a_fix_that_does_not_loop(self):
+        f = self.film(captions="sidecar", words=False)
+        transcribe, calls = self.counting(self.DEAD)
+        for attempt in (1, 2):
+            db = f.db()
+            with self.assertLogs(fa.logger, "WARNING"):
+                out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
+            self.assertEqual((out.ok, out.reason), (False, "captions_no_speech"), out.detail)
+            self.assertNotIn("start the film again", out.detail)
+            self.assertIn("a re-run cannot fix it", out.detail)
+            # The words that were left out are named, so the operator sees zero-length / empty / outside speech.
+            self.assertIn("zero length: 1", out.detail)
+            self.assertIn("outside speech: 1", out.detail)
+            self.assertFalse(self.entry().exists(), "a transcription with no usable word was cached")
+            self.assertEqual(len(calls), attempt, "a second attempt did not transcribe again")
+            self.assertEqual(self.render_calls, [])
+
+    def test_a_planted_dead_entry_and_a_dead_narration_fail_once_without_pinning_the_entry(self):
+        self.plant(self.DEAD)
+        f = self.film(captions="sidecar", words=False)
+        db = f.db()
+        transcribe, calls = self.counting(self.DEAD)
+        with self.assertLogs(fa.logger, "WARNING"):
+            out = run(db, self.root, deps=self.fake_deps(db, transcribe=transcribe))
+        self.assertEqual(out.reason, "captions_no_speech")
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(self.entry().exists())
+
+    def test_vendor_words_with_no_usable_word_name_the_same_fix(self):
+        f = self.film(captions="sidecar")
+        f.takes[-1]["params"]["words"] = [dict(w) for w in self.DEAD]
+        db = f.db()
+        with self.assertLogs(fa.logger, "WARNING"):
+            out = run(db, self.root, deps=self.fake_deps(db))
+        self.assertEqual(out.reason, "captions_no_speech")
+        self.assertIn(fa.NO_TIMED_WORDS_REMEDY, out.detail)
+
+    def test_cached_words_without_a_usable_test_keeps_its_old_contract(self):
+        self.plant(self.DEAD)
+        transcribe, calls = self.counting(self.GOOD)
+        got = fa.cached_words(self.root, NARR, self.root / "n.mp3", "en", "audio/mpeg", transcribe)
+        self.assertEqual((got, calls), (self.DEAD, []))
+
+
 class AssembleWithWhisperChildTest(Base):
     """The whole assembly with the default transcriber (the real child path, a fake transcriber behind it)."""
 
@@ -1572,8 +1652,10 @@ class AssembleWithWhisperChildTest(Base):
         (self.mdir / "base.pt").write_bytes(b"model")
         with self.assertLogs(fa.logger, "WARNING"):
             db, out = self.assemble("empty", self.mdir)
-        self.assertEqual(out.reason, "captions_failed")
+        # Its own word, not captions_failed: a re-run (0215 retries captions_failed) hears the same nothing.
+        self.assertEqual(out.reason, "captions_no_speech")
         self.assertIn("no speech was heard", out.detail)
+        self.assertIn(fa.NO_TIMED_WORDS_REMEDY, out.detail)
         self.assertEqual(list((self.root / fa.CACHE_DIRNAME).glob("*.json")), [], "an empty transcription was cached")
 
 
