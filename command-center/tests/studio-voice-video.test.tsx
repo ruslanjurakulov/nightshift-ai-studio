@@ -312,11 +312,10 @@ const start = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("the composer", () => {
-  it("while no model is proven and priced: says so plainly and asks for nothing", async () => {
+  it("while no model is sold (today: not until the written ElevenLabs OEM answer): no tab, no note, nothing asked", async () => {
     render(withI18n(<GeneratePanel orgId={ORG} models={[OTHER]} desk="voice" />));
-    fireEvent.click(screen.getByRole("tab", { name: new RegExp(t.desk.tools.voice_explainer) }));
-    expect(screen.getByTestId("gen-no-model").textContent).toBe(t.gen.notAvailableYet);
-    expect((screen.getByRole("button", { name: t.gen.generate }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("tab", { name: new RegExp(t.desk.tools.voice_explainer) })).toBeNull();
+    expect(document.getElementById("gen-tab-voice_explainer")).toBeNull();
     await new Promise((r) => setTimeout(r, 700));
     expect(quotes).toEqual([]);
     expect(creates).toEqual([]);

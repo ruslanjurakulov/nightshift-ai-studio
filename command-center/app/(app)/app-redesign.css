@@ -31,6 +31,11 @@ body .app-shell.atmos {
   mask-image: linear-gradient(to bottom, #000 0%, transparent 92%);
 }
 
+/* Mono (behind the login): no washes and no grid on the page ground. The tokens above are transparent under the skin
+   (tokens.css), and the layer itself is not drawn, so a later token change cannot bring the grid back. */
+.ds-skin .app-shell main::before { content: none; }
+.ds-skin body .app-shell.atmos { background: var(--color-bg); }
+
 /* ── Slug line and page header ─────────────────────────────────────────────── */
 .ns-slug {
   display: flex;
@@ -50,12 +55,30 @@ body .app-shell.atmos {
 .ns-pagehead-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
 .app-shell .ns-pagehead .t-hero,
 .app-shell .ns-title {
+  --ns-pagehead-title-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
   font-weight: 600;
-  font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
+  font-size: var(--ns-pagehead-title-size);
   line-height: 1.1;
   letter-spacing: -0.025em;
 }
 .app-shell .ns-pagehead .t-lead { max-width: 60ch; }
+.app-shell .operator-workspace .ns-pagehead { gap: .75rem; }
+.app-shell .operator-workspace .ns-pagehead .t-hero {
+  font-size: var(--ds-fs-heading-xl);
+  line-height: var(--ds-lh-heading-xl);
+}
+.app-shell .operator-workspace .ns-pagehead .t-lead { margin-block-start: .5rem; }
+
+@media (max-width: 359.98px) {
+  /* Keep the normal heading scale and limit its growth on the narrowest pages.
+     Inset section cards have less room for the same word. */
+  .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 16.25vw); }
+  .section-card .ns-pagehead { --ns-pagehead-title-limit: max(1.375rem, 14vw); }
+  .app-shell .operator-workspace .ns-pagehead .t-hero { --ns-pagehead-title-size: var(--ds-fs-heading-xl); }
+  .app-shell:not(:has([data-studio-canvas], [data-editor-preview-pin], [data-studio-rail])) .ns-pagehead .ns-pagehead-row .t-hero {
+    font-size: min(var(--ns-pagehead-title-size), var(--ns-pagehead-title-limit));
+  }
+}
 
 /* ── Sidebar ───────────────────────────────────────────────────────────────── */
 .shell-sidebar { background: var(--shell-bg); }
@@ -174,32 +197,40 @@ body .app-shell.atmos {
 .btn-sky.is-quiet:hover:where(:not(:disabled, [aria-disabled="true"])) { color: var(--color-fg); border-color: var(--ns-act); }
 .btn-quiet:hover { border-color: var(--ns-act); background: var(--ns-act-soft); }
 
-/* A selected key in a segmented switch is a tab, not a second primary: raised, with the amber line under it. */
-.studio-seg > button[aria-pressed="true"],
-.ns-seg > button[aria-pressed="true"],
-.ns-seg > button[aria-checked="true"],
-.ns-seg > button[aria-selected="true"] {
+/* A selected key in a segmented switch is a tab, not a second primary: raised, with the person's selection mark. The
+   composer's keep their line under the key; the shared switch (.ns-seg) takes the mark as its own edge and the select
+   glow (docs/design/SYSTEM.md §4), which the 3px focus ring outside it can never be mistaken for. */
+.studio-seg > button[aria-pressed="true"] {
   color: var(--color-fg);
   font-weight: 600;
   background: var(--ns-key-hi);
-  box-shadow: inset 0 -2px 0 var(--ns-amber);
+  box-shadow: inset 0 -2px 0 var(--ds-focus);
+}
+.ns-seg > button[aria-pressed="true"],
+.ns-seg > button[aria-checked="true"],
+.ns-seg > button[aria-selected="true"] {
+  color: var(--ds-text);
+  font-weight: 600;
+  background: var(--ds-surface-3);
+  box-shadow: inset 0 0 0 1px var(--ds-focus), var(--ds-glow-select);
 }
 
 /* ── Panel roles (components/ui/Panel) ─────────────────────────────────────── */
+/* Lifted: the 3:1 edge and the floating elevation. No blue glow: glow belongs to the one primary key in view (SYSTEM.md §3). */
 .ns-panel[data-tone="lifted"] {
   position: relative;
-  border-color: color-mix(in srgb, var(--ns-act) 38%, var(--ns-rule));
-  box-shadow: var(--ns-lift), 0 28px 70px -40px var(--ns-lit-glow);
+  border-color: var(--ds-border-strong);
+  box-shadow: var(--ds-elev-2);
 }
 .ns-panel-head { border-bottom: 0; padding-bottom: 0.25rem; }
 .ns-panel-title { font-size: 1.125rem; }
 .ns-eyebrow { display: flex; align-items: center; gap: 12px; }
-.ns-eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--ns-rule); min-width: 24px; }
+.ns-eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--ds-border); min-width: 24px; }
 /* Flat: an open, ruled section on the ground, not a box. */
 .ns-panel[data-tone="flat"] {
   border-radius: 0;
   border-width: 1px 0 0 0;
-  border-color: var(--ns-rule);
+  border-color: var(--ds-border);
   background: transparent;
 }
 .ns-panel[data-tone="flat"] > .ns-panel-head { padding-inline: 0; padding-top: 1.25rem; }
@@ -243,6 +274,19 @@ body .app-shell.atmos {
   padding: 24px;
   box-shadow: var(--ns-lift), 0 36px 90px -44px var(--ns-lit-glow);
 }
+/* Mono (behind the login): the desk is a flat surface with the hairline every card has; no lit edge, no tinted border.
+   (0,3,0) and after the .ns-open desk above, so it wins over both. */
+:root.ds-skin .ns-desk { border-color: var(--ds-border); box-shadow: var(--ns-lift); }
+:root.ds-skin .ns-desk::before { content: none; }
+/* The same lit hairline on the other lit surfaces (the Studio's surface, the command palette, the boundary desk): none in mono. */
+.ds-skin :is(.studio-surface, .g3-pal, .g5-boundary-desk)::before { content: none; }
+.ds-skin :is(.studio-surface, .g3-pal) { border-color: var(--ds-border); box-shadow: var(--ns-lift); }
+/* Pointer targets behind the login are 44px at every width (the owner's iOS reference; they were 40 on a desktop): the rail's
+   rows, a panel's back and close keys, and the top bars' icon keys (bell, theme, account, language, search). min-* so a
+   Tailwind size utility on the key cannot take it back under 44. */
+.ds-skin .side-link { min-height: 2.75rem; }
+.ds-skin :is(.sheet-close, .nav-back) { width: 2.75rem; height: 2.75rem; }
+.ds-skin :is(.cv-appbar-tools, .shell-topbar) .btn-sky.pill { min-height: 2.75rem; min-width: 2.75rem; }
 @media (min-width: 640px) {
   .ns-open .panel.ns-desk,
   .ns-open .ns-desk { padding: 32px; }
@@ -278,8 +322,9 @@ body .app-shell.atmos {
 .ns-step[data-state="current"] { border-color: var(--ns-act); background: var(--ns-act-soft); }
 
 /* ── Sidebar: full, or a slim rail of icons ────────────────────────────────── */
-.shell-sidebar { width: 256px; } /* the wordmark lockup is 31px high, 183px wide, beside the 44px toggle */
-.shell-sidebar[data-collapsed="true"] { width: 72px; }
+/* The wordmark lockup is 31px high and 183px wide beside the 44px toggle. */
+.shell-sidebar { --sidebar-width: 256px; width: var(--sidebar-width); }
+.shell-sidebar[data-collapsed="true"] { --sidebar-width: 72px; }
 @media (prefers-reduced-motion: no-preference) {
   .shell-sidebar { transition: width var(--ns-dur-2) var(--ns-ease); }
 }
@@ -317,6 +362,42 @@ body .app-shell.atmos {
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] { justify-content: center; padding: 6px; gap: 0; }
 .shell-sidebar[data-collapsed="true"] [data-shell-usercard] > span:last-child { display: none; }
 .shell-sidebar[data-collapsed="true"] .shell-sidebar-head + nav { padding-inline: 12px; }
+
+/* Keep the customer account dialog above the app header. */
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar:has([data-shell-usercard][aria-expanded="true"]) {
+  z-index: 40;
+}
+
+:where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+  /* Leave room above the launcher, whose two text lines grow with the root font. */
+  max-block-size: min(calc(100dvh - 96px - var(--ns-shell-h, 4rem)), calc(100dvh - 5.5rem));
+  overscroll-behavior-y: contain;
+}
+
+@media (max-height: 440px) {
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar-nav {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar [data-shell-usercard] + [role="dialog"] {
+    /* The menu sits beside the rail so it stays visible as either region scrolls. */
+    position: fixed;
+    inset-block: auto 12px;
+    inset-inline-start: calc(var(--sidebar-width) + 8px);
+    max-block-size: calc(100dvh - 24px);
+    margin: 0;
+  }
+
+  :where(.app-shell:not(:has([data-studio-bar], [data-studio-canvas], [data-editor-root]))) #customer-sidebar[data-collapsed="true"] > :has([data-shell-usercard]) {
+    padding-inline: 12px;
+  }
+}
 
 /* The rail's tooltip: shown on hover and on keyboard focus, beside the row (fixed, so the nav's scrolling cannot clip it). */
 .shell-tip {

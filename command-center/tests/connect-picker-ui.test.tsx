@@ -125,14 +125,42 @@ describe("ConnectPicker: YouTube", () => {
     expect(url).toBe("/api/connect/pending");
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({ action: "confirm", platform: "youtube", channel_id: "UCaaaaaaaaaaaaaaaaaaaaaa" });
   });
-  it("disables every choice while one is in flight (no double create)", async () => {
+  it("blocks competing actions while preserving keyboard focus through a failed request", async () => {
     let release: (r: Response) => void = () => {};
-    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((r) => (release = r)));
+    const fetchRequest = vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((r) => (release = r)));
     render(withI18n(<ConnectPicker view={youtube()} />));
+    const [selected, other] = screen.getAllByRole("button", { name: tc.pick.useChannel });
+    selected.focus();
+    fireEvent.click(selected);
+    expect(document.activeElement).toBe(selected);
+    for (const b of [selected, other, screen.getByRole("button", { name: tc.pick.cancel })]) {
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(b);
+    }
+    const restart = screen.getByRole("link", { name: tc.pick.anotherGoogle });
+    expect(restart.getAttribute("aria-disabled")).toBe("true");
+    expect(fireEvent.click(restart)).toBe(false);
+    expect(fetchRequest).toHaveBeenCalledOnce();
+    release(Response.json({ result: "failed" }, { status: 503 }));
+    expect((await screen.findByRole("alert")).closest("li")).toBe(selected.closest("li"));
+    expect(document.activeElement).toBe(selected);
+    expect(selected.getAttribute("aria-disabled")).toBeNull();
+    expect(restart.getAttribute("aria-disabled")).toBeNull();
+  });
+  it("does not confirm or open another sign-in while a cancellation is pending", async () => {
+    let release: (r: Response) => void = () => {};
+    const fetchRequest = vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((r) => (release = r)));
+    render(withI18n(<ConnectPicker view={youtube()} />));
+    const cancel = screen.getByRole("button", { name: tc.pick.cancel });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(cancel);
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(screen.getAllByRole("button", { name: tc.pick.useChannel })[0]);
-    await waitFor(() => expect(screen.getByRole("button", { name: tc.pick.connecting })).toBeTruthy());
-    for (const b of screen.getAllByRole("button", { name: tc.pick.useChannel })) expect((b as HTMLButtonElement).disabled).toBe(true);
-    release(Response.json({ ok: true, result: "connected" }));
+    expect(fireEvent.click(screen.getByRole("link", { name: tc.pick.anotherGoogle }))).toBe(false);
+    expect(fetchRequest).toHaveBeenCalledOnce();
+    release(Response.json({ ok: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/all-channels/channels/new"));
   });
   it("shows our own words for a refusal and stays put, never the server's text", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ ok: false, result: "forbidden", detail: "RAW PROVIDER ERROR" }, { status: 403 }));
@@ -154,13 +182,16 @@ describe("ConnectPicker: YouTube", () => {
   it("when the channel was created but its connection was not saved, says so, stops offering picks and links to the Channels page", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ ok: true, result: "created_not_connected", channel_id: "extinctworld" }));
     render(withI18n(<ConnectPicker view={youtube()} />));
-    fireEvent.click(screen.getAllByRole("button", { name: tc.pick.useChannel })[0]);
+    const selected = screen.getAllByRole("button", { name: tc.pick.useChannel })[0];
+    selected.focus();
+    fireEvent.click(selected);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tc.pick.errors.created_not_connected));
     for (const b of screen.getAllByRole("button", { name: tc.pick.useChannel })) expect((b as HTMLButtonElement).disabled).toBe(true);
     // One on the already-connected row, one under the message.
     const links = screen.getAllByRole("link", { name: tc.pick.openChannels });
     expect(links).toHaveLength(2);
     expect(links[1].getAttribute("href")).toBe("/all-channels/channels");
+    expect(document.activeElement).toBe(links[1]);
     expect(push).not.toHaveBeenCalled();
   });
   it("survives a network failure with a retryable message", async () => {
@@ -244,8 +275,11 @@ describe("ConnectPicker: an Instagram business portfolio with several accounts",
   it("after one of several is added, it stays on the pick screen, says so, and offers Channels (Lens M2)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ ok: true, result: "connected", remaining: 1 }));
     render(withI18n(<ConnectPicker view={ig()} />));
-    fireEvent.click(screen.getByRole("button", { name: tc.pick.confirm }));
-    await waitFor(() => expect(screen.getByText(tc.pick.addedOne)).toBeTruthy());
+    const first = screen.getByRole("button", { name: tc.pick.confirm });
+    first.focus();
+    fireEvent.click(first);
+    const status = await screen.findByText(tc.pick.addedOne);
+    expect(document.activeElement).toBe(status);
     expect(push).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: tc.pick.openChannels })).toBeTruthy();
   });

@@ -328,7 +328,7 @@ describe("the composer", () => {
     const list = await screen.findByRole("radiogroup", { name: t.gen.recordingLabel });
     fireEvent.click(within(list).getAllByRole("radio")[1]);
     const chips = within(screen.getByRole("group", { name: t.gen.languageLabel })).getAllByRole("button");
-    expect(chips.map((c) => c.textContent)).toEqual(["O'zbekcha", "Русский", "English"]);
+    expect(chips.map((c) => c.textContent)).toEqual(["Oʻzbekcha", "Русский", "English"]);
     expect(screen.getByText(t.gen.blocked.need_language)).toBeTruthy();
     fireEvent.click(chips[0]);
     await screen.findByRole("button", { name: "Generate · 31 credits" }, { timeout: 2000 });

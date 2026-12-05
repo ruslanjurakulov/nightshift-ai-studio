@@ -128,8 +128,11 @@ describe("list_models", () => {
     expect(dbCalls()).toEqual([{ fn: "api_creative_models", args: { p_key_hash: KEY_HASH, p_capability: "t2v", p_request_id: expect.stringMatching(/^req_/) } }]);
   });
 
-  it("the API's capabilities are the Studio's own, without the web-only captions and the unsellable music", () => {
-    expect([...API_CREATIVE_CAPABILITIES].sort()).toEqual(CREATIVE_CAPABILITIES.filter((c) => c !== "captions" && c !== "music").sort());
+  it("the API's capabilities are the Studio's own, without the web-only captions, the unsellable music and the voice video", () => {
+    // voice_explainer (0284) transcribes with ElevenLabs: web Studio only, and off sale until the owner's written OEM answer.
+    expect([...API_CREATIVE_CAPABILITIES].sort()).toEqual(
+      CREATIVE_CAPABILITIES.filter((c) => c !== "captions" && c !== "music" && c !== "voice_explainer").sort(),
+    );
   });
 
   it("with no capability asks for every model; an unknown capability never reaches the database", async () => {

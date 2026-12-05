@@ -91,7 +91,7 @@ from modules import voice_explainer as ve
 from modules.capabilities.audio import (
     SCRIBE_PATH,
     _ElevenLabs,
-    elevenlabs_error_code,
+    scribe_error_code,
     elevenlabs_error_word,
     scribe_form,
 )
@@ -517,7 +517,7 @@ class VoiceVideoAdapter(_ElevenLabs):
         if status >= 300:
             text = scrub(getattr(resp, "text", "") or "", self.secrets())
             word = elevenlabs_error_word(text)
-            code = elevenlabs_error_code(status, text) or classify_http(status, text)
+            code = scribe_error_code(status, text) or classify_http(status, text)
             what = f"HTTP {status}" + (f", {word}" if word else "")
             if code == E_BAD_REQUEST:
                 # Our request, our file: the worker's failure (_REFUSED_REQUEST_FIX), never "upload it again".

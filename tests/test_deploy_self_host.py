@@ -39,7 +39,10 @@ BUILD_ONLY = {"NEXT_OUTPUT", "NODE_ENV"}
 # VERCEL is "1" on Vercel's own deploys only: command-center/lib/geo/client-ip.ts reads it to know that no Caddy is in
 # front there (so the header Caddy writes is not believed, and the platform's own is). Unset on the box is the intended state.
 # NEXT_RUNTIME is set by Next.js itself ("nodejs" or "edge") when it runs instrumentation.ts, on every host.
-PLATFORM_PROVIDED = {"VERCEL_PROJECT_PRODUCTION_URL", "VERCEL", "NEXT_RUNTIME"}
+# CI is "true" on GitHub Actions runners: command-center/scripts/media-bundle-check.mjs reads it so that a build without
+# components/site/showcase cannot fall back to the unbound label exemption in CI. It is a CI script's switch, never an
+# operator's setting; unset on the box is the intended state.
+PLATFORM_PROVIDED = {"VERCEL_PROJECT_PRODUCTION_URL", "VERCEL", "NEXT_RUNTIME", "CI"}
 
 DOT_ACCESS = re.compile(r"process\.env\.([A-Z][A-Z0-9_]*)")
 BRACKET_ACCESS = re.compile(r"""process\.env\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]""")
@@ -912,6 +915,33 @@ class ComposeBrandScanProfileTests(unittest.TestCase):
     def test_the_other_services_do_not_name_its_env_file(self):
         for name in ("web", "caddy"):
             self.assertNotIn(".env.brandscan", json.dumps(self.config["services"][name]))
+
+
+class FilmWorkerWhisperFolderTests(unittest.TestCase):
+    """S4_GAPS G1: the film-worker inherits the image's Whisper folder; compose must not point it anywhere else."""
+
+    def service_block(self, name):
+        text = COMPOSE.read_text(encoding="utf-8")
+        m = re.search(r"^  " + re.escape(name) + r":\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|^[a-z])", text, re.M | re.S)
+        self.assertIsNotNone(m, name)
+        return m.group(1)
+
+    def test_no_service_overrides_the_whisper_folder_or_its_cache_root(self):
+        keys = compose_environment_keys()
+        self.assertNotIn("NIGHTSHIFT_WHISPER_DIR", keys)
+        self.assertNotIn("XDG_CACHE_HOME", keys)
+
+    def test_the_worker_env_file_does_not_set_it_either(self):
+        # The film-worker reads deploy/.env.worker.example's keys through its env_file, which would override the image ENV.
+        text = (DEPLOY / ".env.worker.example").read_text(encoding="utf-8")
+        for name in ("NIGHTSHIFT_WHISPER_DIR", "XDG_CACHE_HOME"):
+            self.assertNotRegex(text, r"(?m)^\s*#?\s*" + name + r"\s*=", name)
+
+    def test_the_film_worker_runs_the_worker_image_that_sets_it(self):
+        block = self.service_block("film-worker")
+        self.assertIn("image: nightshift-worker:latest", block)
+        self.assertIn("user: \"1000:1000\"", block)
+        self.assertRegex((ROOT / "Dockerfile.worker").read_text(), r"(?m)^ENV NIGHTSHIFT_WHISPER_DIR=/opt/whisper-cache/whisper$")
 
 
 if __name__ == "__main__":

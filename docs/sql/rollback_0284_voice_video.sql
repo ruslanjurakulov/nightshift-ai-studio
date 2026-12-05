@@ -1,7 +1,7 @@
 -- rollback_0284_voice_video.sql — takes migration 0284 out again. OWNER-APPLY: paste into the Supabase SQL editor. Nothing in the app runs it.
 --
 -- WHEN YOU NEED IT. If the voice video's rules refuse something they should not, or before an earlier migration's rollback or replay
--- that refuses 0284's bodies (0228's, 0218's, 0192's, 0259's peel ...). Afterwards the database no longer knows voice_explainer: a
+-- that refuses 0284's bodies (0265's, 0228's, 0192's, 0259's peel ...). Afterwards the database no longer knows voice_explainer: a
 -- quote for it answers capability_not_supported (the Studio reads that as "not enabled here"), and every other capability is
 -- answered exactly as before 0284.
 --
@@ -12,7 +12,7 @@
 --   2. Refuses to run if a function or a CHECK is neither 0284's nor the one 0284 was written on (something changed it since: running
 --      this would silently undo that change). 0230's fingerprint: md5 of the body with every `--` comment cut, then white space folded.
 --   3. Puts the six functions back to the live bodies 0284 replaced, byte for byte (0100's, 0192's, 0228's with 0259's and 0260's
---      segment hunks, 0228's), with their grants, and both CHECKs back to 0228's lists.
+--      segment hunks, 0265's), with their grants, and both CHECKs back to 0228's lists.
 -- It rewrites no row. Jobs already made keep their rows and their library videos. tests/security/test_sec_voice_video.py applies
 -- this file to a lab database and re-applies 0284.
 
@@ -59,7 +59,7 @@ begin
     raise exception 'rollback 0284 found a creative_source_problem() that is neither 0284''s body nor the one 0284 replaced (md5 %): read the live body first', h;
   end if;
   select md5(regexp_replace(regexp_replace(x.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc x where x.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure;
-  if h is null or h <> all (array['c6f04f29fe90bcbfbb137e8f0fe7bc55', '1a684c0853ea1851223265336c09cc85']) then
+  if h is null or h <> all (array['96b8aaede54dd45d6c7b4033ace7db2b', '41f905d22c0af2b950ad856f8d8d4a7e']) then
     raise exception 'rollback 0284 found a creative_price() that is neither 0284''s body nor the one 0284 replaced (md5 %): read the live body first', h;
   end if;
   select md5(pg_get_constraintdef(k.oid)) into h from pg_constraint k
@@ -71,6 +71,15 @@ begin
    where k.conrelid = 'public.model_probe_runs'::regclass and k.conname = 'model_probe_runs_capability_check';
   if h is null or h <> all (array['3478a7f59422e6ca58b4e312d05ad0fd', 'ae30774b657273fc15fd16bd58431f33']) then
     raise exception 'rollback 0284 found a model_probe_runs_capability_check that is neither 0284''s body nor the one 0284 replaced (md5 %): read the live constraint first', h;
+  end if;
+  -- 0265's Breach F2: create or replace keeps a function's owner, and the md5 reads only the source, so a definer whose owner was
+  -- changed by hand would pass every check above. Each of the six is the migrations' own role's.
+  if exists (select 1 from pg_proc p
+              where p.oid in ('public.model_registry_guard()'::regprocedure, 'public.sellable_models(text, text)'::regprocedure,
+                              'public.creative_capability_supported(text)'::regprocedure, 'public.creative_params_problem(text, jsonb)'::regprocedure,
+                              'public.creative_source_problem(uuid, text, jsonb)'::regprocedure, 'public.creative_price(uuid, text, text, jsonb)'::regprocedure)
+                and p.proowner <> 'postgres'::regrole) then
+    raise exception 'rollback 0284: a function it replaces is not owned by postgres: read its owner first';
   end if;
 end $$;
 
@@ -1071,6 +1080,10 @@ begin
   -- 0153: a model priced by quality states one figure per tier (pricing.variants.prices), and the figure is tier's: the tier the
   -- quality settings above settled on (the request's, else medium when it names none), the one the quote names, the job carries and
   -- the worker sends. A tier without its own figure is unpriced: never another tier's figure, never provider_usd_per_unit.
+  -- 0265: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
+  -- figure is vsize's: the size the request named (0208 above refuses a quote of such a model that names none, or one it does not
+  -- list), the one the quote names, the job carries and the worker sends as imageSize. A size without its own figure is unpriced:
+  -- never another size's figure, never the largest size's, never provider_usd_per_unit.
   if preview and m_unit is not null and rate.unit is null
      and jsonb_typeof(m_spec -> 'pricing') = 'object' then
     vusd := case
@@ -1079,6 +1092,8 @@ begin
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vres
               when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'quality' and tier is not null
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> tier
+              when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'image_size' and vsize is not null
+                then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vsize
             end;
     -- A figure that is not a JSON number is never cast: the CASE decides the order, not an `and`.
     vcost := case when jsonb_typeof(vusd) = 'number' then (vusd #>> '{}')::numeric end;

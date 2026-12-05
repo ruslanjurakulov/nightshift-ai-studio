@@ -773,7 +773,7 @@ class SharedScribeHelpers(unittest.TestCase):
         self.assertEqual(scribe_form("scribe_v2", "uz")["language_code"], "uz")
 
     def test_the_vendors_word_is_read_and_its_message_never(self):
-        from modules.capabilities.audio import elevenlabs_error_code, elevenlabs_error_word
+        from modules.capabilities.audio import scribe_error_code, elevenlabs_error_word
 
         self.assertEqual(elevenlabs_error_word(json.dumps({"detail": {"type": "payment_required", "code": "insufficient_credits"}})),
                          "insufficient_credits")
@@ -782,8 +782,8 @@ class SharedScribeHelpers(unittest.TestCase):
                          "rate_limit_exceeded")
         for text in ("", "not json", json.dumps({"detail": "quota exceeded"}), json.dumps([1]), json.dumps({"detail": {}})):
             self.assertIsNone(elevenlabs_error_word(text), text)
-        self.assertIsNone(elevenlabs_error_code(400, json.dumps({"detail": {"code": "something_new"}})))
-        self.assertEqual(elevenlabs_error_code(429, json.dumps({"detail": {"code": "system_busy"}})), E_UNAVAILABLE)
+        self.assertIsNone(scribe_error_code(400, json.dumps({"detail": {"code": "something_new"}})))
+        self.assertEqual(scribe_error_code(429, json.dumps({"detail": {"code": "system_busy"}})), E_UNAVAILABLE)
 
 
 class Stop(Tmp):

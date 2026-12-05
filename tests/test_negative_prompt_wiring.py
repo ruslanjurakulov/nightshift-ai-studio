@@ -146,7 +146,9 @@ class NegativePromptWiring(unittest.TestCase):
             "generic-video-edit", "generic-video-reframe", "generic-video-remove-bg", "elevenlabs-voice-changer",
             "elevenlabs-dubbing-v2", "elevenlabs-dubbing-v1", "sonilo-video-music", "kling-4.0-omni-edit", "seedance-2.5-edit",
             # Topaz Standard V2 takes no prompt: the adapter refuses words before any call, so the lab's prompted request is never sent.
-            "ideogram-upscale"},
+            "ideogram-upscale",
+            # The voice video (0284) takes a recording and a look only, and its engine runs on the worker, not in this lab.
+            "nightshift-voice-explainer"},
             unproven)
 
     def test_the_adapters_that_could_not_be_driven_never_read_a_negative_prompt_into_a_body(self):
@@ -156,7 +158,7 @@ class NegativePromptWiring(unittest.TestCase):
                     "generic-video-edit", "elevenlabs-voice-changer", "elevenlabs-dubbing-v2", "kling-4.0-omni-edit",
                     "seedance-2.5-edit",
                     # Refuses words before any call (Topaz Standard V2 takes no prompt), so it is pinned here instead.
-                    "ideogram-upscale"):
+                    "ideogram-upscale", "nightshift-voice-explainer"):
             cls = mr.ADAPTERS[mr.get(mid).adapter]
             src = inspect.getsource(cls.submit)
             self.assertNotIn("negative_prompt", src.replace("request.negative_prompt:", ""), mid)

@@ -85,10 +85,10 @@ const seg = (over: Record<string, unknown> = {}) => ({
   id: "seg1", status: "running", assembly_status: "planned", assembly_asset_id: null, confirmed_credits: 40, captured_credits: null,
   assembly_confirmed_credits: 8, assembly_charged_credits: null, created_at: "2026-11-21T00:00:00Z", ...over,
 });
-type Step = { status: string; s1?: unknown[]; s2?: unknown[]; narration?: unknown[]; segment?: Record<string, unknown>; scenes?: boolean };
+type Step = { status: string; s1?: unknown[]; s2?: unknown[]; narration?: unknown[]; segment?: Record<string, unknown>; scenes?: boolean; pauseReason?: string };
 function body(s: Step) {
   const scenes = s.scenes === false ? [] : [sceneJson(S1, 0, { current_version: 1, planned_seconds: 8, takes: s.s1 ?? [] }), sceneJson(S2, 1, { current_version: 1, planned_seconds: 6, takes: s.s2 ?? [] })];
-  return { film: { ...filmJson({ status: s.status }, scenes), takes: s.narration ?? [] }, segments: [seg(s.segment)], takes: [] };
+  return { film: { ...filmJson({ status: s.status, ...(s.pauseReason ? { pause_reason: s.pauseReason } : {}) }, scenes), takes: s.narration ?? [] }, segments: [seg(s.segment)], takes: [] };
 }
 function loadOf(s: Step): LiveLoad {
   const film = coerceFilmLive(body(s));
@@ -296,6 +296,28 @@ describe("the master", () => {
     expect(screen.getByTestId("lane-seg-m:master").getAttribute("aria-label")).not.toMatch(/^\d/);
   });
 
+  it("offers the film's subtitles (S4 G3) only when the reading's master is this file and names its own captions file", () => {
+    const withMaster = (master: unknown): LiveLoad => {
+      const film = coerceFilmLive({ ...body(READY), master })!;
+      return { state: "ready", graph: filmGraph(film), film, key: KEY };
+    };
+    const subtitles = () => screen.getByTestId("live-lane-download").querySelector("[data-download=captions]");
+    render(lane(withMaster({ asset_id: MP4, mix_format: 2, sound: null, has_captions: true })));
+    expect(subtitles()?.textContent).toContain("Subtitles (SRT)");
+    cleanup();
+    // No captions file named: no key that could only ever answer "none".
+    render(lane(withMaster({ asset_id: MP4, mix_format: 2, sound: null })));
+    expect(subtitles()).toBeNull();
+    cleanup();
+    // An older master's flag never lands on this file.
+    render(lane(withMaster({ asset_id: "a0000000-0000-4000-8000-000000000000", mix_format: 2, sound: null, has_captions: true })));
+    expect(subtitles()).toBeNull();
+    cleanup();
+    // The master could not be read: unknown, so no key is claimed.
+    render(lane(withMaster(null)));
+    expect(subtitles()).toBeNull();
+  });
+
   it("opens the finished editable cut on the current channel and reuses the same request after a lost response and reload", async () => {
     const scope = { orgId: ORG, userId: "me", channel: "alpha", channelId: "channel-alpha" };
     const PROJECT = "31000000-0000-4000-8000-0000000000a1";
@@ -352,11 +374,71 @@ describe("the master", () => {
     const text = screen.getByTestId("lane-master").textContent!;
     expect(text).toContain(fmt(c.lane.failedWith, { state: c.lane.state.failed, reason: c.lane.assembly.reasons.assembly_failed }));
     expect(text).not.toContain("assembly_failed");
-    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyAgain);
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyPaused);
+    // A failed assembly already says why on the master: the run-level stop note does not repeat it.
+    expect(screen.queryByTestId("live-lane-stop")).toBeNull();
     expect(screen.getByTestId("live-lane-remedy").closest("button")).toBeNull();
     expect(screen.queryByTestId("live-lane-download")).toBeNull();
     fireEvent.click(screen.getByTestId("lane-seg-m:master"));
     expect(onOpen).toHaveBeenCalledWith("assembly");
+  });
+
+  it("a failed assembly's remedy points at the recovery panel only for the reader it is offered to, else at an owner or admin", () => {
+    const failed = loadOf({ ...MORE, status: "paused", segment: { status: "settled", assembly_status: "failed", assembly_charged_credits: 0 } });
+    const { rerender } = render(lane(failed, { recovery: "offered" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyPanel);
+    rerender(lane(failed, { recovery: "admin_only" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyAskAdmin);
+    rerender(lane(failed, { recovery: null }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).not.toMatch(/recover/i);
+    // Still settling: says so, and that an owner or admin can recover it then (Pixel on #1284).
+    rerender(lane(failed, { recovery: "settling" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedySettling);
+  });
+
+  it("a cause no re-run cures links the storyboard and a new project, as the recovery panel does", () => {
+    const noSpeech = loadOf({ ...MORE, status: "paused", pauseReason: "captions_no_speech", segment: { status: "settled", assembly_status: "failed", assembly_charged_credits: 0 } });
+    render(lane(noSpeech, { recovery: "offered" }));
+    expect(screen.getByTestId("live-lane-remedy").textContent).toBe(c.lane.assembly.remedyNewProject);
+    expect(screen.getByTestId("live-lane-open-storyboard").getAttribute("href")).toContain(`/create/projects/${FILM}`);
+    expect(screen.getByTestId("live-lane-new-project").getAttribute("href")).toContain("/studio?shelf=projects");
+  });
+});
+
+describe("a project paused before its assembly (Probe, S4)", () => {
+  const PAUSED = (pauseReason?: string): Step => ({
+    status: "paused", s1: [take("t1", "clip", "completed", { result_asset_id: C1 })], s2: [take("t2", "clip", "failed")],
+    segment: { status: "settled", assembly_status: "skipped" }, ...(pauseReason ? { pauseReason } : {}),
+  });
+
+  it("says why it stopped and what works, in words, not only 'Not reached'", () => {
+    for (const reason of ["film_studio_off", "deadline", "takes_failed"]) {
+      const { unmount } = render(lane(loadOf(PAUSED(reason))));
+      const stop = screen.getByTestId("live-lane-stop");
+      expect(screen.getByTestId("live-lane-stop-reason").textContent, reason).toBe(c.lane.assembly.reasons[reason]);
+      expect(stop.textContent).not.toContain(reason);
+      expect(stop.querySelector("button, a")).toBeNull();
+      expect(screen.queryByTestId("live-lane-remedy")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("film_studio_off says contact support; takes_failed on a paused project never says start again", () => {
+    const { unmount } = render(lane(loadOf(PAUSED("film_studio_off"))));
+    expect(screen.getByTestId("live-lane-stop-remedy").textContent).toBe(c.lane.assembly.remedyOurs);
+    unmount();
+    render(lane(loadOf(PAUSED("takes_failed"))));
+    expect(screen.getByTestId("live-lane-stop-remedy").textContent).toBe(c.lane.assembly.remedyPaused);
+  });
+
+  it("with no reason recorded, says so rather than naming a cause", () => {
+    render(lane(loadOf(PAUSED())));
+    expect(screen.getByTestId("live-lane-stop-reason").textContent).toBe(c.lane.assembly.stoppedGeneric);
+  });
+
+  it("a running project shows no stop", () => {
+    render(lane(loadOf(TWO_CLIPS)));
+    expect(screen.queryByTestId("live-lane-stop")).toBeNull();
   });
 });
 

@@ -45,7 +45,7 @@ unchanged. Baseline in every table below is `main` at the end of 7b (39ea227f).
    10 s loop (about 0.2 to 0.35 Mbit/s), H.264 and VP9 at 25 to 30 fps, 40 fps for the floating lanterns (120 fps source, played at
    shot speed), so the decoder's work is small. The test machine has no GPU decode, so this was software decoding under a 4x
    slowdown, and it held 60 fps; phones get the 640 px rendition (75 to 130 KB), and only one clip is decoding at a time, the rest are paused.
-10. Stale docs: `SITE_ENGAGE.md` to `_6.md`, `SITE_KREA.md` and `SITE_ENGAGE_7B.md` carry a short "superseded" header.
+10. Stale docs: `SITE_ENGAGE.md` to `_6.md`, `SITE_LEADER_B.md` and `SITE_ENGAGE_7B.md` carry a short "superseded" header.
 
 ## Slots
 

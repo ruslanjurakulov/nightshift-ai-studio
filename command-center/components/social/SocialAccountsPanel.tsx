@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
+import { ErrorState } from "@/components/ReadError";
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { relativeTime } from "@/lib/format";
@@ -22,8 +23,9 @@ import { PlatformLogo } from "@/components/social/PlatformLogo";
 
 export interface SocialAccountsPanelProps {
   accounts: SocialAccount[];
-  /** False when 0028 is not applied, or there is no organization. */
+  /** Whether the account list was read successfully. */
   available: boolean;
+  readFailed?: boolean;
   hasOrg: boolean;
   role: Role;
   configured: Record<SocialPlatform, boolean>;
@@ -38,7 +40,7 @@ export interface SocialAccountsPanelProps {
  * When a platform's app is not configured on the deployment, its button reads
  * "not available yet" instead of starting a flow that cannot finish.
  */
-export function SocialAccountsPanel({ accounts, available, hasOrg, role, configured, result }: SocialAccountsPanelProps) {
+export function SocialAccountsPanel({ accounts, available, readFailed, hasOrg, role, configured, result }: SocialAccountsPanelProps) {
   const { t, locale } = useI18n();
   const ts = t.socialAccounts;
   const router = useRouter();
@@ -94,6 +96,8 @@ export function SocialAccountsPanel({ accounts, available, hasOrg, role, configu
 
       {!hasOrg ? (
         <p className="g2-note">{ts.noOrg}</p>
+      ) : readFailed ? (
+        <ErrorState compact message={ts.readFailed} retryFocusId="main" />
       ) : !available ? (
         <p className="g2-note">{ts.notMigrated}</p>
       ) : (

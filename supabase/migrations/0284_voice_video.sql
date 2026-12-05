@@ -26,7 +26,7 @@
 --   output   one video in the library (0046's attach, unchanged). Money: 0036's hold / capture / release, unchanged.
 --
 -- THE HUNKS (tests/test_voice_video_migration.py undoes each one and compares the rest with the live body byte for byte). Each base
--- is the LIVE body on main after 0261, read from a database built from main and recomputed from the files by that test:
+-- is the LIVE body on main after 0286 (0262-0265, 0277, 0286 read; only 0265 changes one of them), read from a database built from main and recomputed from the files by that test:
 --   model_registry_guard          0100's + a change of spec.explainer_looks clears the model's proof (hidden until probed again)
 --   sellable_models               0192's (on 0188's, on 0125's) + the capability in its closed list + explainer_looks in the public
 --                                 half of spec
@@ -34,8 +34,8 @@
 --   creative_params_problem       0228's with 0259's and 0260's in-place segment hunks + the rules above (`narrated`), the look check
 --                                 before relight's
 --   creative_source_problem       0100's + the audio check above, before the voice tools' recording check
---   creative_price                0228's (0218's with 0224's dated price and 0228's music hunk) + the look check, the seconds, the
---                                 model's longest recording
+--   creative_price                0265's (0228's: 0218's with 0224's dated price and 0228's music hunk, plus 0265's operator preview
+--                                 rate by picture size) + the look check, the seconds, the model's longest recording
 -- and the CHECKs model_registry_capabilities_check (at most 20 per model) / model_probe_runs_capability_check: 0228's lists plus
 -- voice_explainer. Every other line, every other capability's answer and every grant is the live one.
 --
@@ -43,11 +43,11 @@
 -- provider whose failure the person's hold pays for. It is a later slice, with its own vendor_model, probe and price.
 --
 -- NUMBER AND ORDER. 0284 (assigned by Atlas; this branch first claimed 0176, which it no longer uses). Needs 0100, 0124, 0125, 0139,
--- 0192, 0218, 0224, 0228, 0259 and 0260. Its drift guards accept only the live bodies it was written on, or its own: if another
+-- 0192, 0218, 0224, 0228, 0259, 0260 and 0265. Its drift guards accept only the live bodies it was written on, or its own: if another
 -- migration replaces one of these functions (or edits it in place) and is applied first, this file refuses to apply, and it must be
--- rebased on that body (the hunks are small) rather than accepting both. The earlier replays and rollbacks it sits on (0228's,
--- 0218's, 0192's, 0259's peel ...) refuse or would mangle 0284's bodies: run docs/sql/rollback_0284_voice_video.sql FIRST (the
--- security lab does: sec_db.take_off_0284, called by take_off_0228, take_off_0192 and take_off_0259_params).
+-- rebased on that body (the hunks are small) rather than accepting both. The earlier replays and rollbacks it sits on (0265's,
+-- 0228's, 0192's, 0259's peel ...) refuse or would mangle 0284's bodies: run docs/sql/rollback_0284_voice_video.sql FIRST (the
+-- security lab does: sec_db.take_off_0284, called by take_off_0265 (so take_off_0228), take_off_0192 and take_off_0259_params).
 --
 -- WHAT TO VERIFY BEFORE YOU APPLY (read-only; the SQL editor on the live project). Expected: one row, all true. The fingerprint is
 -- 0230's (comments cut, white space folded).
@@ -63,7 +63,7 @@
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
 --        from pg_proc where oid = 'public.creative_source_problem(uuid, text, jsonb)'::regprocedure) = '1fc78429317768f393293a0bdb3f66fa' as source_is_0100s,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
---        from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) = '1a684c0853ea1851223265336c09cc85' as price_is_0228s,
+--        from pg_proc where oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure) = '41f905d22c0af2b950ad856f8d8d4a7e' as price_is_0265s,
 --     (select md5(pg_get_constraintdef(oid)) from pg_constraint where conname = 'model_registry_capabilities_check')
 --       = '54d91a2689e3189a4c9f7abb0d7787b4' as registry_check_is_0228s,
 --     (select md5(pg_get_constraintdef(oid)) from pg_constraint where conname = 'model_probe_runs_capability_check')
@@ -90,11 +90,11 @@ begin
      or to_regprocedure('public.model_requires_adult(jsonb)') is null
      or to_regprocedure('public.credits_per_unit_now(text)') is null
      or to_regprocedure('public.video_edit_valid_range(jsonb)') is null then
-    raise exception '0284 needs 0100, 0124, 0125, 0139, 0192, 0218, 0224, 0228, 0259 and 0260 (and 0050, 0156, 0159): apply them first';
+    raise exception '0284 needs 0100, 0124, 0125, 0139, 0192, 0218, 0224, 0228, 0259, 0260 and 0265 (and 0050, 0156, 0159): apply them first';
   end if;
 end $$;
 
--- The live bodies must be the ones this file was written on (main's, after 0261), or this file's own (a replay). Anything else
+-- The live bodies must be the ones this file was written on (main's, after 0286), or this file's own (a replay). Anything else
 -- was changed since (by hand, or by a migration this file has not seen), and replacing it would silently undo that change
 -- (the 0064/0103 lesson). The fingerprint is 0230's: md5 of prosrc with every `--` comment cut to the end of its line and then
 -- every run of white space folded to one space (none of these bodies holds `--` inside a string literal). The constraints as
@@ -124,7 +124,7 @@ begin
     raise exception '0284 found a creative_source_problem() that is neither the live body 0284 was written on nor 0284''s (md5 %): read the live body first', h;
   end if;
   select md5(regexp_replace(regexp_replace(x.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc x where x.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure;
-  if h is null or h <> all (array['1a684c0853ea1851223265336c09cc85', 'c6f04f29fe90bcbfbb137e8f0fe7bc55']) then
+  if h is null or h <> all (array['41f905d22c0af2b950ad856f8d8d4a7e', '96b8aaede54dd45d6c7b4033ace7db2b']) then
     raise exception '0284 found a creative_price() that is neither the live body 0284 was written on nor 0284''s (md5 %): read the live body first', h;
   end if;
   select md5(pg_get_constraintdef(k.oid)) into h from pg_constraint k
@@ -850,8 +850,8 @@ begin
 end
 $$;
 
--- 0228's quote (0218's body with 0224's dated price and 0228's music hunk), plus the voice video's look, seconds and longest
--- recording (header). Every other line is 0228's. Built as text with its two backslashes (0218's prompt patterns) written
+-- 0265's quote (0228's: 0218's body with 0224's dated price, 0228's music hunk and 0265's preview rate by picture size), plus
+-- the voice video's look, seconds and longest recording (header). Every other line is 0265's. Built as text with its two backslashes (0218's prompt patterns) written
 -- @@0284_BACKSLASH@@ and put back with chr(92), 0224's and 0228's technique, so the live apply path cannot rewrite them.
 do $cp$
 begin
@@ -1206,6 +1206,10 @@ begin
   -- 0153: a model priced by quality states one figure per tier (pricing.variants.prices), and the figure is tier's: the tier the
   -- quality settings above settled on (the request's, else medium when it names none), the one the quote names, the job carries and
   -- the worker sends. A tier without its own figure is unpriced: never another tier's figure, never provider_usd_per_unit.
+  -- 0265: a model priced by picture size states one figure per size (pricing.variants.prices, keyed by spec.image_sizes), and the
+  -- figure is vsize's: the size the request named (0208 above refuses a quote of such a model that names none, or one it does not
+  -- list), the one the quote names, the job carries and the worker sends as imageSize. A size without its own figure is unpriced:
+  -- never another size's figure, never the largest size's, never provider_usd_per_unit.
   if preview and m_unit is not null and rate.unit is null
      and jsonb_typeof(m_spec -> 'pricing') = 'object' then
     vusd := case
@@ -1214,6 +1218,8 @@ begin
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vres
               when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'quality' and tier is not null
                 then m_spec -> 'pricing' -> 'variants' -> 'prices' -> tier
+              when m_spec -> 'pricing' -> 'variants' ->> 'by' = 'image_size' and vsize is not null
+                then m_spec -> 'pricing' -> 'variants' -> 'prices' -> vsize
             end;
     -- A figure that is not a JSON number is never cast: the CASE decides the order, not an `and`.
     vcost := case when jsonb_typeof(vusd) = 'number' then (vusd #>> '{}')::numeric end;
@@ -1361,7 +1367,7 @@ begin
     raise exception '0284 end state: creative_source_problem() does not hold 0284''s body (md5 %)', h;
   end if;
   select md5(regexp_replace(regexp_replace(x.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) into h from pg_proc x where x.oid = 'public.creative_price(uuid, text, text, jsonb)'::regprocedure;
-  if h is distinct from 'c6f04f29fe90bcbfbb137e8f0fe7bc55' then
+  if h is distinct from '96b8aaede54dd45d6c7b4033ace7db2b' then
     raise exception '0284 end state: creative_price() does not hold 0284''s body (md5 %)', h;
   end if;
   select md5(pg_get_constraintdef(k.oid)) into h from pg_constraint k
@@ -1393,6 +1399,15 @@ begin
                               'public.creative_price(uuid, text, text, jsonb)'::regprocedure, 'public.model_registry_guard()'::regprocedure)
                 and (not p.prosecdef or not coalesce(p.proconfig @> array['search_path=public, pg_temp'], false))) then
     raise exception '0284 end state: a security-definer function lost its definer rights or its pinned search_path';
+  end if;
+  -- 0265's Breach F2: create or replace keeps a function's owner, and the md5 reads only the source, so a definer whose owner was
+  -- changed by hand would pass every check above. Each of the six is the migrations' own role's.
+  if exists (select 1 from pg_proc p
+              where p.oid in ('public.model_registry_guard()'::regprocedure, 'public.sellable_models(text, text)'::regprocedure,
+                              'public.creative_capability_supported(text)'::regprocedure, 'public.creative_params_problem(text, jsonb)'::regprocedure,
+                              'public.creative_source_problem(uuid, text, jsonb)'::regprocedure, 'public.creative_price(uuid, text, text, jsonb)'::regprocedure)
+                and p.proowner <> 'postgres'::regrole) then
+    raise exception '0284 end state: a function it replaces is not owned by postgres: read its owner first';
   end if;
   -- The developer API and the MCP Studio tools do not know the capability: api_creative_models (0162) is not replaced.
   if position('voice_explainer' in (select prosrc from pg_proc where oid = 'public.api_creative_models(text, text, text)'::regprocedure)) > 0 then

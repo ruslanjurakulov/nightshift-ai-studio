@@ -468,6 +468,13 @@ def _function(path, name, rename):
 LIVE = sec_db.ROLLBACK_0284
 
 
+def _answer(db, query, args):
+    try:
+        return ("ok", db.su(query, args)[0][0])
+    except psycopg.Error as e:
+        return ("error", e.sqlstate, str(e).splitlines()[0])
+
+
 CAPS_BEFORE = ["t2i", "t2v", "i2v", "tts", "sfx", "music", "edit", "upscale", "remove_bg", "voice_change", "dub", "video_upscale",
                "describe", "captions", "expand", "relight", "erase", "video_edit", "video_reframe", "video_remove_bg", "bogus", ""]
 
@@ -492,8 +499,9 @@ def test_every_other_capability_gets_the_same_params_and_source_answers_as_befor
         diffs = []
         for cap in CAPS_BEFORE:
             for p in corpus:
-                a = db.su("select public.creative_params_problem(%s, %s::jsonb), public.zz_old_params_0284(%s, %s::jsonb)",
-                          [cap, json.dumps(p), cap, json.dumps(p)])[0]
+                # A refusal can be an answer or an exception (0218 raises seed_not_supported): both must match.
+                a = tuple(_answer(db, f"select public.{fn}(%s, %s::jsonb)", [cap, json.dumps(p)])
+                          for fn in ("creative_params_problem", "zz_old_params_0284"))
                 if a[0] != a[1]:
                     diffs.append((cap, p, a))
         assert not diffs, diffs[:5]
@@ -576,8 +584,8 @@ def test_a_replay_changes_nothing_and_a_body_edited_by_hand_is_refused(db):
         assert _state(d) == before
         for fn in ("creative_source_problem", "creative_params_problem", "sellable_models"):
             body = d.su(f"select pg_get_functiondef('{FUNCS[fn]}'::regprocedure)")[0][0]
-            # A line of code swallowed by a comment: white space folding alone (0176's guard) read it as the same body.
-            edited = re.sub(r"\n(\s*)(if |return )", r" -- edited by hand \2", body, count=1)
+            # One statement added by hand: a change of the code, which the guard must name.
+            edited = body.replace("begin\n", "begin\n  perform 1;\n", 1)
             assert edited != body
             d.su(edited)
             with pytest.raises(psycopg.Error) as e:
@@ -633,10 +641,34 @@ def test_the_rollback_puts_everything_back_byte_for_byte_refuses_while_a_model_l
         assert _state(d) == after
         # The rollback refuses a body that is neither 0284's nor the live one it replaced.
         body = d.su(f"select pg_get_functiondef('{FUNCS['creative_price']}'::regprocedure)")[0][0]
-        d.su(re.sub(r"\n(\s*)(if |return )", r" -- edited by hand \2", body, count=1))
+        d.su(body.replace("begin\n", "begin\n  perform 1;\n", 1))
         with pytest.raises(psycopg.Error) as e:
             d.su(rb)
         assert "rollback 0284 found a creative_price() that is neither 0284's body nor the one 0284 replaced" in str(e.value)
+    finally:
+        sec_db.drop_database(db.admin, name)
+
+
+def test_a_function_handed_to_another_owner_is_refused_by_the_file_and_its_rollback(db):
+    # 0265's Breach F2, held here too: create or replace keeps the owner and the md5 reads only the source.
+    name, d = _scratch(db.admin, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0284.name], "owner")
+    try:
+        d.su("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ns_owner_drift') then "
+             "create role ns_owner_drift nologin; end if; end $$")
+        d.su(f"alter function {FUNCS['creative_source_problem']} owner to ns_owner_drift")
+        pre = _state(d)
+        with pytest.raises(psycopg.Error) as e:
+            d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+        assert "0284 end state: a function it replaces is not owned by postgres" in str(e.value), str(e.value)
+        assert _state(d) == pre, "nothing left behind"
+        d.su(f"alter function {FUNCS['creative_source_problem']} owner to postgres")
+        d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+        d.su(f"alter function {FUNCS['creative_price']} owner to ns_owner_drift")
+        after = _state(d)
+        with pytest.raises(psycopg.Error) as e:
+            d.su(sec_db.ROLLBACK_0284.read_text(encoding="utf-8"))
+        assert "rollback 0284: a function it replaces is not owned by postgres" in str(e.value), str(e.value)
+        assert _state(d) == after
     finally:
         sec_db.drop_database(db.admin, name)
 
@@ -646,15 +678,18 @@ def test_the_lab_takes_0284_off_with_the_chain_and_puts_it_back(db):
     try:
         with psycopg.connect(d.dsn, autocommit=True) as c:
             before = _state(d)
-            assert sec_db.has_0284(c) and sec_db.has_0228(c) and sec_db.has_0192(c)
-            sec_db.take_off_0192(c)          # 0284 first (it sits on 0192's sellable_models), then 0192
-            assert not sec_db.has_0284(c) and not sec_db.has_0192(c)
-            sec_db.put_back_0192(c)          # 0192, then 0284 on the six live bodies again
-            assert sec_db.has_0284(c)
-            assert _state(d) == before
-            sec_db.take_off_0228(c)          # 0284 first, then the segment hunks' peel and 0228
-            assert not sec_db.has_0284(c) and not sec_db.has_0228(c)
+            assert sec_db.has_0284(c) and sec_db.has_0192(c) and not sec_db.has_0265(c)
+            sec_db.take_off_0265(c)          # 0284 first (it sits on 0265's creative_price), then 0265
+            assert not sec_db.has_0284(c) and not sec_db.has_0265(c) and sec_db.has_0228(c)
+            sec_db.put_back_0265(c)          # 0265, then 0284 on the six live bodies again
+            assert sec_db.has_0284(c) and _state(d) == before
+            sec_db.take_off_0259_params(c)   # 0284 first: its params body carries the segment hunks the peel removes
+            assert not sec_db.has_0284(c)
+            sec_db.put_back_0265(c)          # the peeled params body is not the one 0284 was written on: it stays off
+            assert not sec_db.has_0284(c)
             assert d.su("select public.creative_capability_supported('voice_explainer')") == [(False,)]
+            sec_db.take_off_0192(c)          # and with 0284 already off, 0192's rollback runs as on main
+            assert not sec_db.has_0192(c)
     finally:
         sec_db.drop_database(db.admin, name)
 

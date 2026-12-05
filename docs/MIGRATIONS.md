@@ -3378,7 +3378,8 @@ database doors it used.
   in the exempt organization, `image_size` 1K, answered `NS400 unpriced` for both. Marking them would list two dead ends in the
   operator's Studio, which `tests/test_preview_price_by_quality_migration.py` (NoPreviewIsADeadEnd) and
   `tests/test_preview_price_by_resolution_migration.py` refuse. The way forward is a later migration that extends the preview
-  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
+  fallback to sizes, as 0149 and 0153 did for resolution and quality, or a per-size price set by the owner; then the mark. (0265 does
+  exactly that, and sets the mark: see "Operator preview priced by picture size (0265)".) Separately, a Film Studio take, a workflow step carried on by another member's page, the API and MCP
   carry no visitor, so the gate refuses them for these rows (`country_unverified`, 0208): a film's key frames on these models are
   refused even once priced, until a take carries a claim, and Film's own model check needs S2's 0235 (not on main). Opening for
   sale (`beta`/`ga` plus a `credit_prices` row) stays the owner's act.
@@ -3600,13 +3601,283 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## A film scene's own sound and its spoken lines (0264)
+
+0264 (`0264_film_scene_dialogue.sql`; filed under the draft number 0241, now 0264, so its Breach ids stay BR-0241-01/02) gives
+in-clip dialogue a saved home. **Order: 0235 -> 0236 -> 0239 -> 0264.** It is
+written on 0239's `film_price` and `film_save_scenes` (PR #981, carrying #970 and #973) and needs 0236's `clip_sound_kept` switch: it
+refuses to apply without them. Main's 0246-0262 and 0265 touch neither body it replaces; 0277 replaces 0235's `film_check_model`,
+which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 applies after it and comes off before it).
+
+- **Columns** on `film_scenes`, both nullable (every existing scene keeps the default role): `sound_role` text, `dialogue` |
+  `ambience` | `muted`; `dialogue` jsonb, 1 to 6 lines `{speaker, line, lang}` with `lang` `uz` | `ru` | `en`, present exactly when
+  `sound_role = 'dialogue'` (`film_scenes_sound_check`). `lang` is explicit per line: the film's language is its narration's, and a
+  character may speak another. No API role reads or writes either column (members read 0166's column list only).
+- **`film_save_scenes`** replaced on 0239's body (`4115ba8800b1b1a702585267d27af17c` -> `420d937da2cb58700bfafb4e76394a12`) with
+  three hunks marked `-- 0264`: the keys are known, `film_dialogue` parses the lines (known keys only, never echoed; speaker ≤ 80
+  and line ≤ 300 characters, S1's caps; no line break, control or invisible character, unusual or repeated space, or ASCII double
+  quote: refused, not cleaned; ≤ 1000 characters as the clip prompt writes them, half of 2000, the smallest prompt limit of an i2v
+  model that makes sound; every check also reads the NFKC form, BR-0241-01; the speaker is a name: letters, marks, digits, spaces,
+  hyphens, periods and ʻ ʼ ’, no colon, not "says in", BR-0241-02), and the merged scene must agree (lines only on a dialogue scene, a dialogue scene has lines and is one
+  shot). `save_film` is inherited.
+- **`film_price`** replaced on 0239's body (`02016cc4a695a54c5693a5066247269b` -> `0a290ff6a655cbd2a930257027926892`) with three
+  hunks (the third is the next item): `film_sound_problem` refuses a dialogue or ambience scene while `clip_sound_kept` is off (`clip_sound_not_kept`), a
+  dialogue scene on a model that makes no sound or that sells its sound apart without the scene's sound option
+  (`dialogue_needs_sound`), ambience whose sound is not bought (`ambience_not_kept`), and a muted scene that buys sound
+  (`sound_option_unused`), and a sound option on a model whose sound is inside its price (`sound_option_not_offered`: "remove the
+  sound option"; a scene with no sound role still gets creative_price's "does not offer a choice of sound"). A dialogue scene on a model that speaks inside one price is priced as today. A dialogue scene's clip
+  line asks `creative_price` about the prompt the worker sends (`film_clip_prompt`), so `prompt_too_long` is said at the quote.
+- **The prompt with its style guide, at the quote (review of live 0239, finding (a), MEDIUM).** *Evidence*:
+  `tests/security/test_sec_film_prompt_limit_0264.py`, run on 0239's `film_price` before this hunk: a style kit described in 119
+  characters on a key-frame model with a 120-character limit was priced (49 credits) while the prompt the worker sends was 62
+  characters over; a described `@character` on a 160-character clip model was priced with the clip 46 over; a spoken clip plus a
+  character 27 over. Each would be held at Start and then refused by `CreativeWorker._style` ("longer than this model takes").
+  *Diagnosis*: the quote asked `creative_price` about the take's own prompt only; the style guide
+  (`creative_style.compose_prompt`: the kit's look and each mentioned character's description) is added by the worker after the
+  hold (named as a residual in 0218 and 0239). *Change*: a third hunk in `film_price`, on any key-frame, clip or extend line
+  `creative_price` priced, asks the new internal `film_prompt_problem`, which composes the prompt exactly as the worker does
+  (whitespace folded as Python's `str.split()`, the undescribed-but-pictured owner's fixed words, the kit only on the key frame,
+  pictures picked in turns in the slots the worker leaves) and counts it in UTF-16 units against `spec.limits.max_prompt_chars`.
+  Over the limit is `prompt_too_long` with the cut in the sentence: "shorten scene 1's prompt or the style kit's description by 62
+  characters" (a spoken clip names "its spoken lines" too). The worker's own check stays as the backstop (a kit edited after Start);
+  nothing is truncated. `film_price` md5 with this hunk: `0a290ff6a655cbd2a930257027926892`.
+  *BR-0264-C1 (Breach, MEDIUM)*: an `@character` with no description none of whose pictures a clip carries (no i2v model in the
+  registry takes reference pictures) was priced, held, its key frame made, and then the clip refused by the worker ("has no
+  description and this model cannot use its pictures"); 0239 refuses that only at the key frame. `film_prompt_problem` now refuses
+  it `style_needs_description` on clip and extend lines ("add a description to the character, or choose a clip model that takes
+  reference pictures"), on every model, with or without a stated prompt limit (`film_price`'s body is unchanged by this: the
+  check lives in the helper). `tests/security/test_sec_breach_0264_style_clip.py`.
+- **The pictures a film is queued with (review of live 0239, finding (b), MEDIUM).** *Evidence*:
+  `tests/security/test_sec_film_ref_snapshot_0264.py`, run on 0198's `film_take_job` and 0239's worker before this change: a
+  reference character priced and started with one picture and given a second after Start had both sent by the key-frame take; a
+  style kit started with three pictures and given a fourth, and a mentioned `@character` started with one and given a second, had
+  the new picture sent by the worker. `save_character` and `save_style_kit` are not locked by a running film. *Diagnosis*:
+  `film_take_job` read `film_refs`' character pictures, and `creative_job_style` the kit's and the characters' pictures, at take
+  time; the quote had counted them at Start (0239 only re-counted the film's references against the model, its B5). *Change*:
+  `films.ref_snapshot` (jsonb, nullable, no API role reads it) is written by a `BEFORE UPDATE OF status` trigger
+  (`films_ref_snapshot`, calling `film_ref_snapshot`) when a film moves to `queued`: `start_film` and `start_film_resume` (0215)
+  both take the hold and then queue the film in the same transaction, right after `film_price` counted the pictures, so neither
+  start body is replaced. `film_take_job` is replaced on 0198's body (`8a28484a7992a4aa2195d78878f3b399` ->
+  `0ed3dd0349a56bb0cd585e53c3e3953a`) with marked hunks: a key frame's references are the snapshot's (still asked to be live
+  and at most 16; recorded on the take as sent), a snapshot without the take's scene refuses `input_missing` ("once the film has
+  stopped, start it again or resume it": nobody can pause a running film; the refused take stops it, back to draft when nothing
+  was made yet, paused otherwise), both answers carry `style_refs`, and a spoken scene's clip records `film_clip_prompt(visual, lines)` as
+  `prompt_final`, the prompt the worker sends (rule 5). `CreativeWorker._style(..., snapshot=)` keeps only those pictures
+  (`creative_style.restrict`); an unreadable snapshot fails the take before the paid call. Each snapshotted character carries
+  its name and description (`{id: {name, description, refs}}`, Lens M1): the worker sends the description that was priced, not
+  one edited after Start, and a take whose `@name` the snapshot gave to a character that no longer answers to it (renamed, or
+  deleted and made again under the same name, a new id) is refused by name ("once the film has stopped, start it again or resume it": either re-prices and
+  re-snapshots), never sent without it. The style kit is kept the same way (`{id, description, refs}`): a key frame sends the
+  kit description that was priced, never one lengthened after Start, and a kit deleted or replaced since is refused by name
+  ("the style kit was deleted or replaced since the film was started", with the same remedy) before the paid call, charged 0;
+  `film_ref_snapshot` is a helper, so no replaced body or md5 changes. An `@name` no character had at Start is left out, as it was then; the snapshot spans
+  every scene, so a snapshotted character a take does not mention is not a problem. A film queued before 0264 has no
+  snapshot and reads the pictures live, as 0198 did: that fallback is about the film's history, not quality. Unit tests:
+  `tests/test_film_ref_snapshot_worker.py`. *Residual (named, not closed)*: a picture or description saved in the instant between
+  `film_price` and the queue `UPDATE` inside one `start_film` (or `start_film_resume`) call is in the snapshot unpriced. It fails
+  closed: the worker's B5 count still refuses more pictures than the model takes, and its prompt-limit check a guide over the
+  limit, before the provider call. Closing it needs row locks on the characters and the kit from `film_price` to the queue update
+  (with `save_character` and `save_style_kit` taking them too).
+  **New live precondition**: `film_take_job` must be 0198's body (md5 above, white space folded); the drift guard refuses anything
+  else. No later file on main replaces it; a pull request that does must be rebased onto this one (or this onto it).
+- **The worker**: `FilmRest.scenes` selects both columns; `film_orchestrator.with_dialogue` puts the lines into the CLIP prompt
+  only (`<speaker> says in <language>: "<line>"`, the same text as `film_dialogue_prompt`), never a key frame's; a single-price
+  model with a sound switch is asked for sound in a dialogue scene and for none elsewhere. `film_timeline` treats a scene as
+  speech only when its saved row says dialogue and carries lines.
+- **Owner step**: none beyond 0236's, but `clip_sound_kept` goes on only once a worker with this pull request's
+  `film_orchestrator.py` is deployed (0236's worker does not read the lines). Deploy the worker (`film_orchestrator.py`,
+  `creative_worker.py`, `creative_style.py`) with the migration: a worker without them ignores `style_refs` and still sends the
+  style pictures live (the key frame's own references come from the snapshot either way).
+- **Overlap**: a later change to 0239's `film_price` or `film_save_scenes` means rebasing these hunks (guard, end state, rollback,
+  lab).
+- **Lab**: `tests/security/test_sec_film_dialogue_0264.py`, `tests/security/test_sec_film_prompt_limit_0264.py`,
+  `tests/security/test_sec_film_ref_snapshot_0264.py`; `sec_db.take_off_0264` / `put_back_0264` ride on `take_off_0239` /
+  `put_back_0239` / `rollback_0239_if_on`, and 0264 follows 0239 in the `ON_*` lists.
+- Rollback: `docs/sql/rollback_0264_film_scene_dialogue.sql` (0239's two bodies and 0198's `film_take_job` back byte for byte,
+  `film_prompt_problem` dropped, so a composed prompt over the limit is again refused only by the worker after the hold;
+  `films.ref_snapshot`, its trigger and `film_ref_snapshot` dropped, so a running film's takes read the pictures live again;
+  refuses while a scene
+  holds a role or lines unless `nightshift.rollback_0264_discard_sound = 'on'`, and while a film under way (queued, running,
+  draining, paused or assembling) holds its `ref_snapshot` unless, separately, `nightshift.rollback_0264_discard_snapshots = 'on'`
+  (each refusal names both flags); check that no film segment is open (queued, running or paused) before using the
+  discard flag).
+- **Database character type**: `film_dialogue`'s speaker class is `[[:alpha:]]`, which reads letters by the database's
+  `LC_CTYPE`. Under `C` no letter outside ASCII is one, so every Cyrillic, Uzbek-apostrophe, accented or Han name would be refused.
+  0264's end-state block refuses the apply on such a database, naming its `datctype`, and the pre-apply check reads it (live is
+  `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
+  (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
+
+## 0262 — pg_cron, committed
+
+[0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
+step was applied straight to the database (schema_migrations version `20261127124450`, name `enable_pg_cron`) and never committed,
+so Supabase's Preview check refused every branch ("Remote migration versions not found in local migrations directory"). After
+this file is on main, the live row is renamed to version `0262` (an operator step; the file itself changes nothing that is
+already there: `create extension if not exists`).
+
+It installs pg_cron the way Supabase's install guide does (`with schema pg_catalog`, usage on `cron` and its tables to
+`postgres`) where the server offers it, and prints a NOTICE where it does not (the security lab's plain Postgres). It schedules
+nothing. 0034, 0111, 0164, 0165 and 0212 each schedule their own job when pg_cron is present and skip with a NOTICE when it is
+not; a database built by replaying every file runs them before 0262, so none of their jobs exists there until that file is
+applied again (each is idempotent) or its one-line `cron.schedule` is run. Where pg_cron is installed, 0262's last block prints
+a NOTICE for each of the five jobs (`nightshift-expire-credit-lots`, `-expire-credit-reservations`, `-public-site-stats`,
+`-referral-settle`, `-film-sweep`) that `cron.job` does not have, naming its file: each one is a decision for the owner, not
+something this file makes. The notes above that say pg_cron is not installed on the live project describe the state before
+27 Nov.
+
+## 0277 — Film Studio refuses every ByteDance model, in the database (provisional)
+
+[0277](../supabase/migrations/0277_film_no_bytedance.sql) puts the rule Film's pickers already apply (`filmVendorAllowed`,
+`command-center/lib/films-models.ts`) into Film's own model check, so the browser and the database agree. ByteDance models stay
+hidden on every surface until a terms review says otherwise (0219 above; 0227 refuses to lift their terms gate). Before this file,
+`film_check_model` (0166, then 0235's four-argument overload) refused Seedance only and accepted any other model `sellable_models`
+lists, Seedream included: a direct `save_film` call could have put Seedream on a film the day its terms gate was lifted.
+
+- **What changes.** 0235's four-argument `film_check_model`, with one more refusal after the Seedance one: any model whose id names
+  `seedance`/`seedream`, or whose registry row has provider or `spec.vendor` `bytedance`/`byteplus`, an adapter starting
+  `video.seedance`/`image.seedream`, or a vendor model naming either, is refused `model_not_offered` ("ByteDance models are not
+  offered in Film Studio"). The test is 0219's `oauth_creative_bytedance`, written out rather than called; the lab pins that the
+  two agree on every registry row. Every Film path (save, scenes, quote, start, resume) calls this overload.
+- **What does not.** No model on sale today changes answer: every ByteDance row is Seedance (already refused) or terms-gated (already
+  `model_not_available`; now `model_not_offered`, with the vendor named). The three-argument check, the wrapper and every caller keep
+  their bodies.
+- **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
+- **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
+- Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## Operator preview priced by picture size (0265)
+
+0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262
+reserved by other work) replaces ONE function, `creative_price`, on 0228's body,
+with two marked hunks. It writes no row, grants nothing and opens nothing for sale.
+
+- **Evidence.** 0208 sells a model priced by size (`spec.pricing.variants.by = image_size`) only at the size the request names, by
+  the unit `model_<id>_<unit>_<size>`. 0139's preview fallback (the vendor's cost, when that unit has no `credit_prices` row) read
+  one flat figure; 0149 added the quoted resolution's and 0153 the quoted tier's, but none a size's. With `operator_preview` on
+  `gemini-3-pro-image` and `gemini-nano-banana-2.1` in the lab, the operator's quote at `image_size` 1K answered `NS400 unpriced`
+  for both (0238's section, "Why not an operator preview").
+- **Design.** No new registry field: the reviewed per-size figures already live where 0149 and 0153 read theirs,
+  `pricing.variants.prices`, keyed by `image_sizes` (the validator accepts only listed sizes as keys; `--sync` copies both into
+  `model_registry.spec`). The fallback's CASE gets one more WHEN: by `image_size`, with a settled size, `prices -> vsize`. `vsize`
+  is 0208's, the request's own `image_size`, set only after 0208 has refused a quote that names none or a size the model does not
+  list. A listed size with no figure of its own (absent, null, not a JSON number, 0, over 100) is `unpriced`: never another size's
+  figure, never the largest size's, never `provider_usd_per_unit` (CLAUDE.md #4, #5). 0149's cast, bounds and rate (figure x 100,
+  margin 0) are unchanged; a `credit_prices` row for the size still wins; who may preview is still 0139's rule.
+- **Drift guard.** Accepts only 0228's `creative_price` (`33bb0ea77aedd1ffc3df339034adc6d3`) or its own
+  (`8d0957652bcf8df30fdbb2b7cb81b271`), md5 of `prosrc` with white space folded, and otherwise refuses by name. Backslash-free
+  (0224's and 0228's `@@..._BACKSLASH@@` plus `chr(92)` technique).
+- **Registry.** Both Google rows gain `"operator_preview": true` and a dated `terms_notes` record. `terms_gate` stays null,
+  `api_exposure` stays `web_only`, availability stays `hidden` (the database's), no credit price is added. The repo states no new
+  figure: the per-size figures are the ones the rows already carried.
+- **Owner steps.** Apply 0265 (after 0228), THEN `python tools/probe_models.py --sync` (spends nothing). A sync before 0265 lists two
+  dead ends in the operator's Studio (every preview quote `unpriced`). The rows still need a passing probe (`verified_at`) before
+  `creative_price` quotes them at all, and a preview job still needs the web server's signed country (0208 / 0230). Customer
+  per-size prices (`credit_prices` rows `model_gemini_3_pro_image_image_1k` ...) remain the owner's later act.
+- **The worker sends the priced size (same PR).** `creative_adapters.capability_request` now carries a job's `image_size` to
+  the vendor, and a job on a model sold by picture size with no size, or one the model does not list, is refused `bad_request`
+  before any vendor call (`priced_size_problem`, shared by the adapter seam and the region edit; Krea no longer falls back to
+  1K). Before this, a job priced at 2K or 4K was sent with no size and Google made and billed its 1K default. **Deploy order:**
+  the worker reads "sold by size" from its own registry file and the database prices from its synced spec, so deploy this
+  worker only where 0208 is applied and the registry is synced (both true live on 2026-12-04: all eight by-size rows carry
+  `variants.by = image_size`, and all eight are hidden). A drift is refused honestly, never billed at a size nobody quoted.
+- **Undo.** `docs/sql/rollback_0265_preview_price_by_image_size.sql` (owner-applied): puts 0228's `creative_price` back byte for
+  byte, only from 0265's own body (harmless elsewhere), and asserts it. Take the two `operator_preview` marks off and `--sync` first.
+  0228's rollback leaves a later body alone and then refuses at its end state, so roll back 0265 before 0228.
+- **Tests.** `tests/test_preview_price_by_image_size_migration.py`, `tests/security/test_sec_preview_price_by_image_size_0265.py`
+  (a real PostgreSQL, synthetic figures only); the lab chain (`sec_db.take_off_0265` inside `take_off_0228`, `put_back_0265` after
+  `put_back_0228`, 0265 last in `ON_0156`, `ON_0139` and `ON_0124`).
+
+## A failed vendor call is not counted as units used in the owner's provider spend (0263)
+
+- **Why.** Since PR #964 every call that reached a vendor writes one `creative_job_costs` row, including the calls that failed,
+  timed out, answered without a file or were abandoned: `price_source = 'failed_call'`, `usd_estimate` NULL, `quantity` = what was
+  asked (seconds, characters; NULL for pictures). 0106's `owner_provider_spend` summed every row's quantity into `units`, so a
+  failed 10 s clip read as 10 s used on the Billing page's provider panel. Its usd was already NULL (an unpriced row).
+- **Change.** One function, 0106's `owner_provider_spend`: a failed call's quantity is left out of `units`, and `units` and
+  `unit` are read from the rows that are not failed calls only, so a failed call with another unit (or none) never makes a
+  measured day unknown or `mixed`. A day of failed calls only has `units` and `unit` NULL (unknown, never 0). The row still counts in `unpriced_rows`, so the day's usd stays unknown.
+  Columns, security definer, search_path and grants are 0106's. 0184's `owner_analytics_provider_spend` and 0037's
+  `creative_economics` count such a row as unpriced already and are not changed.
+- **Where a `failed_call` row is and is not estimated.** The Command Center never estimates one: `lib/billing.ts` (studioUse)
+  and `lib/owner-analytics/runway.ts` keep it out of every rate-card estimate and show it as "failed calls, billing unknown"
+  (en / ru / uz), and it keeps the spend total unknown. `owner_provider_spend` (this migration) counts it as an unpriced row
+  and adds none of its units. The one place that does estimate it is the operator's film spend watch
+  (`modules/operator_bot/analysis.film_spend_rollup`, the `film:spend:*` alerts, /health, `tools/film_spend.py`): what was
+  asked times the registry figure, the most the call costs if the vendor bills it at all, kept apart from the film's known
+  sum (`failed_estimate_usd`, said as "N failed call(s) kept apart: up to USD X", en / ru / uz) and never changing the
+  known sum's label. The warn and stop lines are judged on the known sum plus that estimate, because a cap watcher must not
+  guess low. A failed picture call (no count) is an unknown line there, never USD 0.
+- **Guard.** md5 of the body with comments cut and white space folded (0230's fold): 0106's `dc5aaeb7ce9899dee21104238a0fada5` ->
+  0263's `670f40d507fc4012a63a9d686ee18404`. The guard also accepts `893a14eadc947b7065556c2d67b07530`, this PR's first
+  draft (its units still read a failed call's unit), so a database that ran the draft takes the fix over it; any other body is
+  refused. A Verify block raises when the body, the security definer, the search_path or the grants are not as written, and
+  reads `proacl` itself: EXECUTE held by anyone but the owner and `authenticated` stops the apply and names the role. The
+  rollback accepts the same three bodies and checks the same grants. No backslash in the file or its rollback.
+- **Lab.** `tests/security/test_sec_provider_spend_failed_calls_0263.py` (the finding reproduced under 0106 and gone under 0263,
+  the rollback and the re-apply, the guard, the grants).
+- **Replay.** Re-running 0106 puts its body back (it has no guard); apply 0263 again after.
+- **Requires** 0106, 0037 and 0018.
+- **Undo.** `docs/sql/rollback_0263_provider_spend_failed_calls.sql` (owner-applied): 0106's body back, asserted by its md5.
+- **Rows already written.** Every reader keys on `price_source = 'failed_call'`, so the rows #964 wrote before this change
+  read the same way (a failed picture written with quantity 0 is unknown, never a measured $0). A delivered row written twice
+  for one film call (#964's resume window) is not dropped by any reader: the only safe key needs `creative_jobs.payer` and
+  `capability`, which the dashboards do not read. The owner's one-off, read-first cleanup is
+  `docs/sql/oneoff_duplicate_film_cost_rows.sql` (a SELECT of the candidates, then a commented DELETE of exactly the ids the
+  owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
+  deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
+  `tests/security/test_sec_breach_0263_provider_spend.py`).
+
+## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
+
+[0286](../supabase/migrations/0286_owner_reads_second_factor.sql) closes a gap older than the Owner Console: 0182's
+`owner_analytics_set_internal` and `owner_analytics_record_export`, 0184's cost writes and 0185's rate writes refuse a session that
+fails `admin_aal_ok()` (0107), but the owner analytics READS beside them checked only that the caller is the platform owner. With
+`owner_security_settings.admin_aal2_required` on, an owner session that proved only a password (aal1), or whose authenticator code
+is older than `recent_mfa_minutes`, still read every payment, every person, provider spend and balances, on the owner pages or
+with the raw token.
+
+- **What changes.** Eleven reads get the three lines 0182's gated functions carry, right after the owner check:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. 0182: `owner_analytics_money`,
+  `_people`, `_activity`, `_jobs`, `_internal_list`, `_export_log`. 0184: `owner_analytics_provider_spend`, `_balances`, `_costs`,
+  `_model_activity`. 0185: `owner_analytics_fx_rates`. A non-owner is refused exactly as before (42501 `not available`, asked
+  first). Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp` and execute for `authenticated` only are unchanged;
+  the end state asserts each.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone, and so does an owner with no
+  verified factor: nothing changes for them.
+- **The two switches must agree.** The app's `NIGHTSHIFT_ADMIN_MFA` (`off` / `warn` / `enforce`) decides whether the Command
+  Center asks for the code; the database's `admin_aal2_required` decides whether these reads refuse without it. Turn them on
+  together (`enforce` with the gate on) and off together. With the gate on and the app in `off` or `warn`, the app never asks
+  for the code on its own, so every owner analytics page, the runway, the Models hub's balances and activity, and the Owner
+  Console's charts show "verify your code" until the owner does. With the app in `enforce` and the gate off, the app asks and
+  the database does not check (0107's break-glass state).
+- **Live body.** Each of the eleven is defined once in the chain (no later file replaces it). The guard accepts that body or
+  0286's own (md5 of `prosrc`, white space folded) and refuses anything else by name. Read the live md5s before applying; the
+  seven added in review (provider_spend `5a562451cf1637c5b34278ab21d8073b`, balances `0667330504c2ca25f04dce15e2b9fd01`, costs
+  `b7b9c959bc0bc7e1ec58129f8c6fc657`, model_activity `f381a88523135b59a1bbdb5eb0ad4519`, fx_rates
+  `4b397d7db5e9455f0da14b0407ae95f5`, internal_list `21c4db89271eef97b0a0c916f5eaad0c`, export_log
+  `680f17b00756c61160170d379d2e7d45`) were read live on 2026-12-04 and equal the files. The first four: money
+  `bdfaa4744c8ac591314a48f4f343b52f`, people `65601b04ab14a5cc8f4ad022639ebc60`, activity `e1c1d3054c6324d66e9f2b66155d2934`,
+  jobs `72019f1f345661acc1416e1f500b9ac0`.
+- **The app.** `lib/server/owner-analytics.ts` reads NS401 as `second_factor`, and `secondFactorAsked()` lets a page that makes
+  several reads refuse as a whole: every owner-analytics page (costs, tax and forecast included) and the runway show the
+  second-factor card, never an empty chart, a zero balance or a thinner table. The card links to `/login/verify?next=<this page>`
+  and carries the app's own sign-out button, because `/login/verify` sends an aal2 session that is older than the database's
+  window straight back (#882). The Models hub marks balances, runway and activity `second_factor` and says so above the page; the
+  Owner Console's charts return its second-factor page; the export route answers `mfa_required` and a full report refuses rather
+  than leaving parts out; today's revenue card reads "unknown: second factor".
+- **Undo.** [`docs/sql/rollback_0286_owner_reads_second_factor.sql`](sql/rollback_0286_owner_reads_second_factor.sql) puts the
+  0182, 0184 and 0185 bodies and comments back (guarded the same way). It reopens B882-5; the break-glass UPDATE is the way to let a
+  password-only owner read.
+- Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`. Vitest:
+  `command-center/tests/owner-analytics-second-factor.test.tsx`.
+
 ## Voice to video in the Studio (0284)
 
 0284 (`0284_voice_video.sql`) is **live on apply**, writes no row and **sells nothing**: no model, no price, no availability. It
 teaches the database the capability `voice_explainer` (a 9:16 video drawn by our own engine over one of the organization's
 recordings, its words transcribed by ElevenLabs Scribe; docs/VOICE_EXPLAINER.md) by replacing six functions on their LIVE bodies,
 each by the hunks its header lists and nothing else, and widening 0228's two capability CHECKs. This branch first claimed 0176;
-it was renumbered to 0284 and rebased on main's bodies after 0261.
+it was renumbered to 0284 and rebased on main's live bodies after 0286.
 
 - **Not sold until the written ElevenLabs OEM answer.** The registry entry `nightshift-voice-explainer` syncs hidden with
   `terms_gate: terms_review_required` (0035's CHECK refuses beta / ga while it is set), no `credit_prices` row and no price file
@@ -3623,27 +3894,28 @@ it was renumbered to 0284 and rebased on main's bodies after 0261.
 - **The hunks, on the live bodies** (tests/test_voice_video_migration.py rebuilds each live body from the files, undoes each hunk
   and compares the rest byte for byte): `model_registry_guard`, `creative_capability_supported`, `creative_source_problem` on
   0100's; `sellable_models` on 0192's (on 0188's); `creative_params_problem` on 0228's with 0259's and 0260's in-place segment
-  hunks; `creative_price` on 0228's (0218's with 0224's dated price and 0228's music hunk), built as text with its two
+  hunks; `creative_price` on 0265's (0228's, with 0265's operator preview rate by picture size), built as text with its two
   backslashes written `@@0284_BACKSLASH@@` (0224's technique); the CHECKs on 0228's lists (music kept).
 - **Drift guards and end state.** 0230's fingerprint (md5 of prosrc with every `--` comment cut, then white space folded). Live
   bodies 0284 accepts (before → after): `model_registry_guard` `20d8de55418948038ca4873f686199a3` →
   `05872300dd6ab32d6fb768e51250342a`, `sellable_models` `85aaba9a2ec82dc7f276dd2135b4c7cf` → `a225f6dd56a5009db6e41bd7f824fcbc`,
   `creative_capability_supported` `c727aa5796222618ff0654aa04dcbb7d` → `5de759d4adb2bbba5a696fa1795be2ac`,
   `creative_params_problem` `8f99a10031b2fb302b14b60fa7ec5411` → `5271f3afa633b83f29392718af06d266`, `creative_source_problem`
-  `1fc78429317768f393293a0bdb3f66fa` → `c8e010087d738d3a35244f6b44c6db44`, `creative_price` `1a684c0853ea1851223265336c09cc85` →
-  `c6f04f29fe90bcbfbb137e8f0fe7bc55`; the CHECKs (md5 of `pg_get_constraintdef`) `54d91a2689e3189a4c9f7abb0d7787b4` →
+  `1fc78429317768f393293a0bdb3f66fa` → `c8e010087d738d3a35244f6b44c6db44`, `creative_price` `41f905d22c0af2b950ad856f8d8d4a7e` →
+  `96b8aaede54dd45d6c7b4033ace7db2b`; the CHECKs (md5 of `pg_get_constraintdef`) `54d91a2689e3189a4c9f7abb0d7787b4` →
   `75e27267b9c0c2b59d6cf2c4990ceb57` and `ae30774b657273fc15fd16bd58431f33` → `3478a7f59422e6ca58b4e312d05ad0fd`. The header's
   "What to verify before you apply" query reads the live ones. The last block asserts every body, both CHECKs, the grants, the
   definer rights, the pinned search_path, and that `api_creative_models` does not name the capability. Apply as ONE transaction.
-- **Apply order.** After 0100, 0124, 0125, 0139, 0192, 0218, 0224, 0228, 0259 and 0260 (its first block names them). A migration
+- **Apply order.** After 0100, 0124, 0125, 0139, 0192, 0218, 0224, 0228, 0259, 0260 and 0265 (its first block names them). Main's 0262-0264, 0277
+  and 0286 replace none of the six bodies. A migration
   applied before it that replaces (or edits in place) one of the six bodies makes its guard refuse: rebase the hunks on that body,
   never widen the guard.
 - **Rollback.** `docs/sql/rollback_0284_voice_video.sql` refuses while a model row or a probe run lists `voice_explainer` and while
   a `voice_explainer` job has not finished, and refuses a body or CHECK that is neither 0284's nor the live one it replaced; it
-  puts every live body (bodies, grants, volatility, definer rights, search_path) and both CHECKs back byte for byte. 0228's,
-  0218's, 0192's rollbacks and 0259's peel refuse (or would mangle) 0284's bodies: run the 0284 rollback first. The lab does:
-  `sec_db.take_off_0284` is called by `take_off_0228`, `take_off_0192` and `take_off_0259_params`, `rollback_0228_body` starts
-  with `rollback_0284_if_on`, `put_back_0228` / `put_back_0192` put it back where the six live bodies are, and it is last in
+  puts every live body (bodies, grants, volatility, definer rights, search_path) and both CHECKs back byte for byte. 0265's,
+  0228's, 0192's rollbacks and 0259's peel refuse (or would mangle) 0284's bodies: run the 0284 rollback first. The lab does:
+  `sec_db.take_off_0284` is called by `take_off_0265` (so `take_off_0228`), `take_off_0192` and `take_off_0259_params`,
+  `rollback_0265_body` (so `rollback_0228_body`) starts with `rollback_0284_if_on`, `put_back_0265` / `put_back_0192` put it back where the six live bodies are, and it is last in
   `ON_0156`, `ON_0139` and `ON_0124`. The numbering pins of 0127, 0131 and 0133 list it as reviewed.
 - **Tests.** `tests/test_voice_video_migration.py`, `tests/test_voice_explainer_not_sellable.py`,
   `tests/security/test_sec_voice_video.py` (refusals before any hold, another organization's recording, the worker's side, every

@@ -100,6 +100,14 @@ describe("section tabs: the current tab is scrolled into view", () => {
     expect(scrollTo).toHaveBeenCalledWith({ left: 100 + 400 - 320 + 8, behavior: "smooth" });
   });
 
+  it("also reveals the section link for a page within that section", () => {
+    mm(false);
+    const { nav, scrollTo } = strip([0, 320], [350, 510]);
+    nav.firstElementChild?.setAttribute("aria-current", "location");
+    revealCurrentTab(nav, false);
+    expect(scrollTo).toHaveBeenCalledWith({ left: 298, behavior: "auto" });
+  });
+
   it("scrolls left when the tab starts before the edge", () => {
     mm(false);
     const { nav, scrollTo } = strip([0, 320], [-60, 40]);
@@ -163,6 +171,7 @@ describe("back to top steps out of the way", () => {
     const { btn, scrollTo } = setup();
     scrollTo(3000);
     expect(btn.dataset.hidden).toBe("true");
+    expect(btn.dataset.deep).toBe("true"); // The phone footer is reachable while scrolling down.
     // hidden is visual only: still reachable by keyboard and not aria-hidden
     expect(btn.tabIndex).toBe(0);
     expect(btn.hasAttribute("aria-hidden")).toBe(false);
@@ -180,6 +189,7 @@ describe("back to top steps out of the way", () => {
     scrollTo(900);
     scrollTo(700);
     expect(btn.dataset.hidden).toBe("true");
+    expect(btn.dataset.deep).toBeUndefined();
     vi.unstubAllGlobals();
   });
 

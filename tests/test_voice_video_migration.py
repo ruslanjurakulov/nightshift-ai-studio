@@ -31,7 +31,7 @@ PREVIOUS = {
     "creative_capability_supported": "0100_video_ai_ops.sql",
     "creative_params_problem": "0228_music_per_request_price.sql",
     "creative_source_problem": "0100_video_ai_ops.sql",
-    "creative_price": "0228_music_per_request_price.sql",
+    "creative_price": "0265_preview_price_by_image_size.sql",
 }
 #: Migrations that edit a replaced body IN PLACE (pg_get_functiondef + replace at a marker) after the file above wrote it:
 #: (function, file, marker the insert goes in front of). Their inserts are part of the live body 0284 is written on.
@@ -46,7 +46,7 @@ CONSTRAINTS = {
     "model_probe_runs_capability_check": ("model_probe_runs", "ae30774b657273fc15fd16bd58431f33", "3478a7f59422e6ca58b4e312d05ad0fd"),
 }
 #: The body texts built with execute replace(...): their backslashes are written as a placeholder in the file.
-BACKSLASH = {"0228_music_per_request_price.sql": "@@0228_BACKSLASH@@", "0284_voice_video.sql": "@@0284_BACKSLASH@@",
+BACKSLASH = {"0228_music_per_request_price.sql": "@@0228_BACKSLASH@@", "0265_preview_price_by_image_size.sql": "@@0265_BACKSLASH@@", "0284_voice_video.sql": "@@0284_BACKSLASH@@",
              "rollback_0284_voice_video.sql": "@@0284_BACKSLASH@@"}
 
 LOOKS = ("dusk", "midnight", "golden", "neon", "paper")
@@ -266,7 +266,7 @@ class BuiltOnTheLiveBodies(unittest.TestCase):
         for path in sorted(MIG.glob("*.sql")):
             if not "0228" < path.name < "0284":
                 continue
-            text = path.read_text(encoding="utf-8")
+            text = code_of(path.read_text(encoding="utf-8"))  # a Verify comment that reads a body edits nothing
             for name in PREVIOUS:
                 if re.search(r"pg_get_functiondef\(\s*'public\.%s\(" % name, text):
                     self.assertIn(path.name, listed, (path.name, name))
@@ -473,11 +473,11 @@ class AppliedSafely(unittest.TestCase):
                        "def rollback_0284_if_on("):
             self.assertIn(needle, LAB)
         # 0228's rollback, 0192's and 0259's peel refuse (or would mangle) 0284's bodies: 0284 comes off first in each.
-        for fn, nxt in (("take_off_0228", "def put_back_0228("), ("take_off_0192", "def put_back_0192("),
+        for fn, nxt in (("take_off_0265", "def put_back_0265("), ("take_off_0192", "def put_back_0192("),
                         ("take_off_0259_params", "def take_off_0228(")):
             seg = LAB[LAB.index(f"def {fn}("):LAB.index(nxt)]
             self.assertIn("take_off_0284(conn)", seg, fn)
-        rb = LAB[LAB.index("def rollback_0228_body("):LAB.index("def has_0228(")]
+        rb = LAB[LAB.index("def rollback_0265_body("):LAB.index("def has_0265(")]
         self.assertIn("rollback_0284_if_on()", rb)
 
     def test_the_docs_describe_it(self):

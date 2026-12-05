@@ -443,8 +443,9 @@ def elevenlabs_error_word(text: str) -> Optional[str]:
     return next((w for w in words if w in ELEVENLABS_CODES), words[0] if words else None)
 
 
-def elevenlabs_error_code(status: int, text: str) -> Optional[str]:
-    """Our error code for an ElevenLabs refusal by its own word, or None (then the HTTP status decides)."""
+def scribe_error_code(status: int, text: str) -> Optional[str]:
+    """Our error code for an ElevenLabs speech-to-text refusal by its own word, or None (then the HTTP status decides). Not
+    :func:`elevenlabs_error_code`, which hands back the vendor's own word for the voice tools."""
     word = elevenlabs_error_word(text)
     return ELEVENLABS_CODES.get(word) if word else None
 

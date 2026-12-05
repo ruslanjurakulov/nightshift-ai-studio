@@ -36,6 +36,7 @@ const AUTH_CALLS = [
   "filmGate(",          // Studio → Projects (lib/server/films): NIGHTSHIFT_FILM_STUDIO, then getUser, then the admins-only check, then the member's own client; tests/films-routes.test.ts proves the order
   "sheetContext(",      // Nightshift AI's character sheets (lib/server/brain/ref-sheets): the flag, getUser, the conversation's own author, editor, age; tests/security-brain-sheets.test.ts proves it
   "filmGateFor(",       // the same gate for a route that names a project, plus the project's own workspace switch under `on` (tests/films-routes.test.ts)
+  "filmGateForWrite(",  // authenticates through filmGate and checks that the named project belongs to the selected workspace
   "startSocialConnect(", // social connect: getUser + org role inside
   "finishSocialConnect(",
   "runApi(",             // the public API: a bearer key, checked by api_auth
@@ -45,6 +46,7 @@ const AUTH_CALLS = [
 
 /** Routes allowed to carry no check of their own, and why. */
 const PUBLIC_BY_DESIGN: Record<string, string> = {
+  "health/route.ts": "Docker readiness: empty response, checks whether public connection settings are present and valid, uses no session or database access",
   "templates/route.ts":
     "the Trends gallery's read (0183): published templates only, under the caller's own session (RLS); model availability is asked of sellable_models() in lib/templates/server.ts (getUser there), and an unknown caller gets \"unknown\", never true",
   "templates/[slug]/route.ts": "one published template, the same read as templates/route.ts",

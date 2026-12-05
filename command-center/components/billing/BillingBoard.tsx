@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
@@ -175,9 +175,9 @@ export function BillingBoard({
               type="button"
               onClick={doRefresh}
               disabled={!githubConfigured || refresh === "busy"}
-              className="btn-quiet w-fit disabled:opacity-40"
+              className="btn-quiet w-fit max-w-full whitespace-normal [overflow-wrap:anywhere] disabled:opacity-40"
             >
-              <RefreshCw className="size-4" aria-hidden />
+              <RefreshCw className="size-4 shrink-0" aria-hidden />
               {refresh === "busy" ? t.billing.refreshing : t.billing.refresh}
             </button>
             <span className="g5-note" aria-live="polite">
@@ -195,7 +195,7 @@ export function BillingBoard({
               {t.billing.providersTitle}
             </h2>
           </div>
-          <ul className="g5-rows">
+          <ul className="g5-rows g5-provider-list">
             {providers.map((p) => (
               <ProviderRow key={p.id} p={p} onSaved={() => router.refresh()} />
             ))}
@@ -235,7 +235,7 @@ function ElevenLabsPanel({ runway, unknown }: { runway: RunwayView | null; unkno
           {fmt(t.billing.checked, { when: relativeTime(runway.checkedAt, locale) })}
         </span>
       </div>
-      <p className="g5-figure">{fmt(t.billing.elevenMinutes, { minutes: n0(runway.minMinutes, locale) })}</p>
+      <p className="g5-figure [overflow-wrap:anywhere]">{fmt(t.billing.elevenMinutes, { minutes: n0(runway.minMinutes, locale) })}</p>
       <p className="g5-sub" style={{ marginTop: 0 }}>
         {runway.minVideos !== null && runway.perVideoChars !== null
           ? fmt(t.billing.elevenVideos, { videos: n0(runway.minVideos, locale), chars: n0(runway.perVideoChars, locale) })
@@ -292,6 +292,7 @@ export function sourceText(src: SourceUse, usdPerCredit: number | null, tl: Bill
     );
   }
   if (src.billingUnknown > 0) bits.push(fmt(tl.billingUnknown, { n: src.billingUnknown }));
+  if (src.failedCalls > 0) bits.push(fmt(tl.failedCalls, { n: src.failedCalls }));
   if (src.state === "partial") bits.push(tl.state.partial);
   return bits.join(" · ");
 }
@@ -356,6 +357,7 @@ function LedgerFacts({ ledger, usdPerCredit }: { ledger: ProviderLedger; usdPerC
 function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   const { t, locale } = useI18n();
   const tl = t.billingLedger;
+  const rowId = useId();
   const [price, setPrice] = useState(p.price === null ? "" : String(p.price));
   const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">("idle");
   const [failWhy, setFailWhy] = useState<string | null>(null);
@@ -400,7 +402,7 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   return (
     <li className="g5-row g5-prov">
       <div className="flex min-w-0 flex-col items-start gap-2">
-        <h3 className="g5-row-title" style={{ fontWeight: 600 }}>
+        <h3 id={rowId} className="g5-row-title" style={{ fontWeight: 600 }}>
           {p.name}
         </h3>
         <StatusLamp
@@ -443,7 +445,7 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
       {p.pipeline !== false && (
       <div className="g5-prov-price">
         <label className="g5-field">
-          <span className="g5-k">{fmt(t.billing.price, { unit: p.unitLabel })}</span>
+          <span id={`${rowId}-price`} className="g5-k">{fmt(t.billing.price, { unit: p.unitLabel })}</span>
           <input
             type="number"
             inputMode="decimal"
@@ -458,13 +460,27 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
             className="ns-field tnum"
           />
         </label>
-        <button type="button" onClick={save} disabled={state === "busy"} className="btn-quiet disabled:opacity-40">
+        <button
+          type="button"
+          id={`${rowId}-save`}
+          aria-labelledby={`${rowId}-save ${rowId}-price ${rowId}`}
+          onClick={save}
+          disabled={state === "busy"}
+          className="btn-quiet disabled:opacity-40"
+        >
           {state === "ok" ? t.billing.saved : t.billing.save}
         </button>
       </div>
       )}
       <div className="g5-prov-end">
-        <button type="button" onClick={() => setPaying((v) => !v)} aria-expanded={paying} className="btn-quiet">
+        <button
+          type="button"
+          id={`${rowId}-pay`}
+          aria-labelledby={`${rowId}-pay ${rowId}`}
+          onClick={() => setPaying((v) => !v)}
+          aria-expanded={paying}
+          className="btn-quiet"
+        >
           {t.billing.pay}
         </button>
         {p.payUrl ? (

@@ -161,7 +161,7 @@ describe("ProvidersBoard (replace a key)", () => {
     show(["ELEVENLABS_API_KEY"]);
     const secret = "sk_live_abcd1234wxyz";
     fireEvent.change(field(), { target: { value: secret } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     expect(sheet().textContent).toContain("Replace the key of ElevenLabs?");
     expect(sheet().textContent).toContain(en.ownerSafety.keyWillReplace);
     // never the key, a prefix, a suffix or a masked fragment of it
@@ -172,11 +172,11 @@ describe("ProvidersBoard (replace a key)", () => {
   it("Cancel sends nothing and leaves the pasted key in the field", async () => {
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ux.confirmCancel }));
     expect(secretsCalls()).toHaveLength(0);
     expect((field() as HTMLInputElement).value).toBe("sk_live_abcd1234wxyz");
-    expect(screen.getByRole("button", { name: en.providers.replace }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }).hasAttribute("disabled")).toBe(false);
   });
 
   it("a double tap on the confirm key sends once and clears the field", async () => {
@@ -184,7 +184,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockImplementation(() => new Promise((r) => (finish = r)));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     const key = within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm });
     fireEvent.click(key);
     fireEvent.click(key);
@@ -198,7 +198,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockResolvedValueOnce(jsonRes({ error: "github_unauthorized" }, 500));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm }));
     expect(within(sheet()).getByRole("alert").textContent).toBe(en.providers.unauthorized);
     expect((field() as HTMLInputElement).value).toBe("sk_live_abcd1234wxyz");
@@ -208,7 +208,7 @@ describe("ProvidersBoard (replace a key)", () => {
     h.fetch.mockResolvedValueOnce(jsonRes({ error: "bad_value", name: "ELEVENLABS_API_KEY", reason: "sk_live_abcd1234wxyz" }, 500));
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     await tap(within(sheet()).getByRole("button", { name: en.ownerSafety.keyReplaceConfirm }));
     const text = within(sheet()).getByRole("alert").textContent ?? "";
     expect(text).toContain("ELEVENLABS_API_KEY");
@@ -218,7 +218,7 @@ describe("ProvidersBoard (replace a key)", () => {
   it("a first key needs no sheet", async () => {
     show([]);
     fireEvent.change(field(), { target: { value: "sk_live_abcd1234wxyz" } });
-    await tap(screen.getByRole("button", { name: en.providers.save }));
+    await tap(screen.getByRole("button", { name: `${en.providers.save} ${def.name}` }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(secretsCalls()).toHaveLength(1);
   });
@@ -226,7 +226,7 @@ describe("ProvidersBoard (replace a key)", () => {
   it("a key with a space or too short is refused before any sheet", async () => {
     show(["ELEVENLABS_API_KEY"]);
     fireEvent.change(field(), { target: { value: "abc def" } });
-    await tap(screen.getByRole("button", { name: en.providers.replace }));
+    await tap(screen.getByRole("button", { name: `${en.providers.replace} ${def.name}` }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText(en.ownerSafety.keyInvalid)).toBeTruthy();
     // the refusal does not echo any part, or the length, of what was typed
@@ -256,6 +256,97 @@ describe("BulkPay (pay all providers)", () => {
     { ...base, id: "b", name: "Beta", usdPerDay: 2 },
   ] as ProviderView[];
   const topups = () => h.fetch.mock.calls.filter((c) => c[0] === "/api/billing/topup");
+  const savedSelections = () => h.fetch.mock.calls
+    .filter(([url]) => url === "/api/billing/settings")
+    .map(([, init]) => JSON.parse(init.body));
+  const selection = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+
+  it("serializes rapid selection changes for each provider without holding other providers", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    expect(selection("Alpha").checked).toBe(true);
+    await tap(selection("Beta"));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "b", include_in_bulk: false },
+    ]);
+    await act(async () => finish(jsonRes({})));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "b", include_in_bulk: false },
+      { provider: "a", include_in_bulk: true },
+    ]);
+    expect(selection("Alpha").checked).toBe(true);
+    expect(selection("Beta").checked).toBe(false);
+  });
+
+  it("rolls back the latest selection to the last saved value when its write fails", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    h.fetch.mockResolvedValueOnce(jsonRes({}, 503));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    expect(selection("Alpha").checked).toBe(true);
+    expect(savedSelections()).toHaveLength(1);
+    await act(async () => finish(jsonRes({})));
+    expect(selection("Alpha").checked).toBe(false);
+    expect(h.toastError).toHaveBeenCalledWith(en.ownerSafety.settingFailed, { title: "Alpha" });
+  });
+
+  it("reasserts the latest selection after a superseded write fails", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    let finish!: (response: Response) => void;
+    h.fetch.mockReturnValueOnce(new Promise<Response>((resolve) => { finish = resolve; }));
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    await tap(selection("Alpha"));
+    await tap(selection("Alpha"));
+    await act(async () => finish(jsonRes({}, 503)));
+    expect(savedSelections()).toEqual([
+      { provider: "a", include_in_bulk: false },
+      { provider: "a", include_in_bulk: true },
+    ]);
+    expect(selection("Alpha").checked).toBe(true);
+    expect(h.toastError).not.toHaveBeenCalled();
+  });
+
+  it("toggles the plan selection when the visible provider name is pressed", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    render(<BulkPay providers={providers} onDone={h.refresh} />);
+    const alpha = screen.getByRole<HTMLInputElement>("checkbox", { name: "Alpha" });
+    expect(alpha.checked).toBe(true);
+
+    await tap(screen.getByText("Alpha", { exact: true }));
+
+    expect(alpha.checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Beta" }).checked).toBe(true);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+    const [url, request] = h.fetch.mock.calls[0];
+    expect(url).toBe("/api/billing/settings");
+    expect(JSON.parse(request.body)).toEqual({ provider: "a", include_in_bulk: false });
+  });
+
+  it("starts a clipped payment confirmation at its heading and records nothing on cancel", async () => {
+    const { BulkPay } = await import("../components/billing/TopupControls");
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, 200, this.tagName === "BUTTON" ? 140 : 100);
+    });
+    try {
+      render(<BulkPay providers={providers} onDone={h.refresh} />);
+      await tap(screen.getByRole("button", { name: new RegExp(en.billing.bulkPay) }));
+      await tap(screen.getByRole("button", { name: en.billing.payDone }));
+      expect(document.activeElement).toBe(within(sheet()).getByRole("heading"));
+      await tap(within(sheet()).getByRole("button", { name: en.ux.confirmCancel }));
+      expect(topups()).toHaveLength(0);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
 
   it("walks with a frozen list: controls lock, the sheet names provider and amount, a double tap records once", async () => {
     const { BulkPay } = await import("../components/billing/TopupControls");

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { en } from "../lib/i18n/en";
+import { I18nProvider } from "../lib/i18n/context";
 
 const h = vi.hoisted(() => ({
   update: vi.fn(),
@@ -14,11 +15,6 @@ const h = vi.hoisted(() => ({
   meta: {} as Record<string, unknown>,
 }));
 
-vi.mock("@/lib/i18n/context", async () => {
-  const { en } = await import("../lib/i18n/en");
-  const { fmt } = await import("../lib/i18n");
-  return { useI18n: () => ({ t: en, locale: "en", fmt, setLocale: () => {} }) };
-});
 vi.mock("@/lib/config", () => ({ SUPABASE_URL: "https://p.supabase.test", SUPABASE_ANON_KEY: "anon", isSupabaseConfigured: true }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -47,7 +43,9 @@ const row = (changedDaysAgo: number | null) => {
 
 function show(props: Partial<React.ComponentProps<typeof AccountSecurity>> = {}) {
   return render(
-    <AccountSecurity email="ana@a.test" pendingEmail={null} handle={null} signupHandle={null} handlesSupported {...props} />,
+    <I18nProvider locale="en">
+      <AccountSecurity email="ana@a.test" pendingEmail={null} handleRead={{ state: "ready", row: null }} signupHandle={null} {...props} />
+    </I18nProvider>,
   );
 }
 const click = async (name: string) => {
@@ -85,8 +83,17 @@ describe("Account and security: the page's shape", () => {
       expect(screen.getByRole("heading", { name })).toBeTruthy();
   });
 
+  it("reports an unread username without treating the account as new", () => {
+    show({ handleRead: { state: "failed" }, signupHandle: "pending.name" });
+    expect(screen.getByRole("alert").textContent).toContain(en.accountSecurity.handleReadFailed);
+    expect(screen.getByRole("button", { name: en.common.retry })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: en.accountSecurity.handlePickTitle })).toBeNull();
+    expect(screen.queryByRole("button", { name: en.accountSecurity.handleSave })).toBeNull();
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
   it("before migration 0096 the username part is simply not there", () => {
-    show({ handlesSupported: false });
+    show({ handleRead: { state: "unavailable" } });
     expect(screen.queryByTestId("handle-section")).toBeNull();
     expect(screen.getByRole("heading", { name: en.accountSecurity.passwordTitle })).toBeTruthy();
   });
@@ -106,6 +113,10 @@ describe("Change password", () => {
     fillAll("", "longenough1");
     await submit();
     expect(alertText()).toContain(en.accountSecurity.errPasswordRequired);
+    const field = screen.getByLabelText(en.accountSecurity.currentPassword);
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     expect(h.signIn).not.toHaveBeenCalled();
   });
 
@@ -117,6 +128,9 @@ describe("Change password", () => {
     fillAll("old-password", "longenough1", "longenough2");
     await submit();
     expect(alertText()).toContain(en.signup.errMismatch);
+    const field = screen.getByLabelText(en.accountSecurity.confirmPassword);
+    expect(document.activeElement).toBe(field);
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     fillAll("longenough1", "longenough1");
     await submit();
     expect(alertText()).toContain(en.accountSecurity.errUnchanged);
@@ -138,6 +152,27 @@ describe("Change password", () => {
     expect(h.signIn).toHaveBeenCalledTimes(5);
     expect(h.update).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Invalid login credentials");
+  });
+
+  it("keeps the pending action focused and keeps a manually moved focus on rejection", async () => {
+    let finish!: (result: { error: { code: string } }) => void;
+    h.signIn.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    show();
+    fillAll("wrong-password", "longenough1");
+    const button = screen.getByRole("button", { name: en.accountSecurity.passwordSubmit });
+    button.focus();
+    await submit();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect((screen.getByLabelText(en.accountSecurity.currentPassword) as HTMLInputElement).readOnly).toBe(true);
+    await click(en.accountSecurity.passwordSaving);
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+    const outside = screen.getByLabelText(en.signup.handleLabel);
+    outside.focus();
+    await act(async () => finish({ error: { code: "invalid_credentials" } }));
+    expect(document.activeElement).toBe(outside);
+    expect(alertText()).toBe(en.accountSecurity.errPasswordWrong);
+    expect(h.update).not.toHaveBeenCalled();
   });
 
   it("re-authenticates first, then updates, then signs the OTHER sessions out", async () => {
@@ -201,6 +236,41 @@ describe("Change email", () => {
     expect(h.update).not.toHaveBeenCalled();
   });
 
+  it("focuses the new email field and discards the form when canceled", async () => {
+    show();
+    await open();
+    const field = screen.getByLabelText(en.accountSecurity.newEmail) as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    fillEmail("new@a.test");
+    await click(en.accountSecurity.cancel);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.accountSecurity.emailChange }));
+    await open();
+    const email = screen.getByLabelText(en.accountSecurity.newEmail) as HTMLInputElement;
+    const password = screen.getAllByLabelText(en.accountSecurity.currentPassword)[0] as HTMLInputElement;
+    expect([email.value, password.value]).toEqual(["", ""]);
+  });
+
+  it("keeps the email form open during verification and accepts only one submit", async () => {
+    let finish!: (result: { error: null }) => void;
+    h.signIn.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    show();
+    await open();
+    fillEmail("new@a.test");
+    const confirmation = screen.getByRole("button", { name: en.accountSecurity.emailSubmit });
+    confirmation.focus();
+    await submit();
+    expect(document.activeElement).toBe(confirmation);
+    expect(confirmation.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: en.accountSecurity.cancel }).getAttribute("aria-disabled")).toBe("true");
+    await click(en.accountSecurity.cancel);
+    await click(en.accountSecurity.emailSending);
+    expect(screen.getByLabelText(en.accountSecurity.newEmail)).toBeTruthy();
+    expect(h.signIn).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ error: null }));
+    expect(h.update).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.accountSecurity.emailChange }));
+  });
+
   it("a wrong current password changes nothing and says only that it isn't right", async () => {
     h.signIn.mockResolvedValue({ error: { code: "invalid_credentials" } });
     show();
@@ -253,7 +323,7 @@ describe("The @username in Settings", () => {
   });
 
   it("shows the handle and lets the first change happen at once; a typed name is checked live", async () => {
-    show({ handle: row(null) });
+    show({ handleRead: { state: "ready", row: row(null) } });
     expect(document.body.textContent).toContain("@ana.k");
     expect(document.body.textContent).toContain(en.accountSecurity.handleOnce);
     type(new RegExp(`^${en.accountSecurity.handleChange}`), "new.name");
@@ -265,7 +335,7 @@ describe("The @username in Settings", () => {
   });
 
   it("typing your own handle is 'already yours' and cannot be saved", async () => {
-    show({ handle: row(null) });
+    show({ handleRead: { state: "ready", row: row(null) } });
     type(new RegExp(`^${en.accountSecurity.handleChange}`), "@ana.k");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(450);
@@ -276,13 +346,13 @@ describe("The @username in Settings", () => {
   });
 
   it("within 30 days of the last change it shows the next allowed date and offers no field", () => {
-    show({ handle: row(10) });
+    show({ handleRead: { state: "ready", row: row(10) } });
     expect(document.body.textContent).toContain(en.accountSecurity.handleCooldown.replace("{date}", "Oct 31, 2026"));
     expect(screen.queryByRole("button", { name: en.accountSecurity.handleSave })).toBeNull();
   });
 
   it("after 30 days the field is back", () => {
-    show({ handle: row(31) });
+    show({ handleRead: { state: "ready", row: row(31) } });
     expect(screen.getByRole("button", { name: en.accountSecurity.handleSave })).toBeTruthy();
   });
 
@@ -303,6 +373,43 @@ describe("The @username in Settings", () => {
     expect(h.refresh).toHaveBeenCalled();
   });
 
+  it("keeps the submitted name and focus through a delayed save", async () => {
+    let finish!: (result: { data: { code: "taken" }; error: null }) => void;
+    const request = new Promise((resolve) => { finish = resolve; });
+    h.rpc.mockImplementation((fn: string) => fn === "set_handle" ? request : Promise.resolve({ data: true, error: null }));
+    show();
+    type(en.signup.handleLabel, "ana.k");
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    const field = screen.getByLabelText(en.signup.handleLabel) as HTMLInputElement;
+    const button = screen.getByRole("button", { name: en.accountSecurity.handleSave });
+    button.focus();
+    await click(en.accountSecurity.handleSave);
+    expect(field.readOnly).toBe(true);
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await click(en.accountSecurity.handleSaving);
+    expect(h.rpc.mock.calls.filter(([fn]) => fn === "set_handle")).toHaveLength(1);
+    await act(async () => finish({ data: { code: "taken" }, error: null }));
+    expect(field.value).toBe("ana.k");
+    expect(field.readOnly).toBe(false);
+    expect(document.activeElement).toBe(button);
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toBe("@ana.k is already taken");
+    expect(field.getAttribute("aria-describedby")).toBe(error.id);
+    expect(document.querySelector('[data-status="available"]')).toBeNull();
+  });
+
+  it("focuses the username heading when the submit finishes with focus in the form", async () => {
+    h.rpc.mockImplementation(async (fn: string) => fn === "set_handle" ? { data: { code: "ok", handle: "ana.k" }, error: null } : { data: true, error: null });
+    show();
+    type(en.signup.handleLabel, "ana.k");
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    screen.getByRole("button", { name: en.accountSecurity.handleSave }).focus();
+    await click(en.accountSecurity.handleSave);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: en.accountSecurity.handlePickTitle }));
+    expect(h.refresh).toHaveBeenCalledOnce();
+  });
+
   it("a name that was taken a moment ago is reported as taken, not as an error", async () => {
     h.rpc.mockImplementation(async (fn: string) => (fn === "set_handle" ? { data: { code: "taken" }, error: null } : { data: true, error: null }));
     show();
@@ -314,7 +421,7 @@ describe("The @username in Settings", () => {
     h.rpc.mockImplementation(async (fn: string) =>
       fn === "set_handle" ? { data: { code: "cooldown", next_change_at: "2026-11-05T09:00:00Z" }, error: null } : { data: true, error: null },
     );
-    show({ handle: row(31) });
+    show({ handleRead: { state: "ready", row: row(31) } });
     type(new RegExp(`^${en.accountSecurity.handleChange}`), "other.name");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(450);
