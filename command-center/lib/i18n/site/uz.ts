@@ -720,6 +720,7 @@ export const siteUz: SiteDictionary = {
     meta: "Signal yoʻq",
     code: "Signal yoʻqoldi",
     title: "Bu kanalda hech narsa yoʻq.",
+    privateTitle: "Bu sahifani ochib boʻlmadi",
     body: "Havola eskirgan yoki xato yozilgan boʻlishi mumkin — yoki bu hisob koʻra olmaydigan narsaga olib boradi.",
     home: "Bosh sahifaga",
     pricing: "Narxlarni koʻrish",

@@ -220,7 +220,7 @@ export function PipelineRouting({
             onChange={(e) => change("video", e.target.value)}
             className={selectCls}
           >
-            <option value="off">{t.providers.routingStock}</option>
+            <option value="off">{t.providers.routingStockShort}</option>
             {videoProviders.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -244,7 +244,7 @@ export function PipelineRouting({
             onChange={(e) => change("image", e.target.value)}
             className={selectCls}
           >
-            <option value="off">{t.providers.routingStock}</option>
+            <option value="off">{t.providers.routingStockShort}</option>
             {imageGenerators.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

@@ -27,7 +27,7 @@ vi.mock("@/lib/i18n/server", async () => {
 vi.mock("@/lib/channels-path-server", () => ({ getChannelPath: async () => (p: string) => `/qa${p}` }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => null, getUser: async () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => null }));
-vi.mock("@/lib/orgs-server", () => ({ getOrgContext: async () => ({ supported: true, current: { id: "org-1", is_default: false } }) }));
+vi.mock("@/lib/orgs-server", () => ({ getOrgContext: async () => ({ supported: true, current: { id: "org-1", is_default: false, role: "owner" } }) }));
 vi.mock("@/lib/auth/org-roles", () => ({
   resolveCurrentOrgRole: async () => "owner",
   isOperator: async () => h.operator,
@@ -244,7 +244,7 @@ function fakeBuild(): string {
   writeFileSync(
     path.join(chunks, "70-desk.js"),
     'e("ul",{className:"fx-grid"});e("ul",{className:"cv-effects"});e("div",{id:"credit-prices"});' +
-      'e("div",{className:"g2-key-field"});a=t.providers.routingAutopilot;b=t.create.voiceModelDropped;t="00B / Direct model provider review"',
+      'e("div",{className:"g2-key-field"});a=t.providers.routingAutopilot;b=t.create.voiceModelDropped;e("section",{id:"workflow-canvas"});t="00B / Direct model provider review"',
   );
   mkdirSync(path.join(root, ".next", "server", "app"), { recursive: true });
   writeFileSync(path.join(root, ".next", "server", "app", "_not-found.html"), "<html>404</html>");

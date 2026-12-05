@@ -103,9 +103,10 @@ describe("what is offered", () => {
     settings();
     const mode = options(modeSelect());
     expect(mode.map((o) => [o.value, o.disabled])).toEqual([["auto", false], ["always", false], ["never", true]]);
-    expect(mode[2].text).toContain(dictionaries.en.aiLabel.locked);
+    expect(modeSelect().options[2].parentElement?.getAttribute("label")).toBe(dictionaries.en.aiLabel.locked);
     const voice = options(voiceSelect());
     expect(voice.map((o) => [o.value, o.disabled])).toEqual([["generic", false], ["own_clone", true], ["real_person", false]]);
+    expect(voiceSelect().options[1].parentElement?.getAttribute("label")).toBe(dictionaries.en.aiLabel.locked);
     expect(screen.getByText(dictionaries.en.aiLabel.lockedNote)).toBeTruthy();
   });
 
@@ -114,6 +115,14 @@ describe("what is offered", () => {
     expect(options(modeSelect()).map((o) => [o.value, o.disabled])).toEqual([["auto", false], ["always", false], ["never", false]]);
     expect(options(voiceSelect()).map((o) => [o.value, o.disabled])).toEqual([["generic", false], ["own_clone", false], ["real_person", false]]);
     expect(screen.queryByText(dictionaries.en.aiLabel.lockedNote)).toBeNull();
+  });
+
+  it.each(LOCALES)("%s: the selected setting has a full visible description", (locale) => {
+    const dictionary = dictionaries[locale].aiLabel;
+    settings({ agent: { ai_disclosure_voice: "real_person" } }, locale);
+    expect(voiceSelect(locale).selectedOptions[0].text).toBe(dictionary.voiceOptionLabels.real_person);
+    const description = screen.getByText(dictionary.voiceOptions.real_person);
+    expect(voiceSelect(locale).getAttribute("aria-describedby")?.split(" ")).toContain(description.id);
   });
 
   it("a viewer of the channel can change nothing", () => {

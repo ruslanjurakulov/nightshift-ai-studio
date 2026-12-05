@@ -30,7 +30,7 @@ organization's id.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 #: Capabilities a look can steer (0048 creative_params_problem: style_kit_id).
@@ -184,6 +184,86 @@ def parse_answer(info: Mapping[str, Any], *, org_id: str, kit_id: Optional[str],
     # In the order the prompt mentions them.
     ordered = tuple(chars[n] for n in asked if n in chars)
     return StyleInputs(kit, ordered)
+
+
+#: A started film whose style kit is no longer the one it was priced with (deleted, or another kit in its place): refused by name.
+KIT_GONE = ("the style kit was deleted or replaced since the film was started, so the take cannot send the kit it was priced with; "
+            "once the film has stopped, start it again or resume it, which prices the film again with the style kit as it is now")
+
+
+#: creative_style_problem's sentence for a style_kit_id that names no kit of the organization (0048, merged: fixed text).
+NO_SUCH_KIT = "style_kit_id names no style kit in this organization"
+
+
+def kit_gone(info: Any, kit_id: Any, snapshot: Any) -> bool:
+    """A started film's take asks for its kit and creative_job_style no longer has it (deleted since Start: it answers 0048's
+    NO_SUCH_KIT, or no kit): said as KIT_GONE, with the remedy, rather than the generic sentence."""
+    if snapshot is None or not kit_id or not isinstance(info, Mapping):
+        return False
+    if info.get("ok") is not True:
+        return info.get("problem") == NO_SUCH_KIT
+    return not isinstance(info.get("kit"), Mapping)
+
+
+def restrict(inputs: StyleInputs, snapshot: Any, *, prompt: str) -> StyleInputs:
+    """A started film's style, held to what it was started with (migration 0264's ``films.ref_snapshot -> 'style'``, which
+    film_take_job hands the film worker as ``style_refs``): ``{"kit": {"id", "description", "refs": [asset ids]} | null,
+    "characters": {character id: {"name", "description", "refs": [asset ids]}}}``. ``prompt`` is the one creative_job_style read the @names from (the job's stored prompt;
+    a spoken clip's request also carries its lines, which no @name of the snapshot was read from).
+
+    creative_job_style reads the kit's and the @characters' pictures and descriptions live, so a picture added or a description
+    lengthened after Start would reach a film the person was quoted without it. Each owner keeps only its snapshotted pictures, in the
+    live answer's order, and its snapshotted description (the words film_price counted; the kit's too, and a kit that is not the
+    one snapshotted refuses the job, KIT_GONE). An @name no character had at
+    Start is left out, as it was then. An @name the snapshot gave to a character that no longer answers to it (renamed, or deleted
+    and made again under the same name: a new id) refuses the job: leaving it out would send the take without a subject the person
+    paid for (rule 4). The snapshot spans every scene, so a snapshotted character this take does not mention is not a problem. A
+    picture deleted since is not in the live answer and is not sent (0048's rule for any style picture); an owner left with nothing
+    to give is then refused by the caller (``unusable``), never sent as nothing. A snapshot that cannot be read refuses the job: a
+    running film is never quietly given its live pictures instead."""
+    unreadable = StyleProblem("the pictures this film was started with could not be read")
+    if not isinstance(snapshot, Mapping):
+        raise unreadable
+    kit_at_start, chars = snapshot.get("kit"), snapshot.get("characters")
+    if (kit_at_start is not None and not isinstance(kit_at_start, Mapping)) or not isinstance(chars, Mapping):
+        raise unreadable
+    if kit_at_start is not None and (_uuid(kit_at_start.get("id")) is None or not isinstance(kit_at_start.get("description"), str)):
+        raise unreadable
+
+    def keep(owner: StyleOwner, allowed: Any) -> StyleOwner:
+        if not isinstance(allowed, list):
+            raise unreadable
+        ids = {str(a).lower() for a in allowed}
+        return replace(owner, references=tuple(r for r in owner.references if r.asset_id in ids))
+
+    at_start: Dict[str, Tuple[str, str, Any]] = {}
+    for cid, c in chars.items():
+        uid = _uuid(cid)
+        if uid is None or not isinstance(c, Mapping):
+            raise unreadable
+        name, desc = c.get("name"), c.get("description")
+        if not isinstance(name, str) or not _NAME_RE.match(name.lower()) or not isinstance(desc, str):
+            raise unreadable
+        at_start[name.lower()] = (uid, desc, c.get("refs"))
+    live = {c.id: c for c in inputs.characters}
+    characters = []
+    for name in mentions(prompt):
+        if name not in at_start:
+            continue
+        cid, desc, refs = at_start[name]
+        now = live.get(cid)
+        if now is None or now.name != name:
+            raise StyleProblem(f"@{name} was renamed or deleted since the film was started, so the take cannot send the character "
+                               "it was priced with; put the character back as it was, or, once the film has stopped, start it "
+                               "again or resume it, which prices the film again with the characters as they are now")
+        characters.append(keep(replace(now, description=desc), refs))
+    kit = None
+    if inputs.kit is not None:
+        # The take carries the film's kit (a key frame): it must be the kit the film was priced with, sent with the words then.
+        if kit_at_start is None or _uuid(kit_at_start.get("id")) != inputs.kit.id:
+            raise StyleProblem(KIT_GONE)
+        kit = keep(replace(inputs.kit, description=kit_at_start["description"]), kit_at_start.get("refs"))
+    return StyleInputs(kit, tuple(characters))
 
 
 def pick_references(inputs: StyleInputs, slots: int) -> List[Tuple[StyleOwner, StyleRef]]:

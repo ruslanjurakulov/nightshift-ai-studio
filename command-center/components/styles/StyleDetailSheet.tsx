@@ -1,12 +1,15 @@
 "use client";
 
-import { useId, type CSSProperties } from "react";
+import { useId, useLayoutEffect, useRef, type CSSProperties } from "react";
 import Link from "next/link";
 import { Check, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import type { LibraryStyle } from "@/lib/styles/library";
+import { Button } from "@/components/ds/Button";
 import { StyleTile } from "@/components/styles/StyleTile";
 import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/Sheet";
+import { focusWasLost } from "@/components/ui/returnFocus";
+import styles from "./StyleDetailSheet.module.css";
 
 export type SheetBusy = "add" | "use" | null;
 
@@ -25,6 +28,7 @@ export function StyleDetailSheet({
   style,
   added,
   canAdd,
+  unavailableReason,
   busy,
   notice,
   error,
@@ -36,6 +40,7 @@ export function StyleDetailSheet({
   style: LibraryStyle;
   added: boolean;
   canAdd: boolean;
+  unavailableReason: string | null;
   busy: SheetBusy;
   notice: string | null;
   error: string | null;
@@ -47,13 +52,26 @@ export function StyleDetailSheet({
   const { t, locale } = useI18n();
   const ts = t.styleLibrary;
   const titleId = useId();
-  const working = busy !== null;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const useButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreAfterAdd = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!added || !restoreAfterAdd.current) return;
+    restoreAfterAdd.current = false;
+    // A successful Add removes the trigger. Leave focus alone if the user moved to another control.
+    if (focusWasLost() || document.activeElement === sheetRef.current) {
+      useButtonRef.current?.focus();
+    }
+  }, [added]);
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
+        ref={sheetRef}
         side="auto"
         closeLabel={null}
+        className={styles.sheet}
         // The palette, colours and direction are the content; no separate description names it.
         aria-describedby={undefined}
         style={{ "--ui-sheet-w": "672px" } as CSSProperties}
@@ -69,7 +87,7 @@ export function StyleDetailSheet({
           </SheetClose>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5">
+        <div className={`${styles.body} flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-5`}>
           <div className="ns-frame">
             <div className="ns-frame-media">
               <StyleTile style={style} label={ts.previewLabel} className="aspect-[4/3] w-full sm:aspect-[16/7]" />
@@ -135,6 +153,8 @@ export function StyleDetailSheet({
               </span>
             ) : notice ? (
               <span className="g2-ok">{notice}</span>
+            ) : !added && unavailableReason ? (
+              <p className="g2-note">{unavailableReason}</p>
             ) : null}
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -144,26 +164,32 @@ export function StyleDetailSheet({
                 {ts.added}
               </span>
             ) : (
-              <button
-                type="button"
-                onClick={onAdd}
-                disabled={!canAdd || working}
-                aria-busy={busy === "add"}
-                className="btn-quiet disabled:opacity-50"
+              <Button
+                onClick={(event) => {
+                  restoreAfterAdd.current = document.activeElement === event.currentTarget;
+                  onAdd();
+                }}
+                disabled={!canAdd || busy === "use"}
+                loading={busy === "add"}
+                busyLabel={ts.adding}
+                variant="secondary"
+                className="min-w-0 !whitespace-normal"
               >
-                {busy === "add" ? ts.adding : ts.add}
-              </button>
+                {ts.add}
+              </Button>
             )}
-            <button
-              type="button"
+            <Button
+              ref={useButtonRef}
               onClick={onUse}
-              disabled={working || (!canAdd && !added)}
-              aria-busy={busy === "use"}
+              disabled={busy === "add" || (!canAdd && !added)}
+              loading={busy === "use"}
+              busyLabel={ts.opening}
               aria-describedby={`${titleId}-use`}
-              className="btn-primary disabled:opacity-50"
+              variant="primary"
+              className="min-w-0 !whitespace-normal"
             >
-              {busy === "use" ? ts.opening : ts.useInStudio}
-            </button>
+              {ts.useInStudio}
+            </Button>
           </div>
           <p id={`${titleId}-use`} className="g2-note sm:ml-auto sm:text-right">
             {ts.useHint}

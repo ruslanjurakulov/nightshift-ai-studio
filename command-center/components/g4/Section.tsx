@@ -8,12 +8,14 @@ import type { ReactNode } from "react";
 export function Section({
   title,
   right,
+  titleFocusId,
   desk = false,
   id,
   children,
 }: {
   title: ReactNode;
   right?: ReactNode;
+  titleFocusId?: string;
   desk?: boolean;
   id?: string;
   children: ReactNode;
@@ -21,7 +23,7 @@ export function Section({
   return (
     <section id={id} className={`section-open${desk ? " ns-desk" : ""}`}>
       <header className="section-head">
-        <h2 className="t-panel">{title}</h2>
+        <h2 className="t-panel" id={titleFocusId} tabIndex={titleFocusId ? -1 : undefined}>{title}</h2>
         {right}
       </header>
       <div className="min-h-0 flex-1">{children}</div>

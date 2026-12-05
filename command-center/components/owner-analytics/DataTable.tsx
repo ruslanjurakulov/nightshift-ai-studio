@@ -1,12 +1,14 @@
+import { ReportTableRegion } from "./ReportTableRegion";
 import type { Cell, Table } from "@/lib/owner-analytics/export";
 
 /**
  * A table from the same Table object the export writes, so screen and file agree. A null cell reads `unknownText`, never 0.
- * Row ids (`{id}-{first cell}`) are the drill-down targets of the chart above the table.
+ * The first row for each `{id}-{first cell}` remains the drill-down target for a chart above the table.
  */
 export function DataTable({
   table,
   id,
+  label,
   unknownText,
   format,
   limit,
@@ -16,6 +18,7 @@ export function DataTable({
 }: {
   table: Table;
   id: string;
+  label: string;
   unknownText: string;
   /** Per column: how to print a number in it. Columns without one print the number as is. */
   format?: Array<((n: number) => string) | undefined>;
@@ -38,9 +41,11 @@ export function DataTable({
     const known = rows.map((r) => r[i]).filter((v) => v !== null && v !== "");
     return known.length > 0 && known.every((v) => typeof v === "number");
   });
+  const rowAnchors = new Set<string>();
   return (
-    <div className="oa-table-wrap">
+    <ReportTableRegion label={label}>
       <table id={id}>
+        <caption className="sr-only">{label}</caption>
         <thead>
           <tr>
             {table.columns.map((c, i) => (
@@ -51,24 +56,29 @@ export function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, ri) => (
-            <tr key={ri} id={`${id}-${String(r[0])}`}>
-              {r.map((v, i) =>
-                i === 0 ? (
-                  <th key={i} scope="row">
-                    {cell(v, i)}
-                  </th>
-                ) : (
-                  <td key={i} className={typeof v === "number" || v === null ? "oa-num" : undefined}>
-                    {cell(v, i)}
-                  </td>
-                ),
-              )}
-            </tr>
-          ))}
+          {rows.map((r, ri) => {
+            const anchor = `${id}-${String(r[0])}`;
+            const firstMatch = !rowAnchors.has(anchor);
+            rowAnchors.add(anchor);
+            return (
+              <tr key={ri} id={firstMatch ? anchor : undefined}>
+                {r.map((v, i) =>
+                  i === 0 ? (
+                    <th key={i} scope="row">
+                      {cell(v, i)}
+                    </th>
+                  ) : (
+                    <td key={i} className={typeof v === "number" || v === null ? "oa-num" : undefined}>
+                      {cell(v, i)}
+                    </td>
+                  ),
+                )}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {limit && table.rows.length > limit && showingText && <p className="oa-note">{showingText(limit, table.rows.length)}</p>}
-    </div>
+    </ReportTableRegion>
   );
 }

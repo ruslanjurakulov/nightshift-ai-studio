@@ -1,16 +1,16 @@
 /*
  * The customer's Home and Create screens (the investor-sprint IA). Built on the app's theme tokens so light and dark
- * both hold; the sprint's accents (blue, lime and the per-kind colours) are local custom properties until stream S4's
- * token set lands, and every one of them has a theme-token fallback. Motion: presses 120ms, panels 200ms, none at all
+ * both hold. The sprint's accent names (blue, lime, the per-kind colours) stay as the jobs' names, and point at the
+ * signed-in app's mono roles (app/tokens.css, owner 4 Dec 2026): "blue" is the text colour, "lime" the selection, a kind one grey. Motion: presses 120ms, panels 200ms, none at all
  * under reduced motion.
  */
 :root {
-  --cs-blue: #2f8bff;
-  --cs-lime: #c8ff2e;
-  --cs-kind-video: #ff4fa3;
-  --cs-kind-image: #33d6ff;
-  --cs-kind-audio: #3dff8a;
-  --cs-kind-text: #ffd23f;
+  --cs-blue: var(--ds-text);
+  --cs-lime: var(--ds-select);
+  --cs-kind-video: var(--ds-type-video);
+  --cs-kind-image: var(--ds-type-image);
+  --cs-kind-audio: var(--ds-type-audio);
+  --cs-kind-text: var(--ds-type-text);
   --cs-display: var(--font-sans);
   --cs-press: 120ms;
   --cs-panel: 200ms;
@@ -174,6 +174,9 @@
   gap: 0.75rem;
   min-width: 0;
 }
+@media (pointer: coarse) {
+  .cs-composer textarea { font-size: max(16px, 1rem); }
+}
 @media (min-width: 1024px) {
   .cs-layout {
     grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
@@ -183,6 +186,13 @@
     top: 80px;
     max-height: calc(100dvh - 96px);
     overflow-y: auto;
+  }
+}
+
+/* Keep the focused Create control above the price action on a short screen. */
+@media (max-width: 1023.98px) {
+  .cs-composer .desk-composer:has(:focus-visible) > .studio-dock:not(:focus-within) {
+    position: static;
   }
 }
 
@@ -283,7 +293,7 @@
   top: 0;
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--cs-lime), transparent);
-  box-shadow: 0 0 12px var(--cs-lime);
+  box-shadow: none;
   animation: cs-scan 2.4s linear infinite;
   pointer-events: none;
 }
@@ -309,8 +319,8 @@
   background: var(--color-fg);
   transition: transform var(--cs-press) ease;
 }
-.ns-switch.is-on { background: var(--cs-blue); }
-.ns-switch.is-on::after { transform: translateX(16px); background: #fff; }
+.ns-switch.is-on { background: var(--ds-select); }
+.ns-switch.is-on::after { transform: translateX(16px); background: var(--ds-on-select); }
 
 /* ---- Home ("What shall we create?") ------------------------------------------------------------------------- */
 .hc-hero {
@@ -324,12 +334,13 @@
   font-size: clamp(1.75rem, 1.2rem + 2.6vw, 3.25rem);
   text-align: center;
 }
+/* The title and this line are the reference's two-line greeting: the white question, then the secondary grey under it. */
 .hc-lead {
   margin: 0 auto;
   max-width: 60ch;
   text-align: center;
-  font-size: 0.9375rem;
-  color: var(--color-muted);
+  font-size: 1rem;
+  color: var(--ds-text-2);
 }
 .hc-box {
   width: 100%;
@@ -342,7 +353,7 @@
   border-radius: 22px;
   border: 1px solid var(--color-border);
   background: var(--color-panel);
-  box-shadow: 0 20px 60px -30px color-mix(in srgb, var(--cs-blue) 45%, transparent);
+  box-shadow: var(--ds-elev-2);
 }
 .hc-box:focus-within {
   border-color: var(--ns-focus, var(--cs-blue));
@@ -433,7 +444,7 @@
   aspect-ratio: 16 / 9;
   margin: -0.9rem -1rem 0.5rem;
   border-radius: 15px 15px 0 0;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--cs-kind, var(--cs-blue)) 55%, #070a14), #070a14);
+  background: var(--ds-surface-2);
   background-size: cover;
   background-position: center;
 }

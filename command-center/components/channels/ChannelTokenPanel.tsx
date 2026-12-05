@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
+import { ErrorState } from "@/components/ReadError";
 import { StatusLamp } from "@/components/ui/StatusLamp";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
 import { relativeTime } from "@/lib/format";
@@ -21,8 +22,9 @@ export interface ChannelTokenPanelProps {
   channelId: string;
   /** channel_token_status() row for this channel, or null when never connected. */
   status: ChannelTokenStatus | null;
-  /** False when migration 0022 is not applied (the RPC does not exist). */
+  /** Whether connection status was read successfully. */
   available: boolean;
+  readFailed?: boolean;
   role: Role;
   oauthConfigured: boolean;
   /** The scopes the connect flow requests (lib/server/google-oauth.ts). */
@@ -47,6 +49,7 @@ export function ChannelTokenPanel({
   channelId,
   status,
   available,
+  readFailed,
   role,
   oauthConfigured,
   requiredScopes,
@@ -101,7 +104,7 @@ export function ChannelTokenPanel({
     <div className="g2-sub-block">
       <div className="g2-sub-head">
         <h4 className="g2-label">{tt.title}</h4>
-        {available && (
+        {available && !readFailed && (
           <StatusLamp
             tone={expired || needsClient ? "fail" : connected || viaSecret ? (missing.length ? "warn" : "ok") : "idle"}
             label={
@@ -119,7 +122,9 @@ export function ChannelTokenPanel({
         )}
       </div>
 
-      {!available ? (
+      {readFailed ? (
+        <ErrorState compact message={tt.readFailed} retryFocusId="main" />
+      ) : !available ? (
         <p className="g2-note">{tt.notAvailable}</p>
       ) : (
         <>

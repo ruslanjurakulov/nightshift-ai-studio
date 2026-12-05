@@ -21,7 +21,7 @@ vi.mock("@/lib/channels-path-server", () => ({ getChannelPath: async () => (p: s
 vi.mock("@/lib/channels-server", () => ({ getChannelScope: async () => ({ kind: "all" }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => null }));
-vi.mock("@/lib/orgs-server", () => ({ getOrgContext: async () => ({ supported: true, current: { id: "org-1", is_default: false } }) }));
+vi.mock("@/lib/orgs-server", () => ({ getOrgContext: async () => ({ supported: true, current: { id: "org-1", is_default: false, role: "owner" } }) }));
 vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole: async () => "owner", isOperator: async () => h.operator }));
 vi.mock("@/lib/auth/roles", async (orig) => ({ ...(await orig<typeof import("@/lib/auth/roles")>()), requireRole: async () => null }));
 vi.mock("@/lib/server/google-oauth", () => ({ isGoogleOAuthConfigured: true }));

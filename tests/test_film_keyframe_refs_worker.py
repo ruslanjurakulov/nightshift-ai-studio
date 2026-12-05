@@ -70,8 +70,9 @@ class FilmKeyframeReferences(unittest.TestCase):
         return orch, adapter, queue
 
     def take(self, n_refs, params):
-        tj = {"inputs": [{"role": "reference", "asset_id": a} for a in FILM_REFS[:n_refs]]}
         req = cw.GenerationRequest(job_id=JOB, org_id=ORG, capability="t2i", model=LITE, params={"prompt": "@hero at the door", **params})
+        # film_take_job's answer carries the params it stored (the worker reads the @names from their prompt, 0264).
+        tj = {"inputs": [{"role": "reference", "asset_id": a} for a in FILM_REFS[:n_refs]], "params": dict(req.params)}
         return tj, req
 
     def test_film_references_plus_a_style_kit_never_exceed_the_model_and_go_first(self):
