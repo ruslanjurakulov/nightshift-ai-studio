@@ -11,9 +11,7 @@ import { fmt } from "@/lib/i18n";
 import { creditUnit, formatCredits, parseGrantAmount } from "@/lib/credits";
 import { DEFAULT_CREDITS_PER_USD, creditsToUsd, grantTier, typedFigure } from "@/lib/confirm-tier";
 import { formatUsdAmount } from "@/lib/number-format";
-import { CONFIRM_DISMISS, useConfirm } from "@/components/feedback/ConfirmDialog";
-import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
-import { isSecondFactorError } from "@/lib/second-factor-write";
+import { useConfirm } from "@/components/feedback/ConfirmDialog";
 
 /**
  * Grant credits to the current organization — platform owner/admin only.
@@ -30,10 +28,6 @@ import { isSecondFactorError } from "@/lib/second-factor-write";
  * grant_credits has no request id, so a retry after an error that may have
  * reached the server is the owner's call; the sheet says the ledger is the
  * place to check (the error text does).
- *
- * With 0107's second-factor gate on, grant_credits refuses a password-only or stale session with NS401 (0289): the sheet
- * closes and the form says the code is needed, with the way to enter it and a sign-out. Nothing was granted, so no success
- * and no "check the ledger" either.
  */
 export function GrantCreditsForm({
   orgId,
@@ -52,7 +46,6 @@ export function GrantCreditsForm({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [secondFactor, setSecondFactor] = useState(false);
   const lock = useRef(false);
 
   async function grant() {
@@ -67,7 +60,6 @@ export function GrantCreditsForm({
     lock.current = true;
     setBusy(true);
     setMsg(null);
-    setSecondFactor(false);
     const unit = creditUnit(credits, locale, t.shell.creditUnit);
     const shown = formatCredits(credits, locale);
     const usd = creditsToUsd(credits, creditsPerUsd ?? DEFAULT_CREDITS_PER_USD);
@@ -90,10 +82,6 @@ export function GrantCreditsForm({
           p_note: note.trim().slice(0, 500) || null,
         });
         if (!error) return true;
-        if (isSecondFactorError(error)) {
-          setSecondFactor(true);
-          return CONFIRM_DISMISS;
-        }
         // Why it failed, in its own words: an ended session and a refusal are not the same advice as a server error,
         // and only the last one may have gone through (grant_credits has no request id).
         const kind = supabaseFailureKind(error, status);
@@ -159,13 +147,9 @@ export function GrantCreditsForm({
           {busy ? t.credits.granting : t.credits.grant}
         </button>
       </div>
-      {secondFactor ? (
-        <SecondFactorNotice />
-      ) : (
-        <p className="min-h-4 text-xs" style={{ color: msg?.ok ? "var(--color-ok)" : "var(--color-fail)" }} aria-live="polite">
-          {msg?.text}
-        </p>
-      )}
+      <p className="min-h-4 text-xs" style={{ color: msg?.ok ? "var(--color-ok)" : "var(--color-fail)" }} aria-live="polite">
+        {msg?.text}
+      </p>
     </form>
   );
 }

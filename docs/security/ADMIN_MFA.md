@@ -522,17 +522,11 @@ update public.owner_security_settings set grant_max_per_call = 20000, grant_max_
 
 ### What 0107 does NOT do
 
-* It did not close the old paths. The Credits page still writes `credit_prices`
-  (the Team page and its `app_members` writes were removed and closed by 0233) and calls `grant_credits` straight from the
-  browser, uncapped; those writes are observed (`security_events`, and the ledger's `created_by`). **0289 puts them behind
-  the gate**: with `admin_aal2_required` on, `grant_credits`, `api_adjust_balance`, `store_operator_channel_token`,
-  `set_friend_invite_settings`, `ai_chat_set_limits` / `_model` / `_pilot` / `_plan_cap` and `set_inbox_quota_ceiling`
-  refuse an aal1 or stale owner/admin session with `mfa_required` (NS401), and the write policies of `credit_prices`,
-  `api_prices`, `provider_billing_settings`, `provider_topups` and `model_registry` admit a platform admin only when
-  `admin_aal_ok()` is true (docs/MIGRATIONS.md "0289"). `grant_credits` is still uncapped and still granted to
-  `authenticated`; revoking it after the Credits page uses `owner_grant_credits` remains a later migration. The
-  platform-admin READ policies (`subscriptions`, `credit_transactions`, `organizations`, `provider_balances`, ...) still
-  do not ask the factor (ledger BR-1286-02, an owner decision).
+* It does not close the old paths. The Credits page still writes `credit_prices`
+  (the Team page and its `app_members` writes were removed and closed by 0233) and call `grant_credits` straight from the browser, uncapped; they are only
+  observed (`security_events`, and the ledger's `created_by`). Closing them (flag-governed
+  restrictive policies, `revoke execute on grant_credits from authenticated`) is a later migration,
+  after the screens use the owner functions and have been used for a while.
 * It does not gate an admin who has no factor: the lockout rule. That account is protected by
   enrolling (BR-S-023), not by the database. This includes **an admin added after the gate is
   switched on**: until they enrol they are not gated, so add admins only after they have enrolled.
@@ -582,8 +576,7 @@ only after the database gate (`enable_admin_mfa()`) is on.
 
 What it deliberately does **not** do: there is no button that switches the database gate
 (`enable_admin_mfa`); the browser can still write `credit_prices` (no longer `app_members`: 0233) and call
-`grant_credits` directly (the 0107 triggers observe those writes; since 0289 they need a fresh second factor when the
-gate is on, and the forms say so with a link to the code page and a sign-out); and with
+`grant_credits` directly (the 0107 triggers observe those writes, they do not block them); and with
 the flag on, the Billing page still reads the raw cost rows for what the aggregate has no room for
 (unit economics per video, the ElevenLabs per-video runway, the top-up ledger balance).
 
@@ -600,11 +593,10 @@ audit list back to 0093's. Nothing needs it for the gate to be off: the flag is 
   Supabase under row-level security, which does not look at the assurance level.
   Closing that needs the database backstop. Migration 0107 ships its first half,
   dormant (see "The database backstop (migration 0107)" above: `admin_aal_ok()` and
-  audited, capped owner functions, flag off by default). With the flag on, 0289 makes the
-  old direct WRITE paths (credit grants, prices, provider billing, model availability,
-  spend controls, the operator channel token) ask `admin_aal_ok()` too; the admin READ
-  policies do not yet (ledger BR-1286-02). With the flag off `enforce` protects the site
-  and the server routes, not the database.
+  audited, capped owner functions, flag off by default); the second half (the screens
+  using them, then restrictive policies on the old direct paths) is a later change.
+  Until then `enforce` protects the site and the server routes, not the
+  database.
 - It does not stop a stolen *aal2* session cookie (see CSP, BR-S-008).
 - It does not stop real-time phishing of a code.
 - The MCP/OAuth and public API doors authenticate by their own tokens.

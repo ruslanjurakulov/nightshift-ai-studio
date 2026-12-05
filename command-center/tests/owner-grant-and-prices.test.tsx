@@ -30,8 +30,7 @@ vi.mock("@/components/feedback/ToastProvider", () => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     rpc: h.rpc,
-    // 0289: the delete asks for the deleted rows back (`.select("unit")`), so a policy that refused it is told from a delete.
-    from: () => ({ upsert: h.upsert, delete: () => ({ eq: (...a: unknown[]) => ({ select: () => h.del(...a) }) }) }),
+    from: () => ({ upsert: h.upsert, delete: () => ({ eq: h.del }) }),
   }),
 }));
 
@@ -41,7 +40,7 @@ import { CreditPricesEditor } from "../components/credits/CreditPricesEditor";
 beforeEach(() => {
   h.rpc.mockReset().mockResolvedValue({ error: null });
   h.upsert.mockReset().mockResolvedValue({ error: null });
-  h.del.mockReset().mockResolvedValue({ data: [{ unit: "custom_thing" }], error: null });
+  h.del.mockReset().mockResolvedValue({ error: null });
   h.refresh.mockReset();
   h.toast.mockReset();
 });

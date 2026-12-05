@@ -25,7 +25,6 @@ import psycopg
 import pytest
 from psycopg import sql
 
-import sec_db
 from sec_db import ANON, SERVICE, REPO, Session, as_superuser, take_off_0233
 
 MIGRATION = REPO / "supabase" / "migrations" / "0107_owner_safety.sql"
@@ -390,9 +389,7 @@ def test_an_admin_with_a_factor_and_a_password_only_session_is_refused_with_a_do
 
 
 def test_with_the_gate_on_existing_paths_are_not_touched(conn, sc):
-    # The gate is not in platform_role(): a password-only admin with a factor keeps every read. The old WRITE paths
-    # (grant_credits, the credit_prices policies and the rest) ask the gate since 0289 (BR-1286-03); that is pinned, with
-    # its fresh-code, gate-off and no-factor cases, in test_sec_owner_writes_aal_0289.py.
+    # The gate lives only in the new functions: a password-only admin with a factor keeps every old right.
     with tx(conn) as t:
         gate_on(t)
         factors(t, sc.operator, 2)
@@ -401,12 +398,9 @@ def test_with_the_gate_on_existing_paths_are_not_touched(conn, sc):
         assert s.value("select public.is_platform_admin()") is True
         assert s.value("select count(*) from public.app_members") >= 1
         assert s.value("select count(*) from public.accessible_org_ids('viewer')") >= 3
-        assert s.run("select public.grant_credits(%s, 1, 'old path')", [sc.bob.org]).sqlstate == "NS401"
-        assert s.run("insert into public.credit_prices (unit, credits_per_unit) values ('old_path_unit', 1)").sqlstate == "42501"
-        s = t.as_(sc.operator, extra=aal2(1), aal="aal2")  # the same person with a fresh code
         assert s.value("select public.grant_credits(%s, 1, 'old path')", [sc.bob.org]) is not None
         assert s.run("insert into public.credit_prices (unit, credits_per_unit) values ('old_path_unit', 1)").ok
-        assert s.run("delete from public.credit_prices where unit = 'old_path_unit'").rowcount == 1
+        assert s.run("delete from public.credit_prices where unit = 'old_path_unit'").ok
 
 
 def test_the_owner_function_family_only_reads_with_the_gate_off(conn, sc):
@@ -1296,8 +1290,6 @@ def test_the_rollback_file_removes_exactly_what_the_migration_added_and_the_migr
     with tx(conn) as t:
         roster_open(t)  # "the old paths" include the direct roster write that 0233 closed
         before_fn = {r[0] for r in t.sup("select proname from pg_proc where pronamespace = 'public'::regnamespace")}
-        # 0289's policies call admin_aal_ok(): 0289 comes off first, as the owner would have to (docs/MIGRATIONS.md "0289").
-        t.conn.execute(sec_db.ROLLBACK_0289.read_text(encoding="utf-8"))
         t.conn.execute(body)
         after_fn = {r[0] for r in t.sup("select proname from pg_proc where pronamespace = 'public'::regnamespace")}
         added = set(re.findall(r"create or replace function public\.(\w+)", MIGRATION.read_text(encoding="utf-8"))) - {"audit_action_allowed"}
@@ -1314,7 +1306,6 @@ def test_the_rollback_file_removes_exactly_what_the_migration_added_and_the_migr
         # and applying the migration again restores everything
         t.conn.execute("reset role")
         t.conn.execute(MIGRATION.read_text(encoding="utf-8"))
-        t.conn.execute(sec_db.MIGRATION_0289.read_text(encoding="utf-8"))
         assert {r[0] for r in t.sup("select proname from pg_proc where pronamespace = 'public'::regnamespace")} == before_fn
         assert t.sup("select public.audit_action_allowed('credits.grant')")[0][0] is True
         assert t.as_(sc.operator).value("select public.owner_security_get()")["ok"] is True

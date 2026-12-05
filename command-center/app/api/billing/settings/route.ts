@@ -5,7 +5,6 @@ import { logAudit } from "@/lib/server/audit";
 import { BILLED_PROVIDER_IDS } from "@/lib/billing";
 import { guardAdminPost } from "@/lib/server/admin-post-guard";
 import { parseJsonCapped } from "@/lib/server/json-body";
-import { refusedForSecondFactor } from "@/lib/second-factor-write";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,10 +61,6 @@ export async function POST(request: Request) {
   if (!supabase) return NextResponse.json({ error: "not_configured" }, { status: 503 });
   const { error } = await supabase.from("provider_billing_settings").upsert(row, { onConflict: "provider" });
   if (error) {
-    // 0289: with 0107's gate on, the insert and update policies want a fresh second factor (an upsert refused is 42501).
-    if (error.code === "42501" && (await refusedForSecondFactor(supabase))) {
-      return NextResponse.json({ error: "mfa_required" }, { status: 401, headers: { "cache-control": "no-store" } });
-    }
     const missing = error.code === "42P01";
     return NextResponse.json({ error: missing ? "migration_missing" : "save_failed" }, { status: missing ? 503 : 500 });
   }

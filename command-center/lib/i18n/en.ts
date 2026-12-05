@@ -2747,7 +2747,6 @@ export const en = {
       not_available: "Channel connections are not set up yet (migration 0022). Nothing was stored.",
       unavailable: "Could not check the channel's organization. Nothing was stored — try again.",
       exchange_rejected: "Google rejected the sign-in code. Try connecting again.",
-      mfa_required: "This connection needs your authenticator code. Nothing was stored: enter the code, then connect the channel again.",
       failed: "Connecting failed. Nothing was stored — try again.",
     },
   },

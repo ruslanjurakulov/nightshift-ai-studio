@@ -18,7 +18,6 @@ import { planTopups } from "@/lib/topup-plan";
 import { BulkPay, PayPanel } from "@/components/billing/TopupControls";
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
-import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
 import type { BillingLedgerDictionary } from "@/lib/i18n/billing-ledger/en";
 
 /** One paid provider, already derived on the server (see billing/page.tsx). */
@@ -362,7 +361,6 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   const [price, setPrice] = useState(p.price === null ? "" : String(p.price));
   const [state, setState] = useState<"idle" | "busy" | "ok" | "fail">("idle");
   const [failWhy, setFailWhy] = useState<string | null>(null);
-  const [secondFactor, setSecondFactor] = useState(false);
   const [paying, setPaying] = useState(false);
   // Suggested top-up: what covers the next 30 days at the current burn.
   const suggested = planTopups([{ id: p.id, usdPerDay: p.usdPerDay, balanceUsd: p.balanceUsd }], 30).lines[0].amount;
@@ -370,13 +368,11 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
   async function save() {
     setState("busy");
     setFailWhy(null);
-    setSecondFactor(false);
     const out = await postOperator("/api/billing/settings", {
       provider: p.id,
       usd_per_unit: price.trim() === "" ? null : Number(price),
     });
     if (!out.ok) {
-      setSecondFactor(out.kind === "mfa");
       setFailWhy(operatorFailureText(t, out, t.billing.saveFailed));
       setState("fail");
       return;
@@ -497,12 +493,7 @@ function ProviderRow({ p, onSaved }: { p: ProviderView; onSaved: () => void }) {
         )}
       </div>
       </div>
-      {state === "fail" && secondFactor && (
-        <div style={{ gridColumn: "1 / -1" }}>
-          <SecondFactorNotice />
-        </div>
-      )}
-      {state === "fail" && !secondFactor && (
+      {state === "fail" && (
         <p role="alert" className="g5-note g5-fail-text" style={{ gridColumn: "1 / -1" }}>
           {failWhy ?? t.billing.saveFailed}
         </p>

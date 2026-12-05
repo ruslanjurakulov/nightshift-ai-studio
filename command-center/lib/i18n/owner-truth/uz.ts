@@ -5,8 +5,6 @@ export const ownerTruthUz: OwnerTruthDictionary = {
   sessionEnded: "Sessiyangiz tugadi, shuning uchun hech narsa oʻzgarmadi. Qayta kiring va amalni takrorlang.",
   signInAgain: "Qayta kirish",
   mfaRequired: "Avval autentifikator kodini kiriting (buning uchun qayta kiring), keyin amalni takrorlang. Hech narsa oʻzgarmadi.",
-  secondFactorNeeded: "Bu oʻzgarish uchun autentifikator kodi kerak. Hech narsa oʻzgarmadi: kodni kiriting, soʻng takrorlang.",
-  secondFactorVerify: "Kodni kiritish",
   forbidden: "Bu hisobga bu amalga ruxsat yoʻq. Hech narsa oʻzgarmadi.",
   serverError: "Server buni bajara olmadi. Bir daqiqadan soʻng qayta urinib koʻring.",
   notRecorded: "Server saqlamadi. Qayta urinib koʻring.",

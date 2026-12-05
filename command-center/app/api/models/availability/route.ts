@@ -6,7 +6,6 @@ import { logAudit } from "@/lib/server/audit";
 import { availabilityBlocker, coerceAdminModels, parseAvailabilityRequest } from "@/lib/models-admin";
 import { guardAdminPost } from "@/lib/server/admin-post-guard";
 import { parseJsonCapped } from "@/lib/server/json-body";
-import { refusedForSecondFactor } from "@/lib/second-factor-write";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,23 +63,15 @@ export async function POST(request: Request) {
     .update({ availability: input.availability })
     .eq("id", input.id)
     .select("id,availability");
-  // 0289: with 0107's gate on, the update policy also wants a fresh second factor. Its refusal (42501, or no row) does not say
-  // why, so admin_aal_ok() is asked once; only its "false" is answered as mfa_required.
-  const secondFactor = async () =>
-    (await refusedForSecondFactor(supabase))
-      ? NextResponse.json({ error: "mfa_required" }, { status: 401, headers: { "cache-control": "no-store" } })
-      : null;
   if (writeError) {
-    if (writeError.code === "42501") return (await secondFactor()) ?? NextResponse.json({ error: "forbidden" }, { status: 403 });
+    if (writeError.code === "42501") return NextResponse.json({ error: "forbidden" }, { status: 403 });
     // A CHECK (verification, terms, unit) the row no longer meets — e.g. a sync
     // cleared its proof between the read and the write.
     if (writeError.code === "23514") return NextResponse.json({ error: "rejected" }, { status: 409 });
     return NextResponse.json({ error: "write_failed" }, { status: 502 });
   }
   // RLS filters an UPDATE it refuses down to zero rows instead of erroring.
-  if (!Array.isArray(updated) || updated.length !== 1) {
-    return (await secondFactor()) ?? NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  if (!Array.isArray(updated) || updated.length !== 1) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   await logAudit({
     action: "model.availability",
