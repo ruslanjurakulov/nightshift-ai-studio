@@ -439,6 +439,32 @@ describe("strings", () => {
 });
 
 describe("Pixel on #900: every state has its remedy, and focus is never dropped", () => {
+  it("keeps initial retry focused while the read is pending and moves focus to the recovered composer", async () => {
+    f.brainStatus = 503;
+    stub();
+    const base = fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
+    let finishRead!: () => void;
+    const hold = new Promise<void>((resolve) => { finishRead = resolve; });
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if ((url === "/api/brain" || url.startsWith("/api/brain?")) && ++reads > 1) await hold;
+      return base(url, init);
+    }));
+    mount();
+
+    const retry = await screen.findByRole("button", { name: en.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(reads).toBe(2);
+
+    f.brainStatus = 200;
+    await act(async () => { finishRead(); });
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+  });
+
   it("a pick from the drawer puts focus back on the button that opened it, never on <body>", async () => {
     f.sessions = [{ id: S1, title: "Desert heist", updated_at: new Date().toISOString() }];
     f.opened[S1] = stored("Stored answer");

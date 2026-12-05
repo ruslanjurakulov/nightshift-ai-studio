@@ -8,7 +8,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { formatCredits, type CreditAccount } from "@/lib/credits";
 
 /**
- * The organization's available credits, in the header — shown only for an
+ * The organization's balance after holds, in the header — shown only for an
  * organization that pays (the layout passes null for the operator's own,
  * exempt organization, and before migration 0020). The hold for runs still in
  * progress is in the tooltip and on the Credits page it links to.

@@ -59,7 +59,17 @@ export function FolderRail({
   return (
     <nav aria-label={tf.rail} className="min-w-0 lg:sticky lg:top-4 lg:w-60 lg:shrink-0" data-folder-rail>
       <h2 className="t-label mb-2 hidden lg:block">{tf.rail}</h2>
-      <ul className="m-0 flex list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:none] lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0">
+      <ul
+        className="m-0 flex list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:none] lg:flex-col lg:gap-0.5 lg:overflow-visible lg:pb-0"
+        onFocus={(event) => {
+          const rail = event.currentTarget;
+          if (rail.scrollWidth <= rail.clientWidth) return;
+          const item = event.target.getBoundingClientRect();
+          const viewport = rail.getBoundingClientRect();
+          const shift = Math.min(0, item.left - viewport.left) || Math.max(0, item.right - viewport.right);
+          if (shift) rail.scrollBy({ left: shift, behavior: "instant" });
+        }}
+      >
         <li className="shrink-0 lg:w-full">
           <button
             ref={allRef}
@@ -97,16 +107,16 @@ export function FolderRail({
           );
         })}
         {canCreate && (
-          <li className="shrink-0 lg:mt-1 lg:w-full">
+          <li className="max-w-full shrink-0 lg:mt-1 lg:w-full">
             <button
               ref={newRef}
               type="button"
               disabled={disabled}
               onClick={onNew}
-              className="press flex items-center gap-2 whitespace-nowrap rounded-[var(--ns-r-key)] border border-dashed border-[var(--color-border)] px-3.5 py-2 max-lg:min-h-11 text-sm font-medium text-[var(--color-muted)] hover:border-[var(--color-primary)] hover:text-[var(--color-fg)] lg:w-full lg:rounded-[var(--ns-r-key)] lg:px-3 lg:py-2.5"
+              className="press flex items-center gap-2 rounded-[var(--ns-r-key)] border border-dashed border-[var(--color-border)] px-3.5 py-2 max-lg:min-h-11 text-sm font-medium text-[var(--color-muted)] hover:border-[var(--color-primary)] hover:text-[var(--color-fg)] lg:w-full lg:rounded-[var(--ns-r-key)] lg:px-3 lg:py-2.5"
             >
               <FolderPlus className="size-4 shrink-0" aria-hidden />
-              {tf.newFolder}
+              <span className="min-w-0 text-left [overflow-wrap:anywhere]">{tf.newFolder}</span>
             </button>
           </li>
         )}

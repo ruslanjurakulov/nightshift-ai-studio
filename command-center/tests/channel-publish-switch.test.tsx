@@ -127,6 +127,39 @@ describe("saving an existing channel's niche", () => {
     expect(screen.queryByRole("textbox", { name: en.channels.niche })).toBeNull();
     expect(screen.getByText("video editing")).toBeTruthy();
   });
+
+  it("keeps focus on a niche submission through failure and retry", async () => {
+    let finish: (result: { data: null; error: { message: string } }) => void = () => {};
+    h.single.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    card({ niche: "history" }, { canEdit: true });
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: en.channels.niche });
+    const form = field.closest("form")!;
+    const submit = within(form).getByRole<HTMLButtonElement>("button", { name: en.channels.save });
+    fireEvent.change(field, { target: { value: "video editing" } });
+    field.focus();
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(document.activeElement).toBe(field);
+    expect(field.readOnly).toBe(true);
+    expect(submit.disabled).toBe(false);
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    expect(h.writes).toHaveLength(1);
+    await act(async () => finish({ data: null, error: { message: "Unavailable" } }));
+    expect(document.activeElement).toBe(field);
+    expect(field.readOnly).toBe(false);
+    expect(field.value).toBe("video editing");
+    expect(screen.getByRole("alert").textContent).toBe(en.channels.saveFailed);
+
+    h.single.mockResolvedValueOnce({ data: { niche: "video editing" }, error: null });
+    submit.focus();
+    fireEvent.click(submit);
+    expect(document.activeElement).toBe(submit);
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
+    expect(document.activeElement).toBe(submit);
+    expect(h.writes).toHaveLength(2);
+    await waitFor(() => expect(submit.getAttribute("aria-disabled")).toBeNull());
+  });
 });
 
 const publishSwitch = () => screen.getByRole("switch", { name: new RegExp(en.channels.publishOnLabel) });

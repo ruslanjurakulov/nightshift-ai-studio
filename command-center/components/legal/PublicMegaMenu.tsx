@@ -53,6 +53,21 @@ function useMenu(): MenuState {
   return v;
 }
 
+/**
+ * A keyboard reader is inside the open panel. :focus-visible, not plain focus: Chrome focuses a link on mousedown, so a mouse
+ * visitor who pressed a link and dragged off it would otherwise pin a hover panel open and stop hover from switching panels.
+ * A browser without :focus-visible throws on the selector; it falls back to plain focus (keeping the panel is the safe side).
+ */
+function keyboardFocusIn(frame: HTMLElement | null): boolean {
+  const a = document.activeElement;
+  if (!frame || !a || !frame.contains(a)) return false;
+  try {
+    return a.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 const canHover = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(HOVER).matches;
 
 /**
@@ -136,8 +151,9 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       if (e.pointerType === "touch" || !canHover()) return;
       clearTimeout(closeTimer.current);
       if (openRef.current) {
-        // Switching from one open panel to the next is instant: the visitor is already reading the menu.
-        if (openRef.current !== id) open(id, "hover");
+        // Switching from one open panel to the next is instant: the visitor is already reading the menu. Not while a keyboard
+        // reader is inside the open panel: the switch would hide the link that has focus and drop focus to the page body.
+        if (openRef.current !== id && !keyboardFocusIn(frame.current)) open(id, "hover");
         return;
       }
       clearTimeout(openTimer.current);
@@ -153,7 +169,9 @@ export function MegaMenu({ entries, current, children }: { entries: NavEntry[]; 
       // A panel the visitor clicked or opened from the keyboard stays until they close it, click away or tab away.
       if (!openRef.current || openedBy.current !== "hover") return;
       clearTimeout(closeTimer.current);
-      closeTimer.current = setTimeout(() => close(false), CLOSE_DELAY_MS);
+      closeTimer.current = setTimeout(() => {
+        if (!keyboardFocusIn(frame.current)) close(false);
+      }, CLOSE_DELAY_MS);
     },
     [close],
   );

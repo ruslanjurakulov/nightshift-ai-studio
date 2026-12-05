@@ -78,6 +78,19 @@ describe("signed out, pages", () => {
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location") ?? "https://x/").pathname).toBe("/login");
   });
+
+  it.each([
+    "/owner/revenue?period=7d",
+    "/owner/providers/tools/owner-analytics/costs?period=custom&start=2026-11-01&end=2026-11-12&compare=1",
+    "/chronos/owner-analytics/usage?period=7d&internal=1",
+  ])("returns to %s after sign-in", async (path) => {
+    const res = await call(path);
+    expect(res.status).toBe(307);
+    const login = new URL(res.headers.get("location") ?? "https://x/");
+    expect(login.pathname).toBe("/login");
+    expect(login.searchParams.get("next")).toBe(path);
+    expect(login.searchParams.has("period")).toBe(false);
+  });
 });
 
 describe("signed in, /api/*", () => {

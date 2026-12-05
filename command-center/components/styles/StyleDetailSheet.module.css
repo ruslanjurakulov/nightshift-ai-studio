@@ -1,0 +1,14 @@
+/* In short or narrow sheets, the title and actions can take up the available height
+   at larger text sizes. Scroll the whole sheet so neither region clips its controls. */
+@media (max-width: 639.98px), (max-height: 512px) {
+  .sheet {
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block: 0.75rem;
+  }
+
+  .body {
+    flex: none;
+    overflow: visible;
+  }
+}

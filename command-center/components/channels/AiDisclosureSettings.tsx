@@ -116,14 +116,19 @@ export function AiDisclosureSettings({
           title={noAccess}
           onChange={(e) => void save("ai_disclosure", e.target.value)}
           className="ns-field w-full"
-          aria-describedby={`${modeId}-hint`}
+          aria-describedby={`${modeId}-value ${modeId}-hint`}
         >
-          {aiChoices("ai_disclosure", canLower).map((c) => (
-            <option key={c.value} value={c.value} disabled={c.locked}>
-              {c.locked ? `${a.modeOptions[c.value]} (${a.locked})` : a.modeOptions[c.value]}
-            </option>
+          {aiChoices("ai_disclosure", canLower).map((c) => c.locked ? (
+            <optgroup key={c.value} label={a.locked}>
+              <option value={c.value} disabled>{a.modeOptionLabels[c.value]}</option>
+            </optgroup>
+          ) : (
+            <option key={c.value} value={c.value}>{a.modeOptionLabels[c.value]}</option>
           ))}
         </select>
+        <span id={`${modeId}-value`} className="text-sm font-medium [overflow-wrap:anywhere]">
+          {a.modeOptions[mode]}
+        </span>
         <span id={`${modeId}-hint`} className="g2-note">
           {a.modeHint}
         </span>
@@ -140,14 +145,19 @@ export function AiDisclosureSettings({
           title={noAccess}
           onChange={(e) => void save("ai_disclosure_voice", e.target.value)}
           className="ns-field w-full"
-          aria-describedby={`${voiceId}-hint`}
+          aria-describedby={`${voiceId}-value ${voiceId}-hint`}
         >
-          {aiChoices("ai_disclosure_voice", canLower).map((c) => (
-            <option key={c.value} value={c.value} disabled={c.locked}>
-              {c.locked ? `${a.voiceOptions[c.value]} (${a.locked})` : a.voiceOptions[c.value]}
-            </option>
+          {aiChoices("ai_disclosure_voice", canLower).map((c) => c.locked ? (
+            <optgroup key={c.value} label={a.locked}>
+              <option value={c.value} disabled>{a.voiceOptionLabels[c.value]}</option>
+            </optgroup>
+          ) : (
+            <option key={c.value} value={c.value}>{a.voiceOptionLabels[c.value]}</option>
           ))}
         </select>
+        <span id={`${voiceId}-value`} className="text-sm font-medium [overflow-wrap:anywhere]">
+          {a.voiceOptions[voice]}
+        </span>
         <span id={`${voiceId}-hint`} className="g2-note">
           {a.voiceHint}
         </span>

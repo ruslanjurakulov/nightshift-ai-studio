@@ -148,7 +148,7 @@ describe("Nightshift AI panel: story grammar", () => {
     await act(async () => fireEvent.click(chip));
     const card = await screen.findByTestId("change-card");
     expect(card.textContent).toContain(en.languageNames.Russian);
-    expect(card.textContent).not.toContain("O'zbek");
+    expect(card.textContent).not.toContain("Oʻzbek");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: new RegExp(en.languageNames.Russian) })));
     await waitFor(() => expect(sent.find((b) => b.action === "change")).toMatchObject({ slot: "language", choice: 2 }));
   });

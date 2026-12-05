@@ -32,6 +32,7 @@ function Page({ locale = "en" as "en" | "ru" | "uz", busy = null as SheetBusy, o
             style={style}
             added={false}
             canAdd
+            unavailableReason={null}
             busy={busy}
             notice={null}
             error={null}
@@ -73,7 +74,11 @@ describe("StyleDetailSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "tile" }));
     await screen.findByRole("dialog");
     const t = dictionaries.en.styleLibrary;
-    expect((screen.getByRole("button", { name: t.adding }) as HTMLButtonElement).disabled).toBe(true);
+    const adding = screen.getByRole("button", { name: `${t.add} ${t.adding}` });
+    expect(adding.getAttribute("aria-busy")).toBe("true");
+    expect(adding.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(adding);
+    expect(add).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: t.useInStudio }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
