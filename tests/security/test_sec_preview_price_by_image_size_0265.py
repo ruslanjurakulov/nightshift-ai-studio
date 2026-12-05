@@ -299,6 +299,7 @@ def test_with_0265_rolled_back_only_the_by_size_preview_changes(conn, sc):
         ours = [(sc.operator, DEFAULT_ORG, SIZED, _params(s)) for s in FIGURES]
         with_0265 = [_quote(conn, *c) for c in others + ours]
         _become(conn, None)
+        sec_db.take_off_0274(conn)                                      # 0274 (music) sits on 0265's body: this is about 0265 alone
         assert sec_db.has_0265(conn)
         sec_db.take_off_0265(conn)
         assert sec_db.has_0228(conn)
@@ -353,19 +354,21 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
     session = SimpleNamespace(conn=conn)
     with conn.transaction(force_rollback=True):
         _become(conn, None)
-        assert sec_db.has_0265(conn) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
-        sec_db.take_off_0218(conn)                                      # 0265, 0228, 0224, then 0218 come off
+        # 0274 (music exempt from job_minimum) sits on 0265's creative_price: the chain ends there.
+        assert sec_db.has_0274(conn) and sec_db.has_0218(conn) and sec_db.has_0208(conn) and sec_db.has_0159(conn)
+        sec_db.take_off_0218(conn)                                      # 0274, 0265, 0228, 0224, then 0218 come off
         assert not sec_db.has_0265(conn) and _md5_conn(conn) == sec_db.CREATIVE_PRICE_0208
         sec_db.put_back_0218(conn)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0274
         sec_db.take_off_0139(session)                                   # the whole preview chain
         assert _md5_conn(conn) == "e0c4a7806642086398558cf322c95a0d", "0125's body"
         sec_db.put_back_0139(session)
-        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
+        assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0274
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # Last, or followed only by 0264 (on 0239's film_price and film_save_scenes; it names nothing of 0265's), which is last of all.
-        assert seq[-1] == sec_db.MIGRATION_0265.name or seq[-2:] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name], name
+        # 0274 (music, on 0265's creative_price) right after it; 0264 (on 0239's film_price and film_save_scenes; it names nothing of
+        # 0265's or 0274's) is last of all.
+        assert seq[-3:] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0274.name, sec_db.MIGRATION_0264.name], name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
 
@@ -383,7 +386,8 @@ def test_the_file_needs_0228_its_guard_refuses_a_hand_edit_and_its_rollback_rest
     try:
         # everything, without 0228 (and so without this file): creative_price is 0224's
         sec_db.apply_files(base, [f for f in sec_db.build_sequence()
-                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name)])
+                                  if f.name not in ("0228_music_per_request_price.sql", sec_db.MIGRATION_0265.name,
+                                                    sec_db.MIGRATION_0274.name)])
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0224
         with pytest.raises(Exception) as cm:
@@ -436,7 +440,8 @@ def test_a_creative_price_handed_to_another_owner_is_refused_by_the_file_and_its
     mig = sec_db.MIGRATION_0265.read_text(encoding="utf-8")
     rb = sec_db.ROLLBACK_0265.read_text(encoding="utf-8")
     try:
-        sec_db.apply_files(base, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0265.name])
+        sec_db.apply_files(base, [f for f in sec_db.build_sequence()
+                                  if f.name not in (sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0274.name)])  # 0274 sits on 0265
         d = Db(base)
         assert _md5(d) == sec_db.CREATIVE_PRICE_0228
         d.su("do $$ begin if not exists (select 1 from pg_roles where rolname = 'ns_owner_drift') then "

@@ -3601,6 +3601,71 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## sellable_models knows `music`: the last closed capability list on the job path (0267)
+
+0267 (`0267_music_in_job_path_lists.sql`, stream S6; written as 0250, renumbered 0267 by Atlas before it was applied anywhere)
+is **live on apply**. It replaces two functions, writes no row, changes no grant and puts nothing on sale.
+
+- **Evidence** (measured in a PG16 lab with every migration through 0238). After 0228, `sellable_models` (0192's body) still raised
+  22023 "unknown capability music". With a music model lit and priced:
+  - `route_model` (0196) catches that 22023 as "no candidates", so every routed music quote and job (auto, cheap, fast, quality)
+    answered `no_model_available` with a model on sale;
+  - `reroute_creative_job` (0208, the worker's failover) does not catch it, so a routed music job's failover raised in the worker;
+  - `api_creative_model_ok` and `api_creative_models` answered music as an unknown capability (`invalid_params`).
+  - The exact Studio path never asks `sellable_models` (it prices through `creative_price`), so an exact music job was already
+    quoted, held and claimed. "Every music job would fail" was true of routed jobs and the failover only.
+- **Sweep.** The migration header lists every closed capability list on the job path, read from the live body (the last migration
+  that replaces each function), with its md5, in four groups:
+  - must add music: `sellable_models` (and, for BR-S6-06, `api_creative_model_ok`'s captions exclusion);
+  - already know it: `creative_capability_supported`, `creative_params_problem`, `creative_price`, `creative_quantity` and 0228's
+    two CHECKs;
+  - no closed list: quote, create, cancel, claim, advance, finish, attach, expire, hold, capture and refund, the router, the
+    operator preview, the country gate. `creative_jobs.capability`'s CHECK is a shape, not a list, and no credit or price table
+    names a capability;
+  - correctly exclude it: the API's list (`api_creative_models`, `API_CREATIVE_CAPABILITIES`) and the connected assistants'
+    (`oauth_creative_capabilities` and the functions gated by it), because music is web_only. Film's takes are t2i, edit, i2v
+    and tts only. The style and source checks and the workflow picture lists are about pictures and input files.
+  - `video_music` and `video_character_swap` stay unknown everywhere.
+- **Change.**
+  - `sellable_models`: 0192's body with `'music'` appended to its list of known capabilities, and music kept to the web the way
+    captions are (BR-S6-06, `docs/security/LEDGER.md`): an early return for `p_capability = 'music'` on any other surface, and
+    no music row in the API's or MCP's full list. Without that, a music row whose `api_exposure` is `any` (or absent, which reads
+    as `any`) would be quoted, held and queued for an API key, exact or routed.
+  - `api_creative_model_ok`: 0188's body, its "temporarily off" word leaves music out with captions.
+  - On the API and MCP surfaces music is then "not sold here" (an empty list, `api_creative_model_ok` false), not 22023.
+  So `api_creative_models` called with `music` straight in the database answers 200 with no models instead of 400 invalid_params
+  (`test_sec_breach_mcp_studio_0162.py` pins the new answer). The public route still answers 400 first: `music` is not in
+  `API_CREATIVE_CAPABILITIES`.
+- **Guard.** 0230's comment-cut fingerprint (`--` comments cut, then white space folded). It accepts only the earlier body or
+  0267's own (a replay is a no-op), and otherwise refuses, naming the drift. No backslash.
+  - `sellable_models`: 0192's `85aaba9a2ec82dc7f276dd2135b4c7cf` -> 0267's `58c81cd592628820d3bd348353e6a5a8` (folded only
+    `40f61462ddae2fc0e83a0956f4d8b75b` -> `e4040a0a94977fb14be017c3b10bf6e8`).
+  - `api_creative_model_ok`: 0188's `861978aa7b3d2d072433a9f6f8d7e857` -> 0267's `ab087bc94fd3b9337f94d8dbea5b56ea` (folded only
+    `cbe9f5d42dcdcfddb604d4a30c2f80ae` -> `4a7edfa9ade9213224ca2608972df698`).
+- **Premise re-read on main through 0261.** No file after 0192 replaces `sellable_models`, and none after 0188 replaces
+  `api_creative_model_ok` (0235 calls `sellable_models`, it does not replace it), so 0267 is still written on those two bodies.
+  The header's sweep lists the bodies 0235 to 0261 changed (0235/0236/0239's film bodies, 0259/0260's in-place hunks in
+  `creative_params_problem` and the source functions) with their new md5s; none of them gained or lost a capability list.
+- **Order.** Apply by hand after 0228, 0230 and 0238 and after every file through 0261 (the latest replacers of both functions
+  are 0192 and 0188, already live). It needs only those two bodies; without 0228 it sells nothing (a NOTICE says so).
+  A replay of 0192 refuses while 0267 is on (0192's guard), and so do 0124's, 0125's and 0188's. A replay of an older file that
+  replaces `sellable_models` without a guard (0035 to 0100) puts an older body back: apply the chain after it again, ending with
+  0192 and then 0267.
+- **Undo.** `docs/sql/rollback_0267_music_in_job_path_lists.sql` (owner-applied): refuses a body that is neither 0267's nor the
+  earlier one, **refuses, naming them, while any music model is beta or ga** (without 0267 routing finds none of them and the
+  worker's failover raises 22023: take them off sale first), and puts 0192's and 0188's bodies back verbatim.
+- **Owner step.** Apply 0267 in the SQL editor (one transaction), after 0228, 0230, 0238 and everything through 0261 are live,
+  then run the Verify query at the end of the file: every column reads true. Nothing named 0250 exists to apply.
+- **Defence in depth (BR-S6-06).** The registry validator requires `api_exposure: web_only` on a music entry
+  (`tests/test_music_web_only_registry.py`), and the public API's `quoteCreative` / `createCreative` refuse a capability outside
+  `API_CREATIVE_CAPABILITIES` (music, captions) with 400 `capability_not_supported` before the database is asked
+  (`command-center/tests/api-creative.test.ts`).
+- **Tests.** `tests/test_music_job_path_lists_migration.py` (static) and `tests/security/test_sec_music_job_path_0267.py` (a real
+  PostgreSQL, with the red half: on 0192's body the same failover raises 22023), and Breach's
+  `tests/security/test_sec_breach_music_0267.py` (BR-S6-06 and the rest of its attacks). Contract `tests/security/sec_music_job_path_0267.py`.
+  `sec_db.rollback_0267_on_sale` measures the old behaviour with a music model on sale (the rollback itself refuses that).
+  `sec_db.take_off_0192` takes 0267 off first, and `put_back_0192` puts it back last.
+
 ## A film scene's own sound and its spoken lines (0264)
 
 0264 (`0264_film_scene_dialogue.sql`; filed under the draft number 0241, now 0264, so its Breach ids stay BR-0241-01/02) gives
@@ -3826,3 +3891,68 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
   deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
   `tests/security/test_sec_breach_0263_provider_spend.py`).
+
+## Music is exempt from job_minimum; Lyria 3.5 sells at 24 credits a track (0274)
+
+> **Merge order (merging applies it live):** do not merge 0274 until (1) #1000, the vocal-activity check on every Lyria track, is
+> merged and deployed, (2) the music-check service it calls is live for the worker, and (3) the paid Lyria probe
+> (`tools/lyria_vocal_probe.py`) has run and passed. SQL cannot see any of the three (the probe writes only to its Actions log; the
+> check is a worker-side service with no migration; a successful `model_probe_runs` row could predate #1000), so the file's guard
+> cannot enforce them: the rule heads the migration and its PR. Apply only after 0267 (#984) is live.
+
+0274 (`0274_music_price_exempt_from_minimum.sql`, stream S6; number assigned by Atlas) is **live on apply**. It replaces six
+functions, writes one `credit_prices` row and one `model_registry` value, and changes no grant. No other capability's quote, hold
+or charge moves.
+
+- **The owner's decision** (relayed by Atlas): google-lyria-3.5 sells at 24 credits a track; music is exempt from the per-job
+  minimum (option B), so the quote is the price; the hold is the price raised to `job_minimum`, because `reserve_credits` refuses
+  any hold below it; the model is open to every plan.
+- **Evidence** (main through 0277 plus 0267). `creative_price` (0265's body, on 0228's) raised every positive price to
+  `credits_round_up(job_minimum)`. `create_creative_job` (0231's body) held exactly the quote and wrote it as `quoted_credits`.
+  `finish_creative_job` (0126) captures at most `quoted_credits` and `capture_credits` (0020) releases the rest of the hold; a
+  failure, cancel or expiry releases all of it. Three readers took the quote for the hold (Lens M1, Breach BR-S6P-01..03): a failed
+  job's notification (`credits_returned`), the operator margin report (`credits_released`) and a workflow's start check (available
+  against the sum of prices).
+- **Change.**
+  - `creative_price`: 0265's body, three marked hunks. For `music` the price is not raised; the quote says `minimum: 0` and
+    carries `hold` = greatest(price, job_minimum). Every other capability is raised as before and its quote has no `hold`.
+  - `create_creative_job`: 0231's body, two marked hunks. It holds greatest(price, the quote's `hold`); `quoted_credits`,
+    `routed_credits`, the max-credits check and the job log keep the price. Writing the hold into `quoted_credits` would charge it.
+  - `notify_creative_job_ended` (0064's body): `credits_returned` is the reservation's amount (read inside the update that
+    `creative_end_locked` releases right after), not `quoted_credits`; no reservation on record names no figure.
+  - `operator_margin_report` (0063's body): `credits_released` sums a released job's `release` rows in `credit_transactions`.
+  - `workflow_quote_steps` (0187's body): a step whose quote names a hold carries it, and the answer carries `needs` = the largest
+    "earlier steps' prices + this step's hold" (steps are held one at a time, after the earlier ones were charged) only where it
+    is above `total`. Two tracks: total 48, needs 54.
+  - `start_workflow_run` (0226's body): available is compared with `coalesce(needs, total)`; the NS402 detail names it.
+  - `credit_prices`: `model_google_lyria_3_5_request` = 8 credits per request with margin 2.0, which `creative_price` sells at
+    8 x (1 + 2.0) = 24. Inserted, or updated with a NOTICE naming the earlier figures (credits only).
+  - `model_registry`: google-lyria-3.5's entitlement becomes NULL (read as "any" everywhere), as `schemas/model_registry.json` says.
+  - Not changed, on purpose: the API and the connected assistants never quote music (0267), so `oauth_creative_quote_json`, the MCP
+    quote text, the OpenAPI quote schema and 0219's NS402 detail never meet a hold.
+  - With `job_minimum` at 30: a track is quoted 24, held 30, charged 24, 6 released; a failed track releases all 30 and its
+    notification says 30. The Studio shows "holds 30 while it runs; 6 come back" and compares available with the hold.
+- **Guard.** 0230's comment-cut fingerprint; each body must be the earlier one or 0274's own (a replay is a no-op), and
+  `sellable_models('music', 'web')` must not raise 22023 (0267 applied). No backslash (`@@0274_BACKSLASH@@` and `chr(92)`).
+  - `creative_price`: 0265's `41f905d22c0af2b950ad856f8d8d4a7e` -> 0274's `31b728b0f6714044bc5f5808bcdbb929` (folded only
+    `8d0957652bcf8df30fdbb2b7cb81b271` -> `bd0fe49f1fadb4c0bf6736495568a5fe`).
+  - `create_creative_job`: 0231's `bb7c09fade56559b257d0ddb606d043d` -> 0274's `a965207a7bf3b1c7402cfbfe208d346c`.
+  - `notify_creative_job_ended`: 0064's `b9a8aabe9371f4653ce50ddcd6feb9bf` -> `f525a46443a469e3c9a1449f500296c9`.
+  - `operator_margin_report`: 0063's `9d8f1d6c20f5144d9cbbaa2089100a8b` -> `0ca53ced104d96cc1f791e1e8d6b6371`.
+  - `workflow_quote_steps`: 0187's `5e9f15bb2e1019568f9cc0e24433e178` -> `b5e27fd54f9f06c3a089437489deb704`.
+  - `start_workflow_run`: 0226's `b0a9e7fbe96d4ce89ad98698e75ff001` -> `cf5e20876893a9631e7963e1a6e4a465`.
+- **End state.** The six bodies, their definer settings and grants; `credits_per_unit_now` of the unit is 8 (a dated price in
+  `credit_price_schedule` in force would win, so the file refuses that); Lyria needs no entitlement.
+- **Undo.** `docs/sql/rollback_0274_music_price_exempt_from_minimum.sql` (owner-applied): refuses a body that is neither 0274's
+  nor the earlier one; locks `credit_accounts` and `credit_reservations` in SHARE mode (BR-S6P-04: a create in flight makes it wait
+  and give up at `lock_timeout`, changing nothing), then **refuses, naming them, while a music job holds credits**; puts the six
+  earlier bodies back verbatim; deletes the price row only while it is 8 / 2.0 (one the owner changed since is left and named). A
+  row that existed before 0274 and that 0274 overwrote is deleted, not restored: its earlier figures are in 0274's apply-time
+  NOTICE. Puts `models_audio:premium` back; revert `schemas/model_registry.json` with it. Emergency: hide the model first.
+- **Owner step.** Only under the merge-order rule above. Read the NOTICE (the hold a track takes with the live `job_minimum`, and
+  any earlier price row), then run the Verify query at the end of the file: every md5 column reads true.
+- **Tests.** `tests/test_music_price_exempt_migration.py` (static: every hunk, hash, the rollback, the merge-order rule, no vendor
+  figures), `tests/security/test_sec_music_price_0274.py` and `tests/security/test_sec_breach_music_price_0274.py` (a real
+  PostgreSQL: hold 30, quote 24, charge 24; the notification, the report and the workflow peak; the rollback's lock).
+  `sec_db.take_off_0265`/`take_off_0231` take 0274 off first; `put_back_0265`, `put_back_0228`, `put_back_0231` and
+  `put_back_0267` put it back.

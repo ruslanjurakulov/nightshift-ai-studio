@@ -341,6 +341,38 @@ describe("short of credits", () => {
   });
 });
 
+describe("a quote that holds more than its price (0274: music under job_minimum)", () => {
+  const SONG: StudioModel = { id: "open", displayName: "Open", capabilities: ["t2i"], beta: false };
+  const panel = () =>
+    render(withI18n(<GeneratePanel orgId={ORG} models={[SONG]} layout="composer" desk="image" initial={{ capability: "t2i", model: "", prompt: "x", aspect: "16:9", duration: 5 }} />));
+
+  it("names the hold and what comes back, from the server's own numbers", async () => {
+    quoteReply = () => json({ quote: { credits: 24, hold: 30 } });
+    seedCredits(ORG, { balance: 100, reserved: 0, available: 100 });
+    panel();
+    const note = await screen.findByTestId("gen-hold-note");
+    expect(note.textContent).toBe("Holds 30 while it runs; 6 come back when it succeeds, and a failure returns everything.");
+  });
+
+  it("compares the credits available with the hold, not the price: 25 cover 24 but not the 30 it holds", async () => {
+    quoteReply = () => json({ quote: { credits: 24, hold: 30 } });
+    seedCredits(ORG, { balance: 25, reserved: 0, available: 25 });
+    panel();
+    const key = await screen.findByTestId("gen-need-credits");
+    expect(key.textContent).toContain("Add credits · need 5 more");
+    expect(key.getAttribute("aria-label")).toBe("Not enough credits: this costs 24, holds 30 while it runs, and 25 are available. Add credits.");
+    expect(screen.getByTestId("gen-short-note").textContent).toBe(dictionaries.en.gen.needMoreHoldNote);
+  });
+
+  it("a hold not above the price is not a hold line (never a smaller or invented figure)", async () => {
+    quoteReply = () => json({ quote: { credits: 24, hold: 20 } });
+    seedCredits(ORG, { balance: 100, reserved: 0, available: 100 });
+    panel();
+    await screen.findByRole("button", { name: /24 credits/ });
+    expect(screen.queryByTestId("gen-hold-note")).toBeNull();
+  });
+});
+
 describe("the header's credits are read again", () => {
   const OPEN: StudioModel = { id: "open", displayName: "Open", capabilities: ["t2i"], beta: false };
 

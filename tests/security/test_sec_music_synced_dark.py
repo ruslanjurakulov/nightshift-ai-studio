@@ -12,12 +12,14 @@ What would break, and which test says so:
   a passing probe (the owner's named probe) is enough to put one on sale                           test_a_passing_probe_does_not_light_it
   Lyria syncs without Google's allow-list (0230 would refuse it everywhere, or not be asked)        test_lyria_carries_googles_allow_list
   the owner lifts the terms gate in the app (0227), probes it and sets ga: anything but the price  test_lit_by_the_owner_but_unpriced_*
-  stands between a member's own quote_creative_job call and a sale
+  stands between a member's own quote_creative_job call and a sale (Sonilo; Lyria's price is the owner's, written by 0274)
 
 The terms gate is NOT a hard barrier: since 0227 the owner clears it with one in-app action (owner_accept_model_terms), and a
 named probe verifies the row. After that the credit price is the last thing the database enforces (and, for Lyria, 0142's
-countries CHECK and the models_audio:premium entitlement). The vocal-activity check, Sonilo's written answer on its terms and the
-owner's legal sign-off are process preconditions no code enforces: no credit price may be written before them.
+countries CHECK). The vocal-activity check (Lyria), Sonilo's written answer on its terms and the owner's legal sign-off are process
+preconditions no code enforces: no credit price may be written before them. Lyria's price is the owner's decision (24 credits a
+track, every plan), written by 0274 alone, whose merge-order rule is Lyria's precondition: not merged (merging applies it live)
+until the vocal check (#1000) and its music-check service are live and the paid Lyria probe has passed.
 
 Runs in its own scratch databases (they commit).
 """
@@ -140,18 +142,28 @@ def test_a_synced_music_row_is_hidden_unverified_gated_and_unpriced_and_a_resync
         for mid in MUSIC_IDS:
             availability, verified_at, gate, unit, caps = row(db, mid)
             assert (availability, verified_at, gate, caps) == ("hidden", None, "terms_review_required", ["music"]), mid
-            assert db.su("select count(*) from public.credit_prices where unit = %s", [unit])[0][0] == 0, mid
+            # 0274 writes Lyria's price (the owner's decision: 24 credits a track); Sonilo stays unpriced.
+            want = [(8.0, 2.0)] if mid == "google-lyria-3.5" else []
+            assert db.su("select credits_per_unit::float, margin::float from public.credit_prices where unit = %s",
+                         [unit]) == want, mid
         sync(db)
 
 
-def _no_music_offered(d):
+def _no_music_offered(d, lit_and_priced=()):
+    # This lab builds every migration (sec_db.build), so 0267 is live: sellable_models knows music (listing and routing do), and
+    # lists it on the web only (BR-S6-06). Quoting never went through sellable_models; it is creative_price's, which 0228 owns.
+    (live,), = d.su("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
+                    "'[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.sellable_models(text, text)'::regprocedure")
+    assert live == sec_db.SELLABLE_MODELS_0267, live
     for role, uid in (("authenticated", U_A), ("service_role", None)):
-        got = d.act(role, uid, "select id from public.sellable_models(null)")
-        assert not {r[0] for r in got} & set(MUSIC_IDS), role
-        # sellable_models' own capability list (0192) does not hold music: asking for it is refused, never an empty list. That
-        # is a listing barrier only: quote_creative_job does not go through sellable_models.
-        assert refusal(lambda r=role, u=uid: d.act(r, u, "select id from public.sellable_models('music')")) == \
-            ("22023", "unknown capability music", "")
+        for surface in ("web", "api", "mcp"):
+            got = d.act(role, uid, "select id from public.sellable_models(null, %s)", [surface])
+            on_web = set(lit_and_priced) if surface == "web" else set()
+            assert {r[0] for r in got} & set(MUSIC_IDS) == on_web, (role, surface)
+            # Nothing else sellable is music here (hidden, gated, or unpriced): an empty list, not a refusal. A model the owner lit
+            # and priced (Lyria, 0274) is listed on the web only (0267, BR-S6-06).
+            assert d.act(role, uid, "select id from public.sellable_models('music', %s)", [surface]) == \
+                [(m,) for m in sorted(on_web)], (role, surface)
 
 
 def test_no_caller_is_offered_music(db):
@@ -219,12 +231,18 @@ def _light(d, mid):
 def test_lit_by_the_owner_but_unpriced_no_music_model_is_offered_or_quoted(lit):
     for mid in MUSIC_IDS:
         _light(lit, mid)
-    _no_music_offered(lit)
+    # Lyria has the owner's price since 0274, so lit it is on sale (on the web only); Sonilo, unpriced, is not.
+    _no_music_offered(lit, lit_and_priced=("google-lyria-3.5",))
     quote = "select public.quote_creative_job(%s,'music',%s,%s::jsonb)"
     song, timed = {"prompt": "a calm solo piano piece"}, {"prompt": "a calm solo piano piece", "duration_s": 30}
-    # Lyria is billed per song: no duration is its quote, and a duration is a length it has no field for.
+    # Lyria is billed per request: no duration is its quote (24 credits, 0274), and a duration is a length it has no field for.
+    # Priced, the quote now reaches 0192's adults-only gate (creative_price answered first), and with the member's attestation it
+    # names the price.
     assert refusal(lambda: lit.act("authenticated", U_A, quote, [ORG, "google-lyria-3.5", json.dumps(song)]))[:2] == \
-        ("NS400", "unpriced")
+        ("NS400", "adult_attestation_required")
+    lit.act("authenticated", U_A, "select public.record_adult_attestation(true, '2026-11-20', 'email_signup')")
+    (q,), = lit.act("authenticated", U_A, quote, [ORG, "google-lyria-3.5", json.dumps(song)])
+    assert float(q["credits"]) == 24.0, q
     assert refusal(lambda: lit.act("authenticated", U_A, quote, [ORG, "google-lyria-3.5", json.dumps(timed)]))[:2] == \
         ("NS400", "invalid_params")
     for params in (song, timed):       # Sonilo: the missing price is answered first, with or without a length

@@ -91,9 +91,9 @@ def _off(db):
 def _on(db):
     import psycopg
     with psycopg.connect(db.dsn, autocommit=True) as c:
-        if not sec_db.has_0265(c):
-            sec_db.put_back_0265(c)
-        assert sec_db.has_0265(c)
+        if not (sec_db.has_0265(c) or sec_db.has_0274(c)):
+            sec_db.put_back_0265(c)                                      # and 0274 on it, as the lab was built
+        assert sec_db.has_0274(c)
 
 
 def test_a_customer_naming_the_by_size_preview_as_a_key_frame_is_refused_model_not_available(db, pv, a):

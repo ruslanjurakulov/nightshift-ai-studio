@@ -9969,7 +9969,7 @@
         "note": "'$0.08 per song', paid tier only (free tier: 'Not available'). A 'song' is not defined and no maximum length is stated: billing per request is UNVERIFIED until a paid probe. No credit price is seeded."
       },
       "credit_unit": "model_google_lyria_3_5_request",
-      "entitlement": "models_audio:premium",
+      "entitlement": null,
       "terms_gate": "terms_review_required",
       "terms_notes": [
         "Google Cloud Service Terms §20.d, as the registry cites it for Google models (NOT re-read for the Gemini API, whose own terms are the notes below): not for a service directed to, or likely to be accessed by, people under 18",

@@ -558,7 +558,9 @@ function wordsTheStartCanAnswer(): string[] {
     let last: string | null = null;
     for (const f of files) {
       const sql = readFileSync(join(MIGRATIONS, f), "utf8");
-      const re = new RegExp(`create or replace function public\\.${fn}\\([\\s\\S]*?\\n\\$\\$;`, "g");
+      // A body written inside execute replace($cpNNNN$...$cpNNNN$, ...) (0224, 0228, 0265, 0274) ends at `$$$cp`, not `$$;`: without
+      // that end the match ran on into the next function of the same file.
+      const re = new RegExp(`create or replace function public\\.${fn}\\([\\s\\S]*?\\n\\$\\$(?:;|\\$cp)`, "g");
       for (const m of sql.matchAll(re)) last = m[0];
     }
     expect(last, `no migration defines ${fn}`).not.toBeNull();

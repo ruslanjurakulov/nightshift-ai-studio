@@ -23,6 +23,8 @@ import {
   wordsMax,
   type ModelLock,
   type QuoteState,
+  holdBack,
+  quoteHold,
   type StudioJob,
   type StudioModel,
 } from "@/lib/creative/studio";
@@ -226,11 +228,17 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
           body: JSON.stringify({ org_id: orgId, capability: "music", model: chosen.id, params: JSON.parse(paramsKey) }),
           signal: ctrl.signal,
         });
-        const body = (await res.json().catch(() => ({}))) as { quote?: { credits?: unknown }; error?: unknown; detail?: unknown };
+        const body = (await res.json().catch(() => ({}))) as {
+          quote?: { credits?: unknown; hold?: unknown; exempt?: unknown };
+          error?: unknown;
+          detail?: unknown;
+        };
         if (ctrl.signal.aborted) return;
         const credits = body.quote?.credits;
         if (res.ok && typeof credits === "number" && Number.isFinite(credits)) {
-          setQuote({ status: "ready", credits });
+          // 0274: a track is held above its price (job_minimum), and create_creative_job refuses below the hold.
+          const hold = quoteHold(body.quote);
+          setQuote({ status: "ready", credits, ...(hold !== undefined ? { hold } : {}) });
           // "The price changed": the new price is now on the key, to be confirmed again.
           setRefusal((r) => (r?.code === "price_changed" ? null : r));
         } else
@@ -448,7 +456,9 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
   }
 
   const live = useLiveCredits(orgId);
-  const shortBy = quote.status === "ready" && live && quote.credits > live.available ? quote.credits - live.available : null;
+  // Compared with what the press holds (0274: the hold, when above the price), not only the price; max_credits stays the price.
+  const needs = quote.status === "ready" ? (quote.hold ?? quote.credits) : null;
+  const shortBy = needs !== null && live && needs > live.available ? needs - live.available : null;
   const errorCode = refusal?.code ?? (quote.status === "error" ? quote.code : null);
   const errorDetail = refusal?.detail ?? (quote.status === "error" ? quote.detail : undefined);
   const entReason = errorCode === "entitlement_required" ? entitlementReason(chosen?.entitlement, errorDetail) : null;
@@ -498,7 +508,7 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
   else if (shortBy !== null)
     why = (
       <span data-testid="music-short">
-        {t.gen.needMoreNote}{" "}
+        {quote.status === "ready" && quote.hold !== undefined ? t.gen.needMoreHoldNote : t.gen.needMoreNote}{" "}
         <Link href={path(UPSELL_LINKS.topups)} className="tap-link text-[var(--color-primary)] underline">
           {fmt(t.gen.needMore, { n: formatCredits(shortBy, locale) })}
         </Link>
@@ -506,7 +516,11 @@ export function MusicMaker({ orgId, projectId, models, canAdd, position, onAdd, 
     );
   else if (!words) why = tm.needWords;
   else if (quote.status === "quoting") why = t.gen.quoting;
-  else if (quote.status === "ready") why = t.gen.holdNote;
+  else if (quote.status === "ready")
+    why =
+      quote.hold !== undefined
+        ? fmt(t.gen.holdMore, { hold: formatCredits(quote.hold, locale), back: formatCredits(holdBack(quote.hold, quote.credits), locale) })
+        : t.gen.holdNote;
 
   const credits = quote.status === "ready" ? formatCredits(quote.credits, locale) : null;
 

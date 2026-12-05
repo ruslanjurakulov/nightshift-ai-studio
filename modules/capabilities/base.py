@@ -87,9 +87,12 @@ CAPABILITIES = (T2I, EDIT, T2V, I2V, TTS, SFX, UPSCALE, REMOVE_BG, VOICE_CHANGE,
 #: ``music`` left this set once 0228 was confirmed live. A synced row starts ``hidden`` (0035's default; the sync never writes
 #: availability). The terms gate is NOT a hard barrier: since 0227 the owner clears it in the app (owner_accept_model_terms), and a
 #: named probe verifies the row. What the database still enforces after that is the credit price (an unpriced quote is refused),
-#: plus, for Lyria, 0142's countries CHECK (it carries blocked_countries) and its models_audio:premium entitlement. The
-#: vocal-activity check (Lyria), Sonilo's written answer on its terms and the owner's legal sign-off are process preconditions that
-#: no code enforces, so no credit price may be written for a music model before them (tests/security/test_sec_music_synced_dark.py).
+#: plus, for Lyria, 0142's countries CHECK (it carries blocked_countries). The vocal-activity check (Lyria), Sonilo's written answer
+#: on its terms and the owner's legal sign-off are process preconditions that no code enforces, so no credit price may be written
+#: for a music model before them (tests/security/test_sec_music_synced_dark.py). Lyria's price is the owner's (24 credits a track,
+#: every plan; music is exempt from job_minimum, the hold is not) and is written only by migration 0274, whose merge-order rule is
+#: that precondition: not merged (merging applies it live) until the vocal check (#1000) and its music-check service are live and
+#: the paid Lyria probe has passed. SQL cannot see any of the three, so the rule lives in 0274's header and its PR.
 REGISTRY_ONLY_CAPABILITIES = frozenset({VIDEO_MUSIC, VIDEO_CHARACTER_SWAP})
 OUTPUT_OF = {T2I: "image", EDIT: "image", T2V: "video", I2V: "video", TTS: "audio", SFX: "audio",
              UPSCALE: "image", REMOVE_BG: "image", VOICE_CHANGE: "audio", DUB: "audio",
