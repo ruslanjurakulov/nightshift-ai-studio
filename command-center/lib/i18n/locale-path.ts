@@ -36,7 +36,8 @@ export function isLocalizedPath(path: string): boolean {
  * an already prefixed path), comes back unchanged, so every link on a public page can be wrapped without a check.
  */
 export function localeHref(locale: Locale, href: string): string {
-  if (locale === "en" || !href.startsWith("/") || href.startsWith("//")) return href;
+  // Only a real prefixed language may prefix: a missing or unknown one (a caller that lost its locale) must not mint `/undefined/…`.
+  if (locale === "en" || !isLocale(locale) || !href.startsWith("/") || href.startsWith("//")) return href;
   const cut = href.search(/[?#]/);
   const path = cut === -1 ? href : href.slice(0, cut);
   const rest = cut === -1 ? "" : href.slice(cut);

@@ -35,6 +35,10 @@ describe("which pages have a URL per language", () => {
 });
 
 describe("localeHref", () => {
+  it("never mints a prefix from a missing or unknown locale (a caller that lost it gets the English URL)", () => {
+    expect(localeHref(undefined as unknown as "ru", "/pricing")).toBe("/pricing");
+    expect(localeHref("de" as unknown as "ru", "/pricing")).toBe("/pricing");
+  });
   it("prefixes a localized page for ru and uz, / becoming the bare prefix", () => {
     expect(localeHref("ru", "/pricing")).toBe("/ru/pricing");
     expect(localeHref("uz", "/solutions/developers")).toBe("/uz/solutions/developers");
