@@ -42,7 +42,11 @@ export function recoveryRefusal(error: { code?: string; message?: string; detail
   const code = error.code ?? "";
   const word = error.message?.trim() ?? "";
   if (RECOVERY_REFUSALS.get(code)?.has(word)) return recoveryResponse({ error: word }, code === "NS409" ? 409 : 400);
-  if (code === "NS400" && (word === "country_blocked" || word === "country_unverified")) return recoveryResponse({ error: word }, 451);
+  if (code === "NS400" && word === "country_blocked") return recoveryResponse({ error: word }, 451);
+  // A resume never sends a signed country, so 0266's country_unverified here is not a VPN or a reload the person can fix: it is
+  // the country-listed film the route refuses as regional_recovery_unavailable (when the route's own check could not tell). Its
+  // remedy (a new project from the storyboard) is the one that works; "turn off your VPN and reload" would not.
+  if (code === "NS400" && word === "country_unverified") return recoveryResponse({ error: "regional_recovery_unavailable" }, 451);
   return filmRefusal(error);
 }
 
