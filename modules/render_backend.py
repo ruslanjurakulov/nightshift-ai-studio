@@ -213,6 +213,40 @@ class ProgressFileWatch:
 PIPELINE_COMMAND_TIMEOUT_S = 40 * 60
 
 
+#: Diagnostics for a deadline-bound command that timed out or failed. Off (None) everywhere except a tool that sets it
+#: (tools/editor_export_cost.py): production never stores or shows ffmpeg's stderr, and nothing here changes what a render
+#: raises. It exists because a render that burned 20x its usual CPU until the 150 s limit left only "timed_out" behind.
+DIAG_TAIL_LINES = 40
+_DIAG_LINE_CHARS = 300
+_DIAG_ARGV_MAX = 200
+_diag_sink: Optional[Callable[[dict], None]] = None
+
+
+def set_diagnostics_sink(sink: Optional[Callable[[dict], None]]) -> None:
+    global _diag_sink
+    _diag_sink = sink
+
+
+def diagnostic_tail(text: str, lines: int = DIAG_TAIL_LINES) -> List[str]:
+    """The last ``lines`` lines of ffmpeg's stderr, each capped. ffmpeg's stats line ends in a carriage return, not a
+    newline, so both split: its last ``frame= time= speed=`` line is the render's progress when it was stopped."""
+    parts = [p.strip() for p in re.split(r"[\r\n]+", text or "") if p.strip()]
+    return [p[:_DIAG_LINE_CHARS] for p in parts[-max(0, int(lines)):]]
+
+
+def _emit_diagnostic(cmd: List[str], outcome: str, returncode: Optional[int], stderr: str) -> None:
+    sink = _diag_sink
+    if sink is None:
+        return
+    try:
+        sink({"outcome": outcome, "returncode": returncode,
+              "argv": [str(a)[:_DIAG_LINE_CHARS * 2] for a in list(cmd)[:_DIAG_ARGV_MAX]],
+              "argv_truncated": len(cmd) > _DIAG_ARGV_MAX,
+              "stderr_tail": diagnostic_tail(stderr)})
+    except Exception:  # noqa: BLE001 — diagnostics never change what a render raises
+        pass
+
+
 def _run(cmd: List[str], deadline: Optional[float] = None) -> None:
     """Run one ffmpeg command, raising RenderBackendError with its stderr tail
     on failure. Never leaks a process — subprocess.run waits and reaps.
@@ -246,13 +280,17 @@ def _run(cmd: List[str], deadline: Optional[float] = None) -> None:
             raise RenderTimeout("the render ran past its time limit")
         out = ffmpeg_limits.run(cmd, timeout_s=remaining)
         if out.timed_out:
+            _emit_diagnostic(cmd, "timed_out", None, out.tail)
             raise RenderTimeout("the render ran past its time limit")
         if out.refused:
+            _emit_diagnostic(cmd, "refused", out.returncode, out.tail)
             tail = out.tail.strip().splitlines()[-4:]
             raise RenderRefused("ffmpeg refused a frame (over the size cap, or out of memory "
                                 f"under the limit): {' / '.join(tail)}")
         returncode, stderr = out.returncode, out.tail
     if returncode != 0:
+        if deadline is not None:
+            _emit_diagnostic(cmd, "failed", returncode, stderr or "")
         tail = (stderr or "").strip().splitlines()[-8:]
         raise RenderBackendError(
             f"ffmpeg exited {returncode}: {' / '.join(tail) or 'no stderr'}"

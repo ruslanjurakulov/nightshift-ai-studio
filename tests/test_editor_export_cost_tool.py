@@ -224,6 +224,73 @@ class SkipTestCase(unittest.TestCase):
         self.assertIn("9:16", buf.getvalue())
 
 
+class TimeoutDiagnosticsTestCase(unittest.TestCase):
+    """A render that hit its limit used to leave only "timed_out" in the CI log (three flaky runs, cause unknown). The
+    tool's result must now carry the ffmpeg argv and the end of its stderr, bounded, with no real 150 s render."""
+
+    def _timed_out(self, tail):
+        from modules import ffmpeg_limits, render_backend
+        out = ffmpeg_limits.Outcome(None, False, True, tail)
+        with mock.patch.object(ffmpeg_limits, "run", return_value=out):
+            with self.assertRaises(render_backend.RenderTimeout):
+                render_backend._run(["ffmpeg", "-i", "/m/a.mp4", "/w/export.mp4"], deadline=__import__("time").monotonic() + 60)
+
+    def test_a_timed_out_command_reports_argv_and_a_bounded_stderr_tail(self):
+        from modules import render_backend
+        noisy = "".join(f"line {i} " + "x" * 5000 + "\n" for i in range(500))
+        stats = "frame=  91 fps=0.6 q=-1.0 time=00:00:03.03 speed=0.02x\r"
+        got = []
+        render_backend.set_diagnostics_sink(got.append)
+        try:
+            self._timed_out(noisy + stats)
+        finally:
+            render_backend.set_diagnostics_sink(None)
+        self.assertEqual(len(got), 1)
+        rec = got[0]
+        self.assertEqual(rec["outcome"], "timed_out")
+        self.assertEqual(rec["argv"], ["ffmpeg", "-i", "/m/a.mp4", "/w/export.mp4"])
+        self.assertEqual(len(rec["stderr_tail"]), render_backend.DIAG_TAIL_LINES)
+        self.assertTrue(all(len(line) <= 300 for line in rec["stderr_tail"]))
+        self.assertIn("speed=0.02x", rec["stderr_tail"][-1])
+
+    def test_without_a_sink_nothing_is_collected_and_the_timeout_still_raises(self):
+        from modules import render_backend
+        render_backend.set_diagnostics_sink(None)
+        self._timed_out("anything")
+
+    def test_a_failing_sink_cannot_change_what_the_render_raises(self):
+        from modules import render_backend
+        render_backend.set_diagnostics_sink(mock.Mock(side_effect=RuntimeError("boom")))
+        try:
+            self._timed_out("anything")
+        finally:
+            render_backend.set_diagnostics_sink(None)
+
+    def test_measure_case_puts_the_diagnostics_on_a_failed_result_only(self):
+        from modules import editor_export, render_backend
+
+        def timeout_export(export, **_kw):
+            render_backend._diag_sink({"outcome": "timed_out", "returncode": None, "argv": ["ffmpeg"],
+                                       "stderr_tail": ["frame=1"]})
+            _kw["store"].finish_export(export["id"], "w", None, "timed_out")
+            return "failed"
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(editor_export, "run_export", side_effect=timeout_export):
+            got = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), Path(tmp), "ffmpeg-not-here", None)
+        self.assertEqual(got["reason"], "timed_out")
+        diag = got["diagnostics"]
+        self.assertEqual(diag["last_ffmpeg"]["stderr_tail"], ["frame=1"])
+        for key in ("ffmpeg_version", "nproc", "fontconfig_cache_before"):
+            self.assertIn(key, diag)
+        self.assertNotIn("env", json.dumps(diag).lower().split('"')[1::2])
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(editor_export, "run_export", return_value="done"):
+            ok = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), Path(tmp), "ffmpeg-not-here", None)
+        self.assertNotIn("diagnostics", ok)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class RealRenderTestCase(unittest.TestCase):
     def test_one_case_goes_through_the_real_export_path_and_is_measured(self):
