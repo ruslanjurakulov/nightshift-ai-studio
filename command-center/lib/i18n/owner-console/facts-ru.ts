@@ -2,6 +2,7 @@ import type { ownerFactsEn } from "./facts-en";
 
 /** Страницы консоли владельца по фактам владельца. Источник текста — ./facts-en.ts. */
 export const ownerFactsRu: typeof ownerFactsEn = {
+  tableScrollHint: "Прокрутите вбок, чтобы увидеть другие столбцы.",
   tag: { measured: "измерено", estimated: "оценка", unknown: "неизвестно" },
   why: {
     migration: "Нужна миграция базы данных, которая ещё не применена.",
@@ -22,6 +23,7 @@ export const ownerFactsRu: typeof ownerFactsEn = {
   verify: "Подтвердить",
   retry: "Повторить",
   moreTools: "Подробнее",
+  openingTool: "Открываем страницу…",
   none: "—",
   kpi: {
     signups7d: "Регистрации, 7 дней",
@@ -130,6 +132,7 @@ export const ownerFactsRu: typeof ownerFactsEn = {
     development: "Development",
     channelWatch: "Каналы, требующие внимания",
     channelsClear: "В текущих записях нет отмеченных каналов.",
+    moreFlagged: "Ещё отмечено: {n}. Смотрите «Каналы» ниже.",
     refresh: "Обновить",
     freshWorkers: "Воркеры с недавним сигналом",
     staleWorkers: "Устаревших сигналов: {n}",

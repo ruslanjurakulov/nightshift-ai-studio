@@ -1,0 +1,130 @@
+.purchase-history-layout {
+  container: purchase-history / inline-size;
+  min-inline-size: 0;
+}
+
+.purchase-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: .875rem;
+}
+
+.purchase-history-table :is(th, td) {
+  padding: .625rem .5rem;
+  overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
+}
+
+.purchase-history-table thead {
+  color: var(--color-muted);
+  font-size: .75rem;
+}
+
+.purchase-history-table th {
+  font-weight: 500;
+}
+
+.purchase-history-table th:nth-child(1) { width: 15%; }
+.purchase-history-table th:nth-child(2) { width: 14%; }
+.purchase-history-table th:nth-child(3) { width: 10%; }
+.purchase-history-table th:nth-child(4) { width: 12%; }
+.purchase-history-table th:nth-child(5) { width: 14%; }
+.purchase-history-table th:nth-child(6) { width: 17%; }
+.purchase-history-table th:nth-child(7) { width: 18%; }
+
+.purchase-history-table tbody tr {
+  border-top: 1px solid var(--color-border);
+}
+
+.purchase-history-table .purchase-number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.purchase-history-table .ns-tc {
+  white-space: normal;
+}
+
+.purchase-cell-label {
+  display: none;
+}
+
+.purchase-state[data-status="paid"] {
+  color: var(--color-ok);
+}
+
+.purchase-state[data-status="chargeback"] {
+  color: var(--color-fail);
+}
+
+.purchase-state[data-status="partly_refunded"],
+.purchase-state[data-status="refund_recorded"] {
+  color: var(--color-warn);
+}
+
+.purchase-invoice-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.purchase-history-table .purchase-invoice-button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: .375rem .75rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.purchase-history-table .purchase-invoice-button[aria-busy="true"] {
+  cursor: wait;
+}
+
+@container purchase-history (max-width: 54rem) {
+  .purchase-history-table {
+    display: block;
+  }
+
+  .purchase-history-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .purchase-history-table tbody {
+    display: grid;
+    gap: .75rem;
+  }
+
+  .purchase-history-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    gap: .75rem 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-panel);
+    padding: .75rem;
+  }
+
+  .purchase-history-table tbody :is(td, .purchase-number) {
+    min-inline-size: 0;
+    padding: 0;
+    text-align: start;
+  }
+
+  .purchase-cell-label {
+    display: block;
+    margin-block-end: .1875rem;
+    color: var(--color-muted);
+    font-size: .75rem;
+  }
+
+  .purchase-history-table :is(.purchase-item, .purchase-reference, .purchase-invoice) {
+    grid-column: 1 / -1;
+  }
+}

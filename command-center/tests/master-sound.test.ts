@@ -58,6 +58,14 @@ describe("the final node", () => {
   const final = (master: unknown) => filmGraph(coerceFilmLive({ film: filmJson({ status: "ready" }, [sceneJson(S1, 0)]), segments: [seg], takes: [], master })!)
     .nodes.find((n) => n.id === "final")!;
 
+  it("offers subtitles (S4 G3) only for its own file's flag: never another master's, a read that failed, or a non-boolean", () => {
+    expect(final({ asset_id: MP4, has_captions: true }).captions).toBe(true);
+    expect(final({ asset_id: MP4 }).captions).toBeUndefined();
+    expect(final({ asset_id: "a0000000-0000-4000-8000-000000000000", has_captions: true }).captions).toBeUndefined();
+    expect(final(null).captions).toBeUndefined();
+    expect(final({ asset_id: MP4, has_captions: "true" }).captions).toBeUndefined();
+  });
+
   it("carries its own file's record, and unknown for another file's or none", () => {
     expect(final({ asset_id: MP4, mix_format: 2, sound: rec() }).sound).toMatchObject({ state: "ready", mode: "linear" });
     expect(final({ asset_id: MP4, mix_format: null, sound: null }).sound).toEqual({ state: "unknown", cause: "made_before" });

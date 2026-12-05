@@ -141,6 +141,29 @@ describe("the live answer carries 0246 and 0248, read through the person's own s
     expect(body.segments[0]).toMatchObject({ assembly_progress: null });
   });
 
+  it("says whether the master names its own captions file (S4 G3) as a flag only, never the file's id", async () => {
+    const MASTER = "13000000-0000-4000-8000-000000000003";
+    const CAP = "14000000-0000-4000-8000-000000000004";
+    const answerFor = async (row: Record<string, unknown>) => {
+      setup();
+      const segs = [{ id: "s1", status: "settled", assembly_status: "completed", assembly_asset_id: MASTER }];
+      h.from.mockImplementation((t: string) => {
+        if (t === "media_assets")
+          return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }) };
+        return t === "film_segments" ? table(segs, [], segCols) : table([], [], takeCols);
+      });
+      return (await (await live.GET(req(), params)).json()).master;
+    };
+    const base = { id: MASTER, kind: "video", source: "generated", mix_format: 2, sound: null, film_tool: "film_assembly", film_caption: CAP };
+    const named = await answerFor(base);
+    expect(named).toEqual({ asset_id: MASTER, mix_format: 2, sound: null, has_captions: true });
+    expect(JSON.stringify(named)).not.toContain(CAP);
+    for (const change of [{ film_caption: null }, { film_caption: "not-a-uuid" }, { film_tool: "editor" }, { source: "upload" }, { film_caption: MASTER }]) {
+      expect(await answerFor({ ...base, ...change })).toEqual({ asset_id: MASTER, mix_format: 2, sound: null });
+    }
+    expect(coerceFilmLive({ film: filmJson(), segments: [], takes: [], master: named })!.master!.captions).toBe(true);
+  });
+
   it("a database without 0246 answers the shapes before it: progress then reads not known, never an error", async () => {
     setup({ refuse: ["progress", "assembly_progress"], typical: { data: null, error: { code: "PGRST202", message: "no function" } } });
     const r = await live.GET(req(), params);
@@ -192,5 +215,29 @@ describe("the live answer carries 0246 and 0248, read through the person's own s
       expect(d.typicalYours).not.toBe(studioLiveEn.typicalYours);
     }
     expect(studioLiveUz.typicalNightshift).toContain("Nightshift\u02bcda");
+  });
+});
+
+describe("viewer_id: who is offered the paused film's recovery panel", () => {
+  function paused(status = "paused") {
+    setup();
+    h.rpc.mockImplementation(async (name: string) => (name === "film_take_typical_seconds" ? { data: [], error: null } : { data: filmJson({ status }), error: null }));
+  }
+
+  it("names the caller only for an owner or admin of the film's own open workspace, and only while it is paused", async () => {
+    paused();
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "admin" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBe("u1");
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "owner" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBe("u1");
+  });
+
+  it("an editor, or a film that is not paused, gets no panel (null)", async () => {
+    paused();
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "editor" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBeNull();
+    paused("running");
+    h.org.mockResolvedValue({ supported: true, orgs: [], current: { id: ORG, role: "admin" } });
+    expect((await (await live.GET(req(), params)).json()).viewer_id).toBeNull();
   });
 });

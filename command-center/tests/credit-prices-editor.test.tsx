@@ -124,3 +124,23 @@ describe("CreditPricesEditor", () => {
     expect(row.querySelectorAll("dd")[2].textContent).toBe(new Intl.NumberFormat(locale, { maximumSignificantDigits: 6 }).format(60));
   });
 });
+
+describe("CreditPricesEditor numbers", () => {
+  it("prints a rate the same on the server and in Chromium (which has no Uzbek number symbols)", () => {
+    // Chromium formats "uz" with English symbols; Node with full ICU uses CLDR's. Simulate the browser: if the editor
+    // still asked the runtime, it would print "0.008" here while the server printed "0,008" (React hydration error #418).
+    const RealNumberFormat = Intl.NumberFormat;
+    const spy = vi.spyOn(Intl, "NumberFormat").mockImplementation(
+      ((_locale: unknown, options?: Intl.NumberFormatOptions) => new RealNumberFormat("en", options)) as unknown as typeof Intl.NumberFormat,
+    );
+    try {
+      const { doc } = render(uz, "uz");
+      const row = Array.from(doc.querySelectorAll("ul li")).find((r) => r.textContent?.includes("model_elevenlabs_v4_character"))!;
+      const values = Array.from(row.querySelectorAll("dd")).map((d) => d.textContent);
+      expect(values[0]).toBe("0,008");
+      expect(values[2]).toBe("0,024");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

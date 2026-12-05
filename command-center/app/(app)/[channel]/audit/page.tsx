@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const LIMIT = 100;
+const AUDIT_REPORT_HEADING_ID = "audit-report-entries-heading";
 
 /** The time in the owner's own clock, to the second: "bugun 13:53:41", and the full date with the year for an older row (lib/owner-time.ts). */
 function renderAt(iso: string, locale: string): string {
@@ -47,11 +48,11 @@ export default async function AuditPage() {
   return (
     <div className="rhythm ns-open g4 stagger-enter">
       <PageHeader icon="audit" title={t.audit.title} subtitle={t.audit.subtitle} />
-      <Panel title={t.audit.title}>
+      <Panel title={t.ownerConsole.securityDashboard.auditTrail} titleFocusId={AUDIT_REPORT_HEADING_ID}>
         {!supabase ? (
           <EmptyState icon={ScrollText}>{t.audit.notConfigured}</EmptyState>
         ) : failed ? (
-          <ErrorState />
+          <ErrorState retryFocusId={AUDIT_REPORT_HEADING_ID} />
         ) : rows.length === 0 ? (
           <EmptyState icon={ScrollText}>{t.audit.empty}</EmptyState>
         ) : (

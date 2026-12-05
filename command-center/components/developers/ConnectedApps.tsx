@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n/context";
@@ -102,13 +102,18 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
   const [busy, setBusy] = useState<string | null>(null);
   const { confirm, dialog } = useConfirm();
   const [note, setNote] = useState<{ tone: "ok" | "fail"; text: string } | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (retryButton?: HTMLButtonElement) => {
     const supabase = createClient();
     if (!supabase) return;
     const { data, error } = await supabase.rpc("oauth_my_grants");
+    const nextState = error ? (isMissing(error) ? "missing" : "error") : "ready";
+    if (nextState !== "error" && retryButton && document.activeElement === retryButton) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
     if (error) {
-      setState(isMissing(error) ? "missing" : "error");
+      setState(nextState);
       return;
     }
     const rows = (Array.isArray(data) ? data : []) as Grant[];
@@ -120,6 +125,16 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function retryLoad(event: MouseEvent<HTMLButtonElement>) {
+    if (busy !== null) return;
+    setBusy("reload");
+    try {
+      await load(event.currentTarget);
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // Uzbek has no usable short-month names in the browser ("2026 M09 1"): numbers only there.
   const day = (iso: string) =>
@@ -165,6 +180,7 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
   }
 
   async function saveLimit(g: Grant) {
+    if (busy !== null) return;
     const raw = (drafts[g.id] ?? "").trim();
     const n = /^\d{1,6}$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(n) || n < 0 || n > MAX_LIMIT) return setNote({ tone: "fail", text: fmt(c.limitInvalid, { max: MAX_LIMIT }) });
@@ -183,7 +199,7 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
     <section className="fl-card" aria-labelledby="connected-apps-title">
       {dialog}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="connected-apps-title" className="fl-q">
+        <h2 id="connected-apps-title" ref={headingRef} tabIndex={-1} className="fl-q">
           {c.title}
         </h2>
         {grants && grants.length > 1 && (
@@ -197,7 +213,14 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
 
       {state === "loading" && <p className="mt-3 text-sm text-[var(--color-muted)]">…</p>}
       {state === "missing" && <p className="mt-3 text-sm text-[var(--color-muted)]">{c.notMigrated}</p>}
-      {state === "error" && <p className="mt-3 text-sm text-[var(--color-muted)]">{c.loadFailed}</p>}
+      {state === "error" && (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          <p role="alert" className="text-sm text-[var(--color-muted)]">{c.loadFailed}</p>
+          <button type="button" className="btn-quiet aria-disabled:opacity-40" aria-disabled={busy !== null} onClick={(event) => void retryLoad(event)}>
+            {busy === "reload" ? t.common.retrying : t.common.retry}
+          </button>
+        </div>
+      )}
       {note && (
         <p role="status" className={`mt-3 text-sm ${note.tone === "fail" ? "text-[var(--color-fail,#c0392b)]" : "text-[var(--color-muted)]"}`}>
           {note.text}
@@ -248,7 +271,7 @@ export function ConnectedApps({ mcpUrl, oauthLive = false }: { mcpUrl?: string; 
                       onChange={(e) => setDrafts((d) => ({ ...d, [g.id]: e.target.value }))}
                     />
                   </label>
-                  <button type="button" className="btn-quiet disabled:opacity-40" disabled={busy !== null} onClick={() => void saveLimit(g)}>
+                  <button type="button" className="btn-quiet aria-disabled:opacity-40" aria-disabled={busy !== null} onClick={() => void saveLimit(g)}>
                     {c.saveLimit}
                   </button>
                   <button type="button" className="btn-quiet disabled:opacity-40" disabled={busy !== null} onClick={() => void revoke(g)}>

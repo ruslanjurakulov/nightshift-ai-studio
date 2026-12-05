@@ -144,6 +144,7 @@ export const aiChatEn = {
     expand: "Expand Nightshift AI",
     greeting: "Hello, {name}",
     greetingNoName: "Hello",
+    greetingSub: "What shall we make today?",
     starters: "Start with an editable brief",
     productDemo: "Product demo",
     productBrief: "Show how [product] solves a problem, from the first use to the result.",

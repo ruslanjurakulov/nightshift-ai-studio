@@ -80,6 +80,9 @@ REGIONS = [region(1, 10, 10), region(2, 120, 20), region(3, 220, 150)]
 
 def region_job(regions=None, **over):
     params = {"source_asset_id": SRC, "regions": regions if regions is not None else REGIONS}
+    if over.get("requested_model", GEMINI) == GEMINI:
+        # GEMINI is sold by picture size (0208): the database writes the quoted size into every job on it.
+        params["image_size"] = "1K"
     params.update(over.pop("params", {}))
     base = dict(capability="edit", requested_model=GEMINI, routed_model=GEMINI, params=params, quoted_credits=9, quantity=len(params["regions"]))
     base.update(over)
@@ -494,6 +497,20 @@ class Rule4TheModelAskedForOrNothing(Base):
         self.setUp()
         q, loop = self.run_job(region_job(requested_model=OPENAI, routed_model=OPENAI, params={"quality": "ultra"}), model=OPENAI)
         self.failed_before_any_spend(q, loop, "bad_request")
+
+    def test_a_model_sold_by_size_is_sent_exactly_the_size_the_job_was_priced_at_or_nothing(self):
+        # Every region's call carries the quoted size: none would be Google's own 1K default under a 2K or 4K price.
+        q, loop = self.run_job(region_job(params={"image_size": "4K"}))
+        self.assertTrue(q.finished["ok"])
+        self.assertEqual({r.image_size for r in loop.requests}, {"4K"})
+        for missing in ({"image_size": None}, {"image_size": "8K"}, {"image_size": ""}):
+            self.setUp()
+            job_ = region_job(params=missing)
+            if missing["image_size"] is None:
+                del job_["params"]["image_size"]
+            q, loop = self.run_job(job_)
+            self.failed_before_any_spend(q, loop, "bad_request")
+            self.assertIn("size", q.finished["error"], missing)
 
     def test_a_request_the_adapter_refuses_is_a_refused_region_and_costs_nothing_at_the_vendor(self):
         loop = Loopback()

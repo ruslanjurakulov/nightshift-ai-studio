@@ -167,7 +167,7 @@ export function ChannelRiskSettings({
             }}
             aria-invalid={problem ? true : undefined}
             aria-describedby={`${ceilingId}-hint`}
-            className="ns-field tnum w-40"
+            className="ns-field tnum w-40 min-w-0 max-w-full"
           />
           <button type="submit" disabled={disabled} title={noAccess} className="btn-quiet disabled:opacity-50">
             {r.ceilingSave}
