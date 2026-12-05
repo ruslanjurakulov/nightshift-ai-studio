@@ -100,19 +100,34 @@ export function coerceBalanceRows(data: unknown): BalanceRow[] {
   return out;
 }
 
-export function coerceCostEntries(data: unknown): CostEntry[] {
-  if (!Array.isArray(data)) return [];
+/**
+ * The entries a sum may use, and how many rows were refused (bad id, month, amount or category). A refused row is a cost the
+ * owner entered that a total would otherwise leave out without a word, so a caller that sums them must see the count.
+ */
+export function coerceCostEntriesCounted(data: unknown): { rows: CostEntry[]; dropped: number } {
+  if (!Array.isArray(data)) return { rows: [], dropped: 0 };
   const out: CostEntry[] = [];
+  let dropped = 0;
   for (const r of data) {
-    if (!isObj(r)) continue;
+    if (!isObj(r)) {
+      dropped++;
+      continue;
+    }
     const id = known(r.id);
     const month = typeof r.month === "string" ? r.month.slice(0, 10) : "";
     const amount = known(r.amount_usd);
     const category = (COST_CATEGORIES as readonly unknown[]).includes(r.category) ? (r.category as CostCategory) : null;
-    if (id === null || !DAY_RE.test(month) || amount === null || !category) continue;
+    if (id === null || !DAY_RE.test(month) || amount === null || !category) {
+      dropped++;
+      continue;
+    }
     out.push({ id, month, category, amountUsd: amount, note: str(r.note), enteredAt: typeof r.entered_at === "string" ? r.entered_at : "" });
   }
-  return out;
+  return { rows: out, dropped };
+}
+
+export function coerceCostEntries(data: unknown): CostEntry[] {
+  return coerceCostEntriesCounted(data).rows;
 }
 
 export interface SpendTotal {
@@ -213,7 +228,7 @@ export function monthsOf(p: Pick<Period, "startDay" | "endDay">): string[] {
   return out;
 }
 
-const lastDay = (month: string) => {
+export const lastDay = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
 };

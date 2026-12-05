@@ -2,7 +2,7 @@ import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegio
 import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { FxForm } from "@/components/owner-analytics/CostForms";
-import { readCostEntries, readFxRates } from "@/lib/server/owner-analytics";
+import { readCostEntriesCounted, readFxRates, readSpend } from "@/lib/server/owner-analytics";
 import { readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { applyScope } from "@/lib/owner-analytics/money";
 import { companyLine, monthlyTotals, periodTotals, quarterlyTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
@@ -25,16 +25,26 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
   const { d, sel, locale, present } = ctx;
   const p = sel.current;
 
-  const [money, fx, entries] = await Promise.all([
+  const [money, fx, entries, spend] = await Promise.all([
     readMoneyFor(sel),
     readFxRates(p.startDay, p.endDay),
-    readCostEntries(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
+    readCostEntriesCounted(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
+    readSpend(p.from, p.to),
   ]);
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   const scoped = applyScope(money.data, sel.includeInternal);
   const rows = registerRows(scoped, fx.ok ? fx.data : [], p);
-  // A costs read that failed (or 0184 missing) is "unknown" expenses, never 0; a cut read of either side is unknown too.
-  const totals = periodTotals(scoped, entries.ok ? entries.data : null, p, { money: money.truncated, entries: entries.ok && entries.truncated });
+  // A costs or spend read that failed (or its migration missing) is "unknown" expenses, never 0; so is a cut read.
+  const totals = periodTotals(
+    scoped,
+    {
+      entries: entries.ok ? entries.data.rows : null,
+      droppedEntries: entries.ok ? entries.data.dropped : 0,
+      spend: spend.ok ? applyScope(spend.data, sel.includeInternal) : null,
+    },
+    p,
+    { money: money.truncated, entries: entries.ok && entries.truncated, spend: spend.ok && spend.truncated },
+  );
   const totalsTbl = totalsSummaryTable(d, totals, p, present);
   const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => Boolean(c) && c !== "UZS"))];
   const amount = (n: number) => num(n, locale, 2);

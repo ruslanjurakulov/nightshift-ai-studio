@@ -11,7 +11,7 @@ import type { Dictionary } from "@/lib/i18n";
 import type { Table } from "./export";
 import { fill, tashkentDateTime } from "./format";
 import { known, inWindow, summarize, type MoneyRow } from "./money";
-import { monthsOf, type CostEntry } from "./costs";
+import { lastDay, monthsOf, summarizeSpend, type CostEntry, type SpendRow } from "./costs";
 import { TIMEZONE, tashkentDay, type Period } from "./period";
 import { LEGAL } from "@/lib/legal";
 
@@ -162,7 +162,16 @@ export const quarterlyTotals = (rows: RegisterRow[]) =>
   groupTotals(rows, (r) => `${r.day.slice(0, 4)}-Q${Math.floor((Number(r.day.slice(5, 7)) - 1) / 3) + 1}`);
 
 /** Why expenses are not a number: each is a different fix for the owner, so none is folded into "unknown". */
-export type ExpensesGap = "partial" | "missing" | "unread" | "truncated";
+export type ExpensesGap =
+  | "partial"
+  | "missing"
+  | "unread"
+  | "truncated"
+  | "dropped"
+  | "spendUnread"
+  | "spendTruncated"
+  | "spendUnpriced"
+  | "spendUndated";
 
 export interface PeriodTotals {
   /** Sales less refunds and disputes (USD, before provider fees); null when a payment behind it has no amount. */
@@ -172,30 +181,39 @@ export interface PeriodTotals {
   incomeUnknownRows: number;
   /** The payments read was cut short: rows that were not read may be sales or refunds, so income is unknown, not a floor. */
   incomeTruncated: boolean;
-  /** The owner's entered monthly costs for the period's months; null unless every month is whole and has an entry. */
+  /**
+   * Entered monthly costs plus provider/API spend (customer and internal), the same parts the costs tab subtracts for its
+   * operating result; null unless every month is whole and has an entry and every spend row in the period is priced and dated.
+   */
   expenses: number | null;
   expensesGap: ExpensesGap | null;
+  /** Rows behind the gap (refused entries, unpriced or undated spend rows); 0 for a gap that is not a count. */
+  expensesGapCount: number;
   /** Months (YYYY-MM) with no entry, when that is the gap. */
   missingMonths: string[];
   /** Income less expenses: null unless both are known. */
   beforeTax: number | null;
 }
 
-const lastDayOf = (month: string) => {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-};
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** What the expenses total is read from. A null read failed (or its migration is missing); `dropped` entries were refused. */
+export interface ExpenseInputs {
+  entries: CostEntry[] | null;
+  droppedEntries?: number;
+  /** Provider spend rows, already scoped like the money rows. */
+  spend: SpendRow[] | null;
+}
+
 /**
- * The three period totals. `money` is already scoped (internal rows out). `entries` null = the read failed or 0184 is missing.
- * Costs are entered per whole month, so a period that cuts a month has no honest expense figure (the costs tab says the same).
+ * The three period totals. `money` is already scoped (internal rows out). Costs are entered per whole month, so a period that
+ * cuts a month has no honest expense figure (the costs tab says the same).
  */
 export function periodTotals(
   money: MoneyRow[],
-  entries: CostEntry[] | null,
+  inputs: ExpenseInputs,
   p: Period,
-  cut: { money?: boolean; entries?: boolean } = {},
+  cut: { money?: boolean; entries?: boolean; spend?: boolean } = {},
 ): PeriodTotals {
   const s = summarize(money, p);
   // The register lists paid-but-uncredited money as income, so the total does too: both must add up to the same rows.
@@ -204,37 +222,50 @@ export function periodTotals(
   const income = unknownRows === 0 && !incomeTruncated ? r2(s.netBeforeFees.usd + s.uncredited.usd.usd) : null;
   const incomeOtherCurrency = s.otherCurrency.reduce((a, c) => a + c.count, 0) + s.uncredited.otherCurrency;
 
-  let expenses: number | null = null;
-  let expensesGap: ExpensesGap | null = null;
-  const missingMonths: string[] = [];
-  if (entries === null) expensesGap = "unread";
-  // A cut read of entries would sum some of a month's costs and call it the month: unknown, and said as a cut read.
-  else if (cut.entries) expensesGap = "truncated";
-  else {
-    const months = monthsOf(p);
-    const partial = months.some((m) => p.startDay > `${m}-01` || p.endDay < lastDayOf(m));
-    if (partial) expensesGap = "partial";
-    else {
-      let sum = 0;
-      for (const m of months) {
-        const mine = entries.filter((e) => e.month.slice(0, 7) === m);
-        if (mine.length === 0) missingMonths.push(m);
-        else sum += mine.reduce((a, e) => a + e.amountUsd, 0);
-      }
-      if (missingMonths.length > 0) expensesGap = "missing";
-      else expenses = r2(sum);
-    }
-  }
+  const { expenses, gap, count, missingMonths } = expensesOf(inputs, p, cut);
   return {
     income,
     incomeOtherCurrency,
     incomeUnknownRows: unknownRows,
     incomeTruncated,
     expenses,
-    expensesGap,
+    expensesGap: gap,
+    expensesGapCount: count,
     missingMonths,
     beforeTax: income !== null && expenses !== null ? r2(income - expenses) : null,
   };
+}
+
+function expensesOf(
+  { entries, droppedEntries = 0, spend }: ExpenseInputs,
+  p: Period,
+  cut: { entries?: boolean; spend?: boolean },
+): { expenses: number | null; gap: ExpensesGap | null; count: number; missingMonths: string[] } {
+  const none = (gap: ExpensesGap, count = 0, missingMonths: string[] = []) => ({ expenses: null, gap, count, missingMonths });
+  if (entries === null) return none("unread");
+  // A cut read of entries would sum some of a month's costs and call it the month: unknown, and said as a cut read.
+  if (cut.entries) return none("truncated");
+  if (droppedEntries > 0) return none("dropped", droppedEntries);
+  const months = monthsOf(p);
+  if (months.some((m) => p.startDay > `${m}-01` || p.endDay < lastDay(m))) return none("partial");
+  let entered = 0;
+  const missing: string[] = [];
+  for (const m of months) {
+    const mine = entries.filter((e) => e.month.slice(0, 7) === m);
+    if (mine.length === 0) missing.push(m);
+    else entered += mine.reduce((a, e) => a + e.amountUsd, 0);
+  }
+  if (missing.length > 0) return none("missing", 0, missing);
+  // Provider/API spend is part of the company's costs and the costs tab subtracts it; leaving it out would make this
+  // difference larger than the operating result for the same months.
+  if (spend === null) return none("spendUnread");
+  if (cut.spend) return none("spendTruncated");
+  const sp = summarizeSpend(spend, p);
+  // An undated row may belong to this period, so it is as unknown as an unpriced one.
+  if (sp.undated > 0) return none("spendUndated", sp.undated);
+  const unpriced = sp.customer.unpriced + sp.internal.unpriced;
+  if (unpriced > 0) return none("spendUnpriced", unpriced);
+  return { expenses: r2(entered + sp.customer.usd + sp.internal.usd), gap: null, count: 0, missingMonths: [] };
 }
 
 const states = (d: D, t: PeriodTotals) => ({
@@ -268,6 +299,11 @@ export function totalsNotes(d: D, t: PeriodTotals): string[] {
   if (t.expensesGap === "missing") out.push(fill(d.taxExpensesMissing, { months: t.missingMonths.join(", ") }));
   if (t.expensesGap === "unread") out.push(d.taxExpensesUnread);
   if (t.expensesGap === "truncated") out.push(d.taxExpensesTruncated);
+  if (t.expensesGap === "dropped") out.push(fill(d.taxExpensesDropped, { n: String(t.expensesGapCount) }));
+  if (t.expensesGap === "spendUnread") out.push(d.taxSpendUnread);
+  if (t.expensesGap === "spendTruncated") out.push(d.taxSpendTruncated);
+  if (t.expensesGap === "spendUndated") out.push(fill(d.taxSpendUndated, { n: String(t.expensesGapCount) }));
+  if (t.expensesGap === "spendUnpriced") out.push(fill(d.taxSpendUnpriced, { n: String(t.expensesGapCount) }));
   if (t.beforeTax === null) out.push(d.taxBeforeTaxUnknown);
   return out;
 }

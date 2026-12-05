@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { companyLine, monthlyTotals, periodTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
 import { resolvePeriod } from "@/lib/owner-analytics/period";
-import type { CostEntry } from "@/lib/owner-analytics/costs";
+import { coerceCostEntriesCounted, type CostEntry, type SpendRow } from "@/lib/owner-analytics/costs";
 import type { MoneyRow } from "@/lib/owner-analytics/money";
 import { ownerAnalyticsEn } from "@/lib/i18n/owner-analytics/en";
 import { ownerAnalyticsRu } from "@/lib/i18n/owner-analytics/ru";
@@ -19,67 +19,97 @@ const row = (p: Partial<MoneyRow> & { at: string }): MoneyRow => ({
   event: "sale", provider: "dodo", paymentRef: `pay_${p.at}`, orgRef: "o", kind: "pack", item: "x", charge: null, currency: "USD",
   amountMinor: 10000, feeMinor: null, periodStart: null, periodEnd: null, subscriptionRef: null, internal: false, ...p,
 });
+const spendRow = (p: Partial<SpendRow> & { day: string | null }): SpendRow => ({
+  source: "pipeline", provider: "elevenlabs", model: "m", internal: false, costRows: 1, usdKnown: 5, unpriced: 0, ...p,
+});
+const ex = (entries: CostEntry[] | null, spend: SpendRow[] | null = []) => ({ entries, spend });
 const cost = (month: string, amountUsd: number): CostEntry => ({ id: 1, month, category: "tools", amountUsd, note: null, enteredAt: "" });
 
 describe("owner tax: period totals", () => {
   const money = [row({ at: "2026-10-02T10:00:00Z" }), row({ at: "2026-10-03T10:00:00Z", event: "refund", amountMinor: 2500 })];
 
   it("income is sales minus refunds and expenses are the entered costs, before-tax is their difference", () => {
-    const t = periodTotals(money, [cost("2026-10-01", 30)], OCT);
+    const t = periodTotals(money, ex([cost("2026-10-01", 30)]), OCT);
     expect([t.income, t.expenses, t.beforeTax, t.expensesGap]).toEqual([75, 30, 45, null]);
   });
 
   it("no cost entry for a month is unknown expenses, never 0 — and so an unknown difference", () => {
-    const t = periodTotals(money, [], OCT);
+    const t = periodTotals(money, ex([]), OCT);
     expect([t.income, t.expenses, t.beforeTax, t.expensesGap, t.missingMonths]).toEqual([75, null, null, "missing", ["2026-10"]]);
   });
 
   it("a period that cuts a month has no expense figure (costs are entered per whole month)", () => {
-    const t = periodTotals(money, [cost("2026-10-01", 30)], PART);
+    const t = periodTotals(money, ex([cost("2026-10-01", 30)]), PART);
     expect([t.expenses, t.beforeTax, t.expensesGap]).toEqual([null, null, "partial"]);
   });
 
   it("a failed costs read is unknown, not zero", () => {
-    expect(periodTotals(money, null, OCT)).toMatchObject({ expenses: null, expensesGap: "unread", beforeTax: null });
+    expect(periodTotals(money, ex(null), OCT)).toMatchObject({ expenses: null, expensesGap: "unread", beforeTax: null });
   });
 
   it("a quarter sums its three months and names the month still missing", () => {
     const e = [cost("2026-07-01", 10), cost("2026-08-01", 20)];
-    expect(periodTotals(money, e, Q3)).toMatchObject({ expenses: null, expensesGap: "missing", missingMonths: ["2026-09"] });
-    expect(periodTotals(money, [...e, cost("2026-09-01", 5)], Q3).expenses).toBe(35);
+    expect(periodTotals(money, ex(e), Q3)).toMatchObject({ expenses: null, expensesGap: "missing", missingMonths: ["2026-09"] });
+    expect(periodTotals(money, ex([...e, cost("2026-09-01", 5)]), Q3).expenses).toBe(35);
   });
 
   it("the running quarter is partial (the picker clips it at today), so its expenses are unknown", () => {
-    expect(periodTotals(money, [cost("2026-10-01", 1), cost("2026-11-01", 1), cost("2026-12-01", 1)], Q4).expensesGap).toBe("partial");
+    expect(periodTotals(money, ex([cost("2026-10-01", 1), cost("2026-11-01", 1), cost("2026-12-01", 1)]), Q4).expensesGap).toBe("partial");
   });
 
   it("a payment with no amount makes income unknown; another currency makes it a floor and says so", () => {
-    expect(periodTotals([row({ at: "2026-10-02T10:00:00Z", amountMinor: null })], [cost("2026-10-01", 1)], OCT)).toMatchObject({ income: null, beforeTax: null });
-    const other = periodTotals([...money, row({ at: "2026-10-04T10:00:00Z", currency: "EUR" })], [cost("2026-10-01", 30)], OCT);
+    expect(periodTotals([row({ at: "2026-10-02T10:00:00Z", amountMinor: null })], ex([cost("2026-10-01", 1)]), OCT)).toMatchObject({ income: null, beforeTax: null });
+    const other = periodTotals([...money, row({ at: "2026-10-04T10:00:00Z", currency: "EUR" })], ex([cost("2026-10-01", 30)]), OCT);
     expect(other.incomeOtherCurrency).toBe(1);
     expect(totalsNotes(ownerAnalyticsEn, other).join(" ")).toContain("other currencies");
   });
 
   it("a cut payments read makes income unknown (missing rows may be refunds), not a floor", () => {
-    const t = periodTotals(money, [cost("2026-10-01", 30)], OCT, { money: true });
+    const t = periodTotals(money, ex([cost("2026-10-01", 30)]), OCT, { money: true });
     expect(t).toMatchObject({ income: null, incomeTruncated: true, expenses: 30, beforeTax: null });
     expect(totalsNotes(ownerAnalyticsEn, t)).toContain(ownerAnalyticsEn.taxIncomeTruncated);
   });
 
   it("a cut costs read makes expenses unknown rather than the sum of what was read", () => {
-    const t = periodTotals(money, [cost("2026-10-01", 30)], OCT, { entries: true });
+    const t = periodTotals(money, ex([cost("2026-10-01", 30)]), OCT, { entries: true });
     expect(t).toMatchObject({ income: 75, expenses: null, expensesGap: "truncated", beforeTax: null });
     expect(totalsNotes(ownerAnalyticsEn, t)).toContain(ownerAnalyticsEn.taxExpensesTruncated);
+  });
+
+  it("expenses are entered costs plus provider spend, as the costs tab subtracts them", () => {
+    const spend = [spendRow({ day: "2026-10-10", usdKnown: 12.5 }), spendRow({ day: "2026-10-11", internal: true, usdKnown: 2.5 }), spendRow({ day: "2026-11-02", usdKnown: 99 })];
+    const t = periodTotals(money, ex([cost("2026-10-01", 30)], spend), OCT);
+    expect([t.income, t.expenses, t.beforeTax, t.expensesGap]).toEqual([75, 45, 30, null]);
+  });
+
+  it("unpriced, undated or unread provider spend makes expenses unknown, never the entered costs alone", () => {
+    const e = [cost("2026-10-01", 30)];
+    expect(periodTotals(money, ex(e, [spendRow({ day: "2026-10-10", unpriced: 2 })]), OCT)).toMatchObject({ expenses: null, expensesGap: "spendUnpriced", expensesGapCount: 2, beforeTax: null });
+    expect(periodTotals(money, ex(e, [spendRow({ day: null, costRows: 3 })]), OCT)).toMatchObject({ expenses: null, expensesGap: "spendUndated", expensesGapCount: 3 });
+    expect(periodTotals(money, ex(e, null), OCT)).toMatchObject({ expenses: null, expensesGap: "spendUnread" });
+    expect(periodTotals(money, ex(e), OCT, { spend: true })).toMatchObject({ expenses: null, expensesGap: "spendTruncated" });
+  });
+
+  it("a cost entry the read refused is counted and makes expenses unknown, not silently left out", () => {
+    const read = coerceCostEntriesCounted([
+      { id: 1, month: "2026-10-01", category: "tools", amount_usd: 30 },
+      { id: 2, month: "2026-10-01", category: "no-such", amount_usd: 50 },
+      { id: 3, month: "oct", category: "tools", amount_usd: 5 },
+    ]);
+    expect([read.rows.length, read.dropped]).toEqual([1, 2]);
+    const t = periodTotals(money, { entries: read.rows, droppedEntries: read.dropped, spend: [] }, OCT);
+    expect(t).toMatchObject({ expenses: null, expensesGap: "dropped", expensesGapCount: 2, beforeTax: null });
+    expect(totalsNotes(ownerAnalyticsEn, t)).toContain("2 cost entries could not be read (bad month, category or amount): expenses are unknown.");
   });
 
   it("income agrees with the register the page prints (paid-but-uncredited money counts in both)", () => {
     const m = [...money, row({ at: "2026-10-06T10:00:00Z", event: "uncredited", amountMinor: 500 })];
     const reg = registerRows(m, [], OCT).reduce((a, r) => a + (r.net ?? 0), 0);
-    expect(periodTotals(m, [], OCT).income).toBe(reg);
+    expect(periodTotals(m, ex([]), OCT).income).toBe(reg);
   });
 
   it("the totals file states unknown cells as null and the file header carries the same figures", () => {
-    const t = periodTotals(money, [], OCT);
+    const t = periodTotals(money, ex([]), OCT);
     const table = totalsSummaryTable(ownerAnalyticsEn, t, OCT, false);
     expect(table.rows.map((r) => r[1])).toEqual([75, null, null]);
     expect(table.rows.map((r) => r[2])).toEqual(["measured", "unknown", "unknown"]);

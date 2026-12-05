@@ -25,7 +25,7 @@ import {
 import { applyScope, moneySeries, summarize } from "@/lib/owner-analytics/money";
 import { executiveMetrics, financeSeries } from "@/lib/owner-console/finance";
 import { providerSpendActivity } from "@/lib/owner-console/models";
-import { readCostEntries, readFxRates, readJobs, readMoney, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
+import { readCostEntries, readCostEntriesCounted, readFxRates, readJobs, readMoney, readPeople, readSpend, type ReadFailure } from "./owner-analytics";
 import { monthlyResults, summarizeSpend } from "@/lib/owner-analytics/costs";
 import { costEntriesTable, monthlyTable, spendModelsTable, spendProvidersTable } from "@/lib/owner-analytics/cost-tables";
 import { tashkentDayStartUtc } from "@/lib/owner-analytics/period";
@@ -130,13 +130,26 @@ export async function buildExport(
     const fx = await readFxRates(p.startDay, p.endDay);
     // Without 0185 the register is still a register, in each payment's own currency: every UZS cell reads "no rate stored",
     // and the file says why. A rates read that FAILED is not that: the file would say "no rate stored" of rates that exist.
-    if (!fx.ok && fx.reason !== "missing") return fx;
+    // The totals use no rate, so a failed rates read does not stop that file.
+    if (!fx.ok && fx.reason !== "missing" && what !== "tax.totals") return fx;
     const rates = fx.ok ? fx.data : [];
     const scoped = applyScope(money.data, inc);
     const rows = registerRows(scoped, rates, p);
     // The same totals the page shows, from the same function; a failed costs read makes expenses unknown, never 0.
-    const entries = await readCostEntries(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`);
-    const totals = periodTotals(scoped, entries.ok ? entries.data : null, p, { money: money.truncated, entries: entries.ok && entries.truncated });
+    const [entries, spend] = await Promise.all([
+      readCostEntriesCounted(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
+      readSpend(p.from, p.to),
+    ]);
+    const totals = periodTotals(
+      scoped,
+      {
+        entries: entries.ok ? entries.data.rows : null,
+        droppedEntries: entries.ok ? entries.data.dropped : 0,
+        spend: spend.ok ? applyScope(spend.data, inc) : null,
+      },
+      p,
+      { money: money.truncated, entries: entries.ok && entries.truncated, spend: spend.ok && spend.truncated },
+    );
     const table =
       what === "tax.totals"
         ? totalsSummaryTable(d, totals, p, present)
@@ -145,7 +158,7 @@ export async function buildExport(
           : totalsTable(d, what === "tax.monthly" ? monthlyTotals(rows) : quarterlyTotals(rows), what === "tax.monthly" ? d.monthlyTotals : d.quarterlyTotals, p, present, totals);
     // A cut read of money or rates is said in the file itself: a row whose rate was not read would otherwise say "no rate stored".
     if (money.truncated || (fx.ok && fx.truncated)) table.preamble = [...(table.preamble ?? []), d.truncated];
-    if (!fx.ok) table.preamble = [...(table.preamble ?? []), d.fxNotEnabled];
+    if (!fx.ok && what !== "tax.totals") table.preamble = [...(table.preamble ?? []), d.fxNotEnabled];
     return done(table);
   }
   if (what === "report.full") {
