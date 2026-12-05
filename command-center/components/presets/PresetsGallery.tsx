@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
@@ -30,6 +30,7 @@ export function PresetsGallery() {
   const tp = t.presets;
   const slug = useChannelSlug();
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<PresetKind | null>(null);
   const { tools } = useShell();
@@ -40,6 +41,8 @@ export function PresetsGallery() {
   const clear = () => {
     setQuery("");
     setKind(null);
+    searchRef.current?.focus({ preventScroll: true });
+    searchRef.current?.scrollIntoView?.({ block: "center", inline: "nearest" });
   };
 
   return (
@@ -52,6 +55,7 @@ export function PresetsGallery() {
           </label>
           <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[var(--color-muted)]" />
           <input
+            ref={searchRef}
             id={searchId}
             type="search"
             value={query}

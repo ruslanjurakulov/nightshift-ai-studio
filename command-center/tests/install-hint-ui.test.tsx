@@ -9,7 +9,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
  * delay, once per device, and on Android only when the browser itself offered an install.
  */
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+let pathname = "/chronos/home";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), usePathname: () => pathname }));
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, LOCALES } from "@/lib/i18n";
@@ -32,14 +33,15 @@ function device({ ua, coarse = true, standalone = false }: { ua: string; coarse?
   })) as unknown as typeof window.matchMedia;
 }
 
-function mount(locale: "en" | "ru" | "uz" = "en") {
-  return render(
+function hint(locale: "en" | "ru" | "uz" = "en") {
+  return (
     <I18nProvider locale={locale}>
-      <InstallHint />
-    </I18nProvider>,
+      <main tabIndex={-1}><InstallHint /></main>
+    </I18nProvider>
   );
 }
 
+const mount = () => render(hint());
 const wait = () => act(() => vi.advanceTimersByTimeAsync(INSTALL_HINT_DELAY_MS + 50));
 
 function installEvent(outcome: "accepted" | "dismissed" = "accepted") {
@@ -50,6 +52,7 @@ function installEvent(outcome: "accepted" | "dismissed" = "accepted") {
 }
 
 beforeEach(() => {
+  pathname = "/chronos/home";
   vi.useFakeTimers();
   window.localStorage.clear();
 });
@@ -73,8 +76,11 @@ describe("iOS Safari", () => {
     device({ ua: IPHONE_SAFARI });
     const first = mount();
     await wait();
-    fireEvent.click(screen.getByRole("button", { name: dictionaries.en.installHint.gotIt }));
+    const close = screen.getByRole("button", { name: dictionaries.en.installHint.gotIt });
+    close.focus();
+    fireEvent.click(close);
     expect(screen.queryByRole("region")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("main"));
     expect(window.localStorage.getItem(INSTALL_HINT_KEY)).not.toBeNull();
     first.unmount();
     mount();
@@ -91,6 +97,29 @@ describe("iOS Safari", () => {
     mount();
     await wait();
     expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("does not count an inline card below the viewport as seen", async () => {
+    device({ ua: IPHONE_SAFARI });
+    let reveal = () => {};
+    class Observer {
+      constructor(observe: IntersectionObserverCallback) {
+        reveal = () => observe([{ intersectionRatio: 0.75 } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", Observer);
+    try {
+      mount();
+      await wait();
+      expect(screen.getByRole("region")).toBeTruthy();
+      expect(localStorage.getItem(INSTALL_HINT_KEY)).toBeNull();
+      act(reveal);
+      expect(localStorage.getItem(INSTALL_HINT_KEY)).toBe("1");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("still works, once per load, when storage is blocked", async () => {
@@ -110,6 +139,42 @@ describe("iOS Safari", () => {
 });
 
 describe("where it must stay away", () => {
+  it("does not use up the offer in Settings or during a brief visit to Home", async () => {
+    device({ ua: IPHONE_SAFARI });
+    pathname = "/chronos/organization";
+    const view = mount();
+    await wait();
+    expect(screen.queryByRole("region")).toBeNull();
+
+    pathname = "/chronos/home";
+    view.rerender(hint());
+    await act(() => vi.advanceTimersByTimeAsync(INSTALL_HINT_DELAY_MS - 500));
+    pathname = "/chronos/studio";
+    view.rerender(hint());
+    await wait();
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(localStorage.getItem(INSTALL_HINT_KEY)).toBeNull();
+
+    pathname = "/chronos/home";
+    view.rerender(hint());
+    await wait();
+    expect(screen.getByRole("region")).toBeTruthy();
+  });
+
+  it("removes a displayed offer when leaving Home and does not bring it back", async () => {
+    device({ ua: IPHONE_SAFARI });
+    const view = mount();
+    await wait();
+    expect(screen.getByRole("region")).toBeTruthy();
+    pathname = "/chronos/organization";
+    view.rerender(hint());
+    expect(screen.queryByRole("region")).toBeNull();
+    pathname = "/chronos/home";
+    view.rerender(hint());
+    await wait();
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
   it("a desktop (no touch pointer), even where the browser fires its install event", async () => {
     device({ ua: ANDROID_CHROME, coarse: false });
     mount();
@@ -134,6 +199,24 @@ describe("where it must stay away", () => {
 });
 
 describe("Android", () => {
+  it("keeps the browser's offer available when it arrives before going Home", async () => {
+    device({ ua: ANDROID_CHROME });
+    pathname = "/chronos/library";
+    const view = mount();
+    const e = installEvent();
+    act(() => { window.dispatchEvent(e); });
+    await wait();
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(localStorage.getItem(INSTALL_HINT_KEY)).toBeNull();
+    pathname = "/chronos/home";
+    view.rerender(hint());
+    await wait();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: dictionaries.en.installHint.add }));
+    });
+    expect(e.prompt).toHaveBeenCalledTimes(1);
+  });
+
   it("appears only once the browser fired its install event, and Add calls the browser's own prompt", async () => {
     device({ ua: ANDROID_CHROME });
     mount();

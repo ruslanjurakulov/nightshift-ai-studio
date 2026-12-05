@@ -1,19 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
 import { fmt } from "@/lib/i18n";
 import { resolvedTheme } from "@/lib/theme";
-import { checkoutCustomData, paddleLocale, purchaseArrived, type PaddleConfig, type SellablePack } from "@/lib/paddle";
+import { checkoutCustomData, paddleLocale, purchaseArrived, type CreditPackId, type PaddleConfig, type SellablePack } from "@/lib/paddle";
 import { ensurePaddle, previewPrices, type PaddleEventData } from "@/lib/paddle-client";
 import type { GenerationRates } from "@/lib/plans";
 import { Equivalents } from "@/components/credits/Equivalents";
 import { Chip } from "@/components/ui/Chip";
 import { PriceButton } from "@/components/ui/PriceButton";
 import { Timecode } from "@/components/ui/Timecode";
+import "./credit-purchase.css";
 
 /**
  * Buy credits for the current organization with Paddle's overlay checkout.
@@ -30,8 +31,9 @@ import { Timecode } from "@/components/ui/Timecode";
  * customer-facing copy names no payment provider.
  */
 
-type Phase = "idle" | "opening" | "paid" | "arrived" | "slow" | "cancelled" | "error" | "load_failed";
+type Phase = "idle" | "opening" | "open" | "paid" | "arrived" | "slow" | "cancelled" | "error" | "load_failed";
 
+const OPEN_TIMEOUT_MS = 15_000;
 const POLL_MS = 3000;
 const POLL_TRIES = 20;
 
@@ -62,21 +64,34 @@ export function BuyCredits({
   const cp = t.creditsPage;
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
+  const [selectedPack, setSelectedPack] = useState<CreditPackId | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const feedbackId = useId();
   const phaseRef = useRef<Phase>("idle");
+  const openingTimer = useRef<number | null>(null);
   const balanceAtCheckout = useRef<number>(balance);
   const tries = useRef(0);
 
+  const clearOpeningTimer = useCallback(() => {
+    if (openingTimer.current === null) return;
+    window.clearTimeout(openingTimer.current);
+    openingTimer.current = null;
+  }, []);
+
   const go = useCallback((next: Phase) => {
+    clearOpeningTimer();
     phaseRef.current = next;
     setPhase(next);
-  }, []);
+  }, [clearOpeningTimer]);
+
+  useEffect(() => clearOpeningTimer, [clearOpeningTimer]);
 
   const onEvent = useCallback(
     (e: PaddleEventData) => {
+      const active = phaseRef.current === "opening" || phaseRef.current === "open";
       switch (e.name) {
         case "checkout.loaded":
-          if (phaseRef.current === "opening") go("idle");
+          if (phaseRef.current === "opening") go("open");
           break;
         case "checkout.completed":
           tries.current = 0;
@@ -84,12 +99,10 @@ export function BuyCredits({
           break;
         case "checkout.closed":
           // Closing the overlay after paying is the normal end of a purchase.
-          if (phaseRef.current !== "paid" && phaseRef.current !== "arrived" && phaseRef.current !== "slow") {
-            go("cancelled");
-          }
+          if (active) go("cancelled");
           break;
         case "checkout.error":
-          go("error");
+          if (active) go("error");
           break;
       }
     },
@@ -104,7 +117,7 @@ export function BuyCredits({
   const priceKey = config.packs.map((p) => p.priceId).join(",");
   useEffect(() => {
     let alive = true;
-    ensurePaddle({ environment, clientToken }, onEvent)
+    ensurePaddle({ environment, clientToken })
       .then((paddle) => previewPrices(paddle, priceKey.split(",")))
       .then((out) => {
         if (alive) setPrices(out);
@@ -116,7 +129,7 @@ export function BuyCredits({
     return () => {
       alive = false;
     };
-  }, [environment, clientToken, priceKey, onEvent]);
+  }, [environment, clientToken, priceKey]);
 
   // After payment: re-read the page (the balance comes from the server) until
   // the webhook's credit shows up, or say plainly that it is taking long.
@@ -142,16 +155,17 @@ export function BuyCredits({
   }, [phase, balance, pollTick, router, go]);
 
   async function buy(pack: SellablePack) {
-    if (phaseRef.current === "opening") return;
+    if (phaseRef.current === "opening" || phaseRef.current === "open") return;
+    setSelectedPack(pack.id);
     go("opening");
     balanceAtCheckout.current = balance;
-    // Paddle reports a failure to open as checkout.error; this only makes sure
-    // the buttons never stay disabled if it says nothing at all.
-    setTimeout(() => {
-      if (phaseRef.current === "opening") go("idle");
-    }, 15_000);
+    const timer = window.setTimeout(() => go("load_failed"), OPEN_TIMEOUT_MS);
+    openingTimer.current = timer;
     try {
-      const paddle = await ensurePaddle({ environment, clientToken }, onEvent);
+      const paddle = await ensurePaddle({ environment, clientToken });
+      // A timeout or navigation can make this SDK load obsolete.
+      if (openingTimer.current !== timer) return;
+      paddle.Update({ eventCallback: onEvent });
       paddle.Checkout.open({
         items: [{ priceId: pack.priceId, quantity: 1 }],
         customData: checkoutCustomData(orgId, userId),
@@ -165,7 +179,7 @@ export function BuyCredits({
         },
       });
     } catch {
-      go("load_failed");
+      if (openingTimer.current === timer) go("load_failed");
     }
   }
 
@@ -174,10 +188,23 @@ export function BuyCredits({
     arrived: { text: cp.packArrived, ok: true },
     slow: { text: cp.packSlow },
     cancelled: { text: cp.cancelled },
-    error: { text: cp.checkoutError },
-    load_failed: { text: cp.loadFailed },
+    error: { text: t.addCredits.checkoutIssue },
+    load_failed: { text: t.addCredits.checkoutFailed },
   };
   const msg = message[phase];
+  const checkoutActive = phase === "opening" || phase === "open";
+  const feedbackIsError = phase === "error" || phase === "load_failed";
+  const feedback = msg && (
+    <p
+      id={feedbackId}
+      className="m-0 text-sm"
+      style={{ color: msg.ok ? "var(--color-ok)" : feedbackIsError ? "var(--color-fail)" : "var(--color-muted)" }}
+      data-buy-message={phase}
+      role={feedbackIsError ? "alert" : "status"}
+    >
+      {msg.text}
+    </p>
+  );
   const validity =
     packValidMonths === undefined
       ? cp.packTermsBase
@@ -186,7 +213,7 @@ export function BuyCredits({
         : fmt(cp.packTermsMonths, { months: packValidMonths });
 
   return (
-    <section id="topups" className="panel flex scroll-mt-7 flex-col gap-5 p-5 sm:p-6" aria-labelledby="topups-title">
+    <section id="topups" tabIndex={-1} className="panel flex scroll-mt-7 flex-col gap-5 p-5 sm:p-6" aria-labelledby="topups-title">
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="topups-title" className="t-section">
@@ -220,41 +247,41 @@ export function BuyCredits({
       </p>
 
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {config.packs.map((pack) => (
-          <li key={pack.id} className="flex flex-col gap-3 rounded-[var(--ns-r-panel)] border border-[var(--color-border)] p-4">
-            <span className="text-[15px] font-medium">{t.credits.buy.pack[pack.id]}</span>
-            <div className="flex flex-col gap-1">
-              <span className="text-[28px] font-semibold leading-none">
-                <Timecode value={pack.credits} locale={locale} />
-              </span>
-              <span className="text-sm text-[var(--color-muted)]">{cp.unit}</span>
-            </div>
-            <Equivalents credits={pack.credits} rates={rates} />
-            <div className="mt-auto flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
-              {/* The price is the provider's quote, drawn as given; with none, the key says so in words. */}
-              {!prices[pack.priceId] && <span className="text-xs text-[var(--color-muted)]">{cp.priceAtCheckout}</span>}
-              <PriceButton
-                tone="quiet"
-                onClick={() => buy(pack)}
-                disabled={phase === "opening"}
-                label={phase === "opening" ? cp.opening : cp.buy}
-                priceText={prices[pack.priceId] ?? null}
-              />
-            </div>
-          </li>
-        ))}
+        {config.packs.map((pack) => {
+          const selected = selectedPack === pack.id;
+          const opening = phase === "opening" && selected;
+          return (
+            <li key={pack.id} className="flex flex-col gap-3 rounded-[var(--ns-r-panel)] border border-[var(--color-border)] p-4">
+              <span className="text-[15px] font-medium">{t.credits.buy.pack[pack.id]}</span>
+              <div className="flex flex-col gap-1">
+                <span className="text-[28px] font-semibold leading-none">
+                  <Timecode value={pack.credits} locale={locale} />
+                </span>
+                <span className="text-sm text-[var(--color-muted)]">{cp.unit}</span>
+              </div>
+              <Equivalents credits={pack.credits} rates={rates} />
+              <div className="mt-auto flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
+                {/* The price is the provider's quote, drawn as given; with none, the key says so in words. */}
+                {!prices[pack.priceId] && <span className="text-xs text-[var(--color-muted)]">{cp.priceAtCheckout}</span>}
+                <PriceButton
+                  className="credit-purchase-action"
+                  tone="quiet"
+                  onClick={() => buy(pack)}
+                  aria-disabled={checkoutActive || undefined}
+                  aria-busy={opening || undefined}
+                  aria-describedby={selected && feedback ? feedbackId : undefined}
+                  label={opening ? cp.opening : cp.buy}
+                  priceText={prices[pack.priceId] ?? null}
+                />
+                {selected && feedback}
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {rates && <p className="text-xs text-[var(--color-muted)]">{cp.eq.note}</p>}
 
-      {msg && (
-        <p
-          className="text-sm"
-          style={{ color: msg.ok ? "var(--color-ok)" : phase === "slow" || phase === "cancelled" ? "var(--color-muted)" : "var(--color-fail)" }}
-          aria-live="polite"
-        >
-          {msg.text}
-        </p>
-      )}
+      {!config.packs.some((pack) => pack.id === selectedPack) && feedback}
 
       {/* Legal disclosure, not branding: the Merchant of Record must be named before payment. */}
       <p className="text-xs text-[var(--color-muted)]">

@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowUpRight, Clock3, Coins, Database, Film, Radio, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import { BrainActivity, BrainBar, BrainOverview } from "./BrainActivity";
+import { BrainVideoLink } from "./BrainVideoLink";
 import { useI18n } from "@/lib/i18n/context";
+import { useRouteRefreshPolling } from "@/lib/useRouteRefreshPolling";
 import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { formatNumber } from "@/lib/number-format";
 import { formatDay, formatDayTime } from "@/lib/date-format";
 import { pluralText, type PluralForms } from "@/lib/plural";
+import { ReadRetryButton } from "@/components/ReadError";
 import { StateBlock } from "@/components/states/StateBlock";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
@@ -120,36 +123,23 @@ const REFRESH_POLL_MS = 15_000;
 const REFRESH_POLL_LIMIT = 20;
 
 /** Queue one request. While it runs, read the dashboard again without making any more requests to the worker. */
-function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
+function RefreshKey({ channelId, canRefresh, refreshing, revision, readInterrupted }: {
   channelId: string;
   canRefresh: boolean;
   refreshing: boolean;
   revision: string | null;
+  readInterrupted: boolean;
 }) {
   const { t, locale } = useI18n();
   const tc = t.brainDash.channel;
   const router = useRouter();
   const busy = useRef(false);
   const [result, setResult] = useState<RefreshResult>({ state: "idle" });
-  const [gaveUp, setGaveUp] = useState(false);
+  const [checking, startCheck] = useTransition();
   const state = result.state === "asked" && result.revision !== revision ? "idle" : result.state;
   const pending = refreshing || state === "asked";
+  const gaveUp = useRouteRefreshPolling(pending && !readInterrupted, REFRESH_POLL_MS, REFRESH_POLL_LIMIT);
   const nextAt = result.state === "recent" ? result.nextAt : null;
-
-  useEffect(() => {
-    if (!pending) return;
-    setGaveUp(false);
-    let checks = 0;
-    const timer = setInterval(() => {
-      if (++checks > REFRESH_POLL_LIMIT) {
-        clearInterval(timer);
-        setGaveUp(true);
-        return;
-      }
-      if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_POLL_MS);
-    return () => clearInterval(timer);
-  }, [pending, router]);
 
   useEffect(() => {
     if (nextAt === null) return;
@@ -190,13 +180,15 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
   }
   // Below editor the route refuses (S10's 42501), so the key is not offered; the sentence says who can ask.
   if (!canRefresh) return <p className="m-0 text-xs text-[var(--color-muted)]">{tc.refreshForbidden}</p>;
-  // When the server has already acknowledged the queue, keep the submit key disabled through retries of the read.
-  const blocked = refreshing || (pending && !gaveUp) || (state === "recent" && nextAt !== null) ||
-    state === "busy" || state === "limit" || state === "forbidden" || state === "not_connected";
+  const checkOnly = readInterrupted || (pending && gaveUp);
+  const cannotAsk = (state === "recent" && nextAt !== null) ||
+    state === "limit" || state === "forbidden" || state === "not_connected";
+  const loading = checking || state === "busy";
+  const blocked = loading || (!checkOnly && (pending || cannotAsk));
   const bad = state === "failed" || state === "limit" || state === "forbidden" || state === "not_connected";
   const next = nextAt === null ? null : formatDayTime(new Date(nextAt), locale);
   const message =
-    pending && gaveUp ? t.research.stillWaiting
+    checkOnly && pending ? tc.refreshCheckPaused
     : state === "asked" && !refreshing ? tc.refreshAsked
     : state === "recent" ? (next ? fmt(tc.refreshRecentUntil, { time: next }) : tc.refreshRecent)
     : state === "not_connected" ? tc.notConnected
@@ -212,14 +204,16 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
         // aria-disabled, not disabled: a disabled button drops keyboard focus to <body>. The busy ref and this guard refuse
         // the second press instead.
         onClick={() => {
-          if (!blocked) void ask();
+          if (blocked) return;
+          if (checkOnly) startCheck(() => router.refresh());
+          else void ask();
         }}
         aria-disabled={blocked}
-        aria-busy={state === "busy"}
+        aria-busy={loading}
         data-refresh={state}
       >
-        <RefreshCw aria-hidden className={`size-4 ${state === "busy" ? "motion-safe:animate-spin" : ""}`} />
-        {tc.refresh}
+        <RefreshCw aria-hidden className={`size-4 shrink-0 ${loading ? "motion-safe:animate-spin" : ""}`} />
+        {checkOnly ? (checking ? tc.refreshChecking : tc.refreshCheck) : tc.refresh}
       </button>
       <span
         role="status"
@@ -230,24 +224,17 @@ function RefreshKey({ channelId, canRefresh, refreshing, revision }: {
         {bad ? <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" /> : null}
         {message}
       </span>
-      {pending && gaveUp && <RetryKey />}
     </div>
   );
 }
 
-/** "Try again" re-reads the page on the server; it asks nothing else. */
-function RetryKey() {
-  const { t } = useI18n();
-  const router = useRouter();
-  return (
-    <button type="button" className="btn-quiet min-h-11 text-sm" onClick={() => router.refresh()}>
-      <RefreshCw aria-hidden className="size-4" />
-      {t.brainDash.retry}
-    </button>
-  );
-}
-
-function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRead; now: number; canRefresh: boolean; researchHref: string | null }) {
+function ChannelCard({ read, now, canRefresh, researchHref, readInterrupted }: {
+  read: ChannelRead;
+  now: number;
+  canRefresh: boolean;
+  researchHref: string | null;
+  readInterrupted: boolean;
+}) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tc = td.channel;
@@ -255,11 +242,11 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
   const path = useChannelPath();
   const { n, date } = useFormat(locale);
   const fetchedAt = "fetchedAt" in read ? read.fetchedAt : null;
-  const channelId = "channelId" in read ? read.channelId : null;
+  const channelId = read.state !== "failed" && "channelId" in read ? read.channelId : null;
   const refreshing = read.state === "refreshing" || (read.state === "ok" && read.refreshing === true);
   const revision = ("requestFinishedAt" in read ? read.requestFinishedAt : null) ?? fetchedAt;
   const missing = (v: number | null) => (v === null ? <Missing>{td.unknown}</Missing> : n(v));
-  const attention = read.state === "failed" || read.state === "not_connected" || read.state === "budget_exhausted" ||
+  const attention = readInterrupted || read.state === "failed" || read.state === "not_connected" || read.state === "budget_exhausted" ||
     read.state === "not_enabled" || ("remedy" in read && read.remedy !== null);
   const status = attention ? c.attention : refreshing ? c.updating : read.state === "ok" ? c.ready : read.state === "pick_channel" ? c.choose : c.waiting;
   const tone = attention ? "warn" : refreshing ? "pending" : read.state === "ok" ? "ok" : "idle";
@@ -278,7 +265,11 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
         <strong dir="auto">{read.state === "ok" && read.title ? read.title : tc.title}</strong>
         <Fetched iso={fetchedAt} now={now} />
       </div>
-      {refreshing && <Note>{tc.refreshing}</Note>}
+      {readInterrupted ? (
+        <StateBlock compact tone="warn" role="status" data-channel-stale actions={canRefresh ? undefined : <ReadRetryButton retryFocusId="main" />}>
+          {read.state === "ok" ? tc.readInterrupted : td.readFailed}
+        </StateBlock>
+      ) : refreshing ? <Note>{tc.refreshing}</Note> : null}
       {read.state === "ok" ? (
         <>
           <div className="brain-inline-stat"><span>{tc.videoCount}</span><strong>{missing(read.videoCount)}</strong></div>
@@ -290,7 +281,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
                   <span className="text-xs text-[var(--color-muted)]">{fmt(tc.dataThrough, { date: date(read.analytics.dataThrough) })}</span>
                 ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="brain-channel-figures">
                 <Figure label={tc.views} value={missing(read.analytics.views)} />
                 <Figure label={tc.minutesWatched} value={missing(read.analytics.minutesWatched)} />
               </div>
@@ -309,18 +300,18 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
           ) : <Note>{c.noAnalytics}</Note>}
           {read.topUploads.length ? (
             <div className="flex flex-col gap-1">
-              <div className="t-label">{tc.topVideos}</div>
-              <ol className="brain-ranking">
+              <div id="brain-channel-uploads-title" className="t-label">{tc.topRecentUploads}</div>
+              <ol className="brain-ranking brain-channel-ranking" role="list" aria-labelledby="brain-channel-uploads-title">
                 {read.topUploads.map((v) => (
                   <li key={v.videoId}>
                     <div className="brain-ranking-label">
-                      <span className="min-w-0 truncate" title={v.title ?? v.videoId}>{v.title ?? v.videoId}</span>
+                      <span dir="auto">{v.title ?? v.videoId}</span>
                       {v.privacy && v.privacy !== "public" ? (
                         <span className="shrink-0 rounded-full border border-[var(--color-border)] px-1.5 text-[11px] text-[var(--color-muted)]" data-privacy={v.privacy}>
                           {tc.privacy[v.privacy]}
                         </span>
                       ) : null}
-                      <span className="ml-auto shrink-0 tabular-nums text-[var(--color-muted)]">
+                      <span className="ml-auto max-w-full tabular-nums text-[var(--color-muted)]">
                         {v.views === null ? td.unknown : viewsText(t.brainDash.projects.views, v.views, locale)}
                       </span>
                     </div>
@@ -358,7 +349,7 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
         // Numbers read from another YouTube account are withheld (S10); the remedy line below says so instead of "none yet".
         read.remedy === "channel_mismatch" ? null : <Note>{tc.noData}</Note>
       ) : read.state === "failed" ? (
-        <StateBlock compact tone="fail" role="alert" actions={<RetryKey />}>{td.readFailed}</StateBlock>
+        <StateBlock compact tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{td.readFailed}</StateBlock>
       ) : read.state === "pick_channel" ? (
         <Note>{tc.pickChannel}</Note>
       ) : read.state === "no_channel" ? (
@@ -384,7 +375,14 @@ function ChannelCard({ read, now, canRefresh, researchHref }: { read: ChannelRea
           </Link>
         )}
         {channelId && read.state !== "not_connected" && read.state !== "budget_exhausted" && (
-          <RefreshKey key={channelId} channelId={channelId} canRefresh={canRefresh} refreshing={refreshing} revision={revision} />
+          <RefreshKey
+            key={channelId}
+            channelId={channelId}
+            canRefresh={canRefresh}
+            refreshing={refreshing}
+            revision={revision}
+            readInterrupted={readInterrupted}
+          />
         )}
       </div>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tc.lag}</p>
@@ -462,17 +460,23 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
       {facts.spendable !== "exempt" && (
         <div className="brain-tools">
           <div className="brain-card-header">
-            <span className="brain-figure-label">{period === 14 ? c.byTool14 : c.byTool30}</span>
-            <div className="brain-segment" role="group" aria-label={tc.title}>
+            <span id="brain-tool-spend-title" className="brain-figure-label">{period === 14 ? c.byTool14 : c.byTool30}</span>
+            <div className="brain-segment" role="group" aria-label={c.toolSpendPeriod}>
               <button type="button" aria-pressed={period === 14} onClick={() => setPeriod(14)}>{c.days14}</button>
               <button type="button" aria-pressed={period === 30} onClick={() => setPeriod(30)}>{c.days30}</button>
             </div>
           </div>
           {spent.length ? (
-            <ul className="brain-ranking">
+            <ul className="brain-ranking" role="list" aria-labelledby="brain-tool-spend-title">
               {spent.map(({ tool, credits }) => (
                 <li key={tool} data-tool={tool} data-color={credits < 0 ? "green" : undefined}>
-                  <div className="brain-ranking-label"><span>{tc.tools[tool]}</span><strong>{n(credits)}</strong></div>
+                  <div className="brain-ranking-label">
+                    <span>{tc.tools[tool]}</span>
+                    <div className="brain-tool-value">
+                      <strong>{n(credits)}</strong>
+                      {credits < 0 && <span>{c.netToolRefund}</span>}
+                    </div>
+                  </div>
                   <BrainBar value={Math.abs(credits)} max={max} />
                 </li>
               ))}
@@ -487,7 +491,19 @@ function CreditsCard({ facts, now }: { facts: BrainFacts; now: number }) {
 export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
   const { t, locale } = useI18n();
   const path = useChannelPath();
+  const router = useRouter();
   const c = t.brainDash.activeProject;
+  const card = useRef<HTMLDivElement>(null);
+  const retryFocused = useRef(false);
+
+  useEffect(() => {
+    if (read.state === "failed" || !retryFocused.current) return;
+    retryFocused.current = false;
+    if (document.activeElement !== document.body) return;
+    const target = card.current?.querySelector("a") ?? card.current ?? document.getElementById("main");
+    target?.focus();
+  }, [read.state]);
+
   if (read.state === "hidden") return null;
 
   let body: React.ReactNode;
@@ -505,31 +521,71 @@ export function BrainProjectCard({ read }: { read: BrainProjectRead }) {
             {project.updatedAt && <span>{film.list.changed} <LocalTime iso={project.updatedAt} locale={locale} /></span>}
           </p>
         </div>
-        <Link className="btn-quiet min-h-11 text-sm no-underline" href={href}>
-          {story ? c.openStoryboard : c.openLive}<ArrowUpRight aria-hidden className="size-4" />
+        <Link className="brain-project-action btn-quiet min-h-11 text-sm no-underline" href={href}>
+          <span>{story ? c.openStoryboard : c.openLive}</span><ArrowUpRight aria-hidden size={16} />
         </Link>
       </div>
     );
   } else if (read.state === "failed") {
-    body = <StateBlock tone="fail" role="alert" actions={<RetryKey />}>{c.failed}</StateBlock>;
+    body = (
+      <StateBlock tone="fail" role="alert" actions={
+        <ReadRetryButton retryFocusId="brain-active-project" onRetry={() => {
+          retryFocused.current = card.current?.contains(document.activeElement) ?? false;
+          router.refresh();
+        }} />
+      }>
+        {c.failed}
+      </StateBlock>
+    );
+  } else if (read.state === "empty") {
+    body = (
+      <StateBlock compact actions={
+        <Link className="brain-project-action btn-quiet min-h-11 text-sm no-underline" href={path("/studio?shelf=projects")}>{c.browse}</Link>
+      }>
+        {c.empty}
+      </StateBlock>
+    );
   } else {
-    body = <p className="m-0 text-sm text-[var(--color-muted)]">{read.state === "empty" ? c.empty : c.unavailable}</p>;
+    body = <p className="m-0 text-sm text-[var(--color-muted)]">{c.unavailable}</p>;
   }
 
   return (
-    <div className="min-w-0" data-testid="brain-active-project" data-state={read.state}>
+    <div
+      ref={card}
+      id="brain-active-project"
+      tabIndex={-1}
+      className="min-w-0"
+      data-testid="brain-active-project"
+      data-state={read.state}
+      onFocus={(event) => {
+        const target = event.target;
+        if (!target.matches(".brain-project-action:focus-visible")) return;
+        requestAnimationFrame(() => {
+          if (document.activeElement !== target) return;
+          const { left, top, width, height } = target.getBoundingClientRect();
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          if (!target.contains(hit)) target.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+      }}
+    >
       <Card title={c.title} icon={Film}>{body}</Card>
     </div>
   );
 }
 
-function ProjectsCard({ facts }: { facts: BrainFacts }) {
+function ProjectsCard({ facts, videoHrefs }: {
+  facts: BrainFacts;
+  videoHrefs: Readonly<Partial<Record<string, string>>>;
+}) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const c = td.overview;
   const path = useChannelPath();
   const { n, date } = useFormat(locale);
   const stat = (value: number | null) => value === null ? td.unknown : n(value);
+  const columns = [
+    ["views", c.viewCount], ["likes", c.likes], ["comments", c.comments], ["snapshotDate", c.snapshot],
+  ] as const;
   return (
     <Card title={c.recent} icon={Film}>
       {facts.recentVideos.length === 0 ? (
@@ -537,24 +593,28 @@ function ProjectsCard({ facts }: { facts: BrainFacts }) {
           {td.projects.empty}
         </StateBlock>
       ) : (
-        <div className="brain-table-wrap" tabIndex={0} role="region" aria-label={c.recent}>
-          <table className="brain-table">
-            <thead>
-              <tr>
-                {[c.title, c.viewCount, c.likes, c.comments, c.snapshot].map((label) => <th key={label} scope="col">{label}</th>)}
+        <div className="brain-table-wrap">
+          <table className="brain-table" role="table" aria-label={c.recent}>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">{c.title}</th>
+                {columns.map(([key, label]) => <th key={key} scope="col" role="columnheader">{label}</th>)}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {facts.recentVideos.map((video) => {
-                const videoPath = `/videos/${encodeURIComponent(video.videoId)}`;
-                const href = video.channelId ? `/${encodeURIComponent(video.channelId)}${videoPath}` : path(videoPath);
+                const href = Object.hasOwn(videoHrefs, video.videoId) ? videoHrefs[video.videoId] : undefined;
                 return (
-                  <tr key={`${video.channelId ?? ""}:${video.videoId}`}>
-                    <th scope="row"><Link href={href}><span dir="auto">{video.title ?? video.videoId}</span><ArrowUpRight aria-hidden size={13} /></Link></th>
-                    <td>{stat(video.views)}</td>
-                    <td>{stat(video.likes)}</td>
-                    <td>{stat(video.comments)}</td>
-                    <td>{video.snapshotDate ? date(video.snapshotDate) : td.unknown}</td>
+                  <tr key={`${video.channelId ?? ""}:${video.videoId}`} role="row">
+                    <th scope="row" role="rowheader"><BrainVideoLink title={video.title ?? video.videoId} href={href} /></th>
+                    {columns.map(([key, label]) => (
+                      <td key={key} role="cell" className={key === "snapshotDate" ? "brain-table-snapshot" : undefined}>
+                        <span className="brain-table-label" aria-hidden>{label}</span>
+                        <span>{key === "snapshotDate"
+                          ? (video.snapshotDate ? date(video.snapshotDate) : td.unknown)
+                          : stat(video[key])}</span>
+                      </td>
+                    ))}
                   </tr>
                 );
               })}
@@ -566,7 +626,7 @@ function ProjectsCard({ facts }: { facts: BrainFacts }) {
   );
 }
 
-function MemoryCard({ facts }: { facts: BrainFacts }) {
+function MemoryCard({ facts, canEdit }: { facts: BrainFacts; canEdit: boolean }) {
   const { t, locale } = useI18n();
   const td = t.brainDash;
   const tm = td.memory;
@@ -588,7 +648,7 @@ function MemoryCard({ facts }: { facts: BrainFacts }) {
     <Card title={tm.title} icon={Database}>
       <p className="m-0 text-xs text-[var(--color-muted)]">{tm.subtitle}</p>
       {nothing ? (
-        <StateBlock compact actions={look(tm.save)}>{tm.empty}</StateBlock>
+        <StateBlock compact actions={look(canEdit ? tm.save : tm.view)}>{canEdit ? tm.empty : tm.emptyReadOnly}</StateBlock>
       ) : (
         <>
           <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
@@ -598,7 +658,7 @@ function MemoryCard({ facts }: { facts: BrainFacts }) {
               </li>
             ))}
           </ul>
-          {look(tm.manage)}
+          {look(canEdit ? tm.manage : tm.view)}
         </>
       )}
     </Card>
@@ -617,9 +677,11 @@ export function BrainDashboard({
   canRefresh,
   activeProject,
   researchHref,
+  videoHrefs,
 }: {
   activeProject: React.ReactNode;
   researchHref: string | null;
+  videoHrefs: Readonly<Partial<Record<string, string>>>;
   read: BrainFactsRead;
   channel: ChannelRead;
   /** When the server read this, so the clock starts where the server's HTML did. */
@@ -631,12 +693,19 @@ export function BrainDashboard({
   const td = t.brainDash;
   const path = useChannelPath();
   const now = useNow(renderedAt);
+  const [lastChannelRead, setLastChannelRead] = useState(channel);
+  const channelStale = channel.state === "failed" && channel.channelId !== undefined &&
+    (lastChannelRead.state === "ok" || lastChannelRead.state === "no_data" || lastChannelRead.state === "refreshing") &&
+    lastChannelRead.channelId === channel.channelId;
+  // Replace the snapshot for every conclusive read, including access loss and channel changes.
+  if (!channelStale && lastChannelRead !== channel) setLastChannelRead(channel);
+  const displayedChannel = channelStale ? lastChannelRead : channel;
   // The channel's numbers come from their own reader, so a failed or missing facts read never hides them.
   const factsState =
     read.state === "ok" ? null : (
       <section className="brain-card" aria-label={t.brainDash.credits.title} data-brain-state={read.state}>
         {read.state === "failed" ? (
-          <StateBlock tone="fail" role="alert" actions={<RetryKey />}>{td.readFailed}</StateBlock>
+          <StateBlock tone="fail" role="alert" actions={<ReadRetryButton retryFocusId="main" />}>{td.readFailed}</StateBlock>
         ) : read.state === "not_found" ? (
           <StateBlock
             tone="warn"
@@ -664,15 +733,15 @@ export function BrainDashboard({
   const facts = read.state === "ok" ? read.facts : null;
   return (
     <div className="brain-dashboard" data-brain-state={read.state}>
-      <BrainOverview facts={facts} channel={channel} />
+      <BrainOverview facts={facts} channel={displayedChannel} channelStale={channelStale} />
       <div className="brain-layout">
         <div className="brain-stack">
-          {facts ? <><BrainActivity facts={facts} /><ProjectsCard facts={facts} /></> : factsState}
           {activeProject}
+          {facts ? <><BrainActivity facts={facts} videoHrefs={videoHrefs} /><ProjectsCard facts={facts} videoHrefs={videoHrefs} /></> : factsState}
         </div>
         <div className="brain-stack">
-          <ChannelCard read={channel} now={now} canRefresh={canRefresh} researchHref={researchHref} />
-          {facts && <><CreditsCard facts={facts} now={now} /><MemoryCard facts={facts} /></>}
+          <ChannelCard read={displayedChannel} now={now} canRefresh={canRefresh} researchHref={researchHref} readInterrupted={channelStale} />
+          {facts && <><CreditsCard facts={facts} now={now} /><MemoryCard facts={facts} canEdit={canRefresh} /></>}
         </div>
       </div>
       <details className="brain-retention">

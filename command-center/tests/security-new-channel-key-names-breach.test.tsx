@@ -19,8 +19,13 @@ vi.mock("@/lib/i18n/server", async () => {
   return { getDictionary: async () => ({ locale: "en", t: en }), getLocale: async () => "en" };
 });
 vi.mock("@/lib/channels-path-server", () => ({ getChannelPath: async () => (p: string) => `/qa${p}` }));
-vi.mock("@/lib/orgs-server", () => ({ getOrgContext: async () => ({ supported: true, current: { id: "org-customer", is_default: false } }) }));
-vi.mock("@/lib/auth/org-roles", () => ({ resolveCurrentOrgRole: async () => "owner", isOperator: async () => false }));
+vi.mock("@/lib/orgs-server", () => ({
+  getOrgContext: async () => ({
+    supported: true,
+    current: { id: "org-customer", slug: "customer", name: "Customer", is_default: false, role: "owner" },
+  }),
+}));
+vi.mock("@/lib/auth/org-roles", () => ({ isOperator: async () => false }));
 // No platform role: a customer.
 vi.mock("@/lib/auth/roles", async (orig) => ({ ...(await orig<typeof import("@/lib/auth/roles")>()), requireRole: async () => null }));
 vi.mock("@/lib/server/google-oauth", () => ({ isGoogleOAuthConfigured: true }));

@@ -346,9 +346,10 @@ class FilmKeyframeRefsQuoteMigration(unittest.TestCase):
             self.assertLess(LAB.index(lst.format("0236_film_clip_sound_gate.sql")), LAB.index(lst.format("0239_film_keyframe_refs_quote.sql")))
         on_0124 = LAB[LAB.index("ON_0124 = ("):]
         on_0124 = on_0124[:on_0124.index(")\n")]
-        # 0239 is the last of the Film files on 0236's film_price; only 0277 (on 0235's check, not on 0239) may follow it.
-        self.assertRegex(on_0124.rstrip(), r'"0239_film_keyframe_refs_quote\.sql"(,\s*(#[^\n]*\s*)*"0277_film_no_bytedance\.sql")?$',
-                         on_0124[-200:])
+        # 0239 is the last of the Film files on 0236's film_price; only 0277 (on 0235's check, not on 0239) and then 0264 (on 0239's
+        # film_price and film_save_scenes) may follow it.
+        self.assertRegex(on_0124.rstrip(), r'"0239_film_keyframe_refs_quote\.sql"(,\s*(#[^\n]*\s*)*"0277_film_no_bytedance\.sql")?'
+                                           r'(,\s*(#[^\n]*\s*)*"0264_film_scene_dialogue\.sql")?$', on_0124[-200:])
 
     def test_the_header_says_it_depends_on_0235_and_names_the_worker_side(self):
         for words in ("DEPENDS ON 0235 (0235_film_operator_preview.sql) AND 0236", "neither start_film nor film_take_job", "reserved_slots=len(film refs)",

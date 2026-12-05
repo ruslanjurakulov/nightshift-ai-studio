@@ -5,6 +5,11 @@ export const aiLabelRu: AiLabelDictionary = {
   intro:
     "Отправляется ли каждое видео в YouTube, Instagram и TikTok с отметкой «изменённый или синтетический контент». В автоматическом режиме решение принимается для каждого видео по его содержимому.",
   modeLabel: "Отметка при загрузке",
+  modeOptionLabels: {
+    auto: "Авто",
+    always: "Всегда",
+    never: "Никогда",
+  },
   modeOptions: {
     auto: "Автоматически (рекомендуется)",
     always: "Всегда отмечать",
@@ -12,6 +17,11 @@ export const aiLabelRu: AiLabelDictionary = {
   },
   modeHint: "Автоматически отмечается видео с реалистичными кадрами, картинками или ведущим, созданными ИИ, а также видео с неизвестным происхождением.",
   voiceLabel: "Голос диктора",
+  voiceOptionLabels: {
+    generic: "Синтез речи",
+    own_clone: "Мой клон",
+    real_person: "Чужой голос",
+  },
   voiceOptions: {
     generic: "Стандартный голос синтеза речи",
     own_clone: "Мой собственный клонированный голос",

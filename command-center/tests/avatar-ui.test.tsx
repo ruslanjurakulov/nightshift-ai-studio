@@ -245,22 +245,47 @@ describe("AvatarUploader: cropping and saving", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: en.avatar.change }));
   });
 
+  it("uses the newest photo when an earlier inspection returns later", async () => {
+    render(<AvatarUploader email="ruslan@example.com" version={null} />);
+    const earlier = photoFile();
+    const later = photoFile(jpeg(600, 800));
+    const bytes = await earlier.arrayBuffer();
+    let release!: (bytes: ArrayBuffer) => void;
+    const delayed = new Promise<ArrayBuffer>((resolve) => { release = resolve; });
+    vi.spyOn(earlier, "arrayBuffer").mockReturnValue(delayed);
+    await act(async () => {
+      fireEvent.change(screen.getByTestId("avatar-file"), { target: { files: [earlier] } });
+    });
+    await pick(later);
+    await act(async () => release(bytes));
+    expect(URL.createObjectURL).toHaveBeenCalledExactlyOnceWith(later);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("while saving the section is busy and nothing can be pressed twice", async () => {
     let release: (r: Response) => void = () => {};
     const pending = vi.fn(() => new Promise<Response>((resolve) => (release = resolve)));
     vi.stubGlobal("fetch", pending);
     const { container } = render(<AvatarUploader email="ruslan@example.com" version={null} />);
     await pick(photoFile());
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: en.avatar.save }));
-    });
+    const save = screen.getByRole("button", { name: en.avatar.save });
+    const cancel = screen.getByRole("button", { name: en.avatar.cancel });
+    save.focus();
+    await act(async () => { fireEvent.click(save); });
     await waitFor(() => expect(screen.getByRole("button", { name: en.avatar.saving })).toBeTruthy());
     expect((container.querySelector("[data-testid=avatar-uploader]") as HTMLElement).getAttribute("aria-busy")).toBe("true");
-    expect((screen.getByRole("button", { name: en.avatar.saving }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: en.avatar.cancel }) as HTMLButtonElement).disabled).toBe(true);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(save);
     expect((screen.getByLabelText(en.avatar.zoom) as HTMLInputElement).disabled).toBe(true);
     // the image is re-encoded first (a file read in jsdom); the request is the last thing to be waited for
     await waitFor(() => expect(pending).toHaveBeenCalled());
+    await act(async () => {
+      fireEvent.click(cancel);
+      fireEvent.click(save);
+    });
+    expect(pending).toHaveBeenCalledTimes(1);
+    expect(viewport()).toBeTruthy();
     await act(async () => {
       release(new Response(JSON.stringify({ ok: true, version: VERSION }), { status: 200 }));
     });
@@ -472,15 +497,16 @@ describe("AvatarUploader: removing", () => {
     const fetchMock = okFetch({ ok: true });
     vi.stubGlobal("fetch", fetchMock);
     const { container } = render(<AvatarUploader email="ruslan@example.com" version={VERSION} />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: en.avatar.remove }));
-    });
+    const remove = screen.getByRole("button", { name: en.avatar.remove });
+    remove.focus();
+    await act(async () => { fireEvent.click(remove); });
     await waitFor(() => expect(h.refresh).toHaveBeenCalled());
     expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].method).toBe("DELETE");
     expect(h.update).toHaveBeenCalledWith({ data: { avatar_v: null } });
     expect(h.toast).toHaveBeenCalledWith(en.avatar.removed);
     expect(container.querySelector("img")).toBeNull();
     expect(screen.queryByRole("button", { name: en.avatar.remove })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: en.avatar.add }));
   });
 
   it("a failed removal shows a fixed message and keeps the photo", async () => {

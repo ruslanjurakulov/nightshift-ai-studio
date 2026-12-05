@@ -21,6 +21,9 @@ export interface VideoWithMetrics extends VideoRow {
   metrics: MetricsSnapshotRow | null;
 }
 
+const HELD_HEADING = "held-videos-heading";
+const LIBRARY_HEADING = "video-library-heading";
+
 /**
  * Nightshift Studio's Videos shelf (/{channel}/studio?shelf=videos): what /videos listed, unchanged —
  * the KPIs, the storyboards that wait for a person, the held runs and the uploaded library. /videos
@@ -37,13 +40,13 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
 
   const supabase = await createClient();
   let videos: VideoRow[] = [];
-  let held: VideoRow[] = [];
+  let held: VideoRow[] | null = null;
   let snapshots: MetricsSnapshotRow[] = [];
   // Runs stopped at "Storyboard ready" (0057). Null = the read failed.
   let storyboards: StoryboardView[] | null = [];
-  let dbError = false;
+  let metricsFailed = false;
   // The KPIs: a count is a number only when the read behind it worked.
-  let videosFailed = false;
+  let videosFailed = !supabase;
 
   if (supabase) {
     // The library is what reached YouTube; a held run (lib/heldVideos) has no
@@ -59,17 +62,14 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
       listWaitingStoryboards(supabase, scope),
     ]);
     storyboards = waiting;
-    if (vid.error) {
-      dbError = true;
-      videosFailed = true;
-    }
-    videos = (vid.data as VideoRow[]) ?? [];
+    videosFailed = Boolean(vid.error);
+    videos = videosFailed ? [] : ((vid.data as VideoRow[]) ?? []);
     // Without migration 0016 there is no held_at to order by; read the held
     // rows unordered rather than not at all.
     const heldRes = heldFirst.error
       ? await heldOnly(scopeQuery(supabase.from("videos").select("*"), scope)).limit(50)
       : heldFirst;
-    held = heldRes.error ? [] : ((heldRes.data as VideoRow[]) ?? []);
+    held = heldRes.error ? null : ((heldRes.data as VideoRow[]) ?? []);
 
     const ids = videos.map((v) => v.video_id);
     if (ids.length > 0) {
@@ -78,8 +78,8 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         .select("*")
         .in("video_id", ids)
         .order("snapshot_date", { ascending: false });
-      if (snap.error) dbError = true;
-      snapshots = (snap.data as MetricsSnapshotRow[]) ?? [];
+      metricsFailed = Boolean(snap.error);
+      snapshots = metricsFailed ? [] : ((snap.data as MetricsSnapshotRow[]) ?? []);
     }
   }
 
@@ -97,13 +97,14 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
 
   const totalViews = rows.reduce((sum, r) => sum + (r.metrics?.views ?? 0), 0);
   const hasAnyViews = rows.some((r) => r.metrics?.views != null);
+  const viewsUnknown = videosFailed || metricsFailed;
   const publishedToday = rows.filter((r) => isToday(r.published_at)).length;
 
   return (
     <div className="rhythm" data-studio-shelf="videos">
       {header && <PageHeader icon="videos" title={t.videos.title} subtitle={t.videos.subtitle} />}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3 [overflow-wrap:anywhere] sm:grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
         <StatCard
           label={t.videos.videosShown}
           value={videosFailed ? t.common.unknown : num(rows.length)}
@@ -112,9 +113,10 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         />
         <StatCard
           label={t.videos.totalViews}
-          value={dbError ? t.common.unknown : hasAnyViews ? num(totalViews) : t.common.na}
-          tone={dbError ? "idle" : "ok"}
-          sub={dbError ? t.common.couldNotRead : t.videos.acrossShown}
+          value={viewsUnknown ? t.common.unknown : hasAnyViews ? num(totalViews) : t.common.na}
+          // No video has a view count yet: neutral, not the colour of a good measurement.
+          tone={viewsUnknown ? "idle" : hasAnyViews ? "ok" : undefined}
+          sub={viewsUnknown ? t.common.couldNotRead : t.videos.acrossShown}
         />
         <StatCard
           label={t.videos.publishedToday}
@@ -158,49 +160,67 @@ export async function VideosShelf({ header = false }: { header?: boolean } = {})
         )
       )}
 
-      {held.length > 0 && (
-        <Panel title={t.held.title} right={<span className="t-label">{num(held.length)}</span>}>
-          <p className="px-4 pt-3 text-xs leading-relaxed text-[var(--color-muted)]">{t.held.note}</p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted)]">
-                  <th className="px-4 py-2 font-semibold">{t.videos.thTitle}</th>
-                  <th className="px-4 py-2 font-semibold">{t.videos.thTopic}</th>
-                  <th className="px-4 py-2 font-semibold">{t.held.thState}</th>
-                  <th className="px-4 py-2 font-semibold">{t.held.thHeld}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {held.map((v) => (
-                  <tr key={v.video_id} className="border-b border-[var(--color-border)]/50">
-                    <td className="px-4 py-2 text-[var(--color-fg)]">
-                      <Link href={path(`/videos/${v.video_id}`)} className="hover:text-[var(--color-primary)]">
-                        {v.title ?? v.topic ?? v.video_id}
-                      </Link>
-                      <span
-                        className="ml-2 rounded border px-1.5 py-0.5 align-middle text-xs font-semibold"
-                        style={{ borderColor: "var(--color-warn)", color: "var(--color-warn)" }}
-                      >
-                        {t.held.badge}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2 text-[var(--color-muted)]">{v.topic ?? t.common.na}</td>
-                    <td className="px-4 py-2 text-[var(--color-fg)]">{heldStateLabel(heldState(v), t.held, heldCause(v))}</td>
-                    <td className="px-4 py-2 tnum text-xs text-[var(--color-muted)]">
-                      {v.held_at ? relativeTime(v.held_at, locale) : t.common.na}
-                    </td>
+      <Panel
+        title={t.held.title}
+        titleFocusId={HELD_HEADING}
+        right={held !== null && <span className="t-label">{num(held.length)}</span>}
+      >
+        {held === null ? (
+          <ErrorState compact message={t.held.readFailed} retryFocusId={HELD_HEADING} />
+        ) : held.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-[var(--color-muted)]">{t.held.empty}</p>
+        ) : (
+          <>
+            <p className="px-4 pt-3 text-xs leading-relaxed text-[var(--color-muted)]">{t.held.note}</p>
+            <div
+              className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-primary)]"
+              role="region"
+              aria-labelledby={HELD_HEADING}
+              tabIndex={0}
+            >
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--color-border)] text-left text-xs text-[var(--color-muted)]">
+                    <th className="px-4 py-2 font-semibold">{t.videos.thTitle}</th>
+                    <th className="px-4 py-2 font-semibold">{t.videos.thTopic}</th>
+                    <th className="px-4 py-2 font-semibold">{t.held.thState}</th>
+                    <th className="px-4 py-2 font-semibold">{t.held.thHeld}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-      )}
+                </thead>
+                <tbody>
+                  {held.map((v) => (
+                    <tr key={v.video_id} className="border-b border-[var(--color-border)]/50">
+                      <td className="px-4 py-2 text-[var(--color-fg)]">
+                        <Link href={path(`/videos/${v.video_id}`)} className="hover:text-[var(--color-primary)]">
+                          {v.title ?? v.topic ?? v.video_id}
+                        </Link>
+                        <span
+                          className="ml-2 rounded border px-1.5 py-0.5 align-middle text-xs font-semibold"
+                          style={{ borderColor: "var(--color-warn)", color: "var(--color-warn)" }}
+                        >
+                          {t.held.badge}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-[var(--color-muted)]">{v.topic ?? t.common.na}</td>
+                      <td className="px-4 py-2 text-[var(--color-fg)]">{heldStateLabel(heldState(v), t.held, heldCause(v))}</td>
+                      <td className="px-4 py-2 tnum text-xs text-[var(--color-muted)]">
+                        {v.held_at ? relativeTime(v.held_at, locale) : t.common.na}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Panel>
 
-      <Panel title={t.videos.library}>
-        {dbError ? (
-          <ErrorState message={t.videos.readErr} />
+      <Panel title={t.videos.library} titleFocusId={LIBRARY_HEADING}>
+        {metricsFailed && (
+          <ErrorState compact message={t.videos.metricsReadErr} retryFocusId={LIBRARY_HEADING} />
+        )}
+        {videosFailed ? (
+          <ErrorState message={t.videos.readErr} retryFocusId={LIBRARY_HEADING} />
         ) : rows.length === 0 ? (
           <EmptyState>{t.videos.empty}</EmptyState>
         ) : (

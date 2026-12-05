@@ -21,7 +21,7 @@ export const KIND_ICONS: Record<NodeKind, LucideIcon> = {
 
 /**
  * A state lamp, the prototype's: a filled lamp for a real state, a ring for idle, a dashed ring for unknown, a breathing
- * violet lamp only while a job is actually working. The words are always beside it: never a colour alone.
+ * lamp only while a job is actually working. The words are always beside it: never a colour alone.
  */
 export function Lamp({ tone, live = false, label, className }: { tone: "ok" | "run" | "fail" | "warn" | "idle"; live?: boolean; label: string; className?: string }) {
   return (

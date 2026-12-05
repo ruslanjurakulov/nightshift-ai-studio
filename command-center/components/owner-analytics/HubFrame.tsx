@@ -1,18 +1,21 @@
 import "server-only";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { getDictionary } from "@/lib/i18n/server";
 import type { Dictionary } from "@/lib/i18n";
-import { headers } from "next/headers";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
 import { SecondFactorActions } from "@/components/auth/SecondFactorActions";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type ReadFailure } from "@/lib/server/owner-analytics";
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
 import { delta } from "@/lib/owner-analytics/period";
 import { fill, pct } from "@/lib/owner-analytics/format";
-import { PeriodPicker, PresentToggle, ExportButtons, RetryButton } from "./Controls";
+import { PeriodPicker, PresentToggle, ExportButtons } from "./Controls";
+import { ReportReadWarning, RestoreReportFocus } from "./ReportReadWarning";
 
+const REPORT_TITLE_ID = "oa-report-title";
 export type Section = "overview" | "revenue" | "users" | "usage" | "costs" | "runway" | "forecast" | "tax";
 const SECTIONS: Array<{ key: Section; path: string; label: keyof Dictionary["ownerAnalytics"] }> = [
   { key: "overview", path: "owner-analytics", label: "tabOverview" },
@@ -49,26 +52,19 @@ export async function hubContext(params: Params): Promise<{ access: Access; ctx:
   };
 }
 
-/**
- * What the page says when it shows no figures. A customer who types the URL learns nothing but "not available": no title, no
- * description of what the page holds (the same as the margin page).
- */
-/** The page the owner is on, for "sign in again and come back here". Only a path of ours: never a full URL. */
+/** The report the owner will return to after signing in again. */
 async function currentPath(): Promise<string> {
+  const request = await headers();
+  const report = request.get(PATH_HEADER);
+  if (report) return safeNextPath(report + (request.get(SEARCH_HEADER) ?? ""), report);
   const path = await getChannelPath();
   return path("owner-analytics");
 }
 
 /**
- * The exact page and period the owner is on (a section page, at /{channel}/owner-analytics/… or /owner/…/tools/…), so the code
- * page sends them back to it. The middleware sets both headers; the hub's root is the fallback. /login/verify validates `next`.
+ * What the page says when it shows no figures. A customer who types the URL learns nothing but "not available": no title, no
+ * description of what the page holds (the same as the margin page).
  */
-async function thisPage(): Promise<string> {
-  const h = await headers();
-  const path = h.get(PATH_HEADER);
-  return path ? `${path}${h.get(SEARCH_HEADER) ?? ""}` : await currentPath();
-}
-
 export async function HubState({ state, ctx }: { state: Access | ReadFailure; ctx: HubContext }) {
   const { d } = ctx;
   // 0107's gate is on and this session's code is missing or stale (0286): the owner is asked for the code, not told "no".
@@ -79,7 +75,7 @@ export async function HubState({ state, ctx }: { state: Access | ReadFailure; ct
         <div className="oa-card">
           <p className="oa-note">{d.needsSecondFactor}</p>
           <div className="oa-export">
-            <SecondFactorActions next={await thisPage()} verifyLabel={d.verifySecondFactor} linkClassName="oa-chip" />
+            <SecondFactorActions next={await currentPath()} verifyLabel={d.verifySecondFactor} linkClassName="oa-chip" />
           </div>
         </div>
       </div>
@@ -97,19 +93,18 @@ export async function HubState({ state, ctx }: { state: Access | ReadFailure; ct
           : d.forbidden;
   const showChrome = state === "missing" || state === "error" || state === "session" || state === "signed_out";
   return (
-    <div className="oa" role={state === "error" ? "alert" : undefined}>
-      {showChrome && <h1>{d.title}</h1>}
+    <div className="oa">
+      <RestoreReportFocus />
+      {showChrome && <h1 id={REPORT_TITLE_ID} tabIndex={-1}>{d.title}</h1>}
       <div className="oa-card">
-        <p className="oa-note">{text}</p>
-        {(state === "error" || state === "session" || state === "signed_out") && (
+        {state === "error"
+          ? <ReportReadWarning message={text} retryFocusId={REPORT_TITLE_ID} role="alert" />
+          : <p className="oa-note">{text}</p>}
+        {(state === "session" || state === "signed_out") && (
           <div className="oa-export">
-            {state === "error" ? (
-              <RetryButton label={d.retry} />
-            ) : (
-              <Link href={`/login?next=${encodeURIComponent(await currentPath())}`} className="oa-chip">
-                {d.signInAgain}
-              </Link>
-            )}
+            <Link href={`/login?next=${encodeURIComponent(await currentPath())}`} className="oa-chip">
+              {d.signInAgain}
+            </Link>
           </div>
         )}
       </div>
@@ -122,13 +117,14 @@ export async function HubFrame({ ctx, section, children }: { ctx: HubContext; se
   const path = await getChannelPath();
   return (
     <div className="oa">
+      {section !== "forecast" && <RestoreReportFocus />}
       <div className="oa-head">
         <div>
-          <h1>{d.title}</h1>
+          <h1 id={REPORT_TITLE_ID} tabIndex={-1}>{d.title}</h1>
           <p className="oa-note">{d.subtitle}</p>
         </div>
         <div className="oa-picker">
-          <ExportButtons what="report.full" query={ctx.query} reauthMinutes={EXPORT_REAUTH_MINUTES} title={d.reportFull} formats={["pdf", "xlsx"]} label={d.reportFull} />
+          <ExportButtons what="report.full" query={ctx.query} present={ctx.present} reauthMinutes={EXPORT_REAUTH_MINUTES} title={d.reportFull} formats={["pdf", "xlsx"]} label={d.reportFull} />
           <PresentToggle on={ctx.present} />
         </div>
       </div>
@@ -231,20 +227,22 @@ export function CardHead({
   ctx,
   note,
   formats,
+  headingId,
 }: {
   title: string;
   what?: string;
   ctx: HubContext;
   note?: string;
   formats?: Array<"csv" | "xlsx" | "pdf">;
+  headingId?: string;
 }) {
   return (
     <div className="oa-card-head">
       <div>
-        <h2>{title}</h2>
+        <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>{title}</h2>
         {note && <p className="oa-note">{note}</p>}
       </div>
-      {what && <ExportButtons what={what} query={ctx.query} reauthMinutes={EXPORT_REAUTH_MINUTES} title={title} formats={formats} />}
+      {what && <ExportButtons what={what} query={ctx.query} present={ctx.present} reauthMinutes={EXPORT_REAUTH_MINUTES} title={title} formats={formats} />}
     </div>
   );
 }

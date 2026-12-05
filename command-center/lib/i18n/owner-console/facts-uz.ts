@@ -2,6 +2,7 @@ import type { ownerFactsEn } from "./facts-en";
 
 /** Ega konsolining ega faktlari asosidagi sahifalari. Matn manbai — ./facts-en.ts. */
 export const ownerFactsUz: typeof ownerFactsEn = {
+  tableScrollHint: "Qolgan ustunlar uchun yon tomonga suring.",
   tag: { measured: "oʻlchangan", estimated: "taxminiy", unknown: "nomaʼlum" },
   why: {
     migration: "Hali qoʻllanmagan maʼlumotlar bazasi migratsiyasi kerak.",
@@ -22,6 +23,7 @@ export const ownerFactsUz: typeof ownerFactsEn = {
   verify: "Tasdiqlash",
   retry: "Qayta urinish",
   moreTools: "Batafsil",
+  openingTool: "Sahifa ochilmoqda…",
   none: "—",
   kpi: {
     signups7d: "Roʻyxatdan oʻtish, 7 kun",

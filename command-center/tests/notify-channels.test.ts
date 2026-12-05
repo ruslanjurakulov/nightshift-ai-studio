@@ -29,6 +29,7 @@ const ORIGIN = "https://app.example.test";
 const h = {
   user: { id: "u-me" } as { id: string } | null,
   rpc: vi.fn<(name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>(async () => ({ data: null, error: null })),
+  list: vi.fn<() => Promise<{ data: unknown; error: unknown }>>(),
   rate: "ok" as "ok" | "limited" | "unavailable",
   audit: vi.fn(),
 };
@@ -37,7 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({
   getUser: async () => h.user,
   createClient: async () => ({
     rpc: (name: string, args?: Record<string, unknown>) => h.rpc(name, args),
-    from: () => ({ select: () => ({ order: async () => ({ data: [], error: null }) }) }),
+    from: () => ({ select: () => ({ order: () => h.list() }) }),
   }),
 }));
 vi.mock("@/lib/server/audit", () => ({ logAudit: (...a: unknown[]) => h.audit(...a) }));
@@ -63,6 +64,8 @@ beforeEach(() => {
   h.rate = "ok";
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({ data: null, error: null });
+  h.list.mockReset();
+  h.list.mockResolvedValue({ data: [], error: null });
   h.audit.mockReset();
   process.env.TELEGRAM_CUSTOMER_BOT_USERNAME = BOT;
 });
@@ -111,6 +114,33 @@ describe("what the page reads", () => {
     expect(got.map((p) => p.event)).toEqual([...NOTIFICATION_KINDS]);
     expect(got.filter((p) => p.enabled).map((p) => p.event)).toEqual(["credits_low"]);
     expect(CHANNEL_EVENTS).toEqual(NOTIFICATION_KINDS);
+  });
+});
+
+describe("GET /api/notifications/telegram", () => {
+  it("returns a successful empty chat list when both reads succeed", async () => {
+    h.rpc.mockResolvedValueOnce({ data: [], error: null });
+    const response = await link.GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ configured: true, channels: [], preferences: parsePreferences([]) });
+  });
+
+  it("keeps an absent table in the unconfigured state", async () => {
+    h.list.mockResolvedValueOnce({ data: null, error: { code: "PGRST205" } });
+    const response = await link.GET();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ configured: false, channels: [] });
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(["chats", "preferences"])("reports a temporary %s read failure without fallback values", async (source) => {
+    const failure = { data: null, error: { code: "XX000", message: "private database error" } };
+    if (source === "chats") h.list.mockResolvedValueOnce(failure);
+    else h.rpc.mockResolvedValueOnce(failure);
+    const response = await link.GET();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "failed" });
   });
 });
 

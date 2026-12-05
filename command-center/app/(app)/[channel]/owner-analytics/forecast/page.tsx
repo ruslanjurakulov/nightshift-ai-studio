@@ -5,6 +5,7 @@ import { HISTORY_FROM } from "@/lib/owner-analytics/kpis";
 import { baseline } from "@/lib/owner-analytics/forecast";
 import { applyScope, mrrAt } from "@/lib/owner-analytics/money";
 import { tashkentDay, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
+import { costReadNotice } from "@/lib/owner-analytics/costs";
 import "../owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -48,10 +49,8 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
   const base = baseline(people, sales, now, spendRows, costs.ok ? costs.data : null);
   const notes: string[] = [d.forecastFromToday];
   if (money.truncated || peopleRead.truncated || (spend.ok && spend.truncated)) notes.push(d.truncated);
-  if (!spend.ok || !costs.ok) {
-    const missing = (!spend.ok && spend.reason === "missing") || (!costs.ok && costs.reason === "missing");
-    notes.push(missing ? d.costsNotEnabled : d.costsReadFailed);
-  }
+  // 0184 not applied names the migration (no retry: it would fail the same way); a real failure keeps read-failed + retry.
+  const costNotice = costReadNotice([spend, costs].flatMap((r) => (r.ok ? [] : [r.reason])));
 
   // Measured MRR at the end of each of the last twelve Tashkent months (and today). A month whose MRR is incomplete (an
   // amount missing, another currency, a refund of unknown size) is left as a gap rather than drawn as a measurement.
@@ -78,7 +77,18 @@ export default async function OwnerAnalyticsForecast({ searchParams }: { searchP
           {n}
         </p>
       ))}
-      <Forecast baseline={base} history={history} />
+      <Forecast
+        baseline={base}
+        history={history}
+        headingId="oa-forecast-title"
+        costWarning={
+          costNotice === null
+            ? undefined
+            : costNotice.kind === "not_enabled"
+              ? { message: d.costsNotEnabled, retryable: false }
+              : { message: d.costsReadFailed, retryable: costNotice.retryable }
+        }
+      />
     </HubFrame>
   );
 }

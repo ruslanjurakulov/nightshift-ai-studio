@@ -41,11 +41,16 @@ describe("the canvas's docks never cover what is not theirs", () => {
       const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
       return (hi + 0.05) / (lo + 0.05);
     };
-    const dark = css.match(/--edge:\s*(#[0-9a-f]{6});/i)![1];
-    const light = [...css.matchAll(/--edge:\s*(#[0-9a-f]{6});/gi)].map((m) => m[1]).find((v) => v !== dark)!;
-    // The canvas's own grounds and key surfaces, and the near-black ground the owner chose (S5, #904).
-    for (const g of ["#050811", "#0a0f1c", "#121b2e", "#0a0b0e", "#0f1115", "#15181d", "#1e2229"]) expect(ratio(dark, g), g).toBeGreaterThanOrEqual(3);
-    for (const g of ["#e9f0fa", "#ffffff", "#e8eff9", "#f3f7fd"]) expect(ratio(light, g), g).toBeGreaterThanOrEqual(3);
+    // Since the mono decision (4 Dec 2026) the canvas's grounds are the app's, so its edge is the app's control edge,
+    // --ds-border-strong, in every theme; the 3:1 it must keep is checked on the mono grounds and key surfaces.
+    expect([...css.matchAll(/--edge:\s*([^;]+);/g)].map((m) => m[1]).every((v) => v === "var(--ds-border-strong)")).toBe(true);
+    const tokens = readFileSync(path.join(process.cwd(), "app/tokens.css"), "utf8");
+    const strong = [...tokens.matchAll(/--ds-border-strong:\s*(#[0-9a-f]{6});/gi)].map((m) => m[1]);
+    // The base blocks' three, then the mono layer's light and its two dark.
+    const [light, dark] = [strong[3], strong[4]];
+    expect([light, dark]).toEqual(["#767680", "#7c7c80"]);
+    for (const g of ["#000000", "#1c1c1e", "#2c2c2e"]) expect(ratio(dark, g), g).toBeGreaterThanOrEqual(3);
+    for (const g of ["#f2f2f7", "#ffffff", "#e5e5ea"]) expect(ratio(light, g), g).toBeGreaterThanOrEqual(3);
     expect(css).toMatch(/\.cv-kbtn \{ border-color: var\(--edge\); \}/);
     expect(css).toMatch(/\.cv-deck,\n\.cv-flow-dock \{ border-color: var\(--edge\); \}/);
   });
@@ -77,7 +82,8 @@ describe("the canvas's docks never cover what is not theirs", () => {
         expect(declaration, match[1]).toContain("var(--ds-focus)");
       }
     }
-    expect(block(":is(.cv-root, .cv-tok) :focus-visible")).toContain("outline: 2px solid var(--ds-focus)");
+    // 3px, the system's ring width (it was 2px here, thinner than every other ring in the app).
+    expect(block(":is(.cv-root, .cv-tok) :focus-visible")).toContain("outline: 3px solid var(--ds-focus)");
     const panel = readCss("components/brain/nightshift-ai-panel.css");
     expect(panel).toMatch(/\.ns-ai-dock :is\(\.chat-shell, \.chat-frame\) \{\s*--chat-focus: var\(--ds-focus\);/);
     expect(panel).toMatch(/\.chat-meter-link:focus-visible \{ outline: 2px solid var\(--chat-focus\)/);

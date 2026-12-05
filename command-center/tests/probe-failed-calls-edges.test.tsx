@@ -174,7 +174,7 @@ describe("runway models table rendered with the page's formatters, ru and uz", (
     const x = data();
     x.studioRows = [...x.studioRows, ...Array.from({ length: 1234 }, () => failed(1))];
     const table = runwayModelsTable(d, [runway(x, "minimax")], NOW);
-    const html = renderToStaticMarkup(<DataTable table={table} id="t" unknownText={d.unknown} emptyText={d.runwayNoModels} format={formats(loc)} />);
+    const html = renderToStaticMarkup(<DataTable table={table} id="t" label="t" unknownText={d.unknown} emptyText={d.runwayNoModels} format={formats(loc)} />);
     const all = cells(html);
     const width = table.columns.length;
     const row = all.slice(width, 2 * width);
@@ -191,7 +191,7 @@ describe("runway models table rendered with the page's formatters, ru and uz", (
   it.each(["en", "ru", "uz"] as const)("%s: an unread Studio table prints the unknown word in the failed-call cell, never 0", (loc) => {
     const d = dicts[loc];
     const table = runwayModelsTable(d, [runway(data({ studioRows: [], studioUnread: true }), "minimax")], NOW);
-    const html = renderToStaticMarkup(<DataTable table={table} id="t" unknownText={d.unknown} format={formats(loc)} />);
+    const html = renderToStaticMarkup(<DataTable table={table} id="t" label="t" unknownText={d.unknown} format={formats(loc)} />);
     const row = cells(html).slice(table.columns.length, 2 * table.columns.length);
     expect(row[table.columns.indexOf(d.runwayFailedCalls7d)]).toBe(d.unknown);
   });
@@ -202,7 +202,7 @@ describe("runway models table rendered with the page's formatters, ru and uz", (
     expect(rows.filter((r) => r.id === "minimax")).toEqual([]);
     const table = runwayModelsTable(d, rows.filter((r) => r.id === "minimax"), NOW);
     expect(table.rows).toEqual([]);
-    const html = renderToStaticMarkup(<DataTable table={table} id="t" unknownText={d.unknown} emptyText={d.runwayNoModels} format={formats(loc)} />);
+    const html = renderToStaticMarkup(<DataTable table={table} id="t" label="t" unknownText={d.unknown} emptyText={d.runwayNoModels} format={formats(loc)} />);
     expect(html).toContain(d.runwayNoModels.replace(/'/g, "&#x27;").replace(/&(?!#)/g, "&amp;"));
     expect(html).not.toContain("<table");
   });

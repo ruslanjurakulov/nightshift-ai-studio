@@ -101,6 +101,7 @@ describe("Regenerate scene is not offered for a run with no cut", () => {
 describe("the review panel for such a run", () => {
   it("says it was held before the video was made, not that a preview was lost", () => {
     panel();
+    expect(screen.getByRole("heading", { name: HELD.title, level: 1 })).toBeTruthy();
     expect(screen.getByText(dictionaries.en.review.previewBeforeRender)).toBeTruthy();
     expect(screen.queryByText(dictionaries.en.review.previewMissing)).toBeNull();
   });

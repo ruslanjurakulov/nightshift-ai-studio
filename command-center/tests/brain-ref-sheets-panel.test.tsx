@@ -102,7 +102,9 @@ describe("the character sheets panel", () => {
     expect(await screen.findByText(en.status.making)).toBeTruthy();
     expect(screen.getByText(en.status.failed)).toBeTruthy();
     expect(screen.getByText(en.status.approved)).toBeTruthy();
-    expect(await screen.findByAltText("Front view of Mira (adult)")).toBeTruthy();
+    const picture = await screen.findByAltText("Front view of Mira (adult)");
+    expect(screen.queryByRole("button", { name: en.approve })).toBeNull();
+    fireEvent.load(picture);
     // Progress for a screen reader.
     expect(screen.getByText("2 of 9 pictures made")).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.retry })); });
@@ -227,7 +229,12 @@ describe("the character sheets panel", () => {
     expect(screen.queryByRole("button", { name: en.approve })).toBeNull();
     mediaOk = true;
     fireEvent.click(screen.getByRole("button", { name: en.reloadImage }));
+    const picture = await screen.findByRole("img");
+    expect(screen.queryByRole("button", { name: en.approve })).toBeNull();
+    fireEvent.load(picture);
     expect(await screen.findByRole("button", { name: en.approve })).toBeTruthy();
+    fireEvent.error(picture);
+    expect(screen.queryByRole("button", { name: en.approve })).toBeNull();
   });
 
   it("taps a picture to show it larger", async () => {

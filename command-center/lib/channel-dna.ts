@@ -92,7 +92,7 @@ export function languageValue(code: DnaLanguage): string {
   return HOME_LANGUAGES.find((l) => l.id === code)?.value ?? "English";
 }
 
-/** The language's own name ("O'zbek"), the same in every locale. */
+/** The language's own name ("Oʻzbek"), the same in every locale. */
 export function languageLabel(code: DnaLanguage): string {
   return HOME_LANGUAGES.find((l) => l.id === code)?.label ?? code;
 }

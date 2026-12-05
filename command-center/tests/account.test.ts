@@ -193,6 +193,15 @@ describe("appRedirect", () => {
     );
   });
 
+  it("allows the member results report under operator analytics and canonicalizes its channel", () => {
+    const opts = { ...base, operator: false, honestSlug: "chronos", selection: "default" };
+    expect(appRedirect({ ...opts, path: "/chronos/analytics/results" })).toBeNull();
+    expect(appRedirect({ ...opts, path: "/default/analytics/results", search: "?example=1" })).toBe("/chronos/analytics/results?example=1");
+    for (const path of ["/chronos/analytics", "/chronos/analytics/results/extra"]) {
+      expect(appRedirect({ ...opts, path })).toBe("/chronos/home");
+    }
+  });
+
   it("keeps Getting Started away from a customer everywhere, and sends its URL to Home; the operator keeps it", () => {
     // Not a customer section, rail entry, tab or sidebar row...
     expect(CUSTOMER_NAV_KEYS).not.toContain("onboarding");
@@ -309,6 +318,17 @@ describe("credits spent", () => {
 });
 
 describe("coerceAccountSummary", () => {
+  it("keeps an explicit connection read failure and accepts older response shapes", () => {
+    expect(coerceAccountSummary({ socialAccountsUnavailable: true })?.socialAccountsUnavailable).toBe(true);
+    expect(coerceAccountSummary({ socialAccountsUnavailable: "true" })?.socialAccountsUnavailable).toBeUndefined();
+    expect(coerceAccountSummary({ unavailableYoutubeChannelIds: ["c1", 1, ""] })?.unavailableYoutubeChannelIds).toEqual(["c1"]);
+    expect(coerceAccountSummary({ unavailableYoutubeChannelIds: "c1" })?.unavailableYoutubeChannelIds).toBeUndefined();
+    expect(coerceAccountSummary({ accounts: [] })?.socialAccountsUnavailable).toBeUndefined();
+    expect(coerceAccountSummary({ accounts: [] })?.unavailableYoutubeChannelIds).toBeUndefined();
+    expect(coerceAccountSummary({ youtubeUnavailable: true })?.youtubeUnavailable).toBe(true);
+    expect(coerceAccountSummary({ youtubeUnavailable: "true" })?.youtubeUnavailable).toBeUndefined();
+  });
+
   it("keeps real values and turns anything malformed into unknown / —", () => {
     const s = coerceAccountSummary({
       email: "a@b.co",
