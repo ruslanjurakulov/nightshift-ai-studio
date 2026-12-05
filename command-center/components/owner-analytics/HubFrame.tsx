@@ -6,6 +6,7 @@ import { getDictionary } from "@/lib/i18n/server";
 import type { Dictionary } from "@/lib/i18n";
 import { getChannelPath } from "@/lib/channels-path-server";
 import { PATH_HEADER, SEARCH_HEADER } from "@/lib/channels";
+import { SecondFactorActions } from "@/components/auth/SecondFactorActions";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { EXPORT_REAUTH_MINUTES, ownerAccess, presentMode, type Access, type ReadFailure } from "@/lib/server/owner-analytics";
 import { parseSelection, selectionQuery, tashkentDay, type PeriodSelection } from "@/lib/owner-analytics/period";
@@ -51,10 +52,6 @@ export async function hubContext(params: Params): Promise<{ access: Access; ctx:
   };
 }
 
-/**
- * What the page says when it shows no figures. A customer who types the URL learns nothing but "not available": no title, no
- * description of what the page holds (the same as the margin page).
- */
 /** The report the owner will return to after signing in again. */
 async function currentPath(): Promise<string> {
   const request = await headers();
@@ -64,8 +61,26 @@ async function currentPath(): Promise<string> {
   return path("owner-analytics");
 }
 
+/**
+ * What the page says when it shows no figures. A customer who types the URL learns nothing but "not available": no title, no
+ * description of what the page holds (the same as the margin page).
+ */
 export async function HubState({ state, ctx }: { state: Access | ReadFailure; ctx: HubContext }) {
   const { d } = ctx;
+  // 0107's gate is on and this session's code is missing or stale (0286): the owner is asked for the code, not told "no".
+  if (state === "second_factor") {
+    return (
+      <div className="oa" role="alert">
+        <h1>{d.title}</h1>
+        <div className="oa-card">
+          <p className="oa-note">{d.needsSecondFactor}</p>
+          <div className="oa-export">
+            <SecondFactorActions next={await currentPath()} verifyLabel={d.verifySecondFactor} linkClassName="oa-chip" />
+          </div>
+        </div>
+      </div>
+    );
+  }
   const text =
     state === "missing"
       ? d.notEnabled

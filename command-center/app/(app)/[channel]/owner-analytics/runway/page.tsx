@@ -32,6 +32,8 @@ export default async function OwnerAnalyticsRunway({ searchParams }: { searchPar
   const nowMs = ctx.now.getTime();
   const data = await readRunway(nowMs);
   if (!data) return <HubState state="not_configured" ctx={ctx} />;
+  // 0286: 0184's job counts refused for the code. The balances still read, but a runway without them is not the measurement.
+  if (data.activitySecondFactor) return <HubState state="second_factor" ctx={ctx} />;
   const rows = providerRunways(data);
   const money$ = (n: number) => usd(n, locale);
   const days = (n: number) => num(n, locale, 1);
