@@ -710,6 +710,8 @@ def test_applying_the_migration_twice_keeps_links_settings_and_rewards(conn):
         sec_db.take_off_0167(conn)
         sec_db.apply_files(_dsn(conn), [sec_db.MIGRATION_0165])
         sec_db.put_back_0167(conn)
+        # 0289 gates set_friend_invite_settings on 0092's body: the replay put 0092's back, so 0289 goes back on too.
+        sec_db.apply_files(_dsn(conn), [sec_db.MIGRATION_0289])
         with as_superuser(conn, commit=False) as s:
             after = s.rows("select (select count(*) from public.friend_invite_links), "
                            "(select count(*) from public.friend_invite_joins), "

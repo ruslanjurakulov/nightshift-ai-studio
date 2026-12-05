@@ -12,7 +12,9 @@ import { priceTypedFigure } from "@/lib/confirm-tier";
 import { postOperator } from "@/lib/operator-post";
 import { DATED_PRICE_SQLSTATE, priceBigChange, ratioText, REASON_MAX } from "@/lib/owner-rpc";
 import { ownerFailureText } from "@/lib/owner-rpc-text";
-import { useConfirm } from "@/components/feedback/ConfirmDialog";
+import { CONFIRM_DISMISS, useConfirm } from "@/components/feedback/ConfirmDialog";
+import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
+import { refusedForSecondFactor } from "@/lib/second-factor-write";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { relativeTime } from "@/lib/format";
 import { formatSignificant } from "@/lib/number-format";
@@ -84,6 +86,9 @@ export function CreditPricesEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  // 0289: with 0107's gate on, the table's policies refuse a password-only or stale session. A refused upsert is 42501 and a
+  // refused delete touches no row, and neither says why, so admin_aal_ok() is asked once after such a refusal.
+  const [secondFactor, setSecondFactor] = useState(false);
   const { confirm, dialog } = useConfirm();
   const toast = useToast();
   const formRef = useRef<HTMLDivElement>(null);
@@ -106,6 +111,7 @@ export function CreditPricesEditor({
     if (!supabase) return;
     setBusy(true);
     setError(null);
+    setSecondFactor(false);
     const old = prices.find((p) => p.unit === row.unit) ?? null;
     const next = { unit: row.unit, creditsPerUnit: row.credits_per_unit, margin: row.margin };
     const name = nameOf(row.unit);
@@ -129,6 +135,10 @@ export function CreditPricesEditor({
       run: async () => {
         const { error: e, status } = await supabase.from("credit_prices").upsert(row, { onConflict: "unit" });
         if (e?.code === DATED_PRICE_SQLSTATE) return t.ownerRpc.err.dated_price_scheduled;
+        if (e?.code === "42501" && (await refusedForSecondFactor(supabase))) {
+          setSecondFactor(true);
+          return CONFIRM_DISMISS;
+        }
         return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
       },
     });
@@ -147,6 +157,7 @@ export function CreditPricesEditor({
     if (!supabase) return;
     setBusy(true);
     setError(null);
+    setSecondFactor(false);
     const name = nameOf(p.unit);
     const removed = await confirm({
       title: fmt(t.ownerSafety.priceDeleteTitle, { name }),
@@ -159,8 +170,14 @@ export function CreditPricesEditor({
       ],
       successMessage: fmt(t.ownerSafety.priceDeleted, { name }),
       run: async () => {
-        const { error: e, status } = await supabase.from("credit_prices").delete().eq("unit", p.unit);
-        return e ? operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError) : true;
+        const { data: gone, error: e, status } = await supabase.from("credit_prices").delete().eq("unit", p.unit).select("unit");
+        if (e) return operatorFailureText(t, { kind: supabaseFailureKind(e, status), data: {} }, t.ownerTruth.serverError);
+        // No row deleted: the price may already be gone (as before, that is done), or the policy refused this session.
+        if ((gone ?? []).length === 0 && (await refusedForSecondFactor(supabase))) {
+          setSecondFactor(true);
+          return CONFIRM_DISMISS;
+        }
+        return true;
       },
     });
     setBusy(false);
@@ -508,6 +525,7 @@ export function CreditPricesEditor({
       ) : (
         <p className="text-xs text-[var(--color-muted)]">{t.credits.readOnlyPrices}</p>
       )}
+      {secondFactor && <SecondFactorNotice />}
       {error && (
         <p className="text-xs text-[var(--color-fail)]" aria-live="polite">
           {error}

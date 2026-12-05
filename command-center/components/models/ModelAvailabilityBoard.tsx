@@ -2,6 +2,7 @@
 
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
+import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
 import { useId, useOptimistic, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -94,6 +95,8 @@ export function useAvailabilityChange(model: AdminModel) {
   const [availability, setOptimisticAvailability] = useOptimistic(model.availability);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 0289: the database (or the app's own gate) wants a fresh authenticator code for this change; shown with its way out.
+  const [secondFactor, setSecondFactor] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const refresh = () => startRefresh(() => router.refresh());
 
@@ -124,9 +127,14 @@ export function useAvailabilityChange(model: AdminModel) {
     inFlight.current = true;
     setBusy(true);
     setError(null);
+    setSecondFactor(false);
     const out = await postOperator("/api/models/availability", { id: model.id, availability: to });
     inFlight.current = false;
     setBusy(false);
+    if (!out.ok && out.kind === "mfa") {
+      setSecondFactor(true);
+      return;
+    }
     if (!out.ok) {
       // A session that ended, a missing second step or no connection say so; the route's own refusals keep their words.
       const msg =
@@ -144,13 +152,13 @@ export function useAvailabilityChange(model: AdminModel) {
     });
   }
 
-  return { availability, busy, refreshing, error, change, label, refresh };
+  return { availability, busy, refreshing, error, secondFactor, change, label, refresh };
 }
 
 /** The four-way availability switch with its busy legend and error line; beta and GA stay disabled while a blocker stands. */
 export function AvailabilityField({ model, change }: { model: AdminModel; change: ReturnType<typeof useAvailabilityChange> }) {
   const { t } = useI18n();
-  const { availability, busy, refreshing, error, label } = change;
+  const { availability, busy, refreshing, error, secondFactor, label } = change;
   return (
     <>
       <fieldset className="flex flex-col gap-2" disabled={busy || refreshing}>
@@ -165,6 +173,7 @@ export function AvailabilityField({ model, change }: { model: AdminModel; change
         />
       </fieldset>
 
+      {secondFactor && <SecondFactorNotice />}
       {error && (
         <p className="g2-fail" aria-live="polite">
           {error}

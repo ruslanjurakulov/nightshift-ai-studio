@@ -9,6 +9,9 @@ export const ownerTruthEn = {
   sessionEnded: "Your session ended, so nothing was changed. Sign in again, then repeat this.",
   signInAgain: "Sign in again",
   mfaRequired: "Enter your authenticator code first (sign in again to be asked), then repeat this. Nothing was changed.",
+  // 0289: the database refused a money, price or credential write for want of a fresh second factor (NS401).
+  secondFactorNeeded: "This change needs your authenticator code. Nothing was changed: enter the code, then repeat it.",
+  secondFactorVerify: "Enter the code",
   forbidden: "This account is not allowed to do that. Nothing was changed.",
   serverError: "The server could not do it. Try again in a minute.",
   notRecorded: "The server did not save it. Try again.",

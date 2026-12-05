@@ -192,6 +192,8 @@ def test_the_migration_is_pinned_and_the_rollback_round_trips(conn, sc):
         assert su.value("select to_regprocedure(%s)", [sig]) is None
         assert su.value("select pg_get_functiondef('public.store_channel_token(text,text,jsonb)'::regprocedure)") == customer
         su.conn.execute(body)                      # replays
-        su.conn.execute(text)                      # and the migration re-applies to the same shape
+        su.conn.execute(text)                      # and the migration re-applies
+        # 0289 gates this body on 0115's (the second factor): the chain's end state is 0115 then 0289.
+        su.conn.execute(sec_db.MIGRATION_0289.read_text(encoding="utf-8"))
         assert (su.value("select pg_get_functiondef(%s::regprocedure)", [sig]), su.value("select proacl::text from pg_proc where oid = %s::regprocedure", [sig])) == before
         su.conn.execute(text)                      # idempotent

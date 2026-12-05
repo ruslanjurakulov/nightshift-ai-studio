@@ -7,7 +7,8 @@ import { fmt } from "@/lib/i18n";
 import { planTopups } from "@/lib/topup-plan";
 import { formatUsdAmount } from "@/lib/number-format";
 import { ownerDateFull } from "@/lib/owner-time";
-import { useConfirm } from "@/components/feedback/ConfirmDialog";
+import { CONFIRM_DISMISS, useConfirm } from "@/components/feedback/ConfirmDialog";
+import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { postOperator } from "@/lib/operator-post";
 import { operatorFailureText } from "@/lib/setup-errors";
@@ -80,24 +81,29 @@ export function PayPanel({ p, suggested, onDone }: { p: ProviderView; suggested:
   const [recorded, setRecorded] = useState<number | null>(null);
   const [cardSaved, setCardSaved] = useState(p.cardSaved);
   const [autoRecharge, setAutoRecharge] = useState(p.autoRecharge);
+  // A write the database (0289) or the app refused for want of a fresh authenticator code: shown with its way out.
+  const [secondFactor, setSecondFactor] = useState(false);
   const value = Number(amount);
   const valid = Number.isFinite(value) && value > 0 && value <= 10000;
   const already = recorded !== null && recorded === value;
 
   async function toggle(flag: "card_saved_on_provider" | "auto_recharge_on_provider", next: boolean) {
+    setSecondFactor(false);
     if (flag === "card_saved_on_provider") setCardSaved(next);
     else setAutoRecharge(next);
     const out = await saveSetting(p.id, { [flag]: next });
     if (!out.ok) {
       if (flag === "card_saved_on_provider") setCardSaved(!next);
       else setAutoRecharge(!next);
-      toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: p.name });
+      if (out.kind === "mfa") setSecondFactor(true);
+      else toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: p.name });
     }
   }
 
   async function record() {
     if (!valid || lock.current || already) return;
     lock.current = true;
+    setSecondFactor(false);
     setState("busy");
     const shown = formatUsdAmount(value, locale, 2, 2);
     const ok = await confirm({
@@ -114,6 +120,10 @@ export function PayPanel({ p, suggested, onDone }: { p: ProviderView; suggested:
       successMessage: fmt(t.ownerSafety.topupDone, { amount: shown, provider: p.name }),
       run: async () => {
         const out = await recordTopup(p.id, value);
+        if (!out.ok && out.kind === "mfa") {
+          setSecondFactor(true);
+          return CONFIRM_DISMISS;
+        }
         return out.ok ? true : operatorFailureText(t, out, t.ownerSafety.topupFailed, true);
       },
     });
@@ -180,6 +190,7 @@ export function PayPanel({ p, suggested, onDone }: { p: ProviderView; suggested:
         </label>
         <p className="g5-note">{t.billing.autoRechargeHint}</p>
       </div>
+      {secondFactor && <SecondFactorNotice />}
     </div>
   );
 }
@@ -205,6 +216,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
   const [walk, setWalk] = useState<{ id: string; name: string; payUrl: string | null; amount: number }[]>([]);
   const [paidCount, setPaidCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [secondFactor, setSecondFactor] = useState(false);
 
   const capValue = cap.trim() === "" ? null : Number(cap);
   const chosen = useMemo(() => providers.filter((p) => selected.has(p.id)), [providers, selected]);
@@ -249,7 +261,8 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
           save.confirmed = desired;
         } else if (save.desired === desired) {
           setIn(id, save.confirmed);
-          toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: providers.find((p) => p.id === id)?.name });
+          if (out.kind === "mfa") setSecondFactor(true);
+          else toast.error(operatorFailureText(t, out, t.ownerSafety.settingFailed), { title: providers.find((p) => p.id === id)?.name });
         }
       } while (save.desired !== desired);
     } finally {
@@ -262,6 +275,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
     const item = walk[step];
     if (!item) return;
     lock.current = true;
+    setSecondFactor(false);
     setBusy(true);
     const shown = formatUsdAmount(item.amount, locale, 2, 2);
     const ok = await confirm({
@@ -278,6 +292,10 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
       successMessage: fmt(t.ownerSafety.topupDone, { amount: shown, provider: item.name }),
       run: async () => {
         const out = await recordTopup(item.id, item.amount);
+        if (!out.ok && out.kind === "mfa") {
+          setSecondFactor(true);
+          return CONFIRM_DISMISS;
+        }
         return out.ok ? true : operatorFailureText(t, out, t.ownerSafety.topupFailed, true);
       },
     });
@@ -439,6 +457,7 @@ export function BulkPay({ providers, onDone }: { providers: ProviderView[]; onDo
           </button>
         </div>
       )}
+      {secondFactor && <SecondFactorNotice />}
     </section>
   );
 }

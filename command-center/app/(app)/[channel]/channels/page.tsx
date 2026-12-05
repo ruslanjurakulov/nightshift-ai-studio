@@ -25,6 +25,7 @@ import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
 import { YOUTUBE_OAUTH_SCOPES, isGoogleOAuthConfigured } from "@/lib/server/google-oauth";
 import { latestLiveVerdicts, operatorYoutubeState, parseVaultResult } from "@/lib/channel-tokens";
+import { SecondFactorActions } from "@/components/auth/SecondFactorActions";
 import { fetchSocialAccounts } from "@/lib/server/social-accounts";
 import { socialConnectOpen } from "@/lib/server/social-oauth";
 import { isSocialPlatform, parseSocialResult } from "@/lib/social-accounts";
@@ -171,6 +172,9 @@ export default async function ChannelsPage({
         <p className={ytResult === "connected" ? "g2-ok" : "g2-warn"} role="status">
           {t.channelTokens.results[ytResult]}
         </p>
+      )}
+      {ytResult === "mfa_required" && (
+        <SecondFactorActions next={path("/channels")} verifyLabel={t.ownerTruth.secondFactorVerify} linkClassName="btn-quiet text-sm" />
       )}
 
       {metricsReadFailed && <ErrorState compact message={t.channels.metricsReadFailed} retryFocusId="main" />}

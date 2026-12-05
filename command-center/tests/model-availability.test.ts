@@ -51,12 +51,15 @@ const state: {
 };
 
 const rpcCalls: { fn: string; args: unknown }[] = [];
+// 0289: what admin_aal_ok() answers (false = this session fails 0107's second-factor gate).
+const aalOk = { value: true };
 const updates: { table: string; values: unknown; eq: [string, unknown] | null; select: string | null }[] = [];
 
 const fakeClient = {
   rpc: async (fn: string, args?: unknown) => {
     rpcCalls.push({ fn, args });
     if (fn === "is_platform_admin") return { data: state.platformAdmin, error: null };
+    if (fn === "admin_aal_ok") return { data: aalOk.value, error: null };
     if (fn === "model_registry_admin") {
       // The database's own check, as 0035 writes it.
       if (!state.platformAdmin) return { data: null, error: { code: "42501", message: "platform admin only" } };
@@ -135,6 +138,7 @@ beforeEach(() => {
   state.update = { data: [{ id: VERIFIED.id, availability: "beta" }], error: null };
   rpcCalls.length = 0;
   updates.length = 0;
+  aalOk.value = true;
 });
 
 describe("POST /api/models/availability — who may call it", () => {
@@ -160,6 +164,24 @@ describe("POST /api/models/availability — who may call it", () => {
     const res = await post({ id: VERIFIED.id, availability: "beta" });
     expect(res.status).toBe(403);
     expect(updates).toHaveLength(0);
+  });
+
+  it("0289: an UPDATE the policy filtered to zero rows, with admin_aal_ok() false, is 401 mfa_required, not forbidden", async () => {
+    operator();
+    state.update = { data: [], error: null };
+    aalOk.value = false;
+    const res = await post({ id: VERIFIED.id, availability: "beta" });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "mfa_required" });
+  });
+
+  it("0289: a 42501 on the write with admin_aal_ok() false is 401 mfa_required", async () => {
+    operator();
+    state.update = { data: null, error: { code: "42501", message: "rls" } };
+    aalOk.value = false;
+    const res = await post({ id: VERIFIED.id, availability: "beta" });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "mfa_required" });
   });
 
   it("treats an UPDATE that RLS filtered to zero rows as refused", async () => {

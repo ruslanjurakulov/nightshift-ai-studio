@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/server/audit";
 import { BILLED_PROVIDER_IDS } from "@/lib/billing";
 import { guardAdminPost } from "@/lib/server/admin-post-guard";
 import { parseJsonCapped } from "@/lib/server/json-body";
+import { refusedForSecondFactor } from "@/lib/second-factor-write";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +49,10 @@ export async function POST(request: Request) {
     .from("provider_topups")
     .insert({ provider, amount_usd: rounded, created_by: user.id, note: note || null });
   if (error) {
+    // 0289: with 0107's gate on, the insert policy wants a fresh second factor; a 42501 for that reason is said as such.
+    if (error.code === "42501" && (await refusedForSecondFactor(supabase))) {
+      return NextResponse.json({ error: "mfa_required" }, { status: 401, headers: { "cache-control": "no-store" } });
+    }
     const missing = error.code === "42P01";
     return NextResponse.json({ error: missing ? "migration_missing" : "save_failed" }, { status: missing ? 503 : 500 });
   }

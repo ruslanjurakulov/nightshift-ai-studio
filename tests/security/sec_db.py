@@ -537,6 +537,10 @@ ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
 #: nothing of 0124's, so no sequence that leaves 0124 out needs to leave it out.
 MIGRATION_0165 = MIGRATIONS / "0165_referral_rewards.sql"
+#: 0289 replaces bodies of 0020, 0031, 0081, 0092, 0115 and 0199 and alters policies of 0020, 0031, 0033 and 0035; its guard
+#: accepts those files' own, so a test that replays one of them puts 0289 back on after it.
+MIGRATION_0289 = MIGRATIONS / "0289_owner_writes_second_factor.sql"
+ROLLBACK_0289 = REPO / "docs" / "sql" / "rollback_0289_owner_writes_second_factor.sql"
 ROLLBACK_0165 = REPO / "docs" / "sql" / "rollback_0165_referral_rewards.sql"
 
 

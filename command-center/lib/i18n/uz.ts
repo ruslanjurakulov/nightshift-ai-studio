@@ -2727,6 +2727,7 @@ export const uz: Dictionary = {
       not_available: "Kanal ulanishlari hali sozlanmagan (migration 0022). Hech narsa saqlanmadi.",
       unavailable: "Kanal tashkilotini tekshirib boʻlmadi. Hech narsa saqlanmadi — qayta urinib koʻring.",
       exchange_rejected: "Google kirish kodini rad etdi. Qayta ulab koʻring.",
+      mfa_required: "Bu ulanish uchun autentifikator kodi kerak. Hech narsa saqlanmadi: kodni kiriting, soʻng kanalni qayta ulang.",
       failed: "Ulanmadi. Hech narsa saqlanmadi — qayta urinib koʻring.",
     },
   },

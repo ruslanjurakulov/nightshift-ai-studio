@@ -217,6 +217,8 @@ export const VAULT_RESULTS = [
   "not_available",
   "unavailable",
   "exchange_rejected",
+  /** 0289: the operator channel's token is a credential; with 0107's gate on it wants a fresh authenticator code (NS401). */
+  "mfa_required",
   "failed",
 ] as const;
 export type VaultResult = (typeof VAULT_RESULTS)[number];
@@ -235,6 +237,7 @@ export function storeErrorResult(error: { code?: string | null; message?: string
   const message = error.message ?? "";
   if (isMissingFunction({ code, message })) return "not_available";
   if (message.includes("wrong_youtube_channel")) return "wrong_channel";
+  if (code === "NS401") return "mfa_required";
   if (code === "42501") return "forbidden";
   return "failed";
 }

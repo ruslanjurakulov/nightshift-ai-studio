@@ -3826,3 +3826,60 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
   deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
   `tests/security/test_sec_breach_0263_provider_spend.py`).
+
+## 0289 — the owner's money, price, spend-control and credential writes ask the second factor (BR-1286-03)
+
+[0289](../supabase/migrations/0289_owner_writes_second_factor.sql) closes a hole older than 0286 (Breach on #1285, ledger
+BR-1286-03, high). 0107 put its second-factor gate only in its new owner functions and left the old write paths outside it
+("Known limits": grant_credits() and the browser's direct writes are observed, not gated). So with
+`owner_security_settings.admin_aal2_required` on, a platform owner or admin session that proved only a password (aal1), or
+whose code is older than `recent_mfa_minutes`, still minted up to 100,000,000 credits per call through `grant_credits`
+(outside `owner_grant_credits`' caps), and changed prices, provider billing, model availability, Nightshift AI's spend
+controls, the friend-invite reward, the inbox quota ceiling and the operator channel's YouTube token.
+
+- **Functions.** `grant_credits` (0020), `api_adjust_balance` (0031), `store_operator_channel_token` (0115),
+  `set_friend_invite_settings` (0092), `ai_chat_set_limits`, `ai_chat_set_model`, `ai_chat_set_pilot`, `ai_chat_set_plan_cap`
+  (0199) and `set_inbox_quota_ceiling` (0081) keep their own first refusal word for word (a non-admin still gets 42501 and
+  learns nothing about the gate), and right after it get 0182's three lines:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. `grant_credits` and
+  `api_adjust_balance`, the two that already admitted `credits_trusted_caller()` (the service key, or no JWT: the worker, the
+  SQL editor, a seed), exempt it: `if not public.credits_trusted_caller() and not public.admin_aal_ok()`. Together with their
+  first check that is Sentinel's `credits_trusted_caller() or (is_platform_admin() and admin_aal_ok())`, with the two
+  refusals kept apart. The other seven never admitted a trusted caller and are not widened to one.
+- **Policies.** `credit_prices_insert` / `_update` / `_delete` (0020), `api_prices_update` (0031),
+  `provider_billing_settings_write` / `_update` and `provider_topups_insert` (0033) and `model_registry_admin_update` (0035)
+  become `(select public.is_platform_admin()) and (select public.admin_aal_ok())` on each clause they had, by `alter policy`
+  (one statement, no moment without the policy). The service key bypasses row level security and the security-definer
+  writers (0107's `owner_set_credit_price`, `sync_model_registry`) run as the table owner, so neither is affected.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone; so does a caller with no
+  user id, and an owner or admin with no verified factor (0107's lockout rule). Nothing changes for them.
+- **Live bodies and policies.** Each is defined once in the chain; the md5s (prosrc white space folded; a policy's
+  `qual|with_check` as `pg_policies` prints it with `public` on the search_path) were read live on 2026-12-05 and equal the
+  files. `credits_trusted_caller()` is checked to be 0020's body (`fd61042efbf843a75f2645c84fbefcc3`): the exemption means
+  exactly "the service key, or no JWT". Anything else is refused by name.
+- **Apply note (statement by statement).** The Supabase integration applies a merged file statement by statement with no
+  wrapping transaction. Every check (helpers present, `credits_trusted_caller` unchanged, nine body md5s, eight policy md5s
+  with their command, role and PERMISSIVE, row level security on) is in the first DO block and raises before anything
+  changes; the lab runs the file that way with a drifted body, policy and `credits_trusted_caller` and finds nothing changed.
+  What follows is `create or replace`, `revoke` / `grant` (the grants each file set), `alter policy` and the end-state
+  check (body md5s, owner `postgres`, SECURITY DEFINER, the exact `search_path` setting, the grants and the policy md5s), none
+  of which can fail once the guard passed. Idempotent: a replay finds 0289's own bodies and policies, which the guard accepts.
+  `store_operator_channel_token`'s token check is spelled `'^[' || chr(92) || 'x21-' || chr(92) || 'x7e]+$'` (no backslash
+  in the file), the same pattern as 0115's literal.
+- **The app.** NS401, and for a table write a 42501 or no-row refusal for which `admin_aal_ok()` answers false
+  (`lib/second-factor-write.ts`), is the second-factor state: the grant form, the credit price editor (direct path), the
+  invite settings, the billing settings and top-ups (`/api/billing/settings` and `/topup` answer 401 `mfa_required`), the model
+  availability switch (`/api/models/availability`, likewise) and the operator channel connect (`?yt=mfa_required`) say the
+  code is needed with a link to `/login/verify?next=<this page>` and the app's sign-out (`components/auth/SecondFactorActions`,
+  the same file as #1285's). Never a generic error, never a success. `api_adjust_balance`, `api_prices`, `ai_chat_set_*` and
+  `set_inbox_quota_ceiling` have no caller in the app today.
+- **The two switches must agree.** As for 0286: turn the app's `NIGHTSHIFT_ADMIN_MFA=enforce` and the database's
+  `admin_aal2_required` on together. With the gate on and the app in `warn`, these writes refuse until the owner enters the
+  code from the link.
+- **Undo.** [`docs/sql/rollback_0289_owner_writes_second_factor.sql`](sql/rollback_0289_owner_writes_second_factor.sql)
+  (owner-applied, one DO block): checks every body and policy first, takes 0289's marked lines back out of each body read with
+  `pg_get_functiondef`, and asserts the original md5s and policy texts before it ends. It reopens BR-1286-03.
+  0289's policies call `admin_aal_ok()`, so `docs/sql/rollback_0107_owner_safety.sql` (which drops it) needs this rollback
+  first; and a replay of 0020, 0031, 0081, 0092, 0115 or 0199 puts their bodies back, so 0289 goes on again after it.
+- Lab: `tests/security/test_sec_owner_writes_aal_0289.py`. Unit: `tests/test_owner_writes_second_factor_migration.py`.
+  Vitest: `command-center/tests/owner-writes-second-factor.test.tsx`.

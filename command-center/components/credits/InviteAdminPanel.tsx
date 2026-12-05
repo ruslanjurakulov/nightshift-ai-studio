@@ -7,13 +7,16 @@ import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { formatCredits } from "@/lib/credits";
 import { coerceInviteAdmin, dailyExposure, parseInviteSettings, type InviteAdmin } from "@/lib/friend-invites";
+import { SecondFactorNotice } from "@/components/auth/SecondFactorNotice";
+import { isSecondFactorError } from "@/lib/second-factor-write";
 
 /**
  * The operator's side of Invite friends (migration 0092): the switch (off until
  * the operator turns it on), the numbers, the worst case one day can pay, and
  * counts. Saved by set_friend_invite_settings(), which refuses anyone but a
  * platform owner/admin — this panel is only offered to them, and hiding it was
- * never the protection.
+ * never the protection. With 0107's gate on it also wants a fresh second factor (0289, NS401), which the panel says
+ * with the way to enter the code; nothing was saved.
  */
 export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
   const { t, locale } = useI18n();
@@ -26,6 +29,7 @@ export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
   const [dailyCap, setDailyCap] = useState(String(admin.dailyRewardCap));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [secondFactor, setSecondFactor] = useState(false);
 
   const parsed = parseInviteSettings({ required, reward, dailyCap });
   const exposure = parsed ? parsed.dailyCap * parsed.reward : dailyExposure(state);
@@ -39,6 +43,7 @@ export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
     }
     setBusy(true);
     setMsg(null);
+    setSecondFactor(false);
     const { data, error } = await supabase.rpc("set_friend_invite_settings", {
       p_enabled: enabled,
       p_required_joins: parsed.required,
@@ -47,6 +52,10 @@ export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
       p_link_hourly_cap: null,
     });
     setBusy(false);
+    if (isSecondFactorError(error)) {
+      setSecondFactor(true);
+      return;
+    }
     const next = error ? null : coerceInviteAdmin(data);
     if (!next) {
       setMsg({ ok: false, text: c.adminSaveFailed });
@@ -107,6 +116,7 @@ export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
         <button type="button" onClick={save} disabled={busy} className="btn-quiet min-h-11 px-5 text-sm disabled:opacity-40">
           {busy ? c.adminSaving : c.adminSave}
         </button>
+        {secondFactor && <SecondFactorNotice />}
         {msg && (
           <p role="status" className="text-xs" style={{ color: msg.ok ? "var(--color-ok)" : "var(--color-fail)" }}>
             {msg.text}

@@ -25,6 +25,7 @@ vi.mock("@/lib/i18n/context", async () => {
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }), usePathname: () => "/chronos/billing" }));
+vi.mock("@/components/SignOutButton", () => ({ SignOutButton: () => <button type="button">Sign out</button> }));
 vi.mock("@/components/feedback/ToastProvider", () => ({
   useToast: () => ({ success: h.toastOk, error: h.toastError, info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),
 }));
@@ -139,8 +140,23 @@ describe("Provider actions", () => {
   });
 });
 
+// 0289: a second-factor refusal on a billing write has its own state (the reason, a link to the code page, a sign-out), pinned
+// below and in owner-writes-second-factor.test.tsx; the generic sentence is for every other failure.
+const NOT_MFA = FAILURES.filter((f) => f.name !== "401 mfa_required");
+
 describe("Billing: save a provider price", () => {
-  it.each(FAILURES)("$name does not say saved and does not refresh the page", async ({ reply, text }) => {
+  it("401 mfa_required shows the second-factor state with the way to enter the code, not 'saved'", async () => {
+    h.fetch.mockImplementation(async () => jsonRes({ error: "mfa_required" }, 401));
+    render(<BillingBoard providers={[provider]} runway={null} githubConfigured />);
+    const price = fmt(en.billing.price, { unit: provider.unitLabel });
+    await tap(screen.getByRole("button", { name: `${en.billing.save} ${price} ${provider.name}` }));
+    expect(screen.queryByText(en.billing.saved)).toBeNull();
+    expect(h.refresh).not.toHaveBeenCalled();
+    const box = screen.getByTestId("second-factor-notice");
+    expect(box.textContent).toContain(en.ownerTruth.secondFactorNeeded);
+    expect(within(box).getByRole("link").getAttribute("href")).toBe("/login/verify?next=%2Fchronos%2Fbilling");
+  });
+  it.each(NOT_MFA)("$name does not say saved and does not refresh the page", async ({ reply, text }) => {
     h.fetch.mockImplementation(async () => reply());
     render(<BillingBoard providers={[provider]} runway={null} githubConfigured />);
     const price = fmt(en.billing.price, { unit: provider.unitLabel });
@@ -152,7 +168,17 @@ describe("Billing: save a provider price", () => {
 });
 
 describe("Billing: record a payment", () => {
-  it.each(FAILURES)("$name keeps the sheet open with the reason and does not refresh", async ({ reply, text }) => {
+  it("401 mfa_required closes the sheet and shows the second-factor state; nothing is recorded", async () => {
+    h.fetch.mockImplementation(async () => jsonRes({ error: "mfa_required" }, 401));
+    render(<PayPanel p={provider} suggested={50} onDone={h.refresh} />);
+    await tap(screen.getByRole("button", { name: en.billing.payDone }));
+    await tap(within(screen.getByRole("alertdialog")).getByRole("button", { name: en.ownerSafety.topupConfirm }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByTestId("second-factor-notice").textContent).toContain(en.ownerTruth.secondFactorNeeded);
+    expect(h.refresh).not.toHaveBeenCalled();
+    expect(h.toastOk).not.toHaveBeenCalled();
+  });
+  it.each(NOT_MFA)("$name keeps the sheet open with the reason and does not refresh", async ({ reply, text }) => {
     h.fetch.mockImplementation(async () => reply());
     render(<PayPanel p={provider} suggested={50} onDone={h.refresh} />);
     await tap(screen.getByRole("button", { name: en.billing.payDone }));

@@ -18,6 +18,9 @@ export interface ConfirmDetail {
   multiline?: boolean;
 }
 
+/** Returned by `run` when the caller shows the refusal itself: the sheet closes, nothing is reported as done. */
+export const CONFIRM_DISMISS: unique symbol = Symbol("confirm-dismiss");
+
 export interface ConfirmOptions {
   message: string;
   /** Defaults to a generic "Are you sure?". Name the object: "Remove ana@x.uz?". */
@@ -45,9 +48,10 @@ export interface ConfirmOptions {
    * (a second tap does nothing), the key shows a spinner, and a failure — `false`,
    * a returned message or a throw — is shown in the sheet with the keys live
    * again. Receives the input verbatim (empty when no text is requested).
-   * Resolves the confirm as `true` only once the work succeeded.
+   * Resolves the confirm as `true` only once the work succeeded. `CONFIRM_DISMISS` closes the sheet and resolves `false`
+   * with no toast: the refusal has its own screen behind the sheet (0289's second-factor notice, with its links).
    */
-  run?: (typed: string) => Promise<boolean | string | void>;
+  run?: (typed: string) => Promise<boolean | string | void | typeof CONFIRM_DISMISS>;
   /** Shown as a toast once `run` has succeeded (so the result is seen after the sheet closes). */
   successMessage?: string;
 }
@@ -144,6 +148,11 @@ export function ConfirmDialog({
     let problem: string | null = null;
     try {
       const out = await options.run(typed);
+      if (out === CONFIRM_DISMISS) {
+        if (!alive.current || asking.current !== question) return;
+        onResolve(false);
+        return;
+      }
       if (out === false) problem = t.ownerSafety.actionFailed;
       else if (typeof out === "string" && out) problem = out;
     } catch {
