@@ -168,7 +168,18 @@ ERROR_CODES = (E_NOT_CONFIGURED, E_AUTH, E_QUOTA, E_RATE_LIMITED, E_BAD_REQUEST,
 #: policy or a bad request — retrying those only spends or fails again.
 RETRYABLE = frozenset({E_RATE_LIMITED, E_UNAVAILABLE})
 
-_POLICY_WORDS = ("policy", "safety", "moderat", "sensitive", "nsfw", "prohibited", "inappropriate")
+#: A vendor's own words for its safety filter, matched as WHOLE words in the vendor's message (never in a parameter name: our
+#: adapters send a field called safety_identifier, and a 400 naming it is our request's shape). No bare "sensitive" (a
+#: "case-sensitive" field) and no "blocked" (an account or a key is blocked too): since 0280 a 'policy' pauses an organization.
+_SAFETY_WORDS = re.compile(r"\b(?:safety|polic(?:y|ies)|moderat\w*|nsfw|prohibited|inappropriate|unsafe|sensitive[ _-]content)\b")
+#: Words that make a message about OUR account, key, billing or rate, whatever else it says ("the fair-use rate limit policy",
+#: "your account has been blocked"): never the customer's safety refusal.
+_NOT_SAFETY_WORDS = re.compile(r"\b(?:accounts?|api[ _-]?keys?|keys?|payment|billing|credits?|quota|rate[ _-]?limit\w*|fair[ _-]?use|"
+                               r"subscription|privacy policy|retry policy)\b")
+#: A vendor's structured code for a safety refusal (OpenAI's moderation_blocked / content_policy_violation, and the like).
+_SAFETY_CODES = frozenset({"moderation_blocked", "content_policy_violation", "content_filter", "content_filtered",
+                           "content_moderated", "content_moderation", "safety_violation", "policy_violation", "prohibited_content",
+                           "nsfw_content"})
 _QUOTA_WORDS = ("insufficient", "balance", "quota", "credit", "billing", "exceeded your", "payment",
                 "arrear")
 #: An empty vendor balance some vendors answer with a plain 400 (Recraft: {"code": "not_enough_credits"}, probe run of
@@ -236,6 +247,48 @@ def refused_outright(status: int, code: str) -> bool:
     return status in REFUSED_OUTRIGHT and code in _REFUSED_CODES
 
 
+#: Google's generateContent reasons that ARE its safety filter (promptFeedback.blockReason, candidates[].finishReason). Every other
+#: reason (MAX_TOKENS, OTHER, IMAGE_OTHER, NO_IMAGE, RECITATION, MALFORMED_FUNCTION_CALL, ...) is Google not finishing, never the
+#: customer's prompt refused, and since 0280 a 'policy' pauses an organization: it is bad_response.
+GOOGLE_SAFETY_REASONS = frozenset({"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT"})
+
+
+def google_no_output_error(reason: object, what: str, message) -> "AdapterError":
+    """The error for a generateContent answer that carried no output: 'policy' for a safety reason, bad_response otherwise."""
+    r = str(reason or "").strip().upper()
+    if r in GOOGLE_SAFETY_REASONS:
+        return AdapterError(E_POLICY, f"no {what}: {message(reason)}")
+    if r and r != "STOP":
+        return AdapterError(E_BAD_RESPONSE, f"no {what}: Google stopped with {message(reason)}, not a safety refusal")
+    return AdapterError(E_BAD_RESPONSE, f"no {what} in the response")
+
+
+def safety_refusal_text(message: object) -> bool:
+    """Whether a vendor's MESSAGE (not its whole body) reads as its safety filter refusing the content. Whole words only, and
+    never a message about our account, key, billing or rate. Every adapter that has no structured verdict reads this one rule."""
+    low = str(message or "").lower()
+    return bool(_SAFETY_WORDS.search(low)) and not _NOT_SAFETY_WORDS.search(low)
+
+
+def _error_code_and_message(text: str):
+    """A 4xx body's structured codes and the vendor's own message, or (empty, the text) when it is not JSON. The message only:
+    a parameter name (``param``), a validation location (``loc``) and an echo of our request (``input``) are never read."""
+    data = json_body(text)
+    if not data:
+        return frozenset(), text or ""
+    err = data.get("error") if isinstance(data.get("error"), dict) else data
+    codes = {str(err.get(k) or "").lower() for k in ("code", "type") if isinstance(err.get(k), str)}
+    message = err.get("message") if isinstance(err.get("message"), str) else ""
+    if not message and isinstance(data.get("error"), str):
+        message = data["error"]
+    detail = data.get("detail")
+    if not message and isinstance(detail, str):
+        message = detail
+    elif not message and isinstance(detail, list):
+        message = " ".join(str(d.get("msg") or "") for d in detail if isinstance(d, dict))
+    return frozenset(c for c in codes if c), message
+
+
 def classify_http(status: int, text: str = "") -> str:
     """The error code for a non-2xx vendor answer. The body decides between
     look-alikes: 429 is an empty balance on some vendors and rate limiting on
@@ -249,11 +302,34 @@ def classify_http(status: int, text: str = "") -> str:
         return E_QUOTA if any(w in low for w in _QUOTA_WORDS) else E_RATE_LIMITED
     if status == 404:
         return E_NOT_FOUND
+    # 408 Request Timeout and 425 Too Early describe the transport (a slow upload of ours, an early replay), never the customer's
+    # prompt or input: worth another try, and never bad_request, which a refusal count would hold against the customer (0280).
+    if status in (408, 425):
+        return E_UNAVAILABLE
     if 400 <= status < 500:
         if any(p in low for p in _EMPTY_BALANCE_PHRASES):
             return E_QUOTA
-        return E_POLICY if any(w in low for w in _POLICY_WORDS) else E_BAD_REQUEST
+        # The vendor's own code first; then its MESSAGE, word by word (0280 counts 'policy' against the customer).
+        codes, message = _error_code_and_message(text)
+        if codes & _SAFETY_CODES or safety_refusal_text(message):
+            return E_POLICY
+        return E_BAD_REQUEST
     return E_UNAVAILABLE
+
+
+def download_code(status: int, authenticated: bool = False) -> str:
+    """The code for a refused DOWNLOAD of a result. A result link is a signed URL: its 4xx means the link expired or is gone (an
+    expired signature answers 400 on some stores), never that our key is wrong or that the customer's request was bad. The vendor
+    already made the file, so this is our fetch failing: never ``auth``, ``bad_request`` or ``policy``. Overload and server errors
+    are worth another try with the same task. safe_fetch's downloader reads the same rule.
+
+    ``authenticated``: OUR key went with the request (a vendor whose file endpoint takes the API key, not a signed link). Then a
+    401/403 is that key refused: ``auth``, whose remedy is the operator's (replace the key), never "the link expired"."""
+    if authenticated and status in (401, 403):
+        return E_AUTH
+    if status in (408, 425, 429) or status >= 500:
+        return E_UNAVAILABLE
+    return E_NOT_FOUND
 
 
 # Token shapes that must never survive into stored text even when we do not
@@ -628,7 +704,7 @@ class HttpAdapter:
                     self._download(nxt, dest, None, _hops + 1)
                     return
                 if status >= 300:
-                    raise AdapterError(classify_http(status), f"download: HTTP {status}",
+                    raise AdapterError(download_code(status, authenticated=bool(headers)), f"download: HTTP {status}",
                                        http_status=status)
                 with open(dest, "wb") as fh:
                     for chunk in resp.iter_content(chunk_size=1 << 16):

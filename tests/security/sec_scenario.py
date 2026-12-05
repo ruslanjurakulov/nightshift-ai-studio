@@ -503,6 +503,9 @@ def build_scenario(conn: psycopg.Connection) -> Scenario:
     # Rights acknowledgement (0174): tests/security/sec_rights_acknowledgement_0174.py — one likeness_photo acknowledgement per tenant.
     import sec_rights_acknowledgement_0174
     sec_rights_acknowledgement_0174.seed(conn, sc)
+    # The failed-job cap (0280): tests/security/sec_failed_job_cap_0280.py — asserts each tenant starts below the limit.
+    import sec_failed_job_cap_0280
+    sec_failed_job_cap_0280.seed(conn, sc)
 
     # Adult attestation (0192): tests/security/sec_adult_attestation_0192.py — each tenant's member confirms they are 18 or older.
     import sec_adult_attestation_0192

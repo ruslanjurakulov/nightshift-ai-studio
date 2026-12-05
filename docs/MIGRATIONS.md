@@ -3826,3 +3826,71 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   owner pastes from it, which raises, so the transaction is rolled back, on an empty paste, an id pasted twice, or a count
   deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
   `tests/security/test_sec_breach_0263_provider_spend.py`).
+
+## The failed-job cap: at most 5 refused creative jobs in 24 hours (0280)
+
+0280 (`0280_failed_job_cap.sql`) refuses a new creative job in an organization whose own credit-paid creative jobs were refused 5
+times in the last 24 hours, before anything is held, until the window frees. The owner's decision of 2026-11-14. First written as
+0175, then 0177, on 0174's and 0083's bodies; re-ported to 0280 on the live bodies.
+
+- **Evidence.** A failed or refused job releases its whole hold (0036), so the customer pays nothing for it, while some refusals
+  come after the vendor generated (Ideogram `is_image_safe:false` → `policy`). Nothing in `create_creative_job` counted them.
+- **What counts** (`creative_failed_job_codes()`, a closed list): `policy` and `source_too_large`, on jobs with `status = 'failed'`,
+  `payer = 'credits'` and `finished_at` in the last 24 hours; and a region edit that ended `no_region_applied` with a region the
+  worker recorded as `policy` (the vendor's safety filter refused that region's call; up to five calls per press).
+- **`policy` is the vendor's verdict only.** `classify_http` reads the vendor's own code (`moderation_blocked`,
+  `content_policy_violation`, …) and then its message, whole words only, never a parameter name (our `safety_identifier`) and
+  never a message about our account, key, billing or rate (`base.safety_refusal_text`, used by every free-text adapter: Krea,
+  MiniMax, the video, dubbing and transcript adapters). Gemini's no-output answers are `policy` only for its safety reasons
+  (`GOOGLE_SAFETY_REASONS`); MAX_TOKENS, OTHER, RECITATION and the rest are `bad_response`. Meta's own real-person keyword screen
+  (before any call) is `bad_request`. An authenticated download refused 401/403 is `auth`.
+- **Not counted**, because the failure is not shown to be the customer's doing:
+  - `bad_request` and `invalid_params`: a vendor's 4xx, but also our own preflight (`creative_adapters.py`: a missing tier,
+    size, resolution or audio choice, `problems()`, an unpriced length; `creative_worker.py`'s region checks) and, before this PR,
+    our transport. **Follow-up:** give our own failures codes of their own, then count `bad_request` again.
+  - `provider_error`: the worker's default for an exception that carries no code (`error_code_of`), our adapter's bugs included.
+    Today's adapters name a vendor's failed task by their own code (`unavailable` when the vendor gives no reason). The 0175/0177
+    drafts counted it.
+  - `source_unavailable`: written for a deleted input, but equally when this worker cannot read the media library (an `OSError`,
+    a failed ffmpeg cut, "this worker cannot read the media library"), and always before any vendor call. The drafts counted it.
+  - a provider's outage or quota, a stale registry or adapter, our worker and its sweeps (`worker_lost`, `submit_interrupted`,
+    `provider_timeout`, …), a model switched off, the region editor's own outcome codes, anything cancelled or expired. A failover
+    (`reroute_creative_job`) moves a job without failing it.
+  - a Film Studio take's job (`payer = 'film'`, written by `film_take_job`, 0198): the film's own money rules. Film is not gated by
+    this cap either.
+  - A code a later worker writes is not counted until a migration names it.
+- **The gate.** `creative_failed_job_gate(org)`: at 5 or more, NS429 `failed_job_limit` with detail
+  `failed=<n> limit=5 retry_at=<UTC>`, where `retry_at` is when the count drops below the limit, rounded up to the whole
+  second (the API sentence and the app round the minute up too). The operator's
+  **credits-exempt** organization is not counted. The limit is a named constant (no settings table covers creative jobs). Index
+  `creative_jobs_failed_window_idx (org_id, status, finished_at)`.
+- **Transport.** `classify_http` answers 408 and 425 `unavailable`, and `HttpAdapter._download` reads `download_code` (the rule
+  `safe_fetch` already used: 408/425/429/5xx `unavailable`, any other refusal of a result link `not_found`), so our own fetch or
+  upload is never written as the customer's code. `tests/test_failed_job_cap_transport.py` (no database).
+- **Owner decisions** (recorded, not built; strict expected-failure tests in `test_sec_breach_0280_cap.py`): **B2** Film Studio
+  takes are not gated, and a moderated take is charged 0 (the platform pays the vendor). **D1** any spender (a viewer, an API
+  key, a connected app) can pause the whole organization for 24 hours, with no administrator reset.
+- **Where.** `create_creative_job` (0231's body + one hunk), after the idempotent replay and under the account lock, before the
+  expiry sweep, routing, price, acknowledgement, ceiling, hold and job row. `start_workflow_run` (0226's body + one hunk), after the
+  run's replay and before the run row. `workflow_advance_locked` (0231's body + one hunk): a step refused by the gate waits under
+  `failed_job_limit`, not `run_limit_reached`. `api_creative_refusal` (0192's body + one hunk): HTTP 429 `failed_job_limit` with
+  `failed_jobs`, `limit`, `retry_at` and the remedy (change the prompt or the input file, try after the time, or contact support);
+  without a readable detail it names no number. The Studio, the workflow panel, OpenAPI and the MCP remedies map the same code
+  (en / ru / uz).
+- **The race bound.** Creates queue on the organization's credit account, so none passes once 5 are recorded. A job still
+  running is not yet refused: counted refusals in 24 hours are at most 4 + the jobs accepted and unfinished when the last create
+  was allowed (for credit-holding jobs, the plan's parallel-run limit). Measured in the lab.
+- **md5** (`[[:space:]]+` fold). `create_creative_job` 88c83aa87050731c96ce8a0a5bb28b0a (0231) → 4ec51098e77b61fdc03e3b027413eda2;
+  `start_workflow_run` 04d4ac338fbce93ceec279aac3fce89d (0226) → e5a8329f633cb446618259c3f36bc34f; `workflow_advance_locked`
+  37fda6dc6caf182483f10314d166579c (0231) → 1f9eb83425828cb20d7061cf2b391efd; `api_creative_refusal`
+  2553f7ab2715949762b6fc6fd7cf3300 (0192) → bc90eed67f261e1ac33a1b00a212e8b1. The four "before" values are the live ones.
+- **No backslash** in the file or its rollback. 0192's `api_creative_refusal` holds two (0062's NS402 / NS429 patterns), so both
+  files carry it as an EXECUTE whose backslashes are the token `<0280:backslash>`, turned back by `replace(..., chr(92))`.
+- **Replay.** 0280 replays onto itself. 0192's, 0226's and 0231's guards refuse its bodies (loud); 0083, 0073 and 0036 have no
+  guard, so re-running one silently removes the gate from that body. Undo 0280 first, then run its Verify query. The lab chains
+  it: `sec_db.take_off_0192`, `take_off_0226` and `take_off_0231` take it off first, `put_back_0231` puts it back, and
+  `ON_0139` / `ON_0124` list it last.
+- **Undo.** `docs/sql/rollback_0280_failed_job_cap.sql` (owner-applied): refuses unless all four bodies are 0280's, puts the
+  earlier four back byte for byte with their grants, drops the two functions and the index. 0280 writes no row.
+- **Tests.** `tests/security/test_sec_failed_job_cap.py`, `sec_failed_job_cap_0280.py`, `tests/test_failed_job_cap_migration.py`,
+  `command-center/tests/failed-job-limit.test.ts`.

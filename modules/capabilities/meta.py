@@ -343,7 +343,9 @@ class MuseImageAdapter(SafeResultMixin, HttpAdapter):
             # Nothing has been sent: this is a refusal, not a lost answer.
             raise AdapterError(E_BAD_REQUEST, "; ".join(bad), not_accepted=True)
         if real_person_problem(request.prompt):
-            raise AdapterError(E_POLICY, "the prompt reads as a real or famous person, a deepfake or a child, which "
+            # Our own keyword screen, not the vendor's verdict, and nothing was sent: bad_request, not 'policy' (0280 counts
+            # only the vendor's safety filter refusing the content against the customer).
+            raise AdapterError(E_BAD_REQUEST, "the prompt reads as a real or famous person, a deepfake or a child, which "
                                          "this model may not make; nothing was sent", not_accepted=True)
         try:
             data = self.submit_json(f"{self.base_url}/responses", self.body(request, vendor_model), what="generate")

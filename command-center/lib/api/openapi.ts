@@ -44,6 +44,8 @@ const ERROR_CODES = [
   // they are under 18 and the service is for adults (403).
   "adult_attestation_required",
   "adult_only_service",
+  // 0280: 5 or more of the organization's generations were refused in the last 24 hours; retry_at names when it frees.
+  "failed_job_limit",
   "registry_missing",
   "forbidden",
   "invalid_body",
@@ -488,7 +490,11 @@ function buildSpec(serverUrl: string): Record<string, unknown> {
           description:
             "The same start as the Studio's, on the organization's credits: you are charged the quote when the generation succeeds, and nothing " +
             "if it fails, expires or is cancelled. Idempotency-Key and max_credits are required. " +
-            "The plan's limit on generations running at once applies (429).",
+            "The plan's limit on generations running at once applies (429 run_limit_reached). " +
+            // 0280: the failed-job cap's 429 names when it frees; a client that waits Retry-After seconds is not refused again.
+            "After 5 of the organization's generations were refused in 24 hours (the provider's safety filter), new ones are refused " +
+            "with 429 failed_job_limit, nothing held: failed_jobs, limit and retry_at (UTC) say when it frees, and the Retry-After " +
+            "header gives the seconds until retry_at.",
           "x-required-scope": "creative:create",
           parameters: [idemRequired],
           requestBody: { required: true, content: json(ref("CreativeCreateRequest")) },

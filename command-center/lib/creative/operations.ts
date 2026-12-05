@@ -14,6 +14,7 @@
  */
 
 import { extraOffFields } from "@/lib/credits";
+import { parseFailedJobLimit } from "@/lib/creative/failed-job-limit";
 
 export type DbError = { code?: string; message?: string; details?: string | null; hint?: string | null };
 export type DbAnswer = { data: unknown; error: DbError | null };
@@ -314,6 +315,8 @@ export const CREATIVE_ERRORS = [
   "no_model_available",
   "insufficient_credits",
   "run_limit_reached",
+  // 0280: too many refused generations in this organization in 24 hours; nothing was held.
+  "failed_job_limit",
   "forbidden",
   // 0226: a generation spends the workspace's credits, which takes a seat in it (a platform admin who holds none reads, never spends).
   "not_a_member",
@@ -432,6 +435,18 @@ export function mapCreativeError(error: DbError): CreativeResult {
       });
     }
     case "NS429": {
+      // 0280: 5 refused jobs in 24 hours. The detail (failed=… limit=… retry_at=…) is passed on for the sentence;
+      // the numbers are null, never 0, when it cannot be read.
+      if (word === "failed_job_limit") {
+        const p = parseFailedJobLimit(error.details);
+        return fail(429, "failed_job_limit", {
+          // The API's own name for the count (api_creative_refusal): one word for it on every door.
+          failed_jobs: p ? p.failed : null,
+          limit: p ? p.limit : null,
+          retry_at: p ? p.retryAt : null,
+          ...(detail ? { detail } : {}),
+        });
+      }
       // 0034: the plan's parallel runs are all holding credits.
       const m = /active=(\d+)\s+limit=(\d+)/.exec(error.details ?? "");
       return fail(429, "run_limit_reached", { active: m ? Number(m[1]) : null, limit: m ? Number(m[2]) : null });

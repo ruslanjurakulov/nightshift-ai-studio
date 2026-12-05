@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from modules.capabilities.base import (
+    safety_refusal_text,
     E_AUTH,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
@@ -88,7 +89,6 @@ _TYPES = {
 }
 #: The trailing / ``error.code`` numbers the V2 docs show (create + query pages).
 _CODES = {1000: E_UNAVAILABLE, 1002: E_RATE_LIMITED, 1004: E_AUTH, 1008: E_QUOTA, 1026: E_POLICY, 2013: E_BAD_REQUEST}
-_POLICY_WORDS = ("sensitive", "policy", "moderat", "safety", "violat")
 
 _DURATIONS = tuple(range(4, 16))
 
@@ -280,7 +280,7 @@ class MiniMaxH3Adapter(SafeResultMixin, HttpAdapter):
         except (TypeError, ValueError):
             code = None
         if code is None:
-            code = E_POLICY if any(w in text.lower() for w in _POLICY_WORDS) else E_UNAVAILABLE
+            code = E_POLICY if safety_refusal_text(text) else E_UNAVAILABLE
         return AdapterError(code, f"{text}. {BILLING_UNKNOWN}")
 
 
