@@ -20,6 +20,9 @@
 --   24 hours), checked against what today's worker writes (modules/creative_worker.py, modules/capabilities/base.py):
 --     policy               the vendor's safety filter refused the prompt or the result (E_POLICY, incl. is_image_safe:false)
 --     source_too_large     the input picture has more pixels than the region editor takes (region_edit.py, before any call)
+--     no_region_applied    a region edit (0126) none of whose regions was applied, counted ONLY when the worker recorded a region
+--                          as code 'policy' in the job's result (the vendor's safety filter refused that region's call). A region
+--                          refused before any call (out of the picture, too small) is not counted.
 --   NOT counted, because the failure is not shown to be the customer's doing (a closed list is the safe direction: a code a later
 --   worker adds is not counted until a migration names it):
 --     bad_request          the vendor's 4xx answer to the request, but also OUR preflight (creative_adapters.py: a missing tier,
@@ -136,7 +139,7 @@ begin
   -- 0177, never applied) counted two more codes; a body that is not this one is refused here rather than silently replaced.
   for r in select * from (values
       ('public.creative_failed_job_codes()', 'd677baf7f22b8d239252159aaf3e09ca'),
-      ('public.creative_failed_job_gate(uuid)', '2ac44c3187ffba0e542039f39bd413fd')) v(sig, want) loop
+      ('public.creative_failed_job_gate(uuid)', '6787a5b6ead7ce9a1cd2b338849dfe69')) v(sig, want) loop
     select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) into h from pg_proc p where p.oid = to_regprocedure(r.sig);
     if h is not null and h <> r.want then
       raise exception '0280 found % with a body that is not this file''s (md5 %): read the live body first', r.sig, h;
@@ -184,7 +187,12 @@ begin
   select count(*) into n
     from public.creative_jobs j
    where j.org_id = p_org and j.status = 'failed' and j.finished_at > now() - interval '24 hours'
-     and j.payer = 'credits' and j.error_code = any (public.creative_failed_job_codes());
+     and j.payer = 'credits'
+     and (j.error_code = any (public.creative_failed_job_codes())
+          -- A region edit (0126) makes one vendor call per region; when the vendor's safety filter refused one, the worker records
+          -- that region as code 'policy' and, with no region applied, the job ends 'no_region_applied': the same refusal, counted.
+          or (j.error_code = 'no_region_applied' and jsonb_typeof(j.result -> 'regions') = 'array'
+              and exists (select 1 from jsonb_array_elements(j.result -> 'regions') r where r ->> 'code' = 'policy')));
   if n < failed_job_limit then
     return;
   end if;
@@ -192,7 +200,10 @@ begin
   select j.finished_at + interval '24 hours' into frees
     from public.creative_jobs j
    where j.org_id = p_org and j.status = 'failed' and j.finished_at > now() - interval '24 hours'
-     and j.payer = 'credits' and j.error_code = any (public.creative_failed_job_codes())
+     and j.payer = 'credits'
+     and (j.error_code = any (public.creative_failed_job_codes())
+          or (j.error_code = 'no_region_applied' and jsonb_typeof(j.result -> 'regions') = 'array'
+              and exists (select 1 from jsonb_array_elements(j.result -> 'regions') r where r ->> 'code' = 'policy')))
    order by j.finished_at, j.id
   offset n - failed_job_limit
    limit 1;
@@ -914,7 +925,7 @@ begin
       ('public.workflow_advance_locked(uuid, boolean)', '1f9eb83425828cb20d7061cf2b391efd'),
       ('public.api_creative_refusal(text, text, text)', 'bc90eed67f261e1ac33a1b00a212e8b1'),
       ('public.creative_failed_job_codes()', 'd677baf7f22b8d239252159aaf3e09ca'),
-      ('public.creative_failed_job_gate(uuid)', '2ac44c3187ffba0e542039f39bd413fd')) v(sig, want) loop
+      ('public.creative_failed_job_gate(uuid)', '6787a5b6ead7ce9a1cd2b338849dfe69')) v(sig, want) loop
     if (select md5(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc p where p.oid = to_regprocedure(r.sig)) is distinct from r.want then
       raise exception '0280 end state: % is not 0280''s body', r.sig;
     end if;

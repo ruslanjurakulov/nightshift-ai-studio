@@ -3730,7 +3730,14 @@ times in the last 24 hours, before anything is held, until the window frees. The
 - **Evidence.** A failed or refused job releases its whole hold (0036), so the customer pays nothing for it, while some refusals
   come after the vendor generated (Ideogram `is_image_safe:false` → `policy`). Nothing in `create_creative_job` counted them.
 - **What counts** (`creative_failed_job_codes()`, a closed list): `policy` and `source_too_large`, on jobs with `status = 'failed'`,
-  `payer = 'credits'` and `finished_at` in the last 24 hours.
+  `payer = 'credits'` and `finished_at` in the last 24 hours; and a region edit that ended `no_region_applied` with a region the
+  worker recorded as `policy` (the vendor's safety filter refused that region's call; up to five calls per press).
+- **`policy` is the vendor's verdict only.** `classify_http` reads the vendor's own code (`moderation_blocked`,
+  `content_policy_violation`, …) and then its message, whole words only, never a parameter name (our `safety_identifier`) and
+  never a message about our account, key, billing or rate (`base.safety_refusal_text`, used by every free-text adapter: Krea,
+  MiniMax, the video, dubbing and transcript adapters). Gemini's no-output answers are `policy` only for its safety reasons
+  (`GOOGLE_SAFETY_REASONS`); MAX_TOKENS, OTHER, RECITATION and the rest are `bad_response`. Meta's own real-person keyword screen
+  (before any call) is `bad_request`. An authenticated download refused 401/403 is `auth`.
 - **Not counted**, because the failure is not shown to be the customer's doing:
   - `bad_request` and `invalid_params`: a vendor's 4xx, but also our own preflight (`creative_adapters.py`: a missing tier,
     size, resolution or audio choice, `problems()`, an unpriced length; `creative_worker.py`'s region checks) and, before this PR,
