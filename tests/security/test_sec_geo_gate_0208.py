@@ -386,5 +386,5 @@ def test_rollback_and_replay(db):
         c.execute(mig)
         assert c.execute(q).fetchone() == (1, sec_db.CREATIVE_PRICE_0208)
         sec_db.put_back_0218(c)                                          # and 0224, 0228, 0265 and 0272 on it, as the lab was built
-        assert c.execute(q).fetchone() == (1, sec_db.CREATIVE_PRICE_0272)
+        assert c.execute(q).fetchone() == (1, sec_db.CREATIVE_PRICE_LIVE)
         c.rollback()

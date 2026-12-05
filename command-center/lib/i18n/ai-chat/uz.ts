@@ -270,6 +270,7 @@ export const aiChatUz: AiChatDictionary = {
       nothing_to_make: "Hozir yaratish mumkin boʻlgan barcha koʻrinishlarning rasmi bor.",
       run_limit_reached: "Tarifingizning parallel vazifalari band. Bittasi tugagach urinib koʻring.",
       model_temporarily_off: "Bu rasm modeli hozircha oʻchirilgan. Keyinroq urinib koʻring.",
+      provider_unavailable: "Bu rasm modeli hozircha oʻz taʼminotchisida mavjud emas. Keyinroq urinib koʻring.",
       country_blocked: "Bu rasm modeli siz turgan joyda taklif qilinmaydi. Filmni qahramon varaqlarisiz ham yaratish mumkin.",
       country_unverified: "Bu model uchun mamlakatingizni tasdiqlab boʻlmadi. Boshqa ulanishdan urinib koʻring.",
       prompt_too_long: "Varaq tavsifi bu rasm modeli qabul qiladiganidan uzun. Nightshift AIʼdan tashqi koʻrinish tavsiflarini qisqartirishni soʻrang.",

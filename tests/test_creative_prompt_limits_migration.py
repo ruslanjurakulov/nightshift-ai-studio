@@ -185,8 +185,11 @@ HUNKS = {"creative_params_problem": PARAMS_HUNKS, "creative_price": PRICE_HUNKS,
 #: picture size, S10) replaces creative_price on 0228's body with two marked hunks; tests/test_preview_price_by_image_size_migration.py
 #: pins that it changes nothing else. 0272 (parameter parity, S9) inserts one marked hunk into creative_price by text
 #: (pg_get_functiondef + replace), on 0265's body or 0228's; tests/test_param_parity_migration.py pins the hunk, the guard and the
-#: end-state md5s. Every other later file must not.
-REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0265_preview_price_by_image_size.sql", "0272_param_parity.sql")
+#: end-state md5s. 0273 (the vendor balance guard) patches creative_price in place
+#: with one marked hunk after the owner's switch, placed by an anchor line; tests/test_vendor_balance_guard.py pins it. Every other later
+#: file must not.
+REVIEWED_REPLACERS = ("0228_music_per_request_price.sql", "0265_preview_price_by_image_size.sql", "0272_param_parity.sql",
+                      "0273_vendor_balance_guard.sql")
 LATER = sorted(p.name for p in MIG.glob("*.sql") if p.name[:4] > "0218" and p.name not in REVIEWED_REPLACERS)
 
 

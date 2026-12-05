@@ -304,7 +304,7 @@ def test_the_lab_takes_the_whole_chain_off_and_puts_it_back_from_0156s_bodies(co
         assert _md5_conn(conn, PP) == PP_0126, "0126's body"
         sec_db.put_back_0139(session)
         # The whole chain back, ending at 0272 on 0265 (on 0228's creative_price).
-        assert (_md5_conn(conn, PP), _md5_conn(conn, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0272)
+        assert (_md5_conn(conn, PP), _md5_conn(conn, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_LIVE)
 
 
 def _md5s(d):

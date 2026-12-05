@@ -451,6 +451,7 @@ export const studioLiveRu: StudioLiveDictionary = {
     no_output: "Сервис ответил без файла. Попробуйте снова.",
     worker_lost: "Наш обработчик остановился во время этого шага. За него ничего не списано; запустите снова.",
     film_studio_off: "Проекты были выключены во время запуска. Вам ничего делать не нужно; обратитесь в поддержку.",
+    provider_unavailable: "Эта модель была временно недоступна у её поставщика, поэтому кадр не снят и за него ничего не списано. Попробуйте позже или выберите другую модель.",
     assembly_unavailable: "Сборку не удалось запустить на сервере. Вам ничего менять не нужно; обратитесь в поддержку.",
   },
   // The same failures without their remedy: a PAUSED project cannot be tried again, edited or started; an owner or admin resumes
@@ -472,6 +473,7 @@ export const studioLiveRu: StudioLiveDictionary = {
     no_output: "Сервис ответил без файла.",
     worker_lost: "Наш обработчик остановился во время этого шага. За него ничего не списано.",
     film_studio_off: "Проекты были выключены во время запуска.",
+    provider_unavailable: "Эта модель была временно недоступна у её поставщика, поэтому кадр не снят и за него ничего не списано.",
     assembly_unavailable: "Сборку не удалось запустить на сервере.",
   },
 };

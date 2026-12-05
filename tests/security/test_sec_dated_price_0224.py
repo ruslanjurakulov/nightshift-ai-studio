@@ -317,7 +317,7 @@ def test_rollback_and_replay(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # 0228 (music per request) sits on 0224's creative_price, 0265 on 0228's and 0272 on 0265's; 0224's guard refuses their
         # bodies: off first (take_off_0228 takes 0272, then 0265, off before 0228).
-        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_0272
+        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_LIVE
         sec_db.take_off_0228(c)
         assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_0224
         c.execute(mig)                                                   # a replay changes nothing
@@ -332,12 +332,12 @@ def test_rollback_and_replay(db):
         assert c.execute("select count(*) from public.credit_price_schedule where reason = 'rb'").fetchone()[0] == 1
         c.execute(sec_db.rollback_0224_body())                           # twice: harmless
         sec_db.put_back_0224(c)                                          # back on 0218's body, 0228 on it, 0265 and 0272 on that
-        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_0272
+        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_LIVE
         c.execute(sec_db.rollback_0208_body())                           # the lab's chain: 0224's, 0218's, then 0208's
         assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_0159
         c.execute(sec_db.MIGRATION_0208.read_text(encoding="utf-8"))
         sec_db.put_back_0218(c)                                          # and 0224 on it, 0228 on that, 0265 and 0272 last
-        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_0272
+        assert c.execute(md5).fetchone()[0] == sec_db.CREATIVE_PRICE_LIVE
         c.rollback()
     # Out of the transaction, the live chain is unchanged and the rolled-back row never existed.
     assert db.su("select count(*) from public.credit_price_schedule where reason = 'rb'") == [(0,)]

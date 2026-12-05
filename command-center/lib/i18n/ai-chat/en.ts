@@ -282,6 +282,7 @@ export const aiChatEn = {
       nothing_to_make: "Every view that can be made now already has a picture.",
       run_limit_reached: "Your plan's parallel jobs are all busy. Try again when one finishes.",
       model_temporarily_off: "This picture model is switched off for now. Try again later.",
+      provider_unavailable: "This picture model is temporarily unavailable from its provider. Try again later.",
       country_blocked: "This picture model isn't offered where you are. You can still create the film without character sheets.",
       country_unverified: "Your country couldn't be confirmed for this picture model. Try another connection.",
       prompt_too_long: "A sheet's description is longer than this picture model takes. Ask Nightshift AI for shorter looks.",

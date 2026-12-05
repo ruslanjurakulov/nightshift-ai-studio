@@ -914,7 +914,9 @@ def is_0226s(c, sig, now_) -> bool:
     """0226's body, or, where a later file sits on it, that file's: 0232 (one plan per film) for two chat bodies, 0275 (a failure
     never costs a turn) for ai_chat_reserve_turn and ai_chat_plan_begin, 0231 (cancel audit) for create_creative_job and
     cancel_workflow_run, 0266 (a start's country carried) for start_workflow_run. The lab applies every file."""
-    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), later_0275.REPLACED.get(sig), _live_now(sig, now_), sec_db.FOLDED_0266.get(sig))
+    return md5_of(c, sig) in (now_, later.REPLACED.get(sig), later_0275.REPLACED.get(sig), _live_now(sig, now_), sec_db.FOLDED_0266.get(sig),
+                              # 0273 (the vendor balance guard) puts one marked hunk in start_workflow_run (0266's body).
+                              sec_db.START_WORKFLOW_RUN_0273 if now_ == sec_db.START_WORKFLOW_RUN_0226 else None)
 
 
 def _bodies() -> dict:
@@ -996,6 +998,7 @@ select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(arr
 
 def test_a_replay_changes_nothing(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0273(c)  # 0273 puts one hunk in 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0266(c)  # 0266 replaces 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0231(c)  # 0231 replaces two of 0226's bodies, which 0226's guard and rollback refuse
         # 0232 sits on two of these bodies and 0226's guard refuses its bodies (its REPLAY note): off first, as the note says.
@@ -1013,6 +1016,7 @@ def test_the_drift_guard_refuses_a_body_that_is_neither_the_earlier_files_nor_it
     args = {"public.request_download": "p_video_id text, p_quality text, p_max_credits numeric default null",
             "public.oauth_ctx": "p_hash text, p_endpoint text, p_request_id text"}[name]
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0273(c)  # 0273 puts one hunk in 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0266(c)  # 0266 replaces 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0231(c)  # 0231 replaces two of 0226's bodies, which 0226's guard and rollback refuse
         c.execute(f"create or replace function {name}({args}) returns jsonb language plpgsql "
@@ -1029,6 +1033,7 @@ def _rollback_text():
 
 def test_the_rollback_puts_every_earlier_body_back_then_0226_applies_again(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0273(c)  # 0273 puts one hunk in 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0266(c)  # 0266 replaces 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0231(c)  # 0231 replaces two of 0226's bodies, which 0226's guard and rollback refuse
         sec_db.take_off_0232(c)  # 0226's rollback refuses 0232's bodies
@@ -1047,6 +1052,7 @@ def test_the_rollback_puts_every_earlier_body_back_then_0226_applies_again(conn)
 
 def test_the_rollback_refuses_a_body_that_is_not_0226s(conn):
     with psycopg.connect(st._dsn(conn), autocommit=False) as c:
+        sec_db.take_off_0273(c)  # 0273 puts one hunk in 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0266(c)  # 0266 replaces 0226's start_workflow_run, which 0226's guard and rollback refuse
         sec_db.take_off_0231(c)  # 0231 replaces two of 0226's bodies, which 0226's guard and rollback refuse
         sec_db.take_off_0232(c)

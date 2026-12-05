@@ -697,6 +697,15 @@ class OperatorSources:
             "ts": f"gte.{iso(since)}", "order": "ts.desc", "limit": "200",
         }, "channel_id", ids)
 
+    def balance_guard_events(self, since: datetime) -> Section:
+        """The vendor balance guard's own rows (migration 0273, kinds provider.balance_refused / provider.balance_unknown), newest
+        first. Kind, severity, time and the machine-written body (provider=... metric=... state=...): the body names a vendor
+        account and its reading, never a customer; the alert line is rebuilt from its tokens, never quoted."""
+        return self._read("alert_events", {
+            "select": "kind,severity,at,body", "kind": "in.(provider.balance_refused,provider.balance_unknown)",
+            "channel_id": "is.null", "at": f"gte.{iso(since)}", "order": "at.desc", "limit": "50",
+        })
+
     def doctor_results(self, since: datetime) -> Section:
         """The scheduled readiness check's own rows (tools/doctor_report.py): title ``ok`` or ``fail``,
         body the failing checks' names. The bot's rows carry no channel; one that does is not the bot's."""

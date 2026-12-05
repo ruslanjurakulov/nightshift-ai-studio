@@ -292,6 +292,9 @@ export const CREATIVE_ERRORS = [
   "model_not_sellable",
   // 0124: the owner switched this model (or its provider) off for now; nothing was held or charged.
   "model_temporarily_off",
+  // 0273: the vendor behind this model cannot serve it now (its account is known to be empty or low); nothing was held or charged.
+  // The sentence never names the vendor's money (BR-L-021).
+  "provider_unavailable",
   // The model is not offered where this request comes from (lib/server/geo.ts, docs/GEO_BLOCK.md); nothing was quoted or held.
   "country_blocked",
   // A model sold only inside listed regions (lib/geo/blocked REFUSE_UNKNOWN_COUNTRY) and a country that could not be read, or one
@@ -378,6 +381,8 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   model_not_sellable: { status: 422, code: "model_not_sellable" },
   // 0124: temporary, so 503 like the registry being unavailable; the sentence says to choose another model or wait.
   model_temporarily_off: { status: 503, code: "model_temporarily_off" },
+  // 0273: temporary as well: try later or choose another model.
+  provider_unavailable: { status: 503, code: "provider_unavailable" },
   entitlement_required: { status: 403, code: "entitlement_required" },
   unpriced: { status: 422, code: "unpriced" },
   capability_not_supported: { status: 422, code: "capability_not_supported" },

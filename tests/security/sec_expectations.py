@@ -944,6 +944,16 @@ FUNCTIONS.update({
     "get_editor_film_source": USER,
 })
 
+# 0273 (the vendor balance guard): the floors are the operator's (a platform admin reads them, no API role writes them); the state
+# reader is the service key's (a worker-side follow-up); everything else is internal to the definer functions. Its three trigger
+# functions are not callable and the catalog does not list them. tests/security/test_sec_vendor_balance_guard_0273.py attacks it.
+TABLES.update({"provider_balance_floors": Platform()})
+FUNCTIONS.update({
+    "provider_balance_state": SERVICE,
+    "model_vendor_balance_state": SERVICE,
+    "provider_balance_alert": SERVICE,
+    "vendor_balance_stop_unsent": SERVICE,
+})
 # Migration 0267 (sellable_models knows music; S6): no new table or function; sellable_models keeps 0192's grants.
 # tests/security/sec_music_job_path_0267.py
 import sec_music_job_path_0267  # noqa: E402

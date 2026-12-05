@@ -118,7 +118,15 @@ def test_br0266_r2_1_superseded_the_first_check_takes_a_statement_by_statement_a
     refusal would have blocked the live apply: the file is now safe statement by statement instead (every check first, the rest
     idempotent: test_0266_applied_as_separate_statements_*), and its first check passes on an autocommit connection whatever the
     session's lock_timeout. (The rollback, applied by hand in the SQL editor, keeps its one-transaction mark: the test below.)"""
-    passed = _statement_by_statement(db, _first_do(sec_db.MIGRATION_0266.read_text(encoding="utf-8"), "0266"), "0266")
+    # 0273 (the vendor balance guard) puts one marked hunk in 0266's start_workflow_run, which 0266's first check refuses as "neither
+    # 0226's nor 0266's": off for this check, on again after.
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        sec_db.take_off_0273(c)
+    try:
+        passed = _statement_by_statement(db, _first_do(sec_db.MIGRATION_0266.read_text(encoding="utf-8"), "0266"), "0266")
+    finally:
+        with psycopg.connect(db.dsn, autocommit=True) as c:
+            sec_db.put_back_0273(c)
     assert passed == {None: True, "5s": True}, passed
 
 
@@ -609,6 +617,7 @@ def test_lens_the_owner_and_the_gate_trigger_are_refused_by_the_first_check(db, 
     """Lens (low): these were asked only by the end state, so an apply run statement by statement replaced every body and then
     refused. Now the first DO block refuses them, so the split apply stops before anything is replaced."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
+        sec_db.take_off_0273(c)  # 0273's hunk in start_workflow_run would be refused first, as "neither 0226's nor 0266's"
         c.execute(change)
         stmts = [x for x in sec_db.split_sql(sec_db.MIGRATION_0266.read_text(encoding="utf-8"))]
         c.execute("savepoint s")

@@ -445,7 +445,7 @@ def test_the_rollback_restores_the_three_functions_byte_for_byte_and_the_migrati
         # 0270 replaces 0189's render_job_video_id, so it leaves with 0189.
         # 0266 (a start's country carried) refuses to apply without 0226's start_workflow_run and 0231's step key: out too.
         # 0275 refuses to apply without 0232: out too.
-        sec_db.apply_files(base_dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0111_", "0120_", "0122_", "0127_", "0145_", "0189_", "0226_", "0231_", "0227_", "0232_", "0266_", "0270_", "0275_"))])
+        sec_db.apply_files(base_dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0273_", "0111_", "0120_", "0122_", "0127_", "0145_", "0189_", "0226_", "0231_", "0227_", "0232_", "0266_", "0270_", "0275_"))])
         with psycopg.connect(base_dsn, autocommit=True) as b:
             want = {s: (b.execute("select pg_get_functiondef(%s::regprocedure)", [s]).fetchone()[0],
                         b.execute("select proacl::text from pg_proc where oid = %s::regprocedure", [s]).fetchone()[0]) for s in CHANGED}

@@ -251,6 +251,8 @@ function studioRefusalText(result: Extract<ApiResult, { ok: false }>, origin: st
       );
     case "model_temporarily_off":
       return "That model is switched off for now. Nothing was quoted or charged. Pick another model from list_creative_models, or try again later.";
+    case "provider_unavailable":
+      return "That model is temporarily unavailable from its provider. Nothing was quoted or charged. Pick another model from list_creative_models, or try again later.";
     case "price_changed":
       return (
         `The price changed since the quote${d.price_credits != null ? ` (it was ${credits(d.quoted_credits)} credits and is now ${credits(d.price_credits)})` : ""}. ` +

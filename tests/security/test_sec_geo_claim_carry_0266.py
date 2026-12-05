@@ -207,7 +207,9 @@ def test_the_lab_chain_takes_0266_off_and_puts_it_back(db):
             off(c)
             assert not sec_db.has_0266(c), off.__name__
             back(c)
-            assert all(sec_db._cut_md5(c, s) == now_ for s, _w, now_ in sec_db.BODIES_0266), back.__name__
+            # 0273 (the vendor balance guard) puts one marked hunk in 0266's start_workflow_run, and comes back with it.
+            assert all(sec_db._cut_md5(c, s) == now_ or (s.startswith("public.start_workflow_run(") and sec_db._carries_0273(c, s))
+                       for s, _w, now_ in sec_db.BODIES_0266), back.__name__
             c.rollback()
 
 
@@ -364,7 +366,7 @@ def test_the_carry_rule_itself_for_a_synthetic_row(db):
     db.begin(tid)
     row = ("select public.creative_geo_carried(row(gen_random_uuid(), %s, 'generate', 't2i', 'exact', %s, null, null, null, null, "
            "'{}'::jsonb, 'running', null, null, 1, 1, 'w', now(), now(), null, now(), 'film', null, null, null, 0, null, null, null, null, "
-           "'{}'::uuid[], null, null, null, %s, now(), now(), null, null, %s)::public.creative_jobs)")
+           "'{}'::uuid[], null, null, null, %s, now(), now(), null, null, %s, null)::public.creative_jobs)")  # the last: 0273's vendor_balance_state
     with psycopg.connect(db.dsn, autocommit=False) as c:
         assert c.execute(row, [o.org, G_KEY, o.admin, tid]).fetchone()[0] is None           # no mark
         c.execute("select set_config('nightshift.geo_carry_take', %s, true)", [tid])           # a setting is no mark (BR0244-2)
@@ -526,7 +528,7 @@ def test_the_carried_country_dies_with_the_runs_day_and_never_serves_another_run
     key_ = f"wf:{run}:1"
     row = ("select public.creative_geo_carried(row(gen_random_uuid(), %s, 'generate', 't2i', 'exact', %s, %s, null, null, null, "
            "'{}'::jsonb, 'queued', null, null, 0, 3, null, null, null, null, now(), 'credits', null, null, null, 0, null, null, null, "
-           "null, '{}'::uuid[], null, %s, null, %s, now(), now(), null, null, null)::public.creative_jobs)")
+           "null, '{}'::uuid[], null, %s, null, %s, now(), now(), null, null, null, null)::public.creative_jobs)")  # the last: 0273's vendor_balance_state
     with psycopg.connect(db.dsn, autocommit=False) as c:
         assert c.execute(row, [o.org, G_KEY, G_KEY, key_, o.editor]).fetchone()[0] is None    # no mark
         c.execute("select set_config('nightshift.workflow_step_key', %s, true)", [key_])        # a setting is no mark (BR0244-2)

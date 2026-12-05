@@ -388,6 +388,9 @@ def lab():
         pytest.skip(f"{sec_db.DSN_ENV} is not set — the security lab needs a scratch Postgres")
     name = f"ns_parity_{uuid.uuid4().hex[:8]}"
     one = Lab(sec_db.build(admin, name))
+    # 0273 (the vendor balance guard) sits on 0272's creative_price, last in the chain; this module measures and replays 0272 on its
+    # own bases, so the guard's hunk comes off first (its rollback gives 0272's body back byte for byte).
+    sec_db.take_off_0273(one.c)
     try:
         yield one
     finally:

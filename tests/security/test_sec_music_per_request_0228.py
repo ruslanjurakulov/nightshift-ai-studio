@@ -150,6 +150,7 @@ def md5(conn, sig):
 def test_the_live_bodies_are_0228s(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # 0265 sits on 0228's creative_price (two hunks in the preview rate): the chain ends there, and under it is 0228's body.
+        # This lab took 0272 off (and with it 0273, which sits on 0272's body), so 0265's is live here.
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0265)
         sec_db.take_off_0265(c)
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
@@ -247,12 +248,12 @@ def test_rollback_and_replay(bare):
         c.execute(sec_db.rollback_0228_body())                           # twice: harmless
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0218, sec_db.CREATIVE_PRICE_0224)
         sec_db.put_back_0228(c)                                          # 0228, 0265 and 0272 on it again
-        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0272)
+        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_LIVE)
         assert c.execute(check).fetchone()[0] > 0
         sec_db.take_off_0218(c)                                          # the chain: 0272, 0265, 0228, 0224, then 0218 come off
         assert md5(c, CP) == sec_db.CREATIVE_PRICE_0208
         sec_db.put_back_0218(c)                                          # and back on, 0228, 0265, then 0272 last
-        assert md5(c, CP) == sec_db.CREATIVE_PRICE_0272
+        assert md5(c, CP) == sec_db.CREATIVE_PRICE_LIVE
         c.rollback()
 
 

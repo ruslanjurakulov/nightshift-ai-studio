@@ -31,6 +31,7 @@ const ERROR_CODES = [
   "idempotency_key_required",
   "model_not_sellable",
   "model_temporarily_off",
+  "provider_unavailable",
   "entitlement_required",
   "unpriced",
   "capability_not_supported",

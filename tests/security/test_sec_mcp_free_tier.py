@@ -52,9 +52,12 @@ ROLLBACK = sec_db.REPO / "docs" / "sql" / "rollback_0147_mcp_free_tier.sql"
 # 0269 (Film output preflight) sits on 0264's film_price and 0264's rollback refuses it: off first of all.
 # 0266 (a start's country carried) sits on 0226's start_workflow_run, 0215's film starts and 0264's film_take_job: off next.
 # 0264 (a scene's own sound and its lines) sits on 0239's film_price and film_save_scenes, and 0239's rollback refuses it: off next.
+# 0273 (the vendor balance guard) sits on 0265's creative_price, 0192's api_creative_refusal and 0226's (or 0266's)
+# start_workflow_run, and their rollbacks refuse it: off before them all.
 # 0272 (parameter parity) inserts hunks into 0265's creative_price and 0269's film_price, whose rollbacks refuse those bodies: off
 # first of all, on again last.
-LATER = [(sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267),  # 0267 sits on 0192's sellable_models, which 0192's rollback refuses
+LATER = [(sec_db.MIGRATION_0273, sec_db.ROLLBACK_0273),
+         (sec_db.MIGRATION_0267, sec_db.ROLLBACK_0267),  # 0267 sits on 0192's sellable_models, which 0192's rollback refuses
          (sec_db.MIGRATION_0272, sec_db.ROLLBACK_0272),
          (sec_db.MIGRATION_0269, sec_db.ROLLBACK_0269),
          (sec_db.MIGRATION_0277, sec_db.ROLLBACK_0277),

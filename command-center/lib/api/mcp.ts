@@ -170,6 +170,7 @@ export const STUDIO_REMEDIES: Readonly<Record<string, string>> = {
   entitlement_required: "That model needs a purchase or a plan this organization does not have. Pick another model from list_models.",
   unpriced: "That model, or that setting of it, has no price yet, so it cannot be sold. Pick another model or setting from list_models.",
   model_temporarily_off: "That model is switched off for now. Pick another model from list_models, or try again later.",
+  provider_unavailable: "That model is temporarily unavailable from its provider. Nothing was held. Pick another model from list_models, or try again later.",
   no_model_available: "No model can make this right now. Try again later, or change the request.",
   capability_not_supported: "That capability cannot be generated here. Call list_models to see what can.",
   invalid_params: "A setting is missing or not accepted by this model. Check list_models for what the model takes, then quote again.",

@@ -675,6 +675,44 @@ def provider_alerts(ops: OperatorSources, now: datetime, low_credits: float, lan
     return out
 
 
+_GUARD_TOKEN = re.compile(r"(?:^| )(provider|metric|state)=([a-z0-9_-]{1,40})(?= |$)")
+
+
+def provider_guard_alerts(ops: OperatorSources, now: datetime, lang: str, verdicts: Optional[Verdicts] = None) -> list:
+    """The vendor balance guard (migration 0273): new jobs on a vendor are being refused (its newest measurement is empty, or below
+    the floor), or jobs on it run unverified (its balance is unknown: stale, or never read). Read over EVENT_WINDOW, so quiet hours or
+    a late pass still see a row; each alert is keyed by the ROW's own hour (a refusal) or day (unknown), so the same row alerts once
+    however many passes read it and across an hour boundary. A source that cannot be read is named blind, never read as quiet. The
+    line is rebuilt from the row's tokens, never quoted."""
+    sec = ops.balance_guard_events(now - EVENT_WINDOW)
+    if not sec.ok:
+        if verdicts is not None and "provider_guard" not in verdicts.blind:
+            verdicts.blind.append("provider_guard")
+        return []
+    out, seen = [], set()
+    for r in sec.data or []:
+        at = parse_ts(r.get("at"))
+        if at is None or at < now - EVENT_WINDOW or at > now + timedelta(minutes=5):
+            continue
+        tok = dict(_GUARD_TOKEN.findall(str(r.get("body") or "")))
+        prov, metric, state = safe_id(tok.get("provider"), 24), safe_id(tok.get("metric"), 24), tok.get("state")
+        if not prov:
+            continue
+        if r.get("kind") == "provider.balance_refused" and state in ("low", "empty"):
+            key = f"provider:guard:{prov}:{state}:{_utc(at).strftime('%Y-%m-%dT%H')}"
+            alert = _alert("balance", key, "critical" if state == "empty" else "warn",
+                           t(lang, f"alert.provider_guard_{state}", provider=prov, metric=metric or "?"))
+        elif r.get("kind") == "provider.balance_unknown" and state == "unknown":
+            key = f"provider:guard_unknown:{prov}:{_utc(at).date().isoformat()}"
+            alert = _alert("health", key, "warn", t(lang, "alert.provider_guard_unknown", provider=prov))
+        else:
+            continue
+        if key not in seen:
+            seen.add(key)
+            out.append(alert)
+    return out
+
+
 # -- a dead-man switch that cannot see ------------------------------------------------------
 
 def blind_alerts(state, blind: list, now: datetime, lang: str) -> tuple:
@@ -710,6 +748,7 @@ def detect(ops: OperatorSources, now: datetime, low_credits: float, lang: str, v
     out += _guard("paused", pause_alerts, ops, now, lang, verdicts)
     out += _guard("doctor", doctor_alerts, ops, now, lang, verdicts)
     out += _guard("providers", provider_alerts, ops, now, low_credits, lang, verdicts)
+    out += _guard("provider_guard", provider_guard_alerts, ops, now, lang, verdicts)
     return out
 
 

@@ -181,7 +181,9 @@ Still on sale at the moment of the paid call
 --------------------------------------------
 A job is priced when it is created and may wait in the queue; the model can be retired, hidden, unpriced or switched off in between
 (a registry sync, a retirement migration, the owner's switch). The claim does not look (0036/0198's ``claim_creative_job`` asks only
-for the oldest queued job), and 0124's ``advance 'submitting'`` asks only the owner's switch. So right before ``advance 'submitting'``
+for the oldest queued job), and 0124's ``advance 'submitting'`` asks only the owner's switch (and, since 0273, whether the model's vendor
+account is known to be empty or below its floor: such a job is ended there with ``provider_unavailable`` and its hold released, and
+``advance`` answers false, which this worker reads as "not ours to send any more"). So right before ``advance 'submitting'``
 the worker asks the database again, through the same ``sellable_models`` the Studio lists from (availability beta/ga, probed, no terms
 gate, priced, switch on, not past a shutdown date): a model that is not there for the job's capability now is NOT sent. The job fails
 with ``model_not_available`` (``model_temporarily_off`` when the owner's switch is what took it off, the word 0124 writes itself), and
@@ -699,6 +701,28 @@ class CreativeRest:
             raise CreativeUnavailable("model_registry: unreadable answer")
         return rows[0] if rows and isinstance(rows[0], dict) else None
 
+    def job_end(self, job_id: str) -> Optional[str]:
+        """The error_code of a job that has ended (0124's switch and 0273's vendor gate end a job inside advance 'submitting'), or
+        None. For the log only: raises CreativeUnavailable when the row cannot be read."""
+        try:
+            with self._lock:
+                r = self._http.get(
+                    f"{self.url}/rest/v1/creative_jobs", timeout=self._timeout,
+                    params={"id": f"eq.{job_id}", "select": "status,error_code"},
+                    headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
+                )
+        except Exception as e:
+            raise CreativeUnavailable(f"creative_jobs: {type(e).__name__}") from None
+        if r.status_code >= 300:
+            raise CreativeUnavailable(f"creative_jobs: HTTP {r.status_code}")
+        try:
+            rows = r.json()
+        except ValueError:
+            raise CreativeUnavailable("creative_jobs: unreadable answer") from None
+        row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+        code = row.get("error_code") if row.get("status") in ("failed", "cancelled", "expired") else None
+        return code if isinstance(code, str) else None
+
     def job_source(self, job_id: str, worker_id: str) -> Optional[dict]:
         out = self._rpc("creative_job_source", {"p_job": job_id, "p_worker": worker_id})
         return out if isinstance(out, dict) else None
@@ -832,6 +856,18 @@ def not_on_sale(queue, model: str, capability: str, org_id: str, *, previews: bo
     return ("model_not_available",
             f"{model} is no longer on sale for {capability} (retired, hidden, unpriced or past its shutdown date since the job was "
             "queued); nothing was submitted and the credits were released")
+
+
+def last_gate_note(queue, job_id: str) -> str:
+    """What the log says when advance 'submitting' answered False. The database's last gate (0124's switch, 0273's vendor balance)
+    ends the job there with its own word; otherwise the job is someone else's now. Never raises: the note is for the log only."""
+    try:
+        code = queue.job_end(job_id)
+    except Exception as e:  # noqa: BLE001 - a log line must never stop the worker
+        return f"not sent; its end reason could not be read ({type(e).__name__}); leaving it"
+    if code:
+        return f"ended at the last gate ({code}); nothing was sent"
+    return "not ours to submit any more; leaving it"
 
 
 def operator_preview_runnable(row: Any, capability: str, today: Optional[date] = None) -> bool:
@@ -1235,7 +1271,7 @@ class CreativeWorker:
                                        not_accepted=getattr(e, "not_accepted", False) is True,
                                        failover_out=getattr(adapter, "failover_out", True) is not False) from None
                 if not self.queue.advance(job_id, self.worker_id, "submitting"):
-                    logger.warning("job %s: not ours to submit any more; leaving it", job_id)
+                    logger.warning("job %s: %s", job_id, last_gate_note(self.queue, job_id))
                     return "left"
                 try:
                     task_id = adapter.submit(request)

@@ -1471,6 +1471,9 @@ const REASON_GROUPS: Record<string, keyof Dictionary["gen"]["reasons"]> = {
   // switched off, while the job waited. Nothing was sent and the hold was released; the remedy is another model.
   model_not_available: "service",
   model_temporarily_off: "service",
+  // 0273: the job waited and its model's vendor turned unable to serve it before it was sent (advance 'submitting'): nothing was sent,
+  // the hold was released; the remedy is another model or later.
+  provider_unavailable: "service",
   // The provider's own cost estimate for a created task was above the job's price, or unreadable (modules/creative_adapters.py
   // ESTIMATE_CODES): the job was stopped and its hold released. Nothing the person changes fixes it; the owner does.
   estimate_over_quote: "service",

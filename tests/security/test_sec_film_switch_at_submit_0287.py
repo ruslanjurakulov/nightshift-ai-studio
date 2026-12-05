@@ -87,13 +87,18 @@ def _take_out_0273_standin(db):
 
 @pytest.fixture
 def restored(db):
-    """Every test here leaves advance_creative_job as the full chain built it: 0124's body plus 0287's two hunks."""
+    """Every test here reads advance_creative_job as 0124's body plus 0287's two hunks: the real 0273 (last in the chain, one hunk
+    at the lock line) comes off first, and back on after, so the stand-in below is the only 0273 a test sees."""
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        sec_db.take_off_0273(c)
     yield
     _take_out_0273_standin(db)
     with psycopg.connect(db.dsn, autocommit=True) as c:
         sec_db.put_back_0287(c)
     anchor, hunk = _anchor_and_hunk()
     assert _src(db) == _patched(_body_0124())
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        sec_db.put_back_0273(c)
 
 
 # ── the hunk, its replay and its rollback ─────────────────────────────────────

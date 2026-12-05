@@ -61,6 +61,14 @@ def replay_history_redaction(db):
     for f in sec_db.migration_files():
         text = f.read_text(encoding="utf-8")
         if "BR-0036-02" in text:
+            if f.name.startswith("0225_") and db.su(
+                    "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'creative_jobs' "
+                    "and column_name = 'vendor_balance_state'")[0][0]:
+                # 0225's guard refuses a creative_jobs column it does not list, so that every later column is decided on purpose;
+                # 0273 decided its vendor_balance_state (withheld from members) after 0225 was written. For this replay the column
+                # goes and 0273 puts it back, in the same transaction (the lab's recorded states are not what this test reads).
+                text = ("alter table public.creative_jobs drop column vendor_balance_state;\n" + text + "\n"
+                        + sec_db.migration_0273_body())
             db.su(text)
     with psycopg.connect(db.dsn, autocommit=True) as c:
         sec_db.put_back_0235(c)

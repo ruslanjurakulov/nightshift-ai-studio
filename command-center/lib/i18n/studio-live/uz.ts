@@ -451,6 +451,7 @@ export const studioLiveUz: StudioLiveDictionary = {
     no_output: "Xizmat faylsiz javob berdi. Qayta urinib koʻring.",
     worker_lost: "Bu qadam bajarilayotganda ishchimiz toʻxtab qoldi. Uning uchun hech narsa yechilmadi; qaytadan boshlang.",
     film_studio_off: "Ishga tushirish davomida loyihalar oʻchirib qoʻyildi. Sizdan hech narsa talab qilinmaydi; qoʻllab-quvvatlash xizmatiga murojaat qiling.",
+    provider_unavailable: "Bu model vaqtincha oʻz taʼminotchisida mavjud emas edi, shuning uchun kadr olinmadi va u uchun hech narsa yechilmadi. Keyinroq urinib koʻring yoki boshqa modelni tanlang.",
     assembly_unavailable: "Yigʻishni serverda ishga tushirib boʻlmadi. Sizdan hech narsa oʻzgartirish talab qilinmaydi; qoʻllab-quvvatlash xizmatiga murojaat qiling.",
   },
   // The same failures without their remedy: a PAUSED project cannot be tried again, edited or started; an owner or admin resumes
@@ -472,6 +473,7 @@ export const studioLiveUz: StudioLiveDictionary = {
     no_output: "Xizmat faylsiz javob berdi.",
     worker_lost: "Bu qadam bajarilayotganda ishchimiz toʻxtab qoldi. Uning uchun hech narsa yechilmadi.",
     film_studio_off: "Ishga tushirish davomida loyihalar oʻchirib qoʻyildi.",
+    provider_unavailable: "Bu model vaqtincha oʻz taʼminotchisida mavjud emas edi, shuning uchun kadr olinmadi va u uchun hech narsa yechilmadi.",
     assembly_unavailable: "Yigʻishni serverda ishga tushirib boʻlmadi.",
   },
 };

@@ -41,6 +41,23 @@ because a fresh database always has the edited text; to test an upgrade path,
 apply the old version of the earlier migration
 (`git show <sha>:supabase/migrations/NNNN_name.sql`) and then the new one.
 
+## A migration file carries no transaction of its own, and running it twice is a no-op
+
+The Supabase integration applies merged migrations itself, in its own transaction per file. So, from 0273 on:
+
+- **No `BEGIN` / `COMMIT` in the file.** The runner's transaction is the file's (the integration, the SQL editor, or
+  `psql --single-transaction -v ON_ERROR_STOP=1`). `set local lock_timeout` still works: it ends with that transaction.
+- **The guard first.** The prerequisite checks (`to_regprocedure(...) is null`, ...) are the first statements.
+- **Everything after the guard is idempotent.** Running the file again must be a no-op, never an error and never a second
+  patch: `create table if not exists`, `add column if not exists`, `create or replace trigger`, a constraint added only when
+  missing (left NOT VALID when a VALIDATE would only rescan, under the lock the file already holds, rows it cannot affect), seed rows `on conflict do nothing`, grants restated. A function patched by an
+  anchored, marked hunk is patched only when its marker is absent; a body that carries the marker with the hunk intact at its
+  anchor is skipped, and one that carries the marker but not the hunk as the file writes it is refused, naming the function.
+- **The rollback follows the same rule**, and a lab test applies the file twice and the rollback twice and asserts the bodies
+  are byte-identical to one run.
+
+Migrations merged before this rule keep their own `begin`/`commit` (a merged migration is never edited).
+
 ## When a migration changes what a Python writer sends
 
 A migration is applied to the live database the moment it merges, and the nightly
@@ -2744,6 +2761,9 @@ table or grant; `film_expire_segments` is called, never replaced. It spends noth
   what the old functions wrote in between.
 - Lab: `tests/security/test_sec_worker_identity_reads.py`. Rollback: `docs/sql/rollback_0225_creative_jobs_member_columns.sql`
   restores the table grant only; the redaction is not undone (the worker ids are not stored anywhere else).
+- **After 0273.** 0273 adds `creative_jobs.vendor_balance_state` (withheld from members), so 0225's column guard stops a re-run.
+  To run 0225 again, take 0273 off first with its rollback, then apply 0273 again. Do the same before 0225's rollback, which would
+  otherwise give members the table-wide grant back, and with it the new column (BR-L-232).
 
 ## The operator's own assistant may use the Studio's web models; no ByteDance model for any assistant (0219)
 
@@ -4091,6 +4111,46 @@ lists, Seedream included: a direct `save_film` call could have put Seedream on a
 - **A film that already holds one** keeps it in its row; its next quote, start or resume refuses it by name before anything is held.
 - **Undo.** `docs/sql/rollback_0277_film_no_bytedance.sql` puts 0235's body back. 0235's own rollback refuses while 0277 is on.
 - Lab: `tests/security/test_sec_film_bytedance_server.py` (and L9 in `test_sec_films_core.py`, which now pins the refusal).
+
+## 0273 — Vendor balance guard
+
+Apply [0273](../supabase/migrations/0273_vendor_balance_guard.sql) after 0225, 0226 and 0228, after 0266 (whose start_workflow_run it patches), and after 0265 and 0272 when those
+are applied (in number order; either may be held back). The file has no `begin`/`commit` of its own: the runner's
+transaction is the file's, and running it again is a no-op (see "A migration file carries no transaction of its own" above).
+It patches four functions in place, each with one marked hunk placed by an anchor line, not by a whole-body hash:
+
+- `creative_price` (0228, 0228+0265, 0228+0272 or all three);
+- `advance_creative_job` (0124);
+- `api_creative_refusal` (0192);
+- `start_workflow_run` (0266's body, or 0226's where 0266 is held back; the rollback gives either back byte for byte).
+
+If an anchor is not found exactly once, the file stops and names the function to compare with `pg_get_functiondef`. A body that
+already carries its hunk is left alone; one that carries the marker but an altered hunk stops the file, naming the function. It also stops
+with "apply 0225 first" when members still hold the table-wide grant on `creative_jobs`.
+
+The migration takes effect when it is applied. Only Runway is guarded: its models are refused before any hold while Runway's newest
+measurement from its API is fresh and empty. There is no floor set for it, so it is never refused for being low. ElevenLabs' floor
+row is seeded **disabled** (BR-L-229, the overage flag; the reason is in the file's header), so nothing about ElevenLabs changes.
+The refusal word is `provider_unavailable`: NS400 in the app, HTTP 503 on the API. A workflow names the steps before the generic
+`unpriced`. A stale or missing measurement lets the job run, records `creative_jobs.vendor_balance_state = 'unknown'`, and writes a
+`provider.balance_unknown` alert. Readings the owner typed are ignored. Models of every other vendor are quoted as before.
+
+Before you apply it, check what the guard would read:
+
+```sql
+select provider, metric, remaining, checked_at from public.provider_balances
+ where source = 'api' and provider = 'runway' order by checked_at desc limit 3;
+```
+
+If the newest Runway measurement is 0 and fresh, Runway is refused from the moment the file commits.
+
+After you apply it, run the Verify block at the end of the file. Change a floor in the SQL Editor
+(`update public.provider_balance_floors ...`); no API role writes it, and a floor raised over the current reading alerts the
+operator. Switch ElevenLabs on only after the Scout check of BR-L-229. The [rollback](sql/rollback_0273_vendor_balance_guard.sql)
+takes each hunk out by its markers and gives every body back byte for byte. It refuses, changing nothing, if a hunk cannot be
+taken out cleanly or another function still calls a guard helper. It keeps the floors and the recorded job states. Run it before
+rolling back 0228, 0226, 0192 or 0124, and before re-running or rolling back 0225 (see 0225 above).
+[What the guard covers, and what it does not](studio/S4_VENDOR_BALANCE_GUARD.md)
 
 ## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
 

@@ -282,7 +282,9 @@ def test_the_lab_chain_puts_0238_back_after_0230(conn, sc):
         allowed = ["0235_film_operator_preview.sql", "0236_film_clip_sound_gate.sql", "0239_film_keyframe_refs_quote.sql",
                    sec_db.MIGRATION_0247.name, sec_db.MIGRATION_0257.name, sec_db.MIGRATION_0258.name, *sec_db.SEGMENT_MIGRATIONS,
                    sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0265.name, "0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql",
-                   sec_db.MIGRATION_0269.name, sec_db.MIGRATION_0287.name, sec_db.MIGRATION_0272.name]
+                   sec_db.MIGRATION_0269.name, sec_db.MIGRATION_0287.name, sec_db.MIGRATION_0272.name,
+                   # 0273 patches creative_price (on 0272's) after the owner's switch and touches neither the gate nor the check.
+                   sec_db.MIGRATION_0273.name]
         assert set(after) <= set(allowed) and after == [f for f in allowed if f in after], (name, after)
         assert seq.index(M0230.name) < seq.index(MIGRATION.name), name
     with as_superuser(conn, commit=False) as s:
