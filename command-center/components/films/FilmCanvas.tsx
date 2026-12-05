@@ -9,7 +9,7 @@ import { fmt } from "@/lib/i18n";
 import { useChannelPath } from "@/lib/channels-client";
 import { filmStudioStrings, type FilmStudioDictionary } from "@/lib/i18n/film-studio";
 import type { FilmModelChoice } from "@/lib/films-models";
-import { clock, type FilmView } from "@/lib/films";
+import { FILM_MAX_RENDER_SECONDS, clock, type FilmView } from "@/lib/films";
 import { StationTrack } from "@/components/films/StationTrack";
 import { FilmTimeline } from "@/components/films/FilmTimeline";
 import { SceneBoard } from "@/components/films/SceneBoard";
@@ -19,6 +19,7 @@ import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
 import { CommandPalette, ShortcutsHelp, type CanvasCommand } from "@/components/films/CanvasOverlays";
 import { useFilmProject, type FilmProject } from "@/components/films/useFilmProject";
 import { costText, readCheck, refusalText, setsText, type PlanCheck, type Refusal } from "@/lib/brain/film-plan-view";
+import { supportHref } from "@/lib/legal";
 
 const isField = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -411,6 +412,7 @@ export function CanvasView({
       limits={limits}
       problems={filmProblems}
       readOnly={readOnly}
+      resolutionEditable={p.resolutionEditable && !aiBusy}
       pictures={pictures}
       characters={characters}
       onSettings={p.changeSettings}
@@ -648,7 +650,7 @@ export function CanvasView({
           )}
         </aside>
 
-        <FilmTimeline t={t} scenes={draft.scenes} selected={selected} target={draft.settings.targetSeconds} max={limits.max_film_seconds} onSelect={openScene} />
+        <FilmTimeline t={t} scenes={draft.scenes} selected={selected} target={draft.settings.targetSeconds} max={Math.min(limits.max_film_seconds, FILM_MAX_RENDER_SECONDS)} onSelect={openScene} />
 
         <div className="fs-inline-only fs-inspector fs-narrow-project">{project}</div>
         <div className="fs-dock fs-dock-narrow fs-inline-only" role="region" aria-label={t.dock.label}>
@@ -1083,6 +1085,11 @@ export function AiWriter({
   // Check again where it can change something: the server could not be reached, a check that failed, or a cap that lifts in time.
   const showCheck = !progress && !local && (lost || (!!alertR && (!!alertR.check || (alertR === blockedR && alertR.retry))));
   const label = failure && failure.retry && enabled ? w.retry : t.canvas.aiWrite;
+  const supportLink = (
+    <a className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={supportHref()} data-testid="fs-ai-support">
+      {w.contactSupport}
+    </a>
+  );
 
   return (
     <div className="fs-key-reason" style={{ marginBottom: 14, maxWidth: "none" }} data-testid="fs-ai-panel">
@@ -1120,6 +1127,8 @@ export function AiWriter({
                   {w.signIn}
                 </a>
               )}
+              {/* With Check again on offer, support comes after it (the first thing to try is the check: Pixel N6). */}
+              {alertR.support && !showCheck && supportLink}
             </div>
           </div>
         )}
@@ -1129,6 +1138,7 @@ export function AiWriter({
           {w.checkAgain}
         </button>
       )}
+      {showCheck && alertR?.support && supportLink}
       {offerReload && !dirty && !progress && (
         <button
           type="button"

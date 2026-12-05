@@ -12,6 +12,7 @@ import { creditUnit, formatCredits, parseGrantAmount } from "@/lib/credits";
 import { DEFAULT_CREDITS_PER_USD, creditsToUsd, grantTier, typedFigure } from "@/lib/confirm-tier";
 import { formatUsdAmount } from "@/lib/number-format";
 import { useConfirm } from "@/components/feedback/ConfirmDialog";
+import { useSignOut } from "@/components/account/AccountParts";
 
 /**
  * Grant credits to the current organization — platform owner/admin only.
@@ -42,6 +43,7 @@ export function GrantCreditsForm({
   const { t, locale } = useI18n();
   const router = useRouter();
   const { confirm, dialog } = useConfirm();
+  const signOut = useSignOut(() => `${window.location.pathname}${window.location.search}`);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,6 +77,10 @@ export function GrantCreditsForm({
       ],
       typeToConfirm: tier === 3 ? typedFigure(credits) : undefined,
       successMessage: fmt(t.ownerSafety.grantDone, { credits: shown, unit, org: orgName }),
+      // A refusal for a stale second factor is fixed only by signing out and in again with the code (a signed-in person sent to
+      // /login is bounced, and /login/verify passes any aal2 session); sign-in then comes back here.
+      failureAction: (failure) =>
+        failure === t.ownerRpc.err.mfa_required ? { label: t.ownerTruth.signInAgain, onSelect: () => void signOut() } : null,
       run: async () => {
         const { error, status } = await supabase.rpc("grant_credits", {
           p_org: orgId,
@@ -82,6 +88,7 @@ export function GrantCreditsForm({
           p_note: note.trim().slice(0, 500) || null,
         });
         if (!error) return true;
+        if (error.code === "42501" && error.message === "mfa_required") return t.ownerRpc.err.mfa_required;
         // Why it failed, in its own words: an ended session and a refusal are not the same advice as a server error,
         // and only the last one may have gone through (grant_credits has no request id).
         const kind = supabaseFailureKind(error, status);

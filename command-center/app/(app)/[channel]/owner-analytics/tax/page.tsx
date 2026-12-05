@@ -2,12 +2,13 @@ import { ReportTableRegion } from "@/components/owner-analytics/ReportTableRegio
 import { CardHead, HubFrame, HubState, hubContext } from "@/components/owner-analytics/HubFrame";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { FxForm } from "@/components/owner-analytics/CostForms";
-import { readFxRates } from "@/lib/server/owner-analytics";
+import { readCostEntriesCounted, readFxRates, readSpend, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { applyScope } from "@/lib/owner-analytics/money";
-import { monthlyTotals, quarterlyTotals, registerRows, registerTable, totalsTable } from "@/lib/owner-analytics/tax";
+import { companyLine, monthlyTotals, periodTotals, quarterlyTotals, registerRows, registerTable, totalsNotes, totalsSummaryTable, totalsTable } from "@/lib/owner-analytics/tax";
 import { tashkentDay } from "@/lib/owner-analytics/period";
-import { fill, int, num, tashkentDateTime } from "@/lib/owner-analytics/format";
+import { LEGAL } from "@/lib/legal";
+import { fill, int, num, tashkentDateTime, usd } from "@/lib/owner-analytics/format";
 import "../owner-analytics.css";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export const revalidate = 0;
 /**
  * Owner analytics — the income register: every sale, refund and dispute in the period, in its own currency, with a UZS
  * equivalent only where the owner froze a rate (migration 0185). Inputs for an accountant; it says so on screen and in every
- * file, and it never claims to be a declaration. The owner is an individual with no registered company.
+ * file, and it never claims to be a declaration. The register is for the company's accountant (named by NEXT_PUBLIC_LEGAL_NAME); it computes no tax.
  */
 export default async function OwnerAnalyticsTax({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { access, ctx } = await hubContext(await searchParams);
@@ -24,22 +25,71 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
   const { d, sel, locale, present } = ctx;
   const p = sel.current;
 
-  const [money, fx] = await Promise.all([readMoneyFor(sel), readFxRates(p.startDay, p.endDay)]);
+  const [money, fx, entries, spend] = await Promise.all([
+    readMoneyFor(sel),
+    readFxRates(p.startDay, p.endDay),
+    readCostEntriesCounted(`${p.startDay.slice(0, 7)}-01`, `${p.endDay.slice(0, 7)}-01`),
+    readSpend(p.from, p.to),
+  ]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(money, fx, entries, spend)) return <HubState state="second_factor" ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
-  const rows = registerRows(applyScope(money.data, sel.includeInternal), fx.ok ? fx.data : [], p);
+  const scoped = applyScope(money.data, sel.includeInternal);
+  const rows = registerRows(scoped, fx.ok ? fx.data : [], p);
+  // A costs or spend read that failed (or its migration missing) is "unknown" expenses, never 0; so is a cut read.
+  const totals = periodTotals(
+    scoped,
+    {
+      entries: entries.ok ? entries.data.rows : null,
+      droppedEntries: entries.ok ? entries.data.dropped : 0,
+      spend: spend.ok ? applyScope(spend.data, sel.includeInternal) : null,
+    },
+    p,
+    { money: money.truncated, entries: entries.ok && entries.truncated, spend: spend.ok && spend.truncated },
+  );
+  const totalsTbl = totalsSummaryTable(d, totals, p, present);
   const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => Boolean(c) && c !== "UZS"))];
   const amount = (n: number) => num(n, locale, 2);
-  const register = registerTable(d, rows, p, present);
+  const register = registerTable(d, rows, p, present, totals);
   const amountCols = register.columns.map((c) =>
     [d.gross, d.refunds, d.netTax, d.uzsAmount].includes(c) ? amount : c === d.fxRate ? (n: number) => num(n, locale, 4) : undefined,
   );
 
   return (
     <HubFrame ctx={ctx} section="tax">
+      {LEGAL.legalName ? (
+        <p className="oa-present-banner">{companyLine(d, LEGAL.legalName)}</p>
+      ) : (
+        <p className="oa-note" data-tone="warn">{d.taxCompanyUnset}</p>
+      )}
       <p className="oa-present-banner">{d.taxNotADeclaration}</p>
       <p className="oa-note">{d.taxFxNote}</p>
       {!fx.ok && <p className="oa-note" data-tone="warn">{fx.reason === "missing" ? d.fxNotEnabled : d.readFailed}</p>}
-      {(money.truncated || (fx.ok && fx.truncated)) && <p className="oa-note" data-tone="warn">{d.truncated}</p>}
+      {/* A cut payments read leaves the totals unknown, not "understated": say that here rather than the generic line. */}
+      {money.truncated ? (
+        <p className="oa-note" data-tone="warn">{d.taxReadTruncated}</p>
+      ) : (
+        fx.ok && fx.truncated && <p className="oa-note" data-tone="warn">{d.truncated}</p>
+      )}
+
+      <section className="oa-card" aria-label={d.taxTotalsTitle}>
+        <CardHead title={d.taxTotalsTitle} what="tax.totals" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
+        <DataTable
+          table={{ ...totalsTbl, columns: totalsTbl.columns.slice(0, 3), rows: totalsTbl.rows.map((r) => r.slice(0, 3)) }}
+          id="oa-tax-totals" label={d.taxTotalsTitle}
+          unknownText={d.unknown}
+          emptyText={d.noData}
+          format={[undefined, (n) => usd(n, locale)]}
+        />
+        <ul className="oa-list">
+          <li>{d.taxIncomeSource}</li>
+          <li>{d.taxExpensesSource}</li>
+          <li>{d.taxBeforeTaxSource}</li>
+        </ul>
+        {totalsNotes(d, totals).map((n) => (
+          <p key={n} className="oa-note" data-tone="warn">{n}</p>
+        ))}
+      </section>
 
       <section className="oa-card">
         <CardHead title={d.taxRegister} what="tax.register" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />
@@ -114,9 +164,7 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
         <h2>{d.taxSourcesTitle}</h2>
         <p className="oa-note">{d.taxSourcesNote}</p>
         <ul className="oa-list">
-          <li>{d.taxPointIndividual}</li>
-          <li>{d.taxPointSelfEmployed}</li>
-          <li>{d.taxPointItPark}</li>
+          <li>{d.taxPointAccountant}</li>
           <li>{d.taxPointFigures}</li>
         </ul>
       </section>

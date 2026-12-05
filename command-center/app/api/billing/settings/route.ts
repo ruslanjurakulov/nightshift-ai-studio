@@ -5,6 +5,7 @@ import { logAudit } from "@/lib/server/audit";
 import { BILLED_PROVIDER_IDS } from "@/lib/billing";
 import { guardAdminPost } from "@/lib/server/admin-post-guard";
 import { parseJsonCapped } from "@/lib/server/json-body";
+import { databaseMfaRefuses } from "@/lib/server/database-mfa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -61,6 +62,11 @@ export async function POST(request: Request) {
   if (!supabase) return NextResponse.json({ error: "not_configured" }, { status: 503 });
   const { error } = await supabase.from("provider_billing_settings").upsert(row, { onConflict: "provider" });
   if (error) {
+    // 0271: with the database's second-factor gate on, a password-only session is refused here; the screen asks for the code.
+    if (error.code === "42501" && (await databaseMfaRefuses(supabase))) {
+      return NextResponse.json({ error: "mfa_required" }, { status: 401 });
+    }
+    if (error.code === "42501") return NextResponse.json({ error: "forbidden" }, { status: 403 });
     const missing = error.code === "42P01";
     return NextResponse.json({ error: missing ? "migration_missing" : "save_failed" }, { status: missing ? 503 : 500 });
   }

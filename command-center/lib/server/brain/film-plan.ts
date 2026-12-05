@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FILM, buildBrief, filmFromBrief, plain, promptOverLimit, speechAllowed, unsafeBrief, voiceQuotable, type BrainSlots, type Scenario } from "@/lib/brain/logic";
 import { claimsAuthorship, planLimits, type PlanLimits } from "@/lib/brain/plan";
-import { MODEL_ID, pickFilmModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
+import { MODEL_ID, pickFilmModel, pickedModel, type OnSaleModel, type PickedModel } from "@/lib/brain/film-models";
 import { FILM_PLAN_KEY, SOURCE_MAX, filmChapters, filmPlanTurns, filmSlots, readFilmOutline, unsafeFilm, type FilmPlanSource, type FilmPlanTurns } from "@/lib/brain/film-plan";
 import { FILM_OUTLINE_SYSTEM_PROMPT, filmOutlineDataBlock } from "@/lib/brain/prompt";
 import { callChatModel, type ChatModelId } from "@/lib/server/brain/llm";
+import { failureCode, labelFailure } from "@/lib/server/brain/call-failure";
 import { chatModelGate } from "@/lib/server/brain/google-gate";
 import { catalogueClaimNames, clipShapeOf, filmCatalogue, promptLimitOf, type FilmCatalogue } from "@/lib/server/brain/clip";
 import { writeStoryboard } from "@/lib/server/brain/plan";
@@ -103,9 +104,7 @@ export interface PlanModels {
 
 function asPicked(list: OnSaleModel[], id: string): PickedModel | null {
   const m = list.find((x) => x.id === id);
-  if (!m) return null;
-  const d = (m.durations ?? []).filter((x) => Number.isInteger(x) && x > 0).sort((a, b) => a - b);
-  return { id, name: m.name || null, durations: d.length ? d : null };
+  return m ? pickedModel(m, id) : null;
 }
 
 /**
@@ -511,11 +510,17 @@ export async function planFilm(args: {
       }) as unknown as Promise<Rpc>;
     };
     let outline: Scenario;
+    // The tokens the vendor reported for this call, kept outside the try (Lens L-M4): a throw after the vendor answered finishes
+    // vendor_error with them, so a billed call stays charged (0275 forgives a vendor_error with no output only).
+    let lastIn: number | null = null;
+    let lastOut: number | null = null;
     try {
       const llm = await callChatModel(ready.model, FILM_OUTLINE_SYSTEM_PROMPT, filmOutlineDataBlock({
         title: film.title, sourceKind: film.sourceKind, sourceText: plain(film.sourceText, SOURCE_MAX, true), language: ready.slots.language ?? null,
         aspect: ready.slots.aspect ?? null, targetSeconds: ready.slots.target_seconds as number, chapters,
       }), { endUser, size: "plan" });
+      lastIn = llm.tokensIn ?? null;
+      lastOut = llm.tokensOut ?? null;
       if (!llm.ok) {
         if (llm.error === "vendor_refused") {
           await finish("vendor_refused", llm.tokensIn, llm.tokensOut);
@@ -523,6 +528,17 @@ export async function planFilm(args: {
         }
         const outcome = llm.error === "not_configured" ? "not_configured" : llm.error === "output_too_long" ? "output_too_long" : "vendor_error";
         await finish(outcome, outcome === "not_configured" ? null : llm.tokensIn, outcome === "not_configured" ? null : llm.tokensOut);
+        if (outcome === "vendor_error") {
+          // 0275: the call's closed code, and whether the database charged it: the quota shown drops it only on that word.
+          const labelled = await labelFailure(supabase, r.call_id, failureCode(llm.error));
+          // Not charged at all: off the workspace's count and back on the Free trial, as ai_chat_trial_left gives it back.
+          if (labelled.state === "labelled" && !labelled.charged && quota) {
+            quota = { ...quota, used: Math.max(0, quota.used - 1),
+                      trial_left: typeof quota.trial_left === "number" ? quota.trial_left + 1 : quota.trial_left };
+          }
+          return fail(llm.error, { error: "plan_failed", reason: llm.error, step: null,
+                                   ...(labelled.state === "labelled" ? { charged: labelled.charged } : {}) }, 502);
+        }
         return fail(llm.error, { error: "plan_failed", reason: llm.error, step: null }, 502);
       }
       const read = readFilmOutline(llm.text, film, chapters, ready.slots, claimNames);
@@ -535,8 +551,8 @@ export async function planFilm(args: {
       if (done.error) return fail("unavailable", { error: "plan_failed", reason: "unavailable", step: null }, 502);
       outline = read.outline;
     } catch {
-      // The vendor may or may not have been paid: a failure with unknown tokens, never "pending" or "ok".
-      await Promise.resolve(finish("vendor_error", null, null)).then(() => undefined, () => undefined);
+      // The vendor may or may not have been paid: a failure, never "pending" or "ok", with the tokens it reported (unknown if none).
+      await Promise.resolve(finish("vendor_error", lastIn, lastOut)).then(() => undefined, () => undefined);
       return fail("unavailable", { error: "plan_failed", reason: "unavailable", step: null }, 502);
     }
     // The floor under the prompt's and the vendors' safety rules, over the outline before a scene is asked for (the chat's step 1).
@@ -545,7 +561,7 @@ export async function planFilm(args: {
     // 3. The scenes: the chat's own plan calls, every one a p_retry turn after the press stored above, their budget counted from
     // this request's start (the outline call already ran inside it).
     const run = await writeStoryboard({
-      supabase, sessionId: sid, model: ready.model, endUser,
+      supabase, sessionId: sid, orgId: film.orgId, model: ready.model, endUser,
       requestBase: `pl${digest(`film-plan:${sid}:${film.id}:${lease.attempt}`).slice(0, 40)}`,
       choiceStored: true, choiceText: said, outline, slots: ready.slots, limits: ready.limits, startedAt: started, claimNames,
       // The project's own voice decides whether a voice-over can be planned (lib/brain/logic speechAllowed): the same helper as the chat.

@@ -16,8 +16,8 @@ import { logAudit } from "@/lib/server/audit";
 import { FILM_MODEL_PREFERENCE, MODEL_ID } from "@/lib/brain/film-models";
 import { FILM_PLAN_KEY } from "@/lib/brain/film-plan";
 import {
-  REF_LINE, makeable, mergeConcurrent, mergeSheets, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
-  type AssetFacts, type GateModel, type RefGate, type RefSheet, type RefView, type SheetBrief, type SheetView,
+  REF_LINE, SHEETS_MAX, makeable, mergeConcurrent, mergeSheets, staleView, viewHolds, planSheets, readSheetBrief, readSheets, refGate, selectRefs, withRefLine,
+  type AssetFacts, type FilmLink, type GateModel, type RefGate, type RefSheet, type RefView, type SheetBrief, type SheetView,
 } from "@/lib/brain/ref-sheets";
 
 /**
@@ -252,20 +252,78 @@ export async function quoteSheets(c: SheetCtx, model: SheetModel, sheets: readon
   return { ok: true, total: out.reduce((a, b) => a + b.credits, 0), views: out.map((x) => ({ character_id: x.character_id, stage: x.stage, view: x.view, credits: x.credits })), waiting, token };
 }
 
+/** 0276's refusals of a list out of shape: an app bug, said by its name rather than as "unavailable". */
+const SHEET_SHAPE = new Set(["too_many_sheets", "invalid_stored_sheets", "sheets_too_large", "too_many_views", "sheet_prompt_too_long", "invalid_sheet", "invalid_film_link", "brief_too_large"]);
+const notApplied = (e: { code?: string } | null) => e?.code === "PGRST202" || e?.code === "42883";
+
+/** A refusal of 0276's ai_chat_save_sheets, by name; anything else as 0199's refusals are read (dbRefusal). */
+export function sheetsRefusal(error: { code?: string; message?: string; details?: string }): Response {
+  const code = error.message ?? "";
+  if (code === "plan_not_ready") {
+    const step = /^(asking|proposing)$/.test(error.details ?? "") ? error.details : undefined;
+    return brainJson({ error: "plan_not_ready", ...(step ? { step } : {}) }, 409);
+  }
+  if (code === "film_conversation") return brainJson({ error: "film_conversation" }, 409);
+  // Another tab or request stored a job, a picture or an approval on a view this write would have replaced: nothing was written,
+  // and the panel reads the sheets again so the person sees what is there before asking again (Lens M2).
+  if (code === "sheet_changed") return brainJson({ error: "sheet_changed" }, 409);
+  if (SHEET_SHAPE.has(code)) return brainJson({ error: code }, 422);
+  return dbRefusal(error) ?? brainJson({ error: "unavailable" }, 503);
+}
+
 /**
- * The BRIEF with its sheets. The session is read again right before the write and only `ref_sheets` is merged into that fresh BRIEF
- * (Lens M2), view by view (mergeConcurrent): a chat turn's or another tab's write made meanwhile is kept. The window between this
- * re-read and 0199's write remains: closing it needs a compare-and-swap in the database (a migration, not done here).
+ * The BRIEF with its sheets. With 0276 the database writes them (ai_chat_save_sheets): under the conversation's row lock, view by
+ * view by the same rule as mergeConcurrent, only brief.ref_sheets, and every other BRIEF writer keeps them (its trigger), so a chat
+ * turn's or another tab's write can no longer put an older list back. Before 0276 (the function missing: PGRST202 / 42883), #980's
+ * path: the session read again right before the write, merged here, and written whole through 0199; its window between the re-read
+ * and the write remains on such a database.
  */
 export async function saveSheets(c: SheetCtx, sheets: RefSheet[], base: readonly RefSheet[]): Promise<{ ok: true; sheets: RefSheet[] } | { ok: false; res: Response }> {
+  const r = (await c.supabase.rpc("ai_chat_save_sheets", { p_session: c.session.id, p_sheets: sheets, p_base: base, p_film_link: null })) as Rpc;
+  if (!r.error) {
+    // What the row holds after the merge, read through the same caps as any stored list (never the answer cast as sheets).
+    const data = r.data && typeof r.data === "object" ? (r.data as { ref_sheets?: unknown }) : {};
+    return { ok: true, sheets: readSheets(data.ref_sheets) };
+  }
+  if (!notApplied(r.error)) return { ok: false, res: sheetsRefusal(r.error) };
   const fresh = await readSession(c.supabase, c.session.id, c.userId);
   if (!fresh.ok) return fresh;
   const refused = stepRefusal(fresh.step);
   if (refused) return { ok: false, res: refused };
-  const merged = mergeConcurrent(readSheets(fresh.raw.ref_sheets), sheets, base);
+  const current = readSheets(fresh.raw.ref_sheets);
+  if (staleView(current, sheets, base)) return { ok: false, res: brainJson({ error: "sheet_changed" }, 409) };
+  const merged = mergeConcurrent(current, sheets, base);
+  // The same refusal 0276 makes: more than 40 sheets is said, never cut (a sheet past the 40th may hold a paid job's id).
+  if (merged.length > SHEETS_MAX) return { ok: false, res: brainJson({ error: "too_many_sheets" }, 422) };
   const saved = (await c.supabase.rpc("ai_chat_save_brief", { p_session: c.session.id, p_brief: { ...fresh.raw, ref_sheets: merged }, p_step: "ready" })) as Rpc;
   if (saved.error) return { ok: false, res: dbRefusal(saved.error) ?? brainJson({ error: "unavailable" }, 503) };
   return { ok: true, sheets: merged };
+}
+
+/**
+ * The base a write names: each view as shown, except where the shown view dropped something the ROW held when this request read
+ * it (currentSheets' deliberate drops: a failed job's key, a vanished create's key, an old look's picture and job); there, the
+ * row's own view. 0276 (and staleView) take a stored job, picture, key or approval that is neither in the caller's view nor in its
+ * base as another request's, stored meanwhile (sheet_changed); naming the row's view where the server itself dropped them keeps a
+ * retry after a failure or a new look from reading as stale, while a view only ADDED to (a finished job's picture) stays the shown
+ * one, so a view the person did not touch still merges by the further state (an approval another tab saved is kept).
+ * One consequence, safe on purpose: an untouched view whose key currentSheets dropped (a create that never reached the database)
+ * is sent without its key against the row's view with it, so it counts as the caller's change and the key goes from the row. That
+ * loses nothing: viewKey is deterministic (session, view, attempt, request), so the next make of that view asks under the same key
+ * and the job, if one exists after all, is replayed by its idempotency key, never charged twice. (A failed job's key goes the
+ * same way: its hold was refunded, and the next attempt has its own key.)
+ */
+function readBase(c: SheetCtx, shown: readonly RefSheet[]): RefSheet[] {
+  const row = c.session.brief.ref_sheets;
+  return shown.map((s) => {
+    const r = row.find((x) => x.character_id === s.character_id && x.stage === s.stage);
+    if (!r) return s;
+    return { ...s, views: s.views.map((v) => {
+      const was = r.views.find((x) => x.view === v.view);
+      const have = new Set(viewHolds(v));
+      return was && viewHolds(was).some((h) => !have.has(h)) ? was : v;
+    }) };
+  });
 }
 
 /**
@@ -295,8 +353,13 @@ export async function makeSheets(c: SheetCtx, m: SheetModel, confirmed: number, 
     const { s, v } = at(sheets, vq);
     sheets = set(sheets, vq, { status: "making", job_id: null, error: null, key: viewInput(c, m, s, v, null).idempotencyKey });
   }
-  const intent = await saveSheets(c, sheets, before);
+  const intent = await saveSheets(c, sheets, readBase(c, before));
   if (!intent.ok) return intent.res;
+  // Phase 3 starts from what phase 1 STORED (the intent merged with anything another request saved meanwhile), and says so as its
+  // base: a view it did not touch is then unchanged, and a revert or a job id is a change against its own intent, never against
+  // the older read (which 0276 would rightly refuse as sheet_changed, or which would put an older view back).
+  sheets = intent.sheets;
+  const stored = intent.sheets;
   // 2. The creates.
   const claim = geoClaimHeaders([m.id], headers, c.userId);
   let refusal: { status: number; body: Record<string, unknown> } | null = null;
@@ -321,7 +384,7 @@ export async function makeSheets(c: SheetCtx, m: SheetModel, confirmed: number, 
     sheets = set(sheets, vq, { status: "making", job_id: job.id });
   }
   // 3. The job ids. Always answered with the sheets as they now are, after any create.
-  const saved = await saveSheets(c, sheets, before);
+  const saved = await saveSheets(c, sheets, stored);
   const shown = saved.ok ? saved.sheets : sheets;
   if (!saved.ok && started > 0) {
     // Pictures were started (credits held for them) and the sheet could not be saved: never "nothing held"; their keys find them.
@@ -352,7 +415,7 @@ export async function markView(c: SheetCtx, ref: { character_id: unknown; stage:
     // A side or back still being made from the old front keeps its job (it is paid for); every other one starts again.
     return v.view === "front" && w.status !== "making" && w.status !== "planned" ? again(w) : w;
   }) });
-  const saved = await saveSheets(c, next, sheets);
+  const saved = await saveSheets(c, next, readBase(c, sheets));
   return saved.ok ? brainJson({ sheets: saved.sheets }) : saved.res;
 }
 
@@ -452,7 +515,21 @@ export async function attachSheets(c: SheetCtx): Promise<Response> {
   return brainJson({ attached, film: { id: c.film.id, version }, film_quote: q.error ? null : q.data });
 }
 
-/** The ref_sheets and film_link stored on a conversation right now: a route that writes the BRIEF anew carries THESE (Lens M2). */
+/**
+ * The draft's film link, written by 0276's ai_chat_save_sheets alone (its trigger keeps the stored link from a whole-BRIEF write, so
+ * the turn route's BRIEF cannot set it any more). Before 0276 the route's BRIEF already carried it through 0199, so a missing
+ * function is that path, and nothing is left to do.
+ */
+export async function saveFilmLink(supabase: SupabaseClient, sessionId: string, link: FilmLink): Promise<{ ok: true } | { ok: false; res: Response }> {
+  const r = (await supabase.rpc("ai_chat_save_sheets", { p_session: sessionId, p_sheets: null, p_base: null, p_film_link: link })) as Rpc;
+  if (!r.error || notApplied(r.error)) return { ok: true };
+  return { ok: false, res: sheetsRefusal(r.error) };
+}
+
+/**
+ * The ref_sheets and film_link stored on a conversation right now: a route that writes the BRIEF anew carries THESE (Lens M2). With
+ * 0276 the database keeps the stored ones whatever the BRIEF carries (its trigger); the carry remains for a database without it.
+ */
 export async function storedSheets(supabase: SupabaseClient, sessionId: string): Promise<unknown> {
   const r = await supabase.from("ai_chat_sessions").select("brief").eq("id", sessionId).maybeSingle();
   return r.error ? null : (r.data as { brief?: unknown } | null)?.brief ?? null;

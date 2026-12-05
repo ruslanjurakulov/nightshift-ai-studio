@@ -6,13 +6,14 @@ import { PriceButton } from "@/components/ui/PriceButton";
 import { formatCredits } from "@/lib/credits";
 import { useI18n } from "@/lib/i18n/context";
 import { useChannelPath } from "@/lib/channels-client";
-import { CONTACT_HREF, LEGAL } from "@/lib/legal";
+import { supportHref as supportAddress } from "@/lib/legal";
 import { pluralForm } from "@/lib/plural";
 import type { FilmQuote } from "@/lib/studio/timeline";
 import {
   ALREADY_STARTED_WORDS,
   blockRemedy,
   isProviderDown,
+  quoteLineText,
   startReasonText,
   startRemedy,
   useFilmStart,
@@ -80,7 +81,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
   const dicts: ReasonDictionaries = { create: k, startFailed: c.startFailed };
   const reasonText = (word: string | null) => startReasonText(word, dicts);
   const billing = path("/billing");
-  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF;
+  const supportHref = supportAddress();
   const unit = (n: number) => pluralForm(k.unit, n, locale);
 
   const supportLink = (variant: "primary" | "secondary" | "quiet") => (
@@ -122,6 +123,18 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     }
     // Only a member may start a paid project (0215): there is nothing to retry here, only someone to ask.
     if (word === "not_a_member") return { key: null, actions: [] };
+    // 0266: a model of this project is not available in the visitor's country. Its models were chosen when the film was planned, so a
+    // new price would only be refused again: the way forward is to plan it with another model, or support (Pixel H1).
+    // Pixel N4: the same ways on as the Timeline, in the same order: Nightshift AI first, then support. Not from inside Nightshift AI
+    // itself (inPlace), where a link to it would lead nowhere new.
+    if (word === "country_blocked") {
+      return {
+        key: null,
+        actions: inPlace
+          ? [supportLink("primary")]
+          : [<Link key="ai" href={path("/brain")} className={keyClass("primary")} data-primary>{c.openAi}</Link>, supportLink("secondary")],
+      };
+    }
     if (isProviderDown(word)) return { key: { label: k.tryAgain }, actions: [providerDown(true)] };
     switch (remedy) {
       case "add_credits":
@@ -132,6 +145,10 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
         return { key: null, actions: [supportLink("primary"), smallKey("again", k.getNewPrice, recheck, "quiet", cooling)] };
       case "wait":
         return { key: { label: k.tryAgain }, actions: [] };
+      case "retry":
+        // 0266: the quote is still good (the country could not be confirmed): the key confirms the same quote again, and support
+        // is beside it for when it keeps happening (the sentence says to contact support, so the way to is on screen: Sentinel S4).
+        return { key: { label: k.tryAgain }, actions: [supportLink("secondary")] };
       case "fix_and_requote":
         if (fixHref) return { key: null, actions: [fixLink(word), smallKey("again", k.checkAgain, recheck, "secondary", cooling)] };
         return { key: { label: k.getNewPrice }, actions: [] };
@@ -160,14 +177,14 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     }
   };
 
-  const blockLine = (r: BlockReason): ReactNode => {
+  const blockLine = (r: BlockReason, q: FilmQuote | null): ReactNode => {
     if (r.kind === "no_quote") return k.noQuote;
     if (r.kind === "not_admin") return c.notAdmin;
     // A model that is down is said by ProviderUnavailable, beside the list.
     if (r.kind === "unpriced") {
       if (r.needsClipModel) return k.clipModelNeeded;
       if (isProviderDown(r.word)) return null;
-      const text = reasonText(r.word) ?? k.unpriced.other;
+      const text = quoteLineText(r.word, dicts, q) ?? k.unpriced.other;
       // The database names what it checked ("Eleven v3 does not speak Uzbek"): shown under the reason for a voice's language, where
       // "choose another voice model" alone does not say which one failed.
       const detail = r.detail && r.word !== null && VOICE_LANGUAGE_WORDS.includes(r.word) ? r.detail : null;
@@ -200,7 +217,7 @@ export function FilmCreateButton({ filmId, quote, onStarted, requote, progressHr
     case "blocked": {
       const onlyNoQuote = state.reasons.length === 1 && state.reasons[0].kind === "no_quote";
       key = onlyNoQuote ? { label: k.getPrice, enabled: true, onClick: recheck } : { label: k.create, credits: null, enabled: false, onClick: press };
-      const lines = state.reasons.map(blockLine).filter((l) => l !== null);
+      const lines = state.reasons.map((r) => blockLine(r, state.quote)).filter((l) => l !== null);
       note = (
         <>
           <span className="block">{k.blockedTitle}</span>

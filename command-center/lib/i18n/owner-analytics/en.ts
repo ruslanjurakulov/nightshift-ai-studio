@@ -1,3 +1,5 @@
+import type { PluralForms } from "@/lib/plural";
+
 /**
  * The owner analytics hub (migration 0182). English is the source of truth; ru.ts and uz.ts are typed against it.
  *
@@ -12,6 +14,8 @@ export const ownerAnalyticsEn = {
   readFailed: "The database did not answer. Nothing on this page is a measurement right now.",
   sessionEnded: "Your session ended. Sign in again to see the figures.",
   signInAgain: "Sign in again",
+  needsSecondFactor: "These owner figures need your second factor. Verify your authenticator code and you will come back to this page. If it brings you straight back without asking, sign out and sign in again with your code.",
+  verifySecondFactor: "Verify code",
   loading: "Loading figures…",
   // Tabs
   tabOverview: "Overview",
@@ -303,7 +307,37 @@ export const ownerAnalyticsEn = {
   undatedNote: "{n} pipeline cost row(s) have no readable date: they may belong to this period, so internal spend and the operating result are incomplete.",
   tabTax: "Income register",
   taxRegister: "Income register",
-  taxNotADeclaration: "Inputs for your accountant. This is not a tax declaration and nothing here has been filed.",
+  taxNotADeclaration: "This register holds the company's income inputs for its accountant, with entered costs and provider spend in the totals. It is not a tax declaration, it computes no tax, and nothing here has been filed.",
+  taxCompanyLine: "Company: {name}",
+  taxCompanyUnset: "Company legal name is not set, so this register does not name the company. Set NEXT_PUBLIC_LEGAL_NAME under GitHub → Settings → Secrets and variables → Actions → Variables, then redeploy.",
+  taxReadTruncated: "Not every payment could be read: the register below is incomplete and the totals are unknown.",
+  /** The language tag the count forms are chosen by (Intl.PluralRules); not shown. */
+  pluralLocale: "en",
+  taxTotalsTitle: "Totals for the period",
+  taxIncome: "Income",
+  taxExpenses: "Expenses",
+  taxBeforeTax: "Difference before tax",
+  taxIncomeSource: "Source: sales less refunds and disputes, from provider payment records (USD payments only; provider fees are not stored and not taken out).",
+  taxExpensesSource: "Source: monthly costs you entered (owner_cost_entries; your entries, not invoices) plus provider/API spend recorded by the pipeline, the same parts the costs tab subtracts.",
+  taxBeforeTaxSource: "Income less expenses (entered costs and provider/API spend). No tax is taken out: the accountant calculates tax.",
+  taxState: "State",
+  taxStateMeasured: "measured",
+  taxStateEstimated: "estimated",
+  taxStateIncomplete: "incomplete",
+  taxStateUnknown: "unknown",
+  taxIncomeOtherCurrency: { one: "{n} payment in another currency is not included, so income is a floor.", few: "{n} payments in other currencies are not included, so income is a floor.", many: "{n} payments in other currencies are not included, so income is a floor.", other: "{n} payments in other currencies are not included, so income is a floor." },
+  taxIncomeUnknownRows: { one: "{n} payment has no amount, so income is unknown.", few: "{n} payments have no amount, so income is unknown.", many: "{n} payments have no amount, so income is unknown.", other: "{n} payments have no amount, so income is unknown." },
+  taxIncomeTruncated: "The payments read was cut short: income is unknown.",
+  taxExpensesPartial: "The period covers only part of a month and costs are entered per whole month: expenses are unknown. Pick whole months, a quarter or a year.",
+  taxExpensesMissing: "No costs are entered for {months}: expenses are unknown, not 0.",
+  taxExpensesUnread: "Costs could not be read (or migration 0184 is not applied): expenses are unknown.",
+  taxExpensesTruncated: "The costs read was cut short: expenses are unknown.",
+  taxExpensesDropped: { one: "{n} cost entry could not be read (bad month, category or amount), so expenses are unknown.", few: "{n} cost entries could not be read (bad month, category or amount), so expenses are unknown.", many: "{n} cost entries could not be read (bad month, category or amount), so expenses are unknown.", other: "{n} cost entries could not be read (bad month, category or amount), so expenses are unknown." },
+  taxSpendUnread: "Provider/API spend could not be read: expenses are unknown.",
+  taxSpendTruncated: "The provider/API spend read was cut short: expenses are unknown.",
+  taxSpendUndated: { one: "{n} provider/API cost row has no readable date and may belong to this period, so expenses are unknown.", few: "{n} provider/API cost rows have no readable date and may belong to this period, so expenses are unknown.", many: "{n} provider/API cost rows have no readable date and may belong to this period, so expenses are unknown.", other: "{n} provider/API cost rows have no readable date and may belong to this period, so expenses are unknown." },
+  taxSpendUnpriced: { one: "{n} provider/API cost row has no price, so expenses are unknown.", few: "{n} provider/API cost rows have no price, so expenses are unknown.", many: "{n} provider/API cost rows have no price, so expenses are unknown.", other: "{n} provider/API cost rows have no price, so expenses are unknown." },
+  taxBeforeTaxUnknown: "Difference before tax is unknown because income or expenses are unknown.",
   taxFxNote: "UZS is shown only where you froze a rate for that day and currency. No rate is fetched or guessed.",
   customerCountry: "Customer country",
   netTax: "Net",
@@ -317,10 +351,8 @@ export const ownerAnalyticsEn = {
   monthlyTotals: "Monthly totals",
   quarterlyTotals: "Quarterly totals",
   taxSourcesTitle: "What an accountant may ask for",
-  taxSourcesNote: "Summarised from official pages read on 2026-11-20 (gov.uz, it-park.uz). Several points could not be confirmed from the Tax Code text itself. Check every one with your accountant: this is not tax advice.",
-  taxPointIndividual: "Individual with income from abroad: an annual total-income declaration; filing by 1 April and payment by 1 June of the following year (gov.uz).",
-  taxPointSelfEmployed: "Self-employed and individual entrepreneur regimes changed from 1 January 2026; whether software sales are an allowed self-employed activity is unconfirmed.",
-  taxPointItPark: "IT Park residency is for legal entities only (it-park.uz); an individual cannot be a resident.",
+  taxSourcesNote: "This is not tax advice. Check anything here with your accountant.",
+  taxPointAccountant: "Tax is calculated by the accountant. The company's tax regime and residency status are not recorded here, so no rate is applied.",
   taxPointFigures: "Figures usually asked for: date received, amount and currency, the official rate for that date, the UZS amount, refunds, fees, payer and country.",
   fxTitle: "Frozen exchange rates",
   fxNote: "Type the rate your accountant uses (usually the Central Bank of Uzbekistan's official rate for that day) and its source. One rate per day and currency; saving again replaces it.",
@@ -412,4 +444,7 @@ export const ownerAnalyticsEn = {
   outcomeProbeFailed: "probe failed",
 };
 
-export type OwnerAnalyticsDictionary = { [K in keyof typeof ownerAnalyticsEn]: string };
+/** A count sentence is its plural forms (lib/plural.ts), so "1 payments" cannot be written; every other entry is text. */
+export type OwnerAnalyticsDictionary = {
+  [K in keyof typeof ownerAnalyticsEn]: (typeof ownerAnalyticsEn)[K] extends string ? string : PluralForms;
+};

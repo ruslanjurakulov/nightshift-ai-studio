@@ -165,7 +165,8 @@ export const filmStudioEn = {
       confirmAge: "Confirm that you are 18 or older first. It is asked once, on Create.",
       ageUnreadable: "Your age confirmation could not be read just now. Check again in a moment.",
       minor: "Nightshift is for adults (18+). When your age was asked, you answered that you are under 18, so Nightshift AI cannot be used on this account.",
-      region: "Nightshift AI is not available in your region. Nothing was used.",
+      region: "Nightshift AI, or a model this plan would use, is not available in your region. Plan with another model if one is offered, or contact support. Nothing was used.",
+      regionUnverified: "We couldn’t confirm your region. Turn off any VPN or proxy and reload the page, then try again; contact support if this keeps happening. Nothing was used.",
       support: "Nightshift AI cannot be used on this account right now, and it is not something you can change here. Please contact support.",
       dailyCap: "Today's Nightshift AI messages are used up. More open up within 24 hours; check again then.",
       overCap: "Writing this storyboard can take up to {most} messages. Messages left today: {left}. It was not started and nothing was used. Check again later (within 24 hours), or choose a shorter length.",
@@ -207,6 +208,8 @@ export const filmStudioEn = {
       reload: "Reload the project",
       locked: "Nightshift AI is writing the storyboard; edits are paused.",
       signIn: "Sign in again",
+      // 0266: the link beside a region refusal, whose sentence says "contact support" (Sentinel S3).
+      contactSupport: "Contact support",
       lost: "Still can't reach the server — check the connection. Whether the storyboard was written is not known yet.",
       setsClipUnnamed: "The project has no video model yet: this also sets one. You can change it later.",
       setsKeyframeUnnamed: "The project has no picture model yet: this also sets one. You can change it later.",
@@ -238,6 +241,10 @@ export const filmStudioEn = {
     loadFailed: "This project could not be read. Nothing was changed.",
     overTarget: "The scenes add up to more than the target length. That is allowed; the target is a guide.",
     settings: "Project",
+    outputResolution: "Output resolution",
+    defaultResolution: "1080p (default)",
+    unsupportedResolution: "{resolution} (unsupported)",
+    resolutionNotOffered: "{resolution} is no longer offered. Choose 720p, 768p or 1080p.",
     sourceTopic: "Topic",
     sourceScript: "Script",
     keyboardHint: "Keys: arrows move between scenes, Home and End jump, Enter opens, Esc closes.",
@@ -375,6 +382,7 @@ export const filmStudioEn = {
     empty: "Scenes appear here as you add them.",
     total: "{planned} of {max} at most · target {target}",
     label: "Timeline: {n} scenes, {planned} planned",
+    overRenderLimit: "The scenes add up to {planned}; a film can be made at most {max} long. Shorten the scenes before you get the price.",
   },
 
   problems: {

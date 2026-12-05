@@ -1,5 +1,6 @@
 "use client";
 
+import { durationsFor } from "@/lib/creative/clip-lengths";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -26,6 +27,7 @@ import {
   shapesOf,
   showsProvider,
   widestShape,
+  lengthsOf,
   queryFor,
   soundChoice,
   rateText,
@@ -608,6 +610,8 @@ function ModelDetail({
   if (s.aspectRatios.length) settings.push([c.setShapes, vals(s.aspectRatios)]);
   for (const [cap, list] of Object.entries(s.aspectRatiosByCapability)) {
     if (list && list.length) settings.push([fmt(c.setShapesFor, { task: c.tasks[taskFor(cap as RegistryCapability, "all")] }), vals(list)]);
+    // 0272: an empty list is "no shape" for that tool (the clip keeps the picture's own), said rather than left out.
+    else if (list) settings.push([fmt(c.setShapesFor, { task: c.tasks[taskFor(cap as RegistryCapability, "all")] }), c.shapeOfPicture]);
   }
   if (s.imageSizes.length) settings.push([c.setSizes, vals(s.imageSizes)]);
   if (s.qualities.length) settings.push([c.setQuality, vals(s.qualities.map((q) => (q in c.quality ? c.quality[q as keyof Copy["quality"]] : q)))]);
@@ -619,7 +623,15 @@ function ModelDetail({
         {s.defaultResolution && <span className={styles.sub}>{fmt(c.defaultRes, { res: s.defaultResolution })}</span>}
       </>,
     ]);
-  if (s.durationsS.length) settings.push([c.setLength, vals(s.durationsS.map(dur))]);
+  // The lengths as the quote sells them (0272): the general list, then each tool and each resolution that narrows it.
+  const lengths = lengthsOf(s);
+  if (durationsFor(lengths).length) settings.push([c.setLength, vals(durationsFor(lengths).map(dur))]);
+  for (const cap of Object.keys(s.durationsByCapability))
+    if (durationsFor(lengths, cap).length)
+      settings.push([fmt(c.setLengthFor, { task: c.tasks[taskFor(cap as RegistryCapability, "all")] }), vals(durationsFor(lengths, cap).map(dur))]);
+  for (const res of Object.keys(s.durationsByResolution))
+    if (durationsFor(lengths, undefined, res).length)
+      settings.push([fmt(c.setLengthAt, { res }), vals(durationsFor(lengths, undefined, res).map(dur))]);
   if (soundChoice(s)) settings.push([c.setSound, c.soundChoice]);
   else if (s.audioOut) settings.push([c.setSound, c.soundYes]);
   if (s.upscaleFactors.length) settings.push([c.setUpscale, vals(s.upscaleFactors.map((f) => `${f}×`))]);

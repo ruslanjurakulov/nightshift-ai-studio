@@ -50,6 +50,12 @@ export interface ConfirmOptions {
   run?: (typed: string) => Promise<boolean | string | void>;
   /** Shown as a toast once `run` has succeeded (so the result is seen after the sheet closes). */
   successMessage?: string;
+  /**
+   * The way out of a failure that only another step can fix (a refusal for a stale second factor needs signing out and in again
+   * with the code: a plain link to the sign-in page would bounce a signed-in person straight back): given the failure `run`
+   * returned, a button shown under it, or null for none. A failure without one keeps today's sheet.
+   */
+  failureAction?: (failure: string) => { label: string; onSelect: () => void } | null;
 }
 
 /**
@@ -168,6 +174,7 @@ export function ConfirmDialog({
   if (!options) return null;
 
   const danger = (options.tone ?? "danger") === "danger";
+  const failureLink = failure && options.failureAction ? options.failureAction(failure) : null;
   const needsWord = Boolean(options.typeToConfirm);
   const wordOk = (!needsWord || matches(options.typeToConfirm ?? "")) && (!options.acknowledge || acknowledged);
 
@@ -289,6 +296,15 @@ export function ConfirmDialog({
         <p role="alert" className={failure ? "mt-3 break-words text-sm font-medium text-[var(--color-fail)]" : "sr-only"}>
           {failure}
         </p>
+        {failure && failureLink && (
+          <button
+            type="button"
+            onClick={failureLink.onSelect}
+            className="tap-link mt-2 inline-flex min-h-11 items-center text-sm font-medium underline"
+          >
+            {failureLink.label}
+          </button>
+        )}
         <div className="mt-4 grid grid-cols-2 gap-3 sm:ml-auto sm:flex sm:justify-end">
           <button
             ref={cancelRef}

@@ -66,6 +66,8 @@ const db = vi.hoisted(() => ({
   next: 1,
   /** fn -> a PostgREST-level error (the database did not answer). */
   pgError: {} as Record<string, { code: string; message: string }>,
+  /** model -> the sentence a 0272 rule raises at the quote (api_creative_refusal turns it into 400 invalid_params + detail). */
+  refuse: new Map<string, string>(),
 }));
 
 function uuid(n: number): string {
@@ -95,6 +97,8 @@ function answer(fn: string, a: Record<string, unknown>): unknown {
       return ok({ kind: a.p_kind ?? null, media: [{ asset_id: ASSET, kind: "image", mime: "image/png", created_at: "2026-11-20T10:00:00Z" }] });
     case "oauth_creative_quote": {
       const model = String(a.p_model);
+      const rule = db.refuse.get(model);
+      if (rule) return err(400, "invalid_params", "The request has a parameter this API does not accept.", { detail: rule });
       const s = db.on.get(model) ?? "not_offered";
       if (s !== "ok") return stateRefusal(s, model);
       const id = uuid(db.next++);
@@ -269,6 +273,7 @@ beforeEach(() => {
   db.limit = 100;
   db.spent = 0;
   db.pgError = {};
+  db.refuse = new Map();
   seen.length = 0;
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
@@ -719,5 +724,45 @@ describe("Studio refusals through the route name the next step, and nothing is c
     expect(r.isError).toBe(true);
     expect(r.text).toContain("capability");
     expect(toolCalls()).toEqual([]);
+  });
+});
+
+describe("0272 parameter parity through the route: the quote's refusal names its own fix", () => {
+  const SHAPE = "minimax-h3 keeps the picture's own shape for i2v; remove the shape";
+
+  it("quote_creative on minimax-h3 i2v with a shape: the 0272 sentence with its remedy, no quote, nothing charged, no words echoed", async () => {
+    db.refuse.set("minimax-h3", SHAPE);
+    const client = await connect();
+    const r = await call(client, "quote_creative", {
+      capability: "i2v",
+      model: "minimax-h3",
+      params: { prompt: "PROBE-ECHO-h3 slow push in", source_asset_id: ASSET, aspect_ratio: "16:9" },
+    });
+    await client.close();
+    expect(r.isError, r.text).toBe(true);
+    // The sentence itself, verbatim: "remove the shape" is what the assistant must do next.
+    expect(r.text).toContain(SHAPE);
+    expect(r.text).toContain("Nothing was quoted or charged");
+    expect(r.text).toContain("list_creative_models");
+    expect(r.text).not.toContain("PROBE-ECHO-h3");
+    // The shape reached the database as sent (the database decides), and no quote row exists to be spent.
+    const q = db.calls.filter((c) => c.fn === "oauth_creative_quote");
+    expect(q).toHaveLength(1);
+    expect(q[0].args.p_params).toMatchObject({ aspect_ratio: "16:9" });
+    expect(db.quotes.size).toBe(0);
+    expect(creates()).toEqual([]);
+  });
+
+  it("the same pick without the shape is quoted", async () => {
+    db.on.set("minimax-h3", "ok");
+    const client = await connect();
+    const r = await call(client, "quote_creative", {
+      capability: "i2v",
+      model: "minimax-h3",
+      params: { prompt: "slow push in", source_asset_id: ASSET },
+    });
+    await client.close();
+    expect(r.isError, r.text).toBe(false);
+    expect(r.body).toMatchObject({ model: "minimax-h3", capability: "i2v" });
   });
 });

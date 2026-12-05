@@ -9,6 +9,7 @@ import { coerceFxRates, type FxRate } from "@/lib/owner-analytics/tax";
 import {
   coerceBalanceRows,
   coerceCostEntries,
+  coerceCostEntriesCounted,
   coerceSpendRows,
   type BalanceRow,
   type CostEntry,
@@ -21,12 +22,26 @@ import { coerceActivityRows, coerceJobRows, coercePeopleRows, type ActivityRow, 
  * service key: each function refuses everyone but the platform owner itself, which is the protection — hiding the link and
  * this file's own check are only the courtesy in front of it.
  *
- * Every read answers one of five ways, and the page has a sentence for each, so "the database did not answer" never renders
+ * Every read answers one of six ways, and the page has a sentence for each, so "the database did not answer" never renders
  * as an empty chart or a zero.
  */
 
-export type ReadFailure = "missing" | "forbidden" | "session" | "error";
+/**
+ * `second_factor`: 0107's gate is on and this session's authenticator code is missing (aal1) or stale. Migration 0286 made every
+ * owner analytics read raise it (NS401: 0182's, 0184's costs and balances, 0185's rates), as 0182's export record already did;
+ * the page asks for the code rather than calling it "forbidden".
+ */
+export type ReadFailure = "missing" | "forbidden" | "second_factor" | "session" | "error";
 export type Read<T> = { ok: true; data: T; truncated: boolean } | { ok: false; reason: ReadFailure };
+
+/**
+ * Did any of these reads refuse for the second factor? A page asks this before it draws anything from the others: the gate
+ * refuses the whole session, so a side read's refusal (balances, cost entries, rates) must not show as an empty table, a
+ * zero or "could not be read" beside figures that happened to load (CLAUDE.md #5).
+ */
+export function secondFactorAsked(...reads: Array<Read<unknown> | null | undefined>): boolean {
+  return reads.some((r) => r != null && !r.ok && r.reason === "second_factor");
+}
 
 export type Access = "owner" | "denied" | "signed_out" | "missing" | "error" | "not_configured";
 
@@ -49,6 +64,7 @@ export const ownerAccess = cache(async (): Promise<Access> => {
 function failure(error: { code?: string; message?: string }): ReadFailure {
   if (isMissingFunction(error)) return "missing";
   if (error.code === "42501") return "forbidden";
+  if (error.code === "NS401") return "second_factor";
   if (error.code === "PGRST301" || error.code === "401" || /jwt/i.test(error.message ?? "")) return "session";
   return "error";
 }
@@ -176,6 +192,13 @@ export const readBalances = cache((): Promise<Read<BalanceRow[]>> => rpc("owner_
 export const readCostEntries = cache((fromMonth: string, toMonth: string): Promise<Read<CostEntry[]>> =>
   rpc("owner_analytics_costs", { p_from_month: fromMonth, p_to_month: toMonth }, coerceCostEntries, 5000),
 );
+
+/** The same read, with the count of rows the coercion refused: a total that sums entries must not lose one silently. */
+export const readCostEntriesCounted = cache(async (fromMonth: string, toMonth: string): Promise<Read<{ rows: CostEntry[]; dropped: number }>> => {
+  // The raw rows come back uncoerced so the refusals can be counted here rather than lost inside rpc().
+  const raw = await rpc("owner_analytics_costs", { p_from_month: fromMonth, p_to_month: toMonth }, (d) => (Array.isArray(d) ? (d as unknown[]) : []), 5000);
+  return raw.ok ? { ok: true, data: coerceCostEntriesCounted(raw.data), truncated: raw.truncated } : raw;
+});
 
 // ── frozen exchange rates (migration 0185) ──────────────────────────────────
 

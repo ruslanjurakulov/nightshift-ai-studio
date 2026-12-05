@@ -21,6 +21,7 @@ import { useBoardModel } from "./useBoardModel";
 import { Details } from "./Details";
 import { useInspectorSelection } from "./useInspectorSelection";
 import { LiveLaneWithMedia, useLiveLaneMedia } from "./LiveLane";
+import { recoveryOfferFor } from "@/lib/studio/liveLaneRows";
 import { useLiveGraph, type LiveTarget } from "./useLiveGraph";
 import { PlanBoard, PlanList, planCards } from "./PlanBoard";
 import { ActivityPanel } from "./ActivityPanel";
@@ -204,6 +205,8 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   }, [session]);
   /** A send is out and has not been answered: an "end" with no answer since is a failed turn (Pixel M3). */
   const awaiting = useRef(false);
+  /** Sessions whose activity reached this column while not its own: a first send's `end` naming one of them is not that send's. */
+  const foreign = useRef<Set<string>>(new Set());
   const [noAnswer, setNoAnswer] = useState(false);
   // The ids on the last board drawn; null: nothing drawn yet for a conversation that was already there (open, refresh, switch), so
   // what it has is not news. A new conversation started here (a send with no id yet) arrives card by card.
@@ -245,7 +248,23 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
         // "planning", "saving", "pricing" and "end" are about the conversation they name: another one's (a wait that outlived a
         // New chat) moves
         // nothing here, and never brings its plan back beside a new chat (Lens H1).
-        if (!mine) return;
+        // A first send (its "thinking" named no session) whose response made a session and then failed: its `end` names that
+        // session. It is this column's own turn, so the column follows it and says it got no answer, rather than planning for good
+        // (Pixel on M1; StudioSplit takes the same end).
+        if (!mine && a.phase === "end" && awaiting.current && sessionRef.current === null && typeof a.session_id === "string"
+            && !foreign.current.has(a.session_id)) {
+          awaiting.current = false;
+          sessionRef.current = a.session_id;
+          setOwn({ sid: a.session_id });
+          setNoAnswer(true);
+          setActivity(a);
+          return;
+        }
+        if (!mine) {
+          // A conversation that spoke here without being this column's (a wait that outlived a New chat) never becomes it.
+          if (typeof a.session_id === "string") foreign.current.add(a.session_id);
+          return;
+        }
         if (a.phase === "end" && awaiting.current) {
           awaiting.current = false;
           setNoAnswer(true);
@@ -376,6 +395,9 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
   const showLane = Boolean(filmKey && onScreen && (making || heardFilm || briefFilm));
   const media = useLiveLaneMedia(showLane && liveGraph && live.load.state === "ready" ? live.load.film : null);
   const graph = model?.graph ?? null;
+  // The same recovery rule as LiveView, without its panel: an owner or admin is pointed at the project's Live view (Pixel on #1284).
+  const liveFilm = liveGraph && live.load.state === "ready" ? live.load.film : null;
+  const recovery = recoveryOfferFor(liveFilm?.film.view.film.status, liveFilm?.segments?.[0], liveFilm?.viewerId, false);
   const items = useMemo(() => (graph ? planItems(graph) : null), [graph]);
   const ids = useMemo(() => (items ? [...items.top.map((n) => n.id), ...items.scenes.map((s) => s.id), ...items.footer.map((n) => n.id)] : null), [items]);
 
@@ -542,7 +564,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
     body = (
       <div className={`lv-main plan-stage${sel ? " has-details" : ""}`} data-stage={model?.stage}>
         {phone ? <PlanList cards={cards} /> : <PlanBoard cards={cards} items={items} fitOn={making ? filmKey : null} />}
-        {sel && graph ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={false} filmId={making ? filmId : null} video={making ? graph.video : undefined} onClose={close} /> : null}
+        {sel && graph ? <Details node={sel} nodes={graph.nodes} onSelect={setSelected} run={false} filmId={making ? filmId : null} filmStatus={making ? graph.filmStatus : undefined} recovery={making ? recovery : null} video={making ? graph.video : undefined} onClose={close} /> : null}
       </div>
     );
   } else if (phase === "thinking") body = planning;
@@ -678,7 +700,7 @@ export function PlanColumn({ initialSession, children, editorScope = null }: {
             ) : null}
             {showLane ? (
               <div className="plan-live-below" data-testid="plan-live-below">
-                <LiveLaneWithMedia media={media} load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={open} retry={live.retry} editorScope={editorScope} />
+                <LiveLaneWithMedia media={media} load={live.load} planKey={filmKey} stale={live.stale} selected={selected} onOpen={open} retry={live.retry} editorScope={editorScope} recovery={recovery} />
               </div>
             ) : null}
             {body}

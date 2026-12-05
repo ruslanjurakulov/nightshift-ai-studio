@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readSellableModels } from "@/lib/creative/registry";
+import { lengthsOfPublicSpec, readSellableModels } from "@/lib/creative/registry";
+import { durationsFor } from "@/lib/creative/clip-lengths";
 import { FILM, type ClipShape } from "@/lib/brain/logic";
 import type { OnSaleModel } from "@/lib/brain/film-models";
 
@@ -24,7 +25,7 @@ export async function filmCatalogue(supabase: SupabaseClient): Promise<FilmCatal
   ]);
   if (clip.status !== "ok" || keyframe.status !== "ok" || edit.status !== "ok") return { ok: false };
   const rows = (models: typeof clip.models): OnSaleModel[] =>
-    models.map((m) => ({ id: m.id, name: m.displayName, durations: m.spec.durationsS, maxPromptChars: m.spec.maxPromptChars, provider: m.provider }));
+    models.map((m) => ({ id: m.id, name: m.displayName, ...lengthsOfPublicSpec(m.spec), maxPromptChars: m.spec.maxPromptChars, provider: m.provider }));
   return { ok: true, clip: rows(clip.models), keyframe: rows(keyframe.models), keyframeEdit: rows(edit.models) };
 }
 
@@ -63,6 +64,8 @@ export function promptLimitOf(catalogue: { clip: OnSaleModel[]; keyframe: OnSale
 export function clipShapeOf(catalogue: OnSaleModel[], model: unknown, maxShots: unknown): ClipShape {
   const shots = typeof maxShots === "number" && Number.isInteger(maxShots) && maxShots >= 1 ? maxShots : FILM.maxShots;
   const found = typeof model === "string" && model ? catalogue.find((m) => m.id === model) : undefined;
-  const list = (found?.durations ?? []).filter((d) => Number.isInteger(d) && d > 0).sort((a, b) => a - b);
+  // The lengths the quote sells an animated picture at (0272), at the model's default resolution: a planner that split a scene on the
+  // flat list would plan shots film_price then refuses.
+  const list = durationsFor(found, "i2v");
   return { durations: list.length ? list : null, maxShots: shots };
 }

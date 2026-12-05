@@ -32,6 +32,8 @@ const state = {
   queue: [] as Record<string, unknown>[],
   /** save_film's scenes (0166 film_read), when a test needs them. */
   savedScenes: null as { id: string; position: number }[] | null,
+  /** ai_chat_save_sheets' answer (0276); null answers like any other call here (applied, nothing to say). */
+  sheetsAnswer: null as { data: unknown; error: unknown } | null,
 };
 const rpc = vi.fn();
 const llm = vi.fn();
@@ -61,6 +63,13 @@ const client = {
     if (fn === "create_film_draft") return { data: { film: { id: FILM, version: 1 } }, error: null };
     if (fn === "save_film") return { data: { film: { id: FILM, version: 2 }, ...(state.savedScenes ? { scenes: state.savedScenes } : {}) }, error: null };
     if (fn === "quote_film") return { data: { priced: true, total: 240, quote_id: `fq-2-${"a".repeat(32)}`, startable: true, available: 500 }, error: null };
+    if (fn === "ai_chat_save_sheets" && state.sheetsAnswer) return state.sheetsAnswer;
+    // Before 0276 the database has no brief_too_large outcome: finish_turn refuses it as invalid_params.
+    if (fn === "ai_chat_finish_turn" && size.finishError && (args as { p_outcome?: string }).p_outcome === "brief_too_large") {
+      return { data: null, error: { code: "NS400", message: "invalid_params" } };
+    }
+    if (fn === "ai_chat_finish_turn" && size.okError && (args as { p_outcome?: string }).p_outcome === "ok") return { data: null, error: size.okError };
+    if (fn === "ai_chat_finish_turn" && size.restError && (args as { p_outcome?: string }).p_outcome !== "ok") return { data: null, error: size.restError };
     return { data: null, error: null };
   },
 };
@@ -80,6 +89,16 @@ vi.mock("@/lib/server/brain/facts", () => ({
 vi.mock("@/lib/server/brain/quote", () => ({
   chatPricing: async () => ({ ok: true, spendable: 100, quote: async (l: number) => ({ ok: true, credits: ({ 60: 30, 180: 80, 300: 130 } as Record<number, number>)[l] ?? 999 }) }),
 }));
+/** When set, the turn's BRIEF measures over the database's 262144 bytes (lib/brain/brief-size), whatever it holds. */
+const size = vi.hoisted(() => ({ over: false, finishError: false,
+  /** The database's answer to finish_turn's "ok" (a refusal rolls the whole call back: it stays pending). */
+  okError: null as { code: string; message: string } | null,
+  /** The answer to every other finish_turn, to see a fallback that fails. */
+  restError: null as { code: string; message: string } | null }));
+vi.mock("@/lib/brain/brief-size", async () => {
+  const real = await vi.importActual<typeof import("@/lib/brain/brief-size")>("@/lib/brain/brief-size");
+  return { ...real, briefBytes: (b: unknown) => (size.over ? real.BRIEF_MAX_BYTES + 1 : real.briefBytes(b)) };
+});
 vi.mock("@/lib/server/brain/llm", async () => {
   const real = await vi.importActual<typeof import("@/lib/server/brain/llm")>("@/lib/server/brain/llm");
   return { ...real, chatModelConfigured: () => true, callChatModel: (...a: unknown[]) => { llm(...a); return Promise.resolve(state.queue.length ? state.queue.shift()! : state.llm); } };
@@ -106,6 +125,11 @@ beforeEach(() => {
   state.filmOpen = true;
   state.queue = [];
   state.savedScenes = null;
+  state.sheetsAnswer = null;
+  size.over = false;
+  size.finishError = false;
+  size.okError = null;
+  size.restError = null;
   state.llm = { ok: true, text: JSON.stringify({ reply: "Which kind?", slots: {}, card: { thread_title: "New video", question: "Long or short?", options: ["Long", "Short", "Not sure"] } }), tokensIn: 10, tokensOut: 20 };
 });
 
@@ -274,5 +298,109 @@ describe("the draft's film link (Lens M3)", () => {
     expect(last.film_link).toEqual({ film_id: FILM, scenes: [
       { brief: d.brief.scenes[0].id, film: "dddddddd-0000-4000-8000-000000000901" }, { brief: d.brief.scenes[1].id, film: "dddddddd-0000-4000-8000-000000000902" }] });
     expect(last.ref_sheets).toEqual([{ character_id: "c1", stage: null, views: [] }]);
+  });
+});
+
+describe("the film link goes through 0276's writer (its trigger keeps a whole-BRIEF write off the link)", () => {
+  const choose = async () => {
+    state.session = { ...state.session!, slots: FULL_SHORT, step: "proposing", brief: {} };
+    const quiet = (t: string) => ({ title: t, duration_s: 30, visual_prompt: "v", speech: "none" });
+    state.payload = { scenarios: [scen({ scenes: [quiet("a"), quiet("b")] }), scen()] };
+    state.savedScenes = [{ id: "dddddddd-0000-4000-8000-000000000901", position: 0 }, { id: "dddddddd-0000-4000-8000-000000000902", position: 1 }];
+    return post({ action: "choose", session: SESSION, index: 0 });
+  };
+
+  it("with 0276: written by ai_chat_save_sheets alone (no sheets, no base), right after the BRIEF", async () => {
+    state.sheetsAnswer = { data: { ref_sheets: [], film_link: null }, error: null };
+    const res = await choose();
+    expect(res.status).toBe(200);
+    const writes = called("ai_chat_save_sheets").map((c) => c[1] as Record<string, unknown>);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ p_session: SESSION, p_sheets: null, p_base: null, p_film_link: { film_id: FILM } });
+    const order = rpc.mock.calls.map((c) => c[0]);
+    expect(order.lastIndexOf("ai_chat_save_sheets")).toBeGreaterThan(order.lastIndexOf("ai_chat_save_brief"));
+  });
+
+  it("without 0276 (PGRST202): the BRIEF's own copy is the write, and the choice answers as before", async () => {
+    state.sheetsAnswer = { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
+    const res = await choose();
+    expect(res.status).toBe(200);
+    const saves = called("ai_chat_save_brief").map((c) => (c[1] as { p_brief: Record<string, unknown> }).p_brief);
+    expect(saves[saves.length - 1].film_link).toMatchObject({ film_id: FILM });
+  });
+
+  it("a link 0276 refuses or cannot store is said, never left for attach to read as 'not this film'", async () => {
+    state.sheetsAnswer = { data: null, error: { code: "NS400", message: "invalid_film_link" } };
+    const res = await choose();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe("invalid_film_link");
+    state.sheetsAnswer = { data: null, error: { code: "XX000", message: "boom" } };
+    const again = await choose();
+    expect(again.status).toBe(503);
+  });
+});
+
+describe("a turn whose own BRIEF is too large to store (Atlas on BR-SW-08)", () => {
+  const finishes = () => called("ai_chat_finish_turn").map((c) => c[1] as Record<string, unknown>);
+
+  it("ends the paid call as brief_too_large with its tokens, writes no BRIEF, and answers the remedy's code", async () => {
+    size.over = true;
+    const res = await turn();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe("brief_too_large");
+    const f = finishes();
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ p_outcome: "brief_too_large", p_tokens_in: 10, p_tokens_out: 20, p_brief: null, p_text: null });
+  });
+
+  it("before 0276 (no such outcome): the same call is ended output_too_long, also paid, never left pending", async () => {
+    size.over = true;
+    size.finishError = true;
+    const res = await turn();
+    expect((await res.json()).error).toBe("brief_too_large");
+    expect(finishes().map((f) => f.p_outcome)).toEqual(["brief_too_large", "output_too_long"]);
+  });
+
+  it("the panel says the remedy in all three languages: shorten the story or split it into chapters", async () => {
+    const { aiChatEn } = await import("@/lib/i18n/ai-chat/en");
+    const { aiChatRu } = await import("@/lib/i18n/ai-chat/ru");
+    const { aiChatUz } = await import("@/lib/i18n/ai-chat/uz");
+    expect(aiChatEn.errors.brief_too_large).toMatch(/Shorten the story or split it into chapters/);
+    expect(aiChatRu.errors.brief_too_large).toMatch(/Сократите историю или разделите её на главы/);
+    expect(aiChatUz.errors.brief_too_large).toMatch(/Hikoyani qisqartiring yoki uni boblarga boʻling/);
+    const { readFileSync } = await import("node:fs");
+    const panel = readFileSync(new URL("../components/brain/NightshiftAiPanel.tsx", import.meta.url), "utf8");
+    expect(panel).toContain('if (e === "brief_too_large") return c.errors.brief_too_large;');
+  });
+});
+
+describe("a turn whose 'ok' the database refuses is never left pending (Lens 1, Lens 6)", () => {
+  const finishes = () => called("ai_chat_finish_turn").map((c) => c[1] as Record<string, unknown>);
+
+  it("the BRIEF's CHECK (23514, a database without 0276): the paid call is ended output_too_long with its tokens; the remedy is said", async () => {
+    size.okError = { code: "23514", message: "new row for relation violates check constraint" };
+    const res = await turn();
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe("brief_too_large");
+    expect(finishes().map((f) => [f.p_outcome, f.p_tokens_in, f.p_tokens_out])).toEqual([["ok", 10, 20], ["output_too_long", 10, 20]]);
+  });
+
+  it("any other refusal: the call is ended vendor_error with its tokens, and the refusal is answered as before", async () => {
+    size.okError = { code: "XX000", message: "boom" };
+    const res = await turn();
+    expect(res.status).toBe(503);
+    expect(finishes().map((f) => f.p_outcome)).toEqual(["ok", "vendor_error"]);
+  });
+
+  it("a fallback end that fails is logged by its codes, never silently", async () => {
+    size.okError = { code: "23514", message: "check" };
+    size.restError = { code: "NS404", message: "call_not_found" };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await turn();
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining("a paid call could not be ended"), "output_too_long", "23514", "NS404");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

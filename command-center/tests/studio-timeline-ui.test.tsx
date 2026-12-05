@@ -311,12 +311,41 @@ describe("Assemble", () => {
     expect(calls.find((x) => x.url.endsWith("/quote"))?.body).toEqual({ version: 3 });
   });
 
-  it("an unpriced quote keeps the key without a number and says pricing is not live", async () => {
+  it("an unpriced line keeps the key without a number and says the shared sentence, as the Brain's Create does", async () => {
     answer = (url) => (url.endsWith("/quote") ? { status: 200, body: { quote: { priced: false, total: null, quote_id: null, refusals: [{ reason: "unpriced" }], blocked_by: [] } } } : { status: 200, body: { film: film() } });
     await open();
     fireEvent.click(screen.getAllByTestId("assemble-key")[0]);
-    await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toContain(c.noPrice));
+    await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toContain(c.create.unpriced.unpriced));
+    expect(screen.getAllByTestId("assemble-note")[0].textContent).not.toContain(c.noPrice);
     expect(screen.getAllByTestId("assemble-amount")[0].textContent).not.toMatch(/\d/);
+  });
+
+  // Pixel H1 (#1009): 0269's refusals said "Pricing for projects is not live yet", which was false and named no fix.
+  it("a film over 10 minutes says so with its own figures and links to the project, never that pricing is not live", async () => {
+    answer = (url) => (url.endsWith("/quote")
+      ? { status: 200, body: { quote: { priced: false, total: null, quote_id: null, planned_seconds: 601, refusals: [{ line: "assembly", reason: "film_too_long" }], blocked_by: [] } } }
+      : { status: 200, body: { film: film() } });
+    await open();
+    fireEvent.click(screen.getAllByTestId("assemble-key")[0]);
+    await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toContain(c.create.unpriced.film_too_long));
+    const note = screen.getAllByTestId("assemble-note")[0];
+    expect(note.textContent).toContain("10:01 of max 10:00");
+    expect(note.textContent).not.toContain(c.noPrice);
+    expect(within(note).getByTestId("assemble-open-project").getAttribute("href")).toMatch(/\/create\/projects\//);
+    expect(screen.getAllByTestId("assemble-amount")[0].textContent).not.toMatch(/\d/);
+  });
+
+  it("an output resolution the assembly cannot render names the field to change and links to the project", async () => {
+    answer = (url) => (url.endsWith("/quote")
+      ? { status: 200, body: { quote: { priced: false, total: null, quote_id: null, refusals: [{ line: "assembly", reason: "film_output_format" }], blocked_by: [] } } }
+      : { status: 200, body: { film: film() } });
+    await open();
+    fireEvent.click(screen.getAllByTestId("assemble-key")[0]);
+    await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toContain(c.create.unpriced.film_output_format));
+    const note = screen.getAllByTestId("assemble-note")[0];
+    expect(note.textContent).toContain("Output resolution");
+    expect(note.textContent).not.toContain(c.noPrice);
+    expect(within(note).getByTestId("assemble-open-project")).toBeTruthy();
   });
 
   it.each(["prompt_too_long", "negative_prompt_not_supported", "seed_not_supported"] as const)(
@@ -325,7 +354,8 @@ describe("Assemble", () => {
       answer = (url) => (url.endsWith("/quote") ? { status: 200, body: { quote: { priced: false, total: null, quote_id: null, refusals: [{ reason: word }], blocked_by: [] } } } : { status: 200, body: { film: film() } });
       await open();
       fireEvent.click(screen.getAllByTestId("assemble-key")[0]);
-      await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toBe(en.creative.errors[word]));
+      await waitFor(() => expect(screen.getAllByTestId("assemble-note")[0].textContent).toContain(en.creative.errors[word]));
+      expect(screen.getAllByTestId("assemble-open-project")[0]).toBeTruthy();
       expect(screen.getAllByTestId("assemble-note")[0].textContent).not.toContain(c.noPrice);
       expect(screen.getAllByTestId("assemble-amount")[0].textContent).not.toMatch(/\d/);
     },

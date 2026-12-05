@@ -31,6 +31,7 @@ let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({ usePathname: () => "/alpha/studio", useRouter: () => ({ refresh() {} }), useSearchParams: () => search }));
 
 const { PlanColumn } = await import("../components/studio-live/PlanColumn");
+const { studioLiveEn } = await import("../lib/i18n/studio-live/en");
 const { LiveView } = await import("../components/studio-live/LiveView");
 
 const A = "5e550000-0000-4000-8000-0000000000e1";
@@ -309,6 +310,25 @@ describe("Plan column: the plan", () => {
     expect(screen.getByTestId("plan-no-answer").textContent).toBe(c.plan.noAnswer);
   });
 
+  it("a FIRST send whose response made a session, then failed: its end is taken, the timer stops, no-answer shows (Pixel on M1)", async () => {
+    // The session exists now but holds no brief: whatever its read answers, the column says the turn got no answer.
+    byUrl = () => ({ status: 404, body: {} });
+    render(ui(null));
+    await flush();
+    await act(async () => void dispatchBrainCanvas({ kind: "activity", detail: { session_id: null, phase: "thinking" } }));
+    expect(screen.queryAllByTestId("plan-thinking").length).toBeGreaterThan(0);
+    await activity(A, "end");
+    await flush();
+    expect(screen.queryAllByTestId("plan-thinking")).toHaveLength(0);
+    expect(screen.getByTestId("plan-no-answer").textContent).toBe(c.plan.noAnswer);
+    // Another conversation's end before a first send's is still not this column's.
+    cleanup();
+    render(ui(null));
+    await flush();
+    await activity(B, "end");
+    expect(screen.queryByTestId("plan-no-answer")).toBeNull();
+  });
+
   it("a storyboard with the server's counts says which chapter; without them, only that it is being written", async () => {
     await openOn(A, drafting);
     await activity(A, "planning");
@@ -451,6 +471,34 @@ describe("LiveView after a handoff (React H1, Lens M1)", () => {
   });
 });
 
+describe("a paused project in the plan column (Pixel on #1284)", () => {
+  const FILMID = "0f000000-0000-4000-8000-00000000000f";
+  const paused = async (segStatus: string, viewer: string | null) => {
+    const { filmJson, sceneJson, S1 } = await import("./films-fixtures");
+    byUrl = (url) =>
+      url.includes("/api/brain/session/")
+        ? { status: 200, body: { brief: { status: "created", kind: "short", title: "x", idea: "x", scenes: [{ id: "s1", n: 1, visual_prompt: "A dune" }], handoff: { kind: "film", film_id: FILMID } } } }
+        : url.includes("/live")
+          ? { status: 200, body: {
+              film: filmJson({ status: "paused", pause_reason: "takes_failed" }, [sceneJson(S1, 0, { current_version: 1, takes: [{ id: "c1", kind: "clip", status: "failed", version: 1, shot_index: 1, attempt: 1 }] })]),
+              segments: [{ id: "5e900000-0000-4000-8000-000000000001", status: segStatus, assembly_status: "skipped", created_at: "2026-11-21T00:00:00Z" }],
+              takes: [], ...(viewer ? { viewer_id: viewer } : {}) } }
+          : { status: 200, body: { urls: {}, served: false } };
+    search = new URLSearchParams(`brain=${A}`);
+    render(ui(A));
+    return (await screen.findByTestId("live-lane-stop-remedy", {}, { timeout: 3000 })).textContent;
+  };
+
+  it("an owner or admin is pointed at the project's Live view, where the panel is; this column has none", async () => {
+    expect(await paused("settled", "5e900000-0000-4000-8000-0000000000aa")).toBe(studioLiveEn.lane.assembly.remedyLiveView);
+    expect(screen.queryByTestId("live-film-recovery")).toBeNull();
+  });
+
+  it("a run still settling says so, never 'contact support'", async () => {
+    expect(await paused("draining", "5e900000-0000-4000-8000-0000000000aa")).toBe(studioLiveEn.lane.assembly.remedySettling);
+  });
+});
+
 describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => {
   it("opens a fresh AI plan without offering or mounting the personal canvas", async () => {
     const { StudioSplit } = await import("../components/studio-live/StudioSplit");
@@ -486,6 +534,43 @@ describe("below 1024 px: Chat and Plan are tabs (StudioSplit, Pixel H4)", () => 
     const chip = screen.getByTestId("studio-plan-chip");
     expect(chip.textContent).toBe(c.plan.chip.planning);
     fireEvent.click(chip);
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+  });
+});
+
+describe("below 1024 px: a first send that got no answer (Probe on M1)", () => {
+  // The panel's alert (why the send failed, and its remedy) is in the chat: a phone left on the Plan tab never sees it.
+  it.each([
+    ["the response made a session", A],
+    ["no session was made", null],
+  ] as const)("%s: its end takes the person back to the chat, and that session's later activity counts", async (_n, sid) => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    render(<StudioSplit dockScope="test:workspace" chat={<p data-testid="chat">chat</p>} column={<p data-testid="col">plan</p>} />);
+    await activity(null, "thinking");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    await act(async () => void dispatchBrainCanvas({ kind: "activity",
+      detail: (sid ? { session_id: sid, phase: "end" } : { session_id: null, phase: "end", reason: "failed" }) as BrainActivity }));
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    expect(screen.queryByTestId("studio-plan-chip")).toBeNull();
+    if (sid) {
+      // The same conversation's next send is its own: a later send leaves the person in the chat, with the chip.
+      await activity(sid, "thinking");
+      expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+      expect(screen.getByTestId("studio-plan-chip").textContent).toBe(c.plan.chip.planning);
+    }
+  });
+
+  it("a later send's end is not a first send's: it leaves the person on the tab they chose", async () => {
+    const { StudioSplit } = await import("../components/studio-live/StudioSplit");
+    render(<StudioSplit dockScope="test:workspace" chat={<p data-testid="chat">chat</p>} column={<p data-testid="col">plan</p>} />);
+    await activity(A, "thinking");
+    await activity(A, "end");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("chat");
+    fireEvent.click(screen.getByTestId("studio-tab-plan"));
+    await activity(A, "planning");
+    expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
+    await activity(A, "end");
+    // Not a first send: its end leaves the person where they are.
     expect(screen.getByTestId("studio-split").dataset.tab).toBe("plan");
   });
 });

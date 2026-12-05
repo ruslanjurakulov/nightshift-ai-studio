@@ -53,7 +53,8 @@ const DAY = 86_400_000;
 export const HISTORY_LIMIT = 200;
 type PgError = { code?: string; message?: string } | null;
 const notThere = (e: PgError) => isMissingFunction(e) || ["42P01", "PGRST205"].includes(e?.code ?? "");
-const readOf = (failed: boolean, error: PgError): SectionRead => (!failed ? "ok" : notThere(error) ? "missing" : "failed");
+const readOf = (failed: boolean, error: PgError): SectionRead =>
+  !failed ? "ok" : notThere(error) ? "missing" : error?.code === "NS401" ? "second_factor" : "failed";
 
 /**
  * A swallowed read failure leaves a trace in the server log: the section and the database's error CODE only. Never the
@@ -166,6 +167,7 @@ async function balancesRead(): Promise<{ rows: BalanceRow[] | null; read: Sectio
       return { rows: null, read: "failed" };
     }
     if (!r.ok) {
+      if (r.reason === "second_factor") return { rows: null, read: "second_factor" };
       if (r.reason !== "missing") logFail("balances", { code: r.reason });
       return { rows: null, read: r.reason === "missing" ? "missing" : "failed" };
     }
@@ -183,6 +185,8 @@ async function runwayRead(nowMs: number, pre: RunwayPreRead): Promise<{ lines: P
       logFail("runway", (data as { error?: unknown } | null)?.error);
       return { lines: null, read: "failed" };
     }
+    // 0286: its job counts refused for the code. Not a fault to log: the page asks for the code.
+    if (data.activitySecondFactor) return { lines: null, read: "second_factor" };
     // The runway rests on the balance snapshots and the top-ups: when either is unread its verdicts are not the measurement.
     if (data.balancesUnread || data.topupsUnread) {
       logFail("runway", { code: data.balancesUnread ? "balances_unread" : "topups_unread" });

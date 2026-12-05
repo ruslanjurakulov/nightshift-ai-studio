@@ -412,12 +412,26 @@ MIGRATION_0259 = MIGRATIONS / "0259_video_edit_source_range.sql"
 MIGRATION_0260 = MIGRATIONS / "0260_video_edit_origin.sql"
 SEGMENT_MIGRATIONS = (MIGRATION_0259.name, MIGRATION_0260.name)
 ON_0156 = (*ON_0156, *SEGMENT_MIGRATIONS)
-#: 0265 (operator preview priced by picture size) sits on 0228's creative_price and refuses any other body: after 0228; listed last
-#: (it names nothing of 0230's or 0238's), wherever 0228 goes.
-ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
 #: 0264 (a scene's own sound and its lines; filed as draft 0241) replaces 0239's film_price and film_save_scenes and refuses any other
 #: body: after 0239 and everything main put back after it, last.
 ON_0156 = (*ON_0156, "0264_film_scene_dialogue.sql")
+#: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
+#: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
+#: 0265 (operator preview priced by picture size) sits on 0228's creative_price and refuses any other body: after 0228 (it names
+#: nothing of 0230's or 0238's), wherever 0228 goes.
+ON_0156 = (*ON_0156, "0265_preview_price_by_image_size.sql")
+#: 0266 (a film take and a workflow step carry their start's country) replaces 0230's gate and refuses to apply without it: last.
+ON_0156 = (*ON_0156, "0266_geo_claim_carry.sql")
+ON_0156 = (*(f for f in ON_0156 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
+#: 0269 (Film output preflight) patches one hunk of 0264's film_price and one of 0166's save_film: it follows 0264 (and
+#: 0265, 0266 and 0277, which share nothing with it) wherever 0264 is put back.
+ON_0156 = (*ON_0156, "0269_film_output_preflight.sql")
+#: 0272 (parameter parity, S9) inserts one marked hunk into 0265's creative_price (main's chain; 0228's alone is its other base)
+#: and three into 0269's film_price (0264's plus 0269's hunk), and refuses any other body: a sequence that leaves 0265, 0264 or 0269
+#: out leaves 0272 out too, and puts it back last.
+MIGRATION_0272 = MIGRATIONS / "0272_param_parity.sql"
+ROLLBACK_0272 = REPO / "docs" / "sql" / "rollback_0272_param_parity.sql"
+ON_0156 = (*ON_0156, MIGRATION_0272.name)
 ON_0155 = (MIGRATION_0156.name, *ON_0156)
 #: Migrations written on 0153's creative_price (or on one that is), which refuse to apply without it: a sequence that leaves 0153 out
 #: leaves these out too, in this order.
@@ -460,6 +474,9 @@ ON_0139 = (*ON_0139, "0226_org_spender_everywhere.sql")
 #: 0232 (one plan per film, its turns reserved) replaces 0226's ai_chat_reserve_turn and ai_chat_plan_end and refuses to apply
 #: without them: right after it, in both lists.
 ON_0139 = (*ON_0139, "0232_ai_chat_film_plan_leases.sql")
+#: 0275 (a failure never costs a turn) replaces 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin and refuses to apply without
+#: them: right after it, in both lists.
+ON_0139 = (*ON_0139, "0275_ai_chat_failure_forgiveness.sql")
 #: 0230 sits on 0208's gate: after 0208 (and everything put back after it), last.
 ON_0139 = (*(f for f in ON_0139 if f != "0230_geo_gate_allow_list.sql"), "0230_geo_gate_allow_list.sql")
 #: 0231 (cancel audit) asks for 0226's cancel_workflow_run and refuses to apply without it: after it, in both lists.
@@ -483,10 +500,22 @@ MIGRATION_0258 = MIGRATIONS / "0258_film_new_org_rollout.sql"
 ROLLBACK_0258 = REPO / "docs" / "sql" / "rollback_0258_film_new_org_rollout.sql"
 ON_0139 = (*ON_0139, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name)
 ON_0139 = (*(f for f in ON_0139 if f not in SEGMENT_MIGRATIONS), *SEGMENT_MIGRATIONS)
-#: 0265 sits on 0228's creative_price: after it, last (ON_0156's copy moved here).
-ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
 #: 0264 sits on 0239's film_price and film_save_scenes: after 0239 and after main's 0247/0257/0258/0259/0260, last.
 ON_0139 = (*(f for f in ON_0139 if f != "0264_film_scene_dialogue.sql"), "0264_film_scene_dialogue.sql")
+#: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
+#: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
+#: 0265 sits on 0228's creative_price: after it (ON_0156's copy moved here).
+ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), "0265_preview_price_by_image_size.sql")
+#: 0266 sits on 0230's gate, 0215's two film starts, 0264's film_take_job and 0226's start_workflow_run, and asks for 0231's step
+#: key: after all of them (and after the film and segment files above, which it does not touch), last (ON_0156's copy moved here).
+ON_0139 = (*(f for f in ON_0139 if f != "0266_geo_claim_carry.sql"), "0266_geo_claim_carry.sql")
+ON_0139 = (*(f for f in ON_0139 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
+#: 0269 sits on 0264's film_price (and 0266 and 0277, which share nothing with it), last.
+ON_0139 = (*(f for f in ON_0139 if f != "0269_film_output_preflight.sql"), "0269_film_output_preflight.sql")
+#: 0287 sits on 0198's film_studio_on_for and 0124's advance_creative_job (and refuses to apply without them): last.
+ON_0139 = (*ON_0139, "0287_film_switch_at_submit.sql")
+#: 0272 sits on 0265's creative_price and 0269's film_price: after them, last.
+ON_0139 = (*(f for f in ON_0139 if f != MIGRATION_0272.name), MIGRATION_0272.name)
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -507,6 +536,8 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            "0231_cancel_audit.sql",
            # 0232 sits on 0226's ai_chat_reserve_turn and ai_chat_plan_end: out and back right after it.
            "0232_ai_chat_film_plan_leases.sql",
+           # 0275 sits on 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin and 0226's ai_chat_plan_begin: right after 0232.
+           "0275_ai_chat_failure_forgiveness.sql",
            # 0218 sits on 0208's creative_price and creative_params_problem: out and back with it, after it.
            "0218_creative_prompt_limits.sql",
            # 0219 replaces 0192's and 0191's oauth_creative_* bodies and refuses to apply without 0218: last.
@@ -528,10 +559,21 @@ ON_0124 = ("0151_model_probe_seconds.sql", "0162_api_creative_models.sql", "0164
            # 0277 replaces 0235's four-argument film_check_model and refuses to apply without it: out and back with it.
            "0277_film_no_bytedance.sql")
 ON_0124 = (*ON_0124, MIGRATION_0247.name, MIGRATION_0257.name, MIGRATION_0258.name, *SEGMENT_MIGRATIONS)
-#: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it, last.
-ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
 #: 0264 replaces 0239's film_price and film_save_scenes and refuses to apply without them: after everything above, last.
 ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")
+#: The latest files in their order: 0264, 0265, 0266, 0277. 0265 (on 0228's creative_price) and 0277 (on 0235's film_check_model)
+#: touch nothing of 0264's or 0266's; 0266 sits on 0264's film_take_job, so it follows 0264.
+#: 0265 sits on 0228's creative_price (and refuses any other body): out and back with it.
+ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")
+# 0266 sits on 0230's gate, 0264's film_take_job and 0215's and 0226's film and workflow bodies: out and back with them, after 0264.
+ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")
+ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
+#: 0269 sits on 0264's film_price (and refuses any other body): out and back with it, last.
+ON_0124 = (*ON_0124, "0269_film_output_preflight.sql")
+#: 0287 patches 0124's advance_creative_job (0124's replay and rollback refuse any other body) and needs 0198: out and back, last.
+ON_0124 = (*ON_0124, "0287_film_switch_at_submit.sql")
+#: 0272 sits on 0265's creative_price and 0269's film_price: out and back with them, last.
+ON_0124 = (*ON_0124, MIGRATION_0272.name)
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -721,7 +763,7 @@ def has_0159(conn_or_session) -> bool:
         "select coalesce((select md5(regexp_replace(prosrc, '\\s+', ' ', 'g')) = any (%s) from pg_proc "
         "where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)')), false)",
         [[CREATIVE_PRICE_0159, CREATIVE_PRICE_0208, CREATIVE_PRICE_0218, CREATIVE_PRICE_0218_0224, CREATIVE_PRICE_0228,
-          CREATIVE_PRICE_0265]]).fetchone()[0])
+          CREATIVE_PRICE_0265, CREATIVE_PRICE_0272, CREATIVE_PRICE_0272_A]]).fetchone()[0])
 
 
 def has_0208(conn_or_session) -> bool:
@@ -730,7 +772,7 @@ def has_0208(conn_or_session) -> bool:
     return bool(conn.execute(
         "select coalesce((select md5(regexp_replace(prosrc, '\\s+', ' ', 'g')) = any (%s) from pg_proc "
         "where oid = to_regprocedure('public.creative_price(uuid, text, text, jsonb)')), false)",
-        [[CREATIVE_PRICE_0208, CREATIVE_PRICE_0218, CREATIVE_PRICE_0218_0224, CREATIVE_PRICE_0228, CREATIVE_PRICE_0265]]).fetchone()[0])
+        [[CREATIVE_PRICE_0208, CREATIVE_PRICE_0218, CREATIVE_PRICE_0218_0224, CREATIVE_PRICE_0228, CREATIVE_PRICE_0265, CREATIVE_PRICE_0272, CREATIVE_PRICE_0272_A]]).fetchone()[0])
 
 
 def has_0224(conn_or_session) -> bool:
@@ -770,7 +812,8 @@ def rollback_0208_body() -> str:
     harmless where it is not on, 0218's runs only where 0218 is on. (0238 is taken off by take_off_0208, which can ask the database
     whether it is on: a scratch database that dropped 0142's CHECK to put a country-listed model on sale has nothing to take off.)"""
     text = ROLLBACK_0208.read_text(encoding="utf-8")
-    return rollback_0224_body() + "\n" + rollback_0218_if_on() + "\n" + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    # 0266 sits on 0230's gate (which this rollback drops) and calls 0208's claim reader: its rollback first, where it is on.
+    return rollback_0266_if_on() + "\n" + rollback_0224_body() + "\n" + rollback_0218_if_on() + "\n" + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
 
 def take_off_0208(conn_or_session) -> None:
@@ -778,6 +821,7 @@ def take_off_0208(conn_or_session) -> None:
     reroute_creative_job() on 0196's, and their replays and rollbacks refuse any other body: taken off first with its own rollback,
     put back with put_back_0208."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0266(conn)  # 0266 replaces 0230's gate (on 0208's) and calls 0208's claim reader, which this rollback drops: off first
     take_off_0238(conn)  # 0238's CHECK lets a country-listed row on sale only behind the gate this rollback drops: off first
     take_off_0218(conn)
     conn.execute(rollback_0208_body())
@@ -807,6 +851,7 @@ def put_back_0230(conn_or_session) -> None:
     if _md5_of(conn, "public.creative_jobs_geo_gate()") == GEO_GATE_0208:
         conn.execute(MIGRATION_0230.read_text(encoding="utf-8"))
     put_back_0238(conn)
+    put_back_0266(conn)
 
 
 MIGRATION_0238 = MIGRATIONS / "0238_country_list_sale_needs_allow_list.sql"
@@ -838,7 +883,15 @@ def put_back_0238(conn_or_session) -> None:
     """0238 again, only where 0230's gate is live (its guard refuses any other body) and it is not on already. A replay of 0142
     (drop, then add) puts 0142's CHECK back over 0238's, so a test that replays 0142 calls this after."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    if not has_0238(conn) and _md5_of(conn, "public.creative_jobs_geo_gate()") == GEO_GATE_0230:
+    if has_0238(conn):
+        return
+    # 0266's gate sits on 0230's, and 0238's guard asks for 0230's body: 0266 off, 0238 on, 0266 back.
+    if _md5_of(conn, "public.creative_jobs_geo_gate()") == FOLDED_0266["public.creative_jobs_geo_gate()"]:
+        take_off_0266(conn)
+        conn.execute(MIGRATION_0238.read_text(encoding="utf-8"))
+        put_back_0266(conn)
+        return
+    if _md5_of(conn, "public.creative_jobs_geo_gate()") == GEO_GATE_0230:
         conn.execute(MIGRATION_0238.read_text(encoding="utf-8"))
 
 
@@ -920,7 +973,8 @@ def has_0218(conn_or_session) -> bool:
     """0218 replaces all three in one transaction, so its creative_price body is enough to tell."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0218, CREATIVE_PRICE_0218_0224,
-                                                                               CREATIVE_PRICE_0228, CREATIVE_PRICE_0265)
+                                                                               CREATIVE_PRICE_0228, CREATIVE_PRICE_0265,
+                                                                               CREATIVE_PRICE_0272, CREATIVE_PRICE_0272_A)
 
 
 def rollback_0218_body() -> str:
@@ -984,8 +1038,54 @@ def rollback_0228_body() -> str:
 
 
 def has_0228(conn_or_session) -> bool:
+    """0228's creative_price, or 0272's on it."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228
+    return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0228, CREATIVE_PRICE_0272)
+
+
+#: md5 of 0272's creative_price on 0265's (main's chain) and on 0228's alone (_A), and of its film_price on 0269's, white space folded
+#: (the lab's reading). 0272's own guard reads 0248's fold, which strips comments first (docs/MIGRATIONS.md, 0272).
+CREATIVE_PRICE_0272 = "3557bf00a17b7a52d5bd31da611ef9e9"
+CREATIVE_PRICE_0272_A = "f0b420f7590cae02033b032b044fc26a"
+FILM_PRICE_0272 = "7545c8aece30471115e7657bd857fbd7"
+
+
+def has_0272(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0272, CREATIVE_PRICE_0272_A)
+
+
+def _no_txn(text: str) -> str:
+    """A file's text without its own begin / commit, to run inside a test's transaction (its commit would end that transaction)."""
+    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def rollback_0272_body() -> str:
+    """0272's rollback without its own begin / commit. Harmless where 0272 is not on: it changes nothing and raises a notice."""
+    return _no_txn(ROLLBACK_0272.read_text(encoding="utf-8"))
+
+
+def migration_0272_body() -> str:
+    """0272 without its own begin / commit (put_back_0272 runs inside the caller's transaction)."""
+    return _no_txn(MIGRATION_0272.read_text(encoding="utf-8"))
+
+
+def take_off_0272(conn_or_session) -> None:
+    """0272 inserts hunks into 0228's creative_price and 0269's film_price, and those files' (and every earlier file's) replays and
+    rollbacks refuse its bodies: a test that rolls back or replays either chain takes 0272 off first (take_off_0228, take_off_0239,
+    take_off_0264 and take_off_0269 do), and puts it back with put_back_0272 once both bases are on again."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0272(conn):
+        conn.execute(rollback_0272_body())
+
+
+def put_back_0272(conn_or_session) -> None:
+    """0272 again, only on 0265's creative_price (main's chain: on 0228's alone it would keep 0265 from going back) and 0269's
+    film_price. A test of base A applies the file itself."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if (_md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0265
+            and _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0269):
+        conn.execute(migration_0272_body())
 
 
 def rollback_0259_validator() -> str:
@@ -1010,7 +1110,7 @@ def take_off_0228(conn_or_session) -> None:
     """0228 sits on 0224's creative_price and 0218's creative_params_problem, and their rollbacks refuse (or leave) its bodies: it comes
     off first, with its own rollback."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    take_off_0265(conn)  # 0265 sits on 0228's creative_price: off first
+    take_off_0265(conn)  # 0265 sits on 0228's creative_price (and 0272 on 0265's): off first
     if has_0228(conn) or _md5_of(conn, "public.creative_params_problem(text, jsonb)") == CREATIVE_PARAMS_PROBLEM_0228:
         conn.execute(rollback_0228_body())
 
@@ -1033,20 +1133,23 @@ CREATIVE_PRICE_0265 = "8d0957652bcf8df30fdbb2b7cb81b271"
 
 
 def rollback_0265_body() -> str:
-    """0265's rollback without its own begin / commit. Harmless where 0265 is not on (it puts a body back only from 0265's own)."""
+    """0265's rollback without its own begin / commit. Harmless where 0265 is not on (it puts a body back only from 0265's own).
+    0272 sits on 0265's creative_price and 0265's rollback refuses its body: 0272's rollback (a notice where it is not on) first."""
     text = ROLLBACK_0265.read_text(encoding="utf-8")
-    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+    return rollback_0272_body() + "\n" + "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
 
 
 def has_0265(conn_or_session) -> bool:
+    """0265's creative_price, or 0272's on it (take_off_0265 takes 0272 off first)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0265
+    return _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") in (CREATIVE_PRICE_0265, CREATIVE_PRICE_0272)
 
 
 def take_off_0265(conn_or_session) -> None:
     """0265 sits on 0228's creative_price, and 0228's rollback leaves any other body (and then refuses at its end state): it comes off
     first, with its own rollback."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0272(conn)
     if has_0265(conn):
         conn.execute(rollback_0265_body())
 
@@ -1056,6 +1159,42 @@ def put_back_0265(conn_or_session) -> None:
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if not has_0265(conn) and _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228:
         conn.execute(MIGRATION_0265.read_text(encoding="utf-8"))
+    put_back_0272(conn)
+
+
+#: 0287 (a Film Studio take is not sent while its org's Film Studio is off): one marked hunk in 0124's advance_creative_job, placed
+#: after 0124's model switch gate. 0124's replay and rollback refuse any advance_creative_job that is not 0036's or 0124's own body,
+#: so a test that replays or rolls back 0124 takes 0287 off first (its rollback takes the hunk out byte for byte) and puts it back.
+MIGRATION_0287 = MIGRATIONS / "0287_film_switch_at_submit.sql"
+ROLLBACK_0287 = REPO / "docs" / "sql" / "rollback_0287_film_switch_at_submit.sql"
+MARKER_0287 = "0287 film studio switch at submit {"
+
+
+def _body_only(path: Path) -> str:
+    return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def has_0287(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    row = conn.execute("select strpos(prosrc, %s) > 0 from pg_proc "
+                       "where oid = to_regprocedure('public.advance_creative_job(uuid, text, text, text, jsonb)')",
+                       [MARKER_0287]).fetchone()
+    return bool(row and row[0])
+
+
+def take_off_0287(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0287(conn):
+        conn.execute(_body_only(ROLLBACK_0287))
+
+
+def put_back_0287(conn_or_session) -> None:
+    """0287 again, where 0124's gate and 0198's switch are there to sit on (it refuses to apply without them)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    ready = conn.execute("select to_regprocedure('public.film_studio_on_for(uuid)') is not null "
+                         "and to_regprocedure('public.model_switch_job_model(public.creative_jobs)') is not null").fetchone()[0]
+    if ready and not has_0287(conn):
+        conn.execute(_body_only(MIGRATION_0287))
 
 
 MIGRATION_0236 = MIGRATIONS / "0236_film_clip_sound_gate.sql"
@@ -1069,7 +1208,7 @@ FILM_ASSEMBLY_RETRYABLE_0236 = "88a312d28e63be043796bcc86f024164"
 def has_0236(conn_or_session) -> bool:
     """0236's film_price is live, by itself or under 0239 (whose film_price is 0236's plus its own hunks)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239, FILM_PRICE_0264)
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0236, FILM_PRICE_0239, FILM_PRICE_0264, FILM_PRICE_0269, FILM_PRICE_0272)
 
 
 def take_off_0236(conn_or_session) -> None:
@@ -1375,6 +1514,10 @@ def take_off_0189(conn_or_session) -> None:
     refuse any other body, so a test that replays or rolls back 0111 takes 0189 off first (inside its own transaction)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0189(conn):
+        # 0270 extends 0189. Reconstruct the trigger surface of the historical
+        # fixture in the same rolled-back transaction as 0189's readers.
+        conn.execute("drop trigger if exists render_jobs_primary_result_guard on public.render_jobs")
+        conn.execute("drop function if exists public.render_jobs_primary_result_guard()")
         text = ROLLBACK_0189.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
 
@@ -1595,6 +1738,7 @@ def take_off_0226(conn_or_session) -> None:
     whose bodies it replaced, refuse while it is on, and 0215's rollback drops what it calls: take_off_0215 takes it off first
     (take_off_0198, take_off_0192, take_off_0187 and take_off_0171 reach it through it), and so do the take-offs of the other files."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0266(conn)  # 0266 replaces 0226's start_workflow_run (and 0215's film starts), which 0226's guard and rollback refuse
     take_off_0231(conn)  # 0231 asks for 0226's cancel_workflow_run: off first
     take_off_0232(conn)  # 0232 sits on 0226's ai_chat_reserve_turn and ai_chat_plan_end, which 0226's guard and rollback refuse
     if has_0226(conn):
@@ -1615,6 +1759,7 @@ def put_back_0226(conn_or_session) -> None:
         conn.execute(MIGRATION_0226.read_text(encoding="utf-8"))
     put_back_0231(conn)
     put_back_0232(conn)
+    put_back_0266(conn)
 
 
 MIGRATION_0231 = MIGRATIONS / "0231_cancel_audit.sql"
@@ -1644,6 +1789,7 @@ def take_off_0231(conn_or_session) -> None:
     and 0192's workflow_advance_locked, which those files' rollbacks and guards refuse: take_off_0226 takes it off first (take_off_0215,
     take_off_0198 and take_off_0192 reach it through it)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0266(conn)  # 0266 replaces 0231's workflow_advance_locked, which 0231's guard and rollback refuse: off first
     if has_0231(conn):
         # Whole first (its guard takes a mix of the earlier and its own bodies), so that its rollback, which asks for all four, runs.
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
@@ -1658,6 +1804,7 @@ def put_back_0231(conn_or_session) -> None:
     if (not has_0231(conn) and has_0226(conn)
             and all(_live_md5(session, sig) == was for sig, _src, was, _now in _0231_bodies())):
         conn.execute(MIGRATION_0231.read_text(encoding="utf-8"))
+    put_back_0266(conn)
 
 
 MIGRATION_0232 = MIGRATIONS / "0232_ai_chat_film_plan_leases.sql"
@@ -1675,8 +1822,9 @@ def take_off_0232(conn_or_session) -> None:
     rollback drops the film lease table (it references films, so 0166's rollback needs it gone): the rows are kept here and
     put_back_0232 writes them again, so the scenario's seeded leases survive a take-off and put-back that is committed."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0275(conn)  # 0275 sits on 0232's ai_chat_reserve_turn and ai_chat_film_plan_begin, which 0232's rollback refuses
     if has_0232(conn):
-        _STASH_0232[conn.info.dbname] = conn.execute("select coalesce(jsonb_agg(to_jsonb(l)), '[]'::jsonb)::text "
+        _STASH_0232[conn.info.dbname] =conn.execute("select coalesce(jsonb_agg(to_jsonb(l)), '[]'::jsonb)::text "
                                              "from public.ai_chat_film_plan_leases l").fetchone()[0]
         text = ROLLBACK_0232.read_text(encoding="utf-8")
         conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
@@ -1686,6 +1834,7 @@ def put_back_0232(conn_or_session) -> None:
     """0232 again, once the bodies it sits on are 0226's and 0199's (its guard refuses any other), when it is not on already."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if has_0232(conn):
+        put_back_0275(conn)
         return
     import sec_film_lease_0232  # the one list of the bodies 0232 replaces and relies on
 
@@ -1700,10 +1849,215 @@ def put_back_0232(conn_or_session) -> None:
                          "where exists (select 1 from public.films f where f.id = r.film_id) "
                          "and exists (select 1 from public.ai_chat_sessions x where x.id = r.session_id) on conflict (film_id) do nothing",
                          [rows])
+        put_back_0275(conn)
 
 
 #: What take_off_0232 found in the film lease table, by database (a take-off and its put-back may use two connections).
 _STASH_0232: dict = {}
+
+
+MIGRATION_0275 = MIGRATIONS / "0275_ai_chat_failure_forgiveness.sql"
+ROLLBACK_0275 = REPO / "docs" / "sql" / "rollback_0275_ai_chat_failure_forgiveness.sql"
+
+
+def has_0275(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return bool(conn.execute("select to_regprocedure('public.ai_chat_call_failure(uuid, text)') is not null").fetchone()[0])
+
+
+def take_off_0275(conn_or_session) -> None:
+    """0275 (a failure never costs a turn) replaces 0199's ai_chat_used and ai_chat_trial_left, 0232's ai_chat_reserve_turn and
+    ai_chat_film_plan_begin, 0226's ai_chat_plan_begin and 0261's research body. 0232's and 0226's guards and rollbacks refuse its
+    bodies, so take_off_0232 takes it off first. Its rollback drops the error_code column (the codes recorded go with it)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0275(conn):
+        text = ROLLBACK_0275.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0275(conn_or_session) -> None:
+    """0275 again, when it is not on and every body it replaces is the one it is written on (a chain that left 0232 or 0226 out
+    leaves 0275 out too, the way put_back_0232 does)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0275(conn):
+        return
+    import sec_brain_m1_0275  # the one list of the bodies 0275 replaces
+
+    session = SimpleSession(conn)
+    if all(_live_md5(session, sig) == was for sig, was, _now in sec_brain_m1_0275.GUARD):
+        conn.execute(MIGRATION_0275.read_text(encoding="utf-8"))
+
+
+MIGRATION_0266 = MIGRATIONS / "0266_geo_claim_carry.sql"
+ROLLBACK_0266 = REPO / "docs" / "sql" / "rollback_0266_geo_claim_carry.sql"
+#: 0230's fingerprint (md5 of prosrc with `--` comments cut, then white space folded), the way 0266's guard and rollback read it.
+CUT_MD5 = ("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', "
+           "'g')) from pg_proc where oid = to_regprocedure(%s)")
+#: The six bodies 0266 replaces: signature, the earlier body's fingerprint, 0266's.
+BODIES_0266 = (
+    ("public.start_film(uuid, text, text)", "4aa8012b7eca6329a0030396bcce92c6", "c74f5b0b9801a28bd12880daf9aee0a2"),
+    ("public.start_film_resume(uuid, text, text)", "4c8892ce1e05a8a547697138c603c118", "192f2cb98924afcc3e99eed13b9536a8"),
+    # 0264 replaced 0198's film_take_job (live since): 0266's is 0264's body with the carry hunk.
+    ("public.film_take_job(uuid, text)", "14e7f926fe36b5c7d045aeef96f0aae4", "b5765e5184e52b4fac52435f9b8eaa55"),
+    ("public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)", "b0a9e7fbe96d4ce89ad98698e75ff001",
+     "5004bc19dba5249a2573f4dc0fea1980"),
+    ("public.creative_jobs_geo_gate()", "6a7b6f2b075c4775ee83808932f88bd0", "a4d68e0720ab3e96f21e9b3728abc30b"),
+    ("public.workflow_advance_locked(uuid, boolean)", "3cec4b16b221a2a43e354ae49ed61ea9", "af70c655de95d13892c4ee596ede7eaf"),
+)
+
+#: The same six bodies of 0266, white space folded only (the way the earlier files' own guards and their labs read a body).
+FOLDED_0266 = {
+    "public.start_film(uuid, text, text)": "629fb84cdf679ccccca10c7e4fc5f7ce",
+    "public.start_film_resume(uuid, text, text)": "b8d643e3711d843ed6db2fd503ea6a92",
+    "public.film_take_job(uuid, text)": "203638ecbe606c22382fb444792c4a1b",
+    "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": "a365c34a0808569b6326f850503b3c12",
+    "public.creative_jobs_geo_gate()": "c0ca7d6afce54ccb3647837cbd8711ca",
+    "public.workflow_advance_locked(uuid, boolean)": "4c76f2001e62087c25816efa1e4de222",
+}
+
+
+#: 0231's create_creative_job, 0230's fingerprint: 0266 relies on its wf: key check and its guard asks for this body.
+CREATE_CREATIVE_JOB_0231_CUT = "bb7c09fade56559b257d0ddb606d043d"
+
+
+def _cut_md5(conn, sig):
+    row = conn.execute(CUT_MD5, [sig]).fetchone()
+    return row[0] if row else None
+
+
+def has_0266(conn_or_session) -> bool:
+    """Any of the six bodies is 0266's, or its table is there. Not all: a replay of 0198, 0073 or 0208 silently puts one body back and
+    leaves the rest, which still has to come off before an earlier rollback runs."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if conn.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]:
+        return True
+    return any(_cut_md5(conn, sig) == now_ for sig, _was, now_ in BODIES_0266)
+
+
+def split_sql(text: str) -> list[str]:
+    """A file cut into its statements the way an apply tool that sends them one by one would: on `;` outside quotes, dollar quotes
+    and `--` comments. Comment-only pieces are dropped."""
+    out, cur, i, n = [], [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            cur.append(text[i:j]); i = j
+        elif ch == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "'" and text[j + 1:j + 2] == "'":
+                    j += 2
+                elif text[j] == "'":
+                    break
+                else:
+                    j += 1
+            cur.append(text[i:j + 1]); i = j + 1
+        elif ch == "$" and (m := re.match(r"\$[A-Za-z0-9_]*\$", text[i:])):
+            tag = m.group(0)
+            j = text.find(tag, i + len(tag))
+            assert j >= 0, f"unterminated {tag}"
+            cur.append(text[i:j + len(tag)]); i = j + len(tag)
+        elif ch == ";":
+            cur.append(";"); stmt = "".join(cur).strip(); cur = []; i += 1
+            if re.sub(r"--[^\n]*", "", stmt).strip(" ;\n\t"):
+                out.append(stmt)
+        else:
+            cur.append(ch); i += 1
+    rest = "".join(cur).strip()
+    assert not re.sub(r"--[^\n]*", "", rest).strip(), f"text after the last statement: {rest[:80]!r}"
+    return out
+
+
+def migration_0266_body() -> str:
+    """0266 as a test runs it inside a transaction of its own (that it may roll back). The file has no begin/commit and no
+    transaction-id mark any more (the CLI runs it as one implicit transaction); the filter is kept so an old copy still runs."""
+    text = MIGRATION_0266.read_text(encoding="utf-8")
+    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def rollback_0266_body() -> str:
+    text = ROLLBACK_0266.read_text(encoding="utf-8")
+    return "\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def rollback_0266_if_on() -> str:
+    """0266's rollback as one statement that runs only where 0266's gate is live (rollback_0208_body, and so rollback_0159_body,
+    start with it: their SQL is run as text by tests, which cannot ask has_0266 first)."""
+    body = rollback_0266_body()
+    assert "$rb0266$" not in body
+    gate_now = dict((s, n) for s, _w, n in BODIES_0266)["public.creative_jobs_geo_gate()"]
+    return ("do $if0266$ begin if (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', "
+            "'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = to_regprocedure('public.creative_jobs_geo_gate()')) = "
+            f"'{gate_now}' then execute $rb0266${body}$rb0266$; end if; end $if0266$;")
+
+
+def take_off_0266(conn_or_session) -> None:
+    """0266 (a film take and a workflow step carry the country their start verified) replaces 0230's gate, 0215's start_film and
+    start_film_resume, 0264's film_take_job (take_off_0264 takes 0266 off first), 0226's start_workflow_run and 0231's workflow_advance_locked, whose files' guards and
+    rollbacks refuse its bodies: take_off_0231 (and so take_off_0226, take_off_0215, take_off_0198, take_off_0192 ...) and
+    take_off_0208 take it off first. Its rollback takes each
+    body as 0266's or the earlier one, so a mix (one earlier file replayed) comes off too; a gate replaced by a replay of 0208 is made
+    0230's first (0266's rollback asks for 0230's or its own)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not has_0266(conn):
+        return
+    if _md5_of(conn, "public.creative_jobs_geo_gate()") == GEO_GATE_0208:
+        conn.execute(MIGRATION_0230.read_text(encoding="utf-8"))
+    # The rollback drops creative_geo_carry: its rows are kept here and put_back_0266 writes them again (as take_off_0232 keeps its
+    # leases), so the scenario's seeded rows survive a take-off and put-back that a test commits.
+    # Each stash is tagged with the take-off's transaction id: a take-off that is rolled back left the rows where they were, so
+    # put_back_0266 drops a stash whose transaction did not commit (and is not its own) instead of writing those rows twice.
+    txid = conn.execute("select txid_current()").fetchone()[0]
+    _STASH_0266.pop(conn.info.dbname, None)
+    _STASH_0266.pop(conn.info.dbname + ":marks", None)
+    if conn.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]:
+        _STASH_0266[conn.info.dbname] = (txid, conn.execute("select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)::text "
+                                                            "from public.creative_geo_carry g").fetchone()[0])
+    if conn.execute("select to_regclass('public.creative_geo_carry_marks') is not null").fetchone()[0]:
+        _STASH_0266[conn.info.dbname + ":marks"] = (txid, conn.execute("select coalesce(jsonb_agg(to_jsonb(k)), '[]'::jsonb)::text "
+                                                                       "from public.creative_geo_carry_marks k").fetchone()[0])
+    conn.execute(rollback_0266_body())
+
+
+def put_back_0266(conn_or_session) -> None:
+    """0266 again, when its guard would take it and it is not wholly on: each of the six bodies 0266's or the earlier one, 0231's
+    step key in place. A mix (0230 put back under 0266's film bodies by put_back_0208) is completed the same way."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    live = [(_cut_md5(conn, sig), was, now_) for sig, was, now_ in BODIES_0266]
+    if not all(h in (was, now_) for h, was, now_ in live) or all(h == now_ for h, _was, now_ in live):
+        return
+    if _cut_md5(conn, "public.create_creative_job(uuid, text, text, jsonb, text, text, numeric)") != CREATE_CREATIVE_JOB_0231_CUT:
+        return  # 0266's guard asks for 0231's create_creative_job (its wf: key check)
+    conn.execute(migration_0266_body())
+    rows = _stashed_0266(conn, conn.info.dbname)
+    if rows:
+        # Rows whose segment or run went with an earlier take-off are not written back (their foreign keys would refuse).
+        conn.execute("insert into public.creative_geo_carry overriding system value "
+                     "select r.* from jsonb_populate_recordset(null::public.creative_geo_carry, %s::jsonb) r "
+                     "where (r.film_segment_id is null or exists (select 1 from public.film_segments s where s.id = r.film_segment_id)) "
+                     "and (r.workflow_run_id is null or exists (select 1 from public.workflow_runs w where w.id = r.workflow_run_id)) "
+                     "on conflict do nothing", [rows])
+    marks = _stashed_0266(conn, conn.info.dbname + ":marks")
+    if marks:
+        conn.execute("insert into public.creative_geo_carry_marks "
+                     "select r.* from jsonb_populate_recordset(null::public.creative_geo_carry_marks, %s::jsonb) r", [marks])
+
+
+#: What take_off_0266 found in creative_geo_carry, by database (a take-off and its put-back may use two connections), with the
+#: take-off's transaction id.
+_STASH_0266: dict = {}
+
+
+def _stashed_0266(conn, key: str):
+    """The stash under `key`, only if the take-off that wrote it committed (or is this transaction); a rolled-back one is dropped."""
+    entry = _STASH_0266.pop(key, None)
+    if not entry:
+        return None
+    txid, rows = entry
+    ok = conn.execute("select txid_status(%s) = 'committed' or %s = txid_current()", [txid, txid]).fetchone()[0]
+    return rows if ok else None
 
 
 class SimpleSession:
@@ -1900,9 +2254,9 @@ _BEFORE_0239 = {"public.film_price(public.films)": FILM_PRICE_0236,
 
 
 def has_0239(conn_or_session) -> bool:
-    """0239 replaces its three bodies in one transaction: film_price holding 0239's body is the file."""
+    """0239 replaces its three bodies in one transaction: film_price holding 0239's body (or 0272's on it) is the file."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0239, FILM_PRICE_0264)
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0239, FILM_PRICE_0264, FILM_PRICE_0269, FILM_PRICE_0272)
 
 
 def take_off_0239(conn_or_session) -> None:
@@ -1935,6 +2289,7 @@ def put_back_0239(conn_or_session) -> None:
     if not has_0239(conn) and {sig: _md5_of(conn, sig) for sig in _BEFORE_0239} == _BEFORE_0239:
         conn.execute(MIGRATION_0239.read_text(encoding="utf-8"))
     put_back_0264(conn)
+    put_back_0269(conn)  # 0269 on 0264's film_price: last
 
 
 MIGRATION_0264 = MIGRATIONS / "0264_film_scene_dialogue.sql"
@@ -1948,8 +2303,9 @@ _DISCARD_0264 = ("set local nightshift.rollback_0264_discard_sound = 'on'; "
 
 
 def has_0264(conn_or_session) -> bool:
+    """0264's film_price is live, by itself or under 0269 (0264's plus one hunk) and 0272 (0269's plus three)."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
-    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0264
+    return _md5_of(conn, "public.film_price(public.films)") in (FILM_PRICE_0264, FILM_PRICE_0269, FILM_PRICE_0272)
 
 
 def rollback_0264_body() -> str:
@@ -1963,6 +2319,10 @@ def take_off_0264(conn_or_session) -> None:
     refuse any other body: take_off_0239 (so take_off_0236, take_off_0235 and everything that reaches them) takes it off first with its
     own rollback, told to discard the lab's lines, and put_back_0239 puts it back once 0239's bodies are there again."""
     conn = getattr(conn_or_session, "conn", conn_or_session)
+    take_off_0272(conn)  # 0272's hunks sit on 0269's film_price, and 0269's rollback refuses that body: off first
+    take_off_0269(conn)  # 0269 patches 0264's film_price, which 0264's rollback refuses: off first
+    # 0266 sits on 0264's film_take_job, which 0264's rollback refuses while it holds 0266's carry hunk: off first.
+    take_off_0266(conn)
     if has_0264(conn):
         conn.execute(rollback_0264_body())
 
@@ -1971,7 +2331,9 @@ def rollback_0264_if_on() -> str:
     """0264's rollback as one statement that runs only where 0264's film_price is live: rollback_0239_if_on starts with it."""
     body = rollback_0264_body()
     assert "$rb0264$" not in body and "$if0264$" not in body
-    return (f"do $if0264$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+    # 0272 sits on 0269's film_price, 0269 on 0264's, and 0266 on its film_take_job (0264's rollback refuses each): off first, the
+    # latest first, where they are on.
+    return rollback_0272_body() + "\n" + rollback_0269_if_on() + "\n" + rollback_0266_if_on() + "\n" + (f"do $if0264$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
             f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0264}' then "
             f"execute $rb0264${body}$rb0264$; end if; end $if0264$;")
 
@@ -1981,6 +2343,77 @@ def put_back_0264(conn_or_session) -> None:
     if not has_0264(conn) and _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0239 \
             and _md5_of(conn, "public.film_save_scenes(public.films, jsonb)") == FILM_SAVE_SCENES_0239:
         conn.execute(MIGRATION_0264.read_text(encoding="utf-8"))
+    # 0266 sits on 0264's film_take_job: on again after it, where the rest of what it asks for is there.
+    put_back_0266(conn)
+    # 0269 sits on 0264's film_price, and 0272 on 0269's: on again last (put_back_0269 puts 0272 back after it).
+    put_back_0269(conn)
+
+
+MIGRATION_0276 = MIGRATIONS / "0276_ai_chat_save_sheets.sql"
+ROLLBACK_0276 = REPO / "docs" / "sql" / "rollback_0276_ai_chat_save_sheets.sql"
+
+
+def has_0276(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return bool(conn.execute("select to_regprocedure('public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)') is not null").fetchone()[0])
+
+
+def take_off_0276(conn_or_session) -> None:
+    """0276 (the one writer of a conversation's sheets and film link, and the trigger that keeps them from every other BRIEF writer)
+    replaces no body; its guard asks for 0199's ai_chat_save_brief unchanged. A test that needs 0199's whole-BRIEF write as it was
+    (#980's behaviour) takes it off with its rollback inside its rolled-back transaction."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0276(conn):
+        text = ROLLBACK_0276.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0276(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not has_0276(conn):
+        conn.execute(MIGRATION_0276.read_text(encoding="utf-8"))
+
+
+MIGRATION_0269 = MIGRATIONS / "0269_film_output_preflight.sql"
+ROLLBACK_0269 = REPO / "docs" / "sql" / "rollback_0269_film_output_preflight.sql"
+#: md5 of 0269's film_price (0264's plus one marked hunk) and save_film (0166's plus one), white space folded.
+FILM_PRICE_0269 = "85ff1a8832b36d0beee2672c4a7c2229"
+#: 0269 also opens 0166's save_film to a resolution-only patch on a paused film (one marked hunk).
+SAVE_FILM_0166 = "f13523910eb7c9084052ba5fdcc899a6"
+SAVE_FILM_0269 = "ca498dd76517514097b05c6dca758a35"
+
+
+def has_0269(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0269
+
+
+def take_off_0269(conn_or_session) -> None:
+    """0269 patches 0264's film_price and 0166's save_film; 0264's and 0166's replays and rollbacks refuse its bodies, so
+    take_off_0264 (and everything that reaches it) takes it off first, and put_back_0239 puts it back after put_back_0264."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    # 0272 sits on 0269's film_price, and 0269's rollback refuses its body: off first.
+    take_off_0272(conn)
+    if has_0269(conn):
+        conn.execute(ROLLBACK_0269.read_text(encoding="utf-8"))
+
+
+def rollback_0269_if_on() -> str:
+    """0269's rollback as one statement that runs only where 0269's film_price is live: rollback_0264_if_on starts with it."""
+    body = ROLLBACK_0269.read_text(encoding="utf-8")
+    assert "$rb0269$" not in body and "$if0269$" not in body
+    return (f"do $if0269$ begin if (select md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g')) from pg_proc "
+            f"where oid = to_regprocedure('public.film_price(public.films)')) = '{FILM_PRICE_0269}' then "
+            f"execute $rb0269${body}$rb0269$; end if; end $if0269$;")
+
+
+def put_back_0269(conn_or_session) -> None:
+    """0269 again, once 0264's film_price is on, and only when it is not on already."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if _md5_of(conn, "public.film_price(public.films)") == FILM_PRICE_0264:
+        conn.execute(MIGRATION_0269.read_text(encoding="utf-8"))
+    # 0272 sits on 0269's film_price: on again after it, where 0265's creative_price is on too.
+    put_back_0272(conn)
 
 
 def migration_files() -> list[Path]:

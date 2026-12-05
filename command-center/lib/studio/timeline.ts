@@ -445,6 +445,8 @@ export interface FilmQuote {
   refusals?: UnpricedLine[];
   /** Minutes of assembly the quote counts (film_assembly_minute). */
   assemblyMinutes: number | null;
+  /** The scenes' total in seconds, as film_price counted it (the figure 0269's film_too_long is about); null when not answered. */
+  plannedSeconds?: number | null;
   available: number | null;
   exempt: boolean;
 }
@@ -484,6 +486,7 @@ export function coerceQuote(raw: unknown): FilmQuote | null {
     refusalDetail: unpriced[0]?.detail ?? null,
     refusals: unpriced,
     assemblyMinutes: num(q.assembly_minutes),
+    plannedSeconds: num(q.planned_seconds),
     available: num(q.available),
     exempt: q.exempt === true,
   };
@@ -493,7 +496,7 @@ export type StartOutcome =
   | { ok: true; replayed: boolean }
   | { ok: false; reason: (typeof START_REASONS)[number] | "other" };
 
-const START_REASONS = ["insufficient_credits", "quote_expired", "price_changed", "film_changed", "film_studio_disabled", "film_not_startable", "reference_missing", "run_slots_full", "limit_reached", "cap_exceeded", "acknowledgement_required"] as const;
+const START_REASONS = ["insufficient_credits", "quote_expired", "price_changed", "film_changed", "film_studio_disabled", "film_not_startable", "reference_missing", "run_slots_full", "limit_reached", "cap_exceeded", "acknowledgement_required", "country_unverified", "country_blocked"] as const;
 
 /** start_film's answer (refusals that counted come back as `ok: false` rows, not errors). */
 export function coerceStart(raw: unknown): StartOutcome {

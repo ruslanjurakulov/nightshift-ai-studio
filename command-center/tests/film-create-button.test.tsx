@@ -246,6 +246,19 @@ describe("FilmCreateButton", () => {
     expect(startRemedy("style_needs_description")).toBe("fix_and_requote");
   });
 
+  it("0269: a project over 10 minutes says its own length against the limit, and a resolution refusal names the field", () => {
+    mount(q({ priced: false, total: null, quote_id: null, startable: false, planned_seconds: 615,
+              refusals: [{ line: "assembly", reason: "film_too_long" }] }));
+    const line = screen.getByTestId("film-create-reasons").textContent ?? "";
+    expect(line).toContain(k.unpriced.film_too_long);
+    expect(line).toContain("10:15 of max 10:00");
+    expect(startRemedy("film_too_long")).toBe("fix_and_requote");
+    expect(k.unpriced.film_output_format).toContain("Output resolution");
+    // A paused film over the limit can only be archived: its own sentence, never "fix it and check again".
+    expect(startRemedy("film_too_long_to_finish")).toBe("none");
+    expect(k.unpriced.film_too_long_to_finish).toMatch(/Archive/);
+  });
+
   describe("fixHref: a refusal fixed in the project links to the editor first (S1: Check again alone loops)", () => {
     const FIX = "/synthetic-channel/studio?film=synthetic";
     const withFix = (quote: FilmQuote, fixHref?: string) =>
@@ -317,6 +330,38 @@ describe("FilmCreateButton", () => {
     await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(k.errors.not_a_member));
     expect(key()).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("0266: country_blocked offers no new price, only the way forward (plan again or support); pressing finds nothing startable", async () => {
+    answers = [{ ok: false, reason: "country_blocked" }];
+    const requote = vi.fn(async () => q({ quote_id: QID(3, "d") }));
+    const { key } = mount(q(), requote);
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_blocked));
+    expect(key()).toBeNull();
+    expect(screen.queryByRole("button", { name: k.getNewPrice })).toBeNull();
+    expect(screen.queryByRole("button", { name: k.checkAgain })).toBeNull();
+    expect(screen.queryByRole("button", { name: k.tryAgain })).toBeNull();
+    expect(screen.getByRole("link", { name: k.support })).toBeTruthy();
+    expect(screen.getByRole("link", { name: c.openAi })).toBeTruthy();
+    for (const b of screen.queryAllByRole("button")) fireEvent.click(b);
+    expect(requote).not.toHaveBeenCalled();
+    expect(starts).toHaveLength(1);
+  });
+
+  it("0266: country_unverified keeps the quote: Try again sends the same quote again", async () => {
+    answers = [{ ok: false, reason: "country_unverified" }, { ok: true, replayed: false }];
+    const requote = vi.fn(async () => q({ quote_id: QID(3, "e") }));
+    const { key } = mount(q(), requote);
+    await pressAndConfirm(key());
+    await waitFor(() => expect(screen.getByTestId("film-create-refusal").textContent).toBe(c.startFailed.country_unverified));
+    expect(key()!.textContent).toBe(k.tryAgain);
+    fireEvent.click(key()!);
+    const confirmKey = screen.queryByTestId("film-create-confirm-key");
+    if (confirmKey) fireEvent.click(confirmKey);
+    await waitFor(() => expect(starts).toHaveLength(2));
+    expect(starts[1].quote_id).toBe(starts[0].quote_id);
+    expect(requote).not.toHaveBeenCalled();
   });
 
   it("every blocked reason has one way forward", () => {
@@ -571,6 +616,12 @@ function wordsTheStartCanAnswer(): string[] {
   words.add("voice_language_unknown");
   // 0215 (not on main yet): a platform admin who is not a member of the workspace cannot spend its credits.
   words.add("not_a_member");
+  // 0272 inserts its creative_price and film_price refusals by text into the live bodies (no `create or replace function` for this
+  // reader to find): every word its file can answer is read from the file itself (prompt_required, dialogue_too_long_for_model, ...).
+  const parity = readFileSync(join(MIGRATIONS, "0272_param_parity.sql"), "utf8");
+  for (const m of parity.matchAll(/'reason',\s*'([a-z_]+)'/g)) if (!NOT_WORDS.has(m[1])) words.add(m[1]);
+  for (const m of parity.matchAll(/creative_refuse\('([a-z_]+)'/g)) words.add(m[1]);
+  expect(words.has("dialogue_too_long_for_model")).toBe(true);
   return [...words].sort();
 }
 

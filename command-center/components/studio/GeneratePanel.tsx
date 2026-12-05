@@ -1,5 +1,6 @@
 "use client";
 
+import { durationsFor as lengthsFor, statesLengths } from "@/lib/creative/clip-lengths";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUp, AtSign, ChevronDown, Clock, Languages, Lock, Maximize2, MonitorPlay, Plus, RectangleHorizontal, Settings2, X, type LucideIcon } from "lucide-react";
@@ -467,24 +468,29 @@ export function GeneratePanel({
   // A model whose spec lists no aspect ratio makes its own shape: no shape is offered or sent for it (Auto: not known, as above).
   const shapeless = !routed && textShape && (ownShapes ? ownShapes.length === 0 : current?.fixedShape === true);
   const effectiveAspect = snapShape(aspect, shapeList);
-  // A sound effect is offered only the lengths its models list: never a clip's stand-in, for no model or a spec that names none.
-  const lengths = clip ? durationsFor(pool, current, routed) : timed ? soundLengthsFor(pool, current, routed) : [];
-  const effectiveSeconds = snapSeconds(duration, lengths);
   // A resolution only on a hand-picked model whose price follows it; the default stands for "send none".
   const resolutions = clip ? resolutionsFor(current, routed) : [];
   const defaultRes = current?.defaultResolution ?? null;
   const shownRes = resolution && resolutions.includes(resolution) ? resolution : defaultRes;
   const effectiveRes = resolutions.length > 0 && shownRes && shownRes !== defaultRes ? shownRes : null;
+  // The lengths this model makes for this tool at the resolution shown (0272: Luma animates a picture into 5 s only; LTX Fast makes
+  // 12-20 s only at 720p and 1080p): the quote refuses any other, so none other is offered.
+  // A sound effect is offered only the lengths its models list: never a clip's stand-in, for no model or a spec that names none.
+  const lengths = clip ? durationsFor(pool, current, routed, capability, shownRes) : timed ? soundLengthsFor(pool, current, routed) : [];
+  const effectiveSeconds = snapSeconds(duration, lengths);
   // A model whose spec lists no clip length at all cannot be sold a clip (0159 refuses every length): no price is asked for a
   // stand-in length, the reason is named instead.
+  const noLength =
+    capability === "sfx"
+      ? !!current && lengths.length === 0
+      : clip && !routed && !!current && statesLengths(current) && lengthsFor(current, capability, shownRes).length === 0;
+  // Pixel: the model makes this tool's clips, just not at the resolution shown (LTX Fast's 12-20 s at 1440p or 4k). The remedy is
+  // another resolution, not another model, so the line says which.
+  const noLengthAtRes = clip && noLength && !!current && lengthsFor(current, capability).length > 0 && !!shownRes;
   // A sound effect with a model but no listed length (an empty list or none at all, hand-picked or under Auto) is the same: 0228
   // requires a length, and the 5 s the form starts with is not one any model offered. Auto for a clip is left to the database,
   // which refuses an unlisted length by name: its list falls back to the clip stand-in for a spec not read, so it is never empty there
   // unless every model states an empty list.
-  const noLength =
-    capability === "sfx"
-      ? !!current && lengths.length === 0
-      : clip && !routed && !!current && Array.isArray(current.durations) && current.durations.length === 0;
   // What was asked for (a retried job, a link, a setting kept from another model) and is NOT what will be sent: said in one line,
   // never changed silently (CLAUDE.md #4).
   const snapped: Array<[string, string]> = [];
@@ -877,6 +883,8 @@ export function GeneratePanel({
   // An AI edit tool nobody sells yet (no proven, priced model): the plain truth, not a generic "no model".
   const blockedText = pickedOff
     ? t.modelSwitch.studio.offBody
+    : noLengthAtRes && current && shownRes
+      ? fmt(t.gen.noLengthAtResolution, { model: current.displayName, res: resolutionLabel(shownRes) })
     : noLength && current
       ? capability === "sfx"
         ? routed
@@ -1373,42 +1381,50 @@ export function GeneratePanel({
       </div>
     ) : null;
 
+  // 0272: a model that makes a clip between two pictures (Pikaframes) needs the last one: the picker is open and has no "remove".
+  const endNeeded = takesEnd && current?.endFrameRequired === true;
   const endFrameBlock = takesEnd ? (
     <div className="flex flex-col gap-2" data-testid="gen-end-frame">
       <span className="studio-label">
-        {t.gen.endFrameLabel} · {t.gen.optional}
+        {t.gen.endFrameLabel} · {endNeeded ? t.gen.endFrameNeeded : t.gen.optional}
       </span>
-      {endFrameId || endOpen ? (
+      {endFrameId || endOpen || endNeeded ? (
         <>
           <SourcePicker
             orgId={orgId}
             value={endFrameId}
             compact
             label={t.gen.endFrameLabel}
+            required={endNeeded}
             onChange={(id) => {
               setEndFrameId(id);
               edited();
             }}
             libraryHref={path("/library")}
           />
-          <button
-            type="button"
-            onClick={() => {
-              setEndFrameId(null);
-              setEndOpen(false);
-              edited();
-            }}
-            className="btn-quiet w-fit text-xs"
-          >
-            {t.gen.endFrameRemove}
-          </button>
+          {endNeeded ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                setEndFrameId(null);
+                setEndOpen(false);
+                edited();
+              }}
+              className="btn-quiet w-fit text-xs"
+            >
+              {t.gen.endFrameRemove}
+            </button>
+          )}
         </>
       ) : (
         <button type="button" onClick={() => setEndOpen(true)} className="studio-chip w-fit">
           {t.gen.endFrameAdd}
         </button>
       )}
-      <span className="text-xs text-[var(--color-muted)]">{t.gen.endFrameNote}</span>
+      <span className="text-xs text-[var(--color-muted)]">
+        {/* Pixel: while the end picture is missing the status line already says to choose it; once chosen, this says why it stays. */}
+        {endNeeded ? (current && endFrameId ? fmt(t.gen.endFrameRequiredNote, { model: current.displayName }) : null) : t.gen.endFrameNote}
+      </span>
     </div>
   ) : null;
 
@@ -1599,7 +1615,7 @@ export function GeneratePanel({
             rows={isVoice ? (arrange === "voice" ? 10 : 6) : isAiEdit(capability) ? 2 : 4}
             maxLength={wordsMax(capability)}
             autoFocus={initial !== null}
-            placeholder={t.gen.promptPh[capability]}
+            placeholder={promptRule(capability, current) === "required" && capability === "i2v" ? t.gen.promptPhRequired : t.gen.promptPh[capability]}
             aria-describedby={goneText ? "gen-model-gone" : undefined}
             className={`${arrange === "voice" && isVoice ? "desk-script " : ""}${isVoice ? "" : "studio-shot "}min-h-[104px] w-full resize-none bg-transparent px-3 pb-2 pt-3 text-base leading-relaxed text-[var(--color-fg)] outline-none placeholder:text-[var(--color-muted)] focus-visible:outline-none sm:text-[14px]`}
           />
@@ -2137,7 +2153,7 @@ export function GeneratePanel({
                   rows={3}
                   maxLength={wordsMax(capability)}
                   autoFocus={autoFocusPrompt ?? initial !== null}
-                  placeholder={t.gen.promptPh[capability]}
+                  placeholder={promptRule(capability, current) === "required" && capability === "i2v" ? t.gen.promptPhRequired : t.gen.promptPh[capability]}
                   aria-describedby={`gen-status${trackingCut ? "" : " sc-enter-hint"}${goneRef}`}
                   className="sc-input"
                 />

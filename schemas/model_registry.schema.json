@@ -49,7 +49,18 @@
           "additionalProperties": false,
           "properties": {
             "image_refs_max": {"type": "integer", "minimum": 0, "maximum": 30},
-            "prompt_required": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/capability"}},
+            "prompt_required": {
+              "description": "The capabilities the model's adapter refuses without words (its prompt_required_capabilities; modules/model_registry.py checks the two agree). Migration 0272's quote refuses a blank prompt for them (white space and zero-width characters only), and the Studio asks for words before a press.",
+              "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/capability"}
+            },
+            "voice_required": {
+              "description": "The capabilities on which the model's adapter refuses a job without a voice of the account (20 letters and digits; its voice_required_capabilities, which modules/model_registry.py checks). Migration 0272's quote refuses such a job without one, naming voice_id.",
+              "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/capability"}
+            },
+            "end_frame_required": {
+              "description": "true: an i2v job needs a last picture as well as the first (Pikaframes). Needs end_frame. Migration 0272's quote refuses an i2v with no end_asset_id, and the Studio asks for the last picture. Under inputs because sellable_models projects inputs whole, so the form reads it with no projection change. Absent = false.",
+              "type": "boolean"
+            },
             "ref_capabilities": {
               "description": "The capabilities on which the adapter sends reference pictures (its reference_capabilities, narrowed to the model's own capabilities). Required on every image model; modules/model_registry.py checks it against the adapter. Migration 0235's film_price refuses a key frame with references unless this lists t2i, the path a film's key frame takes.",
               "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/capability"}
@@ -58,9 +69,10 @@
         },
         "aspect_ratios": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/aspect"}},
         "aspect_ratios_by_capability": {
+          "description": "The shapes the model takes for one capability, narrowing aspect_ratios. An absent key = aspect_ratios. An EMPTY list (i2v only; modules/model_registry.py checks it) = no shape at all: the clip keeps the picture's own, and migration 0272's quote refuses any shape, naming the fix.",
           "type": "object",
           "propertyNames": {"$ref": "#/$defs/capability"},
-          "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/aspect"}}
+          "additionalProperties": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/aspect"}}
         },
         "image_sizes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/image_size"}},
         "qualities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/image_quality"}},
@@ -230,7 +242,19 @@
             "max_prompt_chars": {"type": "integer", "minimum": 1, "maximum": 100000},
             "max_concurrent_per_org": {"type": "integer", "minimum": 1, "maximum": 100},
             "max_source_seconds": {"type": "integer", "minimum": 1, "maximum": 1800},
-            "max_negative_prompt_chars": {"type": "integer", "minimum": 1, "maximum": 100000}
+            "max_negative_prompt_chars": {"type": "integer", "minimum": 1, "maximum": 100000},
+            "durations_s_by_capability": {
+              "description": "The clip lengths the model makes for one capability, narrowing durations_s (Luma animates a picture into 5 s clips only). Absent key = durations_s. Read by modules/model_registry.py, migration 0272's quote and the Studio form. Under limits because sellable_models projects limits whole.",
+              "type": "object",
+              "propertyNames": {"$ref": "#/$defs/capability"},
+              "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 120}}
+            },
+            "durations_s_by_resolution": {
+              "description": "The clip lengths the model makes at one resolution, narrowing durations_s (LTX Fast: 12-20 s only at 720p and 1080p). Absent key = durations_s. A job that names no resolution is held to default_resolution's list, the one it runs at. Read by modules/model_registry.py, migration 0272's quote and the Studio form.",
+              "type": "object",
+              "propertyNames": {"$ref": "#/$defs/resolution"},
+              "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 120}}
+            }
           }
         },
         "quality_tier": {"type": "integer", "minimum": 1, "maximum": 5},

@@ -20,9 +20,11 @@ import type {
 } from "@/lib/types";
 import { uploadedOnly } from "@/lib/heldVideos";
 import { getOrgContext } from "@/lib/orgs-server";
-import { isPlatformAdmin, resolveCurrentOrgRole } from "@/lib/auth/org-roles";
+import { isOperator, isPlatformAdmin, resolveCurrentOrgRole } from "@/lib/auth/org-roles";
 import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { fetchTokenStatuses } from "@/lib/server/channel-tokens";
+import { channelTokenSecret } from "@/lib/server/github-secrets";
+import { configHints } from "@/lib/server/config-hints";
 import { YOUTUBE_OAUTH_SCOPES, isGoogleOAuthConfigured } from "@/lib/server/google-oauth";
 import { latestLiveVerdicts, operatorYoutubeState, parseVaultResult } from "@/lib/channel-tokens";
 import { fetchSocialAccounts } from "@/lib/server/social-accounts";
@@ -52,7 +54,7 @@ export default async function ChannelsPage({
   searchParams: Promise<{ yt?: string; social?: string; platform?: string }>;
 }) {
   if (!isSupabaseConfigured) return <NotConfigured />;
-  const { t } = await getDictionary();
+  const { t, locale } = await getDictionary();
   const sp = await searchParams;
   const ytResult = parseVaultResult(sp.yt);
   const socialWord = parseSocialResult(sp.social);
@@ -110,6 +112,10 @@ export default async function ChannelsPage({
 
   const metricsReadFailed = channels.length > 0 && (events === null || videos === null || snapshots === null || queue === null);
   const stats = channelStats(channels, videos, snapshots);
+  const operator = await isOperator();
+  // The Google OAuth variables' names, for the operator only (server-only copy; the shared dictionary says it in plain words).
+  const channelHints = operator ? configHints(locale)?.channels : null;
+  const tokenSetupHints = channelHints ? { needsClient: channelHints.needsClient, oauthNotConfigured: channelHints.oauthNotConfigured } : null;
 
   // A customer organization connects its own channels here (migration 0022); the
   // operator connects his own the same way (migration 0115) — Connect / Reconnect
@@ -237,6 +243,8 @@ export default async function ChannelsPage({
                   canControl={atLeast(orgRole, "admin")}
                   canEdit={canEditDna}
                   canLowerAiLabel={canLowerAiLabel}
+                  // The operator's GitHub-secret path, for the operator only and only where the card draws it (no vault panel).
+                  tokenSecret={operator && !(tokens && role) ? channelTokenSecret(channel.credential_ref?.ref || channel.channel_id) : undefined}
                   vault={
                     tokens && role
                       ? {
@@ -246,6 +254,7 @@ export default async function ChannelsPage({
                           role,
                           oauthConfigured: isGoogleOAuthConfigured,
                           requiredScopes: YOUTUBE_OAUTH_SCOPES,
+                          setupHints: tokenSetupHints,
                           operator: operatorOrg,
                           operatorState,
                         }

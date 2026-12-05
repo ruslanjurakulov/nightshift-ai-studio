@@ -30,6 +30,8 @@ import { coerceQuote, type FilmQuote } from "@/lib/studio/timeline";
 import { pluralForm } from "@/lib/plural";
 // The gate's client-safe vocabulary (#898): the codes and their remedies are the gate's own, never retyped here.
 import { CHAT_GATE_REMEDY, isChatGateError, type ChatGateRemedy, type ChatGateVerdict } from "@/lib/brain/chat-gate";
+import { failureClass, failureWords } from "@/lib/brain/failure";
+import { formatDayTime } from "@/lib/date-format";
 import { BrainStreamCut, readBrainAnswer, type BrainPhase, type BrainStreamEvent, type StreamWindowPart } from "@/lib/brain/stream-events";
 import { clearBrainActivity, dispatchBrainCanvas } from "@/lib/brain/canvas-events";
 import "./nightshift-ai-panel.css";
@@ -110,7 +112,9 @@ function readModels(v: unknown): FilmModels | null {
 }
 /** A failed plan's reasons a new attempt cannot change (Lens L7): the outline cannot fit, the model is not set up or not allowed. */
 const NO_RETRY_REASONS = new Set(["not_plannable", "vendor_auth", "not_configured", "prompt_too_long", "content_refused", "plan_over_cap",
-  "plan_superseded"]);
+  "plan_superseded",
+  // 0275: every other failure whose fix is on our side (lib/brain/failure.ts, class operator).
+  "vendor_quota", "model_not_found", "vendor_region", "fake_vendor_unflagged"]);
 /** A film's id as the server sends it: only one of these is ever put into a link. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 0211's lease, as the history read says it (lib/server/brain/conversation.ts planState). `until` is when a running one ends. */
@@ -128,7 +132,9 @@ type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; notE
 /** Refusals a Retry cannot change: the same press would meet the same answer. */
 const NO_RETRY = [
   "chat_daily_cap", "chat_plan_required", "message_too_long", "session_closed", "short_not_available", "channel_required", "nothing_to_choose",
-  "forbidden", "content_refused", "output_too_long", "not_a_member",
+  "forbidden", "content_refused", "output_too_long", "brief_too_large", "not_a_member",
+  // 0275: the person's ceiling on failed answers today; another press meets the same ceiling.
+  "chat_model_failing",
   // The plan step's refusals another press cannot change (lib/server/brain/plan, 0211's lease).
   "plan_over_cap", "plan_running", "plan_unavailable", "plan_superseded", "proposal_outdated",
   // A project's own storyboard conversation (lib/server/brain/film-plan): it is continued in the project, never here.
@@ -514,6 +520,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** Retry under the same history guard as a first open. */
   const reopen = useRef<(sid: string, submittedResearch?: string) => Promise<void>>(async () => {});
+  /** A Retry of a stored, unanswered message (set below, beside `run`): read at the press, so it is never an older render's. */
+  const retryTurn = useRef<(sid: string) => void>(() => {});
   const awaitResearchAnswer = (sid: string, submitted: string) => {
     setAsking(null);
     setRestoreFailed(true);
@@ -617,7 +625,22 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     announce(sid, null, attempt.text);
     setReloadKey((key) => key + 1);
     setAsking(null);
-    setProblem(chat.value.hasAnswer ? null : { text: c.researchAnswerUnavailable, retry: null });
+    if (chat.value.hasAnswer) {
+      setProblem(null);
+      return;
+    }
+    // 0275: why the first send has no answer, and whether it was charged. With a reason the panel names the remedy and offers the
+    // turn's own Retry (the message is stored and unanswered: 0199's p_retry, never a second copy) unless the fix is on our side.
+    // Without one (before 0275) it says what it said before.
+    const why = typeof r.value.reason === "string" ? r.value.reason : null;
+    if (!why) {
+      setProblem({ text: c.researchAnswerUnavailable, retry: null });
+      return;
+    }
+    const words = failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, why, r.value.charged);
+    setRestoreFailed(false);
+    setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null,
+                 action: actionFor("model_failed", { reason: why }) });
   };
 
   useEffect(() => {
@@ -747,13 +770,15 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
 
   /** One wording per remedy, before a press (GET's gate) and after one (a turn's refusal) alike; never the vendor's name. */
   const gateWords = (r: GateRemedy): string =>
-    r === "contact_support" ? (LEGAL.contactEmail ? fmt(c.gate.contact_support, { email: LEGAL.contactEmail }) : c.gate.contact_support_no_email) : c.gate[r];
+    r === "contact_support" ? (LEGAL.contactEmail ? fmt(c.gate.contact_support, { email: LEGAL.contactEmail }) : c.gate.contact_support_no_email)
+      : r === "check_connection" ? (LEGAL.contactEmail ? fmt(c.gate.check_connection, { email: LEGAL.contactEmail }) : c.gate.check_connection_no_email)
+        : c.gate[r];
   /** S5's shared state for the gate's non-age refusals: one line and the one way on the remedy names (Retry, or support). */
   const gateBlock = (r: GateRemedy, code: string, onRetry: (() => void) | null): ReactNode => (
     <StateBlock role="alert" tone={r === "retry" ? "warn" : "fail"} compact data-gate={code} data-remedy={r}
       actions={r === "retry" && onRetry
         ? <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={onRetry} disabled={busy}>{c.retry}</button>
-        : r === "contact_support"
+        : r === "contact_support" || r === "check_connection"
           // No support address configured: the site's own contact block (lib/legal CONTACT_HREF), never no way on (Pixel P1).
           ? <a className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" href={LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF}>{c.gate.contact}</a>
           : undefined}>
@@ -788,6 +813,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (e === "channel_required") return c.errors.channel_required;
     if (e === "content_refused") return c.errors.content_refused;
     if (e === "output_too_long") return c.errors.output_too_long;
+    if (e === "brief_too_large") return c.errors.brief_too_large;
+    if (e === "invalid_film_link") return c.errors.invalid_film_link;
     if (e === "nothing_to_choose") return c.errors.nothing_to_choose;
     if (e === "film_refused") return c.errors.film_refused;
     if (e === "not_enabled") return c.errors.not_enabled;
@@ -819,6 +846,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       return typeof chapter === "number" ? fmt(c.errors.narration_too_long, { chapter }) : c.errors.narration_too_long_plain;
     }
     if (e === "plan_failed" && d.reason === "shot_rules") return c.errors.plan_shot_rules;
+    // A fix on our side (failure class operator): no Retry is offered, so the words never say "Try again" (Probe on M1).
+    if (e === "plan_failed" && failureClass(d.reason) === "operator") return c.errors.plan_failed_setup;
     if (e === "plan_failed") return at ? fmt(c.errors.plan_failed, at) : c.errors.plan_failed_plain;
     if (e === "plan_length_mismatch") return at ? fmt(c.errors.plan_length_mismatch, at) : c.errors.plan_length_mismatch_plain;
     if (e === "plan_over_cap" && typeof d.needed === "number" && typeof d.left === "number") {
@@ -840,19 +869,39 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       if (typeof d.chapter === "number") return fmt(c.errors.prompt_too_long_chapter, { chapter: d.chapter, limit: d.limit });
       if (typeof d.scene === "number") return fmt(c.errors.prompt_too_long, { scene: d.scene, limit: d.limit });
     }
-    // The model is the owner's choice and hidden from customers: any model failure reads as "unavailable right now".
-    if (e === "model_failed" || e === "model_unavailable" || e === "model_answer_invalid") return c.errors.assistant_unavailable;
+    // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this message wasn't counted" only on the
+    // database's word (`charged: false`).
+    if (e === "model_failed") return failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, d.reason, d.charged).text;
+    // 0275: when the person's ceiling clears (the oldest counted call a day old), with the day: it can be tomorrow (Lens L-M2).
+    if (e === "chat_model_failing") {
+      const at = typeof d.until === "string" ? Date.parse(d.until) : Number.NaN;
+      return Number.isFinite(at)
+        // The app's own month table: stock Intl prints "M12" for Uzbek (Pixel on M1).
+        ? fmt(c.failed.model_failing_until, { time: formatDayTime(new Date(at), locale) })
+        : c.failed.model_failing;
+    }
+    // The model is the owner's choice and hidden from customers: an unavailable model reads as "unavailable right now".
+    if (e === "model_unavailable" || e === "model_answer_invalid") return c.errors.assistant_unavailable;
     return c.errors.unavailable;
   };
 
+  const loginHref = () =>
+    `/login?next=${encodeURIComponent(typeof window === "undefined" ? `/${channelSlug}/studio` : window.location.pathname + window.location.search)}`;
+
   /** Where a refusal is fixed, when that is a place in the app (or the support address) rather than another press. */
-  const actionFor = (e: string, d?: Record<string, unknown>): NonNullable<Problem>["action"] => {
+  const actionFor = (e: string, d?: Record<string, unknown>, status?: number): NonNullable<Problem>["action"] => {
     const plans = `/${encodeURIComponent(channelSlug)}/credits#plans`;
+    // The session ended: "Sign in again" is a way back only with the key to it (Pixel on M1), returning here after.
+    if (status === 401) return { href: loginHref(), label: c.signIn };
     if (e === "chat_plan_required") return { href: plans, label: c.upgrade };
     if (e === "chat_daily_cap") return { href: plans, label: c.seePlans };
     // The 18+ question is asked once, on Create (AgeGate, 0192); an "under 18" answer is not changed in the app: support is.
     if (e === "adult_attestation_required") return { href: `/${encodeURIComponent(channelSlug)}/create`, label: c.confirmAge };
     if (e === "adult_only_service") return { href: LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF, label: t.age.contact };
+    // A model failure whose fix is on our side has no Retry: support is the way on, never a dead end (Pixel on M1).
+    if (e === "model_failed" && failureClass(d?.reason) === "operator") {
+      return { href: LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF, label: c.gate.contact };
+    }
     // The plan needs more of today's messages than are left: a larger plan has more (Pixel minor). Not when the cap is the person's
     // own (0199's per_user_daily, one global setting): no plan raises it, so a "See plans" key would name a remedy that is not one
     // (Lens round 3). The words say to wait instead.
@@ -871,7 +920,11 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       </p>
       {(p.retry || p.action) && (
         <div className="flex flex-wrap gap-2">
-          {p.retry && <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={p.retry} disabled={busy}>{p.retryLabel ?? c.retry}</button>}
+          {p.retry && <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => {
+            // The key goes with the problem it answers: focus is put in the message box first, never dropped to the page (Pixel on M1).
+            document.getElementById(INPUT_ID)?.focus();
+            p.retry?.();
+          }} disabled={busy}>{p.retryLabel ?? c.retry}</button>}
           {p.action &&
             (p.action.href.startsWith("mailto:") ? (
               <a className="btn-quiet inline-flex min-h-11 items-center px-3 text-sm" href={p.action.href}>{p.action.label}</a>
@@ -940,6 +993,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (typeof document === "undefined" || document.activeElement !== document.body) return;
     (document.getElementById(INPUT_ID) as HTMLTextAreaElement | null)?.focus();
   };
+
+  /** The stored, unanswered message of a conversation asked again (0199's p_retry), through this render's own `run`. */
+  retryTurn.current = (sid: string) => void run("", { action: "retry", session: sid });
 
   /** One turn. `label` is the person's words for it (their message, the option they picked); it stays on screen if the turn fails. */
   const run = async (label: string, body: Record<string, unknown>): Promise<boolean> => {
@@ -1021,7 +1077,9 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         if (isChatGateError(refusedBy) && CHAT_GATE_REMEDY[refusedBy] !== "retry") {
           setLoad((cur) => (cur.state === "ready" ? { ...cur, gate: { code: refusedBy, remedy: CHAT_GATE_REMEDY[refusedBy] } } : cur));
         }
-        const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error));
+        // 0275: a model failure whose fix is on our side (the provider account, the model's setup) offers no Retry.
+        const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error))
+          && !(d.error === "model_failed" && !failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, d.reason, d.charged).retry);
         // A turn that was taken (the server reports its quota) already stored the message: retry it as it is, never a second copy.
         // One that was not is sent again with the same press id: a press that did land is answered as a duplicate.
         const taken = !!d.quota && !!sid;
@@ -1030,7 +1088,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
           // A project's conversation is said in words only: its code is never put on the page, not even as a data attribute.
           code: d.error === "film_conversation" ? "" : String(d.error ?? ""),
           retry: retryable ? (taken ? () => void run(label, { action: "retry", session: sid }) : () => void run(label, body)) : null,
-          action: actionFor(String(d.error), d),
+          action: actionFor(String(d.error), d, res.status),
         });
         return false;
       }
@@ -1228,7 +1286,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
                      retry: checkAgain ? () => void choose(index) : noRetry ? null : () => void choose(index),
                      retryLabel: checkAgain ? c.checkAgain : undefined,
                      action: d.error === "plan_superseded" && typeof d.film_id === "string"
-                       ? { href: editorHref(d.film_id), label: c.openProject } : actionFor(String(d.error), d) });
+                       ? { href: editorHref(d.film_id), label: c.openProject } : actionFor(String(d.error), d, res.status) });
         return;
       }
       setAsking(null);
@@ -1505,7 +1563,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         <div role="alert" className="flex flex-col gap-2">
           <p>{c.errors.session_ended}</p>
           <Link className="btn-primary inline-flex min-h-11 items-center justify-center px-4 text-sm"
-                href={`/login?next=${encodeURIComponent(typeof window === "undefined" ? `/${channelSlug}/studio` : window.location.pathname + window.location.search)}`}>{c.signIn}</Link>
+                href={loginHref()}>{c.signIn}</Link>
         </div>
       );
     if (noBrain)
@@ -1614,6 +1672,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // Character sheets (lib/brain/ref-sheets): their own route and their own confirm; attaching them re-prices the film,
             // and the Create below is remounted with that quote.
             <RefSheetsPanel key={`${session}:${film.id}:${charactersKey(brief)}`} brief={brief} sessionId={session} filmId={film.id} channelSlug={channelSlug}
+              onNewChat={newChat}
               onFilmQuote={(q, version) => setFilm((f) => (f && f.id === film.id ? { ...f, quote: coerceQuote(q), version } : f))} />
           ) : null}
           create={brief.kind === "short" && film ? (
