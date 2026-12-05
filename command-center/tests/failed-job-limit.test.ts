@@ -118,6 +118,8 @@ describe("the public API and the MCP server", () => {
     expect(post).toMatch(/429 failed_job_limit/);
     expect(post).toMatch(/Retry-After/);
     expect(post).toMatch(/retry_at/);
+    // Not only the safety filter counts: an input picture too large to edit (source_too_large) does too.
+    expect(post).toMatch(/too large/);
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/retry_at/);
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/do not retry before/);
     // The database's own sentence (api_creative_refusal) says the same thing.
