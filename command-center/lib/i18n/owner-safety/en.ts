@@ -15,6 +15,8 @@ export const ownerSafetyEn = {
     "This service becomes unpriced for every customer. Runs that depend on it may stop being estimated or started until you set a price again.",
   priceDeleteConfirm: "Delete price",
   priceDeleted: "Price deleted: {name}.",
+  priceAlreadyGone: "{name} had already been removed, so there was nothing to delete. The list is reloading.",
+  priceDeleteUnconfirmed: "Could not confirm whether {name} was deleted. Reload the page to check before trying again.",
   priceSetTitle: "Set a price for “{name}”?",
   priceChangeTitle: "Change the price of “{name}”?",
   priceSaveBody: "Every customer is charged this rate from the next run on.",
