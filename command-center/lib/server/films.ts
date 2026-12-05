@@ -143,32 +143,30 @@ function filmOrgUnknown(filmId: string, code: string) {
   console.error("films: the project's workspace could not be read (film %s, %s); it is closed", filmId, code);
 }
 
-/**
- * Is the workspace that owns this project switched on? The project's org_id under films RLS (0166 grants members that column), then
- * that workspace's switch. A project that is missing, of a workspace the caller is not in (RLS: no row), unreadable, or whose
- * workspace is off: false. The open workspace's switch is not enough, because a person in two workspaces can name a project of the
- * other one, and save_film / archive_film / film_json check membership, never a switch.
- */
-async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+/** Look up the project's workspace with the member's own client. RLS hides rows the caller cannot read. */
+async function filmProjectOrg(supabase: Client | null, id: unknown): Promise<string | null> {
   const filmId = parseFilmId(id);
-  if (!filmId || !supabase) return false;
+  if (!filmId || !supabase) return null;
   try {
     const { data, error } = await supabase.from("films").select("org_id").eq("id", filmId).maybeSingle();
     if (error) {
       filmOrgUnknown(filmId, typeof error.code === "string" && error.code ? error.code : "error");
-      return false;
+      return null;
     }
-    if (data === null) return false;
-    const org = (data as { org_id?: unknown }).org_id;
-    if (typeof org !== "string") {
-      filmOrgUnknown(filmId, "unexpected_shape");
-      return false;
-    }
-    return filmStudioOrgOn(supabase, [org]);
+    if (data === null) return null;
+    const org = parseFilmId((data as { org_id?: unknown }).org_id);
+    if (!org) filmOrgUnknown(filmId, "unexpected_shape");
+    return org;
   } catch {
     filmOrgUnknown(filmId, "threw");
-    return false;
+    return null;
   }
+}
+
+/** A permitted read of a named project also needs the project's own workspace switch. */
+async function filmOrgOnFor(supabase: Client | null, id: unknown): Promise<boolean> {
+  const orgId = await filmProjectOrg(supabase, id);
+  return orgId !== null && filmStudioOrgOn(supabase, [orgId]);
 }
 
 /** filmStudioOpen for a page about one project: under `on`, the open workspace AND the project's own workspace are switched on. */
@@ -221,6 +219,16 @@ export async function filmGateFor(id: string, mode: FilmStudioMode = filmStudioM
   return gate;
 }
 
+/** Saves and paid actions must still target the open workspace when the request arrives, even from a stale browser tab. */
+export async function filmGateForWrite(id: string, mode: FilmStudioMode = filmStudioMode()): Promise<FilmGate> {
+  const gate = await filmGate(mode);
+  if (!gate.ok) return gate;
+  const current = await currentFilmOrg();
+  // Under `on`, filmGate already checked this workspace's switch. The database still checks the caller's role on every write.
+  if (!current || await filmProjectOrg(gate.supabase, id) !== current.id) return { ok: false, response: filmFail("not_found", 404) };
+  return gate;
+}
+
 /** The route's per-person limit (lib/server/web-rate), or the refusal to send. */
 export async function filmRate(userId: string, rule: RateRule): Promise<NextResponse | null> {
   const decision = await takeWebRate(userId, rule);
@@ -265,6 +273,35 @@ export async function listFilms(supabase: Client, orgId: string, archived: boole
 }
 
 export type FilmRead = { ok: true; view: FilmView; raw: unknown } | { ok: false; error: FilmError; status: number };
+
+/**
+ * Every model a project's start can price (migration 0266): the project's key-frame and clip models and its narration voice model,
+ * and each scene's own key-frame and clip models. The start route sends the server-signed country (lib/server/geo-claim.ts) only
+ * when one of them has a country list, exactly as Run now does for a workflow's steps; start_film reads that claim, refuses a model
+ * the country may not use, and records the country the project's takes carry.
+ *   `{ ok: true, models }`  read;
+ *   `{ ok: false, missing: true }`  no such project for this member (the route answers 404, as film_json would);
+ *   `{ ok: false, missing: false }`  the read failed: the route starts without a claim and lets the database decide (a gated project
+ *     is refused country_unverified with nothing held, an ungated one starts as before; Lens L1).
+ */
+export type FilmModels = { ok: true; models: string[] } | { ok: false; missing: boolean };
+
+export async function filmModels(supabase: Client, filmId: string): Promise<FilmModels> {
+  try {
+    const film = await supabase.from("films").select("keyframe_model, clip_model, voice").eq("id", filmId).maybeSingle();
+    if (film.error) return { ok: false, missing: false };
+    if (!film.data) return { ok: false, missing: true };
+    const scenes = await supabase.from("film_scenes").select("keyframe_model, clip_model").eq("film_id", filmId);
+    if (scenes.error || !Array.isArray(scenes.data)) return { ok: false, missing: false };
+    const f = film.data as { keyframe_model?: unknown; clip_model?: unknown; voice?: unknown };
+    const voice = f.voice && typeof f.voice === "object" ? (f.voice as { model?: unknown }).model : undefined;
+    const all = [f.keyframe_model, f.clip_model, voice,
+      ...(scenes.data as { keyframe_model?: unknown; clip_model?: unknown }[]).flatMap((s) => [s.keyframe_model, s.clip_model])];
+    return { ok: true, models: [...new Set(all.filter((m): m is string => typeof m === "string" && m.length > 0))] };
+  } catch {
+    return { ok: false, missing: false };
+  }
+}
 
 /** One project through film_json (viewer and up; another workspace's project reads exactly like a missing one). */
 export async function readFilm(supabase: Client, id: string): Promise<FilmRead> {

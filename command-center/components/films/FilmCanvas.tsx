@@ -19,6 +19,7 @@ import { FilmErrorNotice } from "@/components/films/FilmErrorNotice";
 import { CommandPalette, ShortcutsHelp, type CanvasCommand } from "@/components/films/CanvasOverlays";
 import { useFilmProject, type FilmProject } from "@/components/films/useFilmProject";
 import { costText, readCheck, refusalText, setsText, type PlanCheck, type Refusal } from "@/lib/brain/film-plan-view";
+import { supportHref } from "@/lib/legal";
 
 const isField = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -101,6 +102,20 @@ export function CanvasView({
   const [showProblems, setShowProblems] = useState(false);
   const focusKey = useRef<string | null>(null);
   const commandsButton = useRef<HTMLButtonElement>(null);
+  const archiveOpener = useRef<HTMLButtonElement | null>(null);
+  // Armed by an archive attempt. If the project then shows archived (this archive, or a refusal whose reload finds someone
+  // else archived it), the Archive button and the confirmation are gone: the archived notice takes the dropped focus.
+  const focusArchived = useRef(false);
+
+  function askArchive(opener: HTMLButtonElement | null) {
+    archiveOpener.current = opener;
+    setArchiveAsk(true);
+  }
+
+  function keepProject() {
+    setArchiveAsk(false);
+    archiveOpener.current?.focus({ preventScroll: true });
+  }
 
   const canvasRoot = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -264,14 +279,14 @@ export function CanvasView({
       } else if (e.key === "?" && !isField(e.target) && !palette) {
         e.preventDefault();
         setHelp(true);
-      } else if (e.key === "Escape" && sheet && !palette && !help) {
+      } else if (e.key === "Escape" && sheet && !palette && !help && !archiveAsk) {
         e.preventDefault();
         closeSheet();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [save, undo, redo, readOnly, palette, help, sheet, closeSheet]);
+  }, [save, undo, redo, readOnly, palette, help, sheet, closeSheet, archiveAsk]);
 
   // Unsaved work is never lost without a question.
   useEffect(() => {
@@ -315,7 +330,7 @@ export function CanvasView({
     { id: "undo", label: t.canvas.undo, keys: `${mod} Z`, disabledReason: or(ro, !p.canUndo && t.canvas.nothingToUndo), run: undo },
     { id: "redo", label: t.canvas.redo, keys: `${mod} ⇧ Z`, disabledReason: or(ro, !p.canRedo && t.canvas.nothingToRedo), run: redo },
     { id: "save", label: t.canvas.save, keys: `${mod} S`, disabledReason: or(ro, conflict && t.canvas.saveState.elsewhere, !dirty && t.canvas.saveState.saved), run: () => void save() },
-    { id: "archive", label: t.canvas.archive, disabledReason: or(ro), run: () => setArchiveAsk(true) },
+    { id: "archive", label: t.canvas.archive, disabledReason: or(ro), run: () => askArchive(commandsButton.current) },
     { id: "help", label: t.shortcuts.title, keys: "?", run: () => setHelp(true) },
     { id: "app", label: t.palette.appSearch, run: () => window.dispatchEvent(new Event("chronos:palette-open")) },
   ];
@@ -436,7 +451,7 @@ export function CanvasView({
                     <Keyboard aria-hidden className="size-4" />
                   </button>
                   {!readOnly && (
-                    <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => setArchiveAsk(true)} data-testid="fs-archive">
+                    <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={(e) => askArchive(e.currentTarget)} data-testid="fs-archive">
                       {t.canvas.archive}
                     </button>
                   )}
@@ -453,7 +468,27 @@ export function CanvasView({
               </nav>
               <StationTrack t={t} film={view.film} />
               {archiveAsk && !readOnly && (
-                <div className="fs-confirm" role="alertdialog" aria-labelledby={`${ids}-arch`} aria-describedby={`${ids}-arch-b`}>
+                <div
+                  className="fs-confirm"
+                  role="alertdialog"
+                  aria-labelledby={`${ids}-arch`}
+                  aria-describedby={`${ids}-arch-b`}
+                  // Escape is "keep it", the same as the safe button; not while the archive request is in flight (its
+                  // buttons are disabled then too), so the question cannot vanish under an answer already given. Tab stays on
+                  // the two answers: walking on into the storyboard would leave a question waiting behind the reader.
+                  onKeyDown={(e) => {
+                    if (e.key === "Tab") {
+                      const answers = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+                      const at = answers.indexOf(document.activeElement as HTMLButtonElement);
+                      e.preventDefault();
+                      answers[(at + (e.shiftKey ? -1 : 1) + answers.length) % answers.length]?.focus();
+                      return;
+                    }
+                    if (e.key !== "Escape" || p.archiving) return;
+                    e.preventDefault();
+                    keepProject();
+                  }}
+                >
                   <h2 id={`${ids}-arch`} className="fs-h3">
                     {t.canvas.archiveTitle}
                   </h2>
@@ -461,25 +496,31 @@ export function CanvasView({
                     {t.canvas.archiveBody} {dirty ? t.canvas.archiveDirty : ""}
                   </p>
                   <div className="fs-row">
+                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => !p.archiving && keepProject()} aria-disabled={p.archiving || undefined} autoFocus>
+                      {t.canvas.archiveNo}
+                    </button>
                     <button
                       type="button"
                       className="btn-primary min-h-11 px-4 text-sm"
                       onClick={async () => {
-                        await p.archive();
+                        if (p.archiving) return;
+                        focusArchived.current = true;
+                        const ok = await p.archive();
                         setArchiveAsk(false);
+                        // A refused archive leaves the project editable and its Archive button in place: focus goes back
+                        // there instead of to the page body with the removed confirmation.
+                        if (!ok) archiveOpener.current?.focus({ preventScroll: true });
                       }}
-                      disabled={p.archiving}
-                      autoFocus
+                      // aria-disabled, not disabled: a disabled button drops its focus to the page body while the request runs.
+                      aria-disabled={p.archiving || undefined}
+                      aria-busy={p.archiving || undefined}
                     >
                       {p.archiving ? t.canvas.archiving : t.canvas.archiveYes}
-                    </button>
-                    <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => setArchiveAsk(false)} disabled={p.archiving}>
-                      {t.canvas.archiveNo}
                     </button>
                   </div>
                 </div>
               )}
-              <Notices t={t} view={view} canEdit={canEdit} conflict={conflict} failure={failure} onReload={() => void p.reload()} />
+              <Notices t={t} view={view} canEdit={canEdit} conflict={conflict} failure={failure} onReload={() => void p.reload()} focusArchived={focusArchived} />
               {p.recovered === "restored" && (
                 <div className="fs-notice" data-tone="human" role="status" data-testid="fs-recovered">
                   <span className="fs-lamp" data-s="human" aria-hidden="true" />
@@ -650,12 +691,14 @@ function Notices({
   conflict,
   failure,
   onReload,
+  focusArchived,
 }: {
   t: FilmStudioDictionary;
   view: FilmView;
   canEdit: boolean;
   conflict: boolean;
   failure: FilmProject["failure"];
+  focusArchived: React.MutableRefObject<boolean>;
   onReload: () => void;
 }) {
   return (
@@ -675,7 +718,19 @@ function Notices({
         <FilmErrorNotice t={t} error={failure.error} detail={failure.detail} />
       ) : null}
       {view.film.status === "archived" ? (
-        <div className="fs-notice" data-tone="human" data-testid="fs-archived">
+        <div
+          className="fs-notice"
+          data-tone="human"
+          data-testid="fs-archived"
+          tabIndex={-1}
+          ref={(el) => {
+            if (!el || !focusArchived.current) return;
+            focusArchived.current = false;
+            // Only focus that was dropped: a reader who already moved on elsewhere keeps their place.
+            const a = document.activeElement;
+            if (!a || a === document.body) el.focus({ preventScroll: true });
+          }}
+        >
           <span className="fs-lamp" data-s="human" aria-hidden="true" />
           <p>{t.canvas.archived}</p>
         </div>
@@ -1029,6 +1084,11 @@ export function AiWriter({
   // Check again where it can change something: the server could not be reached, a check that failed, or a cap that lifts in time.
   const showCheck = !progress && !local && (lost || (!!alertR && (!!alertR.check || (alertR === blockedR && alertR.retry))));
   const label = failure && failure.retry && enabled ? w.retry : t.canvas.aiWrite;
+  const supportLink = (
+    <a className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={supportHref()} data-testid="fs-ai-support">
+      {w.contactSupport}
+    </a>
+  );
 
   return (
     <div className="fs-key-reason" style={{ marginBottom: 14, maxWidth: "none" }} data-testid="fs-ai-panel">
@@ -1066,6 +1126,8 @@ export function AiWriter({
                   {w.signIn}
                 </a>
               )}
+              {/* With Check again on offer, support comes after it (the first thing to try is the check: Pixel N6). */}
+              {alertR.support && !showCheck && supportLink}
             </div>
           </div>
         )}
@@ -1075,6 +1137,7 @@ export function AiWriter({
           {w.checkAgain}
         </button>
       )}
+      {showCheck && alertR?.support && supportLink}
       {offerReload && !dirty && !progress && (
         <button
           type="button"

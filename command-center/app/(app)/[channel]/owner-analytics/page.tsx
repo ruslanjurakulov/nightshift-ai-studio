@@ -2,7 +2,7 @@ import { CardHead, HubFrame, HubState, Kpi, hubContext } from "@/components/owne
 import { DrillChart } from "@/components/owner-analytics/DrillChart";
 import { DataTable } from "@/components/owner-analytics/DataTable";
 import { InternalOrgs } from "@/components/owner-analytics/InternalOrgs";
-import { readInternalOrgs } from "@/lib/server/owner-analytics";
+import { readInternalOrgs, secondFactorAsked } from "@/lib/server/owner-analytics";
 import { readActivityFor, readMoneyFor } from "@/lib/server/owner-analytics-data";
 import { overviewTable, revenueKpis, revenueSeriesTable } from "@/lib/owner-analytics/kpis";
 import { applyScope, moneySeries, type RevenueSummary } from "@/lib/owner-analytics/money";
@@ -29,6 +29,8 @@ export default async function OwnerAnalyticsOverview({ searchParams }: { searchP
   const { d, sel, locale } = ctx;
 
   const [money, activity, internal] = await Promise.all([readMoneyFor(sel), readActivityFor(sel), ctx.present ? null : readInternalOrgs()]);
+  // 0286: one read refused for the code means the session is refused; nothing from the others is drawn as if measured.
+  if (secondFactorAsked(money, activity?.read, internal)) return <HubState state="second_factor" ctx={ctx} />;
   if (!money.ok) return <HubState state={money.reason} ctx={ctx} />;
   const rows = applyScope(money.data, sel.includeInternal);
   const act = activity && activity.read.ok ? applyScope(activity.read.data, sel.includeInternal) : null;
@@ -94,12 +96,12 @@ export default async function OwnerAnalyticsOverview({ searchParams }: { searchP
             { key: "refunds", label: d.refunds, points: series.map((p) => ({ x: p.x, y: p.refunds })) },
           ]}
         />
-        <DataTable table={table} id="oa-overview-series" emptyText={d.noData} unknownText={d.unknown} format={[undefined, money$, money$, money$]} />
+        <DataTable table={table} id="oa-overview-series" label={d.revenueOverTime} emptyText={d.noData} unknownText={d.unknown} format={[undefined, money$, money$, money$]} />
       </section>
 
       <section className="oa-card">
         <CardHead title={d.tabOverview} what="overview.kpis" ctx={ctx} note={`${d.fees}: ${d.feesUnknown}`} />
-        <DataTable table={overviewTable(d, k, prev, sel.current, ctx.present)} id="oa-overview-kpis" emptyText={d.noData} unknownText={d.unknown} />
+        <DataTable table={overviewTable(d, k, prev, sel.current, ctx.present)} id="oa-overview-kpis" label={d.tabOverview} emptyText={d.noData} unknownText={d.unknown} />
       </section>
 
       {internal && internal.ok && <InternalOrgs rows={internal.data} />}

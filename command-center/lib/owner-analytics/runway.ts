@@ -22,6 +22,7 @@ import {
   type BalanceRow,
   type BilledProvider,
   REFUSED_BEFORE_WORK,
+  isFailedCall,
   type BillingSettingsRow,
   type CostRowLite,
   type LedgerInputs,
@@ -115,6 +116,8 @@ export interface RunwayData {
   registry: RegistryPrice[] | null;
   /** The job counts could not be read (a timeout, a refusal): "empty" cannot be detected. */
   activityUnread: boolean;
+  /** 0286: the job counts were refused for the second factor (NS401). The page asks for the code instead of drawing a runway. */
+  activitySecondFactor: boolean;
   /** Jobs per model since the window start, over 7 days and over 24 hours; null when 0184's function could not be read. */
   activity: { all: ModelActivity[] | null; d7: ModelActivity[] | null; d1: ModelActivity[] | null; missing: boolean };
 }
@@ -132,6 +135,9 @@ export interface ModelRunway {
   unitsFloor: boolean;
   /** Probes (each a paid call) over 7 days. */
   probes7d: number;
+  /** Studio calls over 7 days that delivered nothing (FAILED_CALL rows): never priced, and they keep `usd7d` unknown. Null when
+   *  the Studio cost rows could not be read: not counted is not none. */
+  failedCalls7d: number | null;
   /** USD of the model's Studio cost rows and probes over 7 days; null when any is unpriced. */
   usd7d: number | null;
   usd7dPriced: number;
@@ -151,6 +157,8 @@ export interface ProviderRunway {
   leftUsd: number | null;
   /** The provider's own reading in its own unit (credits, tokens…), when it reported one. */
   leftNative: { amount: number; unit: string } | null;
+  /** Where "left" comes from: a reading from the provider's API, one the owner typed in, or our ledger's top-ups minus spend. */
+  leftSource?: "api" | "manual" | "ledger" | null;
   /** The runway is counted in the provider's own unit (its reading against the pipeline's use of that unit), as Billing does. */
   nativeRunway: boolean;
   /** What "runs out" divides: left and the 7-day pace, in USD or in the native unit (`nativeRunway`); null when unknown. */
@@ -229,7 +237,9 @@ function modelsOf(p: BilledProvider, x: RunwayData): ModelRunway[] {
         units7d: x.activity.d7 ? 0 : null,
         unitsFloor: false,
         probes7d: 0,
-        usd7d: 0,
+        // An unread Studio cost table is not a measured zero (rule 5): the count and the 7-day USD are unknown.
+        failedCalls7d: x.studioUnread ? null : 0,
+        usd7d: x.studioUnread ? null : 0,
         usd7dPriced: 0,
         usd7dEstimate: false,
         lastAt: null,
@@ -268,6 +278,12 @@ function modelsOf(p: BilledProvider, x: RunwayData): ModelRunway[] {
     const t = Date.parse(c.recorded_at);
     if (billingIdFor(c.provider, c.vendor_model) !== p.id || !(t >= from7 && t <= x.now)) continue;
     const r = row(regOfVendor(c.vendor_model) ?? c.vendor_model ?? "unknown");
+    if (isFailedCall(c)) {
+      // A call that delivered nothing: its quantity is what was asked, and whether the vendor billed it is unknown (billing.ts).
+      r.failedCalls7d = (r.failedCalls7d ?? 0) + 1;
+      r.usd7d = null;
+      continue;
+    }
     const usd = num(c.usd_estimate);
     const model = mine.get(r.model);
     const qty = num(c.quantity);
@@ -396,6 +412,7 @@ export function providerRunways(x: RunwayData): ProviderRunway[] {
       ledger,
       leftUsd,
       leftNative,
+      leftSource: rem.kind === "reported" ? rem.source ?? null : rem.kind === "estimate" ? "ledger" : null,
       nativeRunway,
       left,
       perDay7d,

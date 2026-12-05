@@ -6,12 +6,14 @@ import { PageHeader } from "@/components/PageHeader";
 import "../../../app-pages-g2.css";
 import { AddChannelWizard } from "@/components/channels/AddChannelWizard";
 import { secretNameOf } from "@/lib/providers";
-import { YOUTUBE_SECRET_NAMES } from "@/lib/server/github-secrets";
+import { CHANNEL_TOKEN_SECRET_PREFIX, YOUTUBE_SECRET_NAMES } from "@/lib/server/github-secrets";
 import { getDictionary } from "@/lib/i18n/server";
-import { getOrgContext } from "@/lib/orgs-server";
 import { readChannelPrefill } from "@/lib/welcome";
-import { isOperator, resolveCurrentOrgRole } from "@/lib/auth/org-roles";
-import { atLeast, requireRole } from "@/lib/auth/roles";
+import { isOperator } from "@/lib/auth/org-roles";
+import { atLeast } from "@/lib/auth/roles";
+import { StateBlock } from "@/components/states/StateBlock";
+import { ErrorState } from "@/components/ReadError";
+import { getChannelSetupAccess } from "@/lib/server/channel-setup-access";
 import { ConnectStart } from "@/components/channels/ConnectStart";
 import { isGoogleOAuthConfigured } from "@/lib/server/google-oauth";
 import { socialConnectOpen } from "@/lib/server/social-oauth";
@@ -34,23 +36,16 @@ export default async function NewChannelPage({
   const word = parseConnectWord(firstOf(sp.connect));
   const platform = firstOf(sp.platform);
   const connectResult = word && isConnectPlatform(platform) ? { platform, word } : null;
-  const { t } = await getDictionary();
-  const path = await getChannelPath();
-  const org = await getOrgContext();
-  // The operator's own organization confirms its channels from the lookup in
-  // this wizard (the database stamps it, migration 0086). Anyone else's channel
-  // is confirmed by connecting YouTube on the Channels page.
-  const canConfirm = Boolean(
-    org.supported && org.current?.is_default && atLeast(await resolveCurrentOrgRole(), "admin"),
-  );
-
-  // Who the buttons are offered to. Presentation only: the start routes and the
-  // database check again, with the same rule as connecting a channel by hand.
-  const role = await resolveCurrentOrgRole();
-  const canYoutube = org.current?.is_default
-    ? (await requireRole("admin")) !== null
-    : atLeast(role, "admin");
-  const canSocial = Boolean(org.supported && org.current) && atLeast(role, "editor");
+  const [{ t }, path, { workspace, canCreate, canYoutube, readFailed }] = await Promise.all([
+    getDictionary(),
+    getChannelPath(),
+    getChannelSetupAccess(),
+  ]);
+  const canSetUp = canCreate || canYoutube;
+  // Only the default workspace can confirm a manually created channel here.
+  const canConfirm = Boolean(workspace?.is_default && atLeast(workspace.role, "admin"));
+  const orgId = workspace?.id ?? null;
+  const operator = await isOperator();
 
   return (
     <div className="rhythm ns-open mx-auto w-full max-w-3xl">
@@ -58,38 +53,54 @@ export default async function NewChannelPage({
         <Link href={path("/channels")} className="tap-link g2-link w-fit text-sm">
           ← {t.channels.title}
         </Link>
-        <PageHeader icon="channels" title={t.channels.newTitle} subtitle={t.channels.newSubtitle} />
-      </div>
-      <ConnectStart
-        canYoutube={Boolean(org.supported && org.current) && canYoutube}
-        canSocial={canSocial}
-        configured={{
-          youtube: isGoogleOAuthConfigured,
-          instagram: socialConnectOpen("instagram", org.supported ? (org.current?.id ?? null) : null),
-          tiktok: socialConnectOpen("tiktok", org.supported ? (org.current?.id ?? null) : null),
-        }}
-        result={connectResult}
-        niche={prefill.niche}
-        language={prefill.language}
-      />
-      <details className="g2-manual">
-        <summary className="g2-manual-summary">{t.connectPicker.manualSummary}</summary>
-        <p className="g2-note">{t.connectPicker.manualHint}</p>
-        <AddChannelWizard
-          orgId={org.supported ? (org.current?.id ?? null) : null}
-          canConfirm={canConfirm}
-          initialNiche={prefill.niche}
-          initialLanguage={prefill.language}
-          // Secret names are server-only (lib/providers.ts): the vendor keys' names go to the platform operator alone, the only
-          // one /api/setup/secrets lets write them (anyone else's wizard then draws no field for them).
-          keyNames={(await isOperator()) ? { gemini: secretNameOf("gemini"), pexels: secretNameOf("pexels"), eleven: secretNameOf("elevenlabs") } : null}
-          youtubeNames={{
-            dataKey: YOUTUBE_SECRET_NAMES.dataKey,
-            clientSecret: YOUTUBE_SECRET_NAMES.clientSecret,
-            channelId: YOUTUBE_SECRET_NAMES.channelId,
-          }}
+        <PageHeader
+          icon="channels"
+          title={t.channels.newTitle}
+          subtitle={canSetUp ? <span className="[overflow-wrap:anywhere]">{t.channels.newSubtitle}</span> : undefined}
         />
-      </details>
+      </div>
+      {readFailed ? (
+        <ErrorState retryFocusId="main" />
+      ) : canSetUp ? (
+        <ConnectStart
+          canYoutube={canYoutube}
+          canSocial={canCreate}
+          configured={{
+            youtube: isGoogleOAuthConfigured,
+            instagram: socialConnectOpen("instagram", orgId),
+            tiktok: socialConnectOpen("tiktok", orgId),
+          }}
+          result={connectResult}
+          niche={prefill.niche}
+          language={prefill.language}
+        />
+      ) : (
+        <StateBlock title={workspace ? t.channels.setupRestricted : t.channels.setupWorkspaceRequired}>
+          {workspace ? t.connectPicker.noPermission : t.channels.setupWorkspaceHint}
+        </StateBlock>
+      )}
+      {canCreate && (
+        <details className="g2-manual">
+          <summary className="g2-manual-summary">{t.connectPicker.manualSummary}</summary>
+          <p className="g2-note">{t.connectPicker.manualHint}</p>
+          <AddChannelWizard
+            orgId={orgId}
+            canConfirm={canConfirm}
+            initialNiche={prefill.niche}
+            initialLanguage={prefill.language}
+            // Secret names are server-only (lib/providers.ts): the vendor keys' names go to the platform operator alone, the only
+            // one /api/setup/secrets lets write them (anyone else's wizard then draws no field for them).
+            keyNames={operator ? { gemini: secretNameOf("gemini"), pexels: secretNameOf("pexels"), eleven: secretNameOf("elevenlabs") } : null}
+            youtubeNames={{
+              dataKey: YOUTUBE_SECRET_NAMES.dataKey,
+              clientSecret: YOUTUBE_SECRET_NAMES.clientSecret,
+              channelId: YOUTUBE_SECRET_NAMES.channelId,
+              // The token secret's naming is the operator's: a customer connects YouTube on the Channels page (Vault).
+              tokenPrefix: operator ? CHANNEL_TOKEN_SECRET_PREFIX : null,
+            }}
+          />
+        </details>
+      )}
     </div>
   );
 }

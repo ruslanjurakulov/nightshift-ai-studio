@@ -231,6 +231,33 @@ describe("switching organization from the editor's page", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("the Studio bar's desktop switcher says it is switching, says when it failed, and lets the person try again", async () => {
+    window.history.replaceState({}, "", "/chronos/studio");
+    let finish!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    render(
+      <I18nProvider locale="en">
+        <OrgSwitcher orgs={ORGS} currentId="o1" />
+      </I18nProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: "Organization" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
+    expect(trigger.getAttribute("aria-busy")).toBe("true");
+
+    finish(new Response(JSON.stringify({ error: "org_unavailable" }), { status: 503 }));
+    // In words, not only a tooltip and a red name: a phone or a screen reader has neither.
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Couldn't switch organization."));
+    expect(trigger.getAttribute("aria-busy")).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("option", { name: /Second/ }));
+    expect(screen.getByRole("status").textContent).toBe("");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/all-channels"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("away from the editor both switch at once, as before, and refresh the client transition", async () => {
     window.history.replaceState({}, "", "/chronos/analytics");
     mountPhone();

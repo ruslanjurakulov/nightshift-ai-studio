@@ -13,7 +13,7 @@ neither list through (BR-S6-04). What would break, and which test says so:
   a replay drifts                                                                 test_a_replay_changes_nothing
   the rollback leaves another CHECK than 0142's, or takes a row's gate away        test_the_rollback_*
   0230's or 0208's rollback takes the gate away under a model on sale             test_the_gates_rollbacks_refuse_while_a_listed_row_is_on_sale
-  a size-priced operator preview runs (why the cleared rows are not marked one)  test_a_size_priced_operator_preview_is_quoted_unpriced
+  a size-priced operator preview runs without 0265 (why the rows waited for it)  test_a_size_priced_operator_preview_is_quoted_unpriced
 
 Everything runs inside transactions that are rolled back. Nothing calls a provider.
 """
@@ -122,6 +122,7 @@ def test_a_sync_that_drops_the_allow_list_on_sale_is_refused_whole(conn, sc):
 
 def test_the_file_refuses_a_gate_that_is_not_0230s(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         s.conn.execute(body(RB0230))                                   # 0208's gate body back
         out = s.run(MIGRATION.read_text(encoding="utf-8"))
         assert not out.ok and "0238 found a creative_jobs_geo_gate() that is not 0230's body" in out.error, out
@@ -130,6 +131,7 @@ def test_the_file_refuses_a_gate_that_is_not_0230s(conn, sc):
 
 def test_the_file_refuses_0230s_body_with_a_line_swallowed_or_a_comment_changed(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         src = s.value("select prosrc from pg_proc where oid = %s::regprocedure", [GATE])
         start = src.index("  -- A list of any other shape")
         end = src.index("  -- 0230 (BR-S6-04)")
@@ -147,6 +149,7 @@ def test_the_file_refuses_0230s_body_with_a_line_swallowed_or_a_comment_changed(
 
 def test_the_file_refuses_a_disabled_or_missing_trigger(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         s.conn.execute("alter table public.creative_jobs disable trigger creative_jobs_geo_gate")
         out = s.run(MIGRATION.read_text(encoding="utf-8"))
         assert not out.ok and "no enabled BEFORE INSERT OR UPDATE row trigger" in out.error, out
@@ -163,6 +166,7 @@ def test_the_file_refuses_a_disabled_or_missing_trigger(conn, sc):
 
 def test_the_file_refuses_without_the_gate_or_with_another_claim_reader(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         src = s.value("select prosrc from pg_proc where oid = 'public.geo_claim_country()'::regprocedure")
         s.conn.execute("create or replace function public.geo_claim_country() returns text language plpgsql stable "
                        "security definer set search_path = public, pg_temp as $body$ begin return 'UZ'; end $body$")
@@ -170,6 +174,7 @@ def test_the_file_refuses_without_the_gate_or_with_another_claim_reader(conn, sc
         assert not out.ok and "0238 found a geo_claim_country()" in out.error, out
         assert src
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         s.conn.execute("drop trigger creative_jobs_geo_gate on public.creative_jobs")
         s.conn.execute("drop function public.creative_jobs_geo_gate()")
         out = s.run(MIGRATION.read_text(encoding="utf-8"))
@@ -178,6 +183,7 @@ def test_the_file_refuses_without_the_gate_or_with_another_claim_reader(conn, sc
 
 def test_the_file_names_a_deny_list_only_row_already_on_sale(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         s.conn.execute(body(RB0142))                                   # no CHECK at all: the sync goes through
         assert sync(s, sold_spec=DENY_ONLY).ok
         become(s, None)
@@ -193,6 +199,7 @@ def test_the_file_names_a_deny_list_only_row_already_on_sale(conn, sc):
 
 def test_a_replay_changes_nothing(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         q = ("select conname, pg_get_constraintdef(oid), convalidated from pg_constraint "
              "where conrelid = 'public.model_registry'::regclass order by conname")
         before = s.rows(q)
@@ -204,6 +211,7 @@ def test_a_replay_changes_nothing(conn, sc):
 
 def test_the_rollback_puts_0142s_exact_check_back(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         s.conn.execute(M0142.read_text(encoding="utf-8"))             # a replay of 0142 is 0142's definition
         d142 = the_check(s)
         s.conn.execute(MIGRATION.read_text(encoding="utf-8"))
@@ -243,6 +251,7 @@ def test_the_rollback_refuses_while_a_listed_row_is_on_sale(conn, sc):
 
 def test_the_gates_rollbacks_refuse_while_a_listed_row_is_on_sale(conn, sc):
     with as_superuser(conn, commit=False) as s:
+        sec_db.take_off_0266(s)  # 0266 sits on 0230's gate, which 0238 asks for: off first, in this rolled-back transaction
         off_sale_with(s, BOTH)
         assert put_on_sale(s, sc.operator).ok
         become(s, None)
@@ -263,26 +272,31 @@ def test_the_gates_rollbacks_refuse_while_a_listed_row_is_on_sale(conn, sc):
 def test_the_lab_chain_puts_0238_back_after_0230(conn, sc):
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # Film migrations can follow 0238 in this order. Each leaves 0230's gate and 0238's check intact.
+        # Film, segment, dialogue, preview-price and carry migrations can follow 0238 in this order. Each leaves 0238's check intact;
+        # 0264 sits on 0239's film_price and film_save_scenes, 0265 on 0228's creative_price; only 0266 (a start's country carried)
+        # replaces 0230's gate, on 0230's guarded body, and its rollback writes 0230's back (put_back_0238 takes it off for 0238); 0277
+        # (on 0235's film_check_model) comes after it.
         after = seq[seq.index(MIGRATION.name) + 1:]
         allowed = ["0235_film_operator_preview.sql", "0236_film_clip_sound_gate.sql", "0239_film_keyframe_refs_quote.sql",
-                   sec_db.MIGRATION_0247.name, sec_db.MIGRATION_0257.name, sec_db.MIGRATION_0258.name, *sec_db.SEGMENT_MIGRATIONS]
+                   sec_db.MIGRATION_0247.name, sec_db.MIGRATION_0257.name, sec_db.MIGRATION_0258.name, *sec_db.SEGMENT_MIGRATIONS,
+                   sec_db.MIGRATION_0264.name, sec_db.MIGRATION_0265.name, "0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql"]
         assert set(after) <= set(allowed) and after == [f for f in allowed if f in after], (name, after)
         assert seq.index(M0230.name) < seq.index(MIGRATION.name), name
     with as_superuser(conn, commit=False) as s:
         sec_db.take_off_0208(s)                                        # 0238's rollback first, then the gate goes
         assert not sec_db.has_0238(s)
         assert s.value("select to_regprocedure(%s) is null", [GATE])
-        sec_db.put_back_0208(s)                                        # 0208, 0230, then 0238 again
-        assert sec_db.has_0238(s)
+        sec_db.put_back_0208(s)                                        # 0208, 0230, then 0238 again (and 0266)
+        assert sec_db.has_0238(s) and sec_db.has_0266(s)
         assert re.search(r"available_countries", the_check(s)[0][0])
 
 
 def test_a_size_priced_operator_preview_is_quoted_unpriced(conn, sc):
-    # Why the two cleared Google rows are NOT marked operator_preview (docs/MIGRATIONS.md, 0238): both are priced by image_size, and
-    # creative_price quotes a size-priced preview with no per-size credit_prices row as unpriced (0139's vendor-cost fallback reads
-    # no size). Measured on the shipped specs with the mark added: the preview path accepts them (not model_not_sellable) and then
-    # refuses the quote. When a migration teaches the fallback sizes, or the owner prices one, this is the test that changes.
+    # Why the two cleared Google rows were NOT marked operator_preview in 0238 (docs/MIGRATIONS.md, 0238): both are priced by
+    # image_size, and creative_price before 0265 quoted a size-priced preview with no per-size credit_prices row as unpriced (0139's
+    # vendor-cost fallback read no size). 0265 teaches the fallback sizes and the rows now carry the mark: measured on the shipped
+    # specs, the preview path accepts them (not model_not_sellable) and, with 0265 taken off, still refuses the quote. 0265's own
+    # pins are tests/security/test_sec_preview_price_by_image_size_0265.py.
     from modules import model_registry as reg
     from sec_scenario import DEFAULT_ORG
     from test_sec_operator_preview import _quote
@@ -290,9 +304,11 @@ def test_a_size_priced_operator_preview_is_quoted_unpriced(conn, sc):
     rows = {r["id"]: r for r in reg.sync_rows(list(reg.load().values()))}
     with as_superuser(conn, commit=False) as s:
         c = s.conn
+        sec_db.take_off_0265(c)                                        # 0228's creative_price: the fallback that reads no size
+        assert sec_db.has_0228(c)
         for mid in ("gemini-3-pro-image", "gemini-nano-banana-2.1"):
             r = rows[mid]
-            assert r["spec"]["terms_gate"] is None and "operator_preview" not in r["spec"], mid
+            assert r["spec"]["terms_gate"] is None and r["spec"]["operator_preview"] is True, mid
             assert r["spec"]["pricing"]["variants"]["by"] == "image_size", mid
             spec = {**r["spec"], "operator_preview": True}
             c.execute("insert into public.model_registry (id, display_name, provider, adapter, capabilities, spec, credit_unit, "

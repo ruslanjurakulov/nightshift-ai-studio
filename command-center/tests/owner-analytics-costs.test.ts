@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coerceBalanceRows, coerceSpendRows, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
+import { coerceBalanceRows, coerceSpendRows, costReadNotice, grossProfit, monthlyResults, summarizeSpend, type SpendRow } from "@/lib/owner-analytics/costs";
 import { resolvePeriod, tashkentDayStartUtc } from "@/lib/owner-analytics/period";
 import { moneySeries, summarize, type MoneyRow } from "@/lib/owner-analytics/money";
 import { executiveTable, financeSeriesTable } from "@/lib/owner-analytics/kpis";
@@ -94,5 +94,20 @@ describe("owner analytics costs", () => {
     expect(coerceSpendRows([{ day: "2026-10-01", provider: "v", cost_rows: 2, usd_known: "garbage", unpriced_count: 0 }])[0]).toMatchObject({ usdKnown: 0, unpriced: 2 });
     const b = coerceBalanceRows([{ provider: "v", metric: "credits", remaining: null, unit: "credits", source: "manual", checked_at: "2026-10-01T00:00:00Z" }]);
     expect(b[0]).toMatchObject({ remaining: null, source: "manual" });
+  });
+});
+
+describe("costReadNotice", () => {
+  it("names the migration, without a retry, when 0184 is not applied", () => {
+    expect(costReadNotice(["missing"])).toEqual({ kind: "not_enabled" });
+    expect(costReadNotice(["missing", "missing"])).toEqual({ kind: "not_enabled" });
+  });
+  it("keeps a real failure a read failure with retry", () => {
+    expect(costReadNotice(["error"])).toEqual({ kind: "failed", retryable: true });
+    expect(costReadNotice(["missing", "error"])).toEqual({ kind: "failed", retryable: true });
+    expect(costReadNotice(["forbidden"])).toEqual({ kind: "failed", retryable: false });
+  });
+  it("says nothing when every read succeeded", () => {
+    expect(costReadNotice([])).toBeNull();
   });
 });

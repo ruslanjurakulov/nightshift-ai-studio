@@ -10,6 +10,7 @@ import { useChannelPath } from "@/lib/channels-client";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
 import { LiveCutPanel } from "./LiveCutPanel";
 import { FilmEditorHandoff } from "./FilmEditorHandoff";
+import { NewProjectLinks } from "./NewProjectLinks";
 import { filmEditorChannelMatches, type FilmEditorScope } from "@/lib/studio/filmEditor";
 import { liveSceneStills } from "@/lib/studio/liveCut";
 import { useMediaUrls } from "@/components/studio-timeline/useTimelineData";
@@ -22,9 +23,12 @@ import {
   laneRows,
   masterCell,
   masterRow,
+  stopReasonText,
+  takeFailureText,
   type LaneRowWords,
   type MasterCell,
   type MasterWords,
+  type RecoveryOffer,
 } from "@/lib/studio/liveLaneRows";
 import { timecode } from "@/lib/studio/timeline";
 import type { LiveLoad } from "./useLiveGraph";
@@ -85,6 +89,8 @@ interface LiveLaneProps {
   /** useLiveGraph's own "read again now" (a GET of the read-only route). */
   retry: () => void;
   editorScope?: FilmEditorScope | null;
+  /** Whether LiveView mounts the recovery panel for this reader (the failed assembly's remedy points at it, or at an admin). */
+  recovery?: RecoveryOffer;
 }
 
 /** Resolve the current cut once for playback, timing, and the Plan column's thumbnails. */
@@ -115,7 +121,7 @@ export function LiveLane(props: LiveLaneProps) {
 }
 
 export function LiveLaneWithMedia({
-  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId,
+  load, stale, selected, onOpen, retry, editorScope = null, media, initialSceneId, recovery = null,
 }: LiveLaneProps & { media: ReturnType<typeof useLiveLaneMedia> }) {
   const { t, locale } = useI18n();
   const c = t.studioLive;
@@ -132,10 +138,12 @@ export function LiveLaneWithMedia({
   const [fly, setFly] = useState<{ of: Lane | null; ids: string[]; at: number | null }>({ of: null, ids: [], at: null });
   if (base && fly.of !== base) setFly({ of: base, ids: flightIds(fly.of, base), at: Date.now() });
 
+  const filmStatus = reading?.film.view.film.status ?? null;
   const failure = useCallback(
     // The live view's own failure words (LiveView's failureText, for a film step): a known word's sentence, else the code as stored.
-    (code: string | null) => (code && has(c.errors, code) ? c.errors[code] : code ? fmt(c.failedGeneric, { code }) : c.failedNoCode),
-    [c],
+    // On a paused project, the cause alone: its "Try again" would be false there, and the stop note above says what works.
+    (code: string | null) => takeFailureText(code, filmStatus, { ...c, fmt, assembly: c.lane.assembly }).reason,
+    [c, filmStatus],
   );
   const rowWords = useMemo<LaneRowWords>(
     () => ({ clip: c.kinds.clip, shot: w.shot, voice: c.kinds.voice, master: w.master.name, state: w.state, failedWith: w.failedWith, failure, fmt }),
@@ -274,6 +282,19 @@ export function LiveLaneWithMedia({
         <span className="ll-grow" />
       </div>
       <LiveFilmProgress reading={reading} stale={stale} onInspect={inspect} />
+      {lane.stop ? (
+        (() => {
+          // Why a run stopped short of a failed assembly (that one says it on the master); words only, never a key (rule 3).
+          const why = stopReasonText(lane.stop.reason, lane.stop.on, w.assembly, recovery);
+          return (
+            <div className="ll-stop" role="status" data-testid="live-lane-stop" data-on={lane.stop.on}>
+              <p className="ll-note" data-testid="live-lane-stop-reason">{why.text}</p>
+              <p className="ll-note" data-testid="live-lane-stop-remedy">{why.remedy}</p>
+              {why.remedy === w.assembly.remedyNewProject ? <NewProjectLinks filmId={film.id} testIdPrefix="live-lane-stop" /> : null}
+            </div>
+          );
+        })()
+      ) : null}
       {empty ? (
         <p className="ll-note ll-empty" data-testid="live-lane-empty">
           {w.empty}{" "}
@@ -289,7 +310,9 @@ export function LiveLaneWithMedia({
             cell?.state === "ready" ? (
               <>
                 <div data-testid="live-lane-download">
-                  <AssetDownloads assetId={cell.assetId} preview="ready" compact />
+                  {/* Subtitles only when the reading's master is this very file and names its own captions file (S4 G3). */}
+                  <AssetDownloads assetId={cell.assetId} preview="ready" compact
+                    captions={reading?.master?.assetId === cell.assetId && reading.master.captions ? "film" : false} />
                 </div>
                 {!stale && film.status === "ready" && editorScope?.orgId === film.orgId && filmEditorChannelMatches(film.channelId, editorScope.channelId) ? (
                   <FilmEditorHandoff key={`${editorScope.userId}:${film.id}:${cell.assetId}:${editorScope.channel}`}
@@ -297,8 +320,12 @@ export function LiveLaneWithMedia({
                 ) : null}
               </>
             ) : cell?.state === "failed" ? (
-              // The remedy is words, never a key: nothing in a browser re-runs an assembly (rule 3).
-              <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly).remedy}</p>
+              // Words only (rule 3): where the recovery panel is offered, it is the one place that asks the server whether to retry.
+              <>
+                <p className="ll-note" data-testid="live-lane-remedy">{assemblyReasonText(cell.reason, w.assembly, recovery).remedy}</p>
+                {assemblyReasonText(cell.reason, w.assembly, recovery).remedy === w.assembly.remedyNewProject
+                  ? <NewProjectLinks filmId={film.id} testIdPrefix="live-lane" /> : null}
+              </>
             ) : cell?.state === "unknown" ? (
               <p className="ll-note" data-testid="live-lane-unknown">{w.master.unknownNote}</p>
             ) : cell?.state === "pending" || cell?.state === "assembling" ? (

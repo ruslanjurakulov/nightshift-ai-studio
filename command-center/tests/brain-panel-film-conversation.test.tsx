@@ -10,7 +10,7 @@ import { NightshiftAiPanel } from "@/components/brain/NightshiftAiPanel";
  * link or the history). What would break without these: the raw code, or "unavailable, try again", where the person needs to be
  * told the conversation is the film's and be taken to that film's editor; a Retry that can only meet the same refusal.
  */
-vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" } }));
+vi.mock("@/lib/legal", () => ({ LEGAL: { contactEmail: "help@example.test" }, CONTACT_HREF: "/terms#contact-details", supportHref: () => "mailto:help@example.test" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }), usePathname: () => "/chronos/studio" }));
 
 const S1 = "aaaaaaaa-0000-4000-8000-000000000001";

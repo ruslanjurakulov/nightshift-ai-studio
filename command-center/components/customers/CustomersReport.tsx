@@ -66,7 +66,7 @@ export function CustomersReport({
 
   return (
     <div className="g4-stack">
-      <section aria-label={c.title} className="ns-desk flex flex-col gap-6">
+      <section aria-label={c.title} className="ns-desk flex flex-col gap-6 [container:customer-summary/inline-size]">
         <Figures>
           <Figure label={c.figPeople} value={n(totals.usersTotal)} sub={fmt(c.figNewSub, { d7: n(totals.usersNew7d), d30: n(totals.usersNew30d) })} />
           <Figure
@@ -124,7 +124,7 @@ export function CustomersReport({
 
       <Section title={c.accountsTitle} right={total !== null ? <span className="g4-muted g4-small tnum">{fmt(c.countLine, { n: n(total) })}</span> : undefined}>
         <form method="get" action={base} role="search" className="mb-4 flex flex-wrap items-end gap-2">
-          <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <label className="flex min-w-0 flex-[1_1_13rem] flex-col gap-1">
             <span className="t-label">{c.searchLabel}</span>
             <input type="search" name="q" defaultValue={q} maxLength={200} placeholder={c.searchPlaceholder} className="ns-field min-w-0" />
           </label>
@@ -304,7 +304,7 @@ function Bar({ value, max, text }: { value: number; max: number; text: string })
   const pct = barPercent(value, max);
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span className="tnum w-14 shrink-0">{text}</span>
+      <span className="tnum min-w-0 max-w-full basis-[6ch] [overflow-wrap:anywhere]">{text}</span>
       <span aria-hidden className="block h-1.5 min-w-0 flex-1 rounded-full bg-[var(--color-border)]">
         {pct > 0 && <span className="block h-1.5 rounded-full bg-[var(--color-primary)]" style={{ width: `${pct}%` }} />}
       </span>

@@ -52,6 +52,24 @@
 .studio-workspace-menu { width: max-content; min-width: 13rem; max-width: calc(100vw - 16px); padding: 5px; }
 .studio-workspace-menu .studio-workspace-link { display: flex; justify-content: flex-start; }
 .studio-workspace-menu .studio-workspace-link > svg:last-child:not(:first-child) { margin-inline-start: auto; }
+.studio-workspace-menu[data-shelf] {
+  min-width: min(13rem, calc(100vw - 16px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+}
+.studio-workspace-menu[data-shelf] .studio-workspace-link > span { min-inline-size: 0; overflow-wrap: break-word; }
+
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-bar { flex-wrap: wrap; }
+.studio-workspace-nav:not([data-workbench]) :is(.studio-workspace-modes, .studio-workspace-places) {
+  min-inline-size: 0;
+  flex-wrap: wrap;
+}
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-link {
+  max-inline-size: 100%;
+}
+.studio-workspace-nav:not([data-workbench]) .studio-workspace-link > span { min-inline-size: 0; }
+.studio-workspace-menu:not([data-workbench]) { min-inline-size: min(13rem, calc(100vw - 16px)); }
+.studio-workspace-menu:not([data-workbench]) .studio-workspace-link > span { min-inline-size: 0; overflow-wrap: break-word; }
 
 /* The customer has the same mode links in the workspace row. Operator and standalone project bars keep their own. */
 .app-shell:has(.studio-workspace-nav) .cv-pbar .cv-seg,
@@ -83,8 +101,23 @@ main:has([data-studio-canvas]) > .studio-workspace-nav { margin-block-end: 0; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: flex; }
   .studio-workspace-bar[data-single-mode] .studio-workspace-more { display: none; }
 }
+/* A label never breaks inside a word ("Shablonla/r" at 360 in Uzbek): each column is at least its word, and when five words
+   are wider than the phone the row scrolls sideways instead. */
 @container studio-navigation (max-width: 560px) {
-  .studio-workspace-bar[data-single-mode] { display: grid; grid-template-columns: 1fr 4fr; gap: 0; }
-  .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; border: 0; }
-  .studio-workspace-bar[data-single-mode] .studio-workspace-link { width: 100%; flex-direction: column; padding: 2px; font-size: 0.75rem; overflow-wrap: anywhere; }
+  .studio-workspace-bar[data-single-mode] { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 4fr); gap: 0; overflow-x: auto; scrollbar-width: none; }
+  .studio-workspace-bar[data-single-mode] .studio-workspace-places { display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)); gap: 0; padding: 0; border: 0; }
+  .studio-workspace-bar[data-single-mode] .studio-workspace-link { width: 100%; flex-direction: column; padding: 2px 4px; font-size: 0.75rem; white-space: nowrap; }
+}
+@container studio-navigation (max-width: 22.5rem) {
+  /* Use the compact menu when the labels cannot fit, including when text is enlarged. */
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] { display: flex; gap: 8px; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-places { display: none; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-more { display: block; }
+  .studio-workspace-bar[data-single-mode][data-compact-destinations] .studio-workspace-link {
+    width: auto;
+    flex-direction: row;
+    padding-inline: 8px;
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
 }

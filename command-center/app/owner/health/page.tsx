@@ -1,16 +1,15 @@
 import { ownerToolHref } from "@/lib/owner-console/tool-routes";
-import { Activity, ArrowUpRight, BellRing, Database, ListOrdered, MonitorCog, RefreshCw, Server } from "lucide-react";
-import Link from "next/link";
+import { Activity, BellRing, Database, ListOrdered, MonitorCog, RefreshCw, Server } from "lucide-react";
+import { OwnerToolLink } from "@/components/owner-console/OwnerToolLink";
 import { OwnerReadout } from "@/components/owner-console/OwnerReadout";
 import { OwnerTrendCard } from "@/components/owner-console/OwnerTrendCard";
 import { OwnerDetails, OwnerPage, OwnerTools } from "@/components/owner-console/OwnerPage";
 import { AsOf, Count, FactsUnavailable, Gap, Kpi, Kpis, Table, Tag, when } from "@/components/owner-console/OwnerFacts";
 import { getDictionary } from "@/lib/i18n/server";
 import { fill, int } from "@/lib/owner-analytics/format";
-import { block, channelNeedsLook, healthView } from "@/lib/owner-console/facts-view";
+import { block, channelNeedsLook, channelsNeedingLook, healthView } from "@/lib/owner-console/facts-view";
 import { ownerSection } from "@/lib/owner-console/nav";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
 import { PROVIDER_PROBE_SAMPLE_LIMIT } from "@/lib/server/owner-infrastructure";
 import { loadOwnerFacts } from "../_facts";
@@ -30,7 +29,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/health")} retryHref="/owner/health" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/health" range={range} />
       </OwnerPage>
     );
   }
@@ -56,7 +55,9 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
       ]
     : null;
   const queues = [{ label: hz.creative, facts: h.creative }, { label: hz.render, facts: h.render }];
-  const affectedChannels = h.channels.filter(channelNeedsLook).slice(0, 4);
+  const flaggedChannels = channelsNeedingLook(h.channels);
+  const affectedChannels = flaggedChannels.slice(0, 4);
+  const moreFlagged = flaggedChannels.length - affectedChannels.length;
   const backlog = sum(h.creative.queued, h.render.queued);
   const running = sum(h.creative.running, h.render.running);
   const failed = sum(h.creative.failed24h, h.render.failed24h);
@@ -141,7 +142,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
           <section className="oc-card oc-health-card">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><BellRing size={17} aria-hidden />{hz.recentIncidents}</h2>
-              <Link href={ownerToolHref("/alerts")} className="oc-tool">{c.tools.alerts}<ArrowUpRight size={14} aria-hidden /></Link>
+              <OwnerToolLink opening={f.openingTool} href={ownerToolHref("/alerts")} label={c.tools.alerts} />
             </div>
             <p className="oc-note">{hz.alertsNote}</p>
             <dl className="oc-infra-tile-strip">
@@ -152,16 +153,21 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
             {affectedChannels.length > 0 ? (
               <ul className="oc-record-list oc-channel-status-list" aria-label={hz.channelWatch}>
                 {affectedChannels.map((channel) => {
-                  const failures = channel.failures24h ?? 0;
-                  const held = channel.held ?? 0;
+                  // null is a count the facts did not carry: it reads "unknown", never 0 (rule 5).
+                  const failures = channel.failures24h;
+                  const held = channel.held;
                   const credentials = channel.rejected || channel.tokenStored === false ||
                     (channel.credentialStatus !== null && channel.credentialStatus !== "connected");
                   return (
                     <li key={channel.id}>
                       <bdi>{channel.name ?? channel.id}</bdi>
                       <div>
-                        {failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
-                        {held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
+                        {failures === null
+                          ? <span className="oc-flag">{hz.colFail24} · {f.tag.unknown}</span>
+                          : failures > 0 && <span className="oc-flag-fail">{hz.colFail24} · {n(failures)}</span>}
+                        {held === null
+                          ? <span className="oc-flag">{hz.colHeld} · {f.tag.unknown}</span>
+                          : held > 0 && <span className="oc-flag">{hz.colHeld} · {n(held)}</span>}
                         {credentials && <span className="oc-flag">{hz.colYoutube}</span>}
                       </div>
                     </li>
@@ -169,6 +175,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
                 })}
               </ul>
             ) : <p className="oc-note">{h.channels.length ? hz.channelsClear : hz.noChannels}</p>}
+            {moreFlagged > 0 && <p className="oc-note">{fill(hz.moreFlagged, { n: n(moreFlagged) })}</p>}
           </section>
         </div>
 
@@ -176,7 +183,7 @@ export default async function OwnerConsoleHealth({ searchParams }: { searchParam
           <section className="oc-card oc-health-card" id="background-jobs">
             <div className="oc-chart-head">
               <h2 className="oc-h2"><MonitorCog size={17} aria-hidden />{hz.backgroundJobs}</h2>
-              <Link href={ownerToolHref("/jobs")} className="oc-tool">{c.tools.jobs}<ArrowUpRight size={14} aria-hidden /></Link>
+              <OwnerToolLink opening={f.openingTool} href={ownerToolHref("/jobs")} label={c.tools.jobs} />
             </div>
             <Table caption={hz.queues} head={[hz.queueType, hz.queued, hz.running, hz.failed24, hz.oldest]}>
               {queues.map(({ label, facts }) => (

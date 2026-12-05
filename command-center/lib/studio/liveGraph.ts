@@ -4,6 +4,7 @@
  * own event log) wrote; a step with no row says so. A missing reading is "unknown", never "done" (CLAUDE.md rule 5), and nothing
  * here ever starts, retries or prices anything (rule 3): the view only reads.
  */
+import { parseFilmId } from "@/lib/films";
 import { chosenClip, chosenKeyframe, chosenShots, coerceTimelineFilm, narrationTake, type TakeMedia, type TimelineFilm } from "@/lib/studio/timeline";
 import { coerceMasterSound, type MasterSound } from "@/lib/studio/masterSound";
 
@@ -53,10 +54,14 @@ export interface LiveNode {
   credits?: LiveCredits | null;
   /** The stored error word (film_takes.error_code, an assembly or run error), mapped to a reason by the UI. */
   error?: string | null;
+  /** assembly: the run stopped before (or without) an assembly failure; `error` then holds films.pause_reason (null: not recorded). */
+  stoppedOn?: StoppedOn;
   /** upload: the privacy the uploader recorded (video.published metadata), or null when it was not recorded. */
   privacy?: string | null;
   /** final: what the finished file records about its sound (lib/studio/masterSound.ts); unknown when not recorded. */
   sound?: MasterSound;
+  /** final: this very file names its own captions file (S4 G3), so its subtitles can be offered; absent otherwise or unknown. */
+  captions?: true;
   /** Draft nodes: the price the backend already gave for this step, or null (no number is guessed). */
   price?: number | null;
   /** Draft reference nodes: the generated reference picture, once there is one. */
@@ -85,6 +90,8 @@ export interface LiveGraph {
   runError?: string | null;
   /** Every step is done, failed, skipped, stopped or not in the plan: polling can stop. */
   settled: boolean;
+  /** A film's films.status, so a failed step's remedy is one that works on it (a paused film cannot be tried again). */
+  filmStatus?: string;
   /** A channel run's live facts next to its (possibly lagging) stages: undefined = not asked, null = asked and not known. */
   workflow?: WorkflowStatus | null;
   hold?: HoldStatus | null;
@@ -154,6 +161,8 @@ export type TakeBases = ReadonlyMap<string, string>;
 
 export interface FilmReading {
   film: TimelineFilm;
+  /** The authenticated reader, used to scope this tab’s pending recovery confirmation. */
+  viewerId?: string | null;
   /** Null: film_segments could not be read (0171 not applied, or the read failed), so the assembly is unknown. */
   segments: LiveSegment[] | null;
   money: TakeMoney;
@@ -163,7 +172,7 @@ export interface FilmReading {
   /** films.pause_reason: where the worker records why a segment's assembly failed (S6's contract). */
   pauseReason?: string | null;
   /** The newest master's sound record (the live route's `master`), for the final node. Undefined or null: unknown. */
-  master?: { assetId: string; sound: MasterSound } | null;
+  master?: { assetId: string; sound: MasterSound; captions?: true } | null;
   /** film_json's events (0166 film_events, the newest 50) as raw rows: filmGraph numbers their scenes. */
   rawEvents?: { rows: Record<string, unknown>[]; total: number | null } | null;
   /** 0246 per take id; null when the columns could not be read (not known, never "no progress"). */
@@ -340,6 +349,7 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
   const total = fj ? num(fj.events_total) : null;
   return {
     film,
+    viewerId: parseFilmId(r.viewer_id),
     segments,
     bases: basesRead ? bases : null,
     money,
@@ -348,7 +358,9 @@ export function coerceFilmLive(raw: unknown): FilmReading | null {
     master: (() => {
       const m = rec(r.master);
       const assetId = m ? str(m.asset_id) : null;
-      return m && assetId ? { assetId, sound: coerceMasterSound(m.mix_format, m.sound) } : null;
+      if (!m || !assetId) return null;
+      // Only a literal true: anything else (absent, "yes", 1) offers no subtitles key.
+      return { assetId, sound: coerceMasterSound(m.mix_format, m.sound), ...(m.has_captions === true ? { captions: true as const } : {}) };
     })(),
     rawEvents: rows ? { rows, total } : null,
     progress: progressRead ? progress : null,
@@ -390,6 +402,22 @@ export function filmPhase(filmStatus: string, segments: readonly { status: strin
   if (filmStatus === "running" || filmStatus === "draining" || filmStatus === "assembling") return "flight";
   if (filmStatus === "paused") return segments === null || segments.some((s) => OPEN_SEGMENT.has(s.status)) ? "flight" : "over";
   return "over";
+}
+
+/** Film statuses a stop reason is shown on: `paused` (something was charged) or `draft` (0171 sent a run that charged nothing back). */
+export type StoppedOn = "paused" | "draft";
+
+/**
+ * Why the film's run stopped, when no failed assembly already says it: films.pause_reason on a paused film, or on a draft that a
+ * run went back to (a fresh draft has none). A film paused before its assembly (film_studio_off, deadline, takes_failed) otherwise
+ * showed only "Not reached" steps, with no reason and no remedy (Probe, S4; rule 5). `reason` null is "not recorded", never a
+ * cause. Null when the run did not stop, or when the assembly failed (that failure carries the reason).
+ */
+export function filmStop(filmStatus: string, pauseReason: string | null | undefined, assemblyFailed: boolean): { reason: string | null; on: StoppedOn } | null {
+  if (assemblyFailed) return null;
+  if (filmStatus === "paused") return { reason: pauseReason ?? null, on: "paused" };
+  if (filmStatus === "draft" && pauseReason) return { reason: pauseReason, on: "draft" };
+  return null;
 }
 
 /** One slot's reading (one kind and shot of a scene, or the narration), shared by the canvas (filmGraph) and the lane (liveLane). */
@@ -595,12 +623,14 @@ export function filmGraph(r: FilmReading): LiveGraph {
 
   const seg = r.segments === null ? null : ([...r.segments].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0] ?? null);
   const asm: LiveStatus = r.segments === null ? "unknown" : seg ? assemblyStatus(seg.assemblyStatus) : noRow(fs, phase);
+  const stop = filmStop(fs, r.pauseReason, asm === "failed");
   nodes.push({
     id: "assembly",
     kind: "assembly",
     status: asm,
     credits: seg ? { held: seg.assemblyConfirmedCredits, charged: seg.assemblyChargedCredits } : null,
-    error: asm === "failed" ? (r.pauseReason ?? "assembly_failed") : null,
+    error: asm === "failed" ? (r.pauseReason ?? "assembly_failed") : (stop?.reason ?? null),
+    ...(stop ? { stoppedOn: stop.on } : {}),
     col: 5,
     row: mid,
   });
@@ -617,12 +647,17 @@ export function filmGraph(r: FilmReading): LiveGraph {
       ? r.master.sound
       : { state: "unknown", cause: "read_failed" }
     : undefined;
-  nodes.push({ id: "final", kind: "final", status: final, assetId: finalAsset, ...(sound ? { sound } : {}), col: 6, row: mid });
+  // Subtitles only for this very file: the flag of an older master must not put a key on a newer one.
+  const captions = finalAsset && r.master?.assetId === finalAsset && r.master.captions === true;
+  nodes.push({
+    id: "final", kind: "final", status: final, assetId: finalAsset, ...(sound ? { sound } : {}), ...(captions ? { captions: true as const } : {}),
+    col: 6, row: mid,
+  });
   edges.push({ from: "assembly", to: "final" });
 
   const settled = ["ready", "failed", "cancelled", "archived"].includes(fs) && nodes.every((n) => TERMINAL.has(n.status) || n.status === "unknown");
   const sceneNo = new Map(scenes.map((s, i) => [s.id, i + 1]));
-  return { nodes, edges, settled, activity: r.rawEvents ? filmActivity(r.rawEvents, sceneNo) : r.rawEvents === null ? null : undefined };
+  return { nodes, edges, settled, filmStatus: fs, activity: r.rawEvents ? filmActivity(r.rawEvents, sceneNo) : r.rawEvents === null ? null : undefined };
 }
 
 /* ------------------------------------------------------------------ runs ------------------------------------------------------ */

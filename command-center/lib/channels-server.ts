@@ -2,6 +2,7 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
+import { isMissingRelation } from "@/lib/style-kits";
 import {
   ALL_CHANNELS,
   ALL_CHANNELS_SLUG,
@@ -42,6 +43,7 @@ const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 export interface ChannelContextData {
   channels: ChannelRow[];
   credentials: ChannelCredentialRow[];
+  credentialsReadFailed: boolean;
   selection: ChannelSelection;
   /** The URL segment this selection SHOULD have — the channel's name, not its
    *  internal id. The layout redirects when the URL disagrees. */
@@ -50,6 +52,8 @@ export interface ChannelContextData {
   multi: boolean;
   /** True when the `channels` table isn't there yet (migration not applied). */
   notMigrated: boolean;
+  /** A temporary list read failure, separate from a workspace with no channels. */
+  channelListFailed: boolean;
   /** The selection plus the current organization's channel ids: what every
    *  query on the page is filtered by (lib/channels.ts scopeQuery). */
   scope: ChannelScope;
@@ -78,10 +82,12 @@ export const getChannelContext = cache(async (): Promise<ChannelContextData> => 
     return {
       channels: [],
       credentials: [],
+      credentialsReadFailed: false,
       selection: ALL_CHANNELS,
       slug: ALL_CHANNELS_SLUG,
       multi: false,
       notMigrated: false,
+      channelListFailed: false,
       scope: unscopedScope(ALL_CHANNELS),
     };
   }
@@ -105,7 +111,7 @@ export const getChannelContext = cache(async (): Promise<ChannelContextData> => 
   // PGRST205: the table doesn't exist. That is a "not migrated yet" state, not
   // a failure to report as broken — say so plainly where it matters and
   // otherwise behave like the single-channel app.
-  const notMigrated = Boolean(ch.error && /does not exist|PGRST205/i.test(ch.error.message));
+  const notMigrated = isMissingRelation(ch.error);
   const channels = (ch.data as ChannelRow[]) ?? [];
   const inOrg = new Set(channels.map((c) => c.channel_id));
   const credentials = ((cr.data as ChannelCredentialRow[]) ?? []).filter(
@@ -116,10 +122,12 @@ export const getChannelContext = cache(async (): Promise<ChannelContextData> => 
   return {
     channels,
     credentials,
+    credentialsReadFailed: Boolean(cr.error && !isMissingRelation(cr.error)),
     selection,
     slug: selectionSlug(selection, channels),
     multi: channels.length > 1,
     notMigrated,
+    channelListFailed: Boolean(ch.error && !notMigrated),
     // Before 0018 nothing is narrowed. After it, a channels read that failed
     // leaves an empty list, and the aggregate views show nothing rather than
     // every tenant's rows: failing closed is the only safe direction here.

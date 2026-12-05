@@ -40,6 +40,32 @@ export function formatNumber(n: number, locale = "en", maxFraction = 2): string 
   return `${sign}${grouped}${fraction ? decimal + fraction : ""}`;
 }
 
+/** Decimals past which a significant-digit figure stops: 1e15 times a value under 1 still fits a double exactly. */
+const MAX_SIGNIFICANT_DECIMALS = 15;
+
+/**
+ * `n` rounded to `sig` significant digits, and the decimals that leaves: Intl's maximumSignificantDigits, by hand. A whole
+ * part longer than `sig` is rounded at its own digits (123456 to four is 123500), as Intl does.
+ */
+export function roundSignificant(n: number, sig: number): { value: number; decimals: number } {
+  if (n === 0 || !Number.isFinite(n)) return { value: n, decimals: 0 };
+  const decimals = Math.max(1, Math.floor(sig)) - 1 - Math.floor(Math.log10(Math.abs(n)));
+  if (decimals >= 0) return { value: n, decimals: Math.min(decimals, MAX_SIGNIFICANT_DECIMALS) };
+  const step = 10 ** -decimals;
+  return { value: Math.round(n / step) * step, decimals: 0 };
+}
+
+/**
+ * `n` to at most `sig` significant digits, trailing zeros dropped: what `Intl.NumberFormat(locale, { maximumSignificantDigits })`
+ * prints for en / ru / uz, without asking the runtime (a price of 0.008 credits must not read 0.01, and must read the same
+ * on the server and in the browser).
+ */
+export function formatSignificant(n: number, locale = "en", sig = 8): string {
+  if (!Number.isFinite(n)) return "—";
+  const { value, decimals } = roundSignificant(n, sig);
+  return formatNumber(value, locale, decimals);
+}
+
 /**
  * `n` with grouped thousands and between `minFraction` and `maxFraction`
  * decimals: `formatNumber` that keeps trailing zeros down to a minimum

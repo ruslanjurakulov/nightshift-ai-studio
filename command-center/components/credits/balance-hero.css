@@ -1,0 +1,59 @@
+.bal-desk {
+  container: credit-balance / inline-size;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.bal-desk .bal-main,
+.bal-desk .bal-figure {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.balance-actions a {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bal-desk .ns-meter-scale {
+  flex-wrap: wrap;
+  gap: .125rem .5rem;
+}
+
+.balance-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: .75rem;
+}
+
+.balance-source-value {
+  text-align: end;
+}
+
+@container credit-balance (max-width: 24rem) {
+  .balance-source {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
+  }
+
+  .balance-source-value {
+    text-align: start;
+  }
+}
+
+@container credit-balance (max-width: 18rem) {
+  .app-shell .bal-desk .bal-figure {
+    font-size: clamp(1.5rem, 18vw, 3rem);
+  }
+
+  .bal-desk .bal-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
+  }
+
+  .bal-desk .bal-facts > div + div {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}

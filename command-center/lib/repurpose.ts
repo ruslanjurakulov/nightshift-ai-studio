@@ -651,18 +651,27 @@ export function scoreText(p: Pick<ClipProposal, "score" | "measured">, t: T): st
 
 /** A request's headline: what is happening or what happened, and what it cost. */
 export function requestText(r: RequestRow, t: T): string {
-  const made = r.clips.filter((c) => c.status === "rendered").length;
+  // A request creates all its clip rows at once. A shorter child list can't tell us how many were rendered.
+  const made = r.clips.length === r.clipCount ? r.clips.filter((c) => c.status === "rendered").length : null;
   switch (r.status) {
     case "queued":
       return t.status.queued;
     case "running":
-      return fmt(t.status.running, { done: String(made), n: String(r.clipCount) });
+      return made === null ? t.status.runningUncounted : fmt(t.status.running, { done: String(made), n: String(r.clipCount) });
     case "succeeded":
+      // Settlement records success only when every requested clip was rendered.
       return r.chargedCredits !== null
-        ? fmt(t.status.succeeded, { n: String(made), credits: String(r.chargedCredits) })
-        : fmt(t.status.succeededIncluded, { n: String(made) });
+        ? fmt(t.status.succeeded, { n: String(r.clipCount), credits: String(r.chargedCredits) })
+        : fmt(t.status.succeededIncluded, { n: String(r.clipCount) });
     case "partial":
-      return fmt(t.status.partial, { made: String(made), n: String(r.clipCount), credits: String(r.chargedCredits ?? 0) });
+      if (made === null) {
+        return r.chargedCredits === null
+          ? t.status.partialUncounted
+          : fmt(t.status.partialUncountedCharged, { credits: String(r.chargedCredits) });
+      }
+      return r.chargedCredits === null
+        ? fmt(t.status.partialIncluded, { made: String(made), n: String(r.clipCount) })
+        : fmt(t.status.partial, { made: String(made), n: String(r.clipCount), credits: String(r.chargedCredits) });
     default:
       return `${t.status.failed} ${failureText(r.errorCode, t)}`;
   }

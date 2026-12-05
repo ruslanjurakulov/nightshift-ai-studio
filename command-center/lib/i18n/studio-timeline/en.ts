@@ -160,10 +160,17 @@ export const studioTimelineEn = {
     limit_reached: "Another project of this workspace is running. Nothing was held.",
     cap_exceeded: "This project costs more than the workspace allows. Nothing was held.",
     acknowledgement_required: "A model of this project asks you to confirm your rights to one of its pictures (an uploaded frame, a reference, a character or the style kit). Confirm it once in the Studio (generate with that picture on a model that asks), or choose another model. Nothing was held.",
+    // 0266: the server could not confirm the visitor's country, or the country may not use a model of this project.
+    country_unverified: "One of this project's models can only be used in supported regions, and we could not confirm yours. Turn off any VPN or proxy and reload the page, then try again; contact support if this keeps happening. Nothing was held.",
+    country_blocked: "One of this project's models is not available in your region. Its models are chosen when the film is planned: plan the film again in Nightshift AI with another model, or contact support. Nothing was held.",
     other: "The server did not start the project. Nothing was held.",
   },
   startNoAnswer: "No answer from the server. The start may have gone through: pressing again repeats the same start and never charges twice.",
   addCredits: "Add credits",
+  // 0266 country_blocked: a project's models are chosen when the film is planned, so the way on is planning it again there.
+  openAi: "Open Nightshift AI",
+  // The Assemble key after country_blocked: off for this project, and why (never "Get the price").
+  unavailableHere: "Not available in your region",
   notAdmin: "Only a workspace admin can start a paid project.",
   notEditable: "This project is {status}: it is not priced again.",
   quoteFailed: "The price could not be read. Nothing was held.",
@@ -212,7 +219,7 @@ export const studioTimelineEn = {
       style_needs_description: "A scene's style kit or @character has no description, and its key-frame model cannot take their pictures. Add a description to the style kit or character, or choose a key-frame model that takes reference pictures.",
       source_unavailable: "A scene's starting picture is not ready. Make or choose it in the project.",
       scene_too_long_for_model: "A scene is longer than its model can make. Shorten it or choose another model.",
-      prompt_too_long: "A scene's description is longer than its model takes. Shorten it in the project or choose another model.",
+      prompt_too_long: "A scene's description, with its spoken lines and its style kit's and @characters' descriptions, is longer than its model takes. Shorten one of them by the characters the price names, or choose another model.",
       negative_prompt_not_supported: "A scene has an \"avoid\" text that its model cannot take. Remove it or choose another model.",
       seed_not_supported: "A seed cannot be used yet. Remove it from the project.",
       reference_missing: "A reference picture or character was removed. Choose another or remove it in the project.",
@@ -225,6 +232,11 @@ export const studioTimelineEn = {
       voice_language_unknown: "We could not confirm that the voice model speaks this project's language. Choose a voice model whose languages are listed, in the project.",
       // 0236 (BR-SG-01): a scene asks for its clip's own sound, and the server does not yet keep it in the final film.
       clip_sound_not_kept: "Clip sound is not yet kept in the final film. Turn the scene's sound option off in the project, then ask for the price again.",
+      // 0264: a scene's own sound role is sold only where the film can keep it.
+      dialogue_needs_sound: "A scene's lines are heard only from a clip model that makes sound, with the scene's sound option on where the model sells sound apart. Choose such a model, or turn the scene's sound option on, in the project, then ask for the price again.",
+      ambience_not_kept: "A scene's ambience is kept only when its clip's sound was bought. Choose a clip model that sells sound apart and turn the scene's sound option on, or set the scene's sound to muted, in the project, then ask for the price again.",
+      sound_option_unused: "A muted scene would pay for its clip's sound and never play it. Turn the scene's sound option off in the project, then ask for the price again.",
+      sound_option_not_offered: "This clip model's sound is included in its price. Remove the scene's sound option in the project, then ask for the price again.",
       other: "A line of this project could not be priced.",
     },
     // Start-specific words for every refusal the start and quote paths can answer that startFailed does not already say.
