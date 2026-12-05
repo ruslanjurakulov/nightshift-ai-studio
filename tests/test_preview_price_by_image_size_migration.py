@@ -224,13 +224,17 @@ class TheLabAndTheDocs(unittest.TestCase):
         last = 'ON_0124 = (*ON_0124, "0265_preview_price_by_image_size.sql")'
         self.assertIn(last, LAB)
         self.assertLess(LAB.index("ON_0124 = ("), LAB.index(last))
-        # Any later assignment, "=" or "+=", would put something after 0265; only 0264 (on 0239's film_price and film_save_scenes,
-        # which names nothing of 0265's) is appended after it, so that 0264 applies last and comes off first.
+        # The latest files go on in the order 0264, 0265, 0266, 0277: 0264 (on 0239's film_price and film_save_scenes, which names
+        # nothing of 0265's) right before 0265; after 0265 only 0266 (the country carry) and 0277 (Film's ByteDance check), neither
+        # of which touches creative_price.
         later = [m.start() for m in re.finditer(r"^ON_0124 \+?=", LAB, re.M) if m.start() > LAB.index(last)]
-        # 0284 (voice to video) sits on 0265's creative_price: appended last of all, so it applies last and comes off first.
-        self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later], ['ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")',
-                                                                      'ON_0124 = (*ON_0124, MIGRATION_0284_NAME)'],
-                         "nothing but 0264 and then 0284 is appended to ON_0124 after 0265")
+        self.assertEqual([LAB[i:LAB.index("\n", i)] for i in later],
+                         ['ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")',
+                          'ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")',
+                          # 0284 (voice to video) sits on 0265's creative_price: last of all, so it applies last and comes off first.
+                          'ON_0124 = (*(f for f in ON_0124 if f != MIGRATION_0284_NAME), MIGRATION_0284_NAME)'],
+                         "only 0266, 0277 and then 0284 follow 0265 in ON_0124")
+        self.assertLess(LAB.index('ON_0124 = (*ON_0124, "0264_film_scene_dialogue.sql")'), LAB.index(last))
         self.assertIn('ON_0139 = (*(f for f in ON_0139 if f != "0265_preview_price_by_image_size.sql"), '
                       '"0265_preview_price_by_image_size.sql")', LAB)
         # Exactly one append per list (ON_0156, ON_0139, ON_0124). Counted on the append form: the bare quoted name also
