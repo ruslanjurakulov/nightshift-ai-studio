@@ -110,19 +110,28 @@ export function masterCell(m: MasterPiece | null): MasterCell | null {
 export interface AssemblyReasonWords {
   reasons: Record<string, string>;
   generic: string;
-  /** For a cause in the person's project: start it again. */
+  /** For a cause in the person's project, when no recovery is offered on this page: start it again. */
   remedyAgain: string;
-  /** For a cause on our side: nothing for the person to do. */
+  /** For a cause on our side, when no recovery is offered on this page: nothing for the person to do. */
   remedyOurs: string;
+  /** The recovery panel is on this page for this reader: its quote says whether a retry is possible. */
+  remedyPanel: string;
+  /** A paused film this reader may not recover (the panel is for owners and admins only). */
+  remedyAskAdmin: string;
 }
+
+/**
+ * Whether the Live view offers recovery for this film: `offered` when it mounts the recovery panel for this reader, `admin_only` when
+ * the film is recoverable but the reader is not an owner or admin of its open workspace, null otherwise (not paused). Pointing a
+ * person at a panel they cannot see is a remedy with no way to act on it (rule 6).
+ */
+export type RecoveryOffer = "offered" | "admin_only" | null;
 
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 /**
  * The reasons whose cause is on our side (the server, its disk, storage, a switch, a render below its quality floor): starting the
- * project again would spend again and fail the same way, so the remedy is that there is nothing for the person to do. Every other
- * reason, a known content cause or a word this build does not know, is "start the project again" (S2's assembly-only re-run will
- * change that).
+ * project again would spend again and fail the same way. Where recovery is offered, its quote decides (film_assembly_retryable).
  */
 const OUR_SIDE = new Set(["assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded", "review_copy_missing", "review_copy_too_large"]);
 
@@ -131,9 +140,11 @@ const OUR_SIDE = new Set(["assembly_unavailable", "assembly_not_enabled", "disk_
  * contract names (docs/studio/NIGHTSHIFT_AI.md, "Where an assembly failure shows") gets its sentence, any other the generic line. The
  * remedy is text only (rule 3).
  */
-export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords): { text: string; remedy: string } {
+export function assemblyReasonText(reason: string | null, w: AssemblyReasonWords, recovery: RecoveryOffer = null): { text: string; remedy: string } {
   const known = reason !== null && has(w.reasons, reason) ? w.reasons[reason] : null;
-  return { text: known ?? w.generic, remedy: known !== null && OUR_SIDE.has(reason!) ? w.remedyOurs : w.remedyAgain };
+  const remedy = recovery === "offered" ? w.remedyPanel : recovery === "admin_only" ? w.remedyAskAdmin
+    : known !== null && OUR_SIDE.has(reason!) ? w.remedyOurs : w.remedyAgain;
+  return { text: known ?? w.generic, remedy };
 }
 
 export interface MasterWords {

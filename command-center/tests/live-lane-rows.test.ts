@@ -9,7 +9,9 @@ import type { FilmReading, LiveSegment } from "../lib/studio/liveGraph";
 import { liveLane, type LanePiece } from "../lib/studio/liveLane";
 import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
 import { fmt } from "../lib/i18n";
-import { studioLiveEn as c } from "../lib/i18n/studio-live/en";
+import { studioLiveEn, studioLiveEn as c } from "../lib/i18n/studio-live/en";
+import { studioLiveRu } from "../lib/i18n/studio-live/ru";
+import { studioLiveUz } from "../lib/i18n/studio-live/uz";
 import { S1, S2, filmJson, sceneJson } from "./films-fixtures";
 
 const C1 = "c1000000-0000-4000-8000-0000000000c1";
@@ -222,5 +224,18 @@ describe("assemblyReasonText", () => {
       expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyAgain });
     }
     expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyAgain });
+  });
+  it("points at the recovery panel only for a reader it is mounted for, and at an owner or admin for anyone else (rule 6)", () => {
+    for (const d of [studioLiveEn, studioLiveRu, studioLiveUz]) {
+      const w = d.lane.assembly;
+      for (const r of ["disk_low", "render_failed", "gpu_on_fire", null]) {
+        expect(assemblyReasonText(r, w, "offered").remedy).toBe(w.remedyPanel);
+        expect(assemblyReasonText(r, w, "admin_only").remedy).toBe(w.remedyAskAdmin);
+      }
+      // A film with no recovery on this page never hears about a panel.
+      expect(assemblyReasonText("render_failed", w, null).remedy).toBe(w.remedyAgain);
+      expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyOurs);
+      expect(new Set([w.remedyAgain, w.remedyOurs, w.remedyPanel, w.remedyAskAdmin]).size).toBe(4);
+    }
   });
 });

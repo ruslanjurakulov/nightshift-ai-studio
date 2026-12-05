@@ -137,6 +137,7 @@ export const aiChatUz: AiChatDictionary = {
     expand: "Nightshift AI panelini ochish",
     greeting: "Salom, {name}",
     greetingNoName: "Salom",
+    greetingSub: "Bugun nima yaratamiz?",
     starters: "Tahrirlash uchun namuna tanlang",
     productDemo: "Mahsulot namoyishi",
     productBrief: "[Mahsulot] qanday muammoni hal qilishini undan foydalanish jarayoni va natijasi orqali koʻrsating.",

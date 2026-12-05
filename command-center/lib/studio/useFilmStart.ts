@@ -99,6 +99,13 @@ export const START_REMEDIES: Readonly<Record<string, StartRemedy>> = {
   // 0236 (BR-SG-01): film_price refuses a scene that asks for its clip's own sound while the cut does not keep it yet. The person turns
   // the scene's sound option off; nothing is bought that the film would drop.
   clip_sound_not_kept: "fix_and_requote",
+  // 0264: a dialogue scene on a model that makes no sound (or without the priced sound option), ambience whose sound was not bought, a
+  // muted scene that buys sound. Only the person changes the scene or the model; nothing is bought that the film would not play.
+  dialogue_needs_sound: "fix_and_requote",
+  ambience_not_kept: "fix_and_requote",
+  sound_option_unused: "fix_and_requote",
+  // 0264 (rule 6): a sound option on a model whose sound is inside its one price; the person removes the option.
+  sound_option_not_offered: "fix_and_requote",
   // 0266: start_film could not confirm the visitor's country. The quote is still good: turn off a VPN or proxy, reload, try again.
   country_unverified: "retry",
   // 0266: a model of the project may not be used in the visitor's country. A project's models are chosen when the film is planned, and

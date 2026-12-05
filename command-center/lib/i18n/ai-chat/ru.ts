@@ -137,6 +137,7 @@ export const aiChatRu: AiChatDictionary = {
     expand: "Развернуть Nightshift AI",
     greeting: "Здравствуйте, {name}",
     greetingNoName: "Здравствуйте",
+    greetingSub: "Что создадим сегодня?",
     starters: "Начать с редактируемой идеи",
     productDemo: "Обзор продукта",
     productBrief: "Покажите, какую задачу решает [продукт], от первого использования до результата.",

@@ -1,0 +1,63 @@
+.credit-records {
+  container: credit-records / inline-size;
+  min-inline-size: 0;
+}
+
+.credit-record-list {
+  display: grid;
+}
+
+.credit-record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: .75rem 1.5rem;
+  padding-block: .875rem;
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.credit-record-row:first-child {
+  border-top: 0;
+}
+
+.credit-record-summary {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+}
+
+.credit-record-row dt {
+  color: var(--color-muted);
+  font-size: .75rem;
+}
+
+.credit-record-row dd {
+  margin: .125rem 0 0;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.credit-record-values {
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .625rem .875rem;
+}
+
+.credit-lot-expired {
+  color: var(--color-warn);
+}
+
+@container credit-records (max-width: 38rem) {
+  .credit-record-list {
+    gap: .75rem;
+  }
+
+  .credit-record-row,
+  .credit-record-row:first-child {
+    grid-template-columns: minmax(0, 1fr);
+    padding: .75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--ns-r-panel);
+  }
+}

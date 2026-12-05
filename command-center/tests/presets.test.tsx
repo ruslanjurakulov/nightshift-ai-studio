@@ -247,23 +247,35 @@ describe("PresetsGallery", () => {
 
   it("filters by kind with pressed chips and by search, and says so when nothing matches", () => {
     mount();
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: presetsEn.searchLabel });
     const voices = screen.getByRole("button", { name: presetsEn.kinds.voice });
     fireEvent.click(voices);
     expect(voices.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getAllByRole("link")).toHaveLength(STUDIO_VOICES.length);
 
     fireEvent.click(screen.getByRole("button", { name: presetsEn.kinds.all }));
-    fireEvent.change(screen.getByRole("searchbox", { name: presetsEn.searchLabel }), { target: { value: "shorts" } });
+    fireEvent.change(search, { target: { value: "shorts" } });
     const names = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label"));
     expect(names.some((n) => n?.includes("Shorts"))).toBe(true);
     expect(names.length).toBeLessThan(cardsFor("en").length);
 
-    fireEvent.change(screen.getByRole("searchbox", { name: presetsEn.searchLabel }), { target: { value: "zzzzqq" } });
+    fireEvent.change(search, { target: { value: "zzzzqq" } });
     expect(screen.queryAllByRole("link")).toHaveLength(0);
     const status = screen.getByRole("status");
     expect(within(status).getByText(presetsEn.noMatchTitle)).toBeTruthy();
-    fireEvent.click(within(status).getByRole("button", { name: presetsEn.clear }));
+    const clearEmpty = within(status).getByRole("button", { name: presetsEn.clear });
+    clearEmpty.focus();
+    fireEvent.click(clearEmpty);
     expect(screen.getAllByRole("link")).toHaveLength(cardsFor("en").length);
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("");
+
+    fireEvent.click(voices);
+    const clearFilter = screen.getByRole("button", { name: presetsEn.clear });
+    clearFilter.focus();
+    fireEvent.click(clearFilter);
+    expect(voices.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(search);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

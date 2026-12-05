@@ -16,7 +16,7 @@ import { useSlidingIndicator } from "@/components/ui/useSlidingIndicator";
  * person asked for reduced motion or the page has only just mounted.
  */
 export function revealCurrentTab(nav: HTMLElement, smooth: boolean, target?: HTMLElement | null) {
-  const tab = target ?? nav.querySelector<HTMLElement>('[aria-current="page"]');
+  const tab = target ?? nav.querySelector<HTMLElement>('[aria-current="page"], [aria-current="location"]');
   if (!tab) return;
   const n = nav.getBoundingClientRect();
   const r = tab.getBoundingClientRect();

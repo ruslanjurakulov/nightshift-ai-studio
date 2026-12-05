@@ -43,7 +43,7 @@ export function lengthSeconds(id: HomeLengthId): number {
  * `language` input). The label is the language's own name, in every locale.
  */
 export const HOME_LANGUAGES = [
-  { id: "uz", value: "Uzbek", label: "O'zbek" },
+  { id: "uz", value: "Uzbek", label: "Oʻzbek" },
   { id: "ru", value: "Russian", label: "Русский" },
   { id: "en", value: "English", label: "English" },
 ] as const;

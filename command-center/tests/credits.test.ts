@@ -195,6 +195,15 @@ describe("reading rows and forms", () => {
     expect(rows[0].amount).toBe(100);
   });
 
+  it("keeps unread transaction totals distinct from recorded zeros", () => {
+    const rows = coerceTransactions([
+      { id: 1, kind: "grant", amount: 100, balance_after: null, reserved_after: "invalid" },
+      { id: 2, kind: "capture", amount: -100, balance_after: "0", reserved_after: "0" },
+    ]);
+    expect(rows[0]).toMatchObject({ balanceAfter: null, reservedAfter: null });
+    expect(rows[1]).toMatchObject({ balanceAfter: 0, reservedAfter: 0 });
+  });
+
   it("grant amounts must be positive", () => {
     expect(parseGrantAmount("12,345")).toBe(12.35);
     expect(parseGrantAmount("0")).toBeNull();

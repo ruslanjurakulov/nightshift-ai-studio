@@ -54,7 +54,8 @@ FOLD = "md5(regexp_replace(prosrc, '[[:space:]]+', ' ', 'g'))"
 LIVE = {
     "public.start_film(uuid, text, text)": ("37d467f86ed6350598144c4252568e1f", "0215_film_archive_resume.sql"),
     "public.start_film_resume(uuid, text, text)": ("9f1444b6d34991c9964a0200986a43bb", "0215_film_archive_resume.sql"),
-    "public.film_take_job(uuid, text)": ("8a28484a7992a4aa2195d78878f3b399", "0198_film_studio_org_switch.sql"),
+    # 0264 replaced 0198's film_take_job (8a28484a7992a4aa2195d78878f3b399) and is live: read again on 2026-12-05.
+    "public.film_take_job(uuid, text)": ("0ed3dd0349a56bb0cd585e53c3e3953a", "0264_film_scene_dialogue.sql"),
     "public.film_fail_locked(uuid, text, text, text, numeric)": ("0676b7e0f3e3549348044a8915a246cc", "0198_film_studio_org_switch.sql"),
     "public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)": ("04d4ac338fbce93ceec279aac3fce89d",
                                                                          "0226_org_spender_everywhere.sql"),
@@ -651,7 +652,7 @@ def _bodies_of(path, names):
 
 NAMES = ("start_film", "start_film_resume", "film_take_job", "start_workflow_run", "creative_jobs_geo_gate", "workflow_advance_locked")
 SOURCES = {"start_film": "0215_film_archive_resume.sql", "start_film_resume": "0215_film_archive_resume.sql",
-           "film_take_job": "0198_film_studio_org_switch.sql", "start_workflow_run": "0226_org_spender_everywhere.sql",
+           "film_take_job": "0264_film_scene_dialogue.sql", "start_workflow_run": "0226_org_spender_everywhere.sql",
            "creative_jobs_geo_gate": "0230_geo_gate_allow_list.sql", "workflow_advance_locked": "0231_cancel_audit.sql"}
 
 
@@ -823,21 +824,20 @@ def test_drift_guard_names_a_missing_constraint_of_creative_geo_carry(db, drop):
         c.rollback()
 
 
-def test_applied_statement_by_statement_it_refuses_first():
-    """DB-review M1, BR-0266R2-1: the file marks its own transaction id first and its first check asks for that mark, so an apply
-    that is not one transaction is refused before anything is created (whatever lock_timeout the session already had)."""
+def test_every_check_comes_first_and_nothing_asks_for_one_transaction():
+    """The Supabase integration applies a merged file statement by statement (0264 went in as 36 statements). So 0266 asks for no
+    transaction-id mark (a statement-by-statement apply would lose it and be refused), and every check is in its first DO block,
+    before anything is created or replaced: the role, the replaced bodies' md5s, the relied-on bodies, the two tables' shape and
+    inheritance. begin;/commit; wrap the file only for plain psql -f (BR-0266R3-1)."""
     text = MIGRATION.read_text(encoding="utf-8")
-    # BR-0266R3-1: the mark comes before the file's own begin (so psql -f's autocommit loses it and the begin's block aborts), and
-    # the file ends with its commit (a ROLLBACK after the refusal).
-    assert text.index("select set_config('nightshift.apply_0266', txid_current()::text, true);") \
-        < text.index("\nbegin;\n") \
-        < text.index("set local lock_timeout = '5s';") \
-        < text.index("if current_setting('nightshift.apply_0266', true) is distinct from txid_current()::text then") \
-        < text.index("create table if not exists") \
-        < text.index("\ncommit;\n")
-    assert text.count("\nbegin;\n") == 1 and text.count("\ncommit;\n") == 1
-    assert "current_setting('lock_timeout')" not in text, "lock_timeout's value is not a one-transaction check (BR-0266R2-1)"
-    assert "apply 0266 as one transaction" in text
+    assert "nightshift.apply_0266" not in text and "current_setting('lock_timeout')" not in text
+    stmts = [re.sub(r"--[^\n]*", "", x).strip() for x in sec_db.split_sql(text)]
+    assert stmts[:3] == ["begin;", "set local lock_timeout = '5s';", stmts[2]] and stmts[2].startswith("do $$")
+    assert stmts[-1] == "commit;"
+    first = stmts[2]
+    for needle in ("current_user <> 'postgres'", "0266 needs 0264", "h <> all (array[r.was, r.now_])", "pg_inherits",
+                   "creative_geo_carry_marks_one", "bb7c09fade56559b257d0ddb606d043d", "6cb8abcd7ab3dff8fb2a4ce33afa58d6"):
+        assert needle in first, needle
 
 
 def test_the_rollback_run_statement_by_statement_refuses_first():

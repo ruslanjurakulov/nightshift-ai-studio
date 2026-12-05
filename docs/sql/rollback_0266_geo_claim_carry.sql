@@ -2,7 +2,7 @@
 -- out again. OWNER-APPLY: paste into the Supabase SQL editor, as one transaction. Nothing in the app runs it. Idempotent: a second run
 -- finds the earlier bodies, writes them again and drops nothing that is there.
 --
--- WHAT COMES BACK: 0230's creative_jobs_geo_gate, 0215's start_film and start_film_resume, 0198's film_take_job, 0226's
+-- WHAT COMES BACK: 0230's creative_jobs_geo_gate, 0215's start_film and start_film_resume, 0264's film_take_job (0264 replaced 0198's and is live), 0226's
 --   start_workflow_run and 0231's workflow_advance_locked, verbatim, with their grants. A film take or a later workflow step on a model with a country list is then
 --   refused country_unverified again, and a start no longer refuses by country.
 -- WHAT GOES: the pg_cron job nightshift-geo-carry-prune (where pg_cron exists), creative_geo_carry_prune, creative_geo_refusal,
@@ -33,7 +33,7 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', 'c74f5b0b9801a28bd12880daf9aee0a2', '4aa8012b7eca6329a0030396bcce92c6', '0215'),
       ('public.start_film_resume(uuid, text, text)', '192f2cb98924afcc3e99eed13b9536a8', '4c8892ce1e05a8a547697138c603c118', '0215'),
-      ('public.film_take_job(uuid, text)', 'aa1cd7aab6c3fda7f1934cdc887a4088', '19a8f09549092d04cdf7af1de227f209', '0198'),
+      ('public.film_take_job(uuid, text)', 'b5765e5184e52b4fac52435f9b8eaa55', '14e7f926fe36b5c7d045aeef96f0aae4', '0264'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '5004bc19dba5249a2573f4dc0fea1980', 'b0a9e7fbe96d4ce89ad98698e75ff001', '0226'),
       ('public.creative_jobs_geo_gate()', 'a4d68e0720ab3e96f21e9b3728abc30b', '6a7b6f2b075c4775ee83808932f88bd0', '0230'),
       ('public.workflow_advance_locked(uuid, boolean)', 'af70c655de95d13892c4ee596ede7eaf', '3cec4b16b221a2a43e354ae49ed61ea9', '0231')) v(sig, now_, was, src) loop
@@ -624,7 +624,8 @@ begin
     return jsonb_build_object('ok', true, 'replayed', true, 'job_id', j.id, 'job_status', j.status, 'capability', j.capability,
                               'params', j.params, 'provider_task_id', j.provider_task_id,
                               'submit_started', j.submit_started_at is not null, 'job_worker', j.worker_id,
-                              'inputs', public.film_take_inputs(t), 'narration', narr);
+                              'inputs', public.film_take_inputs(t), 'narration', narr,
+                              'style_refs', f.ref_snapshot -> 'style');  -- 0264: the kit's and @characters' pictures it was queued with
   end if;
   -- Switched off: no new job, so no new paid provider call (the same rule film_begin_take holds).
   if not public.film_studio_on_for(t.org_id) then
@@ -640,6 +641,16 @@ begin
         'detail', 'this key-frame model edits a picture and the scene names none to edit; choose a model that makes a picture from words');
     end if;
     cap := 't2i';
+    -- 0264: a film queued since 0264 sends the pictures it was queued with (films.ref_snapshot, the films_ref_snapshot trigger), so a
+    -- character given a picture after Start does not change the running film; they are still asked to be live, below.
+    if f.ref_snapshot is not null then  -- 0264
+      if not coalesce(f.ref_snapshot -> 'scenes' ? t.scene_id::text, false) then  -- 0264
+        return jsonb_build_object('ok', false, 'reason', 'input_missing',  -- 0264
+                                  'detail', 'the reference pictures this scene was started with are not recorded; once the film has stopped, start it again or resume it, which prices and records them again');  -- 0264
+      end if;  -- 0264
+      select coalesce(array_agg(x.v::uuid order by x.o), '{}') into rfs  -- 0264
+        from jsonb_array_elements_text(f.ref_snapshot -> 'scenes' -> t.scene_id::text) with ordinality x(v, o);  -- 0264
+    else  -- 0264: queued before 0264, so no snapshot: read now, as 0198 did (the film's history, not a quieter way to send something else)
     select coalesce(array_agg(x.id order by x.o1, x.o2, x.o3), '{}') into rfs from (
       select r.asset_id as id, (r.scene_id is not null)::int as o1, r.position as o2, 0 as o3
         from public.film_refs r where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.asset_id is not null
@@ -647,6 +658,7 @@ begin
       select cr.asset_id, (r.scene_id is not null)::int, r.position, cr.position
         from public.film_refs r join public.character_references cr on cr.character_id = r.character_id and cr.org_id = r.org_id
        where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.character_id is not null) x;
+    end if;  -- 0264
     if cardinality(rfs) > 16 or exists (select 1 from unnest(rfs) r(id) where not public.film_asset_live(t.org_id, r.id, 'image')) then
       return jsonb_build_object('ok', false, 'reason', 'input_missing',
                                 'detail', 'a reference picture of this scene is gone or there are more than 16; edit the references');
@@ -733,9 +745,16 @@ begin
          parent_take_id = coalesce(parent, parent_take_id), prompt_final = left(jp ->> 'prompt', 8000), updated_at = now()
    where id = t.id
   returning * into t;
+  -- 0264: a spoken scene's clip is sent its lines with the visual prompt (the worker's film_orchestrator.clip_prompt), so the  -- 0264
+  -- clip records that prompt, not the visual prompt alone (rule 5); a clip only, as the worker (it refuses a spoken extend).  -- 0264
+  if t.kind = 'clip' and sc.sound_role = 'dialogue' then  -- 0264
+    update public.film_takes set prompt_final = left(public.film_clip_prompt(sc.visual_prompt, sc.dialogue), 8000)  -- 0264
+     where id = t.id returning * into t;  -- 0264
+  end if;  -- 0264
   return jsonb_build_object('ok', true, 'replayed', false, 'job_id', j.id, 'job_status', j.status, 'capability', cap,
                             'params', jp, 'provider_task_id', null, 'submit_started', false, 'job_worker', j.worker_id,
-                            'inputs', public.film_take_inputs(t), 'narration', narr);
+                            'inputs', public.film_take_inputs(t), 'narration', narr,
+                              'style_refs', f.ref_snapshot -> 'style');  -- 0264: the kit's and @characters' pictures it was queued with
 end
 $$;
 
@@ -1131,7 +1150,7 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', '4aa8012b7eca6329a0030396bcce92c6'),
       ('public.start_film_resume(uuid, text, text)', '4c8892ce1e05a8a547697138c603c118'),
-      ('public.film_take_job(uuid, text)', '19a8f09549092d04cdf7af1de227f209'),
+      ('public.film_take_job(uuid, text)', '14e7f926fe36b5c7d045aeef96f0aae4'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'b0a9e7fbe96d4ce89ad98698e75ff001'),
       ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0'),
       ('public.workflow_advance_locked(uuid, boolean)', '3cec4b16b221a2a43e354ae49ed61ea9')) v(sig, want) loop

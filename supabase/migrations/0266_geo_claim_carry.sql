@@ -18,7 +18,8 @@
 --   * The live bodies, read 2026-11-28 05:24Z (md5 of prosrc, white space folded), each produced by the file named here (traced by
 --     applying the chain one file at a time in the lab, tests/security/test_sec_geo_claim_carry_0266.py pins it):
 --     start_film 37d467f86ed6350598144c4252568e1f and start_film_resume 9f1444b6d34991c9964a0200986a43bb (0215), film_take_job
---     8a28484a7992a4aa2195d78878f3b399 and film_fail_locked 0676b7e0f3e3549348044a8915a246cc (0198), start_workflow_run
+--     0ed3dd0349a56bb0cd585e53c3e3953a (0264, live since; it was 0198's 8a28484a7992a4aa2195d78878f3b399) and film_fail_locked
+--     0676b7e0f3e3549348044a8915a246cc (0198), start_workflow_run
 --     04d4ac338fbce93ceec279aac3fce89d (0226), workflow_advance_locked 37fda6dc6caf182483f10314d166579c and create_creative_job
 --     88c83aa87050731c96ce8a0a5bb28b0a (0231), creative_jobs_geo_gate 6d28388da6b6b927b0da500524fe0325 (0230), geo_claim_country
 --     add85b6752c03be6882a59a0ff8017ba (0208).
@@ -51,7 +52,7 @@
 --     country is recorded right after it is written.
 --   start_workflow_run (0226's body)   reads the claim once after the adult gate, asks every step's model, and RAISES the refusal
 --     (NS400, the step named) before the account is read or anything held; the run's country is recorded right after it is written.
---   film_take_job (0198's body)        marks the take (creative_geo_carry_marks) around its one insert.
+--   film_take_job (0264's body)        marks the take (creative_geo_carry_marks) around its one insert.
 --   workflow_advance_locked (0231's body)  marks the step (creative_geo_carry_marks) around its one create_creative_job call.
 --   creative_geo_carry_prune()          NEW, internal: deletes a recorded country 30 days after its film segment settled (settled or
 --     released, by settled_at) or its workflow run ended (completed, failed or cancelled, by finished_at), or 30 days after its carry
@@ -73,8 +74,9 @@
 --                            folded only: 37d467f86ed6350598144c4252568e1f -> 629fb84cdf679ccccca10c7e4fc5f7ce
 --   start_film_resume        4c8892ce1e05a8a547697138c603c118 (0215) -> 192f2cb98924afcc3e99eed13b9536a8
 --                            folded only: 9f1444b6d34991c9964a0200986a43bb -> b8d643e3711d843ed6db2fd503ea6a92
---   film_take_job            19a8f09549092d04cdf7af1de227f209 (0198) -> aa1cd7aab6c3fda7f1934cdc887a4088
---                            folded only: 8a28484a7992a4aa2195d78878f3b399 -> 9ff5538ddccfdeaef1f7eafed5a2adc5
+--   film_take_job            14e7f926fe36b5c7d045aeef96f0aae4 (0264) -> b5765e5184e52b4fac52435f9b8eaa55
+--                            folded only: 0ed3dd0349a56bb0cd585e53c3e3953a -> 203638ecbe606c22382fb444792c4a1b
+--                            (0264's body with 0266's carry hunk: 0264 replaced 0198's film_take_job and is live; 0266 needs it)
 --   start_workflow_run       b0a9e7fbe96d4ce89ad98698e75ff001 (0226) -> 5004bc19dba5249a2573f4dc0fea1980
 --                            folded only: 04d4ac338fbce93ceec279aac3fce89d -> a365c34a0808569b6326f850503b3c12
 --   creative_jobs_geo_gate   6a7b6f2b075c4775ee83808932f88bd0 (0230) -> a4d68e0720ab3e96f21e9b3728abc30b
@@ -84,7 +86,7 @@
 --   geo_claim_country() is checked to be 0208's body (6cb8abcd7ab3dff8fb2a4ce33afa58d6, folded add85b6752c03be6882a59a0ff8017ba).
 -- REPLAY. This file replays onto itself (each body is asked on its own: a database on which one earlier file was replayed takes this
 --   file again). Re-running 0215, 0226, 0230, 0231 or 0238 after it FAILS LOUDLY (their guards refuse these bodies, or 0230's
---   gate): take this file out first. Re-running 0198 or 0073 after it SILENTLY puts the older film_take_job or start_workflow_run back (neither guards it), and
+--   gate): take this file out first. Re-running 0198 (or 0264, whose guard takes this file's film_take_job as neither its own nor 0198's: it refuses) or 0073 after it SILENTLY puts the older film_take_job or start_workflow_run back (neither guards it), and
 --   re-running 0208 silently puts 0208's gate back: apply 0230 and this file again after. Each such state fails closed (a take or a
 --   step is refused country_unverified, as before this file). rollback_0215, rollback_0226, rollback_0230 and rollback_0231 refuse
 --   while this file's bodies are live; rollback_0171 and rollback_0073 cannot drop a table creative_geo_carry references: take this file out first.
@@ -95,24 +97,25 @@
 --   with nothing held (fails closed; accepted as a known gap until that route exists).
 --
 -- NUMBER. 0266, assigned by Atlas to stream S10 (written as 0244; Breach's finding ids BR0244-1 to -4 keep that number). Needs 0036,
---   0073, 0198, 0208, 0215, 0226, 0230, 0231. Independent of 0235, 0236 and 0239 (none of them replaces these bodies), of 0246 to
+--   0073, 0198, 0208, 0215, 0226, 0230, 0231 and 0264 (film_take_job is 0264's body). Independent of 0235, 0236 and 0239 (none of them replaces these bodies), of 0246 to
 --   0261 (none names them) and of S10's creative_price PR.
 -- Rollback: docs/sql/rollback_0266_geo_claim_carry.sql (owner-applied): the six earlier bodies back verbatim, the four functions and
 --   both tables dropped, the pg_cron job unscheduled.
 --
 -- NO BACKSLASH in this file or its rollback (an apply tool can rewrite escape sequences).
 --
--- APPLY AS ONE TRANSACTION (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1), AS postgres
---   (the owner of every function and table here; the end state refuses any other owner). Applied statement by statement, the
---   first check refuses: it asks for a mark this file sets for its own transaction id just above it, which an autocommit apply has
---   already lost when the check runs (BR-0266R2-1: a check of lock_timeout alone was passed by a session that already had 5s).
---   The mark is set BEFORE the file's own `begin;` (BR-0266R3-1): in the SQL editor, apply_migration or psql --single-transaction
---   the statements before a BEGIN belong to the same transaction, so the mark holds; under `psql -f` with its defaults (autocommit,
---   ON_ERROR_STOP off) the mark is committed away on its own, the guard inside the `begin;` refuses, every later statement fails
---   in the aborted transaction and the closing `commit;` is a ROLLBACK: nothing of the file takes effect. A tool that already holds
---   a transaction only warns at the `begin;`.
+-- APPLY, AS postgres (the owner of every function and table here; the first check refuses any other role). SAFE STATEMENT BY STATEMENT:
+--   the Supabase integration applies a merged file as separate statements with no transaction around them (it did so for 0264), so
+--   this file does not depend on one. Every check is in the first DO block below, which raises before anything is created or
+--   replaced: the md5 of each body it replaces (each must be the earlier body or this file's own), the two bodies it relies on, the
+--   two tables (kind, typed columns, constraints, rules, triggers, policies, inheritance) and the role. Everything after it is
+--   idempotent (create if not exists, drop-and-create, create or replace, unschedule-then-schedule), so an apply that stops halfway
+--   is completed by running the file again, and each body is asked on its own, so a half-applied database passes the first check.
+--   The file is also wrapped in begin; ... commit;, which makes a plain `psql -f` one transaction (BR-0266R3-1: a refused check rolls
+--   back the rest); nothing relies on it, and an apply tool that runs each statement on its own only sees a warning there. Earlier
+--   drafts asked for a transaction-id mark set above the first check (BR-0266R2-1); a statement-by-statement apply loses that mark
+--   and was refused, so the mark is gone.
 
-select set_config('nightshift.apply_0266', txid_current()::text, true);
 begin;
 set local lock_timeout = '5s';
 
@@ -122,11 +125,15 @@ declare
   h text;
   miss text;
 begin
-  -- One transaction (the SQL editor, apply_migration, psql --single-transaction): the mark above holds only inside the transaction
-  -- that set it, and a file applied statement by statement could leave half of it. Keyed by txid_current(), not by lock_timeout's
-  -- value, which a session, a role or PGOPTIONS may already hold (BR-0266R2-1).
-  if current_setting('nightshift.apply_0266', true) is distinct from txid_current()::text then
-    raise exception 'apply 0266 as one transaction (the Supabase SQL editor, apply_migration, or psql --single-transaction -v ON_ERROR_STOP=1)';
+  -- As postgres: the end state asks every object here to be owned by postgres, and that must refuse before anything is made, not
+  -- after (an apply by another role would otherwise leave every object created and the file refused at its end).
+  if current_user <> 'postgres' then
+    raise exception '0266 must be applied as postgres (it is %): the owner of every function and table it makes', current_user;
+  end if;
+  -- film_take_job is replaced on 0264's body (0264 replaced 0198's; it is live): a database still on 0198's is told so by name.
+  if (select md5(regexp_replace(regexp_replace(p.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))
+        from pg_proc p where p.oid = to_regprocedure('public.film_take_job(uuid, text)')) = '19a8f09549092d04cdf7af1de227f209' then
+    raise exception '0266 needs 0264 (film_take_job is still 0198''s body): apply 0264_film_scene_dialogue.sql first';
   end if;
   if to_regprocedure('public.geo_claim_country()') is null or to_regprocedure('public.creative_jobs_geo_gate()') is null
      or to_regprocedure('public.creative_refuse(text, text, text)') is null then
@@ -156,7 +163,7 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', '4aa8012b7eca6329a0030396bcce92c6', 'c74f5b0b9801a28bd12880daf9aee0a2', '0215'),
       ('public.start_film_resume(uuid, text, text)', '4c8892ce1e05a8a547697138c603c118', '192f2cb98924afcc3e99eed13b9536a8', '0215'),
-      ('public.film_take_job(uuid, text)', '19a8f09549092d04cdf7af1de227f209', 'aa1cd7aab6c3fda7f1934cdc887a4088', '0198'),
+      ('public.film_take_job(uuid, text)', '14e7f926fe36b5c7d045aeef96f0aae4', 'b5765e5184e52b4fac52435f9b8eaa55', '0264'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', 'b0a9e7fbe96d4ce89ad98698e75ff001', '5004bc19dba5249a2573f4dc0fea1980', '0226'),
       ('public.creative_jobs_geo_gate()', '6a7b6f2b075c4775ee83808932f88bd0', 'a4d68e0720ab3e96f21e9b3728abc30b', '0230'),
       ('public.workflow_advance_locked(uuid, boolean)', '3cec4b16b221a2a43e354ae49ed61ea9', 'af70c655de95d13892c4ee596ede7eaf', '0231')) v(sig, was, now_, src) loop
@@ -432,7 +439,7 @@ $$;
 revoke all on function public.creative_jobs_geo_gate() from public, anon, authenticated, service_role;
 
 -- ───────────────────────────────────────────────────────────────────────────
--- 4. The film starts (0215's bodies, marked 0266 hunks) and the take's job (0198's body, one marked hunk)
+-- 4. The film starts (0215's bodies, marked 0266 hunks) and the take's job (0264's body, one marked hunk)
 -- ───────────────────────────────────────────────────────────────────────────
 
 create or replace function public.start_film(p_film uuid, p_quote_id text, p_idempotency_key text) returns jsonb
@@ -1006,7 +1013,8 @@ begin
     return jsonb_build_object('ok', true, 'replayed', true, 'job_id', j.id, 'job_status', j.status, 'capability', j.capability,
                               'params', j.params, 'provider_task_id', j.provider_task_id,
                               'submit_started', j.submit_started_at is not null, 'job_worker', j.worker_id,
-                              'inputs', public.film_take_inputs(t), 'narration', narr);
+                              'inputs', public.film_take_inputs(t), 'narration', narr,
+                              'style_refs', f.ref_snapshot -> 'style');  -- 0264: the kit's and @characters' pictures it was queued with
   end if;
   -- Switched off: no new job, so no new paid provider call (the same rule film_begin_take holds).
   if not public.film_studio_on_for(t.org_id) then
@@ -1022,6 +1030,16 @@ begin
         'detail', 'this key-frame model edits a picture and the scene names none to edit; choose a model that makes a picture from words');
     end if;
     cap := 't2i';
+    -- 0264: a film queued since 0264 sends the pictures it was queued with (films.ref_snapshot, the films_ref_snapshot trigger), so a
+    -- character given a picture after Start does not change the running film; they are still asked to be live, below.
+    if f.ref_snapshot is not null then  -- 0264
+      if not coalesce(f.ref_snapshot -> 'scenes' ? t.scene_id::text, false) then  -- 0264
+        return jsonb_build_object('ok', false, 'reason', 'input_missing',  -- 0264
+                                  'detail', 'the reference pictures this scene was started with are not recorded; once the film has stopped, start it again or resume it, which prices and records them again');  -- 0264
+      end if;  -- 0264
+      select coalesce(array_agg(x.v::uuid order by x.o), '{}') into rfs  -- 0264
+        from jsonb_array_elements_text(f.ref_snapshot -> 'scenes' -> t.scene_id::text) with ordinality x(v, o);  -- 0264
+    else  -- 0264: queued before 0264, so no snapshot: read now, as 0198 did (the film's history, not a quieter way to send something else)
     select coalesce(array_agg(x.id order by x.o1, x.o2, x.o3), '{}') into rfs from (
       select r.asset_id as id, (r.scene_id is not null)::int as o1, r.position as o2, 0 as o3
         from public.film_refs r where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.asset_id is not null
@@ -1029,6 +1047,7 @@ begin
       select cr.asset_id, (r.scene_id is not null)::int, r.position, cr.position
         from public.film_refs r join public.character_references cr on cr.character_id = r.character_id and cr.org_id = r.org_id
        where r.film_id = t.film_id and (r.scene_id is null or r.scene_id = t.scene_id) and r.character_id is not null) x;
+    end if;  -- 0264
     if cardinality(rfs) > 16 or exists (select 1 from unnest(rfs) r(id) where not public.film_asset_live(t.org_id, r.id, 'image')) then
       return jsonb_build_object('ok', false, 'reason', 'input_missing',
                                 'detail', 'a reference picture of this scene is gone or there are more than 16; edit the references');
@@ -1120,9 +1139,16 @@ begin
          parent_take_id = coalesce(parent, parent_take_id), prompt_final = left(jp ->> 'prompt', 8000), updated_at = now()
    where id = t.id
   returning * into t;
+  -- 0264: a spoken scene's clip is sent its lines with the visual prompt (the worker's film_orchestrator.clip_prompt), so the  -- 0264
+  -- clip records that prompt, not the visual prompt alone (rule 5); a clip only, as the worker (it refuses a spoken extend).  -- 0264
+  if t.kind = 'clip' and sc.sound_role = 'dialogue' then  -- 0264
+    update public.film_takes set prompt_final = left(public.film_clip_prompt(sc.visual_prompt, sc.dialogue), 8000)  -- 0264
+     where id = t.id returning * into t;  -- 0264
+  end if;  -- 0264
   return jsonb_build_object('ok', true, 'replayed', false, 'job_id', j.id, 'job_status', j.status, 'capability', cap,
                             'params', jp, 'provider_task_id', null, 'submit_started', false, 'job_worker', j.worker_id,
-                            'inputs', public.film_take_inputs(t), 'narration', narr);
+                            'inputs', public.film_take_inputs(t), 'narration', narr,
+                              'style_refs', f.ref_snapshot -> 'style');  -- 0264: the kit's and @characters' pictures it was queued with
 end
 $$;
 
@@ -1591,7 +1617,7 @@ begin
   for r in select * from (values
       ('public.start_film(uuid, text, text)', 'c74f5b0b9801a28bd12880daf9aee0a2', 'authenticated'),
       ('public.start_film_resume(uuid, text, text)', '192f2cb98924afcc3e99eed13b9536a8', 'authenticated'),
-      ('public.film_take_job(uuid, text)', 'aa1cd7aab6c3fda7f1934cdc887a4088', 'service_role'),
+      ('public.film_take_job(uuid, text)', 'b5765e5184e52b4fac52435f9b8eaa55', 'service_role'),
       ('public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)', '5004bc19dba5249a2573f4dc0fea1980', 'authenticated'),
       ('public.creative_jobs_geo_gate()', 'a4d68e0720ab3e96f21e9b3728abc30b', null),
       ('public.workflow_advance_locked(uuid, boolean)', 'af70c655de95d13892c4ee596ede7eaf', null),
@@ -1704,7 +1730,7 @@ commit;
 --   select
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_film(uuid, text, text)'::regprocedure) = 'c74f5b0b9801a28bd12880daf9aee0a2' as start_film_0266,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_film_resume(uuid, text, text)'::regprocedure) = '192f2cb98924afcc3e99eed13b9536a8' as start_film_resume_0266,
---     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure) = 'aa1cd7aab6c3fda7f1934cdc887a4088' as film_take_job_0266,
+--     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.film_take_job(uuid, text)'::regprocedure) = 'b5765e5184e52b4fac52435f9b8eaa55' as film_take_job_0266,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.start_workflow_run(uuid, uuid, integer, jsonb, numeric)'::regprocedure) = '5004bc19dba5249a2573f4dc0fea1980' as start_workflow_run_0266,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.creative_jobs_geo_gate()'::regprocedure) = 'a4d68e0720ab3e96f21e9b3728abc30b' as creative_jobs_geo_gate_0266,
 --     (select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g')) from pg_proc where oid = 'public.workflow_advance_locked(uuid, boolean)'::regprocedure) = 'af70c655de95d13892c4ee596ede7eaf' as workflow_advance_locked_0266,

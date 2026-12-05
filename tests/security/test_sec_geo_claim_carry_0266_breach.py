@@ -112,16 +112,14 @@ def _statement_by_statement(db, block: str, refusal: str) -> dict:
     return passed
 
 
-def test_br0266_r2_1_the_one_transaction_guard_is_fooled_by_a_session_lock_timeout_of_5s(db):
-    """LOW (apply safety). The guard was `set local lock_timeout = '5s'` then `current_setting('lock_timeout') <> '5s'` -> raise.
-    Applied statement by statement (psql -f without --single-transaction, autocommit), SET LOCAL is only a WARNING and changes
-    nothing, so the check read the SESSION value: a session, role or PGOPTIONS that already set lock_timeout = '5s' (a common
-    migration setting) passed the guard and the file applied piecemeal, one commit per statement. Expected: the guard refuses any
-    apply that is not one transaction, whatever the session's settings."""
-    passed = _statement_by_statement(db, _first_do(sec_db.MIGRATION_0266.read_text(encoding="utf-8"), "0266"),
-                                     "apply 0266 as one transaction")
-    assert passed[None] is False, "control: with no preset the guard must refuse a statement-by-statement apply"
-    assert passed["5s"] is False, "the one-transaction guard passed an autocommit apply because the session already had lock_timeout=5s"
+def test_br0266_r2_1_superseded_the_first_check_takes_a_statement_by_statement_apply(db):
+    """BR-0266R2-1 asked the first check to refuse any apply that is not one transaction (a lock_timeout of 5s set by the session
+    passed the old check). The Supabase integration applies a merged file as separate statements (0264 went in as 36), so that
+    refusal would have blocked the live apply: the file is now safe statement by statement instead (every check first, the rest
+    idempotent: test_0266_applied_as_separate_statements_*), and its first check passes on an autocommit connection whatever the
+    session's lock_timeout. (The rollback, applied by hand in the SQL editor, keeps its one-transaction mark: the test below.)"""
+    passed = _statement_by_statement(db, _first_do(sec_db.MIGRATION_0266.read_text(encoding="utf-8"), "0266"), "0266")
+    assert passed == {None: True, "5s": True}, passed
 
 
 def test_br0266_r2_1_the_rollback_refuses_a_statement_by_statement_run_too(db):
@@ -237,30 +235,43 @@ def _as_member(c, uid, step_key=None):
     c.execute("set local role authenticated")
 
 
-def test_br0266_r3_1_psql_f_with_its_defaults_applies_the_whole_file_past_the_refused_guard(db):
-    """LOW (apply safety). `psql -f 0266_geo_claim_carry.sql` with psql's defaults (autocommit, ON_ERROR_STOP off) is the most
-    common way to apply a file "statement by statement". The one-transaction guard does refuse there (ERROR: apply 0266 as one
-    transaction), but psql prints it and goes on: every later statement commits on its own, the end state passes (its checks are
-    all true by then), psql exits 0, and 0266's gate is live. The drift guard's md5 checks in the same refused block are skipped
-    too. Expected: an apply that is not one transaction leaves 0266's bodies out (nothing after the refusal takes effect)."""
+def _psql_f(db):
+    return subprocess.run(["psql", "-X", db.dsn, "-f", str(sec_db.MIGRATION_0266)], capture_output=True, text=True)
+
+
+def test_br0266_r3_1_psql_f_with_its_defaults_applies_nothing_past_a_refused_check(db):
+    """LOW (apply safety). `psql -f` with psql's defaults (autocommit, ON_ERROR_STOP off) printed the first check's refusal and went
+    on: every later statement committed on its own and 0266's gate was live. The file is wrapped in begin; ... commit;, so under
+    plain psql -f a refused check aborts the block, every later statement fails and commit; is a ROLLBACK. Here the check refuses
+    a lookalike marks table: afterwards the gate is the earlier one and creative_geo_carry was never made."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())
+        c.execute("create table public.creative_geo_carry_marks (txid numeric, film_take_id uuid, workflow_run_id uuid, step_index bigint)")
         c.commit()
         before = _gate_md5(c)
     try:
-        out = subprocess.run(["psql", "-X", db.dsn, "-f", str(sec_db.MIGRATION_0266)], capture_output=True, text=True)
-        assert "apply 0266 as one transaction" in out.stderr, out.stderr[-800:]
+        out = _psql_f(db)
+        assert "creative_geo_carry_marks that is not this file's" in out.stderr, out.stderr[-800:]
         with psycopg.connect(db.dsn, autocommit=True) as c:
             after = _gate_md5(c)
             table = c.execute("select to_regclass('public.creative_geo_carry') is not null").fetchone()[0]
     finally:
         with psycopg.connect(db.dsn, autocommit=False) as c:
-            c.execute(sec_db.rollback_0266_body())
+            c.execute("drop table if exists public.creative_geo_carry_marks")
             c.execute(sec_db.migration_0266_body())
             c.commit()
-    assert (after, table) == (before, False), (
-        f"psql -f (defaults) printed the guard's refusal and applied the rest anyway: exit {out.returncode}, "
-        f"gate {before} -> {after}, creative_geo_carry created: {table}")
+    assert (after, table) == (before, False), f"psql -f applied past the refused check: gate {before} -> {after}, table made: {table}"
+
+
+def test_br0266_r3_1_psql_f_with_its_defaults_applies_the_whole_file_where_the_checks_pass(db):
+    """Control: with nothing to refuse, plain psql -f applies all of it (one transaction, by the file's own begin/commit)."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())
+        c.commit()
+    out = _psql_f(db)
+    assert "ERROR" not in out.stderr, out.stderr[-800:]
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        assert _gate_md5(c) == dict((g, n) for g, _w, n in sec_db.BODIES_0266)["public.creative_jobs_geo_gate()"]
 
 
 def test_br0266_r3_2_a_lookalike_marks_table_with_an_inheritance_child_reopens_br0244_2(db):
@@ -464,3 +475,91 @@ def test_br0266_held_main_film_functions_make_no_creative_job_and_only_two_write
         assert not re.search(r"insert\s+into\s+public\.creative_jobs|create_creative_job|creative_geo_carry", src, re.I), name
     writers = {r[0] for r in db.su("select p.proname from pg_proc p where p.prosrc ilike '%%creative_geo_carry_marks%%'")}
     assert writers == {"film_take_job", "workflow_advance_locked", "creative_geo_carried"}, writers
+
+
+# ── the Supabase integration's apply: separate statements, no transaction around them ──────────────
+
+def _core(stmt: str) -> str:
+    return re.sub(r"--[^\n]*", "", stmt).strip().lower()
+
+
+def _integration_apply(db, text: str) -> list[str]:
+    """0266 the way the Supabase integration applies a merged file (it applied 0264 as 36 statements): each statement sent on its own
+    on an autocommit connection, the file's own begin; and commit; not honoured (dropped), stopping at the first error, which is
+    returned with the statements that had run."""
+    ran: list[str] = []
+    with psycopg.connect(db.dsn, autocommit=True) as c:
+        for stmt in sec_db.split_sql(text):
+            if _core(stmt) in ("begin;", "commit;"):
+                continue
+            try:
+                c.execute(stmt)
+            except psycopg.Error as e:
+                return ran + [f"ERROR: {e}"]
+            ran.append(stmt)
+    return ran
+
+
+def _end_state(c) -> dict:
+    return {sig: c.execute("select md5(regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), "
+                           "'[[:space:]]+', ' ', 'g')) from pg_proc where oid = to_regprocedure(%s)", [sig]).fetchone()[0]
+            for sig, _w, _n in sec_db.BODIES_0266} | {
+        "tables": c.execute("select to_regclass('public.creative_geo_carry') is not null, "
+                            "to_regclass('public.creative_geo_carry_marks') is not null").fetchone()}
+
+
+def test_0266_applied_as_separate_statements_on_top_of_0264_reaches_its_end_state(db):
+    """The integration's path, on the lab's chain (0264 live, so film_take_job is 0264's body before): every statement runs on its
+    own, the end-state block (the last DO) passes, every body is 0266's, both tables exist; and a second such apply (a re-run after
+    a stop halfway) passes the same way."""
+    text = sec_db.MIGRATION_0266.read_text(encoding="utf-8")
+    statements = [x for x in sec_db.split_sql(text) if _core(x) not in ("begin;", "commit;")]
+    assert len(statements) > 30, len(statements)
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())
+        c.commit()
+        assert sec_db._cut_md5(c, "public.film_take_job(uuid, text)") == "14e7f926fe36b5c7d045aeef96f0aae4", "0264's body first"
+    try:
+        for attempt in (1, 2):
+            ran = _integration_apply(db, text)
+            assert not ran[-1].startswith("ERROR"), (attempt, ran[-1])
+            assert len(ran) == len(statements), (attempt, len(ran), len(statements))
+            with psycopg.connect(db.dsn, autocommit=True) as c:
+                got = _end_state(c)
+            want = {sig: now_ for sig, _w, now_ in sec_db.BODIES_0266} | {"tables": (True, True)}
+            assert got == want, (attempt, got)
+    finally:
+        with psycopg.connect(db.dsn, autocommit=False) as c:
+            c.execute(sec_db.migration_0266_body())
+            c.commit()
+
+
+def test_0266_applied_as_separate_statements_stops_at_the_first_check_and_changes_nothing(db):
+    """The same path where the first check refuses (here: film_take_job is not 0264's body nor 0266's): it is the first statement
+    that touches anything, so the stop leaves every body, table and grant as it was."""
+    with psycopg.connect(db.dsn, autocommit=False) as c:
+        c.execute(sec_db.rollback_0266_body())
+        c.commit()
+        # A drifted film_take_job: 0264's body with one statement more (as a later file would leave it), which the fingerprint sees.
+        src = c.execute("select pg_get_functiondef('public.film_take_job(uuid, text)'::regprocedure)").fetchone()[0]
+        drifted, n = re.subn(r"^begin$", "begin\n  perform 1;", src, count=1, flags=re.M)
+        assert n == 1
+        c.execute(drifted)
+        c.commit()
+        before = _end_state(c)
+        procs = c.execute("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                          "where n.nspname = 'public'").fetchone()[0]
+    try:
+        ran = _integration_apply(db, sec_db.MIGRATION_0266.read_text(encoding="utf-8"))
+        assert ran[-1].startswith("ERROR") and "film_take_job" in ran[-1], ran[-1]
+        # Before the refusal only the lock setting ran: the first DO block is the first statement that does anything.
+        assert [_core(x) for x in ran[:-1]] == ["set local lock_timeout = '5s';"], ran[:-1]
+        with psycopg.connect(db.dsn, autocommit=True) as c:
+            assert _end_state(c) == before
+            assert c.execute("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                             "where n.nspname = 'public'").fetchone()[0] == procs
+    finally:
+        with psycopg.connect(db.dsn, autocommit=False) as c:
+            c.execute(src)
+            c.execute(sec_db.migration_0266_body())
+            c.commit()

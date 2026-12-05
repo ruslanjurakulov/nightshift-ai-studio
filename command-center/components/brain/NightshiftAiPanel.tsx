@@ -244,6 +244,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
   const c = t.aiChat;
   const setOffer = useContext(StudioScenarioContext)?.setOffer;
   const [load, setLoad] = useState<State>({ state: "loading" });
+  const [retryingRead, setRetryingRead] = useState(false);
+  const restoreReadFocus = useRef(false);
   const [session, setSessionState] = useState<string | null>(null);
   const registerReview = useContext(StudioReviewRegistration);
   const reportReview = useCallback((element: HTMLElement | null, priced: boolean) => {
@@ -1332,7 +1334,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       window.history.replaceState(null, "", u.toString());
       return;
     }
-    if (initialSession) dropped.current = true;
+    if (initialSession && load.state === "ready") dropped.current = true;
     routerRef.current.replace(`${u.pathname}${u.search}${u.hash}`, { scroll: false });
   };
 
@@ -1459,17 +1461,45 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
   }, [disabled, hasOffer, messageKey, options, session, setOffer]);
 
+  useLayoutEffect(() => {
+    if (!restoreReadFocus.current || retryingRead || opening) return;
+    restoreReadFocus.current = false;
+    if (load.state !== "ready" || document.activeElement !== document.body) return;
+    const input = document.getElementById(INPUT_ID) as HTMLTextAreaElement | null;
+    // A read-only conversation still has a reachable thread when the input is disabled.
+    const target = input?.disabled ? input.closest(".chat-shell")?.querySelector<HTMLElement>(".chat-thread") : input;
+    target?.focus();
+  }, [load.state, opening, retryingRead]);
+
   if (load.state === "hidden") return null;
 
+  const showReadRecovery = load.state === "failed" || (load.state === "loading" && retryingRead);
   const status: ReactNode = (() => {
-    if (load.state === "loading" || opening) return <p role="status" aria-busy="true">{c.loading}</p>;
-    if (load.state === "failed")
+    if (showReadRecovery)
       return (
-        <div role="alert" className="flex flex-wrap items-center gap-2">
-          <p>{c.errors.unavailable}</p>
-          <button type="button" className="btn-quiet min-h-11 px-3 text-sm" onClick={() => void read()}>{c.retry}</button>
+        <div role={retryingRead ? "status" : "alert"} className="flex flex-wrap items-center gap-2">
+          <p>{retryingRead ? c.loading : c.errors.unavailable}</p>
+          <button
+            type="button"
+            className="btn-quiet min-h-11 px-3 text-sm aria-disabled:opacity-60"
+            aria-disabled={retryingRead || undefined}
+            aria-busy={retryingRead || undefined}
+            onClick={async (event) => {
+              if (retryingRead) return;
+              restoreReadFocus.current = event.currentTarget === document.activeElement;
+              setRetryingRead(true);
+              try {
+                await read();
+              } finally {
+                setRetryingRead(false);
+              }
+            }}
+          >
+            {c.retry}
+          </button>
         </div>
       );
+    if (load.state === "loading" || opening) return <p role="status" aria-busy="true">{c.loading}</p>;
     // "Check back later": the press that checks is here, a fresh read of the same state (nothing is sent or spent).
     if (load.state === "not_enabled") return <StatusWithAction text={c.errors.not_enabled} label={c.checkAgain} onPress={() => void read()} />;
     if (load.state === "session_ended")
@@ -1698,6 +1728,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       {problem && !gateRemedy(problem.code) && problemBlock(problem)}
     </>
   ) : undefined;
+  const composerStatus = showReadRecovery ? null : status;
 
   const chat = (lead?: ReactNode) => (
     <ChatShell
@@ -1710,6 +1741,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         title: c.title,
         newChat: c.shell.newChat,
         greeting: greetingName ? fmt(c.shell.greeting, { name: greetingName }) : c.shell.greetingNoName,
+        greetingSub: c.shell.greetingSub,
         label: c.shell.label,
         placeholder: (card && step === "asking") || changing === "audience" ? c.shell.ownAnswer : c.shell.placeholder,
         send: c.send,
@@ -1728,7 +1760,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       turns={turns}
       pending={busy}
       pendingQuestion={asking}
-      notice={notice}
+      notice={showReadRecovery ? <div className="chat-status">{status}</div> : notice}
       maxLength={maxChars}
       // The limit is shown before it is applied, never applied silently (Lens on 0199).
       counterFrom={Math.floor(maxChars * 0.9)}
@@ -1738,7 +1770,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       disabled={blocked}
       switchingSession={opening}
       sendBlocked={restoreFailed}
-      status={activeResearchDraft && !viewer && researchPreview ? <>{status}{researchPreview}</> : status}
+      hasConversation={Boolean(session || initialSession)}
+      status={activeResearchDraft && !viewer && researchPreview ? <>{composerStatus}{researchPreview}</> : composerStatus}
       meter={meter}
       prefill={prefill}
       draft={researchDraft}
