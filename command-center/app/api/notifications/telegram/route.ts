@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { customerBotUsername, readChannels } from "@/lib/server/notify-channels";
 import { guardNotifyWrite, notifyFail, notifyOk, readSmallJson, rpcFailure } from "@/lib/server/notify-route";
-import { isLanguageCode, isLinkToken, telegramLinkUrl } from "@/lib/notify-channels";
+import { isLanguageCode, isLinkToken, parsePreferences, telegramLinkUrl } from "@/lib/notify-channels";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 
 export const runtime = "nodejs";
@@ -31,8 +31,11 @@ export async function GET() {
   const bot = customerBotUsername();
   if (!bot) return NextResponse.json({ configured: false, channels: [], preferences: [] }, { headers: { "cache-control": "no-store" } });
   const view = await readChannels();
+  if (view.status === "failed") return notifyFail("failed", 503);
   return NextResponse.json(
-    { configured: view.supported, channels: view.channels, preferences: view.preferences },
+    view.status === "ready"
+      ? { configured: true, channels: view.channels, preferences: view.preferences }
+      : { configured: false, channels: [], preferences: parsePreferences([]) },
     { headers: { "cache-control": "no-store" } },
   );
 }

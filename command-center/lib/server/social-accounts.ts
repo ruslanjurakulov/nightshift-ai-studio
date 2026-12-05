@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
 import { isMissingFunction } from "@/lib/orgs";
+import { isMissingRelation } from "@/lib/style-kits";
 import {
   SOCIAL_ACCOUNT_COLUMNS,
   SOCIAL_ACCOUNT_COLUMNS_0028,
@@ -95,7 +96,7 @@ function missingColumn(error: { code?: string | null } | null): boolean {
   return Boolean(error && (error.code === "42703" || error.code === "PGRST204"));
 }
 
-type Read = { data: unknown; error: { code?: string | null } | null };
+type Read = { data: unknown; error: { code?: string; message?: string } | null };
 
 /**
  * Read social_accounts with 0204's column, or, on a database that has not applied 0204, without it. The
@@ -121,15 +122,13 @@ export async function fetchSocialAccount(accountId: string): Promise<SocialAccou
   }
 }
 
-/**
- * The organization's accounts (all statuses but revoked). `available` is false
- * when 0028 is not applied or the lookup failed — the page then says so
- * instead of offering a Connect button that cannot work.
- */
-export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; rows: SocialAccount[] }> {
-  if (!orgId) return { available: false, rows: [] };
+/** The organization's accounts with any revoked connections omitted. */
+export async function fetchSocialAccounts(orgId: string | null): Promise<{ available: boolean; readFailed: boolean; rows: SocialAccount[] }> {
+  if (!orgId) return { available: false, readFailed: false, rows: [] };
   const supabase = await createClient();
-  if (!supabase) return { available: false, rows: [] };
+  // No client is a deployment without a database: permanent, so "not available here" (as lib/server/downloads.ts says
+  // it), never a read failure whose Retry cannot succeed.
+  if (!supabase) return { available: false, readFailed: false, rows: [] };
   try {
     const { data, error } = await selectAccounts((cols) =>
       supabase
@@ -140,21 +139,23 @@ export async function fetchSocialAccounts(orgId: string | null): Promise<{ avail
         .order("platform")
         .order("connected_at", { ascending: true }),
     );
-    if (error) return { available: false, rows: [] };
-    return { available: true, rows: coerceSocialAccounts(data) };
+    if (error) return { available: false, readFailed: !isMissingRelation(error), rows: [] };
+    return { available: true, readFailed: false, rows: coerceSocialAccounts(data) };
   } catch {
-    return { available: false, rows: [] };
+    return { available: false, readFailed: true, rows: [] };
   }
 }
 
 /**
- * Instagram / TikTok accounts of the organization being viewed, in the header
- * list's shape. lib/connectedAccounts.ts (YouTube channels) merges these:
- *   return [...youtube, ...(await listConnectedSocialAccounts())];
+ * Instagram / TikTok accounts of the organization being viewed, in the
+ * account menu's shape. Keep failed reads distinct from an empty workspace.
  */
-export async function listConnectedSocialAccounts(): Promise<ConnectedSocialAccount[]> {
+export async function readConnectedSocialAccounts(): Promise<{ available: boolean; accounts: ConnectedSocialAccount[] }> {
   const org = await getOrgContext();
-  if (!org.supported || !org.current) return [];
-  const { rows } = await fetchSocialAccounts(org.current.id);
-  return toConnectedAccounts(rows);
+  // The membership lookup failed: which organization's accounts these are is unknown, so nothing is claimed.
+  if (org.unavailable) return { available: false, accounts: [] };
+  if (!org.supported || !org.current) return { available: true, accounts: [] };
+  const { readFailed, rows } = await fetchSocialAccounts(org.current.id);
+  // 0028 not applied is the platforms' "not set up" placeholder (as before), not a failure to retry.
+  return { available: !readFailed, accounts: toConnectedAccounts(rows) };
 }

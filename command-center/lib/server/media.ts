@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { open, unlink } from "node:fs/promises";
 import { createClient } from "@/lib/supabase/server";
 import {
+  FILM_CAPTION_COLUMNS,
   LIBRARY_PAGE,
   MEDIA_ASSET_COLUMNS,
   MEDIA_ASSET_FOLDER_COLUMNS,
@@ -291,7 +292,10 @@ export async function loadMediaLibrary(orgId: string, opts: LibraryReadOptions =
   const supabase = await createClient();
   if (!supabase || !parseMediaId(orgId)) return empty;
   const readAssets = (withFolders: boolean) => {
-    let q = supabase.from("media_assets").select(withFolders ? MEDIA_ASSET_FOLDER_COLUMNS : MEDIA_ASSET_COLUMNS).eq("org_id", orgId);
+    // The film-caption keys ride along so the viewer can offer a film master's subtitles (S4 G3). provenance is older than 0049,
+    // so they never turn the "before 0049" fallback below into a second failure.
+    const columns = `${withFolders ? MEDIA_ASSET_FOLDER_COLUMNS : MEDIA_ASSET_COLUMNS}, ${FILM_CAPTION_COLUMNS}`;
+    let q = supabase.from("media_assets").select(columns).eq("org_id", orgId);
     if (withFolders && folder) q = q.eq("folder_id", folder);
     if (query) q = q.ilike("original_name", ilikeContains(query));
     if (mine) q = q.eq("created_by", mine);

@@ -268,7 +268,7 @@ function libraryAsset(kind: LibraryAsset["kind"], id = FILE, name = "Result"): L
 
 describe("the library viewer", () => {
   const viewer = (kind: LibraryAsset["kind"], aiTools: readonly string[] | null = null, onClose = vi.fn()) =>
-    mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} deleting={false} orgId={ORG} aiTools={aiTools} />);
+    mount(<MediaViewer items={[libraryAsset(kind)]} index={0} onNavigate={() => {}} onClose={onClose} orgId={ORG} aiTools={aiTools} />);
 
   it.each([["image", 4], ["video", 5], ["audio", 2]] as const)("a %s offers its tools", (kind, n) => {
     viewer(kind);

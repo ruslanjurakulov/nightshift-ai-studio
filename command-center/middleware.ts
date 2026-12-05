@@ -22,7 +22,7 @@ import {
   isWelcomePath,
 } from "@/lib/public-paths";
 import { authorizeReturnPath } from "@/lib/oauth/authorize";
-import { studioNext } from "@/lib/safe-redirect";
+import { safeNextPath, studioNext } from "@/lib/safe-redirect";
 import { zombieRedirect } from "@/lib/studioRoutes";
 import { hardenSessionCookie } from "@/lib/supabase/cookie-options";
 import { conceptDecision, conceptsEnabled } from "@/lib/concepts";
@@ -283,8 +283,13 @@ async function gate(request: NextRequest): Promise<NextResponse> {
     // An AI app's connection request comes back to itself after sign-in. The
     // login page only honours a return path of exactly this shape
     // (lib/safe-redirect.ts safeLoginReturn), so this is no open redirect.
-    if (decision === "to-login" && request.nextUrl.pathname === "/oauth/authorize") {
+    const { pathname, search } = request.nextUrl;
+    const [, root, section] = pathname.split("/");
+    if (decision === "to-login" && pathname === "/oauth/authorize") {
       url.search = `?next=${encodeURIComponent(authorizeReturnPath(request.nextUrl.search))}`;
+    } else if (decision === "to-login" && !apiPath && (root === "owner" || root === "owner-analytics" || section === "owner-analytics")) {
+      // Keep the report and its filters together when the session expires before it loads.
+      url.search = `?next=${encodeURIComponent(safeNextPath(pathname + search, pathname))}`;
     }
     // Signed in on /login or /signup with a Studio form to come back to (the landing's idea box, a sample's "Try this prompt"):
     // the static landing cannot know who is signed in, so it always links through sign-up, and "/" would lose the form. Only the

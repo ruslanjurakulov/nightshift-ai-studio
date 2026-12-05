@@ -1,0 +1,156 @@
+[data-operator-topbar][data-operator-topbar-sticky] {
+  backdrop-filter: blur(var(--blur-md, 12px));
+}
+
+[data-operator-topbar]:not([data-operator-topbar-sticky]) { position: relative; }
+
+/* A flowing header can scroll away while the tray is open. Keep its dialogs
+   inside the viewport, with the blur off so the header is not their containing block. */
+[data-operator-topbar]:not([data-operator-topbar-sticky]):has(.g5-notif, .operator-topbar-account [role="dialog"]) { z-index: 45; }
+
+[data-operator-topbar]:not([data-operator-topbar-sticky]) :is(.operator-topbar-notifications, .operator-topbar-account) [role="dialog"] {
+  --operator-popup-top: max(8px, env(safe-area-inset-top));
+  position: fixed;
+  inset: var(--operator-popup-top) max(12px, env(safe-area-inset-right)) auto auto;
+  width: min(440px, calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right))));
+  max-height: calc(100dvh - var(--operator-popup-top) - max(8px, env(safe-area-inset-bottom)));
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1279.98px) {
+  .operator-topbar-actions {
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    gap: 8px;
+  }
+
+  .operator-topbar-actions > * { max-inline-size: 100%; }
+
+  [data-operator-topbar]:has(.g5-notif, .operator-topbar-account [role="dialog"]) { z-index: 45; }
+
+  /* Let both dialogs align to the header rather than the individual icon. */
+  :is(.operator-topbar-notifications, .operator-topbar-account) > div { position: static; }
+
+  .operator-topbar-notifications .g5-notif,
+  .operator-topbar-account [role="dialog"] {
+    position: absolute;
+    inset: calc(100% + 8px) 12px auto auto;
+    width: min(440px, calc(100% - 24px));
+    max-height: calc(100dvh - var(--ns-shell-h, 4rem) - 20px - env(safe-area-inset-bottom));
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    animation-name: scrim-in;
+  }
+
+  .operator-topbar-notifications .g5-notif-head { flex-wrap: wrap; }
+  .operator-topbar-notifications .g5-notif-head > span:last-child {
+    flex-wrap: wrap;
+    max-width: 100%;
+    margin-inline-start: auto;
+  }
+  .operator-topbar-notifications .g5-notif-head .btn-sky,
+  .operator-topbar-account [role="dialog"] button[lang] {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+  }
+  .operator-topbar-notifications .g5-notif-head > span > .sheet-close,
+  .operator-topbar-account [role="dialog"] > header > button {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .operator-topbar-notifications .g5-notif-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1279.98px) {
+  [data-operator-topbar] { padding: 8px 16px; }
+  .operator-topbar-row { gap: 8px 12px; }
+}
+
+@media (max-width: 639.98px) {
+  [data-operator-topbar] { padding: 8px 12px; }
+
+  /* One row on a phone (docs/design/owner-mobile): the mark, the workspace switcher taking what is left and
+     truncating, then the three 44px actions. A second row pushed the page down by a whole header. */
+  .operator-topbar-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .operator-topbar-actions {
+    grid-column: 3;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .operator-topbar-brand > a,
+  .operator-topbar-search,
+  :is(.operator-topbar-notifications, .operator-topbar-account) > div > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .operator-topbar-context [data-context-switcher] {
+    max-width: 100%;
+    min-height: 44px;
+    height: auto;
+    gap: 8px;
+    padding: 7px 10px;
+  }
+  .operator-topbar-context [data-context-switcher] > span[aria-hidden] { width: 8px; height: 8px; }
+  .operator-topbar-context [data-context-switcher] > svg { width: 16px; height: 16px; }
+  .operator-topbar-context [data-context-switcher] > span > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .operator-topbar-context-sheet { animation-name: scrim-in; }
+
+  .operator-topbar-notifications .g5-notif-item {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 4px;
+  }
+  .operator-topbar-notifications .g5-notif-time {
+    grid-column: 2;
+    white-space: normal;
+  }
+
+  .operator-topbar-account [role="dialog"] { padding: 12px; gap: 12px; }
+  .operator-topbar-account [role="dialog"] > header { gap: 8px; }
+  .operator-topbar-account [role="dialog"] > header > [data-avatar] { width: 32px; height: 32px; }
+  .operator-topbar-account .acct-switch-row { align-items: flex-start; gap: 8px; padding: 8px; }
+  .operator-topbar-account .acct-switch-ic { width: 32px; height: 32px; }
+  .operator-topbar-account :is(.acct-switch-ic, .acct-switch-check) > svg { width: 16px; height: 16px; }
+  .operator-topbar-account [role="dialog"] [role="group"]:has(> button[lang]) { flex-wrap: wrap; }
+  .operator-topbar-account [role="dialog"] > section li {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+  .operator-topbar-account [role="dialog"] > section li > :first-child { width: 32px; height: 32px; }
+  .operator-topbar-account [role="dialog"] > section li > :nth-child(3) {
+    grid-column: 2;
+    justify-self: start;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .operator-topbar-account [data-view-toggle] { gap: 8px; padding-inline: 10px; }
+  .operator-topbar-account [data-view-toggle] > span:last-child { min-width: 0; white-space: normal; }
+}
