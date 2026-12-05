@@ -14,6 +14,7 @@ import { known, inWindow, summarize, type MoneyRow } from "./money";
 import { lastDay, monthsOf, summarizeSpend, type CostEntry, type SpendRow } from "./costs";
 import { TIMEZONE, tashkentDay, type Period } from "./period";
 import { LEGAL } from "@/lib/legal";
+import { pluralText } from "@/lib/plural";
 
 type D = Dictionary["ownerAnalytics"];
 
@@ -293,17 +294,17 @@ export function totalsSummaryTable(d: D, t: PeriodTotals, p: Period, present: bo
 export function totalsNotes(d: D, t: PeriodTotals): string[] {
   const out: string[] = [];
   if (t.incomeTruncated) out.push(d.taxIncomeTruncated);
-  if (t.incomeUnknownRows > 0) out.push(fill(d.taxIncomeUnknownRows, { n: String(t.incomeUnknownRows) }));
-  if (t.incomeOtherCurrency > 0) out.push(fill(d.taxIncomeOtherCurrency, { n: String(t.incomeOtherCurrency) }));
+  if (t.incomeUnknownRows > 0) out.push(pluralText(d.taxIncomeUnknownRows, t.incomeUnknownRows, d.pluralLocale));
+  if (t.incomeOtherCurrency > 0) out.push(pluralText(d.taxIncomeOtherCurrency, t.incomeOtherCurrency, d.pluralLocale));
   if (t.expensesGap === "partial") out.push(d.taxExpensesPartial);
   if (t.expensesGap === "missing") out.push(fill(d.taxExpensesMissing, { months: t.missingMonths.join(", ") }));
   if (t.expensesGap === "unread") out.push(d.taxExpensesUnread);
   if (t.expensesGap === "truncated") out.push(d.taxExpensesTruncated);
-  if (t.expensesGap === "dropped") out.push(fill(d.taxExpensesDropped, { n: String(t.expensesGapCount) }));
+  if (t.expensesGap === "dropped") out.push(pluralText(d.taxExpensesDropped, t.expensesGapCount, d.pluralLocale));
   if (t.expensesGap === "spendUnread") out.push(d.taxSpendUnread);
   if (t.expensesGap === "spendTruncated") out.push(d.taxSpendTruncated);
-  if (t.expensesGap === "spendUndated") out.push(fill(d.taxSpendUndated, { n: String(t.expensesGapCount) }));
-  if (t.expensesGap === "spendUnpriced") out.push(fill(d.taxSpendUnpriced, { n: String(t.expensesGapCount) }));
+  if (t.expensesGap === "spendUndated") out.push(pluralText(d.taxSpendUndated, t.expensesGapCount, d.pluralLocale));
+  if (t.expensesGap === "spendUnpriced") out.push(pluralText(d.taxSpendUnpriced, t.expensesGapCount, d.pluralLocale));
   if (t.beforeTax === null) out.push(d.taxBeforeTaxUnknown);
   return out;
 }

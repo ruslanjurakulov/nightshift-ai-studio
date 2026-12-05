@@ -55,11 +55,20 @@ export default async function OwnerAnalyticsTax({ searchParams }: { searchParams
 
   return (
     <HubFrame ctx={ctx} section="tax">
-      <p className="oa-present-banner">{companyLine(d, LEGAL.legalName)}</p>
+      {LEGAL.legalName ? (
+        <p className="oa-present-banner">{companyLine(d, LEGAL.legalName)}</p>
+      ) : (
+        <p className="oa-note" data-tone="warn">{d.taxCompanyUnset}</p>
+      )}
       <p className="oa-present-banner">{d.taxNotADeclaration}</p>
       <p className="oa-note">{d.taxFxNote}</p>
       {!fx.ok && <p className="oa-note" data-tone="warn">{fx.reason === "missing" ? d.fxNotEnabled : d.readFailed}</p>}
-      {(money.truncated || (fx.ok && fx.truncated)) && <p className="oa-note" data-tone="warn">{d.truncated}</p>}
+      {/* A cut payments read leaves the totals unknown, not "understated": say that here rather than the generic line. */}
+      {money.truncated ? (
+        <p className="oa-note" data-tone="warn">{d.taxReadTruncated}</p>
+      ) : (
+        fx.ok && fx.truncated && <p className="oa-note" data-tone="warn">{d.truncated}</p>
+      )}
 
       <section className="oa-card" aria-label={d.taxTotalsTitle}>
         <CardHead title={d.taxTotalsTitle} what="tax.totals" ctx={ctx} formats={["xlsx", "pdf", "csv"]} />

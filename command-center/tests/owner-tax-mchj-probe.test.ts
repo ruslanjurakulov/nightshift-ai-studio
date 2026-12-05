@@ -213,7 +213,7 @@ describe("tax totals: expenses and income add up honestly", () => {
     const table = totalsSummaryTable(en, t, OCT, false);
     expect(table.rows[0][2]).toBe(en.taxStateIncomplete);
     expect(table.rows[2][2]).toBe(en.taxStateIncomplete);
-    expect(table.preamble).toContain(en.taxIncomeOtherCurrency.replace("{n}", "3"));
+    expect(table.preamble).toContain(en.taxIncomeOtherCurrency.other.replace("{n}", "3"));
   });
 
   it("USD income equals the sum of the register's USD rows", () => {

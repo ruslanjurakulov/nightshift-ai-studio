@@ -61,7 +61,7 @@ describe("owner tax: period totals", () => {
     expect(periodTotals([row({ at: "2026-10-02T10:00:00Z", amountMinor: null })], ex([cost("2026-10-01", 1)]), OCT)).toMatchObject({ income: null, beforeTax: null });
     const other = periodTotals([...money, row({ at: "2026-10-04T10:00:00Z", currency: "EUR" })], ex([cost("2026-10-01", 30)]), OCT);
     expect(other.incomeOtherCurrency).toBe(1);
-    expect(totalsNotes(ownerAnalyticsEn, other).join(" ")).toContain("other currencies");
+    expect(totalsNotes(ownerAnalyticsEn, other).join(" ")).toContain("1 payment in another currency is not included");
   });
 
   it("a cut payments read makes income unknown (missing rows may be refunds), not a floor", () => {
@@ -99,7 +99,7 @@ describe("owner tax: period totals", () => {
     expect([read.rows.length, read.dropped]).toEqual([1, 2]);
     const t = periodTotals(money, { entries: read.rows, droppedEntries: read.dropped, spend: [] }, OCT);
     expect(t).toMatchObject({ expenses: null, expensesGap: "dropped", expensesGapCount: 2, beforeTax: null });
-    expect(totalsNotes(ownerAnalyticsEn, t)).toContain("2 cost entries could not be read (bad month, category or amount): expenses are unknown.");
+    expect(totalsNotes(ownerAnalyticsEn, t)).toContain("2 cost entries could not be read (bad month, category or amount), so expenses are unknown.");
   });
 
   it("income agrees with the register the page prints (paid-but-uncredited money counts in both)", () => {
@@ -130,10 +130,36 @@ describe("owner tax: the company, not an individual", () => {
     // An unset legal name says so and names the variable; it is not replaced by a guessed company.
     expect(companyLine(d, null)).toBe(d.taxCompanyUnset);
     expect(d.taxCompanyUnset).toContain("NEXT_PUBLIC_LEGAL_NAME");
-    const all = taxKeys.map((k) => (d as Record<string, unknown>)[k] as string).join("\n");
+    const all = taxKeys.map((k) => JSON.stringify((d as Record<string, unknown>)[k])).join("\n");
     expect(all).not.toMatch(/individual|jismoniy shaxs|физлиц|физическ|no registered company/i);
     // A registration number is a legal fact about a real company: it must come from the owner, not from a dictionary.
     expect(all).not.toMatch(/STIR|ИНН|\d{3} \d{3} \d{3}/);
+  });
+
+  it.each([
+    [1, "У 1 платежа нет суммы"],
+    [2, "У 2 платежей нет суммы"],
+    [5, "У 5 платежей нет суммы"],
+    [21, "У 21 платежа нет суммы"],
+  ])("ru: %i payments without an amount reads in the right case", (n, text) => {
+    const t = periodTotals(Array.from({ length: n }, (_, i) => row({ at: `2026-10-0${(i % 9) + 1}T10:00:00Z`, paymentRef: `p${i}`, amountMinor: null })), ex([]), OCT);
+    expect(totalsNotes(ownerAnalyticsRu, t)).toContain(`${text}, поэтому доход неизвестен.`);
+  });
+
+  it.each([
+    [1, "1 платёж в другой валюте не включён"],
+    [2, "2 платежа в других валютах не включены"],
+    [5, "5 платежей в других валютах не включены"],
+    [21, "21 платёж в другой валюте не включён"],
+  ])("ru: %i payments in another currency agree in number", (n, text) => {
+    const t = periodTotals(Array.from({ length: n }, (_, i) => row({ at: `2026-10-0${(i % 9) + 1}T10:00:00Z`, paymentRef: `e${i}`, currency: "EUR" })), ex([]), OCT);
+    expect(totalsNotes(ownerAnalyticsRu, t).join("\n")).toContain(text);
+  });
+
+  it("en: one payment is singular, two are plural", () => {
+    const one = periodTotals([row({ at: "2026-10-02T10:00:00Z", amountMinor: null })], ex([]), OCT);
+    expect(totalsNotes(ownerAnalyticsEn, one)).toContain("1 payment has no amount, so income is unknown.");
+    expect(totalsNotes(ownerAnalyticsEn, one)).toContain(ownerAnalyticsEn.taxBeforeTaxUnknown);
   });
 
   it("every file header carries the company line, and no tax rate or residency claim is made", () => {

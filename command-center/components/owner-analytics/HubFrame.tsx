@@ -16,7 +16,7 @@ import { ReportReadWarning, RestoreReportFocus } from "./ReportReadWarning";
 
 const REPORT_TITLE_ID = "oa-report-title";
 export type Section = "overview" | "revenue" | "users" | "usage" | "costs" | "runway" | "forecast" | "tax";
-const SECTIONS: Array<{ key: Section; path: string; label: keyof Dictionary["ownerAnalytics"] }> = [
+const SECTIONS: Array<{ key: Section; path: string; label: `tab${string}` & keyof Dictionary["ownerAnalytics"] }> = [
   { key: "overview", path: "owner-analytics", label: "tabOverview" },
   { key: "revenue", path: "owner-analytics/revenue", label: "tabRevenue" },
   { key: "users", path: "owner-analytics/users", label: "tabUsers" },

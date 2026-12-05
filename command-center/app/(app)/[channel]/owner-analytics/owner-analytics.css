@@ -109,7 +109,7 @@
 .oa-export { display: flex; gap: 6px; }
 .oa-export a, .oa-export button {
   font-size: 0.8125rem; color: var(--oa-dim); border: 1px solid var(--oa-rule); border-radius: 8px; padding: 4px 8px;
-  display: inline-flex; gap: 4px; align-items: center; min-height: 36px;
+  display: inline-flex; gap: 4px; align-items: center; min-height: 40px;
 }
 .oa-export a:hover { color: var(--oa-ink); }
 .oa-present-control > button[aria-disabled="true"], .oa-export > button[aria-disabled="true"] { cursor: wait; }
@@ -177,6 +177,8 @@
 .oa-table-subhead { margin: 4px 0 0; font-size: .875rem; font-weight: 600; }
 .oa table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
 .oa th, .oa td { padding: 6px 8px; border-bottom: 1px solid var(--oa-rule); text-align: left; white-space: nowrap; }
+/* Three short rows whose state words ("incomplete", "неизвестно") must not push the table past a 360px screen. */
+#oa-tax-totals td, #oa-tax-totals th { white-space: normal; overflow-wrap: anywhere; }
 .oa th { color: var(--oa-dim); font-weight: 500; }
 .oa td.oa-num, .oa th.oa-num { text-align: right; }
 .oa tr[data-focus] td { background: rgba(255, 255, 255, 0.08); }
