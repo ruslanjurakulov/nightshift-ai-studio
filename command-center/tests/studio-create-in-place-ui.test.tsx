@@ -281,8 +281,10 @@ describe("Create in place: the board morphs", () => {
 
   it("the film's activity sits folded under the lane, counts new lines, and opens itself on a failed step", async () => {
     let events: unknown[] = [{ id: 1, event: "started", created_at: "2026-11-21T10:00:00Z" }];
+    let failRead = false;
     route = (url) => {
       if (url.startsWith("/api/brain/session/")) return { status: 200, body: { brief: brief() } };
+      if (failRead) return { status: 502, body: { error: "failed" } };
       const fj = filmJson({ status: "running" }, [sceneJson(S1, 0)]) as Record<string, unknown>;
       fj.events = events;
       return { status: 200, body: { film: fj, segments: [seg], takes: [] } };
@@ -304,6 +306,19 @@ describe("Create in place: the board morphs", () => {
     await flush();
     await flush();
     expect(details().open).toBe(true);
+    // The Studio's own column draws the same tagged log as the live page (one tag per recorded row), not the plain list (Lens #913 M1).
+    const tags = [...details().querySelectorAll('[data-testid="live-activity-tag"]')].map((el) => el.textContent);
+    expect(tags).toHaveLength(2);
+    expect(details().querySelector(".lv-activity.is-log")).toBeTruthy();
+    // A failed read keeps those lines and dims them where they are (Probe #913): the Plan column passes the stale state too.
+    expect(details().querySelector(".lv-activity")?.hasAttribute("data-stale")).toBe(false);
+    failRead = true;
+    await act(async () => fireEvent.click(screen.getByTestId("plan-switch-canvas")));
+    await act(async () => fireEvent.click(screen.getByTestId("plan-switch-plan")));
+    await flush();
+    await flush();
+    expect(details().querySelector(".lv-activity")?.hasAttribute("data-stale")).toBe(true);
+    expect(details().querySelectorAll('[data-testid="live-activity-tag"]')).toHaveLength(2);
   });
 });
 

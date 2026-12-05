@@ -18,7 +18,7 @@ import { FAILED, supabaseStub, esc, type StubResult } from "./helpers/supabaseSt
 
 vi.mock("server-only", () => ({}));
 
-const state = vi.hoisted(() => ({ client: null as unknown, org: "org-1" }));
+const state = vi.hoisted(() => ({ client: null as unknown, org: "org-1", role: "owner" as "owner" | "viewer" }));
 
 vi.mock("@/lib/config", () => ({ isSupabaseConfigured: true, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "x" }));
 vi.mock("@/lib/i18n/server", async () => {
@@ -51,7 +51,7 @@ vi.mock("@/lib/orgs-server", () => ({
   getOrgContext: async () => ({
     supported: true,
     orgs: [],
-    current: { id: state.org, name: "Org", is_default: false, role: "owner" },
+    current: { id: state.org, name: "Org", is_default: false, role: state.role },
   }),
 }));
 
@@ -105,9 +105,15 @@ const has = (html: string, text: string) => html.includes(esc(text));
 beforeEach(() => {
   state.client = client();
   state.org = "org-1";
+  state.role = "owner";
 });
 
 describe("the Usage page", () => {
+  it("names the document after the Usage page", async () => {
+    const { generateMetadata } = await import("../app/(app)/[channel]/usage/page");
+    expect((await generateMetadata()).title).toBe(`${en.usage.title} · ${en.brand.name}`);
+  });
+
   it("a subscriber at 62%: the share, the figures, the renewal, the switch and the extra balance", async () => {
     const html = await render();
     expect(html).toContain("62%");
@@ -150,6 +156,8 @@ describe("the Usage page", () => {
     });
     const html = await render();
     expect(has(html, en.usage.plan.usedUpOff)).toBe(true);
+    expect(html).toContain('href="#extra"');
+    expect(has(html, en.usage.plan.openExtra)).toBe(true);
   });
 
   it("no extra credits at all: zero is a real balance and the page says what to do", async () => {
@@ -270,6 +278,7 @@ describe("the Usage page links, with a price list that can be bought", () => {
       if (name === "plan_entitlements") return ok(VALUE_ROWS);
       if (name === "billing_summary") return ok(billing());
       if (name === "usage_summary") return ok(summary());
+      if (name === "credit_accounts") return ok({ balance: 1260, reserved: 0 });
       return ok([]);
     });
     try {
@@ -297,6 +306,37 @@ describe("the Usage page links, with a price list that can be bought", () => {
     const html = await renderWithPrices({});
     expect(has(html, en.usage.extra.upgrade)).toBe(false);
     expect(html).toContain('href="/x/credits#topups"');
+  });
+
+  it("keeps the Credits page link when the balance read prevents the packs panel", async () => {
+    const html = await renderWithPrices({ credit_accounts: FAILED });
+    expect(html).not.toContain('href="/x/credits#topups"');
+    expect(has(html, en.usage.openCredits)).toBe(true);
+    // The missing Buy link is explained, with a retry, rather than silently gone.
+    expect(has(html, en.credits.readFailed)).toBe(true);
+  });
+
+  it("does not report a balance failure when the balance was read", async () => {
+    const html = await renderWithPrices({});
+    expect(has(html, en.credits.readFailed)).toBe(false);
+  });
+
+  it("omits the upgrade link when the billing summary is unavailable", async () => {
+    const html = await renderWithPrices({
+      usage_summary: ok(summary({ plan_credits: spent, spendable_now: 0 })),
+      billing_summary: { data: null, error: { code: "PGRST202", message: "Could not find billing_summary" } },
+    });
+    expect(html).not.toContain('href="/x/credits#plans"');
+  });
+
+  it("omits the purchase actions for a viewer on a workspace that can buy plans", async () => {
+    state.role = "viewer";
+    const html = await renderWithPrices({
+      usage_summary: ok(summary({ plan_credits: spent, spendable_now: 0 })),
+      billing_summary: ok(billing({ subscription: null })),
+    });
+    expect(html).not.toContain('href="/x/credits#plans"');
+    expect(html).not.toContain('href="/x/credits#topups"');
   });
 
   it("Free: the upgrade link and what Free lacks, from the price list", async () => {

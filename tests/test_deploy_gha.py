@@ -331,6 +331,12 @@ FAKE_DOCKER = textwrap.dedent(
           reload) [[ "$body" == *RELOAD_FAILS* ]] && exit 1; printf '%s' "$body" >"$FAKE_CADDY_LIVE"; exit 0 ;;
         esac
         exit 0 ;;
+      *" run --rm --no-deps -T media-worker python tools/media_worker.py --probe")
+        printf '%s\\n' "${FAKE_MEDIA_RUN_PROBE-}"
+        exit "${FAKE_MEDIA_RUN_PROBE_RC:-0}" ;;
+      *" exec -T media-worker python tools/media_worker.py --probe")
+        printf '%s\\n' "${FAKE_MEDIA_PROBE-probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204}"
+        exit "${FAKE_MEDIA_PROBE_RC:-0}" ;;
       *" up "*creative-worker) exit "${FAKE_CREATIVE_UP_RC:-0}" ;;
       *" up "*marketing-worker) exit "${FAKE_MARKETING_UP_RC:-0}" ;;
       *" up "*brand-scan-worker) exit "${FAKE_BRANDSCAN_UP_RC:-0}" ;;
@@ -1857,17 +1863,104 @@ class RemoteDeployWorkerTests(_RemoteDeployFixture):
         # Log text is only ever matched against a fixed phrase list, never printed.
         self.assertTrue(all("--tail 200 media-worker" in c for c in calls if " logs" in f" {c}"))
 
-    def test_the_media_worker_probe_runs_after_start_and_never_fails_the_deploy(self):
+    def test_the_media_worker_probe_runs_in_the_started_container(self):
         proc = self.deploy(self.worker_payload())
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        runs = [c for c in self.docker_calls() if " run " in f" {c} " and "--probe" in c]
-        self.assertEqual(len(runs), 1)
-        self.assertTrue(runs[0].endswith("run --rm --no-deps -T media-worker python tools/media_worker.py --probe"))
+        calls = self.docker_calls()
+        up = next(i for i, c in enumerate(calls) if c.endswith("up -d --no-deps media-worker"))
+        probe = next(i for i, c in enumerate(calls) if c.endswith("exec -T media-worker python tools/media_worker.py --probe"))
+        self.assertLess(up, probe)
 
-    def test_a_probe_that_prints_nothing_is_reported_with_its_exit_code_only(self):
-        proc = self.deploy(self.worker_payload())
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("probe: no result exit=0 error=none", proc.stdout)
+    def test_a_probe_that_prints_nothing_blocks_success(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=0", proc.stdout)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+
+    def test_a_failed_media_probe_still_removes_a_switched_off_sender_and_its_key(self):
+        # Dying at the probe used to skip step 8b: a sender switched off kept
+        # running, with its token still in its env file on the disk.
+        self.notify_env_file.write_text(f"SUPABASE_SERVICE_KEY={self.SECRET}\n")
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+        self.assertFalse(self.notify_env_file.exists())
+        calls = self.docker_calls()
+        probe = next(i for i, c in enumerate(calls) if c.endswith("exec -T media-worker python tools/media_worker.py --probe"))
+        removed = next(i for i, c in enumerate(calls) if c.endswith("rm --stop --force notify-worker"))
+        self.assertLess(probe, removed)
+        # Caddy is still reconciled after the probe, not left on the last commit's file.
+        self.assertIn("==> caddy: ", proc.stdout[proc.stdout.index("probe: no valid result"):])
+
+    def test_a_crash_looping_worker_is_diagnosed_in_a_fresh_container_and_still_fails(self):
+        line = "probe: uid=1000 url_set=true key_set=true media_dir=not_writable staging_dir=writable ffmpeg=true heic=true report=204"
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="Error: container is restarting",
+                           FAKE_MEDIA_PROBE_RC="1", FAKE_MEDIA_RUN_PROBE=line)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=1", proc.stdout)
+        self.assertIn("probe (fresh container): uid=1000 url_set=true key_set=true media_dir=not_writable", proc.stdout)
+        self.assertIn("media-worker readiness failed; make both media volumes writable by uid 1000", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+        self.assertTrue(any(c.endswith("run --rm --no-deps -T media-worker python tools/media_worker.py --probe")
+                            for c in self.docker_calls()))
+
+    def test_the_fallback_never_runs_when_the_exec_answered_and_its_text_stays_private(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE_RC="1", FAKE_MEDIA_PROBE="nope",
+                           FAKE_MEDIA_RUN_PROBE=f"probe: private {self.SECRET}", FAKE_MEDIA_RUN_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe (fresh container): no valid result exit=2", proc.stdout)
+        good = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="probe: uid=1000 url_set=true key_set=true "
+                           "media_dir=writable staging_dir=writable ffmpeg=true heic=true report=503", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(good.returncode, 0)
+        self.assertNotIn("fresh container", good.stdout)
+
+    def test_an_exec_that_exits_zero_with_no_output_is_still_diagnosed_in_a_fresh_container(self):
+        line = "probe: uid=1000 url_set=true key_set=false media_dir=writable staging_dir=writable ffmpeg=true heic=true report=skipped"
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE="", FAKE_MEDIA_PROBE_RC="0", FAKE_MEDIA_RUN_PROBE=line)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=0", proc.stdout)
+        self.assertIn("probe (fresh container): uid=1000 url_set=true key_set=false", proc.stdout)
+        self.assertIn("the worker env section (NIGHTSHIFT_WORKER_ENV)", proc.stderr)
+        self.assertNotIn("web is healthy", proc.stdout)
+
+    def test_the_final_failure_names_the_remedy_for_each_failing_field(self):
+        base = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"
+        cases = {
+            "staging_dir=not_writable": "alpine chown 1000 /v",
+            "key_set=false": "the worker env section (NIGHTSHIFT_WORKER_ENV)",
+            "report=404": "apply migration 0045_worker_status.sql",
+        }
+        for field, remedy in cases.items():
+            with self.subTest(field=field):
+                name = field.split("=")[0]
+                line = " ".join(field if w.startswith(name + "=") else w for w in base.split())
+                proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=line, FAKE_MEDIA_PROBE_RC="2")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(remedy, proc.stderr)
+
+    def test_probe_rejects_legacy_exit_zero_with_failed_required_checks(self):
+        good = "probe: uid=1000 url_set=true key_set=true media_dir=writable staging_dir=writable ffmpeg=true heic=true report=204"
+        for field in ("media_dir=not_writable", "staging_dir=missing", "ffmpeg=false", "report=503", "key_set=false"):
+            with self.subTest(field=field):
+                name = field.split("=")[0]
+                broken = " ".join(field if word.startswith(name + "=") else word for word in good.split())
+                proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=broken)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(field, proc.stdout)
+                self.assertIn("media-worker readiness failed", proc.stderr)
+
+    def test_a_nonzero_probe_blocks_success_even_if_it_prints_an_old_healthy_result(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("media-worker readiness failed", proc.stderr)
+
+    def test_unrecognized_probe_text_stays_out_of_the_public_log(self):
+        proc = self.deploy(self.worker_payload(), FAKE_MEDIA_PROBE=f"probe: private message {self.SECRET}", FAKE_MEDIA_PROBE_RC="2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("probe: no valid result exit=2", proc.stdout)
+        self.assertNotIn(self.SECRET, proc.stdout + proc.stderr)
 
     def test_log_hints_name_known_phrases_and_never_print_the_log_text(self):
         text = f"2026 media_worker ERROR NIGHTSHIFT_MEDIA_DIR is not a writable directory: /app/{self.SECRET}"

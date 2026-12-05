@@ -241,11 +241,14 @@ describe("the chat", () => {
     });
   };
 
-  it("starts empty with the mark and the greeting only, and a send button that is off until there is a question", () => {
+  it("starts empty with the mark and the two-line greeting only, and a send button that is off until there is a question", () => {
     mount();
     const empty = document.querySelector(".chat-empty") as HTMLElement;
     expect(empty.querySelector("svg")).not.toBeNull();
-    expect(empty.textContent).toBe(GREETING);
+    // The mono decision (4 Dec 2026) asked for the reference's two lines: the hello, then what to do, in the secondary grey.
+    expect(empty.querySelector(".chat-greeting")?.textContent).toBe(GREETING);
+    expect(empty.querySelector(".chat-greeting-sub")?.textContent).toBe(a.greetingSub);
+    expect(empty.textContent).toBe(GREETING + a.greetingSub);
     // Nothing else in the empty state: no explanation box, no suggestion cards.
     expect(document.querySelectorAll(".chat-thread button")).toHaveLength(0);
     expect(send().disabled).toBe(true);

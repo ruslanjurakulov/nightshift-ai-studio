@@ -3,7 +3,7 @@ import { createClient, getUser } from "@/lib/supabase/server";
 import { getOrgContext } from "@/lib/orgs-server";
 import { isCreditExempt } from "@/lib/credits";
 import { readCreditAccount } from "@/lib/server/credits";
-import { readConnectedAccounts } from "@/lib/connectedAccounts";
+import { readConnectedAccountDetails } from "@/lib/connectedAccounts";
 import { socialConnectOpen } from "@/lib/server/social-oauth";
 import { accountPlan, creditsSpent, type AccountPlan, type AccountSummary } from "@/lib/account";
 import { planValue, readBillingSummary } from "@/lib/server/plans";
@@ -62,9 +62,20 @@ export async function GET() {
       : null;
   }
 
-  const accounts = await readConnectedAccounts().catch(() => []);
+  // A read that threw says nothing about either side: both are unknown, never "no YouTube channel".
+  const { accounts, socialAccountsUnavailable, unavailableYoutubeChannelIds, youtubeUnavailable } = await readConnectedAccountDetails()
+    .catch(() => ({ accounts: [], socialAccountsUnavailable: true, unavailableYoutubeChannelIds: [], youtubeUnavailable: true }));
   const connectable = { instagram: socialConnectOpen("instagram", current?.id ?? null), tiktok: socialConnectOpen("tiktok", current?.id ?? null) };
-  const body: AccountSummary = { email: user.email ?? null, plan, credits, accounts, connectable };
+  const body: AccountSummary = {
+    email: user.email ?? null,
+    plan,
+    credits,
+    accounts,
+    connectable,
+    ...(socialAccountsUnavailable ? { socialAccountsUnavailable: true } : {}),
+    ...(unavailableYoutubeChannelIds.length ? { unavailableYoutubeChannelIds } : {}),
+    ...(youtubeUnavailable ? { youtubeUnavailable: true } : {}),
+  };
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }
 

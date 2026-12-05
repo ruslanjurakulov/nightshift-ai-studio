@@ -14,6 +14,7 @@ import {
 } from "@/lib/editor";
 import { Timecode } from "@/components/ui/Timecode";
 import { ContactSheet, Frame } from "@/components/ui/ContactSheet";
+import { ErrorState } from "@/components/ReadError";
 import { formatDuration } from "@/lib/media";
 import { useDayTime } from "@/components/usage/useDay";
 import { ProjectFileSheet } from "./ProjectFileSheet";
@@ -34,17 +35,21 @@ export function EditorHome({
   orgId,
   projects,
   videos,
+  videosUnavailable = false,
 }: {
   orgId: string;
   projects: readonly ProjectRow[];
   videos: readonly EditorAsset[] | null;
+  videosUnavailable?: boolean;
 }) {
   const { t } = useI18n();
   const te = t.editor;
   const path = useChannelPath();
   const titleId = useId();
+  const newProjectHeading = `${titleId}-new`;
   const [title, setTitle] = useState(te.defaultTitle);
   const [picked, setPicked] = useState<string | null>(videos?.[0]?.id ?? null);
+  const source = picked ? videos?.find((video) => video.id === picked) : videos?.[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<EditorError | null>(null);
 
@@ -56,10 +61,10 @@ export function EditorHome({
       setError("invalid_title");
       return;
     }
-    if (!picked) return;
+    if (!source) return;
     setBusy(true);
     setError(null);
-    const out = await createProject(orgId, name.value, picked);
+    const out = await createProject(orgId, name.value, source.id);
     if (!out.ok) {
       setBusy(false);
       setError(out.error);
@@ -75,14 +80,18 @@ export function EditorHome({
         {te.freeNote} {te.publishNote}
       </p>
 
-      <section aria-labelledby={`${titleId}-new`} className="g3-section ns-desk">
+      <section aria-labelledby={newProjectHeading} className="g3-section ns-desk">
         <header className="g3-head">
-          <h2 id={`${titleId}-new`} className="t-panel">
+          <h2 id={newProjectHeading} tabIndex={-1} className="t-panel">
             {te.newProject}
           </h2>
         </header>
         {videos === null ? (
-          <p className="m-0 text-base text-[var(--color-fail)]">{te.readFailed}</p>
+          videosUnavailable ? (
+            <p className="m-0 text-sm text-[var(--color-muted)]">{t.media.notEnabled}</p>
+          ) : (
+            <ErrorState compact message={te.sourceVideosReadFailed} retryFocusId={newProjectHeading} />
+          )
         ) : videos.length === 0 ? (
           <div className="flex flex-wrap items-center gap-3">
             <p className="m-0 text-base text-[var(--color-muted)]">{te.noVideos}</p>
@@ -111,7 +120,7 @@ export function EditorHome({
                     number={String(i + 1).padStart(2, "0")}
                     edge={[v.durationS ? formatDuration(v.durationS) : null]}
                     aspect="16 / 9"
-                    selected={picked === v.id}
+                    selected={source?.id === v.id}
                     caption={<span className="block truncate text-sm text-[var(--ns-on-film)]">{v.name ?? te.untitledVideo}</span>}
                   >
                     <label className="g3-pick">
@@ -119,7 +128,7 @@ export function EditorHome({
                         type="radio"
                         name={`${titleId}-video`}
                         value={v.id}
-                        checked={picked === v.id}
+                        checked={source?.id === v.id}
                         onChange={() => setPicked(v.id)}
                         className="g3-pick-input"
                       />
@@ -146,7 +155,7 @@ export function EditorHome({
               <button
                 type="button"
                 onClick={onCreate}
-                disabled={busy || !picked}
+                disabled={busy || !source}
                 className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm"
               >
                 <Plus className="size-4" aria-hidden />
