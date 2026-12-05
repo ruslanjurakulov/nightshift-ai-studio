@@ -111,12 +111,13 @@
 --   two tables (kind, typed columns, constraints, rules, triggers, policies, inheritance) and the role. Everything after it is
 --   idempotent (create if not exists, drop-and-create, create or replace, unschedule-then-schedule), so an apply that stops halfway
 --   is completed by running the file again, and each body is asked on its own, so a half-applied database passes the first check.
---   The file is also wrapped in begin; ... commit;, which makes a plain `psql -f` one transaction (BR-0266R3-1: a refused check rolls
---   back the rest); nothing relies on it, and an apply tool that runs each statement on its own only sees a warning there. Earlier
+--   The file has NO begin;/commit; (nor any statement that cannot run in a transaction): the Supabase CLI sends a file's
+--   statements as one batch that is implicitly one transaction, together with its history row, and an explicit begin/commit would
+--   break that, so a refused check rolls back the whole file only while the file stays free of them. By hand, apply it the same
+--   way: `psql -1 -v ON_ERROR_STOP=1 -f` (BR-0266R3-1: plain `psql -f` runs on past a refusal). Earlier
 --   drafts asked for a transaction-id mark set above the first check (BR-0266R2-1); a statement-by-statement apply loses that mark
 --   and was refused, so the mark is gone.
 
-begin;
 set local lock_timeout = '5s';
 
 do $$
@@ -1723,8 +1724,6 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
-
-commit;
 
 -- Verify (the SQL editor, after applying; every column should read true):
 --   select

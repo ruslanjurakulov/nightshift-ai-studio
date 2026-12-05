@@ -236,13 +236,17 @@ def _as_member(c, uid, step_key=None):
 
 
 def _psql_f(db):
-    return subprocess.run(["psql", "-X", db.dsn, "-f", str(sec_db.MIGRATION_0266)], capture_output=True, text=True)
+    # The documented manual apply (0266's header): one transaction, stop at the first error. The file itself carries no
+    # begin/commit, because an explicit one would break the CLI's implicit per-file transaction.
+    return subprocess.run(["psql", "-X", "-1", "-v", "ON_ERROR_STOP=1", db.dsn, "-f", str(sec_db.MIGRATION_0266)],
+                          capture_output=True, text=True)
 
 
 def test_br0266_r3_1_psql_f_with_its_defaults_applies_nothing_past_a_refused_check(db):
     """LOW (apply safety). `psql -f` with psql's defaults (autocommit, ON_ERROR_STOP off) printed the first check's refusal and went
-    on: every later statement committed on its own and 0266's gate was live. The file is wrapped in begin; ... commit;, so under
-    plain psql -f a refused check aborts the block, every later statement fails and commit; is a ROLLBACK. Here the check refuses
+    on: every later statement committed on its own and 0266's gate was live. The documented manual apply is psql -1 -v
+    ON_ERROR_STOP=1 -f (the file has no begin/commit of its own, see test_every_check_comes_first...): a refused check rolls back
+    the whole file. Here the check refuses
     a lookalike marks table: afterwards the gate is the earlier one and creative_geo_carry was never made."""
     with psycopg.connect(db.dsn, autocommit=False) as c:
         c.execute(sec_db.rollback_0266_body())

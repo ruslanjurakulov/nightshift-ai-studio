@@ -828,13 +828,16 @@ def test_every_check_comes_first_and_nothing_asks_for_one_transaction():
     """The Supabase integration applies a merged file statement by statement (0264 went in as 36 statements). So 0266 asks for no
     transaction-id mark (a statement-by-statement apply would lose it and be refused), and every check is in its first DO block,
     before anything is created or replaced: the role, the replaced bodies' md5s, the relied-on bodies, the two tables' shape and
-    inheritance. begin;/commit; wrap the file only for plain psql -f (BR-0266R3-1)."""
+    inheritance. The file carries no transaction control at all: the CLI runs a file as one implicit transaction with its history
+    row, and an explicit begin/commit (or a statement that cannot run in a transaction) would break that atomicity."""
     text = MIGRATION.read_text(encoding="utf-8")
     assert "nightshift.apply_0266" not in text and "current_setting('lock_timeout')" not in text
     stmts = [re.sub(r"--[^\n]*", "", x).strip() for x in sec_db.split_sql(text)]
-    assert stmts[:3] == ["begin;", "set local lock_timeout = '5s';", stmts[2]] and stmts[2].startswith("do $$")
-    assert stmts[-1] == "commit;"
-    first = stmts[2]
+    assert stmts[:2] == ["set local lock_timeout = '5s';", stmts[1]] and stmts[1].startswith("do $$")
+    for st in stmts:
+        assert not re.match(r"(?i)^(begin|commit|rollback|end|start transaction|savepoint|release)\b\s*;?$", st), st
+        assert not re.search(r"(?i)\b(concurrently|vacuum|alter system|cluster)\b", st.split("$$")[0]), st
+    first = stmts[1]
     for needle in ("current_user <> 'postgres'", "0266 needs 0264", "h <> all (array[r.was, r.now_])", "pg_inherits",
                    "creative_geo_carry_marks_one", "bb7c09fade56559b257d0ddb606d043d", "6cb8abcd7ab3dff8fb2a4ce33afa58d6"):
         assert needle in first, needle
