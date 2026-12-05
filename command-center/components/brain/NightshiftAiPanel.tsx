@@ -132,7 +132,7 @@ type HistoryRead<T> = { ok: true; value: T } | { ok: false; gone?: boolean; notE
 /** Refusals a Retry cannot change: the same press would meet the same answer. */
 const NO_RETRY = [
   "chat_daily_cap", "chat_plan_required", "message_too_long", "session_closed", "short_not_available", "channel_required", "nothing_to_choose",
-  "forbidden", "content_refused", "output_too_long", "not_a_member",
+  "forbidden", "content_refused", "output_too_long", "brief_too_large", "not_a_member",
   // 0275: the person's ceiling on failed answers today; another press meets the same ceiling.
   "chat_model_failing",
   // The plan step's refusals another press cannot change (lib/server/brain/plan, 0211's lease).
@@ -637,7 +637,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
       setProblem({ text: c.researchAnswerUnavailable, retry: null });
       return;
     }
-    const words = failureWords({ ...c.failed, refused: c.errors.content_refused }, why, r.value.charged);
+    const words = failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, why, r.value.charged);
     setRestoreFailed(false);
     setProblem({ text: words.text, code: `failed_${words.cls}`, retry: words.retry ? () => retryTurn.current(sid) : null,
                  action: actionFor("model_failed", { reason: why }) });
@@ -813,6 +813,8 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     if (e === "channel_required") return c.errors.channel_required;
     if (e === "content_refused") return c.errors.content_refused;
     if (e === "output_too_long") return c.errors.output_too_long;
+    if (e === "brief_too_large") return c.errors.brief_too_large;
+    if (e === "invalid_film_link") return c.errors.invalid_film_link;
     if (e === "nothing_to_choose") return c.errors.nothing_to_choose;
     if (e === "film_refused") return c.errors.film_refused;
     if (e === "not_enabled") return c.errors.not_enabled;
@@ -869,7 +871,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
     }
     // 0275: a failed answer by its remedy class (the model and its provider stay hidden), and "this message wasn't counted" only on the
     // database's word (`charged: false`).
-    if (e === "model_failed") return failureWords({ ...c.failed, refused: c.errors.content_refused }, d.reason, d.charged).text;
+    if (e === "model_failed") return failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, d.reason, d.charged).text;
     // 0275: when the person's ceiling clears (the oldest counted call a day old), with the day: it can be tomorrow (Lens L-M2).
     if (e === "chat_model_failing") {
       const at = typeof d.until === "string" ? Date.parse(d.until) : Number.NaN;
@@ -1077,7 +1079,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
         }
         // 0275: a model failure whose fix is on our side (the provider account, the model's setup) offers no Retry.
         const retryable = res.status !== 401 && !NO_RETRY.includes(String(d.error))
-          && !(d.error === "model_failed" && !failureWords({ ...c.failed, refused: c.errors.content_refused }, d.reason, d.charged).retry);
+          && !(d.error === "model_failed" && !failureWords({ ...c.failed, refused: c.errors.content_refused, too_large: c.errors.brief_too_large }, d.reason, d.charged).retry);
         // A turn that was taken (the server reports its quota) already stored the message: retry it as it is, never a second copy.
         // One that was not is sent again with the same press id: a press that did land is answered as a duplicate.
         const taken = !!d.quota && !!sid;
@@ -1670,6 +1672,7 @@ export function NightshiftAiPanel({ channelId, channelSlug, greetingName = null,
             // Character sheets (lib/brain/ref-sheets): their own route and their own confirm; attaching them re-prices the film,
             // and the Create below is remounted with that quote.
             <RefSheetsPanel key={`${session}:${film.id}:${charactersKey(brief)}`} brief={brief} sessionId={session} filmId={film.id} channelSlug={channelSlug}
+              onNewChat={newChat}
               onFilmQuote={(q, version) => setFilm((f) => (f && f.id === film.id ? { ...f, quote: coerceQuote(q), version } : f))} />
           ) : null}
           create={brief.kind === "short" && film ? (

@@ -3765,6 +3765,126 @@ which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 a
   `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
   (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
 
+## One writer of a conversation's character sheets (0276, provisional)
+
+0276 (`0276_ai_chat_save_sheets.sql`) closes the window #980 (Lens M2) left open: the sheets route and the turn route both wrote
+the WHOLE BRIEF through 0199's `ai_chat_save_brief` (and the chat's turn through `ai_chat_finish_turn`), each carrying the sheets it
+had read a moment before, so a write landing in between (an Approve, the job ids of pictures just paid for, a redo) was put back to
+the older list. A lost approval cannot be recovered.
+
+- **`ai_chat_save_sheets(session, sheets, base, film_link)`** (new, `authenticated` only; security definer, `search_path` pinned):
+  under the conversation's row lock (FOR UPDATE), writes only `brief -> 'ref_sheets'` and `brief -> 'film_link'` with `jsonb_set`;
+  never another BRIEF key, the step or the card. A null `sheets` or `film_link` leaves that key alone; one is required. Answers
+  `{ref_sheets, film_link}` as stored.
+- **Who may** (0199's `ai_chat_save_brief` rule, read from its body): the author (`created_by = auth.uid()`), still an editor of the
+  workspace, else `session_not_found` (NS404; another person, a colleague, a viewer). 0226 did not change that function and a
+  sheet write spends nothing (each picture is its own `create_creative_job`, which asks `is_org_spender`), so no spender question
+  is asked. `created` is `session_closed`, any other step but `ready` is `plan_not_ready` (detail: the step), a project's storyboard
+  conversation (`film_plan`) is `film_conversation` (all NS409). One exception off `ready` (Lens L6): a sheets-only write whose
+  every sent sheet and view is already stored and whose only change is ADDING the job id or picture to a view whose stored job key
+  is set is taken on `asking` and `proposing` too (makeSheets' phase 3 when the chat moved the plan meanwhile: the jobs are paid).
+  Anything else off `ready`, and anything at all on `created`, is refused as before.
+- **Merge, not compare-and-swap.** The database merges view by view with the app's rule (`mergeConcurrent`): a view the caller
+  changed (differs from `base`) is the caller's, but only when everything the stored view holds (a job id, a picture, a job's key,
+  an approval) is in the caller's view or its base; otherwise another request stored it meanwhile and the caller's view is stale,
+  refused `sheet_changed` (NS409, detail the sheet and view) and nothing written (Lens M2, Breach BRK2-01: two overlapping makes of
+  one view lost a paid job's id and key). The app answers 409 `sheet_changed`, the panel re-reads and says so (en / ru / uz), and
+  the person asks again; the fallback without 0276 applies the same rule (`staleView`). makeSheets' phase 3 is based on what its
+  phase 1 stored, so its own job ids and reverts are never stale, and every write's base names the row's own view where the
+  server itself dropped something on read (a failed job's key, an old look's picture: `readBase`), so a retry after a failure or
+  a new look is never read as stale (`brain-ref-sheets-route.test.ts` pins both). Otherwise the later attempt, then the further state (planned <
+  failed < making < ready < approved). A new sheet is added. A stored sheet the caller did not send is an earlier plan's (character and stage ids are
+  the model's, so a re-chosen cast has new keys): it is kept while everything fits, and when the stored and the sent together
+  would pass 40 sheets or 196608 bytes the ones holding nothing are dropped before counting (DB M1, Breach BRK-02: such leftovers
+  locked the conversation for good). One holding a picture, a job, a job's key or an approval (`ai_chat_sheet_holds`, internal;
+  the app's `holdsPaid`) is never dropped; if those alone pass the caps, `too_many_sheets` / `sheets_too_large`, never cut, in the
+  database and in the app's fallback alike (`mergeConcurrent` no longer slices). The panel says the remedy, "press New chat and
+  plan this story again with fewer characters or stages; the pictures already made stay in the library" (en / ru / uz). By design
+  (Breach round 3, Low): paid sheets of an earlier plan count toward the 40, so a re-chosen cast can push a conversation over it,
+  and a legacy paid duplicate (`invalid_stored_sheets`) locks a conversation's sheets; neither is cut or dropped, because each
+  holds a paid job or an approval, and New chat is the remedy both say. A compare-and-swap would refuse the loser, and the loser is often the write that must not
+  fail (the job ids saved right after paid creates); retrying it is this merge again in the app. A stored sheet written through 0199
+  before is read the way `readSheets` reads it (`ai_chat_sheet_repair`, internal): a sheet without a valid character, stage or
+  views list is dropped, otherwise only its unreadable views are, and a bad field reads as its default; of two stored sheets with
+  one key the LAST is kept, as the app's merge keeps it. Only where that drops nothing held: a repair or a duplicate that would lose
+  a picture, a job, a job's key or an approval is refused `invalid_stored_sheets` (DB L4), never dropped. Pre-apply count of stored
+  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_calls` (access exclusive, the mode its CHECK's
+  ALTER needs: share row exclusive does not conflict with `ai_chat_finish_turn`'s FOR UPDATE), then `ai_chat_sessions` (share row
+  exclusive), the order `ai_chat_finish_turn` takes their rows in (Lens L3), before its counts and ALTERs (DB L5).
+- **The sheets have their own size budget** (Breach BR-SW-08). 0199's CHECK counted the whole BRIEF against 262144 bytes; with the
+  trigger putting the stored sheets back, a 75 KB turn plus 191 KB of accepted sheets broke it inside `ai_chat_finish_turn` (raw
+  23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0276 replaces
+  `ai_chat_sessions_brief_check` with `ai_chat_sessions_brief_0276`: the BRIEF without `ref_sheets` and `film_link` at most 262144
+  (exactly what 0199 promised every writer), `ref_sheets` at most 196608, `film_link` at most 8192. A turn is measured as before
+  0276 whatever sheets the row holds; the writer checks the merged sheets' budget by name (`sheets_too_large`); a BRIEF too large on
+  its own is refused by the trigger as `brief_too_large` (NS400, with the remedy) instead of a raw 23514, which is the turn's own
+  size and was refused before 0276 too. A row can hold up to about 467 KB. Not a table of its own: every read of
+  `brief.ref_sheets` would have had to move at once, for the same guarantee. The guard refuses a hand-changed CHECK, and a
+  conversation already over the new budget (by count, with the remedy) before the ALTER.
+- **A trigger for every other writer.** `ai_chat_sessions_keep_sheets` (BEFORE UPDATE OF brief): any write of the BRIEF keeps the
+  stored `ref_sheets` and `film_link`, whatever its BRIEF says (missing, older, other), unless the update is
+  `ai_chat_save_sheets`' own (it names the row in the transaction-local `nightshift.ai_chat_sheets` and clears it right after).
+  It holds for 0199's two writers, a direct RPC and any later writer, and leaves every 0199 body byte for byte. It is not a security
+  boundary against the author (they can only reach their own conversation); it tells the one writer apart. It also applies to the
+  database owner: a hand edit of the two keys in the SQL editor sets that setting to the session id in the same transaction first.
+- **Caps**, refused by name (NS400) before anything is written: at most 40 sheets and 196608 bytes (`too_many_sheets`,
+  `sheets_too_large`); a sheet is exactly `character_id`, `stage`, `views`; at most 3 views (`too_many_views`), each once; a prompt of
+  at most 4000 characters (`sheet_prompt_too_long`); status, ids, attempt (0..999), error and key in the app's own shapes, no other
+  field (`invalid_sheet`, detail: which); `base` by the same rules; the film link a film and scenes of the conversation's own
+  workspace, at most 60 (`invalid_film_link`; the ids compared as uuids, so the primary keys answer under the row lock).
+- **Guard**: refuses to apply unless `ai_chat_save_brief` is 0199's body (md5 `16f6ce5d2815675860bbce0a1a1810ac`, whitespace runs
+  folded with `[[:space:]]+`; 0226 did not change it). No body is replaced.
+- **The app** degrades honestly: before 0276 the function is missing (PGRST202 / 42883) and `saveSheets` falls back to #980's
+  re-read, merge and whole-BRIEF save; the turn route's BRIEF still carries the sheets and the link (`carrySheets`), which is what
+  keeps them on such a database (with 0276 the trigger overrules that carry, so it stays harmless). 0276's refusals reach the panel
+  by name: shape refusals 422, `plan_not_ready` (with its step), `session_closed` and `film_conversation` 409.
+- **Locks**: the apply takes `ai_chat_calls` (access exclusive) then `ai_chat_sessions` (share row exclusive) first. The writer: the conversation's
+  row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
+- **Publishing, privacy, credits**: untouched (CLAUDE.md rules 2 and 3).
+- **Replay.** Replays onto itself (create or replace; the trigger dropped and created). Re-running 0199 leaves it on. 0199's rollback
+  drops the table and the trigger with it.
+- **Requires** 0018 (`is_org_member`), 0036 (`creative_refuse`), 0166 (`films`, `film_scenes`), 0199.
+- **Undo.** `docs/sql/rollback_0276_ai_chat_save_sheets.sql` (owner-applied): refuses before anything unless `ai_chat_finish_turn`
+  is 0276's (3febe54caf51ac84e0bb0309645d4c08) or 0199's (b0420b460b7717b7d084f7a9bdc3e809), so a later file's body is never undone
+  (Lens L4); then the trigger and the four functions dropped, 0199's `ai_chat_finish_turn` back verbatim with its grants, and 0199's CHECK back where every conversation fits it. Where one holds more
+  than 262144 bytes with its sheets, 0276's split CHECK stays and a NOTICE says how many (DB M2): fitting 0199's would mean deleting
+  approvals and paid job ids by hand, and 0199's functions work under the split CHECK unchanged (run the file again later to restore
+  0199's). The call outcomes keep `brief_too_large`, and the calls ended that way keep it (rule 5; DB L3, Lens 8). The stored
+  sheets stay in each BRIEF; the app goes back to #980's path at once (the race reopens).
+- **A turn too large to store keeps its paid call's record** (Atlas on BR-SW-08). 0199's `ai_chat_finish_turn`
+  (b0420b460b7717b7d084f7a9bdc3e809; neither 0226 nor 0232 replaced it) is replaced by 0199's text verbatim plus ONE marked 0276
+  hunk (3febe54caf51ac84e0bb0309645d4c08): a turn asked as `brief_too_large`, or arriving as `ok` with its own BRIEF (sheets not
+  counted) over 262144 bytes, records the call `brief_too_large` with the tokens reported, writes no message and no BRIEF, and
+  returns. A trigger cannot do this (it can only let the update through or raise, and a raise rolls the call back with it).
+  `ai_chat_calls_outcome_check` gains `brief_too_large`, a paid outcome counted like the others. The turn route measures its BRIEF
+  as jsonb does (`lib/brain/brief-size.ts`) and ends such a turn by name before writing anything, answering 422
+  `brief_too_large`; the panel says "shorten the story or split it into chapters" (en / ru / uz). Before 0276 the route ends it
+  `output_too_long` instead (also paid). The choose path's whole-BRIEF save (no call) is refused `brief_too_large` by the trigger
+  and answered the same way. A turn whose `ok` the database refuses anyway (a database without 0276: the CHECK's 23514) is ended
+  `output_too_long`, any other refusal `vendor_error`, with its tokens, and a fallback that fails is logged by its codes (Lens 1,
+  Lens 6). The rollback puts 0199's body back verbatim and leaves every `brief_too_large` call as it is (never relabelled) and the
+  outcome list with it. Re-running 0199 puts its own `ai_chat_finish_turn` back: apply 0276 again.
+- **Responses do not carry the sheets.** `/api/brain` (the latest conversation), `/api/brain/session/<id>` and
+  `/api/brain/history?session=` send the BRIEF without `ref_sheets` and `film_link` (`briefForView`): none of those views draws
+  them; the sheets panel reads `/api/brain/sheets`. The history list never read the BRIEF. Pinned: the history answer is the same
+  size with 40 stored sheets as without.
+- **The trigger does not re-validate the writer's own update** (optional defence considered): the flag is reachable only from
+  `ai_chat_save_sheets`, which validates every sheet and the film link's workspace before setting it (BR-SW-01 pins that no
+  API-callable function can set it), so a second check would only repeat the first.
+- **Tests.** `tests/test_ai_chat_save_sheets_migration.py`; Breach's `tests/security/test_sec_br_sw_0276.py` (BR-SW-01..08: the
+  flag unreachable from the API, lock order, a step change read after the wait, the turn measured apart from the sheets);
+  `tests/security/test_sec_sheets_writer_0276.py` (a real PostgreSQL: two
+  connections racing on the row in both orders and two tabs, the merge, the trigger under 0199's two writers and the owner, who
+  may, the closed and unready plans, every cap, the guard, replay, rollback; contract `tests/security/sec_sheets_writer_0276.py`);
+  `tests/security/test_sec_breach2_0276.py` (Breach round 3: BRK2-01 stale views, L6 off-ready job ids, L4 rollback guard);
+  `command-center/tests/brain-sheets-writer-0276.test.ts` and `brain-story-route.test.ts` (the app with and without 0276), and
+  Probe's `brain-turn-paid-end-0276.test.ts` (L5: choosing again rewrites a missing film link), `brief-size-edges-0276.test.ts`
+  (N8), `brain-sheets-refusal-copy-0276.test.tsx`, `brain-history-view-bound-0276.test.ts`.
+- **With 0275** (landed first, #1279): 0276 lands second, so it adds `brief_too_large` to `command-center/lib/brain/failure.ts`
+  as a research reason of its own class (`too_large`): no Retry (the same ask grows the same plan, and every retry is a paid turn),
+  worded with `errors.brief_too_large`, and never "not counted" (it is a paid outcome). The panel's NO_RETRY list carries it beside
+  0275's `chat_model_failing`. Test: `command-center/tests/brain-research-brief-too-large.test.ts`.
+
 ## Operator preview priced by picture size (0265)
 
 0265 (`0265_preview_price_by_image_size.sql`, stream S10; written as 0243 and renumbered to 0265, after main's 0261, with 0262

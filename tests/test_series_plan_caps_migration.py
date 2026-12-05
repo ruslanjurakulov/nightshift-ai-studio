@@ -201,6 +201,9 @@ class Numbering(unittest.TestCase):
         # film_model_problem, one marked call each in five film bodies) was reviewed the same way: it names nothing these pin.
         # 0236 (film clip sound refused until the cut keeps it: one marked six-line hunk in 0218's film_price and one column on
         # 0171's film_studio_settings) was reviewed the same way: it names nothing these pin.
+        # 0276 (one writer of a Nightshift AI conversation's ref_sheets and film_link, a trigger on ai_chat_sessions that keeps them
+        # from every other BRIEF writer, 0199's CHECK on brief replaced to count the sheets apart, 0199's ai_chat_finish_turn with
+        # one marked hunk; no table) was reviewed the same way: it names nothing these pin.
         # 0239 (a film's key frame quoted the way it is made: marked hunks in 0236's film_price and 0235's film_apply_settings and
         # film_save_scenes) was reviewed the same way: it names nothing these pin.
         # 0246 (film_takes and film_segments progress columns, two service-role writers) and 0248 (a members' median read of
@@ -227,7 +230,7 @@ class Numbering(unittest.TestCase):
         # 0269 adds one marked hunk each to 0239's film_price and 0166's save_film and names nothing these pin.
         # 0270 guards two output columns on render_jobs and changes 0189's job/video reader. It does not change
         # the job payment guard, the series plan caps, or any brand scan or ads function.
-        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0263", "0264", "0265", "0266", "0277", "0286", "0279", "0268", "0271", "0269", "0270", "0275")
+        reviewed = ("0128", "0129", "0130", "0131", "0132", "0133", "0134", "0136", "0137", "0138", "0139", "0142", "0143", "0145", "0146", "0147", "0149", "0151", "0152", "0153", "0155", "0156", "0157", "0158", "0159", "0161", "0162", "0164", "0165", "0166", "0167", "0168", "0170", "0171", "0172", "0173", "0174", "0182", "0183", "0184", "0185", "0186", "0187", "0188", "0189", "0190", "0191", "0192", "0193", "0194", "0195", "0196", "0197", "0198", "0199", "0200", "0201", "0202", "0203", "0204", "0205", "0208", "0209", "0222", "0212", "0215", "0218", "0219", "0225", "0214", "0211", "0227", "0230", "0224", "0232", "0231", "0233", "0228", "0234", "0238", "0235", "0236", "0239", "0246", "0247", "0248", "0257", "0258", "0259", "0260", "0261", "0262", "0263", "0264", "0265", "0266", "0277", "0286", "0279", "0268", "0271", "0269", "0270", "0275", "0276")
         # 0199 (Nightshift AI: new ai_chat_* tables and their functions; replaces no body, names nothing these pin) was
         # reviewed the same way.
         # 0203 (the owner AI's turn log: one closed table and two owner-only functions; replaces nothing) was reviewed the same way.

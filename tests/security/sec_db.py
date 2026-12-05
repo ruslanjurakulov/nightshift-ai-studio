@@ -2245,6 +2245,31 @@ def put_back_0264(conn_or_session) -> None:
     put_back_0266(conn)
 
 
+MIGRATION_0276 = MIGRATIONS / "0276_ai_chat_save_sheets.sql"
+ROLLBACK_0276 = REPO / "docs" / "sql" / "rollback_0276_ai_chat_save_sheets.sql"
+
+
+def has_0276(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    return bool(conn.execute("select to_regprocedure('public.ai_chat_save_sheets(uuid, jsonb, jsonb, jsonb)') is not null").fetchone()[0])
+
+
+def take_off_0276(conn_or_session) -> None:
+    """0276 (the one writer of a conversation's sheets and film link, and the trigger that keeps them from every other BRIEF writer)
+    replaces no body; its guard asks for 0199's ai_chat_save_brief unchanged. A test that needs 0199's whole-BRIEF write as it was
+    (#980's behaviour) takes it off with its rollback inside its rolled-back transaction."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0276(conn):
+        text = ROLLBACK_0276.read_text(encoding="utf-8")
+        conn.execute("\n".join(ln for ln in text.splitlines() if ln.strip() not in ("begin;", "commit;")))
+
+
+def put_back_0276(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if not has_0276(conn):
+        conn.execute(MIGRATION_0276.read_text(encoding="utf-8"))
+
+
 MIGRATION_0269 = MIGRATIONS / "0269_film_output_preflight.sql"
 ROLLBACK_0269 = REPO / "docs" / "sql" / "rollback_0269_film_output_preflight.sql"
 #: md5 of 0269's film_price (0264's plus one marked hunk) and save_film (0166's plus one), white space folded.

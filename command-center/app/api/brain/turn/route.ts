@@ -1,6 +1,7 @@
 import { createClient, getUser } from "@/lib/supabase/server";
-import { carrySheets, filmLinkOf } from "@/lib/brain/ref-sheets";
-import { storedSheets } from "@/lib/server/brain/ref-sheets";
+import { carrySheets, filmLinkOf, readFilmLink } from "@/lib/brain/ref-sheets";
+import { saveFilmLink, storedSheets } from "@/lib/server/brain/ref-sheets";
+import { BRIEF_MAX_BYTES, briefBytes } from "@/lib/brain/brief-size";
 import { requireOrgRole } from "@/lib/auth/org-roles";
 import { rejectCrossOrigin } from "@/lib/server/same-origin";
 import { readJsonBodyCapped, SMALL_BODY_BYTES } from "@/lib/server/json-body";
@@ -183,6 +184,12 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     const r = await finish("not_sent", null, null);
     if (r.error) await finish("vendor_error", null, null);
   };
+  // A paid call's fallback end (Lens 1, Lens 6): its own result is checked, and a failure is logged by its code (no text of the
+  // turn), so a call that stays pending is at least seen; nothing else can end it from here.
+  const endPaid = async (outcome: "output_too_long" | "vendor_error", why: { code?: string; message?: string }, tokensIn: number | null, tokensOut: number | null) => {
+    const r = await finish(outcome, tokensIn, tokensOut);
+    if (r.error) console.error("brain: a paid call could not be ended (%s after %s): %s", outcome, why.code ?? why.message ?? "unknown", r.error.code ?? r.error.message ?? "unknown");
+  };
   try {
   const [ch, hist] = await Promise.all([
     s.channel_id ? channelOrg(supabase, s.channel_id) : Promise.resolve({ state: "none" as const }),
@@ -286,12 +293,29 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
     factsState: facts.state, factsSource: facts.source, researchContext,
     ...(answer.step === "proposing" ? { scenarios: answer.scenarios } : { lengthOutOfRange: answer.lengthOutOfRange }),
   };
+  // A BRIEF over the database's 262144 bytes (the character sheets counted apart, 0276) cannot be stored. The vendor was paid:
+  // the turn ends as brief_too_large with the tokens reported, nothing is written, and the person is told to shorten the story or
+  // split it into chapters (Atlas on BR-SW-08). Before 0276 that outcome does not exist: output_too_long, also a paid one.
+  if (briefBytes(brief) > BRIEF_MAX_BYTES) {
+    const ended = await finish("brief_too_large", llm.tokensIn, llm.tokensOut);
+    if (ended.error) await endPaid("output_too_long", ended.error, llm.tokensIn, llm.tokensOut);
+    return brainJson({ error: "brief_too_large", quota }, 422);
+  }
   const done = await finish("ok", llm.tokensIn, llm.tokensOut, {
     // The character sheets and the draft's link survive a chat turn (Lens H1): read again just before this write, so a press made
     // meanwhile is kept too. Before this, a turn wrote a BRIEF without them and the paid pictures were lost from the sheet.
     text: answer.reply, payload, slots: answer.slots, step: answer.step, brief: { ...brief, ...(await carried(supabase, s)) }, card: answer.card,
   });
-  if (done.error) return dbRefusal(done.error) ?? brainJson({ error: "unavailable" }, 503);
+  if (done.error) {
+    // The refused finish rolled back whole, so the vendor-paid call is still pending (Lens 1): ended here with its tokens, as the
+    // BRIEF's CHECK refusing it (23514, a database without 0276's measure) or anything else. Nothing of the turn was stored.
+    await endPaid(done.error.code === "23514" ? "output_too_long" : "vendor_error", done.error, llm.tokensIn, llm.tokensOut);
+    if (done.error.code === "23514") return brainJson({ error: "brief_too_large", quota }, 422);
+    return dbRefusal(done.error) ?? brainJson({ error: "unavailable" }, 503);
+  }
+  // A 200 here relies on briefBytes and the database's octet_length(brief::text) agreeing (Lens 5): were the database to end this
+  // call as brief_too_large on its own, nothing would say so to this route. tests/security/test_sec_breach_0276.py (BRK-01) and
+  // brief-size.test.ts pin that they agree, and briefBytes never counts low.
   return brainJson({
     // With the server's count of the messages planning each outline takes (computed, never stored: the payload above has none).
     reply: answer.reply, slots: answer.slots, step: answer.step, card: answer.card, scenarios: withPlanTurns(answer.scenarios, answer.slots.kind),
@@ -310,8 +334,9 @@ async function runTurn(supabase: SupabaseClient, s: Session, text: string, retry
 
 /**
  * The character sheets and the draft's film link as stored right now (lib/brain/ref-sheets carrySheets), for a write that replaces
- * the BRIEF: read again just before it (Lens M2), falling back to what this request read first when that read fails. The window
- * between this read and the write remains; closing it needs a compare-and-swap in the database.
+ * the BRIEF: read again just before it (Lens M2), falling back to what this request read first when that read fails. With 0276 the
+ * database keeps the stored ones whatever this carries (its trigger on ai_chat_sessions), which closes the window between this read
+ * and the write; the carry stays for a database without 0276, where it is still the only thing that keeps them.
  */
 async function carried(supabase: SupabaseClient, s: Session) {
   return carrySheets((await storedSheets(supabase, s.id)) ?? s.brief);
@@ -579,7 +604,28 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
       const q = await supabase.rpc("quote_film", { p_film: f.id, p_version: v0 });
       const quoteRead = q.error ? null : coerceQuote(q.data);
       const brief: Brief = { ...heard(buildBrief(s.id, slots, planned, "ready")), price: priceOf(quoteRead) };
-      // Nothing is written: the conversation's BRIEF and the film are left as they are (Lens L3: a re-price takes no lease).
+      // Nothing is written: the conversation's BRIEF and the film are left as they are (Lens L3: a re-price takes no lease). Except
+      // the film link (Lens L5): when the one this conversation keeps is missing or names another film (its write was refused after
+      // the first choice's save, or it predates the link), choosing again is the remedy invalid_film_link names, so it is rebuilt
+      // here from the draft as create_film_draft read it (0166 film_read, scenes in position order). Only when the storyboard being
+      // re-priced IS the one the stored BRIEF holds (same title, idea and scenes) on a ready plan: this branch writes no BRIEF, so a
+      // link to another outline's draft would pair the stored BRIEF's characters and sheets with that film (scene ids are
+      // positional, s1..sN). Pairing is by position, exactly as the first choice's link: a storyboard reordered in the project
+      // editor since, with the same number of scenes, is linked in the new order's positions, not refused; one whose scene count
+      // changed gets no link (filmLinkOf answers null) and attach says not_this_film.
+      const kept = readFilmLink((s.brief as { film_link?: unknown } | null)?.film_link);
+      const inBrief = s.step === "ready" ? readScenario(s.brief, slots) : null;
+      // The draft's models are written into the stored scenes after the choice (clip_model, keyframe_model): not the storyboard.
+      const story = (list: readonly Record<string, unknown>[]) => JSON.stringify(list.map((sc) => ({ ...sc, clip_model: null, keyframe_model: null })));
+      const sameOutline = !!inBrief && inBrief.title === chosen.title && inBrief.idea === chosen.idea
+        && story(inBrief.scenes as unknown as Record<string, unknown>[]) === story(planned.scenes as unknown as Record<string, unknown>[]);
+      if (sameOutline && (!kept || kept.film_id !== f.id)) {
+        const rebuilt = filmLinkOf(f.id, brief.scenes ?? [], cd);
+        if (rebuilt) {
+          const linked = await saveFilmLink(supabase, s.id, rebuilt);
+          if (!linked.ok) return linked.res;
+        }
+      }
       return brainJson({ brief, film: { id: f.id, version: v0 }, models, ...startable(brief, q) });
     }
     // A storyboard that is not yet in the draft (stored, or chosen from an older proposal): written now, so under the lease too.
@@ -678,6 +724,12 @@ async function choose(supabase: SupabaseClient, s: Session, index: unknown): Pro
     // The character sheets this conversation already made (lib/brain/ref-sheets) survive the storyboard being saved again.
     const stored = await supabase.rpc("ai_chat_save_brief", { p_session: s.id, p_brief: { ...brief, ...(await carried(supabase, s)), ...(filmLink ? { film_link: filmLink } : {}) }, p_step: "ready" });
     if (stored.error) return dbRefusal(stored.error) ?? brainJson({ error: "unavailable" }, 503);
+    // With 0276 only its writer may set the link (the BRIEF's copy above is kept out by its trigger); without 0276 the BRIEF's copy
+    // is the write and this is a no-op. A link that could not be stored is said, never left for attach to call "not this film".
+    if (filmLink) {
+      const linked = await saveFilmLink(supabase, s.id, filmLink);
+      if (!linked.ok) return linked.res;
+    }
     ending = { state: "done", reason: "" };
     return brainJson({
       brief,

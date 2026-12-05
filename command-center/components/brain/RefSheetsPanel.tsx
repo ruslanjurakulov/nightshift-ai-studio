@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { pluralForm, pluralText } from "@/lib/plural";
 import { formatCredits } from "@/lib/credits";
@@ -19,15 +20,22 @@ import type { RefSheet, RefView, SheetView } from "@/lib/brain/ref-sheets";
 type Quote = { total: number; views: { view: SheetView }[]; waiting: number; token: string };
 type Gate = { open: true } | { open: false; reason: string } | null;
 type Loaded = { sheets: RefSheet[]; model: { name: string | null; film_own: "same" | "none" | "unable" } | null; gate: Gate; quote: Quote | null; refusal?: string };
-type Problem = { code: string; started?: number; scene?: number | null; limit?: number | null; available?: number | null; needed?: number | null } | null;
+type Problem = { code: string; started?: number; scene?: number | null; limit?: number | null; available?: number | null; needed?: number | null;
+  /** The panel's read right after the refusal: true = what is shown is the server's state now; false = it could not be read, so what
+   *  is on screen may be older than the row (Pixel on 0276: never "they have been reloaded" over a failed reload). */
+  reloaded?: boolean } | null;
+/** Refusals no press in this panel can get past: the conversation's sheets are full or unreadable. The one way on is a new chat. */
+const DEAD_ENDS = new Set(["too_many_sheets", "sheets_too_large", "invalid_stored_sheets"]);
 
 const POLL_MS = 4000;
 /** What a poll compares: which views are in which state (a cheap states-only read), so the quote is asked again only on a change. */
 const statesOf = (sheets: RefSheet[]) => sheets.map((s) => `${s.character_id}:${s.stage ?? ""}:${s.views.map((v) => `${v.view}=${v.status}`).join(",")}`).join("|");
 const viewId = (s: RefSheet, v: RefView) => `${s.character_id}:${s.stage ?? ""}:${v.view}`;
 
-export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQuote }: {
+export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQuote, onNewChat }: {
   brief: Brief; sessionId: string; filmId: string | null; channelSlug: string;
+  /** The chat's own New chat: the remedy the full or unreadable sheets' refusals name (DEAD_ENDS). */
+  onNewChat?: () => void;
   /** The film's new quote after the sheets were attached (its version changed): the plan's Create reads this one. */
   onFilmQuote?: (q: unknown, version: number) => void;
 }) {
@@ -64,18 +72,22 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
   const confirmRef = useRef<HTMLButtonElement>(null);
   const makeRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
   const credits = (n: number) => fmt(pluralForm(t.aiChat.price, n, locale), { n: formatCredits(n, locale) });
   const query = `session=${encodeURIComponent(sessionId)}${filmId ? `&film=${encodeURIComponent(filmId)}` : ""}`;
 
-  const load = useCallback(async () => {
+  /** True when what is on screen is now the server's state; false when the read failed (what is shown may be older). */
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const res = await fetch(`/api/brain/sheets?${query}`, { cache: "no-store" });
       const d = (await res.json().catch(() => null)) as (Loaded & { error?: string }) | null;
-      if (!res.ok || !d || !Array.isArray(d.sheets)) { setLoadFailed(d?.error ?? "failed"); return; }
+      if (!res.ok || !d || !Array.isArray(d.sheets)) { setLoadFailed(d?.error ?? "failed"); return false; }
       setLoadFailed(null);
       setData(d);
+      return true;
     } catch {
       setLoadFailed("failed");
+      return false;
     }
   }, [query]);
 
@@ -102,8 +114,15 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
   }, [making, load, query, shownStates]);
   useEffect(() => { if (pending) confirmRef.current?.focus(); }, [pending]);
 
-  /** After a press the pressed button may be gone: focus goes to the section's heading, never to <body> (Pixel 1). */
-  const focusHeading = () => window.requestAnimationFrame(() => headingRef.current?.focus());
+  /** After a press the pressed button may be gone: focus goes to the section's heading, never to <body> (Pixel 1). After a refusal
+   *  it goes to the refusal itself, scrolled into view: at 360 px the heading is a screen above it (Pixel on 0276). */
+  const focusAfter = (refused: boolean) => window.requestAnimationFrame(() => {
+    const el = refused ? problemRef.current : headingRef.current;
+    el?.focus();
+    if (refused) el?.scrollIntoView?.({ block: "nearest" });
+  });
+  /** The Reload of a refusal whose read failed, or of sheets_not_saved: the refusal goes once the panel shows the row again. */
+  const reloadProblem = async () => { if (await load()) setProblem(null); };
   const cancelConfirm = () => {
     setPending(null);
     window.requestAnimationFrame(() => makeRef.current?.focus());
@@ -112,25 +131,30 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
   async function post(body: Record<string, unknown>) {
     setBusy(true);
     setProblem(null);
+    let refused = false;
     try {
       const res = await fetch("/api/brain/sheets", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ session: sessionId, ...(filmId ? { film: filmId } : {}), ...body }) });
       const d = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (!res.ok) {
+        refused = true;
         const num = (v: unknown) => (typeof v === "number" ? v : null);
-        setProblem({ code: typeof d?.error === "string" ? d.error : "failed", started: num(d?.started) ?? 0, scene: num(d?.scene), limit: num(d?.limit),
-                     available: num(d?.available), needed: num(d?.needed) });
-        // A new price (price_changed), or jobs queued before a refusal: shown as the server read them.
-        await load();
+        const problemOf = { code: typeof d?.error === "string" ? d.error : "failed", started: num(d?.started) ?? 0, scene: num(d?.scene), limit: num(d?.limit),
+                            available: num(d?.available), needed: num(d?.needed) };
+        setProblem(problemOf);
+        // A new price (price_changed), or jobs queued before a refusal: shown as the server read them, and said when that read failed.
+        const reloaded = await load();
+        setProblem({ ...problemOf, reloaded });
         return null;
       }
       return d;
     } catch {
+      refused = true;
       setProblem({ code: "failed" });
       return null;
     } finally {
       setBusy(false);
-      focusHeading();
+      focusAfter(refused);
     }
   }
 
@@ -192,6 +216,9 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
   const gateClosed = data.gate === null || data.gate.open === false;
   // With no model to draw with, only the sheets that already hold a picture are worth a row (Pixel: no nine empty rows).
   const shown = noModel ? data.sheets.filter((s) => s.views.some((v) => v.asset_id || v.status !== "planned")) : data.sheets;
+  // No Make while it cannot help: the sheets are full or unreadable (only a new chat can), or the read after a refusal failed and the
+  // price on screen may be an older one than the database's.
+  const stuck = !!problem && (DEAD_ENDS.has(problem.code) || problem.reloaded === false);
   return (
     <section className="@container flex min-w-0 flex-col gap-2" aria-label={c.title} data-sheets>
       <h4 ref={headingRef} tabIndex={-1} className="text-sm font-semibold focus:outline-none focus-visible:underline">{c.title}</h4>
@@ -258,7 +285,11 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
           );
         })}
       </ul>
-      {data.refusal && <p className="text-sm" role="alert" data-sheets-refusal={data.refusal}>{err({ code: data.refusal })}</p>}
+      {data.refusal && (
+        <div className="ns-ai-problem" role="alert" data-sheets-refusal={data.refusal}>
+          <p className="m-0 flex items-start gap-2 text-sm"><TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" /><span>{err({ code: data.refusal })}</span></p>
+        </div>
+      )}
       {!data.refusal && data.quote === null && (
         <div className="flex flex-col gap-2" role="alert">
           <p className="text-sm">{c.priceUnknown}</p>
@@ -266,7 +297,7 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
         </div>
       )}
       {repriced && data.quote && <p className="text-sm" role="status" data-repriced>{fmt(c.repriced, { credits: credits(data.quote.total) })}</p>}
-      {data.quote && quoted.length > 0 && !pending && (
+      {data.quote && quoted.length > 0 && !pending && !stuck && (
         <button ref={makeRef} type="button" className="btn-primary min-h-11 self-start whitespace-normal px-4 text-left text-sm" disabled={busy}
           onClick={() => { setRepriced(false); setPending(data.quote); }}>{label(data.quote)}</button>
       )}
@@ -288,18 +319,28 @@ export function RefSheetsPanel({ brief, sessionId, filmId, channelSlug, onFilmQu
       )}
       {attached !== null && <p className="text-sm" role="status">{pluralText(c.attached, attached, locale)}</p>}
       {problem && (
-        <div className="flex flex-col gap-2" role="alert" data-sheets-problem={problem.code}>
-          <p className="text-sm">{err(problem)}</p>
+        <div ref={problemRef} tabIndex={-1} className="ns-ai-problem focus:outline-none focus-visible:ring-2" role="alert" data-sheets-problem={problem.code}
+          data-reloaded={problem.reloaded === undefined ? undefined : String(problem.reloaded)}>
+          <p className="m-0 flex items-start gap-2 text-sm"><TriangleAlert aria-hidden size={16} className="ns-ai-problem-ic" /><span>{err(problem)}</span></p>
+          {problem.code === "sheet_changed" && problem.reloaded === true && <p className="m-0 text-sm">{c.reloaded}</p>}
+          {problem.reloaded === false && <p className="m-0 text-sm" data-sheets-unread>{c.errors.unavailable}</p>}
           {problem.code === "insufficient_credits" && typeof problem.available === "number" && typeof problem.needed === "number" && (
-            <p className="text-sm">{fmt(c.insufficientNumbers, { have: credits(problem.available), need: credits(problem.needed) })}</p>
+            <p className="m-0 text-sm">{fmt(c.insufficientNumbers, { have: credits(problem.available), need: credits(problem.needed) })}</p>
           )}
           {/* Something was held for pictures that did start: said, never hidden behind "nothing was held" (Lens M1). */}
-          {(problem.started ?? 0) > 0 && problem.code !== "sheets_not_saved" && <p className="text-sm">{pluralText(c.started, problem.started!, locale)}</p>}
-          {problem.code === "insufficient_credits" && (
-            <Link className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={`/${encodeURIComponent(channelSlug)}/credits#topups`}>{c.topUp}</Link>
-          )}
-          {problem.code === "unauthorized" && <Link className="btn-quiet inline-flex min-h-11 items-center self-start px-4 text-sm" href={signIn}>{c.signIn}</Link>}
-          {problem.code === "sheets_not_saved" && <button type="button" className="btn-quiet min-h-11 self-start px-4 text-sm" onClick={() => void load()}>{c.reload}</button>}
+          {(problem.started ?? 0) > 0 && problem.code !== "sheets_not_saved" && <p className="m-0 text-sm">{pluralText(c.started, problem.started!, locale)}</p>}
+          <div className="flex flex-wrap gap-2">
+            {problem.code === "insufficient_credits" && (
+              <Link className="btn-quiet inline-flex min-h-11 items-center px-4 text-sm" href={`/${encodeURIComponent(channelSlug)}/credits#topups`}>{c.topUp}</Link>
+            )}
+            {problem.code === "unauthorized" && <Link className="btn-quiet inline-flex min-h-11 items-center px-4 text-sm" href={signIn}>{c.signIn}</Link>}
+            {(problem.code === "sheets_not_saved" || problem.reloaded === false) && (
+              <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={() => void reloadProblem()}>{c.reload}</button>
+            )}
+            {DEAD_ENDS.has(problem.code) && onNewChat && (
+              <button type="button" className="btn-quiet min-h-11 px-4 text-sm" onClick={onNewChat}>{c.newChat}</button>
+            )}
+          </div>
         </div>
       )}
     </section>

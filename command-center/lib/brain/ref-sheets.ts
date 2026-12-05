@@ -314,6 +314,19 @@ export function refGate(modelId: string | null, onSaleT2i: readonly GateModel[],
 }
 
 /**
+ * A stored BRIEF as a view that does not draw the sheets sends it to the browser: without ref_sheets and film_link. 0276 gives the
+ * sheets their own budget (up to 192 KB beside a 256 KB BRIEF); the canvas and the history never read them (the sheets panel reads
+ * /api/brain/sheets), so they would only make every conversation's answer heavier.
+ */
+export function briefForView(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { ref_sheets: _sheets, film_link: _link, ...rest } = raw as Record<string, unknown>;
+  void _sheets;
+  void _link;
+  return rest;
+}
+
+/**
  * The sheets a BRIEF already holds, for a route that writes the BRIEF anew (choosing the storyboard again, pricing it): without
  * this, a re-save dropped the job ids of pictures the person paid for. Whatever no longer matches the story is re-planned when the
  * sheets are next read (mergeSheets), never shown as the new look's.
@@ -386,6 +399,14 @@ export function readSheetBrief(raw: unknown): SheetBrief {
 }
 
 const STATUS_RANK: Record<ViewStatus, number> = { planned: 0, failed: 1, making: 2, ready: 3, approved: 4 };
+/**
+ * A sheet that may hold something paid or decided: a picture (asset_id), a job (job_id), the key a job was or is being created with
+ * (a create whose id was not saved yet is found by it), or the person's approval. Never dropped by a merge (0276's
+ * ai_chat_sheet_holds is the same rule).
+ */
+export function holdsPaid(s: RefSheet): boolean {
+  return s.views.some((v) => !!v.asset_id || !!v.job_id || !!v.key || v.status === "approved");
+}
 const sameView = (x: RefView | undefined, y: RefView | undefined) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 /**
  * Two writers of the same sheets (two tabs, or a chat turn and a press): the fresher BRIEF's list merged with ours view by view.
@@ -397,7 +418,14 @@ const sameView = (x: RefView | undefined, y: RefView | undefined) => JSON.string
 export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSheet[], base: readonly RefSheet[] = []): RefSheet[] {
   const key = (s: Pick<RefSheet, "character_id" | "stage">) => `${s.character_id}:${s.stage ?? ""}`;
   const was = new Map(base.map((s) => [key(s), s]));
-  const out = new Map<string, RefSheet>(fresh.map((s) => [key(s), s]));
+  const sent = new Set(ours.map(key));
+  // A stored sheet this write does not send is an earlier plan's (character and stage ids are the model's, so a re-chosen cast
+  // has new keys). When the stored and the sent together would pass 40, the ones that hold nothing are dropped before counting,
+  // or such leftovers would lock the conversation (BRK-02); one that holds a picture, a job or an approval is kept whatever it
+  // costs. 0276's writer does the same (it also counts the bytes).
+  const union = new Set([...fresh.map(key), ...sent]);
+  const kept = union.size > SHEETS_MAX ? fresh.filter((s) => sent.has(key(s)) || holdsPaid(s)) : fresh;
+  const out = new Map<string, RefSheet>(kept.map((s) => [key(s), s]));
   for (const s of ours) {
     const f = out.get(key(s));
     if (!f) { out.set(key(s), s); continue; }
@@ -411,7 +439,40 @@ export function mergeConcurrent(fresh: readonly RefSheet[], ours: readonly RefSh
       return rb[0] > ra[0] || (rb[0] === ra[0] && rb[1] >= ra[1]) ? b : a;
     }).filter(Boolean) });
   }
-  return [...out.values()].slice(0, SHEETS_MAX);
+  // Never cut to SHEETS_MAX here: a sheet past the 40th may hold a paid job's id. The writer refuses a longer list by name
+  // (too_many_sheets), as 0276 does.
+  return [...out.values()];
+}
+
+/** What a view holds that no merge may drop: its job, its picture, its job's key, an approval. */
+export function viewHolds(v: RefView | undefined): string[] {
+  if (!v) return [];
+  return [v.job_id ? `job:${v.job_id.toLowerCase()}` : "", v.asset_id ? `asset:${v.asset_id.toLowerCase()}` : "",
+          v.key ? `key:${v.key}` : "", v.status === "approved" ? "approved" : ""].filter(Boolean);
+}
+
+/**
+ * The first view a write would take from a stale caller (0276's sheet_changed, Lens M2 / Breach BRK2-01): one the caller changed
+ * against its base, while the stored view holds a job, a picture, a key or an approval that neither the caller's view nor its base
+ * has, so another request stored it meanwhile. Null when mergeConcurrent may take every changed view. The same rule as 0276's
+ * writer, for the path without it and for the vitest fake of it.
+ */
+export function staleView(fresh: readonly RefSheet[], ours: readonly RefSheet[], base: readonly RefSheet[] = []): string | null {
+  const key = (s: Pick<RefSheet, "character_id" | "stage">) => `${s.character_id}:${s.stage ?? ""}`;
+  for (const s of ours) {
+    const f = fresh.find((x) => key(x) === key(s));
+    if (!f) continue;
+    const was = base.find((x) => key(x) === key(s));
+    for (const v of SHEET_VIEWS) {
+      const a = f.views.find((x) => x.view === v);
+      const b = s.views.find((x) => x.view === v);
+      const bv = was?.views.find((x) => x.view === v);
+      if (!a || !b || sameView(b, bv)) continue;
+      const known = new Set([...viewHolds(b), ...viewHolds(bv)]);
+      if (viewHolds(a).some((h) => !known.has(h))) return `${key(s)}:${v}`;
+    }
+  }
+  return null;
 }
 
 /** The reference line attach adds to a key-frame prompt; an older one is replaced, never added twice. */
