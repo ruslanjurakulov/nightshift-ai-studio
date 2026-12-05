@@ -17,12 +17,15 @@ const NEXT = path.join(process.cwd(), ".next");
 const MANIFEST = path.join(NEXT, "app-build-manifest.json");
 
 /**
- * Each appears in lib/i18n's dictionaries only in signed-in screens' operator notices (the Credits page's setup and
- * enforcement notes, the model-keys page, the plan portal's setup note), never in a string the public slice
- * (lib/i18n/public.ts) carries and never in other client code. Checked against a build: before the fix they were all
- * in /pricing's dictionary chunk and in no other chunk.
+ * Property names of the shared dictionary (lib/i18n/{en,ru,uz}.ts) that only signed-in screens read: the operator's setup
+ * notices on Run now, Providers, a channel's YouTube panel and Credits. Object keys survive minification, so a chunk that
+ * carries the dictionary carries these; the public slice (lib/i18n/public.ts) has none of them.
+ *
+ * They used to be our configuration variables' names (PADDLE_API_KEY, NIGHTSHIFT_CREDITS_ENFORCE, …), which the dictionary
+ * carried inside those notices. Vendor sweep 4 took the names out of the dictionary (lib/server/config-hints.ts gives them to
+ * the operator), so they are in no chunk now and could no longer prove this check reads the dictionary's chunk.
  */
-const SENTINELS = ["PADDLE_API_KEY", "DODO_PAYMENTS_API_KEY", "NIGHTSHIFT_CREDITS_ENFORCE", "NIGHTSHIFT_MODEL_KEYS", "docs/PADDLE_SETUP.md"];
+const SENTINELS = ["runNotConfigured", "githubNotConfigured", "oauthNotConfigured", "enforcedOff", "notConfiguredDodo"];
 
 /**
  * The manifest's entries that are not public pages: the signed-in app, API and other route handlers (no client

@@ -145,7 +145,7 @@ export const modelsHubEn = {
     shutdownPast: "The vendor's shutdown date ({date}) has passed: it is no longer offered or quoted.",
     noShutdown: "No shutdown announced by the vendor.",
     switchTitle: "Owner switch",
-    switchOff: "The owner switch is off on this server (NIGHTSHIFT_MODEL_SWITCH is not “on”), so it is not read and cannot be changed here.",
+    switchOff: "The owner switch is off on this server, so it is not read and cannot be changed here.",
     switchProvider: "Whole provider",
     switchModel: "This model",
     switchNoRow: "The switch board does not list this model.",

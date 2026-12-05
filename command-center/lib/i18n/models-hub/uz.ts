@@ -139,7 +139,7 @@ export const modelsHubUz: ModelsHubDictionary = {
     shutdownPast: "Provayder oʻchirish sanasi ({date}) oʻtib ketgan: model endi taklif qilinmaydi va narxlanmaydi.",
     noShutdown: "Provayder oʻchirish haqida eʼlon qilmagan.",
     switchTitle: "Egasi almashtirgichi",
-    switchOff: "Bu serverda egasi almashtirgichi oʻchiq (NIGHTSHIFT_MODEL_SWITCH «on» emas), shuning uchun u oʻqilmaydi va bu yerda oʻzgartirib boʻlmaydi.",
+    switchOff: "Bu serverda egasi almashtirgichi oʻchiq, shuning uchun u oʻqilmaydi va bu yerda oʻzgartirib boʻlmaydi. Uni yoqish uchun dasturchiga murojaat qiling.",
     switchProvider: "Butun provayder",
     switchModel: "Shu model",
     switchNoRow: "Almashtirgichlar roʻyxatida bu model yoʻq.",

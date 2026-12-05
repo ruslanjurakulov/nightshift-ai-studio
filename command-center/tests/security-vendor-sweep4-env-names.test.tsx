@@ -54,7 +54,7 @@ import NewChannelPage from "@/app/(app)/[channel]/channels/new/page";
 import { ProvidersBoard } from "@/components/providers/ProvidersBoard";
 import { ChannelTokenPanel } from "@/components/channels/ChannelTokenPanel";
 
-const NAMES = Object.values(ENV).filter((v): v is string => typeof v === "string");
+const NAMES: string[] = Object.values(ENV as Record<string, unknown>).filter((v): v is string => typeof v === "string");
 // A whole name, or a prefix as the start of one; not a longer name that merely ends in one of ours.
 const NAME_RE = new RegExp(`(?<![A-Za-z0-9_])(?:${NAMES.map((n) => (n.endsWith("_") ? n : `${n}(?![A-Za-z0-9_])`)).join("|")})`);
 
@@ -138,7 +138,8 @@ describe("D1: the shared dictionaries name none of our configuration variables",
     const text = files.map((f) => readFileSync(f, "utf8")).join("\n");
     const dead = NAMES.filter((n) => !new RegExp(`(?<![A-Za-z0-9_])${n}`).test(text));
     expect(dead).toEqual([]);
-  });
+    // It reads every source file in lib, app, modules and tools: under a loaded parallel run that outlasts the default 5 s.
+  }, 30_000);
 });
 
 describe("D2: the operator's sentences say what the dictionary no longer does", () => {

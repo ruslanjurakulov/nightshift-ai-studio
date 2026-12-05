@@ -13,6 +13,7 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { en } from "../lib/i18n/en";
 import { fmt } from "../lib/i18n";
+import { configHints } from "../lib/server/config-hints";
 import { I18nContext } from "../lib/i18n/public-context";
 
 type Answer = { data: unknown; error: { code?: string; message?: string } | null };
@@ -267,7 +268,11 @@ describe("the owner switch", () => {
   it("is not read while NIGHTSHIFT_MODEL_SWITCH is off, and says why", async () => {
     s.model = "kling-a";
     const html = await page();
-    expect(section(html, "status")).toContain(h.status.switchOff);
+    // The owner's page names the variable (lib/server/config-hints.ts); the shared dictionary's plain sentence does not.
+    const hint = configHints("en")!.modelsHubSwitchOff;
+    expect(hint).toContain("NIGHTSHIFT_MODEL_SWITCH");
+    expect(h.status.switchOff).not.toContain("NIGHTSHIFT_MODEL_SWITCH");
+    expect(section(html, "status")).toContain(hint);
     expect(s.calls).not.toContain("rpc:owner_model_switches");
   });
 });

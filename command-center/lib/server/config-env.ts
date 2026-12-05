@@ -8,8 +8,8 @@ import "server-only";
  * lib/server/config-hints.ts names them to the operator. scripts/vendor-bundle-check.mjs reads every `export const` string here
  * and fails a build whose static chunks carry one, so a name added here is guarded without a second list.
  *
- * Names, never values: nothing here reads process.env. Each is the name its reader uses (the module named beside it); a test
- * (tests/security-config-env-names.test.tsx) checks that some server module or pipeline file still reads each one.
+ * Names, never values: nothing here reads the environment. Each is the name its reader uses (the module named beside it); a test
+ * (tests/security-vendor-sweep4-env-names.test.tsx) checks that some server module or pipeline file still reads each one.
  *
  * Not here, on purpose: NEXT_PUBLIC_* names. Next.js puts those in the browser by design (the Paddle client reads
  * NEXT_PUBLIC_PADDLE_* there), so a bundle check on them could never pass; the dictionary still stops naming them.

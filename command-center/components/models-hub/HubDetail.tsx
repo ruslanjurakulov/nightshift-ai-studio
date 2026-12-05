@@ -39,7 +39,7 @@ type H = ReturnType<typeof useI18n>["t"]["modelsHub"];
  *                                                 NIGHTSHIFT_OWNER_RPC is on; otherwise read-only, never the direct table write
  *   balances      -> /api/billing/refresh, /api/owner-analytics/balance
  */
-export function HubDetail({ m, doc }: { m: HubModel; doc: HubDoc }) {
+export function HubDetail({ m, doc, switchOffHint = null }: { m: HubModel; doc: HubDoc; switchOffHint?: string | null }) {
   const { t } = useI18n();
   const h = t.modelsHub;
   const availability = useAvailabilityChange(m.admin);
@@ -76,7 +76,7 @@ export function HubDetail({ m, doc }: { m: HubModel; doc: HubDoc }) {
       )}
 
       <Section id="status" title={h.sections.status}>
-        <StatusSection m={m} h={h} availability={availability} />
+        <StatusSection m={m} h={h} availability={availability} switchOffHint={switchOffHint} />
       </Section>
       <Section id="price" title={h.sections.price}>
         <PriceSection m={m} doc={doc} h={h} />
@@ -148,7 +148,7 @@ function reasonText(r: HubReason, h: H): string {
 
 // ── a. status and visibility ────────────────────────────────────────────────
 
-function StatusSection({ m, h, availability }: { m: HubModel; h: H; availability: ReturnType<typeof useAvailabilityChange> }) {
+function StatusSection({ m, h, availability, switchOffHint }: { m: HubModel; h: H; availability: ReturnType<typeof useAvailabilityChange>; switchOffHint: string | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -182,7 +182,7 @@ function StatusSection({ m, h, availability }: { m: HubModel; h: H; availability
         <h4 className="mh-sub-title">{h.status.switchTitle}</h4>
         {m.switch.state === "off" ? (
           <div data-switch="off">
-            <StateBlock compact>{h.status.switchOff}</StateBlock>
+            <StateBlock compact>{switchOffHint ?? h.status.switchOff}</StateBlock>
           </div>
         ) : m.switch.state === "not_enabled" ? (
           <Missing message={t.modelSwitch.unsupported} />

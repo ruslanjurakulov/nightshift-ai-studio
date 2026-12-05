@@ -23,7 +23,7 @@ import "./models-hub.css";
 /** The history-state key on an entry pushed by opening a model from the list (the back key reads it). */
 const FROM_LIST = "nsModelsHubFromList";
 
-export function ModelsHub({ doc }: { doc: HubDoc }) {
+export function ModelsHub({ doc, switchOffHint = null }: { doc: HubDoc; switchOffHint?: string | null }) {
   const { t } = useI18n();
   const h = t.modelsHub;
   const params = useSearchParams();
@@ -183,7 +183,7 @@ export function ModelsHub({ doc }: { doc: HubDoc }) {
           </a>
         )}
         {selected ? (
-          <HubDetail key={selected.id} m={selected} doc={doc} />
+          <HubDetail key={selected.id} m={selected} doc={doc} switchOffHint={switchOffHint} />
         ) : selectedId ? (
           <div tabIndex={-1} data-detail-focus="">
           <StateBlock tone="warn" role="status">
