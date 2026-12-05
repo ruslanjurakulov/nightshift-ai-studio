@@ -279,6 +279,13 @@ export default async function CreditsPage() {
         />
       )}
       {buy === "admin_only" && <BuyCreditsAdminOnly />}
+      {/* A customer of a test-mode deployment whose workspace is not a listed test one would otherwise see no button and no
+          reason. Neutral words only: the variable and the list are the operator's, shown to a platform admin below. */}
+      {!platformAdmin && !exempt && (paddleTestOnly || dodoTestOnly) && (
+        <p role="status" className="panel p-5 text-sm text-[var(--color-muted)] sm:p-6">
+          {t.credits.buy.testEnvironment}
+        </p>
+      )}
       {history && <DodoPurchaseHistory read={history} />}
 
       {/* Invite friends: for a workspace that pays (the reward is paid into it); the database refuses anyone who does not run
