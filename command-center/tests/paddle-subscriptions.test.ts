@@ -661,13 +661,31 @@ describe("plans while PADDLE_WEBHOOK_ENV is unset", () => {
     expect(store.subs.size).toBe(0);
   });
 
-  it("a cancellation, pause or past_due is recorded at once: holding it would keep a plan nobody pays for", async () => {
+  it("a cancellation, pause or past_due of a subscription the workspace already has is recorded at once: holding it would keep a plan nobody pays for", async () => {
     for (const status of ["canceled", "paused", "past_due"]) {
       const store = new FakeStore();
+      store.subs.set(SUB, { org: ORG, plan: "creator", status: "active", last: null, cancel: false });
       const r = await deliverUnset(store, subEvent("subscription.updated", { status }, `evt_${status}`));
       expect(r.status, status).toBe(200);
       expect(r.body, status).toMatchObject({ status: "processed" });
       expect(store.subs.get(SUB)?.status, status).toBe(status);
     }
+  });
+
+  it("the same states for a subscription the database has never seen wait (503): a NEW past_due row is a paid plan (BR-787-02)", async () => {
+    for (const status of ["canceled", "paused", "past_due"]) {
+      const store = new FakeStore();
+      const r = await deliverUnset(store, subEvent("subscription.updated", { status }, `evt_${status}`));
+      expect(r.status, status).toBe(503);
+      expect(store.subs.size, status).toBe(0);
+    }
+  });
+
+  it("a known subscription id under a different workspace is not taken as already this workspace's: it waits", async () => {
+    const store = new FakeStore();
+    store.subs.set(SUB, { org: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", plan: "creator", status: "active", last: null, cancel: false });
+    const r = await deliverUnset(store, subEvent("subscription.updated", { status: "past_due" }, "evt_other"));
+    expect(r.status).toBe(503);
+    expect(store.subs.get(SUB)?.status).toBe("active");
   });
 });

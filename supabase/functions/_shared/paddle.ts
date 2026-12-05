@@ -1244,11 +1244,15 @@ async function execute(
         };
       }
       // A sandbox subscription must not put a real plan (its limits, its run slots) on a customer's workspace either.
-      // Only a state that grants (active, trialing) waits while PADDLE_WEBHOOK_ENV is unset: a cancellation, pause or
-      // past_due takes something away, so holding it at 503 would keep a plan a customer stopped paying for. In
-      // sandbox a non-listed workspace is still refused whatever the state (a sandbox subscription is not theirs).
+      // While PADDLE_WEBHOOK_ENV is unset, a cancellation, pause or past_due of a subscription this workspace ALREADY
+      // has takes something away, so holding it at 503 would keep a plan a customer stopped paying for; it lands. Any
+      // other state waits: active and trialing grant, and a NEW subscription in any state is a new row, which
+      // org_plan_internal reads as the paid plan when it is past_due (Breach BR-787-02). In sandbox a non-listed
+      // workspace is refused whatever the state (a sandbox subscription is not theirs).
       const grants = decision.status === "active" || decision.status === "trialing";
-      const held = grants || gate.envKnown ? gate(orgId) : null;
+      const takesBackExisting =
+        !grants && !gate.envKnown && (await store.findSubscriptionOrg(decision.subscriptionId)) === orgId;
+      const held = takesBackExisting ? null : gate(orgId);
       if (held) return { httpStatus: held.httpStatus, row: { status: held.status, detail: held.detail, orgId } };
       try {
         const res = await store.upsertSubscription({
