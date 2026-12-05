@@ -113,6 +113,11 @@ describe("a workflow step that waits", () => {
 describe("the public API and the MCP server", () => {
   it("list the code and give the remedy", () => {
     expect(JSON.stringify(openApiSpec("https://example.test"))).toContain('"failed_job_limit"');
+    // The POST /creative/jobs description names this 429 too, not only the parallel-run one, with its Retry-After and retry_at.
+    const post = (openApiSpec("https://example.test") as any).paths["/creative/jobs"].post.description as string;
+    expect(post).toMatch(/429 failed_job_limit/);
+    expect(post).toMatch(/Retry-After/);
+    expect(post).toMatch(/retry_at/);
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/retry_at/);
     expect(STUDIO_REMEDIES.failed_job_limit).toMatch(/do not retry before/);
     // The database's own sentence (api_creative_refusal) says the same thing.
