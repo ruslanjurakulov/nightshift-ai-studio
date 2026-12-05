@@ -250,7 +250,8 @@ describe("the DB-IP credit", () => {
     const layout = readFileSync(join(root, "(app)", "layout.tsx"), "utf8");
     expect(layout).toContain("readToolAvailability(");
     expect(layout.match(/<GeoAttribution label=\{tt\.create\.geoAttribution\} \/>/g)).toHaveLength(1);
-    expect(layout.match(/\{children\}\{geo\}<\/main>/g)).toHaveLength(2);
+    expect(layout).toMatch(/const workspaceContent = \(\s*<>\s*\{children\}\s*\{geo\}/);
+    expect(layout.match(/<main[^>]*>\s*\{workspaceContent\}\s*<\/main>/g)).toHaveLength(2);
     // Every page that reads the filtered list (loadStudioModels, readStudioModels, readToolAvailability) is under that layout:
     // a page outside app/(app) that called one would have no credit.
     const walk = (dir: string): string[] =>

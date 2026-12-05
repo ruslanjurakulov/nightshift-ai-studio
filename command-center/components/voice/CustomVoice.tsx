@@ -34,23 +34,33 @@ export function CustomVoice({
   const [profiles, setProfiles] = useState<VoiceProfileView[]>([]);
   const [attachments, setAttachments] = useState<ActiveAttachment[]>([]);
   const [adding, setAdding] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [paused, setPaused] = useState(false);
   // Bumped by "Check again": the timer of a stopped poll is gone, so starting over needs the effect below to run again.
   const [epoch, setEpoch] = useState(0);
   const polledSince = useRef<number | null>(null);
   const alive = useRef(true);
+  const latestRead = useRef(0);
+  const manualRead = useRef(false);
+  const restoreAddFocus = useRef(false);
+  const voicesHeading = useRef<HTMLHeadingElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
 
   const refresh = useCallback(async () => {
+    const read = ++latestRead.current;
     const client = createClient() as unknown as VoiceClient | null;
     if (!client) {
       setLoad("failed");
       return;
     }
     const [p, a] = await Promise.all([readProfiles(client), readAttachments(client)]);
-    if (!alive.current) return;
+    if (!alive.current || read !== latestRead.current) return;
     if (!p.ok) {
       // The table is not there (0117 not applied) or not readable: the same honest "not available" as the request's refusal.
-      setLoad(failureLoad(p.problem));
+      const nextLoad = failureLoad(p.problem);
+      if (nextLoad === "unavailable" && document.activeElement === refreshButton.current) voicesHeading.current?.focus();
+      setLoad(nextLoad);
       return;
     }
     setProfiles(p.profiles);
@@ -65,6 +75,12 @@ export function CustomVoice({
       alive.current = false;
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (adding || !restoreAddFocus.current) return;
+    restoreAddFocus.current = false;
+    (addButton.current ?? voicesHeading.current)?.focus();
+  }, [adding]);
 
   // A request still being checked changes by itself, so it is looked at every few seconds, for ten minutes at most. Everything
   // else only changes when the person acts, and then the card asks again.
@@ -82,7 +98,7 @@ export function CustomVoice({
         setPaused(true);
         return;
       }
-      void refresh();
+      if (!manualRead.current) void refresh();
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, refresh, epoch]);
@@ -91,7 +107,24 @@ export function CustomVoice({
     polledSince.current = null;
     setPaused(false);
     setEpoch((n) => n + 1);
-    void refresh();
+    return refresh();
+  };
+
+  const refreshManually = async () => {
+    if (manualRead.current) return;
+    manualRead.current = true;
+    setChecking(true);
+    try {
+      await checkAgain();
+    } finally {
+      manualRead.current = false;
+      if (alive.current) setChecking(false);
+    }
+  };
+
+  const closeForm = () => {
+    restoreAddFocus.current = true;
+    setAdding(false);
   };
 
   return (
@@ -123,11 +156,11 @@ export function CustomVoice({
 
       <section aria-labelledby="cv-voices" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="cv-voices" className="g2-label">
+          <h2 id="cv-voices" className="g2-label" ref={voicesHeading} tabIndex={-1}>
             {d.yourVoices}
           </h2>
           {!adding && load === "ready" && (
-            <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
+            <button type="button" className="btn-primary" ref={addButton} onClick={() => setAdding(true)}>
               {d.addVoice}
             </button>
           )}
@@ -136,15 +169,15 @@ export function CustomVoice({
         {adding && (
           <NewVoiceFlow
             orgId={orgId}
-            onClose={() => setAdding(false)}
+            onClose={closeForm}
             onSent={() => {
-              checkAgain();
+              void checkAgain();
             }}
           />
         )}
 
         <div role="status" aria-live="polite">
-          {load === "loading" && <p>{d.loading}</p>}
+          {(load === "loading" || checking) && <p>{d.loading}</p>}
           {waiting && !paused && <p className="g2-note">{d.checkingStatus}</p>}
           {waiting && paused && <p className="g2-note">{d.checkingPaused}</p>}
         </div>
@@ -159,10 +192,7 @@ export function CustomVoice({
         )}
         {load === "failed" && (
           <p className="g2-fail" role="alert">
-            {d.loadFailed}{" "}
-            <button type="button" className="btn-quiet" onClick={checkAgain}>
-              {d.retry}
-            </button>
+            {d.loadFailed}
           </p>
         )}
         {load === "ready" && profiles.length === 0 && !adding && <p>{d.noVoices}</p>}
@@ -185,10 +215,10 @@ export function CustomVoice({
             })}
           </ul>
         )}
-        {load === "ready" && (
+        {(load === "ready" || load === "failed") && (
           <div>
-            <button type="button" className="btn-quiet" onClick={checkAgain}>
-              {d.refresh}
+            <button type="button" className="btn-quiet min-h-11" ref={refreshButton} aria-disabled={checking || undefined} onClick={() => void refreshManually()}>
+              {load === "failed" ? d.retry : d.refresh}
             </button>
           </div>
         )}

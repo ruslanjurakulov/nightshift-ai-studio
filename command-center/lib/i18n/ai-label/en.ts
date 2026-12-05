@@ -9,6 +9,11 @@ export const aiLabelEn = {
   intro:
     "Whether each video is sent to YouTube, Instagram and TikTok marked as containing altered or synthetic content. Automatic decides for each video from what it contains.",
   modeLabel: "Label on uploads",
+  modeOptionLabels: {
+    auto: "Automatic",
+    always: "Always",
+    never: "Never",
+  },
   modeOptions: {
     auto: "Automatic (recommended)",
     always: "Always label",
@@ -16,6 +21,11 @@ export const aiLabelEn = {
   },
   modeHint: "Automatic labels a video that contains realistic AI-made video, pictures or a presenter, or whose origin is unknown.",
   voiceLabel: "Narrator's voice",
+  voiceOptionLabels: {
+    generic: "TTS voice",
+    own_clone: "My clone",
+    real_person: "Another voice",
+  },
   voiceOptions: {
     generic: "A standard text-to-speech voice",
     own_clone: "My own cloned voice",

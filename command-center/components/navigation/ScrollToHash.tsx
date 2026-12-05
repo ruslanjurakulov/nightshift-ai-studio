@@ -14,7 +14,7 @@ const WAIT_MS = 6000;
  * one that names nothing here, does nothing; opening the page directly already scrolled and this lands on the same
  * spot. It stands down after a few seconds, or the moment the person scrolls, touches or presses a key, so it never fights them.
  */
-export function ScrollToHash() {
+export function ScrollToHash({ focusId }: { focusId?: string } = {}) {
   useEffect(() => {
     // No hash when the page mounts: nothing to wait for (the router writes a link's hash before it mounts the page).
     if (!window.location.hash) return;
@@ -34,11 +34,15 @@ export function ScrollToHash() {
       } catch {
         return;
       }
+      if (focusId && id !== focusId) return;
       const el = id ? document.getElementById(id) : null;
       if (!el || landed === id) return;
       landed = id;
       // After the frame, so the router's own scroll (to the top, when it found nothing) has already happened.
-      frame = window.requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+      frame = window.requestAnimationFrame(() => {
+        el.scrollIntoView({ block: "start" });
+        if (focusId || el.getAttribute("tabindex") === "-1") el.focus({ preventScroll: true });
+      });
       observer.disconnect();
     };
     const observer = new MutationObserver(land);
@@ -47,6 +51,6 @@ export function ScrollToHash() {
     land();
     observer.observe(document.body, { childList: true, subtree: true });
     return stop;
-  }, []);
+  }, [focusId]);
   return null;
 }

@@ -78,6 +78,23 @@ describe("active Brain project read", () => {
 });
 
 describe("active Brain project card", () => {
+  it("links an empty selection to the current channel’s Projects shelf", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="en"><BrainProjectCard read={{ state: "empty" }} /></I18nProvider>,
+    );
+    expect(html).toContain('href="/science/studio?shelf=projects"');
+    expect(html).toContain("Browse Studio projects");
+    expect(html).toContain("No active Studio project in this selection.");
+  });
+
+  it.each(["hidden", "failed", "not_available"] as const)("does not offer the Projects shelf for %s reads", (state) => {
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="en"><BrainProjectCard read={{ state }} /></I18nProvider>,
+    );
+    expect(html).not.toContain("/studio?shelf=projects");
+    if (state === "hidden") expect(html).toBe("");
+  });
+
   it.each([
     ["draft", `/science/create/projects/${FILM}`, "Open storyboard"],
     ["running", `/science/studio?view=live&amp;film=${FILM}`, "Open Live"],

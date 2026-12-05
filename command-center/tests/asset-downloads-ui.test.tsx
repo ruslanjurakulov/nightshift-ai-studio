@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
@@ -13,6 +13,7 @@ import { en } from "@/lib/i18n/en";
 import { ru } from "@/lib/i18n/ru";
 import { uz } from "@/lib/i18n/uz";
 import { AssetDownloads } from "@/components/media/AssetDownloads";
+import { coerceAssets } from "@/lib/media";
 
 const ID = "aaaaaaaa-1111-4222-8333-444444444444";
 const td = en.assetDownload;
@@ -102,6 +103,42 @@ describe("download buttons", () => {
     await waitFor(() => expect(clicked).toHaveLength(1));
   });
 
+  it("discards a viewer's pending check when the file controls unmount", async () => {
+    let release!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { release = resolve; }));
+    const view = mount({ viewerScoped: true });
+    fireEvent.click(screen.getByRole("button", { name: /Download original/ }));
+    const signal = (fetchMock.mock.calls[0][1] as RequestInit).signal;
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { release(new Response("x", { status: 206 })); });
+    expect(clicked).toEqual([]);
+  });
+
+  it("preserves a viewer's new focus on failure and lands on the file button when starting a retry", async () => {
+    let rejectCheck!: (response: Response) => void;
+    let finishRetry!: (response: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { rejectCheck = resolve; }))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { finishRetry = resolve; }));
+    mount({ viewerScoped: true });
+    const key = screen.getByRole("button", { name: /Download original/ });
+    const preview = screen.getByRole("link", { name: new RegExp(td.preview) });
+    key.focus();
+    fireEvent.click(key);
+    preview.focus();
+    await act(async () => { rejectCheck(new Response(JSON.stringify({ error: "read_failed" }), { status: 502 })); });
+    expect(document.activeElement).toBe(preview);
+
+    const retry = screen.getByRole("button", { name: td.retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(key);
+    expect(key.getAttribute("aria-busy")).toBe("true");
+    await act(async () => { finishRetry(new Response("x", { status: 206 })); });
+    expect(clicked).toEqual([`/api/library/${ID}/download?variant=original`]);
+  });
+
   it("a missing preview is a disabled button that says why; no preview link at all for 'none'", () => {
     mount({ preview: "missing" });
     expect(screen.queryByRole("link", { name: new RegExp(td.preview) })).toBeNull();
@@ -122,6 +159,52 @@ describe("download buttons", () => {
     fireEvent.click(screen.getByRole("button", { name: td.captions }));
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/library/${ID}/download?variant=captions`);
     expect(await screen.findByText(td.errors.no_captions)).toBeTruthy();
+  });
+
+  it("a film master's subtitles (S4 G3): the same unpinned SRT address, and its 'none' names the film, not an export", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("1", { status: 206 }));
+    mount({ captions: "film" });
+    const key = screen.getByRole("button", { name: td.captions });
+    fireEvent.click(key);
+    await waitFor(() => expect(clicked).toEqual([`/api/library/${ID}/download?variant=captions`]));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "no_captions" }), { status: 404 }));
+    fireEvent.click(key);
+    expect(await screen.findByText(td.noFilmCaptions)).toBeTruthy();
+    expect(screen.queryByText(td.errors.no_captions)).toBeNull();
+    expect(screen.queryByRole("button", { name: td.retry })).toBeNull();
+    // The original's own refusal is never re-worded as the film's.
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "no_captions" }), { status: 404 }));
+    fireEvent.click(screen.getByRole("button", { name: /Download original/ }));
+    expect(await screen.findByText(td.errors.no_captions)).toBeTruthy();
+  });
+
+  it("a damaged film captions file is its own sentence with no Try again", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "captions_unreadable" }), { status: 502 }));
+    mount({ captions: "film" });
+    fireEvent.click(screen.getByRole("button", { name: td.captions }));
+    expect(await screen.findByText(td.errors.captions_unreadable)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: td.retry })).toBeNull();
+  });
+
+  it("the film's 'no subtitles' is said in Russian and Uzbek, each its own sentence", () => {
+    expect(ru.assetDownload.noFilmCaptions).not.toBe(td.noFilmCaptions);
+    expect(uz.assetDownload.noFilmCaptions).not.toBe(td.noFilmCaptions);
+    // Uzbek Latin uses the modifier letter, never an ASCII apostrophe.
+    expect(uz.assetDownload.noFilmCaptions).not.toMatch(/'/);
+  });
+
+  it("the Library offers a film's subtitles only for a generated film master that names a canonical captions file", () => {
+    const master = {
+      id: ID, kind: "video", mime: "video/mp4", bytes: 9, source: "generated",
+      film_tool: "film_assembly", film_caption: "cccccccc-1111-4222-8333-444444444444",
+    };
+    expect(coerceAssets([master])[0].filmCaptions).toBe(true);
+    for (const change of [
+      { source: "upload" }, { kind: "caption", mime: "text/vtt" }, { film_caption: null }, { film_tool: "editor" },
+      { film_caption: "../../etc/passwd" }, { film_caption: ID },
+    ]) {
+      expect(coerceAssets([{ ...master, ...change }])[0].filmCaptions).toBeUndefined();
+    }
   });
 
   it("speaks Russian and Uzbek", () => {

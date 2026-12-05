@@ -6,7 +6,7 @@
  * as the existing DELETE, once per file; and the upload cards' states.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 vi.mock("next/navigation", () => ({
@@ -80,6 +80,40 @@ afterEach(() => {
 
 const tile = (name: string) => screen.getByRole("button", { name: `Open ${name}` });
 
+it("explains an unavailable comparison as the selection changes", () => {
+  const first = asset("image", "First.png", 1);
+  const second = asset("image", "Second.png", 2);
+  const video = asset("video", "Clip.mp4", 3);
+  const incompatible = asset("image", "Incompatible.png", 4, { version: 0 });
+  render(withI18n(<MediaLibrary orgId={ORG} initial={lib([first, second, video, incompatible])} />));
+  fireEvent.click(screen.getByRole("button", { name: tm.select }));
+  const compare = screen.getByRole<HTMLButtonElement>("button", { name: tm.comparison.action });
+  const toggle = (row: LibraryAsset) => fireEvent.click(screen.getByRole("button", { name: `Select ${row.name}` }));
+  const expectHint = (message: string) => {
+    const hint = screen.getByText(message);
+    expect(compare.disabled).toBe(true);
+    expect(compare.getAttribute("aria-describedby")).toBe(hint.id);
+    expect(hint.closest('[role="status"]')?.getAttribute("aria-live")).toBe("polite");
+  };
+
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(first);
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(video);
+  expectHint(tm.comparisonSelection.imagesOnly);
+  toggle(second);
+  expectHint(tm.comparisonSelection.selectTwo);
+  toggle(video);
+  expect(compare.disabled).toBe(false);
+  expect(compare.getAttribute("aria-describedby")).toBeNull();
+  toggle(second);
+  toggle(incompatible);
+  expectHint(tm.comparisonSelection.differentPair);
+  fireEvent.click(compare);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it("launches real adapter/UI and Escape returns focus without losing the selected pair", async () => {
   const first = asset("image", "Synthetic_" + "longname".repeat(20) + ".png", 1, { viewUrl: " ", thumbUrl: null });
   const second = asset("image", "Synthetic second.png", 2);
@@ -90,24 +124,27 @@ it("launches real adapter/UI and Escape returns focus without losing the selecte
   const { container } = render(withI18n(<MediaLibrary orgId={ORG} initial={lib(rows)} />));
   // Ordinary file opening still reaches the existing viewer, not comparison.
   fireEvent.click(tile(second.name!));
-  expect(container.querySelector("[data-media-viewer]")).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: second.name! })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: tm.viewer.close }));
   fireEvent.click(screen.getByRole("button", { name: tm.select }));
   for (const row of rows) fireEvent.click(screen.getByRole("button", { name: `Select ${row.name}` }));
   const compare = screen.getByRole("button", { name: tm.comparison.action });
+  const restoreFocus = vi.spyOn(compare, "focus");
   const calls = fetchMock.mock.calls.length;
   const address = window.location.href;
   fireEvent.click(compare);
-  const region = screen.getByRole("region", { name: tm.comparison.title });
+  const region = screen.getByRole("dialog", { name: tm.comparison.title });
   expect(within(region).getAllByRole("figure")).toHaveLength(2);
   expect(within(region).getByText(first.name!)).toBeTruthy();
   expect(within(region).getByText(tm.comparison.unavailable)).toBeTruthy();
   expect(within(region).getByRole("img", { name: second.name! }).getAttribute("src")).toBe(second.viewUrl);
   expect(within(region).getAllByText("Version 1")).toHaveLength(2);
-  expect(container.querySelector("[data-library-comparison]")).toBe(document.activeElement);
+  expect(region).toBe(document.activeElement);
+  expect(screen.queryByRole("button", { name: tm.comparison.action })).toBeNull();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(screen.queryByRole("region", { name: tm.comparison.title })).toBeNull();
-  expect(document.activeElement).toBe(compare);
+  expect(screen.queryByRole("dialog", { name: tm.comparison.title })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(compare));
+  expect(restoreFocus).toHaveBeenCalledWith({ preventScroll: true });
   expect(container.querySelector("[data-library-selection]")?.textContent).toContain("2 selected");
   for (const row of rows) expect(screen.getByRole("button", { name: `Select ${row.name}` }).getAttribute("aria-pressed")).toBe("true");
   expect(fetchMock.mock.calls).toHaveLength(calls);

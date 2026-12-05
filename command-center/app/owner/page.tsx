@@ -20,7 +20,7 @@ import type { Amount } from "@/lib/owner-analytics/money";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import { selectionQuery } from "@/lib/owner-analytics/period";
 import { executiveMetrics } from "@/lib/owner-console/finance";
-import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
+import { ownerTrendHref, readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
 import { requireOwnerConsole } from "@/lib/server/owner-console";
@@ -46,7 +46,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
   if (!load.ok) {
     return (
       <OwnerPage title={c.sections.overview.title} subtitle={c.sections.overview.subtitle}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner")} retryHref="/owner" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner" range={range} />
       </OwnerPage>
     );
   }
@@ -95,7 +95,7 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
       <div className="oc-stack">
         <div className="oc-overview-kpis">
           <Kpis label={head.title}>
-            <Kpi label={d.net} icon={<Wallet size={16} />} tone={metrics.net !== null && metrics.net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
+            <Kpi label={d.net} icon={<Wallet size={16} />} tone={metrics.net === null ? undefined : metrics.net < 0 ? "fail" : "ok"} trend={trend?.map(({ net }) => net)}>
               <Count n={metrics.net} f={f} format={money} />
             </Kpi>
             <Kpi label={d.grossProfit} icon={<ChartNoAxesCombined size={16} />} tone={profitTone} trend={profitTrend}><Count n={metrics.profit} f={f} format={money} /></Kpi>
@@ -118,8 +118,9 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
           <OwnerReadout layout="tiles" title={c.dashboard.customerIntelligence} f={f} format={n}
             items={[
               { label: a.confirmedAccounts, count: p?.signups.total ?? null },
-              { label: f.kpi.paying, count: p?.payingTotal ?? null, tone: "ok" },
-              { label: f.kpi.mrr, count: rev && !rev.truncated && rev.mrr.state === "measured" ? rev.mrr.value : null, format: money, tone: "ok" },
+              // No tone: a count of paying workspaces is a figure, not a good or bad state (mono keeps green for states).
+              { label: f.kpi.paying, count: p?.payingTotal ?? null },
+              { label: f.kpi.mrr, count: rev && !rev.truncated && rev.mrr.state === "measured" ? rev.mrr.value : null, format: money },
               { label: a.repeats, count: load.customerPurchases?.repeatRate ?? null, format: percent },
             ]}
             link={{ href: `/owner/users?period=${range}`, label: c.tools.customers }}
@@ -134,13 +135,19 @@ export default async function OwnerConsoleOverview({ searchParams }: { searchPar
               { label: d.net, count: metrics.net },
               { label: d.providerSpend, count: metrics.spend === null || metrics.spend === 0 ? metrics.spend : -metrics.spend },
             ]}
-            featured={{ label: d.grossProfit, count: metrics.profit, tone: profitTone }}
+            featured={{
+              label: d.grossProfit,
+              count: metrics.profit,
+              tone: profitTone,
+              // A narrow card can move the currency to the next line without splitting the amount.
+              format: (value) => money(value).replace(/\u00a0(USD|\$)$/, " $1"),
+            }}
             link={{ href: `/owner/revenue?period=${range}`, label: c.sections.revenue.title }}
           />
         </div>
         <OwnerDetails label={c.dashboard.details}>
           <Suspense fallback={<AiKpiSkeleton a={c.assistant} />}>
-            <OwnerAiKpis c={c} locale={locale} verifyHref={mfaVerifyUrl("/owner")} />
+            <OwnerAiKpis c={c} locale={locale} verifyHref={mfaVerifyUrl(ownerTrendHref("/owner", range))} />
           </Suspense>
           {load.revenueTrend && <OwnerRevenueTrend trend={load.revenueTrend} t={t} />}
           {(p || h) && <div className="oc-dashboard-grid">

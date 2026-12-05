@@ -15,14 +15,16 @@ export const startBoxEn = {
     audio: "A warm, calm voice reading: Welcome to our channel…",
     edit: "Make it night, add soft rain, keep the faces as they are",
     connect: "Connect a channel first; the topic is written after that.",
+    channels: "A connected channel is needed to make a channel video.",
   },
-  submit: { create: "Continue", agent: "Open in Nightshift AI", channel: "Open the run form", connect: "Connect a channel", edit: "Open the Enhance desk" },
+  submit: { create: "Continue", agent: "Open in Nightshift AI", channel: "Open the run form", connect: "Connect a channel", channels: "View channels", edit: "Open the Enhance desk" },
   note: {
     create: "Nothing runs here. Create opens with your words and shows the price before you send.",
     agent: "Nightshift AI asks a few questions, shaped by the format you chose, and drafts the video. Nothing is charged until you press Create there and see the price.",
     /** {channel}: the channel's name. */
     channel: "Opens the run form for {channel} with this topic. It shows the price and asks before it runs.",
     connect: "A channel video is made for a connected YouTube channel. Connect one first. What you typed here is not carried over.",
+    channels: "Ask an editor or owner of this workspace to connect a channel.",
     edit: "Opens the Enhance desk with your words. Choose the clip to change there; it shows the price before anything runs.",
     here: "Fills the box below with your words; it shows the price before anything runs.",
   },

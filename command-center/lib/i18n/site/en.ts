@@ -788,6 +788,7 @@ export const siteEn = {
     meta: "Off air",
     code: "Lost signal",
     title: "There is nothing on this channel.",
+    privateTitle: "This page is unavailable",
     body: "The link may be old or mistyped, or it points to something this account cannot see.",
     home: "Back to the homepage",
     pricing: "See pricing",
