@@ -12,6 +12,8 @@ export const ownerAnalyticsEn = {
   readFailed: "The database did not answer. Nothing on this page is a measurement right now.",
   sessionEnded: "Your session ended. Sign in again to see the figures.",
   signInAgain: "Sign in again",
+  needsSecondFactor: "These owner figures need your second factor. Verify your authenticator code and you will come back to this page. If it brings you straight back without asking, sign out and sign in again with your code.",
+  verifySecondFactor: "Verify code",
   loading: "Loading figures…",
   // Tabs
   tabOverview: "Overview",
