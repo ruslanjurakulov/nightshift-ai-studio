@@ -10,7 +10,7 @@
  * field, but the database is the judge; a read model that arrives without its limits is treated as unreadable, never filled in.
  */
 
-import { voiceRetirement } from "@/lib/voiceRetirement";
+import { defaultVoice, voiceRetirement, type Retirement } from "@/lib/voiceRetirement";
 
 export const FILM_STATUSES = [
   "draft",
@@ -159,6 +159,18 @@ export function filmVoiceRetired(voice: unknown, now: Date): boolean {
   if (!voice || typeof voice !== "object") return false;
   const v = voice as Record<string, unknown>;
   return v.source === "creative_tts" && voiceRetirement(v.voice_id, now) === "retired";
+}
+
+/**
+ * What the project's settings and the Timeline say about the film's speaker before anyone presses a price key: "leaving" until
+ * 31 Dec 2026, "retired" after, named by its old Default-voice name. One reading for both places, so they never disagree. null for
+ * the channel's voice or any speaker with no known retirement. It names the problem only; no other speaker is chosen (rule 4).
+ */
+export function filmSpeakerRetirement(voice: FilmVoice | null | undefined, now: Date): { state: Retirement; name: string } | null {
+  if (!voice || voice.source !== "creative_tts") return null;
+  const state = voiceRetirement(voice.voice_id, now);
+  const row = defaultVoice(voice.voice_id);
+  return state && row ? { state, name: row.name } : null;
 }
 
 export interface Film {

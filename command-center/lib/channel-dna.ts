@@ -165,13 +165,19 @@ export interface StudioDna {
   aspect: DnaAspect | null;
   /** Only a voice the Studio's list offers: a custom id would sit in a select that cannot show it. */
   voiceId: string | null;
+  /** The channel's voice by name when ElevenLabs has retired it: not pre-filled (the adapter refuses it), said instead. */
+  retiredVoice?: string | null;
 }
 
-export function studioDna(d: ChannelDna): StudioDna | null {
+export function studioDna(d: ChannelDna, now: Date = new Date()): StudioDna | null {
   const aspect = dnaAspect(d);
-  const voiceId = knownVoice(d.voiceId)?.id ?? null;
+  const known = knownVoice(d.voiceId);
+  // A retired Default voice is never pre-filled, and nothing is put in its place (rule 4): the desk starts with no voice and
+  // names the one that left, so the person picks.
+  const retired = known && voiceRetirement(known.id, now) === "retired" ? known.name : null;
+  const voiceId = retired ? null : (known?.id ?? null);
   // The style kit travels separately (defaultStyleKitId, 0047's prop).
-  return aspect || voiceId || d.styleKitId ? { aspect, voiceId } : null;
+  return aspect || voiceId || retired || d.styleKitId ? { aspect, voiceId, ...(retired ? { retiredVoice: retired } : {}) } : null;
 }
 
 /**
@@ -196,10 +202,11 @@ export interface RunDna {
   duration: string;
 }
 
-export function runDna(d: ChannelDna): RunDna | null {
+export function runDna(d: ChannelDna, now: Date = new Date()): RunDna | null {
   const language = d.language ? languageValue(d.language) : "";
   // A custom voice id is already "the channel's voice" (the form's empty choice).
-  const voice = knownVoice(d.voiceId)?.id ?? "";
+  // A retired voice is not pre-filled either: "" is the channel's own voice, which the form then names as retired and stops on.
+  const voice = knownVoice(d.voiceId) && voiceRetirement(d.voiceId, now) !== "retired" ? (knownVoice(d.voiceId)?.id ?? "") : "";
   // A Shorts channel starts at the shortest run, as Home's Shorts format does.
   const duration = d.format === "shorts" ? "60" : "";
   return language || voice || duration ? { language, voice, duration } : null;

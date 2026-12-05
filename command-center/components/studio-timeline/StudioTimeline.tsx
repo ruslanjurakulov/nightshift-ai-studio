@@ -447,7 +447,7 @@ function Editor({ film, userId, initialSceneId, stale, onSaved, onReload, actors
 
   const soon = () => say(c.notAvailable);
   // One Assemble panel: in the inspector's footer on a desk, in the bottom bar on a phone (Lens: it was mounted twice).
-  const assemble = <AssemblePanel compact={narrow} filmId={view.film.id} orgId={view.film.orgId} version={view.film.version} editable={view.editable} status={view.film.status} onStarted={onReload} />;
+  const assemble = <AssemblePanel compact={narrow} filmId={view.film.id} orgId={view.film.orgId} version={view.film.version} editable={view.editable} status={view.film.status} voice={view.film.voice} onStarted={onReload} />;
 
   return (
     <div className="tl-page">

@@ -146,11 +146,16 @@ describe("the account's plan and library voices", () => {
       vi.setSystemTime(new Date("2026-11-22T10:00:00Z"));
       openSpeech();
       await waitFor(() => expect(catalog().getAttribute("data-state")).toBe("ok"));
-      expect(screen.getByRole("radio", { name: /George/ }).textContent).toContain(t.create.flow.voiceLeavingTag);
+      const george = screen.getByRole("radio", { name: /George/ });
+      expect(george.textContent).toContain(t.create.flow.voiceLeavingTag);
+      // The tag is explained once, and the tagged voice points at that explanation for a screen reader.
+      const why = document.getElementById(george.getAttribute("aria-describedby") ?? "");
+      expect(why?.textContent).toBe(t.create.flow.voiceLeaves);
       cleanup();
       vi.setSystemTime(new Date("2027-01-02T10:00:00Z"));
       render(withI18n(<GeneratePanel orgId={ORG} models={MODELS} initial={{ capability: "tts", model: "elevenlabs-v3", prompt: "Salom", aspect: "16:9", duration: 5, voiceId: GEORGE.voiceId }} />));
-      expect(await screen.findByText(t.create.flow.voiceRetired.replace("{name}", "George"))).toBeTruthy();
+      // Said once, beside the Generate key it blocks: not again as an alert in the voice list (Pixel: two refusals read as two problems).
+      expect(await screen.findAllByText(t.create.flow.voiceRetired.replace("{name}", "George"))).toHaveLength(1);
       expect((screen.getByRole("radio", { name: /George/ }) as HTMLButtonElement).disabled).toBe(true);
       expect(screen.queryByText(c.pickedNeedsPaid)).toBeNull();
       // Nothing is priced for it, and Generate is off with the reason in the status line it points at.
@@ -164,6 +169,18 @@ describe("the account's plan and library voices", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a channel DNA voice ElevenLabs retired is not pre-filled: the speech desk starts empty and names it once", async () => {
+    voicesAnswer = () => json({ voices: ACCOUNT, truncated: false, plan: "paid" });
+    render(withI18n(<GeneratePanel orgId={ORG} models={MODELS} dna={{ aspect: null, voiceId: null, retiredVoice: "George", href: "/c/channels#dna-c" }} initial={{ capability: "tts", model: "elevenlabs-v3", prompt: "Salom", aspect: "16:9", duration: 5 }} />));
+    const line = t.create.flow.dnaVoiceRetired.replace("{name}", "George");
+    expect(await screen.findAllByText(line)).toHaveLength(1);
+    await waitFor(() => expect(catalog().getAttribute("data-state")).toBe("ok"));
+    expect(screen.getAllByRole("radio").some((r) => r.getAttribute("aria-checked") === "true")).toBe(false);
+    // Picking a voice answers it, and the line goes.
+    fireEvent.click(screen.getByRole("radio", { name: /Dan Premade/ }));
+    expect(screen.queryByText(line)).toBeNull();
   });
 
   it("paid plan: a library voice can be picked and carries no plan mark", async () => {

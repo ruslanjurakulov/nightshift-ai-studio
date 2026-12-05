@@ -17,6 +17,8 @@ import { VOICES, isVoiceId } from "@/lib/voices";
 import { TTS_LANGUAGE_NAMES } from "@/lib/tts-language-code";
 import { ttsOptionBlock, type PipelineOptions, type PipelineTtsOption } from "@/lib/pipeline-options";
 import { channelVoiceNotices, defaultVoice, offeredVoices, voiceRetirement } from "@/lib/voiceRetirement";
+import { dnaAnchor } from "@/lib/channel-dna";
+import { CONTACT_HREF, LEGAL } from "@/lib/legal";
 import { VoicePreviewButton } from "@/components/create/VoicePreviewButton";
 import type { RunPrefill } from "@/lib/home";
 import { MadeForKidsSwitch } from "@/components/review/MadeForKidsSwitch";
@@ -482,13 +484,25 @@ export function CreateStudio({
   // replace it, so "pick another voice above" would send the person to a fix that does not work.
   const quoteGone = channelNotices.find((n) => n.state === "retired" && n.slot !== "narrator");
   const narratorGone = channelNotices.find((n) => n.state === "retired" && n.slot === "narrator");
+  // Every retired voice that stops this run is named: the narrator only counts when no voice is picked here.
   const stopReason = quoteGone
-    ? fmt(f.voiceStopsQuote, { name: quoteGone.name })
+    ? quoteGone.slot === "both" && !voiceId
+      ? fmt(f.voiceStopsBoth, { name: quoteGone.name })
+      : narratorGone && !voiceId
+        ? fmt(f.voiceStopsPair, { narrator: narratorGone.name, quote: quoteGone.name })
+        : fmt(f.voiceStopsQuote, { name: quoteGone.name })
     : retiredVoice
       ? fmt(f.voiceStops, { name: retiredVoice })
       : narratorGone && !voiceId
         ? fmt(f.voiceStops, { name: narratorGone.name })
         : null;
+  // Where each saved voice is changed, by who is looking. Agents → Voice is the operator's console (not in CUSTOMER_NAV_KEYS);
+  // a customer changes the narrator in the channel's DNA (set_channel_dna, 0056) and has no screen for the quote voice, so
+  // the honest remedy for that one is support. Nothing here picks a voice for anyone (rule 4).
+  const dnaHref = channelId ? `${path("/channels")}#${dnaAnchor(channelId)}` : path("/channels");
+  const supportHref = LEGAL.contactEmail ? `mailto:${LEGAL.contactEmail}` : CONTACT_HREF;
+  const noticeNarrator = channelNotices.some((n) => n.slot !== "quote");
+  const noticeQuote = channelNotices.some((n) => n.slot !== "narrator");
   const anyLeaving = offered.some((v) => voiceRetirement(v.id, now) === "leaving");
   const voiceText = voice === CUSTOM_VOICE ? voiceId || f.voiceOwn : picked ? picked.name : f.voiceDefault;
   const lookText = style.trim() || f.lookDefault;
@@ -608,9 +622,27 @@ export function CreateStudio({
                 {n.state === "retired" && n.slot === "narrator" ? ` ${f.voicePickForVideo}` : ""}
               </p>
             ))}
-            <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] hover:underline">
-              {f.voiceChange}
-            </Link>
+            {operator ? (
+              <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-agents">
+                {f.voiceChange}
+              </Link>
+            ) : (
+              <>
+                {noticeNarrator && (
+                  <Link href={dnaHref} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-dna">
+                    {f.voiceChangeDna}
+                  </Link>
+                )}
+                {noticeQuote && (
+                  <p>
+                    {f.voiceQuoteSupport}{" "}
+                    <a href={supportHref} className="tap-link text-[var(--color-primary)] hover:underline" data-testid="voice-fix-support">
+                      {f.contactSupport}
+                    </a>
+                  </p>
+                )}
+              </>
+            )}
           </div>
         )}
         <div className="fl-choices">
@@ -889,6 +921,20 @@ export function CreateStudio({
         {stopReason && (
           <p id="fl-voice-stop" ref={voiceStopRef} tabIndex={-1} className="fl-status text-[var(--color-warn)]">
             {stopReason}
+            {quoteGone && (
+              <>
+                {" "}
+                {operator ? (
+                  <Link href={path("/agents")} className="tap-link text-[var(--color-primary)] hover:underline">
+                    {f.voiceChangeQuote}
+                  </Link>
+                ) : (
+                  <a href={supportHref} className="tap-link text-[var(--color-primary)] hover:underline">
+                    {f.contactSupport}
+                  </a>
+                )}
+              </>
+            )}
           </p>
         )}
         <p className="fl-status" ref={statusRef} tabIndex={-1} aria-live="polite">

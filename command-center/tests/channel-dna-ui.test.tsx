@@ -160,21 +160,21 @@ describe("the channel's DNA card", () => {
     expect(posts[0].body.voice_id).toBeNull();
   });
 
-  it("a stored voice ElevenLabs retired is named as retired, with the runs' notice, and Save does not send it again", async () => {
+  it("a stored voice ElevenLabs retired is named as retired, listed as unavailable (not as a choice to keep), and Save does not send it again", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
     try {
       section({ dna: { ...DNA, voiceId: GEORGE } });
       expect(screen.getByText(fmt(t.dna.retiredVoiceName, { name: "George" }))).toBeTruthy();
       expect(screen.getByText(fmt(t.voice.retireGone, { slot: t.voice.pickNarrator, name: "George" }))).toBeTruthy();
-      const link = screen.getByRole("link", { name: t.create.flow.voiceChange });
-      expect(link.getAttribute("href")).toBe("/chan-a/agents");
-      expect(link.className).toContain("underline");
       fireEvent.click(screen.getByRole("button", { name: t.dna.edit }));
       const select = screen.getByLabelText(t.dna.voice) as HTMLSelectElement;
       expect(select.value).toBe("");
-      expect(select.selectedOptions[0].textContent).toBe(fmt(t.dna.keepRetiredVoice, { name: "George" }));
+      expect(select.selectedOptions[0].textContent).toBe(t.dna.pickAnotherVoice);
+      const gone = Array.from(select.options).find((o) => o.textContent === fmt(t.dna.retiredVoiceOption, { name: "George" }));
+      expect(gone?.disabled).toBe(true);
       expect(Array.from(select.options).some((o) => o.value === GEORGE)).toBe(false);
+      expect(select.getAttribute("aria-describedby")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: t.dna.save }));
       await waitFor(() => expect(posts).toHaveLength(1));
       expect(posts[0].body.voice_id).toBeNull();
@@ -182,6 +182,47 @@ describe("the channel's DNA card", () => {
       vi.useRealTimers();
     }
   });
+
+  it("an operator is sent to Agents → Voice for a retired narrator", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE }, operator: true });
+      const link = screen.getByRole("link", { name: t.create.flow.voiceChange });
+      expect(link.getAttribute("href")).toBe("/chan-a/agents");
+      expect(screen.queryByTestId("dna-voice-fix")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a customer who can edit is never sent to the operator-only Agents screen: the fix opens this editor on the voice", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE } });
+      expect(screen.queryByRole("link", { name: t.create.flow.voiceChange })).toBeNull();
+      expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: t.dna.voiceChooseAnother }));
+      expect(document.activeElement).toBe(screen.getByLabelText(t.dna.voice));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a customer who cannot edit is told who can, not given a link they cannot use", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      section({ dna: { ...DNA, voiceId: GEORGE }, canEdit: false });
+      expect(screen.getByText(t.dna.voiceAskEditor)).toBeTruthy();
+      expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+      expect(screen.queryByTestId("dna-voice-fix")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 
   it("before the date a Default voice is still offered, marked as leaving, and the notice says when", () => {
     vi.useFakeTimers({ toFake: ["Date"] });

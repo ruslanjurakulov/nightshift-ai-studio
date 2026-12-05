@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Loader2, Lock, RotateCw, Search, TriangleAlert } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
 import { VoicePreviewButton } from "@/components/create/VoicePreviewButton";
@@ -108,8 +108,9 @@ export function VoiceCatalog({
   label: string;
   builtIn: ReactNode;
 }) {
-  const { t, fmt } = useI18n();
+  const { t } = useI18n();
   const c = t.voiceCatalog;
+  const leavesId = useId();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState<VoiceFilter>({});
@@ -188,7 +189,9 @@ export function VoiceCatalog({
   const blocked = (v: CatalogVoice) => needsPaid(v) || voiceRetirement(v.voiceId, now) === "retired";
   // Each refusal says its own remedy: "needs a paid plan" for a retired voice would send the person to buy the wrong thing.
   const pickedBlocked = all.some((v) => v.voiceId === value && needsPaid(v));
-  const pickedRetired = all.find((v) => v.voiceId === value && voiceRetirement(v.voiceId, now) === "retired");
+  // A picked voice that is retired is not called out here: the form that holds it (the Studio's Generate status line, the
+  // project's speaker notice) already says so next to the key it blocks, and saying it twice read as two problems.
+  const anyLeaving = shown.some((v) => voiceRetirement(v.voiceId, now) === "leaving");
   const pickedShown = shown.some((v) => v.voiceId === value && !blocked(v));
   const firstOpen = shown.findIndex((v) => !blocked(v));
 
@@ -261,9 +264,10 @@ export function VoiceCatalog({
           {c.pickedNeedsPaid}
         </p>
       )}
-      {pickedRetired && (
-        <p role="alert" className="text-xs text-[var(--color-fail)]">
-          {fmt(t.create.flow.voiceRetired, { name: pickedRetired.name })}
+      {/* What the short tag means, said once; each tagged voice points at it (aria-describedby). */}
+      {anyLeaving && (
+        <p id={leavesId} className="text-xs text-[var(--color-muted)]" data-testid="voice-catalog-leaves">
+          {t.create.flow.voiceLeaves}
         </p>
       )}
       {pickedMissing && (
@@ -303,6 +307,7 @@ export function VoiceCatalog({
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  aria-describedby={voiceRetirement(v.voiceId, now) === "leaving" ? leavesId : undefined}
                   disabled={off}
                   tabIndex={stop ? 0 : -1}
                   onClick={() => !off && onPick(v.voiceId)}
@@ -314,9 +319,6 @@ export function VoiceCatalog({
                     <span className="flex flex-wrap items-center gap-x-2 font-semibold text-[var(--color-fg)]">
                       <span className="truncate">{v.name}</span>
                       {category && <span className="text-[11px] font-normal text-[var(--color-muted)]">{category}</span>}
-                      {voiceRetirement(v.voiceId, now) === "leaving" && (
-                        <span className="text-[11px] font-normal text-[var(--color-warn,#b45309)]">{t.create.flow.voiceLeavingTag}</span>
-                      )}
                     </span>
                     {traits.length > 0 && (
                       <span className="truncate text-xs text-[var(--color-muted)]">{traits.map(traitText).join(" · ")}</span>
@@ -328,6 +330,13 @@ export function VoiceCatalog({
                       <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--color-warn,#b45309)]">
                         <TriangleAlert aria-hidden className="size-3" />
                         {c.library}
+                      </span>
+                    )}
+                    {/* Its own line at the body size, not an 11px aside: the date is the part that matters. */}
+                    {voiceRetirement(v.voiceId, now) === "leaving" && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-[var(--color-warn,#b45309)]">
+                        <TriangleAlert aria-hidden className="size-3" />
+                        {t.create.flow.voiceLeavingTag}
                       </span>
                     )}
                     {voiceRetirement(v.voiceId, now) === "retired" && (

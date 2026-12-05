@@ -1533,11 +1533,24 @@ export function GeneratePanel({
     ) : null;
   // Speech picks from the account's own voices, by character; the standard list above stays as what is offered
   // while that list is loading or cannot be read. The voice changer keeps the standard list.
+  // The channel's DNA voice ElevenLabs retired (lib/channel-dna studioDna): the desk starts with no voice, and says why, once.
+  const dnaVoiceGone =
+    (capability === "tts" || capability === "voice_change") && dna?.retiredVoice && !voiceId ? (
+      <p className="text-xs text-[var(--color-warn)]" data-testid="gen-dna-voice-retired">
+        {fmt(t.create.flow.dnaVoiceRetired, { name: dna.retiredVoice })}
+      </p>
+    ) : null;
   const voiceBlock =
     capability === "tts" ? (
-      <VoiceCatalog value={voiceId} onPick={pickVoice} label={t.gen.ttsVoiceLabel} builtIn={builtInVoices} />
+      <>
+        {dnaVoiceGone}
+        <VoiceCatalog value={voiceId} onPick={pickVoice} label={t.gen.ttsVoiceLabel} builtIn={builtInVoices} />
+      </>
     ) : (
-      builtInVoices
+      <>
+        {dnaVoiceGone}
+        {builtInVoices}
+      </>
     );
 
   const dubLangBlock =

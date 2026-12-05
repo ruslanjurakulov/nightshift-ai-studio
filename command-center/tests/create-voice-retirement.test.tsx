@@ -30,13 +30,13 @@ const ADAM = "pNInz6obpgDQGcFmaJgB";
 
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
 
-function show(at: string, agentConfig: Record<string, string> | null = null) {
+function show(at: string, agentConfig: Record<string, string> | null = null, operator = false) {
   // Only Date is faked: the component's promises and timers run as usual.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(at));
   render(
     <I18nProvider locale="en">
-      <CreateStudio channelId="chan-a" githubConfigured agentConfig={agentConfig} canRun />
+      <CreateStudio channelId="chan-a" githubConfigured agentConfig={agentConfig} canRun operator={operator} />
     </I18nProvider>,
   );
 }
@@ -105,8 +105,8 @@ describe("retired ElevenLabs voices on the Create page", () => {
 describe("the channel's own saved voice on the Create page", () => {
   const narratorOnly = { tts_provider: "elevenlabs", elevenlabs_voice_id: GEORGE, elevenlabs_secondary_voice_id: "narrator" };
 
-  it("before the date, a Default narrator is named with the date and a link to change it; Make still works", () => {
-    show("2026-11-22T10:00:00Z", narratorOnly);
+  it("before the date, a Default narrator is named with the date and (for the operator) a link to Agents; Make still works", () => {
+    show("2026-11-22T10:00:00Z", narratorOnly, true);
     expect(screen.getByText(fmt(t.voice.retireLeaving, { slot: t.voice.pickNarrator, name: "George" }))).toBeTruthy();
     expect(screen.getByRole("link", { name: f.voiceChange }).getAttribute("href")).toBe("/chronos/agents");
     typeBrief();
@@ -123,12 +123,41 @@ describe("the channel's own saved voice on the Create page", () => {
     expect(document.getElementById("fl-voice-stop")).toBeNull();
   });
 
-  it("after the date, a retired quote voice blocks Make whatever narrator is picked, and sends the person to Agents", () => {
+  it("a customer is never sent to the operator-only Agents screen: the narrator is changed in the channel's DNA", () => {
+    show("2027-01-02T00:00:00Z", narratorOnly);
+    expect(screen.queryByRole("link", { name: f.voiceChange })).toBeNull();
+    expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+    expect(screen.getByRole("link", { name: f.voiceChangeDna }).getAttribute("href")).toBe("/chronos/channels#dna-chan-a");
+    expect(screen.queryByText(f.voiceQuoteSupport, { exact: false })).toBeNull();
+  });
+
+  it("a customer's retired quote voice has an honest remedy (support), not a screen they cannot open", () => {
     show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: ADAM, elevenlabs_secondary_voice_id: GEORGE });
+    expect(document.querySelector('a[href$="/agents"]')).toBeNull();
+    expect(screen.getByText(f.voiceQuoteSupport, { exact: false })).toBeTruthy();
+    expect(screen.getByTestId("voice-fix-support").getAttribute("href")).toMatch(/^(mailto:|\/terms#)/);
+    expect(screen.queryByRole("link", { name: f.voiceChangeDna })).toBeNull();
+    const stop = document.getElementById("fl-voice-stop");
+    expect(stop?.textContent).toContain(f.contactSupport);
+    expect(stop?.textContent).not.toContain("Agents");
+  });
+
+  it("when narrator and quote voice are both retired and no voice is picked, the stop line names both", () => {
+    show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: GEORGE, elevenlabs_secondary_voice_id: GEORGE });
+    expect(document.getElementById("fl-voice-stop")?.textContent).toContain(fmt(f.voiceStopsBoth, { name: "George" }));
+    cleanup();
+    show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: GEORGE, elevenlabs_secondary_voice_id: "EXAVITQu4vr4xnSDxMaL" });
+    expect(document.getElementById("fl-voice-stop")?.textContent).toContain(fmt(f.voiceStopsPair, { narrator: "George", quote: "Sarah" }));
+  });
+
+  it("after the date, a retired quote voice blocks Make whatever narrator is picked, and sends the operator to Agents", () => {
+    show("2027-01-02T00:00:00Z", { tts_provider: "elevenlabs", elevenlabs_voice_id: ADAM, elevenlabs_secondary_voice_id: GEORGE }, true);
     typeBrief();
     fireEvent.click(within(openVoices()).getByRole("radio", { name: /Adam/ }));
     expect(make().disabled).toBe(true);
-    expect(document.getElementById("fl-voice-stop")?.textContent).toBe(fmt(f.voiceStopsQuote, { name: "George" }));
+    const stop = document.getElementById("fl-voice-stop");
+    expect(stop?.textContent).toContain(fmt(f.voiceStopsQuote, { name: "George" }));
+    expect(within(stop!).getByRole("link", { name: f.voiceChangeQuote }).getAttribute("href")).toBe("/chronos/agents");
     // Picking a narrator does not fix a quote voice, so the narrator hint is not offered for it.
     expect(screen.queryByText(new RegExp(f.voicePickForVideo))).toBeNull();
   });

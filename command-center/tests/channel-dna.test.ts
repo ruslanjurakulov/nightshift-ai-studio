@@ -139,6 +139,19 @@ describe("what the forms start from", () => {
     expect(studioDna(EMPTY_DNA)).toBeNull();
   });
 
+  it("a voice ElevenLabs retired is never pre-filled into the speech desk or the run form, and is named instead (nothing swapped in)", () => {
+    const d = dnaFromChannel(row({ agent_config: { elevenlabs_voice_id: "JBFqnCBsd6RMkjVDRZzb" } }));
+    const after = new Date("2027-01-01T00:00:00Z");
+    expect(studioDna(d, after)?.voiceId).toBeNull();
+    expect(studioDna(d, after)?.retiredVoice).toBe("George");
+    expect(withChannelDna({ capability: "tts", model: "", prompt: "", aspect: "16:9", duration: 5 }, studioDna(d, after))?.voiceId ?? null).toBeNull();
+    expect(runDna(d, after)?.voice ?? "").toBe("");
+    // The last day it still works: it is still the channel's voice and still pre-filled.
+    const before = new Date("2026-12-31T23:59:59Z");
+    expect(studioDna(d, before)?.voiceId).toBe("JBFqnCBsd6RMkjVDRZzb");
+    expect(runDna(d, before)?.voice).toBe("JBFqnCBsd6RMkjVDRZzb");
+  });
+
   it("a custom voice never pre-fills a list that cannot show it", () => {
     const d = dnaFromChannel(row({ agent_config: { elevenlabs_voice_id: CUSTOM } }));
     expect(studioDna(d)?.voiceId).toBeNull();
