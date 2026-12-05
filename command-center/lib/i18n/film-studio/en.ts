@@ -42,7 +42,7 @@ export const filmStudioEn = {
     changeSpeaker: "Change speaker",
     pickSpeaker: "Choose a speaker to save this narration model.",
     chooseSpeaker: "Choose a speaker",
-    speakerLeavingTag: "works until 31 Dec 2026",
+    speakerLeavingTag: "works until 31 Dec 2026",
     speakerLeaving: "{name} is an ElevenLabs Default voice and stops working after 31 Dec 2026. Choose another speaker before then; none is swapped in for you.",
     speakerRetired: "{name} was an ElevenLabs Default voice, retired after 31 Dec 2026. Spoken scenes stop until you choose another speaker; none is swapped in for you.",
     locks: {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Browser check for the Create page's voice picker and ElevenLabs' retired Default voices (PR #924, Probe), on the real built
- * app: before 1 Jan 2027 every Default voice is offered with the short "leaving 31 Dec" tag and the long sentence once; from
+ * app: before 1 Jan 2027 every Default voice is offered with the short "works until 31 Dec 2026" tag and the long sentence once; from
  * 2027-01-01T00:00:00Z (the browser's clock, frozen by page.clock) none is offered, the tag and sentence are gone, and nothing is
  * offered in their place. At 360 and 1440 px, dark and light, en / ru / uz. At 360 the page must not scroll sideways and no
  * option (with its tag) may spill past the viewport.
@@ -48,8 +48,8 @@ function tagOf(locale) {
 const COPY = {
   // The tags carry no-break spaces (so a tag never wraps mid-way at 360 px): read from the dictionaries, never retyped.
   en: { label: "Voice", group: "Voice", tag: tagOf("en"), leaves: "stop working after 31 Dec 2026" },
-  ru: { label: "Голос", group: "Голос", tag: tagOf("ru"), leaves: "доступны в ElevenLabs до 31 декабря 2026" },
-  uz: { label: "Ovoz", group: "Ovoz", tag: tagOf("uz"), leaves: "2026-yil 31-dekabrgacha" },
+  ru: { label: "Голос", group: "Голос", tag: tagOf("ru"), leaves: "после 31 декабря 2026 г. они перестанут работать" },
+  uz: { label: "Ovoz", group: "Ovoz", tag: tagOf("uz"), leaves: "2026-yil 31-dekabrdan keyin" },
 };
 const VIEWS = [{ width: 360, height: 800 }, { width: 1440, height: 900 }];
 const THEMES = ["dark", "light"];

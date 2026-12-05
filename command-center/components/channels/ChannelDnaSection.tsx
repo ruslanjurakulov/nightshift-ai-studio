@@ -96,7 +96,7 @@ export function ChannelDnaSection({
         : formRef.current?.querySelector<HTMLElement>("button:not(:disabled), select:not(:disabled), input:not(:disabled)");
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: "center", inline: "nearest" });
-  }, [editing]);
+  }, [editing, uid]);
 
   useLayoutEffect(() => {
     if (state.kind === "error" && document.activeElement === saveRef.current) {

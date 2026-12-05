@@ -675,7 +675,15 @@ export function CreateStudio({
                       voice === v.id,
                       () => setVoice(v.id),
                       v.name,
-                      voiceRetirement(v.id, now) === "leaving" ? `${styleOf(v)} · ${f.voiceLeavingTag}` : styleOf(v),
+                      // The tag on its own line, so a long style never pushes it out of a narrow column.
+                      voiceRetirement(v.id, now) === "leaving" ? (
+                        <>
+                          {styleOf(v)}
+                          <span className="block">{f.voiceLeavingTag}</span>
+                        </>
+                      ) : (
+                        styleOf(v)
+                      ),
                     )}
                   </span>
                 ))}

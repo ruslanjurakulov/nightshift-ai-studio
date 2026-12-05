@@ -160,7 +160,6 @@ export const studioTimelineUz: StudioTimelineDictionary = {
   notAdmin: "Pullik loyihani faqat ish maydoni administratori boshlay oladi.",
   notEditable: "Loyiha «{status}» holatida: qayta baholanmaydi.",
   quoteFailed: "Narxni oʻqib boʻlmadi. Hech narsa band qilinmadi.",
-  // The Assemble note's link to the project's settings when its speaker is an ElevenLabs Default voice that has left.
   chooseSpeaker: "Boshqa suxandon ovozini tanlash",
   tools: "Montaj asboblari",
   toolSelect: "Tanlash",

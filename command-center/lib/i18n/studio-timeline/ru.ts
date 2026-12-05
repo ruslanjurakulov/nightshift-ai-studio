@@ -160,7 +160,6 @@ export const studioTimelineRu: StudioTimelineDictionary = {
   notAdmin: "Платный проект может запустить только администратор пространства.",
   notEditable: "Проект в состоянии «{status}»: повторно не оценивается.",
   quoteFailed: "Не удалось получить цену. Ничего не удержано.",
-  // The Assemble note's link to the project's settings when its speaker is an ElevenLabs Default voice that has left.
   chooseSpeaker: "Выбрать другой голос диктора",
   tools: "Инструменты монтажа",
   toolSelect: "Выбор",
