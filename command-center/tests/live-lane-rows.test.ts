@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { coerceTimelineFilm } from "../lib/studio/timeline";
 import type { FilmReading, LiveSegment } from "../lib/studio/liveGraph";
 import { liveLane, type LanePiece } from "../lib/studio/liveLane";
-import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
+import { assemblyReasonText, filmLength, flightIds, landedSeconds, laneRows, masterCell, masterRow, pieceLength, recoveryOfferFor, stopReasonText, takeFailureText, type LaneRowWords, type MasterWords } from "../lib/studio/liveLaneRows";
+import { filmGraph } from "../lib/studio/liveGraph";
 import { fmt } from "../lib/i18n";
 import { studioLiveEn, studioLiveEn as c } from "../lib/i18n/studio-live/en";
 import { studioLiveRu } from "../lib/i18n/studio-live/ru";
@@ -215,15 +216,218 @@ describe("assemblyReasonText", () => {
     }
   });
 
-  it("a cause on our side says there is nothing to do; a cause in the project says start it again; an unknown one starts again", () => {
+  it("support only where no re-run can help; a re-runnable cause with no known offer names who can continue it, never support", () => {
     const w = c.lane.assembly;
-    for (const r of ["assembly_unavailable", "assembly_not_enabled", "disk_low", "film_studio_off", "store_failed", "render_degraded"]) {
+    for (const r of ["assembly_unavailable", "assembly_not_enabled", "film_studio_off"]) {
       expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyOurs });
     }
-    for (const r of ["narration_missing", "scene_not_shot", "captions_failed", "output_mismatch", "render_failed", "render_timed_out"]) {
-      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyAgain });
+    // Pixel on #1284: these said "contact support" while the failed clip beside them said an owner or admin can continue.
+    for (const r of ["assembly_failed", "disk_low", "store_failed", "render_degraded", "output_mismatch", "render_failed", "render_timed_out", "captions_failed"]) {
+      expect(assemblyReasonText(r, w), r).toEqual({ text: w.reasons[r], remedy: w.remedyPaused });
     }
-    expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyAgain });
+    // captions_no_speech: the same narration repeats it, so only a new project (a new narration) changes it.
+    expect(assemblyReasonText("captions_no_speech", w)).toEqual({ text: w.reasons.captions_no_speech, remedy: w.remedyNewProject });
+    // A cause no re-run can change (lib/studio/filmReasons.ts): a new project, whatever the recovery offer.
+    for (const r of ["narration_missing", "scene_not_shot"]) {
+      for (const rec of ["offered", "admin_only", null] as const) {
+        expect(assemblyReasonText(r, w, rec), `${r} ${rec}`).toEqual({ text: w.reasons[r], remedy: w.remedyNewProject });
+      }
+    }
+    // Not retryable and not the person's: support, never the panel whose quote would refuse it.
+    for (const r of ["review_copy_too_large", "review_copy_missing", "assembly_not_enabled", "assembly_unavailable"]) {
+      for (const rec of ["offered", "admin_only", null] as const) expect(assemblyReasonText(r, w, rec).remedy, `${r} ${rec}`).toBe(w.remedyOurs);
+    }
+    // A film_timeline refusal with no sentence of its own reads the family's sentence, never the generic line or its code.
+    for (const r of ["continuity_broken", "film_too_long", "clip_without_sound"]) {
+      expect(assemblyReasonText(r, w, "offered"), r).toEqual({ text: w.timelineRefusal, remedy: w.remedyNewProject });
+    }
+    expect(assemblyReasonText("asset_unprobed", w, "offered")).toEqual({ text: w.timelineRefusal, remedy: w.remedyPanel });
+    expect(assemblyReasonText("gpu_on_fire", w)).toEqual({ text: w.generic, remedy: w.remedyPaused });
+  });
+
+  it("never tells a paused project to 'start again': start_film refuses a paused film and no resume route exists yet", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const w = dictionaries[loc].studioLive.lane.assembly;
+      for (const r of [...CONTRACT, "takes_failed", "deadline", "gpu_on_fire", null]) {
+        const remedy = assemblyReasonText(r, w).remedy;
+        expect([w.remedyOurs, w.remedyPaused, w.remedyNewProject], `${loc} ${r}`).toContain(remedy);
+        expect(remedy).not.toBe(w.remedyDraft);
+        expect(remedy).not.toBe(w.remedyOursDraft);
+      }
+    }
+  });
+});
+
+describe("a paused run that is still settling, and a page without the panel (Pixel on #1284)", () => {
+  const w = c.lane.assembly;
+  const T = { ...c, fmt, assembly: w };
+
+  it("the offer: settling until the newest segment settles; offered here or elsewhere for an owner or admin; else ask one", () => {
+    expect(recoveryOfferFor("paused", { status: "running" }, "me", true)).toBe("settling");
+    expect(recoveryOfferFor("paused", { status: "draining" }, null, false)).toBe("settling");
+    expect(recoveryOfferFor("paused", { status: "settled" }, "me", true)).toBe("offered");
+    expect(recoveryOfferFor("paused", { status: "released" }, "me", false)).toBe("offered_elsewhere");
+    expect(recoveryOfferFor("paused", { status: "settled" }, null, true)).toBe("admin_only");
+    expect(recoveryOfferFor("running", { status: "running" }, "me", true)).toBeNull();
+    expect(recoveryOfferFor("paused", null, "me", true)).toBeNull();
+  });
+
+  it("while settling, the lane, the stop and the failed take all say the same thing: settling, then an owner or admin", () => {
+    for (const r of ["deadline", "render_failed", "disk_low", "worker_lost", "takes_failed"]) {
+      expect(stopReasonText(r, "paused", w, "settling").remedy, r).toBe(w.remedySettling);
+      expect(assemblyReasonText(r, w, "settling").remedy, r).toBe(w.remedySettling);
+    }
+    expect(takeFailureText("timeout", "paused", T, "settling").remedy).toBe(w.remedySettling);
+    // Never support, never the panel, for a run that will be recoverable once it settles.
+    expect(w.remedySettling).not.toBe(w.remedyOurs);
+    // What no re-run cures still says so while settling.
+    expect(assemblyReasonText("captions_no_speech", w, "settling").remedy).toBe(w.remedyNewProject);
+    expect(assemblyReasonText("review_copy_too_large", w, "settling").remedy).toBe(w.remedyOurs);
+  });
+
+  it("an owner or admin on a page without the panel is pointed at the project's Live view, in every language", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const a = dictionaries[loc].studioLive.lane.assembly;
+      expect(stopReasonText("takes_failed", "paused", a, "offered_elsewhere").remedy, loc).toBe(a.remedyLiveView);
+      expect(new Set([a.remedyLiveView, a.remedySettling, a.remedyPanel, a.remedyAskAdmin, a.remedyPaused, a.remedyOurs]).size, loc).toBe(6);
+    }
+  });
+});
+
+describe("a failed take's words depend on whether the project can still be started (Lens on #1284)", () => {
+  const T = { ...c, fmt, assembly: c.lane.assembly };
+  const CODES = Object.keys(c.errors);
+
+  it("every take error has a cause-only sentence in every language", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const d = dictionaries[loc].studioLive;
+      expect(Object.keys(d.errorCauses).sort(), loc).toEqual(CODES.sort());
+      for (const k of CODES) expect(d.errorCauses[k].length, `${loc} ${k}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("on a paused project: the cause alone, never 'Try again' or 'start again', and the remedy that works today", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const d = dictionaries[loc].studioLive;
+      const words = { ...d, fmt, assembly: d.lane.assembly };
+      for (const code of CODES) {
+        const out = takeFailureText(code, "paused", words);
+        expect(out.reason, `${loc} ${code}`).toBe(d.errorCauses[code]);
+        expect(out.reason).not.toBe(d.errors[code]);
+        expect([d.lane.assembly.remedyPaused, d.lane.assembly.remedyOurs]).toContain(out.remedy);
+      }
+      expect(takeFailureText("gpu_on_fire", "paused", words).remedy).toBe(d.lane.assembly.remedyPaused);
+      expect(takeFailureText(null, "paused", words)).toEqual({ reason: d.failedNoCode, remedy: d.lane.assembly.remedyPaused });
+    }
+    expect(takeFailureText("timeout", "paused", T).reason).not.toMatch(/try again/i);
+    expect(takeFailureText("auth", "paused", T).remedy).toBe(c.lane.assembly.remedyPaused);
+    expect(takeFailureText("bad_request", "paused", T).remedy).toBe(c.lane.assembly.remedyPaused);
+  });
+
+  it("on a paused project with the recovery panel: the panel or an admin, as the assembly's remedy (resume makes the failed take again)", () => {
+    expect(takeFailureText("timeout", "paused", T, "offered")).toEqual({ reason: c.errorCauses.timeout, remedy: c.lane.assembly.remedyPanel });
+    expect(takeFailureText("bad_request", "paused", T, "admin_only").remedy).toBe(c.lane.assembly.remedyAskAdmin);
+    expect(takeFailureText("film_studio_off", "paused", T, "offered").remedy).toBe(c.lane.assembly.remedyOurs);
+    expect(takeFailureText("timeout", "draft", T, "offered")).toEqual({ reason: c.errors.timeout, remedy: null });
+  });
+
+  it("on a draft or a running project: the sentence with its own remedy, as before", () => {
+    for (const status of ["draft", "running", null]) {
+      expect(takeFailureText("timeout", status, T)).toEqual({ reason: c.errors.timeout, remedy: null });
+      expect(takeFailureText("gpu_on_fire", status, T)).toEqual({ reason: fmt(c.failedGeneric, { code: "gpu_on_fire" }), remedy: c.remedyGeneric });
+    }
+  });
+});
+
+describe("a run that stopped before its assembly (Probe, S4: only 'Not reached' steps, no reason)", () => {
+  const STOPS = ["film_studio_off", "deadline", "takes_failed", "worker_lost", "hold_expired", "worker_unavailable", "incomplete", "captions_no_speech"];
+
+  it("every stop word has its own sentence in every language, never the word itself", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const w = dictionaries[loc].studioLive.lane.assembly;
+      for (const r of STOPS) {
+        for (const on of ["paused", "draft"] as const) {
+          const out = stopReasonText(r, on, w);
+          expect(out.text, `${loc} ${r}`).toBe(w.reasons[r]);
+          expect(out.text).not.toContain(r);
+          expect(out.remedy.length, `${loc} ${r} ${on}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it("film_studio_off is only a platform owner's or admin's to switch back (0198): contact support, paused or draft", () => {
+    const w = c.lane.assembly;
+    expect(stopReasonText("film_studio_off", "paused", w).remedy).toBe(w.remedyOurs);
+    // On a draft nothing was made, so it never says "what was made stays in your library".
+    expect(stopReasonText("film_studio_off", "draft", w).remedy).toBe(w.remedyOffDraft);
+    expect(w.remedyOffDraft).not.toBe(w.remedyOurs);
+  });
+
+  it("a draft whose reason is unknown or unrecorded is never told to 'change what is named above': nothing is named", async () => {
+    const { dictionaries } = await import("../lib/i18n");
+    for (const loc of ["en", "ru", "uz"] as const) {
+      const w = dictionaries[loc].studioLive.lane.assembly;
+      for (const r of ["gpu_on_fire", null]) {
+        expect(stopReasonText(r, "draft", w), `${loc} ${r}`).toEqual({ text: w.stoppedGeneric, remedy: w.remedyDraftUnknown });
+      }
+      expect(stopReasonText("takes_failed", "draft", w).remedy).toBe(w.remedyDraft);
+    }
+  });
+
+  it("a paused film is never told to start again; a draft (nothing charged) is", () => {
+    const w = c.lane.assembly;
+    expect(stopReasonText("takes_failed", "paused", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyPaused });
+    expect(stopReasonText("takes_failed", "draft", w)).toEqual({ text: w.reasons.takes_failed, remedy: w.remedyDraft });
+    expect(stopReasonText("deadline", "paused", w).remedy).toBe(w.remedyPaused);
+    expect(stopReasonText("deadline", "draft", w).remedy).toBe(w.remedyOursDraft);
+    expect(stopReasonText("worker_unavailable", "draft", w).remedy).toBe(w.remedyOursDraft);
+  });
+
+  it("an unknown or unrecorded reason reads as such, never a guessed cause, and never echoes the word", () => {
+    const w = c.lane.assembly;
+    for (const r of ["gpu_on_fire", "__proto__", null]) {
+      const out = stopReasonText(r, "paused", w);
+      expect(out).toEqual({ text: w.stoppedGeneric, remedy: w.remedyPaused });
+      if (r) expect(out.text).not.toContain(r);
+    }
+  });
+
+  it("the lane carries the stop of a film paused before its assembly, with the stored reason", () => {
+    const over = { segments: [seg({ status: "settled", assemblyStatus: "skipped" })] };
+    for (const reason of ["film_studio_off", "deadline", "takes_failed"]) {
+      const lane = liveLane(twoScenes([take("c1", "clip", "failed")], [], { status: "paused" }, { ...over, pauseReason: reason }), none);
+      expect(lane.stop, reason).toEqual({ reason, on: "paused" });
+      expect(lane.master?.state).toBe("skipped");
+    }
+    // Paused with no reason recorded: the stop is still shown, as "not recorded".
+    expect(liveLane(twoScenes([], [], { status: "paused" }, over), none).stop).toEqual({ reason: null, on: "paused" });
+  });
+
+  it("a draft a run went back to carries its reason; a fresh draft, a running film and a failed assembly do not", () => {
+    const released = { segments: [seg({ status: "released", assemblyStatus: "skipped" })] };
+    expect(liveLane(twoScenes([], [], { status: "draft" }, { ...released, pauseReason: "worker_unavailable" }), none).stop).toEqual({ reason: "worker_unavailable", on: "draft" });
+    expect(liveLane(twoScenes([], [], { status: "draft" }, { segments: [] }), none).stop).toBeNull();
+    expect(liveLane(twoScenes([], [], { status: "running" }, { pauseReason: "deadline" }), none).stop).toBeNull();
+    const failed = liveLane(twoScenes([], [], { status: "paused" }, { segments: [seg({ status: "settled", assemblyStatus: "failed" })], pauseReason: "render_failed" }), none);
+    expect(failed.stop).toBeNull();
+    expect(failed.master?.error).toBe("render_failed");
+  });
+
+  it("the board's assembly step carries the same stop, so its details can say why it was not reached", () => {
+    const r = twoScenes([take("c1", "clip", "failed")], [], { status: "paused" }, { segments: [seg({ status: "settled", assemblyStatus: "skipped" })], pauseReason: "film_studio_off" });
+    const node = filmGraph(r).nodes.find((n) => n.id === "assembly")!;
+    expect(node.status).not.toBe("failed");
+    expect(node.error).toBe("film_studio_off");
+    expect(node.stoppedOn).toBe("paused");
+    const running = filmGraph(twoScenes([], [], { status: "running" })).nodes.find((n) => n.id === "assembly")!;
+    expect(running.stoppedOn).toBeUndefined();
+    expect(running.error).toBeNull();
   });
   it("points at the recovery panel only for a reader it is mounted for, and at an owner or admin for anyone else (rule 6)", () => {
     for (const d of [studioLiveEn, studioLiveRu, studioLiveUz]) {
@@ -232,10 +436,21 @@ describe("assemblyReasonText", () => {
         expect(assemblyReasonText(r, w, "offered").remedy).toBe(w.remedyPanel);
         expect(assemblyReasonText(r, w, "admin_only").remedy).toBe(w.remedyAskAdmin);
       }
-      // A film with no recovery on this page never hears about a panel.
-      expect(assemblyReasonText("render_failed", w, null).remedy).toBe(w.remedyAgain);
-      expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyOurs);
-      expect(new Set([w.remedyAgain, w.remedyOurs, w.remedyPanel, w.remedyAskAdmin]).size).toBe(4);
+      // A film with no recovery on this page never hears about "this page's" panel, and is never told to start again.
+      expect(assemblyReasonText("gpu_on_fire", w, null).remedy).toBe(w.remedyPaused);
+      expect(assemblyReasonText("disk_low", w, null).remedy).toBe(w.remedyPaused);
+      expect(new Set([w.remedyPaused, w.remedyOurs, w.remedyPanel, w.remedyAskAdmin, w.remedyNewProject]).size).toBe(5);
+      // A stop before the assembly points the same way (Lens on #1284).
+      expect(stopReasonText("takes_failed", "paused", w, "offered").remedy).toBe(w.remedyPanel);
+      expect(stopReasonText("deadline", "paused", w, "admin_only").remedy).toBe(w.remedyAskAdmin);
+      // Support only: a resume is refused while Film Studio is off.
+      expect(stopReasonText("film_studio_off", "paused", w, "offered").remedy).toBe(w.remedyOurs);
+      // A word no re-run can cure never points at the panel, whose quote would refuse it (assembly_not_retryable).
+      for (const rec of ["offered", "admin_only", null] as const) {
+        expect(assemblyReasonText("captions_no_speech", w, rec).remedy).toBe(w.remedyNewProject);
+      }
+      // A draft starts again with Start, whatever the offer.
+      expect(stopReasonText("takes_failed", "draft", w, "offered").remedy).toBe(w.remedyDraft);
     }
   });
 });
