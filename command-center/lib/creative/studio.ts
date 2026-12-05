@@ -8,6 +8,10 @@
  */
 import {
   CREATIVE_ERRORS,
+  isSourceRange,
+  parseEditorCut,
+  type SourceRange,
+  WORDLESS_CAPABILITIES,
   type CreativeCapability,
   type CreativeError,
   DESCRIBE_LANGUAGES,
@@ -21,6 +25,9 @@ import {
   EXPLAINER_LOOKS,
   type ExplainerLook,
   IMAGE_QUALITIES,
+  IMAGE_SIZES,
+  isImageSize,
+  type ImageSize,
   type ImageQuality,
   MAX_VIDEO_EDIT_WORDS,
   MAX_NARRATION_SECONDS,
@@ -45,7 +52,7 @@ import {
   isImageQuality,
   isUuid,
 } from "@/lib/creative/operations";
-import { VOICES } from "@/lib/ttsModels";
+import { VOICES } from "@/lib/voices";
 import { registryName } from "@/lib/creative/model-names";
 import { planGate } from "@/lib/models-discovery";
 import { formatCredits } from "@/lib/credits";
@@ -101,7 +108,7 @@ export const PICTURE_OPS = PICTURE_OP_CAPABILITIES;
 export const VIDEO_OPS = VIDEO_OP_CAPABILITIES;
 
 /**
- * Voice to video (migration 0176): one of the organization's recordings (their own narration) and a look in, a 9:16
+ * Voice to video (migration 0284): one of the organization's recordings (their own narration) and a look in, a 9:16
  * motion-graphics video out, drawn by our own engine. Offered on the Voice desk (and by a link that names it), not in the
  * sidebar's tool rows, and usable only once the owner has proven and priced its model.
  */
@@ -151,7 +158,7 @@ export function isExplainerLook(v: unknown): v is ExplainerLook {
   return typeof v === "string" && (EXPLAINER_LOOKS as readonly string[]).includes(v);
 }
 
-/** The tools that start from an AUDIO recording of the library and draw a video over it (migration 0176). */
+/** The tools that start from an AUDIO recording of the library and draw a video over it (migration 0284). */
 export function needsNarration(c: string): c is (typeof NARRATION_CAPABILITIES)[number] {
   return (NARRATION_CAPABILITIES as readonly string[]).includes(c);
 }
@@ -209,7 +216,21 @@ export function isVoiceId(v: unknown): v is string {
   return typeof v === "string" && VOICE_ID_RE.test(v);
 }
 
-export { IMAGE_QUALITIES, type ImageQuality, isImageQuality };
+export { IMAGE_QUALITIES, type ImageQuality, isImageQuality, IMAGE_SIZES, type ImageSize, isImageSize };
+
+/**
+ * 0208: the size a model priced by size is asked for: the one picked if this model sells it, else its smallest (the list is in the
+ * schema's order, smallest first), shown in the picker and named in the quote, never left to the vendor's default. null = the model
+ * is not priced by size, so none is sent (the database refuses a size on such a model).
+ */
+export function effectiveImageSize(
+  model: Pick<StudioModel, "imageSizes"> | null | undefined,
+  picked: ImageSize | null | undefined,
+): ImageSize | null {
+  const offered = model?.imageSizes ?? [];
+  if (offered.length === 0) return null;
+  return picked && offered.includes(picked) ? picked : offered[0];
+}
 
 /** 0060: the picture tools that are sold by quality tier (when the model lists tiers). */
 export function takesQuality(c: string): boolean {
@@ -253,13 +274,21 @@ export function takesStyle(c: string): boolean {
   return (STYLE_CAPABILITIES as readonly string[]).includes(c);
 }
 
-/** 0046 / 0050 / 0052 / 0055: the prompt is required for these, optional for i2v / upscale, refused for remove_bg, the voice and video tools and describe. */
-export function promptRule(c: StudioCapability): "required" | "optional" | "none" {
+/** 0046 / 0050 / 0052 / 0055: the prompt is required for these, optional for i2v, refused for remove_bg, upscale, the voice and video tools and describe. */
+export function promptRule(
+  c: StudioCapability,
+  model?: Pick<StudioModel, "wordsRequired"> | null,
+): "required" | "optional" | "none" {
   // A video edit is asked by its words (0100); the other video tools take none.
   if (c === "video_edit") return "required";
   if (c === "remove_bg" || c === "describe" || needsRecording(c) || needsVideo(c) || needsNarration(c)) return "none";
+  // Picture upscale's only model (Ideogram's Topaz Standard V2) takes no words, and the server refuses a prompt for it
+  // (lib/creative/route-around WORDLESS_CAPABILITIES): the box must not invite words that are refused after the press.
+  if (WORDLESS_CAPABILITIES.includes(c)) return "none";
   // expand (what the new areas show) and relight (the light, instead of a look) are asked by a choice; their words are optional.
-  if (c === "i2v" || c === "upscale" || c === "expand" || c === "relight") return "optional";
+  // Optional for the kind, unless the picked model's registry entry says it needs words for it (inputs.prompt_required): MiniMax
+  // H3 refuses an animation with no words, and a job sent without them used to fail after the press with a vague message.
+  if (c === "i2v" || c === "expand" || c === "relight") return model?.wordsRequired?.includes(c) ? "required" : "optional";
   return "required";
 }
 
@@ -321,6 +350,9 @@ export interface StudioModel {
   displayName: string;
   capabilities: string[];
   beta: boolean;
+  /** Speech models use their own provider's voice catalogue and verified languages. */
+  voiceProvider?: string;
+  voiceLanguages?: string[];
   /**
    * The registry's own 1–5 marks (spec.quality_tier / spec.speed_tier, the
    * public half sellable_models() returns). Absent or null when the registry
@@ -330,6 +362,10 @@ export interface StudioModel {
   speedTier?: number | null;
   /** 0052: the model can end an animated picture on a chosen one (spec.end_frame). */
   endFrame?: boolean;
+  /** Registry requires_adult (projected by sellable_models): sold only to a person with an adult attestation (0192). */
+  adultOnly?: boolean;
+  /** Registry inputs.prompt_required: the tools this model needs words for even where the kind's words are optional (MiniMax H3's i2v). */
+  wordsRequired?: StudioCapability[];
   /** 0052: the sizes the model upscales a video to (spec.upscale_targets). */
   upscaleTargets?: UpscaleTarget[];
   /** 0052: the longest source it takes, in seconds (spec.limits.max_source_seconds); null = not stated. */
@@ -340,7 +376,7 @@ export interface StudioModel {
   relightLooks?: RelightLook[];
   /** 0100: the shapes it reframes a video to (spec.aspect_ratios_by_capability.video_reframe), in the canonical order. */
   reframeAspects?: ExpandAspect[];
-  /** 0176: the looks it draws a voice video in (spec.explainer_looks), in the canonical order. */
+  /** 0284: the looks it draws a voice video in (spec.explainer_looks), in the canonical order. */
   explainerLooks?: ExplainerLook[];
   /**
    * 0060: the render qualities the model is sold by (spec.qualities), cheapest
@@ -348,6 +384,11 @@ export interface StudioModel {
    * is asked of /api/creative/quote (the database).
    */
   qualities?: ImageQuality[];
+  /**
+   * 0208: the picture sizes the model is sold by (spec.image_sizes, only when spec.pricing.variants.by is image_size), smallest
+   * first; absent = it is not priced by size. Each size's price is asked of /api/creative/quote (the database).
+   */
+  imageSizes?: ImageSize[];
   /**
    * 0070: the clip may be made with or without sound, each priced apart
    * (spec.audio_out and spec.pricing.variants.by audio / resolution_audio).
@@ -412,7 +453,8 @@ export interface StudioModel {
  *    those keys `planned`; model_tier_allowed() exists and nothing calls it). No plan or purchase opens such a model today, so
  *    none is offered for it.
  */
-export type ModelLock = "first_purchase" | "not_on_sale";
+/** adult_only: the maker's terms are 18+ (registry requires_adult) and this person has not confirmed they are an adult (0192). */
+export type ModelLock = "first_purchase" | "not_on_sale" | "adult_only";
 
 /**
  * The lock for one model. `purchased`: the organization has a credit purchase or is exempt (readPurchased); null = not read, and
@@ -623,6 +665,8 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
   if (!Array.isArray(sellable)) return models;
   type Marks = Pick<
     StudioModel,
+    | "voiceProvider"
+    | "voiceLanguages"
     | "qualityTier"
     | "speedTier"
     | "entitlement"
@@ -669,6 +713,11 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     const drawn = Array.isArray(spec.explainer_looks) ? EXPLAINER_LOOKS.filter((l) => (spec.explainer_looks as unknown[]).includes(l)) : [];
     // In the canonical order, so the selector reads low, medium, high whatever the row's order.
     const tiers = Array.isArray(spec.qualities) ? IMAGE_QUALITIES.filter((q) => (spec.qualities as unknown[]).includes(q)) : [];
+    // 0208: the sizes, in the schema's order, only for a model whose price follows the size (any other model is sent no size).
+    const sizes =
+      spec.price_variants_by === "image_size" && Array.isArray(spec.image_sizes)
+        ? IMAGE_SIZES.filter((s) => (spec.image_sizes as unknown[]).includes(s))
+        : [];
     const makerLine = modelAttribution(spec.attribution);
     // The lists the quote reads (0155: shapes; 0159: lengths; 0070: resolutions), only as the spec states them.
     const strList = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
@@ -684,19 +733,28 @@ export function withTiers(models: StudioModel[], sellable: unknown): StudioModel
     const resList = strList(spec.resolutions);
     const defRes = typeof spec.default_resolution === "string" && spec.default_resolution ? spec.default_resolution : null;
     const byRes = spec.price_variants_by === "resolution" || spec.price_variants_by === "resolution_audio";
+    // The tools this model needs words for even where the kind takes none (registry inputs.prompt_required), as the spec states it.
+    const inputs = spec.inputs && typeof spec.inputs === "object" && !Array.isArray(spec.inputs) ? (spec.inputs as Record<string, unknown>) : {};
+    const wordsFor = Array.isArray(inputs.prompt_required) ? inputs.prompt_required.filter(isStudioCapability) : [];
     // Only what the spec states: a model that says nothing about the video
     // tools carries nothing for them (absent reads as "no").
     marks.set(row.id, {
+      ...(Array.isArray(row.capabilities) && row.capabilities.includes("tts")
+        ? { voiceProvider: typeof row.provider === "string" ? row.provider : undefined, voiceLanguages: strList(spec.languages) ?? [] }
+        : {}),
       qualityTier: tier(spec.quality_tier),
       speedTier: tier(spec.speed_tier),
       entitlement: typeof row.entitlement === "string" && row.entitlement ? row.entitlement : null,
       ...(spec.end_frame === true ? { endFrame: true } : {}),
+      ...(spec.requires_adult === true ? { adultOnly: true } : {}),
+      ...(wordsFor.length ? { wordsRequired: wordsFor } : {}),
       ...(targets.length ? { upscaleTargets: targets } : {}),
       ...(shapes.length ? { expandAspects: shapes } : {}),
       ...(reframes.length ? { reframeAspects: reframes } : {}),
       ...(looks.length ? { relightLooks: looks } : {}),
       ...(drawn.length ? { explainerLooks: drawn } : {}),
       ...(tiers.length ? { qualities: tiers } : {}),
+      ...(sizes.length ? { imageSizes: sizes } : {}),
       ...(spec.audio_out === true && (spec.price_variants_by === "audio" || spec.price_variants_by === "resolution_audio")
         ? { soundChoice: true }
         : {}),
@@ -796,6 +854,8 @@ export interface StudioForm {
   resolution?: string | null;
   /** The library picture edit / i2v / upscale / remove_bg start from. */
   sourceId?: string | null;
+  sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** A style kit of the organization (0048); null / absent = no style. */
   styleKitId?: string | null;
@@ -811,7 +871,7 @@ export interface StudioForm {
   shape?: ExpandAspect | null;
   /** The light a relight is asked for by name (0099); the words replace it when typed. */
   look?: RelightLook | null;
-  /** The look a voice video is drawn in (0176): one the model lists, picked (the panel shows which). */
+  /** The look a voice video is drawn in (0284): one the model lists, picked (the panel shows which). */
   explainerLook?: ExplainerLook | null;
   /** The language a description is written in (0055); absent = English. */
   describeLanguage?: DescribeLanguage | null;
@@ -828,6 +888,11 @@ export interface StudioForm {
    */
   audio?: boolean | null;
   /**
+   * 0208: the picture's size, only for a picture tool whose model is priced by size (the panel passes the model's effective size,
+   * else null). null / absent = the key is left out.
+   */
+  imageSize?: ImageSize | null;
+  /**
    * The picked model takes no aspect ratio (StudioModel.fixedShape): a text picture / text video is sent without one, so the
    * model makes its own shape. The panel passes it for the hand-picked model only (Auto's model is not known before the quote).
    * null / absent = the aspect is sent as before.
@@ -835,7 +900,8 @@ export interface StudioForm {
   noAspect?: boolean | null;
 }
 
-type ParamKey = (typeof PARAM_KEYS)[number];
+type ParamKey = Exclude<(typeof PARAM_KEYS)[number], "source_range_ms">;
+type StudioParams<T> = Partial<Record<ParamKey, T>> & { source_range_ms?: SourceRange };
 
 /**
  * Only what 0036 / 0046 / 0048's creative_params_problem accepts for the
@@ -844,20 +910,22 @@ type ParamKey = (typeof PARAM_KEYS)[number];
  * blank; "no style" is the key left out, never sent empty. @names stay in the
  * prompt as typed — the worker resolves them.
  */
-export function buildParams(form: StudioForm): Partial<Record<ParamKey, string | number | boolean>> {
+export function buildParams(form: StudioForm): StudioParams<string | number | boolean> {
   const base = baseParams(form);
   const styled = takesStyle(form.capability) && isUuid(form.styleKitId) ? { ...base, style_kit_id: form.styleKitId } : base;
   // A tier only for the picture tools, and never an unnamed one (the database refuses a tier on any other tool).
   const tiered = takesQuality(form.capability) && isImageQuality(form.quality) ? { ...styled, quality: form.quality } : styled;
+  // A size likewise only for the picture tools, and never an unnamed one (0208 refuses a size on any other tool).
+  const sized = takesQuality(form.capability) && isImageSize(form.imageSize) ? { ...tiered, image_size: form.imageSize } : tiered;
   // The soundtrack only for the video tools, and only a real choice (the database refuses it on any other tool).
-  return takesSound(form.capability) && typeof form.audio === "boolean" ? { ...tiered, audio: form.audio } : tiered;
+  return takesSound(form.capability) && typeof form.audio === "boolean" ? { ...sized, audio: form.audio } : sized;
 }
 
 function isNamedResolution(v: unknown): v is string {
   return typeof v === "string" && NAMED_RESOLUTION_RE.test(v);
 }
 
-function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>> {
+function baseParams(form: StudioForm): StudioParams<string | number> {
   const prompt = form.prompt.trim();
   const source = form.sourceId ?? "";
   switch (form.capability) {
@@ -881,7 +949,8 @@ function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>
         ...(isUuid(form.endFrameId) ? { end_asset_id: form.endFrameId } : {}),
       };
     case "upscale":
-      return { ...(prompt ? { prompt } : {}), source_asset_id: source, factor: form.factor ?? 2 };
+      // Never the words, even a stale draft's or the price check's stand-in: the server refuses a prompt for upscale.
+      return { source_asset_id: source, factor: form.factor ?? 2 };
     case "expand": {
       // The shape is the ask; the words (optional) say what the new areas show.
       const words = oneLine(form.prompt, PICTURE_OP_PROMPT_MAX.expand);
@@ -895,8 +964,10 @@ function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>
     case "erase":
       return { source_asset_id: source, prompt: oneLine(form.prompt, PICTURE_OP_PROMPT_MAX.erase) };
     case "video_edit":
-      // What to change, on one line. The length (and so the price) is the video's own: never sent (0100).
-      return { source_asset_id: source, prompt: oneLine(form.prompt, MAX_VIDEO_EDIT_WORDS) };
+      // The database checks both endpoints against the measured asset and derives billable seconds.
+      return { source_asset_id: source, prompt: oneLine(form.prompt, MAX_VIDEO_EDIT_WORDS),
+        ...(form.sourceRange ? { source_range_ms: form.sourceRange } : {}),
+        ...(form.sourceRange && form.editorCut ? { editor_cut: form.editorCut } : {}) };
     case "video_reframe":
       return { source_asset_id: source, aspect_ratio: form.shape ?? "" };
     case "video_remove_bg":
@@ -917,7 +988,7 @@ function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>
       // The length (and so the price) is the video's own: never sent.
       return { source_asset_id: source, target_resolution: form.target ?? "" };
     case "voice_explainer":
-      // The recording and the look are the whole request; the length (and so the price) is the recording's own (0176).
+      // The recording and the look are the whole request; the length (and so the price) is the recording's own (0284).
       return { source_asset_id: source, look: form.explainerLook ?? "" };
     default:
       // Speech: the words are the prompt (the price counts their characters)
@@ -930,8 +1001,8 @@ function baseParams(form: StudioForm): Partial<Record<ParamKey, string | number>
  * Enough to ask for a price: the picture or recording when the tool needs
  * one, the voice / language a voice tool needs, the words when they are required.
  */
-export function canQuote(form: StudioForm): boolean {
-  return blockedReason(form, true) === null;
+export function canQuote(form: StudioForm, model?: Pick<StudioModel, "wordsRequired"> | null): boolean {
+  return blockedReason(form, true, model) === null;
 }
 
 /** One key per click: a replayed click answers the first job instead of paying twice. */
@@ -955,7 +1026,11 @@ export type BlockedReason =
   | "need_language"
   | "need_words";
 
-export function blockedReason(form: StudioForm, hasModel: boolean): BlockedReason | null {
+export function blockedReason(
+  form: StudioForm,
+  hasModel: boolean,
+  model?: Pick<StudioModel, "wordsRequired"> | null,
+): BlockedReason | null {
   if (!hasModel) return "no_model";
   if (needsSource(form.capability) && !isUuid(form.sourceId)) return "need_picture";
   if ((needsRecording(form.capability) || needsNarration(form.capability)) && !isUuid(form.sourceId)) return "need_recording";
@@ -967,7 +1042,7 @@ export function blockedReason(form: StudioForm, hasModel: boolean): BlockedReaso
   if (form.capability === "erase" && !oneLine(form.prompt, PROMPT_MAX)) return "need_object";
   if (form.capability === "voice_change" && !isVoiceId(form.voiceId)) return "need_voice";
   if (form.capability === "dub" && !isDubLanguage(form.targetLanguage)) return "need_language";
-  if (promptRule(form.capability) === "required" && !form.prompt.trim()) return "need_words";
+  if (promptRule(form.capability, model) === "required" && !form.prompt.trim()) return "need_words";
   // Speech: the words first, then the voice that speaks them.
   if (form.capability === "tts" && !isVoiceId(form.voiceId)) return "need_voice";
   return null;
@@ -1001,7 +1076,7 @@ export const WORDS_FREE_PRICE: readonly StudioCapability[] = [
   "video_edit",
   "video_reframe",
   "video_remove_bg",
-  // 0176: priced by the recording's own seconds, whatever the look.
+  // 0284: priced by the recording's own seconds, whatever the look.
   "voice_explainer",
 ];
 const PRICE_STAND_IN = "price check";
@@ -1169,7 +1244,7 @@ export function reframeShapesFor(
   return EXPAND_ASPECTS.filter((x) => available.some((m) => m.reframeAspects?.includes(x)));
 }
 
-/** The looks a voice video offers (0176), chosen the same way as the shapes: the picked model's, or (Auto) any model's. */
+/** The looks a voice video offers (0284), chosen the same way as the shapes: the picked model's, or (Auto) any model's. */
 export function explainerLooksFor(
   available: readonly Pick<StudioModel, "explainerLooks">[],
   current: Pick<StudioModel, "explainerLooks"> | null,
@@ -1319,6 +1394,8 @@ const REASON_GROUPS: Record<string, keyof Dictionary["gen"]["reasons"]> = {
   bad_request: "bad_request",
   // The vendor refused an option sent through its tool (the aspect ratio): the person changes the settings (0143).
   vendor_tool_unsupported: "bad_request",
+  // The vendor account's plan refuses the voice (a library voice on a free ElevenLabs plan, 0190): pick another, it is not "busy".
+  plan_required: "plan",
   rate_limited: "busy",
   unavailable: "busy",
   provider_timeout: "busy",
@@ -1333,6 +1410,16 @@ const REASON_GROUPS: Record<string, keyof Dictionary["gen"]["reasons"]> = {
   mode_not_supported: "service",
   submit_interrupted: "service",
   worker_lost: "service",
+  // The worker's last look before the paid call (modules/creative_worker.py, "Still on sale"): the model went off sale, or was
+  // switched off, while the job waited. Nothing was sent and the hold was released; the remedy is another model.
+  model_not_available: "service",
+  model_temporarily_off: "service",
+  // The provider's own cost estimate for a created task was above the job's price, or unreadable (modules/creative_adapters.py
+  // ESTIMATE_CODES): the job was stopped and its hold released. Nothing the person changes fixes it; the owner does.
+  estimate_over_quote: "service",
+  estimate_unreadable: "service",
+  estimate_over_quote_uncancelled: "service",
+  estimate_unreadable_uncancelled: "service",
   credits_unavailable: "credits",
   no_credit_hold: "credits",
   hold_not_open: "credits",
@@ -1506,7 +1593,7 @@ const RATIO = /^(\d{1,2}):(\d{1,2})$/;
 export function cardShape(job: Pick<StudioJob, "capability" | "params" | "status">): { aspect: string; asked: boolean } {
   const kind = outputKind(job.capability);
   if (kind === "audio" || kind === "text") return { aspect: "16 / 7", asked: false };
-  // A voice video is always drawn 1080x1920 (0176): its frame is known before the file is.
+  // A voice video is always drawn 1080x1920 (0284): its frame is known before the file is.
   if (needsNarration(job.capability)) return { aspect: "9 / 16", asked: true };
   const a = job.params.aspect_ratio;
   const m = typeof a === "string" ? RATIO.exec(a) : null;
@@ -1553,6 +1640,8 @@ export interface StudioPrefill {
   /** A clip's resolution, when the job named one (the panel keeps it only if the model offers it). */
   resolution?: string | null;
   sourceId?: string | null;
+  sourceRange?: SourceRange;
+  editorCut?: string;
   factor?: UpscaleFactor;
   /** Present only for the kinds a style can steer: the job's kit, or null for none. */
   styleKitId?: string | null;
@@ -1568,7 +1657,7 @@ export interface StudioPrefill {
   shape?: ExpandAspect | null;
   /** A relight's light by name (0099), when the job had an offered one. */
   look?: RelightLook | null;
-  /** A voice video's look (0176), when the job had an offered one. */
+  /** A voice video's look (0284), when the job had an offered one. */
   explainerLook?: ExplainerLook | null;
   /** A picture's render quality (0060), when the job named one. */
   quality?: ImageQuality | null;
@@ -1591,6 +1680,10 @@ export function prefillFromJob(job: StudioJob): StudioPrefill | null {
   return {
     capability: job.capability,
     model: job.requested_model,
+    ...(job.capability === "video_edit" && isSourceRange(p.source_range_ms) ? {
+      sourceRange: p.source_range_ms,
+      ...(typeof p.editor_cut === "string" && parseEditorCut(p.editor_cut) ? { editorCut: p.editor_cut } : {}),
+    } : {}),
     prompt: typeof p.prompt === "string" ? p.prompt : "",
     aspect,
     duration,

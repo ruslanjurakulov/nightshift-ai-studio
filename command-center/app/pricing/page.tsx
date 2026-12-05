@@ -21,6 +21,7 @@ import { studioRows, videoPrices, videoRateSetAt, type PlanFinderData } from "@/
 import { PublicShell } from "@/components/legal/PublicShell";
 import { PricingView } from "@/components/pricing/PricingView";
 import { isPlatformAdmin } from "@/lib/auth/org-roles";
+import { viewingAsOperator } from "@/lib/server/owner-view";
 
 // Who is asking decides the rates panel, so this is never a static page.
 export const dynamic = "force-dynamic";
@@ -75,7 +76,8 @@ export default async function PricingPage() {
   const user = supabase ? (await supabase.auth.getUser()).data.user : null;
   // Asked of the database, never a client flag: only the platform admin is shown the test checkout (PricingView).
   // A lookup that fails is "no", so an error closes test sales rather than opening them.
-  const operatorRead = user ? isPlatformAdmin() : Promise.resolve(false);
+  // And only in the Owner account: the owner's User account sees the checkout a customer sees (lib/server/owner-view).
+  const operatorRead = user ? Promise.all([isPlatformAdmin(), viewingAsOperator()]).then(([a, v]) => a && v) : Promise.resolve(false);
   // The plan catalog is a public price list (0034). Signed out, it is the
   // shared public read — bounded, kept and run alongside the price reads
   // (BR-L-047, BR-L-101); signed in, a per-request read, bounded the same way.
@@ -120,8 +122,10 @@ export default async function PricingPage() {
   if (!rates && !ratesFailed) rates = publicRates;
   // A member's own list when it was read (it carries each rate's updated_at), the public pair otherwise, and nothing
   // when the member's read failed — as the rates panel above: unknown, never the other list standing in for it.
-  const video = memberPrices ? videoPrices(memberPrices) : ratesFailed ? null : videoPrices(await publicVideoRead);
-  const setAt = videoRateSetAt(video);
+  const videoList = memberPrices ?? (ratesFailed ? null : await publicVideoRead);
+  // Only the final credits per unit go to the page (videoPrices): the list itself, with its margin and note, stays here.
+  const video = videoPrices(videoList);
+  const setAt = videoRateSetAt(videoList);
   const finder: PlanFinderData = {
     video,
     videoStamp: video ? (setAt ? { kind: "set", at: setAt } : { kind: "read", at: readAt }) : null,
@@ -133,7 +137,7 @@ export default async function PricingPage() {
   const referral = await referralRead;
 
   return (
-    <PublicShell t={t} fresh>
+    <PublicShell t={t} current="pricing" fresh>
       <PricingView
         t={t}
         locale={locale}

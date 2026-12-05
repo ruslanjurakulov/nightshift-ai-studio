@@ -1,13 +1,17 @@
-"""Voice to video (0176) attacked in a real database.
+"""Voice to video (0284) attacked in a real database.
 
 A person's own narration (one AUDIO file of the organization's library) and a look in; a video drawn by our own engine out. The
 database alone decides whether the recording may be used (the SAME organization's, live, audio, a type the engine reads, of a
 measured length of at most 600 s, at most 200 MB), what the settings may be (a look of the closed list, one the model lists;
 nothing else), and what it costs: the recording's own measured seconds at the model's price per second, against the model's stated
 longest recording. Bob (org B) tries to use Alice's recording every way the API lets him; the answer must be exactly the answer for
-an id that does not exist, and nothing may be held. Every earlier capability must be answered exactly as before 0176 (a corpus is
-judged by 0176's bodies and by the earlier ones, side by side). The file itself: a replay changes nothing, a body edited by hand is
-refused, and the rollback puts every earlier body and both CHECKs back byte for byte.
+an id that does not exist, and nothing may be held. Every earlier capability must be answered exactly as before 0284 (a corpus is
+judged by 0284's bodies and by the live ones it replaced, side by side). The file itself: a replay changes nothing, a body edited
+by hand is refused, and the rollback puts every live body and both CHECKs back byte for byte.
+
+The lab's "vx" models stand in for a cleared model (gate off, probed, priced) so the rules can be attacked at all. The SHIPPED
+entry is not sellable until the owner's written ElevenLabs OEM answer: test_the_shipped_entry_* sync it from the registry file
+and prove that no surface lists, quotes or sells it, even probed and with a price row put in by hand.
 
 Runs in its own scratch databases (it commits), like the 0100 lab.
 """
@@ -98,7 +102,7 @@ def db():
         "b_mp3": media(d, ORG_B, "audio", "audio/mpeg", 8),
     }
     d.act("authenticated", UA, "select public.soft_delete_asset(%s)", [d.assets["a_deleted"]])
-    # An API key for each organization (the MCP Studio tools' door, 0162 / 0176).
+    # An API key for each organization (the MCP Studio tools' door, 0162 / 0284).
     d.su("insert into public.api_settings (org_id, activated_at, activated_by, terms_version) values "
          "(%s, now(), %s, 'v1'), (%s, now(), %s, 'v1')", [ORG_A, UA, ORG_B, UB])
     d.su("insert into public.api_accounts (org_id, balance_cents, paid_total_cents) values (%s, 0, 100000), (%s, 0, 100000)",
@@ -252,8 +256,8 @@ def test_changing_the_looks_needs_a_new_probe_and_nothing_else_does(db):
     ({"source_asset_id": "SRC", "look": "dusk", "target_resolution": "4k"}, "target_resolution does not apply"),
     ({"source_asset_id": "SRC", "look": "dusk", "end_asset_id": str(uuid.uuid4())}, "end_asset_id does not apply"),
     ({"source_asset_id": "SRC", "look": "dusk", "regions": []}, "regions does not apply"),
-    ({"source_asset_id": "SRC", "look": "dusk", "music": "bed.mp3"}, "unknown parameter music"),
-    ({"source_asset_id": "SRC", "look": "dusk", "planner": "model"}, "unknown parameter planner"),
+    ({"source_asset_id": "SRC", "look": "dusk", "music": "bed.mp3"}, "unknown parameter (1)"),
+    ({"source_asset_id": "SRC", "look": "dusk", "planner": "model"}, "unknown parameter (1)"),
 ])
 def test_param_refusals(db, params, why):
     params = {k: db.assets["a_mp3"] if v == "SRC" else v for k, v in params.items()}
@@ -345,24 +349,18 @@ def test_sellable_models_lists_the_looks_and_never_the_engine_or_the_margin(db):
     assert "vendor_model" not in by["vx"][1] and "pricing" not in by["vx"][1]
 
 
-def test_the_api_lists_the_model_to_a_key_and_never_a_web_only_one(db):
-    res = db.act("anon", None, "select public.api_creative_models(%s,'voice_explainer',null)", [H("a")])[0][0]
-    assert res["ok"], res
-    got = [m["id"] for m in res["data"]["models"]]
-    assert "vx" in got and "vx-webonly" not in got and "vx-hidden" not in got, got
-    vx = next(m for m in res["data"]["models"] if m["id"] == "vx")
-    assert vx["spec"]["explainer_looks"] == LOOKS and "api_exposure" not in vx["spec"]
-    # The whole list (no capability) carries it too: the API's capability list names voice_explainer.
+def test_the_api_and_the_mcp_tools_never_list_or_create_it_even_for_a_model_open_to_them(db):
+    # 0284 leaves api_creative_models (0162) alone: its closed capability list does not name voice_explainer, so even "vx" (on
+    # sale, api_exposure any) is listed to no API key, by capability or in the whole list.
     res = db.act("anon", None, "select public.api_creative_models(%s,null,null)", [H("a")])[0][0]
-    assert "vx" in [m["id"] for m in res["data"]["models"]]
-    # And the API's own quote prices it like the web's.
-    q = db.act("anon", None, "select public.api_creative_quote(%s,'voice_explainer','vx',%s::jsonb,null)",
-               [H("a"), json.dumps(vv(db.assets["a_mp3"]))])[0][0]
-    assert q["ok"] and q["data"]["quote"]["credits"] == 6.5, q
-    # Another organization's key cannot quote Alice's recording either.
+    assert res["ok"], res
+    assert not [m["id"] for m in res["data"]["models"] if m["id"].startswith("vx")], res["data"]["models"]
+    res = db.act("anon", None, "select public.api_creative_models(%s,'voice_explainer',null)", [H("a")])[0][0]
+    assert not (res.get("ok") and [m for m in res["data"]["models"] if m["id"].startswith("vx")]), res
+    # Another organization's key cannot quote Alice's recording either, whatever the API answers for the capability.
     q = db.act("anon", None, "select public.api_creative_quote(%s,'voice_explainer','vx',%s::jsonb,null)",
                [H("b"), json.dumps(vv(db.assets["a_mp3"]))])[0][0]
-    assert q["ok"] is False and q["error"]["code"] == "source_unavailable", q
+    assert q["ok"] is False, q
 
 
 def test_nothing_is_sold_until_a_model_is_probed_priced_and_open(db):
@@ -459,11 +457,15 @@ def test_anon_cannot_quote_or_list(db):
     assert e.value.sqlstate == "42501"
 
 
-# ── every earlier tool is answered exactly as before 0176 ──────────────────────────────────────────────────────────
+# ── every earlier tool is answered exactly as before 0284 ──────────────────────────────────────────────────────────
 
 def _function(path, name, rename):
     m = re.search(r"(?ms)^create or replace function public\.%s\(.*?^\$\$;\n" % name, path.read_text(encoding="utf-8"))
     return m.group(0).replace(f"public.{name}(", f"public.{rename}(", 1)
+
+
+#: The live bodies 0284 replaced, byte for byte (tests/test_voice_video_migration.py pins the rollback to them).
+LIVE = sec_db.ROLLBACK_0284
 
 
 CAPS_BEFORE = ["t2i", "t2v", "i2v", "tts", "sfx", "music", "edit", "upscale", "remove_bg", "voice_change", "dub", "video_upscale",
@@ -471,14 +473,17 @@ CAPS_BEFORE = ["t2i", "t2v", "i2v", "tts", "sfx", "music", "edit", "upscale", "r
 
 
 def test_every_other_capability_gets_the_same_params_and_source_answers_as_before(db):
-    db.su(_function(sec_db.MIGRATIONS / "0156_named_resolution_params.sql", "creative_params_problem", "zz_old_params_0176"))
-    db.su(_function(sec_db.MIGRATIONS / "0100_video_ai_ops.sql", "creative_source_problem", "zz_old_source_0176"))
+    db.su(_function(LIVE, "creative_params_problem", "zz_old_params_0284"))
+    db.su(_function(LIVE, "creative_source_problem", "zz_old_source_0284"))
     try:
         src = db.assets["a_mp3"]
         keys = {"prompt": ["x", "", 4], "aspect_ratio": ["16:9", "bad"], "resolution": ["720p", "768p", "9p"], "duration_s": [4, 0],
                 "voice_id": ["abc", "A" * 20], "seed": [1], "source_asset_id": [src, "x"], "factor": [2, 3], "look": ["warm", "dusk", "x"],
                 "target_language": ["uz"], "target_resolution": ["4k"], "language": ["en"], "quality": ["low"], "audio": [True],
-                "style_kit_id": [str(uuid.uuid4())], "end_asset_id": [src], "foo": [1]}
+                "style_kit_id": [str(uuid.uuid4())], "end_asset_id": [src], "foo": [1],
+                # 0208's picture size, 0259's segment and 0260's clip address: the live body's rules, kept.
+                "image_size": ["1K", "9K"], "source_range_ms": [[0, 1000], [5, 1]],
+                "editor_cut": ["00000000-0000-4000-8000-000000000000:clip_1", "x"]}
         corpus = [{}]
         for k, vals in keys.items():
             for v in vals:
@@ -487,7 +492,7 @@ def test_every_other_capability_gets_the_same_params_and_source_answers_as_befor
         diffs = []
         for cap in CAPS_BEFORE:
             for p in corpus:
-                a = db.su("select public.creative_params_problem(%s, %s::jsonb), public.zz_old_params_0176(%s, %s::jsonb)",
+                a = db.su("select public.creative_params_problem(%s, %s::jsonb), public.zz_old_params_0284(%s, %s::jsonb)",
                           [cap, json.dumps(p), cap, json.dumps(p)])[0]
                 if a[0] != a[1]:
                     diffs.append((cap, p, a))
@@ -497,27 +502,27 @@ def test_every_other_capability_gets_the_same_params_and_source_answers_as_befor
             for key in db.assets:
                 p = json.dumps({"source_asset_id": db.assets[key], "end_asset_id": db.assets["a_png"]})
                 for org in (ORG_A, ORG_B):
-                    a = db.su("select public.creative_source_problem(%s, %s, %s::jsonb), public.zz_old_source_0176(%s, %s, %s::jsonb)",
+                    a = db.su("select public.creative_source_problem(%s, %s, %s::jsonb), public.zz_old_source_0284(%s, %s, %s::jsonb)",
                               [org, cap, p, org, cap, p])[0]
                     assert a[0] == a[1], (cap, key, org, a)
     finally:
-        db.su("drop function public.zz_old_params_0176(text, jsonb)")
-        db.su("drop function public.zz_old_source_0176(uuid, text, jsonb)")
+        db.su("drop function public.zz_old_params_0284(text, jsonb)")
+        db.su("drop function public.zz_old_source_0284(uuid, text, jsonb)")
 
 
 def test_sellable_models_answers_every_other_capability_as_before(db):
-    db.su(_function(sec_db.MIGRATIONS / "0125_model_shutdown.sql", "sellable_models", "zz_old_sellable_0176"))
+    db.su(_function(LIVE, "sellable_models", "zz_old_sellable_0284"))
     try:
         for cap in [None, *(c for c in CAPS_BEFORE[:-2] if c != "music")]:  # music is no database capability (sellable_models 22023)
             for surface in ("web", "api", "mcp"):
                 new = db.su("select id, spec from public.sellable_models(%s, %s) order by id", [cap, surface])
-                old = db.su("select id, spec from public.zz_old_sellable_0176(%s, %s) order by id", [cap, surface])
+                old = db.su("select id, spec from public.zz_old_sellable_0284(%s, %s) order by id", [cap, surface])
                 # The only difference: the voice video models' own rows (listed with no capability named) carry their looks.
                 strip = lambda rows: [(i, {k: v for k, v in s.items() if k != "explainer_looks"}) for i, s in rows]
                 assert strip(new) == strip(old), (cap, surface)
                 assert all("explainer_looks" not in s for i, s in new if not i.startswith("vx")), (cap, surface)
     finally:
-        db.su("drop function public.zz_old_sellable_0176(text, text)")
+        db.su("drop function public.zz_old_sellable_0284(text, text)")
 
 
 # ── the file itself: order, drift guards, replay, rollback ─────────────────────────────────────────────────────────
@@ -548,13 +553,16 @@ def _scratch(admin, files, tag):
 
 
 def test_it_refuses_to_apply_on_a_body_it_was_not_written_on(db):
-    # Without 0159 (0156's creative_price is live) the guard names the function and the fix, and nothing changes.
-    name, d = _scratch(db.admin, [f for f in sec_db.build_sequence() if f.name not in sec_db.ON_0156], "order")
+    # Without 0260 (0259's creative_params_problem is live, not the body 0284 was written on) the guard names the function and the
+    # fix, and nothing changes: 0284 never reverts an in-place hunk it was not written on, nor accepts a body without one.
+    name, d = _scratch(db.admin, [f for f in sec_db.build_sequence()
+                                  if f.name not in (sec_db.MIGRATION_0260.name, sec_db.MIGRATION_0284.name)], "order")
     try:
         before = _state(d)
         with pytest.raises(psycopg.Error) as e:
-            d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))
-        assert "0176 found a creative_price() that is neither 0176's body nor the one it replaces" in str(e.value)
+            d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+        assert ("0284 found a creative_params_problem() that is neither the live body 0284 was written on nor 0284's"
+                in str(e.value)), str(e.value)
         assert _state(d) == before
     finally:
         sec_db.drop_database(db.admin, name)
@@ -564,37 +572,46 @@ def test_a_replay_changes_nothing_and_a_body_edited_by_hand_is_refused(db):
     name, d = _scratch(db.admin, sec_db.build_sequence(), "guard")
     try:
         before = _state(d)
-        d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))
+        d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
         assert _state(d) == before
-        for fn, sig in (("creative_source_problem", FUNCS["creative_source_problem"]), ("api_creative_models", FUNCS["api_creative_models"])):
-            body = d.su(f"select pg_get_functiondef('{sig}'::regprocedure)")[0][0]
-            d.su(body.replace("begin\n", "begin\n  -- edited by hand\n", 1))
+        for fn in ("creative_source_problem", "creative_params_problem", "sellable_models"):
+            body = d.su(f"select pg_get_functiondef('{FUNCS[fn]}'::regprocedure)")[0][0]
+            # A line of code swallowed by a comment: white space folding alone (0176's guard) read it as the same body.
+            edited = re.sub(r"\n(\s*)(if |return )", r" -- edited by hand \2", body, count=1)
+            assert edited != body
+            d.su(edited)
             with pytest.raises(psycopg.Error) as e:
-                d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))
-            assert f"0176 found a {fn}() that is neither 0176's body" in str(e.value), str(e.value)
+                d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+            assert f"0284 found a {fn}() that is neither the live body 0284 was written on nor 0284's" in str(e.value), str(e.value)
             d.su(body)
+        # A comment changed by hand is not a change of the body (0230's fingerprint cuts comments): the replay goes through.
+        body = d.su(f"select pg_get_functiondef('{FUNCS['creative_source_problem']}'::regprocedure)")[0][0]
+        d.su(body.replace("begin\n", "begin\n  -- a note added by hand\n", 1))
+        d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+        assert _state(d) == before
         # A CHECK widened by hand is refused too (it would be narrowed back without a word).
         d.su("alter table public.model_probe_runs drop constraint model_probe_runs_capability_check")
         d.su("alter table public.model_probe_runs add constraint model_probe_runs_capability_check check (capability is not null)")
         with pytest.raises(psycopg.Error) as e:
-            d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))
-        assert "0176 found a model_probe_runs_capability_check" in str(e.value)
+            d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
+        assert "0284 found a model_probe_runs_capability_check" in str(e.value)
     finally:
         sec_db.drop_database(db.admin, name)
 
 
 def test_the_rollback_puts_everything_back_byte_for_byte_refuses_while_a_model_lists_it_and_the_file_applies_again(db):
-    name, d = _scratch(db.admin, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0176.name], "roll")
+    name, d = _scratch(db.admin, [f for f in sec_db.build_sequence() if f.name != sec_db.MIGRATION_0284.name], "roll")
     try:
         pre = _state(d)
-        d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))
+        d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))
         after = _state(d)
         assert after != pre
-        rb = sec_db.ROLLBACK_0176.read_text(encoding="utf-8")
+        assert after[0]["api_creative_models"] == pre[0]["api_creative_models"], "0284 never touches the API's list"
+        rb = sec_db.ROLLBACK_0284.read_text(encoding="utf-8")
         d.su("select public.sync_model_registry(%s::jsonb)", [json.dumps(_rows()[:1])])
         with pytest.raises(psycopg.Error) as e:
             d.su(rb)
-        assert "rollback 0176 found a model row or a probe run for voice_explainer" in str(e.value)
+        assert "rollback 0284 found a model row or a probe run for voice_explainer" in str(e.value)
         assert _state(d) == after
         d.su("delete from public.model_registry where id = 'vx'")
         # A voice video still on its way would fail after its hold against a database that no longer knows the capability.
@@ -604,7 +621,7 @@ def test_the_rollback_puts_everything_back_byte_for_byte_refuses_while_a_model_l
                        "values (%s, 'voice_explainer', 'vx', %s) returning id", [ORG_A, status])[0][0]
             with pytest.raises(psycopg.Error) as e:
                 d.su(rb)
-            assert "rollback 0176 found a voice_explainer job that has not finished" in str(e.value), status
+            assert "rollback 0284 found a voice_explainer job that has not finished" in str(e.value), status
             assert _state(d) == after
             d.su("delete from public.creative_jobs where id = %s", [job])
         d.su("insert into public.creative_jobs (org_id, capability, requested_model, status) "
@@ -612,92 +629,94 @@ def test_the_rollback_puts_everything_back_byte_for_byte_refuses_while_a_model_l
         d.su(rb)
         assert _state(d) == pre, "byte for byte, grants included"
         assert d.su("select public.creative_capability_supported('voice_explainer')") == [(False,)]
-        d.su(sec_db.MIGRATION_0176.read_text(encoding="utf-8"))   # and again on the rolled-back database
+        d.su(sec_db.MIGRATION_0284.read_text(encoding="utf-8"))   # and again on the rolled-back database
         assert _state(d) == after
-        # The rollback refuses a body that is neither 0176's nor the earlier one.
+        # The rollback refuses a body that is neither 0284's nor the live one it replaced.
         body = d.su(f"select pg_get_functiondef('{FUNCS['creative_price']}'::regprocedure)")[0][0]
-        d.su(body.replace("begin\n", "begin\n  -- edited by hand\n", 1))
+        d.su(re.sub(r"\n(\s*)(if |return )", r" -- edited by hand \2", body, count=1))
         with pytest.raises(psycopg.Error) as e:
             d.su(rb)
-        assert "rollback 0176 found a creative_price() that is neither 0176's body nor the one 0176 replaced" in str(e.value)
+        assert "rollback 0284 found a creative_price() that is neither 0284's body nor the one 0284 replaced" in str(e.value)
     finally:
         sec_db.drop_database(db.admin, name)
 
 
-def test_the_lab_takes_0176_off_with_the_chain_and_puts_it_back(db):
+def test_the_lab_takes_0284_off_with_the_chain_and_puts_it_back(db):
     name, d = _scratch(db.admin, sec_db.build_sequence(), "chain")
     try:
         with psycopg.connect(d.dsn, autocommit=True) as c:
-            s = type("S", (), {"conn": c})()
             before = _state(d)
-            assert sec_db.has_0176(c) and not sec_db.has_0159(c)
-            sec_db.take_off_0156(s)          # 0176 first, then 0159, then 0156
-            assert not sec_db.has_0176(c) and sec_db.has_0155(c)
-            sec_db.put_back_0156(s)
-            assert sec_db.has_0176(c)
+            assert sec_db.has_0284(c) and sec_db.has_0228(c) and sec_db.has_0192(c)
+            sec_db.take_off_0192(c)          # 0284 first (it sits on 0192's sellable_models), then 0192
+            assert not sec_db.has_0284(c) and not sec_db.has_0192(c)
+            sec_db.put_back_0192(c)          # 0192, then 0284 on the six live bodies again
+            assert sec_db.has_0284(c)
             assert _state(d) == before
+            sec_db.take_off_0228(c)          # 0284 first, then the segment hunks' peel and 0228
+            assert not sec_db.has_0284(c) and not sec_db.has_0228(c)
+            assert d.su("select public.creative_capability_supported('voice_explainer')") == [(False,)]
     finally:
         sec_db.drop_database(db.admin, name)
 
 
-# ── the owner's price file (docs/sql/price_0176_voice_explainer.sql) ───────────────────────────────────────────────
+# ── the shipped entry: not sellable until the written ElevenLabs OEM answer ──────────────────────────────────────────
 
-PRICE_FILE = sec_db.REPO / "docs" / "sql" / "price_0176_voice_explainer.sql"
 REAL = "nightshift-voice-explainer"
 REAL_UNIT = "model_nightshift_voice_explainer_second"
 
 
-def test_the_price_file_waits_for_the_probe_then_charges_0_4_a_second_and_never_writes_zero(db):
-    name, d = _scratch(db.admin, sec_db.build_sequence(), "price")
+def _shipped_row():
+    from modules import model_registry as reg
+
+    (row,) = [r for r in reg.sync_rows(list(reg.load().values())) if r["id"] == REAL]
+    return row
+
+
+def test_the_shipped_entry_syncs_hidden_and_terms_gated_and_cannot_be_put_on_sale(db):
+    name, d = _scratch(db.admin, sec_db.build_sequence(), "shipped")
     try:
-        shipped = PRICE_FILE.read_text(encoding="utf-8")
-        # As shipped the two figures are NULL (they live in the owner's private pricing notes): the file refuses before anything.
-        with pytest.raises(psycopg.Error) as e:
-            d.su(shipped)
-        assert "price_0176 refuses credits_per_unit" in str(e.value)
-        # The lab fills in stand-in figures that make the same customer price, 0.4 credits a second; they are not the owner's.
-        C, M = "0.1", "3.0"
-        text = shipped.replace("v_credits_per_unit constant numeric := null;", f"v_credits_per_unit constant numeric := {C};").replace(
-            "v_margin constant numeric := null;", f"v_margin constant numeric := {M};")
-        assert text != shipped
-        price = lambda: d.su("select credits_per_unit, margin from public.credit_prices where unit = %s", [REAL_UNIT])
-        # No row yet: a price must never be the first thing that makes the model look ready.
-        with pytest.raises(psycopg.Error) as e:
-            d.su(text)
-        assert "found no model row nightshift-voice-explainer" in str(e.value)
-        row = {**_rows()[0], "id": REAL, "credit_unit": REAL_UNIT}
+        row = _shipped_row()
+        assert row["spec"]["terms_gate"] == "terms_review_required" and "availability" not in row
         d.su("select public.sync_model_registry(%s::jsonb)", [json.dumps([row])])
-        with pytest.raises(psycopg.Error) as e:
-            d.su(text)
-        assert "has no passing probe" in str(e.value)
-        assert price() == []
-        d.su("select public.record_model_probe(%s, 'video.voice_explainer', 'voice-explainer-rules-2', 'voice_explainer', true, "
-             "null, null, 10, 100, 'security-lab')", [REAL])
-        d.su(text)
-        d.su(text)   # a replay writes the same row
-        assert [(float(c), float(m)) for c, m in price()] == [(float(C), float(M))]
-        # The rate a person is quoted: 0.4 credits per measured second (30 s = 12 credits, 12.2 s = 13 s = 5.2 credits).
-        d.su("update public.model_registry set availability = 'beta' where id = %s", [REAL])
-        d.su("insert into auth.users (id, email) values (%s, 'p171@x.io')", [UA])
-        d.su("insert into public.organizations (id, name, slug) values (%s, 'P171', 'org-p171')", [ORG_A])
-        d.su("insert into public.org_members (org_id, user_id, email, role) values (%s, %s, 'p171@x.io', 'owner')", [ORG_A, UA])
-        d.su("insert into public.credit_prices (unit, credits_per_unit, margin) values ('job_minimum', 1, 0) "
-             "on conflict (unit) do update set credits_per_unit = 1, margin = 0")
-        for seconds, credits in ((30, 12), (12.2, 5.2), (600, 240), (1, 1)):
-            q = quote(d, UA, ORG_A, "voice_explainer", REAL, vv(media(d, ORG_A, "audio", "audio/mpeg", seconds)))
-            assert float(q["credits"]) == credits, (seconds, q)
-        # A zero, a negative or a NULL rate would make every voice video free (job_minimum floors only a price above 0).
-        for bad in ("0", "0.0", "-0.05", "null"):
-            edited = text.replace(f"v_credits_per_unit constant numeric := {C};", f"v_credits_per_unit constant numeric := {bad};")
-            assert edited != text
+        assert d.su("select availability, verified_at, spec ->> 'terms_gate' from public.model_registry where id = %s",
+                    [REAL]) == [("hidden", None, "terms_review_required")]
+        assert d.su("select count(*) from public.credit_prices where unit = %s", [REAL_UNIT]) == [(0,)]
+        # Even probed, the database refuses beta and ga while the gate is set (0035's CHECK): nobody can open it by an UPDATE.
+        d.su("select public.record_model_probe(%s, 'video.voice_explainer', %s, 'voice_explainer', true, null, null, 10, 100, "
+             "'security-lab')", [REAL, row["spec"]["vendor_model"]])
+        for availability in ("beta", "ga"):
             with pytest.raises(psycopg.Error) as e:
-                d.su(edited)
-            assert "price_0176 refuses credits_per_unit" in str(e.value), bad
-            assert [(float(c), float(m)) for c, m in price()] == [(float(C), float(M))]
-        for bad in ("null", "-1", "10.5"):
-            edited = text.replace(f"v_margin constant numeric := {M};", f"v_margin constant numeric := {bad};")
-            with pytest.raises(psycopg.Error) as e:
-                d.su(edited)
-            assert "price_0176 refuses margin" in str(e.value), bad
+                d.su("update public.model_registry set availability = %s where id = %s", [availability, REAL])
+            assert e.value.sqlstate == "23514", availability
+        assert d.su("select availability from public.model_registry where id = %s", [REAL]) == [("hidden",)]
+    finally:
+        sec_db.drop_database(db.admin, name)
+
+
+def test_the_shipped_entry_is_listed_quoted_and_sold_nowhere_even_with_a_price_row_put_in_by_hand(db):
+    name, d = _scratch(db.admin, sec_db.build_sequence(), "unsold")
+    try:
+        row = _shipped_row()
+        d.su("select public.sync_model_registry(%s::jsonb)", [json.dumps([row])])
+        d.su("select public.record_model_probe(%s, 'video.voice_explainer', %s, 'voice_explainer', true, null, null, 10, 100, "
+             "'security-lab')", [REAL, row["spec"]["vendor_model"]])
+        # Someone writes a price row by hand (nothing in the repository does): the gate still keeps it off sale.
+        d.su("insert into public.credit_prices (unit, credits_per_unit, margin) values (%s, 1, 0), ('job_minimum', 1, 0) "
+             "on conflict (unit) do update set credits_per_unit = excluded.credits_per_unit, margin = 0", [REAL_UNIT])
+        d.su("insert into auth.users (id, email) values (%s, 'p284@x.io')", [UA])
+        d.su("insert into public.organizations (id, name, slug) values (%s, 'P284', 'org-p284')", [ORG_A])
+        d.su("insert into public.org_members (org_id, user_id, email, role) values (%s, %s, 'p284@x.io', 'owner')", [ORG_A, UA])
+        d.su("select public.grant_credits(%s, 1000, 'test')", [ORG_A])
+        for surface in ("web", "api", "mcp"):
+            assert d.act("authenticated", UA, "select id from public.sellable_models('voice_explainer', %s)", [surface]) == [], surface
+            assert REAL not in [r[0] for r in d.act("authenticated", UA, "select id from public.sellable_models(null, %s)", [surface])]
+        src = media(d, ORG_A, "audio", "audio/mpeg", 12)
+        before = d.su("select balance, reserved from public.credit_accounts where org_id = %s", [ORG_A])
+        st, word, _ = err(lambda: quote(d, UA, ORG_A, "voice_explainer", REAL, vv(src)))
+        assert (st, word) == ("NS400", "model_not_sellable"), (st, word)
+        st, word, _ = err(lambda: create(d, UA, ORG_A, "voice_explainer", REAL, vv(src)))
+        assert (st, word) == ("NS400", "model_not_sellable"), (st, word)
+        assert d.su("select count(*) from public.creative_jobs where capability = 'voice_explainer'") == [(0,)]
+        assert d.su("select balance, reserved from public.credit_accounts where org_id = %s", [ORG_A]) == before
     finally:
         sec_db.drop_database(db.admin, name)

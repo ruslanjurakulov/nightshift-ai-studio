@@ -1,4 +1,4 @@
-"""Breach on 0176 (voice to video): a hold that expired while the job waited for the render slot.
+"""Breach on 0284 (voice to video): a hold that expired while the job waited for the render slot.
 
 A voice video renders on the worker, one at a time per process; a second one is kept claimed ("parked") until the slot frees,
 up to 8 per thread, each render up to ~70 minutes (docs/VOICE_EXPLAINER.md, "Capacity"). A hold that was never started lives

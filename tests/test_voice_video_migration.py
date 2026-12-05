@@ -1,13 +1,16 @@
-"""supabase/migrations/0176_voice_video.sql — "voice to video" sold as a creative job (our own engine, no vendor).
+"""supabase/migrations/0284_voice_video.sql — "voice to video" taught to the database (our own engine, transcription by ElevenLabs
+Scribe), and kept OFF sale: no price, terms-gated until the owner's written ElevenLabs OEM answer, never on the API or MCP.
 
 SQL does not run in this suite (tests/security/test_sec_voice_video.py does that, against a real Postgres). These pin what
 must not change by accident:
 
-* every function 0176 replaces is the latest earlier body plus exactly the hunks listed here: undo them and the rest is the
-  earlier text byte for byte (so applying 0176 keeps every rule the earlier migrations wrote);
-* the drift guards accept only those earlier bodies or 0176's own, and the end state, the rollback and the lab carry the
-  hashes recomputed from the files;
-* the rollback puts every earlier body back byte for byte and refuses to run over anything else;
+* every function 0284 replaces is the LIVE body on main (the newest migration that wrote it, with every later in-place hunk: 0259's
+  and 0260's segment checks in creative_params_problem) plus exactly the hunks listed here: undo them and the rest is the live text
+  byte for byte, so applying 0284 reverts nothing that 0188, 0192, 0208, 0218, 0224, 0228, 0259 or 0260 wrote;
+* the drift guards accept only those live bodies or 0284's own, by 0230's fingerprint (comments cut, white space folded), and the
+  end state and the rollback carry the hashes recomputed from the files;
+* the rollback puts every live body back byte for byte and refuses to run over anything else;
+* api_creative_models is NOT replaced: the developer API and the MCP Studio tools never learn the capability from this file;
 * the closed lists the hunks extend are the same everywhere (SQL, Python, TypeScript, the engine).
 """
 
@@ -18,25 +21,39 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MIG = ROOT / "supabase" / "migrations"
-NEW_PATH = MIG / "0176_voice_video.sql"
-ROLLBACK_PATH = ROOT / "docs" / "sql" / "rollback_0176_voice_video.sql"
+NEW_PATH = MIG / "0284_voice_video.sql"
+ROLLBACK_PATH = ROOT / "docs" / "sql" / "rollback_0284_voice_video.sql"
 
-#: Where each replaced function's previous body lives: the newest earlier migration that defines it.
+#: Where each replaced function's live body was last written in full: the newest migration that defines it.
 PREVIOUS = {
     "model_registry_guard": "0100_video_ai_ops.sql",
-    "sellable_models": "0125_model_shutdown.sql",
+    "sellable_models": "0192_adult_attestation.sql",
     "creative_capability_supported": "0100_video_ai_ops.sql",
-    "creative_params_problem": "0156_named_resolution_params.sql",
+    "creative_params_problem": "0228_music_per_request_price.sql",
     "creative_source_problem": "0100_video_ai_ops.sql",
-    "creative_price": "0159_duration_offered_by_model.sql",
-    "api_creative_models": "0162_api_creative_models.sql",
+    "creative_price": "0228_music_per_request_price.sql",
 }
+#: Migrations that edit a replaced body IN PLACE (pg_get_functiondef + replace at a marker) after the file above wrote it:
+#: (function, file, marker the insert goes in front of). Their inserts are part of the live body 0284 is written on.
+IN_PLACE = (
+    ("creative_params_problem", "0259_video_edit_source_range.sql",
+     "  if exists (select 1 from jsonb_object_keys(p_params) j(x) where j.x <> all (known)) then"),
+    ("creative_params_problem", "0260_video_edit_origin.sql", "  if p_params ? 'source_range_ms' then"),
+)
+#: The two capability CHECKs, md5 of pg_get_constraintdef: (table, 0228's, 0284's). 0228's read from a database built from main.
+CONSTRAINTS = {
+    "model_registry_capabilities_check": ("model_registry", "54d91a2689e3189a4c9f7abb0d7787b4", "75e27267b9c0c2b59d6cf2c4990ceb57"),
+    "model_probe_runs_capability_check": ("model_probe_runs", "ae30774b657273fc15fd16bd58431f33", "3478a7f59422e6ca58b4e312d05ad0fd"),
+}
+#: The body texts built with execute replace(...): their backslashes are written as a placeholder in the file.
+BACKSLASH = {"0228_music_per_request_price.sql": "@@0228_BACKSLASH@@", "0284_voice_video.sql": "@@0284_BACKSLASH@@",
+             "rollback_0284_voice_video.sql": "@@0284_BACKSLASH@@"}
 
 LOOKS = ("dusk", "midnight", "golden", "neon", "paper")
 LOOK_LIST = "'dusk', 'midnight', 'golden', 'neon', 'paper'"
 
 _AUDIO_SOURCE = """  if p_capability = 'voice_explainer' then
-    -- 0176: the person's own narration. An AUDIO file of THIS organization, live, a type the engine reads, of a measured
+    -- 0284: the person's own narration. An AUDIO file of THIS organization, live, a type the engine reads, of a measured
     -- length of at most ten minutes (one render holds the whole video; the model's own, possibly shorter, limit is
     -- creative_price's), small enough to copy to the worker. Another organization's file reads exactly like a missing one.
     select * into a from public.media_assets
@@ -66,14 +83,14 @@ _AUDIO_SOURCE = """  if p_capability = 'voice_explainer' then
 
 """
 
-#: (old, new) per function: ``old`` occurs once in the previous body, ``new`` once in 0176's, and nothing else differs.
+#: (old, new) per function: ``old`` occurs once in the live body, ``new`` once in 0284's, and nothing else differs.
 HUNKS = {
     "model_registry_guard": [(
         "      or new.spec -> 'aspect_ratios_by_capability' -> 'video_reframe' is distinct from old.spec -> "
         "'aspect_ratios_by_capability' -> 'video_reframe') then\n",
         "      or new.spec -> 'aspect_ratios_by_capability' -> 'video_reframe' is distinct from old.spec -> "
         "'aspect_ratios_by_capability' -> 'video_reframe'\n"
-        "      -- 0176: the looks a model draws a voice video in.\n"
+        "      -- 0284: the looks a model draws a voice video in.\n"
         "      or new.spec -> 'explainer_looks' is distinct from old.spec -> 'explainer_looks') then\n",
     )],
     "sellable_models": [
@@ -82,7 +99,7 @@ HUNKS = {
          "                              'voice_explainer') then\n"),
         ("             'relight_looks', m.spec -> 'relight_looks',\n",
          "             'relight_looks', m.spec -> 'relight_looks',\n"
-         "             -- 0176: the looks a voice video is drawn in, so the Studio offers only those.\n"
+         "             -- 0284: the looks a voice video is drawn in, so the Studio offers only those.\n"
          "             'explainer_looks', m.spec -> 'explainer_looks',\n"),
     ],
     "creative_capability_supported": [(
@@ -93,7 +110,7 @@ HUNKS = {
     "creative_params_problem": [
         ("  told     boolean := p_capability = 'describe';\n",
          "  told     boolean := p_capability = 'describe';\n"
-         "  -- 0176: a voice video. The person's own narration is the whole input and the look the only choice.\n"
+         "  -- 0284: a voice video. The person's own narration is the whole input and the look the only choice.\n"
          "  narrated boolean := p_capability = 'voice_explainer';\n"),
         ("                                       'video_edit', 'video_reframe', 'video_remove_bg');\n"
          "  -- The output keeps the source's shape",
@@ -120,7 +137,7 @@ HUNKS = {
          "      if voiced then\n"),
         ("  if p_params ? 'look' then\n    -- relight (0099)",
          "  if narrated then\n"
-         "    -- 0176: a voice video is drawn in one look of the closed list: required, and never filled in here. The Studio\n"
+         "    -- 0284: a voice video is drawn in one look of the closed list: required, and never filled in here. The Studio\n"
          "    -- sends the chip the person sees pressed. The model must list it too (creative_price).\n"
          "    if jsonb_typeof(p_params -> 'look') is distinct from 'string'\n"
          f"       or (p_params ->> 'look') not in ({LOOK_LIST}) then\n"
@@ -135,7 +152,7 @@ HUNKS = {
     "creative_price": [
         ("      format('%s does not reframe a video to %s', mdl, p_params ->> 'aspect_ratio'));\n  end if;\n",
          "      format('%s does not reframe a video to %s', mdl, p_params ->> 'aspect_ratio'));\n  end if;\n"
-         "  -- 0176: nor a look of a voice video that the model was not proven (and listed) for.\n"
+         "  -- 0284: nor a look of a voice video that the model was not proven (and listed) for.\n"
          "  if cap = 'voice_explainer'\n"
          "     and not coalesce(jsonb_typeof(m_spec -> 'explainer_looks') = 'array'\n"
          "                      and (m_spec -> 'explainer_looks') @> jsonb_build_array(p_params ->> 'look'), false) then\n"
@@ -148,7 +165,7 @@ HUNKS = {
         ("        format('this model takes videos of up to %s seconds; trim this one first', longest));\n    end if;\n  end if;\n",
          "        format('this model takes videos of up to %s seconds; trim this one first', longest));\n    end if;\n  end if;\n"
          "  if cap = 'voice_explainer' then\n"
-         "    -- 0176: the model's own longest recording (limits.max_source_seconds), the video ops' rule: a model that states\n"
+         "    -- 0284: the model's own longest recording (limits.max_source_seconds), the video ops' rule: a model that states\n"
          "    -- none is not sold a length its render may refuse after the hold.\n"
          "    longest := case when jsonb_typeof(m_spec -> 'limits' -> 'max_source_seconds') = 'number'\n"
          "                    then (m_spec -> 'limits' ->> 'max_source_seconds')::numeric end;\n"
@@ -162,27 +179,54 @@ HUNKS = {
          "    end if;\n"
          "  end if;\n"),
     ],
-    "api_creative_models": [(
-        "                                     'video_remove_bg']::text[];\n",
-        "                                     'video_remove_bg', 'voice_explainer']::text[];\n",
-    )],
 }
 
 
-def bodies(text):
-    return {m.group(1): m.group(0) for m in re.finditer(r"(?m)^create or replace function public\.(\w+)\(.*?^\$\$;\n", text, re.S)}
+def _unplaceholder(text, name):
+    ph = BACKSLASH.get(name)
+    return text.replace(ph, chr(92)) if ph else text
+
+
+def bodies(text, filename=""):
+    """Every `create or replace function public.<name>(... $$;` block, the ones built as text by execute replace(...) included, with
+    their backslash placeholders put back."""
+    text = _unplaceholder(text, filename)
+    return {m.group(1): m.group(0) for m in re.finditer(r"(?m)^(?:  execute replace\(\$cp\d+\$)?create or replace function "
+                                                         r"public\.(\w+)\(.*?^\$\$", text, re.S)}
 
 
 def body(fn):
-    return fn[fn.index("$$") + 2: fn.rindex("$$")]
+    return fn[fn.index("as $$") + 5: fn.rindex("$$")]
 
 
-def md5_of(fn):
-    return hashlib.md5(re.sub(r"\s+", " ", body(fn)).encode()).hexdigest()
+def folded(src):
+    """The fingerprint of 0208 / 0228: every run of white space read as one space."""
+    return hashlib.md5(re.sub(r"[ \t\n\r\v\f]+", " ", src).encode()).hexdigest()
+
+
+def fingerprint(src):
+    """0230's fingerprint, the one 0284's guards, end state and rollback use: every `--` comment cut to the end of its line, then
+    every run of white space folded (Postgres: regexp_replace(regexp_replace(prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '',
+    'g'), '[[:space:]]+', ' ', 'g'))."""
+    return folded(re.sub(r"--[^\n\r]*", "", src))
+
+
+def previous_blocks():
+    return {name: bodies((MIG / src).read_text(encoding="utf-8"), src)[name] for name, src in PREVIOUS.items()}
+
+
+def previous_bodies():
+    """The live body of each function on main: the file in PREVIOUS, then every IN_PLACE insert in order."""
+    out = {name: body(blk) for name, blk in previous_blocks().items()}
+    for name, src, marker in IN_PLACE:
+        insert = (MIG / src).read_text(encoding="utf-8").split("$insert$")[1]
+        assert out[name].count(marker) == 1, (name, src)
+        out[name] = out[name].replace(marker, insert + marker)
+    return out
 
 
 def previous(name):
-    return bodies((MIG / PREVIOUS[name]).read_text(encoding="utf-8"))[name]
+    return previous_bodies()[name]
 
 
 def apply_hunks(name, text):
@@ -198,26 +242,45 @@ def code_of(text):
 
 if NEW_PATH.exists():
     NEW_TEXT = NEW_PATH.read_text(encoding="utf-8")
-    NEW = bodies(NEW_TEXT)
+    NEW = {n: body(b) for n, b in bodies(NEW_TEXT, NEW_PATH.name).items()}
     CODE = code_of(NEW_TEXT)
     ROLLBACK_TEXT = ROLLBACK_PATH.read_text(encoding="utf-8")
     LAB = (ROOT / "tests" / "security" / "sec_db.py").read_text(encoding="utf-8")
 
 
-class BuiltOnTheLatestBodies(unittest.TestCase):
-    def test_each_previous_body_is_the_newest_earlier_one(self):
-        # A migration numbered below 0176 that replaces one of these after the file it names would make 0176 undo it.
+class BuiltOnTheLiveBodies(unittest.TestCase):
+    def test_each_previous_body_is_the_newest_one_on_main(self):
+        # A migration that replaces one of these after the file PREVIOUS names would make 0284 undo it. Every migration below 0284
+        # counts: they are all applied before it.
         for name, src in PREVIOUS.items():
             newest = None
             for path in sorted(MIG.glob("*.sql")):
-                if path.name < "0176" and name in bodies(path.read_text(encoding="utf-8")):
+                if path.name < "0284" and name in bodies(path.read_text(encoding="utf-8"), path.name):
                     newest = path.name
             self.assertEqual(newest, src, name)
 
-    def test_it_replaces_exactly_these_functions(self):
-        self.assertEqual(set(NEW), set(PREVIOUS))
+    def test_every_in_place_edit_of_a_replaced_body_is_counted(self):
+        # 0259 and 0260 edit creative_params_problem through pg_get_functiondef: no `create or replace` names it there. Any other
+        # migration below 0284 that reads one of these bodies to rewrite it must be listed in IN_PLACE, or 0284 would revert it.
+        listed = {src for _, src, _ in IN_PLACE}
+        for path in sorted(MIG.glob("*.sql")):
+            if not "0228" < path.name < "0284":
+                continue
+            text = path.read_text(encoding="utf-8")
+            for name in PREVIOUS:
+                if re.search(r"pg_get_functiondef\(\s*'public\.%s\(" % name, text):
+                    self.assertIn(path.name, listed, (path.name, name))
 
-    def test_every_body_is_the_previous_one_plus_exactly_the_listed_hunks(self):
+    def test_it_replaces_exactly_these_functions_and_not_the_api_list(self):
+        self.assertEqual(set(NEW), set(PREVIOUS))
+        # api_creative_models (0162) is what the developer API and the MCP Studio tools list: 0284 leaves it alone, so neither
+        # can ever offer the voice video (ElevenLabs stays off them under OEM Terms §2.B(a), and off sale until the OEM answer).
+        self.assertNotIn("api_creative_models", NEW)
+        self.assertNotIn("function public.api_creative_models", CODE)
+        api = bodies((MIG / "0162_api_creative_models.sql").read_text(encoding="utf-8"))["api_creative_models"]
+        self.assertNotIn("voice_explainer", api)
+
+    def test_every_body_is_the_live_one_plus_exactly_the_listed_hunks(self):
         for name in PREVIOUS:
             new, old = NEW[name], previous(name)
             for o, n in HUNKS[name]:
@@ -226,19 +289,36 @@ class BuiltOnTheLatestBodies(unittest.TestCase):
             undone = new
             for o, n in HUNKS[name]:
                 undone = undone.replace(n, o)
-            self.assertEqual(undone, old, f"{name} differs from {PREVIOUS[name]} beyond the listed hunks")
+            self.assertEqual(undone, old, f"{name} differs from the live body beyond the listed hunks")
             self.assertEqual(apply_hunks(name, old), new, name)
 
-    def test_the_guards_every_earlier_body_keeps_are_still_there(self):
+    def test_the_headers_are_the_live_ones(self):
+        # Signature, language, volatility, definer rights and search_path: what the live function was declared with.
+        new_blocks = bodies(NEW_TEXT, NEW_PATH.name)
+        for name, blk in previous_blocks().items():
+            head = lambda b: b[b.index("create or replace function"):b.index("as $$")]
+            self.assertEqual(head(new_blocks[name]), head(blk), name)
+
+    def test_the_guards_every_later_body_keeps_are_still_there(self):
         price = NEW["creative_price"]
         for guard in ("model_is_available(mdl)", "not public.model_past_shutdown(r.spec)", "creative_operator_preview(p_org",
-                      "does not offer the %s shape for %s", "is not sold at %s yet", "does not offer a %s-second clip for %s"):
+                      "does not offer the %s shape for %s", "is not sold at %s yet", "does not offer a %s-second clip for %s",
+                      "public.credits_per_unit_now(rate.unit)",       # 0224: the dated price
+                      "if cap = 'music' and m_spec -> 'pricing' ->> 'unit' = 'request' then"):  # 0228
             self.assertIn(guard, price)
         self.assertIn("public.model_is_available(m.id)", NEW["sellable_models"])
         self.assertIn("not public.model_past_shutdown(m.spec)", NEW["sellable_models"])
+        self.assertIn("public.model_requires_adult(m.spec)", NEW["sellable_models"])           # 0192
+        self.assertIn("m.spec ->> 'api_exposure' = 'web_mcp'", NEW["sellable_models"])          # 0188
         self.assertIn("if p_capability = 'captions' and p_surface <> 'web' then\n    return;", NEW["sellable_models"])
-        self.assertIn("'regions', 'region_feather') then", NEW["creative_params_problem"])
-        self.assertIn("^([0-9]{3,4}p|[24]k)$", NEW["creative_params_problem"])
+        self.assertIn("join public.credit_prices cp on cp.unit = m.credit_unit", NEW["sellable_models"])
+        self.assertIn("and coalesce(m.spec ->> 'terms_gate', '') = ''", NEW["sellable_models"])
+        params = NEW["creative_params_problem"]
+        self.assertIn("'regions', 'region_feather', 'image_size'];", params)                    # 0208
+        self.assertIn("^([0-9]{3,4}p|[24]k)$", params)
+        self.assertIn("public.video_edit_valid_range(p_params->'source_range_ms')", params)     # 0259
+        self.assertIn("editor_cut requires a saved project and clip for a segment edit", params)  # 0260
+        self.assertIn("p_capability = 'music' and not p_params ? 'duration_s'", params)          # 0228
 
 
 class TheRules(unittest.TestCase):
@@ -250,6 +330,9 @@ class TheRules(unittest.TestCase):
         look = price.index("does not draw the %s look")
         self.assertLess(price.index("into m_found, m_unit, m_ent, m_spec, m_avail"), look)
         self.assertLess(look, price.index("select * into rate from public.credit_prices where unit = m_unit;"))
+        # And at the rate in force now (0224), never a cached figure.
+        self.assertLess(price.index("select * into rate from public.credit_prices where unit = m_unit;"),
+                        price.index("rate.credits_per_unit := public.credits_per_unit_now(rate.unit);"))
         self.assertIn("%s does not state the longest recording it takes", price)
 
     def test_the_params_take_a_recording_and_a_look_and_nothing_else(self):
@@ -283,16 +366,19 @@ class TheRules(unittest.TestCase):
         self.assertEqual(tuple(re.findall(r'"([a-z]+)"', ts)), LOOKS)
         self.assertIn(f"not in ({LOOK_LIST})", NEW["creative_params_problem"])
 
-    def test_the_capability_is_in_every_closed_list(self):
-        for needle in ("'video_edit','video_reframe','video_remove_bg',\n                                   'voice_explainer']::text[]",
-                       "'video_edit', 'video_reframe', 'video_remove_bg',\n                        'voice_explainer'));",
+    def test_the_capability_is_in_every_closed_list_but_the_apis(self):
+        for needle in ("'music',\n                                   'voice_explainer']::text[]",
+                       "'music',\n                        'voice_explainer'));",
                        "between 1 and 20"):
             self.assertIn(needle, CODE)
+        # The developer API's and the MCP Studio tools' list stays the database's (0162), without the capability: the voice video
+        # is web Studio only, and not even that until the owner's written ElevenLabs OEM answer.
         ts = (ROOT / "command-center" / "lib" / "api" / "operations.ts").read_text(encoding="utf-8")
         api = re.search(r"API_CREATIVE_CAPABILITIES\s*=\s*\[([^\]]*)\]", ts).group(1)
-        sql = re.search(r"s\.capabilities && array\[([^\]]*)\]::text\[\]", NEW["api_creative_models"]).group(1)
+        old = bodies((MIG / "0162_api_creative_models.sql").read_text(encoding="utf-8"))["api_creative_models"]
+        sql = re.search(r"s\.capabilities && array\[([^\]]*)\]::text\[\]", old).group(1)
         self.assertEqual(sorted(re.findall(r'"([a-z_0-9]+)"', api)), sorted(re.findall(r"'([a-z_0-9]+)'", sql)))
-        self.assertIn("voice_explainer", re.findall(r'"([a-z_0-9]+)"', api))
+        self.assertNotIn("voice_explainer", re.findall(r'"([a-z_0-9]+)"', api))
 
     def test_the_guard_reopens_the_proof_when_the_looks_change(self):
         g = NEW["model_registry_guard"]
@@ -301,26 +387,48 @@ class TheRules(unittest.TestCase):
 
 
 class AppliedSafely(unittest.TestCase):
-    def test_the_drift_guards_name_the_previous_and_own_hashes(self):
-        first = NEW_TEXT.index("create or replace function")
+    def test_the_drift_guards_name_the_live_and_own_hashes(self):
+        first = NEW_TEXT.index("\ncreate or replace function")
+        end_state = NEW_TEXT.index("The end state, asserted inside the transaction")
         for name in PREVIOUS:
-            old_md5, new_md5 = md5_of(previous(name)), md5_of(NEW[name])
-            # accepted before any body is replaced: the previous body or this file's (a replay)
+            old_md5, new_md5 = fingerprint(previous(name)), fingerprint(NEW[name])
+            # accepted before any body is replaced: the live body or this file's (a replay)
             self.assertIn(f"'{old_md5}', '{new_md5}'", NEW_TEXT[:first], name)
-            # the end state insists on this file's
-            self.assertGreaterEqual(NEW_TEXT.count(new_md5), 2, name)
+            # the header's read-only check names the live one, and the end state insists on this file's
+            self.assertIn(f"= '{old_md5}' as", NEW_TEXT[:first], name)
+            self.assertIn(f"if h is distinct from '{new_md5}' then", NEW_TEXT[end_state:], name)
             self.assertIn(f"'{new_md5}', '{old_md5}'", ROLLBACK_TEXT, name)
+        # 0230's fingerprint: comments cut first, then white space folded.
+        fp_sql = "md5(regexp_replace(regexp_replace(x.prosrc, '[-][-][^' || chr(10) || chr(13) || ']*', '', 'g'), '[[:space:]]+', ' ', 'g'))"
+        self.assertEqual(NEW_TEXT.count(fp_sql), 2 * len(PREVIOUS))
+        self.assertEqual(ROLLBACK_TEXT.count(fp_sql), len(PREVIOUS))
         self.assertIn("set local lock_timeout = '5s';", NEW_TEXT)
         for needle in ("APPLY AS ONE TRANSACTION", "WHAT TO VERIFY BEFORE YOU APPLY", "-- Verify", "LIVE ON APPLY",
                        "The end state, asserted inside the transaction"):
             self.assertIn(needle, NEW_TEXT)
-        self.assertLess(NEW_TEXT.rindex("create or replace function"), NEW_TEXT.index("The end state, asserted inside the transaction"))
+        self.assertLess(NEW_TEXT.rindex("create or replace function"), end_state)
+
+    def test_the_fingerprint_reads_a_commented_out_line_as_a_change(self):
+        # Folding alone reads `x -- note\n y` and `x -- note y` (a line swallowed by the comment above it) as one body.
+        self.assertNotEqual(fingerprint("a := 1; -- note\n  b := 2;\n"), fingerprint("a := 1; -- note  b := 2;\n"))
+        self.assertEqual(folded("a := 1; -- note\n  b := 2;\n"), folded("a := 1; -- note  b := 2;\n"))
+        # None of the bodies holds `--` inside a string literal, where the cut would also apply.
+        for name in PREVIOUS:
+            for text in (previous(name), NEW[name]):
+                for line in text.splitlines():
+                    if "--" in line:
+                        self.assertEqual(line[:line.index("--")].count("'") % 2, 0, (name, line))
 
     def test_the_constraints_are_guarded_too(self):
         first = NEW_TEXT.index("alter table")
         self.assertIn("pg_get_constraintdef", NEW_TEXT[:first])
-        self.assertIn("model_registry_capabilities_check", NEW_TEXT[:first])
-        self.assertIn("model_probe_runs_capability_check", NEW_TEXT[:first])
+        for name, (_table, before, after) in CONSTRAINTS.items():
+            self.assertIn(f"'{before}', '{after}'", NEW_TEXT[:first], name)
+            self.assertIn(f"if h is distinct from '{after}' then", NEW_TEXT, name)
+            self.assertIn(f"'{after}', '{before}'", ROLLBACK_TEXT, name)
+        # 0228's lists, plus voice_explainer: music stays.
+        self.assertIn("'music',\n                                   'voice_explainer']::text[]);", CODE)
+        self.assertIn("'music',\n                        'voice_explainer'));", CODE)
 
     def test_additive_and_scoped(self):
         low = CODE.lower()
@@ -329,9 +437,10 @@ class AppliedSafely(unittest.TestCase):
         self.assertNotRegex(low, r"\b(insert\s+into|update\s+public\.|upsert)")
         # Nothing goes on sale by applying the file: no model, no price, no availability.
         self.assertNotIn("credit_prices (", low)
-        for name, b in NEW.items():
-            if "security definer" in b:
-                self.assertIn("set search_path = public, pg_temp", b, name)
+        self.assertNotIn("availability =", low)
+        for name, blk in bodies(NEW_TEXT, NEW_PATH.name).items():
+            if "security definer" in blk[:blk.index("as $$")]:
+                self.assertIn("set search_path = public, pg_temp", blk, name)
 
     def test_grants(self):
         for sig in ("public.creative_capability_supported(text)", "public.creative_params_problem(text, jsonb)",
@@ -341,15 +450,13 @@ class AppliedSafely(unittest.TestCase):
         self.assertIn("revoke all on function public.sellable_models(text, text) from public, anon;\n"
                       "grant execute on function public.sellable_models(text, text) to authenticated, service_role;", CODE)
         self.assertIn("revoke all on function public.model_registry_guard() from public, anon, authenticated;", CODE)
-        self.assertIn("revoke all on function public.api_creative_models(text, text, text) from public, anon, authenticated, service_role;\n"
-                      "grant execute on function public.api_creative_models(text, text, text) to anon;", CODE)
 
-    def test_the_rollback_restores_every_previous_body_byte_for_byte(self):
-        rb = bodies(ROLLBACK_TEXT)
+    def test_the_rollback_restores_every_live_body_byte_for_byte(self):
+        rb = {n: body(b) for n, b in bodies(ROLLBACK_TEXT, ROLLBACK_PATH.name).items()}
         self.assertEqual(set(rb), set(PREVIOUS))
         for name in PREVIOUS:
             self.assertEqual(rb[name], previous(name), name)
-        self.assertIn("rollback 0176 found", ROLLBACK_TEXT)
+        self.assertIn("rollback 0284 found", ROLLBACK_TEXT)
         self.assertNotIn("drop function", ROLLBACK_TEXT.lower())
         self.assertEqual(len(re.findall(r"(?m)^begin;$", ROLLBACK_TEXT)), 1)
         self.assertEqual(len(re.findall(r"(?m)^commit;$", ROLLBACK_TEXT)), 1)
@@ -361,38 +468,33 @@ class AppliedSafely(unittest.TestCase):
 
     def test_the_number_is_unique_and_the_lab_knows_the_chain(self):
         numbers = [p.name[:4] for p in MIG.glob("*.sql")]
-        self.assertEqual(numbers.count("0176"), 1)
-        for needle in ("def take_off_0176(", "def put_back_0176(", "def has_0176(", "MIGRATION_0176 =", "ROLLBACK_0176 ="):
+        self.assertEqual(numbers.count("0284"), 1)
+        for needle in ("def take_off_0284(", "def put_back_0284(", "def has_0284(", "MIGRATION_0284 =", "ROLLBACK_0284 =",
+                       "def rollback_0284_if_on("):
             self.assertIn(needle, LAB)
-        # 0159's rollback refuses 0176's creative_price, 0162's replay refuses 0176's api_creative_models: 0176 comes off first.
-        off = LAB[LAB.index("def take_off_0159("):LAB.index("def put_back_0159(")]
-        self.assertIn("take_off_0176(session)", off)
-        on = LAB[LAB.index("def put_back_0159("):LAB.index("MIGRATION_0167 =")]
-        self.assertIn("put_back_0176(session)", on)
+        # 0228's rollback, 0192's and 0259's peel refuse (or would mangle) 0284's bodies: 0284 comes off first in each.
+        for fn, nxt in (("take_off_0228", "def put_back_0228("), ("take_off_0192", "def put_back_0192("),
+                        ("take_off_0259_params", "def take_off_0228(")):
+            seg = LAB[LAB.index(f"def {fn}("):LAB.index(nxt)]
+            self.assertIn("take_off_0284(conn)", seg, fn)
+        rb = LAB[LAB.index("def rollback_0228_body("):LAB.index("def has_0228(")]
+        self.assertIn("rollback_0284_if_on()", rb)
 
     def test_the_docs_describe_it(self):
         docs = (ROOT / "docs" / "MIGRATIONS.md").read_text(encoding="utf-8")
-        self.assertIn("(0176)", docs)
-        self.assertIn("rollback_0176_voice_video.sql", docs)
+        self.assertIn("(0284)", docs)
+        self.assertIn("rollback_0284_voice_video.sql", docs)
         explainer = (ROOT / "docs" / "VOICE_EXPLAINER.md").read_text(encoding="utf-8")
-        self.assertIn("0176", explainer)
+        self.assertIn("0284", explainer)
         self.assertNotIn("render_jobs` kind", explainer)
-        # The operator's checklist, in the order that keeps a model unsold until it is safe: the image is built, one
-        # ten-minute render measured inside it, the licence checked, the model probed, and only then priced and opened.
+        # Not sold until the owner's written ElevenLabs OEM answer: the checklist starts there, and no price file ships.
         steps = explainer[explainer.index("### Opening it"):explainer.index("### Capacity")]
-        order = ["Build and deploy the worker image", "Measure one 600 s render's peak memory as uid 1000", "Remotion licence",
-                 "Probe it on the worker", "price_0176_voice_explainer.sql", "Set its availability"]
+        order = ["written answer from ElevenLabs", "Build and deploy the worker image", "Measure one 600 s render's peak memory as uid 1000",
+                 "Remotion licence", "Probe it on the worker", "credit price", "Set its availability"]
         self.assertEqual(sorted(order, key=steps.index), order)
         self.assertIn("CREATIVE_WORKER_CONCURRENCY", steps)
-        self.assertIn("price_0176_voice_explainer.sql", docs)
-        price = (ROOT / "docs" / "sql" / "price_0176_voice_explainer.sql").read_text(encoding="utf-8")
-        # The owner's numbers are not in the repository (the owner's private pricing notes): shipped as NULL, which the file
-        # refuses, so it never runs half-filled. And the refusals that keep a zero from ever making the jobs free.
-        for needle in ("v_credits_per_unit constant numeric := null;", "v_margin constant numeric := null;",
-                       "if v_credits_per_unit is null or v_credits_per_unit <= 0 then", "m.verified_at is null",
-                       "on conflict (unit) do update"):
-            self.assertIn(needle, price)
-
+        self.assertFalse(list((ROOT / "docs" / "sql").glob("price_*voice_explainer*.sql")),
+                         "no price file ships until the OEM answer: pricing is its own reviewed change")
 
 if __name__ == "__main__":
     unittest.main()

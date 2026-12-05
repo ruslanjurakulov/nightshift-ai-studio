@@ -341,6 +341,7 @@ export const devEn = {
       slug: "What your assistant can do",
       title: "Videos and Studio generations. Reading is free.",
       lead: "Only the tools that spend say so. A video and a download are paid from the API balance, a Studio generation from your workspace’s credits, and every generation is quoted before it starts. The four Studio tools work with an API key that has the Studio permissions.",
+      assistantStudio: "Connected with a sign-in, your assistant can also make Studio pictures and clips, for models that allow it: it lists them, quotes the price in credits, and starts one only after you confirm, within the connection’s monthly limit. A model that needs your confirmation of rights stays in the Studio.",
       table: "Tools",
       cols: { tool: "Tool", what: "What it does", cost: "Cost" },
       free: "Free",
@@ -424,7 +425,7 @@ export const devEn = {
         title: "What you can ask for",
         lead: "Six sample asks, each with an example frame. The frames are stock photos and footage from Pexels contributors, credited on each card; one of them moves (the contributor’s footage, looped). They show the idea, not real output.",
         /** The lead once any card shows one of our samples (components/docs/SampleFrame.tsx `ai`): it covers both kinds of picture. */
-        leadSamples: "Six sample asks, each over a picture. A picture labelled AI-generated is a real job from our own Studio; one labelled a stock example is a Pexels contributor’s, credited on its card. They show the idea, not the result of these asks.",
+        leadSamples: "Six sample asks, each over a picture. A picture labelled “AI” (AI-generated) is a real job from our own Studio; one labelled a stock example is a Pexels contributor’s, credited on its card. They show the idea, not the result of these asks.",
         region: "Examples of what to ask for",
         track: "Example cards, scroll sideways",
         prev: "Previous example",

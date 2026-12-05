@@ -116,7 +116,7 @@ def test_the_operator_in_the_exempt_organization_is_quoted_at_vendor_cost_and_to
         _make_preview(conn)
         state, q = _quote(conn, sc.operator, DEFAULT_ORG, PREVIEW)
         assert state == "ok", q
-        # 0.01 USD per image x 100 credits per USD, no margin, rounded up to the cent, floored at job_minimum like every quote.
+        # The registry's per-image USD x 100 credits per USD, no margin, rounded up to the cent, floored at job_minimum like every quote.
         assert q["preview"] is True and q["exempt"] is True and q["model"] == PREVIEW, q
         assert float(q["credits_per_unit"]) == 1.0 and q["unit"] == _unit(PREVIEW), q
         assert float(q["credits"]) == max(1.0, _minimum(conn)), q
@@ -287,7 +287,6 @@ def test_every_other_quote_is_byte_for_byte_what_0125_answered(conn, sc):
         _become(conn, None)
         # 0149 sits on 0139's creative_price, and 0139's rollback refuses any other body: it comes off first (0153, on 0149's, before it,
         # and 0155, on 0153's, before that).
-        conn.execute(sec_db.rollback_0176_body())  # 0176 sits on 0159's creative_price: off first
         conn.execute(sec_db.rollback_0159_body())  # 0159 sits on 0156's creative_price: off first
         conn.execute(sec_db.rollback_0156_body())  # 0156 sits on 0155's creative_price: off first
         conn.execute(sec_db.rollback_0155_body())

@@ -27,7 +27,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}` }));
+vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (p: string) => `/chronos${p}`, useChannelSlug: () => "chronos" }));
 
 import { I18nProvider } from "@/lib/i18n/context";
 import { dictionaries, type Locale } from "@/lib/i18n";
@@ -287,6 +287,7 @@ describe("the plan dialog in the Studio", () => {
     refuse = { status: 429, body: { error: "run_limit_reached", active: 1, limit: 1 } };
     const { button } = await refusedGenerate();
     const dialog = await screen.findByRole("dialog");
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
     const focusable = Array.from(dialog.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
     focusable[focusable.length - 1].focus();
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: "Tab" });
@@ -296,8 +297,10 @@ describe("the plan dialog in the Studio", () => {
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(button);
-    expect(document.body.style.overflow).toBe("");
+    // The shared Sheet (Radix) gives focus back on the next tick, after the dialog has gone.
+    await waitFor(() => expect(document.activeElement).toBe(button));
+    // The page is released (react-remove-scroll marks the body while a modal is open).
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: en.upsell.seePlans }));
     const again = await screen.findByRole("dialog", { name: en.upsell.titleRunLimit });
@@ -359,7 +362,7 @@ describe("the voice tools in the customer sidebar", () => {
     expect(CUSTOMER_SIDEBAR.tools.find((t) => t.tool === "dub")?.href).toBe("/create?tool=dub");
     expect(en.gen.kinds.voice_change).toBe("Change voice");
     expect(en.gen.kinds.dub).toBe("Dub / translate");
-    // The tools are no longer sidebar rows (they open from Studio home): the Studio entry is lit.
+    // The tools are no longer sidebar rows (they open from Create): the Nightshift Studio entry is lit.
     expect(sidebarCurrent("/create")).toBe("studio");
   });
 

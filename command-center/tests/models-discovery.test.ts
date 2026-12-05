@@ -44,7 +44,7 @@ import {
   priceView,
   promptLimit,
   PROMPT_CAP,
-  providerName,
+  providerLabel,
   SHOW_PROVIDER_TO_CUSTOMERS,
   showsProvider,
   widestShape,
@@ -60,12 +60,13 @@ import {
   type DiscoveryModel,
   type Filters,
 } from "../lib/models-discovery";
+import { providerLabels, providerName } from "../lib/server/provider-names";
 import { STUDIO_TOOLS } from "../lib/navigation";
 import { en } from "../lib/i18n/en";
 import { ru } from "../lib/i18n/ru";
 import { uz } from "../lib/i18n/uz";
 import { COMPOSER_CAPABILITIES, prefillFromQuery } from "../lib/creative/studio";
-import { CAPABILITIES } from "../lib/creative/registry";
+import { CAPABILITIES, coerceSellableModels } from "../lib/creative/registry";
 import { readCustomerModels, readOperatorModels, readPurchased } from "../lib/server/model-discovery";
 import { FAILED, supabaseStub, type StubResult } from "./helpers/supabaseStub";
 
@@ -347,6 +348,28 @@ describe("availability", () => {
     expect(fromAdminRow(admin({ entitlement: "paid" }), null, p).state).toBe("plan_gated");
   });
 
+  it("never offers a music model, though 0228 lets the database hold one (the rows sync dark: hidden, gated, unpriced)", () => {
+    // google-lyria-3.5 and sonilo-music now have registry rows. No screen may list them until a person opens one: music is not a
+    // capability any reader takes, so even a row that read beta (which 0035's terms CHECK refuses while terms_gate is set) is dropped.
+    expect(REGISTRY_CAPABILITIES as readonly string[]).not.toContain("music");
+    expect(CAPABILITIES as readonly string[]).not.toContain("music");
+    const song = { capabilities: ["music"], credit_unit: "model_google_lyria_3_5_request", spec: { ...videoSpec, terms_gate: null } };
+    expect(fromSellableRow(sellable({ id: "google-lyria-3.5", ...song }), null)).toBeNull();
+    expect(fromSellableRow(sellable({ id: "google-lyria-3.5", ...song, availability: "hidden" }), null)).toBeNull();
+    expect(coerceSellableModels([sellable({ id: "google-lyria-3.5", ...song })])).toEqual([]);
+    // The operator sees the synced row for what it is: not probed, gated, hidden, and with no tool to open.
+    const dark = fromAdminRow(
+      admin({ id: "google-lyria-3.5", capabilities: ["music"], availability: "hidden", verifiedAt: null, termsGate: "terms_review_required",
+        creditUnit: "model_google_lyria_3_5_request" }),
+      null,
+      {},
+    );
+    expect(dark.state).toBe("needs_probe");
+    expect(dark.capabilities).toEqual([]);
+    expect(dark.reasons.map((r) => r.kind)).toEqual(expect.arrayContaining(["not_verified", "terms_gate", "hidden"]));
+    expect(linksFor(dark)).toEqual([]);
+  });
+
   it("calls a model unpriced only when the list was read and holds no positive rate for it", () => {
     const unpriced = fromAdminRow(admin(), null, { model_img_a_image: 5 });
     expect(unpriced.reasons.map((r) => r.kind)).toContain("unpriced");
@@ -402,8 +425,9 @@ describe("search and filters", () => {
     expect(matchesQuery("anything", "   ")).toBe(true);
     expect(fold("Oʻzbek")).toBe(fold("O'zbek"));
     // The operator searches providers; a customer, who is not shown them, cannot find a model by one.
-    expect(models.filter((m) => matchesFilters(m, f({ q: "ByteDance" }), [], true)).map((m) => m.id)).toEqual(["vid-a"]);
-    expect(models.filter((m) => matchesFilters(m, f({ q: "openai img" }), [], true)).map((m) => m.id)).toEqual(["img-b"]);
+    const labels = providerLabels(models.map((m) => m.provider));
+    expect(models.filter((m) => matchesFilters(m, f({ q: "ByteDance" }), [], labels)).map((m) => m.id)).toEqual(["vid-a"]);
+    expect(models.filter((m) => matchesFilters(m, f({ q: "openai img" }), [], labels)).map((m) => m.id)).toEqual(["img-b"]);
     expect(models.filter((m) => matchesFilters(m, f({ q: "ByteDance" }))).map((m) => m.id)).toEqual([]);
     expect(models.filter((m) => matchesFilters(m, f({ q: "img" }))).map((m) => m.id)).toEqual(["img-b"]);
   });
@@ -526,6 +550,15 @@ describe("identity", () => {
     expect(providerName("bfl")).toBe("Black Forest Labs");
     expect(providerName("openai")).toBe("OpenAI");
     expect(providerName("newco")).toBe("newco");
+    // An inherited key is not a provider (a registry slug "constructor" must read as itself).
+    expect(providerName("constructor")).toBe("constructor");
+  });
+
+  it("hands a screen only the labels of the slugs it shows, and reads an unlabelled slug as itself", () => {
+    expect(providerLabels(["bfl", "openai", "", "bfl"])).toEqual({ bfl: "Black Forest Labs", openai: "OpenAI" });
+    expect(providerLabel({ bfl: "Black Forest Labs" }, "bfl")).toBe("Black Forest Labs");
+    expect(providerLabel({ bfl: "Black Forest Labs" }, "newco")).toBe("newco");
+    expect(providerLabel(null, "bfl")).toBe("bfl");
   });
 
   it("prints the widest shape a model makes, and none when it lists none", () => {

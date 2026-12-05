@@ -87,9 +87,10 @@ export interface PublicSpec {
   relightLooks: RelightLook[];
   /** Shapes the model reframes a video to (0100); empty unless it can. */
   reframeAspects: ExpandAspect[];
-  /** Looks the model draws a voice video in (0176); empty unless it can. */
+  /** Looks the model draws a voice video in (0284); empty unless it can. */
   explainerLooks: ExplainerLook[];
-  /** Languages the model dubs into (0050); empty unless it can dub. */
+  /** Languages the model dubs into (0050), transcribes (0072), or, for a voice model, speaks of the three checked (uz, ru, en;
+   *  modules/tts_languages, read by 0214): that list is not everything it speaks. Empty for every other model. */
   languages: string[];
   /** Sizes the model upscales a video to (0052); empty unless it can. */
   upscaleTargets: UpscaleTarget[];
@@ -107,7 +108,8 @@ export interface PublicSpec {
   unit: "image" | "second" | "character" | "request";
   /** Vendor-required credit line (Runway, Ideogram) — the UI must show it. */
   attribution: Attribution | null;
-  apiExposure: "any" | "web_only";
+  /** 0188: web_mcp = the web and our own MCP connector, never the public API. An unknown value reads as web_only (fail closed). */
+  apiExposure: "any" | "web_only" | "web_mcp";
   maxPromptChars: number;
   maxConcurrentPerOrg: number;
   qualityTier: number;
@@ -193,7 +195,12 @@ function coerceSpec(v: unknown): PublicSpec | null {
     isAsync: v.async === true,
     unit,
     attribution,
-    apiExposure: v.api_exposure === "web_only" ? "web_only" : "any",
+    apiExposure:
+      v.api_exposure === undefined || v.api_exposure === null || v.api_exposure === "any"
+        ? "any"
+        : v.api_exposure === "web_mcp"
+          ? "web_mcp"
+          : "web_only",
     maxPromptChars,
     maxConcurrentPerOrg,
     qualityTier: posInt(v.quality_tier) ?? 1,

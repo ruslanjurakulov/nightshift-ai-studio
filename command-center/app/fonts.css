@@ -53,3 +53,9 @@
   descent-override: 29.3%;
   line-gap-override: 0%;
 }
+
+/* No second face for headings: display headings are Onest too (app/tokens.css --ds-font-display). The wide display face
+   added on 2026-11-20 (PR #810) read as strange to the owner (2026-11-22), so its @font-face rules and their measured
+   fallbacks are gone and no browser downloads it. Its files and licence (public/fonts, brand/og-fonts) stay in the
+   repository until the owner decides about them; lib/public-paths.ts still lists them. tests/ds-tokens.test.tsx fails if
+   this file names that face again. */

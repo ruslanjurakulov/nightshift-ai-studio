@@ -15,3 +15,6 @@ export function preloadFonts(locale: Locale) {
 
 /** The public shells' original name for the same call; kept so they need no edit. */
 export const preloadSiteFonts = preloadFonts;
+
+// No display-face preload any more: display headings are Onest (app/tokens.css), which preloadFonts already covers.
+// A preload of a face no stylesheet uses would still download it on "/" (the wide display face, removed 2026-11-22).

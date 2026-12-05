@@ -8,6 +8,8 @@
 # credential_ref names a secret, it never carries one — and the docs point
 # at it, so the blanket rule above was hiding a file that should ship.
 !channels.example.json
+# Which trend-template preview files ship with the app (0183): slugs and booleans only, imported by the API at build time.
+!command-center/lib/templates/media-manifest.json
 # The wording of the customer notifications (migration 0105): the registry and one
 # file per language, read by the Edge Function and the Python workers. Words only.
 !supabase/functions/_shared/notify-i18n/*.json
@@ -27,6 +29,8 @@
 # The cases the channel card's risk editors and the worker's reader (modules/channels.py) are both checked against
 # (command-center/tests/channel-risk.test.ts, tests/test_channel_risk_values.py): made-up values, no credentials.
 !command-center/tests/fixtures/channel-risk-cases.json
+# Synthetic Film assembly output for the Editor round-trip contract.
+!command-center/tests/fixtures/film-editor-cut.json
 # Command Center (Next.js app) config — no credentials, and Vercel needs the
 # lockfile for reproducible `npm ci` builds.
 !command-center/tsconfig.json
@@ -40,6 +44,9 @@
 # The Studio's effects (docs/EFFECTS.md): ids, English prompts, model ids, shapes and colours, no credentials.
 # Without this line the blanket rule hides it and the build ships no catalog (command-center/tests/effects-catalog.test.ts checks it).
 !command-center/lib/effects/effects.json
+# Which capabilities each model's adapter sends reference pictures on (model ids and capability names, no credentials), written by
+# tools/ref_capabilities_twin.py; without this line the build has no gate facts (tests/test_ref_capabilities_twin.py checks it).
+!command-center/lib/brain/ref-capabilities.json
 # The labelled claims tools/factcheck_calibration.py measures the fact-checker against: public history, no credentials.
 # Without this line the blanket rule above hides the file and CI fails the calibration tests
 # (tests/test_factcheck_calibration.py checks it is not ignored).
@@ -84,3 +91,6 @@ assets/music/*.wav
 # The project's Claude Code settings: permission rules only (today: WebFetch allowed), never a
 # credential. settings.local.json stays ignored by the rule above: it is per person.
 !.claude/settings.json
+
+# Scratch copies a task run makes; never part of a change.
+.vera_tmp/

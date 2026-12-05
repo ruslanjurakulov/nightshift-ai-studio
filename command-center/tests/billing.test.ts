@@ -280,7 +280,7 @@ describe("the provider list is derived from the model registry and the billing p
   it("every registry vendor (but the placeholder) has a row, and no row is a guess of a vendor the registry does not name", () => {
     const vendors = new Set(REGISTRY_FILE.models.map((m) => m.provider));
     vendors.delete("unassigned-video-vendor");
-    // `nightshift` is our own engine (voice_explainer, 0176): no vendor, so no bill lands anywhere.
+    // `nightshift` is our own engine (voice_explainer, 0284): no vendor, so no bill lands anywhere.
     vendors.delete("nightshift");
     expect(Object.keys(REGISTRY_BILLING).sort()).toEqual([...vendors].sort());
     for (const [vendor, id] of Object.entries(REGISTRY_BILLING)) expect(BILLED_PROVIDER_IDS, vendor).toContain(id);
@@ -425,7 +425,7 @@ describe("providerLedger", () => {
       { provider: "kling", vendor_model: "kling-v2-6", unit: "second", quantity: 10, usd_estimate: null, recorded_at: at(12) },
     ];
     const l = providerLedger(base("kling", { topups: [{ provider: "kling", amount_usd: 20, paid_at: at(1) }], studioRows: studio }));
-    // kling-v3 has two audio prices and the row does not say which ran: no price. kling-v2.6 has one: $0.042 a second.
+    // kling-v3 has two audio prices and the row does not say which ran: no price. kling-v2.6 has one per-second price.
     expect(l.sources.studio.usd).toBeNull();
     expect(l.sources.studio.pricedUsd).toBeCloseTo(0.42);
     expect(l.sources.studio.unpriced).toEqual([{ unit: "second", quantity: 5, rows: 1 }]);

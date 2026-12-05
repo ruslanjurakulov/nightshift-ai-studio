@@ -1,4 +1,4 @@
-"""Voice to video (migration 0176) on the worker: the adapter of our own engine, the registry entry, the seam and the worker.
+"""Voice to video (migration 0284) on the worker: the adapter of our own engine, the registry entry, the seam and the worker.
 
 The render is replaced by a fake and the transcription's HTTP layer by a fake session (a real render is opt-in,
 test_the_real_engine below); nothing touches a network or spends anything. What must hold:
@@ -284,7 +284,7 @@ class Submit(Tmp):
         self.assertEqual(r["timeout_s"], vv.RENDER_TIMEOUT_FLOOR_S + vv.RENDER_TIMEOUT_PER_SECOND * 3.0)
         self.assertIsNone(r["browser"])
         # One documented Scribe call: the captions job's form and model, the key in its header only, no language named
-        # (0176's params carry none: the vendor detects it), the worker's own file name, a limit from the recording.
+        # (0284's params carry none: the vendor detects it), the worker's own file name, a limit from the recording.
         ((method, url, kw),) = self.e.transcribed
         self.assertEqual((method, url), ("POST", "https://api.elevenlabs.io/v1/speech-to-text"))
         self.assertEqual(kw["headers"]["xi-api-key"], KEY)
@@ -967,9 +967,11 @@ class Registry(unittest.TestCase):
     def test_it_ships_dark_and_is_our_own_engine(self):
         e = reg.load()[MODEL]
         self.assertEqual((e.provider, e.adapter, e.vendor_model), ("nightshift", "video.voice_explainer", vv.RULES_ENGINE))
-        # Its transcription is an ElevenLabs Service inside a product we sell: gated on the plan like every ElevenLabs entry,
-        # so the database refuses beta / ga until the owner has confirmed a Scale (or higher) plan and cleared it.
-        self.assertEqual(e.terms_gate, "plan_required:scale")
+        # Its transcription is an ElevenLabs Service inside a product we sell, and ElevenLabs stays off for customers until the
+        # owner has ElevenLabs' written OEM answer: terms_review_required (not the plan gate a Scale plan alone would clear), so
+        # the database refuses beta / ga (0035's CHECK) and sellable_models / creative_price never offer it.
+        self.assertEqual(e.terms_gate, "terms_review_required")
+        self.assertIn("written answer on the OEM terms", e.raw["terms_notes"][0])
         self.assertTrue(any("§2.B" in n for n in e.raw["terms_notes"]))
         # And web_only like every ElevenLabs entry (OEM Terms §2.B(a)): clearing terms_gate must not put it on sale to the API
         # or the MCP tools by default. Offering it there is the owner's own act, and the note says so.
@@ -1209,6 +1211,21 @@ class SlotQueue:
     def reroute(self, job_id, worker_id, code):
         return None
 
+    #: Models sellable_models does not list (the worker asks right before a paid submit, "Still on sale").
+    off_sale = frozenset()
+
+    def on_sale(self, capability):
+        from tests.test_creative_worker import _OnSaleBut
+
+        self.calls.append(("on_sale", capability))
+        return _OnSaleBut(set(self.off_sale))
+
+    def model_switched_on(self, model_id):
+        return True
+
+    def registry_row(self, model_id):
+        return None
+
 
 class TheSlot(Tmp):
     """M1: a second voice video in the process is never sent while one renders, never blocks a thread, never starves the
@@ -1378,6 +1395,19 @@ class TheSlot(Tmp):
         self.worker(q).run_once()
         self.assertTrue(q.finished[JOB]["ok"])
         self.assertEqual(sorted(p.name for p in (self.out / JOB).iterdir()), ["output_0.mp4"])
+
+    def test_a_job_whose_model_is_not_on_sale_is_refused_before_scribe_is_called(self):
+        # Not sold until the written ElevenLabs OEM answer: the shipped entry is terms-gated, so sellable_models never lists it.
+        # A job that reached the queue anyway (queued before a gate went back on, or written past the app) is asked about right
+        # before the paid call, and refused with a named reason: no transcription, no render, no stand-in, the hold released.
+        q = SlotQueue([vv_job()], audio_source())
+        q.off_sale = frozenset({MODEL})
+        self.worker(q).run_once()
+        self.assertFalse(q.finished[JOB]["ok"])
+        self.assertEqual(q.finished[JOB]["error_code"], "model_not_available")
+        self.assertNotIn("submitting", q.steps(JOB))
+        self.assertEqual((self.e.transcribed, self.e.rendered), ([], []))
+        self.assertIn(("on_sale", VOICE_EXPLAINER), q.calls)
 
 
 class Sweep(unittest.TestCase):

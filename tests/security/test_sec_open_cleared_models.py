@@ -43,7 +43,8 @@ def _sync_row(mid):
     m = REGISTRY[mid]
     return {"id": m["id"], "display_name": m["display_name"], "provider": m["provider"], "adapter": m["adapter"],
             "capabilities": list(m["capabilities"]), "credit_unit": m["credit_unit"], "entitlement": m["entitlement"],
-            "spec": {k: v for k, v in m.items() if k not in _COLUMNS}}
+            # sync_rows always states takes_negative_prompt (0218 reads it): absent in the file is false.
+            "spec": {**{k: v for k, v in m.items() if k not in _COLUMNS}, "takes_negative_prompt": m.get("takes_negative_prompt") is True}}
 
 
 MIGRATION = sec_db.MIGRATIONS / "0173_open_cleared_models.sql"
@@ -158,7 +159,7 @@ def test_every_variant_is_quoted_to_a_customer_at_two_and_a_half_times_its_vendo
         assert q["unit"] == unit_quoted and "preview" not in q and q["exempt"] is False, q
         assert Decimal(str(q["credits_per_unit"])) == usd * 100 * Decimal("2.5"), q
         vendor_cents = usd * 100 * _qty(model)
-        # The customer's credits never buy more vendor cost than they pay for: 1 credit buys at most 0.4 cents of vendor cost.
+        # The customer's credits never buy more vendor cost than they pay for.
         assert Decimal(str(q["credits"])) >= vendor_cents * Decimal("2.5"), q
         assert Decimal(str(q["credits"])) / Decimal("2.5") >= vendor_cents
 

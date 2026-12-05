@@ -39,6 +39,10 @@ import { TOPIC_MAX } from "@/lib/home";
 import { attachErrorKey, attachWords, toolForAttachment, uploadAttachment } from "@/lib/creative/attach";
 import { checkAttachment, discardPending, indexedDbStore, takePending, type AttachKind } from "@/lib/site/pending-attachment";
 import { PENDING_PARAM } from "@/lib/site/prompt-link";
+import { IDEA_PARAM, takeIdea } from "@/lib/site/idea-handoff";
+import { StartBox, type StartChannel } from "@/components/prompt/StartBox";
+import type { StartAvailable } from "@/lib/start-box";
+import { KIND_TOOL, type CreateKind } from "@/lib/customer/create";
 import { formatMediaBytes } from "@/lib/media";
 import type { UpsellCatalog } from "@/lib/upsell";
 import type { StudioDna } from "@/lib/channel-dna";
@@ -99,6 +103,10 @@ export function StudioHome({
   projects,
   assistant = null,
   pending = null,
+  idea = false,
+  ideaKind = "video",
+  start = null,
+  exampleModels = {},
 }: {
   orgId: string | null;
   models: StudioModel[];
@@ -119,6 +127,14 @@ export function StudioHome({
    * with the words typed beside it (already cleaned by the page). Taken once, and uploaded only when the person answers Use.
    */
   pending?: { nonce: string; words: string } | null;
+  /** `?idea=1`: the landing's idea box kept the visitor's words in this browser (lib/site/idea-handoff.ts); the box takes them once. */
+  idea?: boolean;
+  /** `?idea=1&kind=image|audio`: the start box sent the words for that kind, so they fill its box, not the clip box. */
+  ideaKind?: CreateKind;
+  /** The start box at the top (components/prompt/StartBox.tsx): whether the server's flag opens Nightshift AI here, and the channel; null = none. */
+  start?: { agentOpen: boolean; available: StartAvailable; channel: StartChannel | null } | null;
+  /** Example id -> the model it was written for, from the server (lib/server/creative-examples.ts); absent = the box's default. */
+  exampleModels?: Readonly<Record<string, string>>;
 }) {
   const { t, locale, fmt } = useI18n();
   const th = t.studioHome;
@@ -250,6 +266,12 @@ export function StudioHome({
     toComposer();
   };
 
+  /** Words handed to this page (the landing's idea, the start box above): the box of the kind they were sent for (Create's own map). */
+  const fillWords = (words: string, kind: CreateKind, auto = false) => {
+    const tool = KIND_TOOL[kind];
+    fill(form(tool, { prompt: attachWords(tool, words) }), undefined, auto);
+  };
+
   /** A fresh box for mode `m`, with the words typed so far where its first tool takes words (Enhance starts from a file). */
   const openMode = (m: StudioMode) => {
     choices.current += 1;
@@ -296,7 +318,8 @@ export function StudioHome({
       return;
     }
     // The example's model only when this organization is offered it for the tool; else the box's own default.
-    const offered = e.modelId && modelsFor(models, e.capability).some((m) => m.id === e.modelId) ? e.modelId : "";
+    const written = Object.hasOwn(exampleModels, e.id) ? exampleModels[e.id] : "";
+    const offered = written && modelsFor(models, e.capability).some((m) => m.id === written) ? written : "";
     fill(
       form(e.capability, {
         model: offered,
@@ -407,7 +430,7 @@ export function StudioHome({
       return;
     }
     void takePending(indexedDbStore(), pending.nonce).then((p) => {
-      if (words) fill(form("t2v", { prompt: attachWords("t2v", words) }), "video", true);
+      if (words) fillWords(words, ideaKind, true);
       if (p.state === "ready") {
         setAttach({ phase: "confirm", file: p.file, kind: p.kind, words });
         return;
@@ -419,6 +442,26 @@ export function StudioHome({
         line: p.state === "expired" ? th.attachFlow.expired : p.state === "unavailable" ? th.attachFlow.unreadable : th.attachFlow.gone,
       });
     });
+    // Once, on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The landing's idea, taken out of this browser once (read and deleted together: a reload or another tab never fills it twice) and
+  // put in the clip box, not sent: nothing is priced or started until the person presses the button and sees the price (rule 3).
+  // The address loses `idea=` either way. Nothing kept (expired, another browser, storage off) is an empty box, never an error.
+  const ideaTaken = useRef(false);
+  useEffect(() => {
+    if (!idea || ideaTaken.current) return;
+    ideaTaken.current = true;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete(IDEA_PARAM);
+      window.history.replaceState(window.history.state, "", `${u.pathname}${u.search}${u.hash}`);
+    } catch {
+      // The address keeps `idea=1`; the words are taken once either way.
+    }
+    const words = takeIdea();
+    if (words) fillWords(words, ideaKind, true);
     // Once, on load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -648,6 +691,9 @@ export function StudioHome({
         <p className="sh-lead">{th.lead}</p>
       </div>
 
+      {/* The start box: Nightshift AI, the edit desk, a channel video, or this page's own box below (filled, never sent). */}
+      {start && <StartBox agentOpen={start.agentOpen} available={start.available} channel={start.channel} fillHere={fillWords} />}
+
       {/* Not one picture, clip or voice tool on sale: said once, plainly, with the way to what works today. */}
       <NothingOnSaleNote />
 
@@ -658,6 +704,8 @@ export function StudioHome({
           const busy = m !== "youtube" ? (working[m] ?? 0) : 0;
           // Nothing on sale for this kind (lib/tool-availability.ts): said on the chip, and the chip does nothing.
           const closed = !modeOpen(tools, m);
+          // Not on sale: not drawn. The current one stays so the radio group never loses its selection.
+          if (closed && !on) return null;
           return (
             <button
               key={m}

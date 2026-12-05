@@ -220,7 +220,7 @@ describe("pinned to 0055", () => {
     for (const c of CREATIVE_CAPABILITIES) if (!["captions", "expand", "relight", "erase", "video_edit", "video_reframe", "video_remove_bg", "voice_explainer"].includes(c)) expect(supported, c).toContain(`'${c}'`);
     const params = fn("creative_params_problem");
     // quality is 0060's own (tests/image-quality.test.tsx), audio is 0070's (tests/video-price-variants.test.ts).
-    for (const k of PARAM_KEYS) if (k !== "quality" && k !== "audio" && k !== "look") expect(params, k).toContain(`'${k}'`);
+    for (const k of PARAM_KEYS) if (k !== "quality" && k !== "audio" && k !== "look" && k !== "image_size" && k !== "source_range_ms" && k !== "editor_cut") expect(params, k).toContain(`'${k}'`);
     expect(CAPABILITIES as readonly string[]).toContain("describe");
   });
 
@@ -276,7 +276,7 @@ describe("where Describe is offered", () => {
     for (const d of Object.values(dictionaries)) {
       const copy = JSON.stringify([
         d.gen.describeNote, d.gen.describe, d.gen.describePriced, d.gen.describeAction, d.gen.makeSimilar,
-        d.gen.makeSimilarHint, d.gen.tabs.describe, d.gen.kinds.describe, d.gen.describeLanguageLabel,
+        d.gen.makeSimilarHint, d.gen.tabs.describe, d.gen.kinds.describe, d.gen.describeLanguageLabel, d.gen.aiWrittenNote,
       ]).toLowerCase();
       for (const brand of ["gemini", "google", "openai", "gpt", "claude", "anthropic"]) expect(copy).not.toContain(brand);
     }
@@ -363,6 +363,10 @@ describe("the feed", () => {
     const text = await screen.findByTestId("describe-text");
     expect(text.textContent).toBe("A lighthouse on a rocky coast at dawn, soft fog, warm light.");
     expect(text.getAttribute("lang")).toBe("en");
+    // Model text nobody checked says so, right after the text (Anthropic Commercial Terms D.3; the same for every describe model).
+    const note = screen.getByTestId("describe-ai-note");
+    expect(note.textContent).toBe(t.gen.aiWrittenNote);
+    expect(text.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: t.gen.copy }));
     await screen.findByRole("button", { name: t.gen.copied });
@@ -405,6 +409,7 @@ describe("the feed", () => {
     render(withI18n(<JobFeed orgId={ORG} models={MODELS} onRetry={vi.fn()} />));
     expect(await screen.findByRole("button", { name: t.gen.tryAgain })).toBeTruthy();
     expect(screen.queryByTestId("describe-text")).toBeNull();
+    expect(screen.queryByTestId("describe-ai-note")).toBeNull();
     expect(screen.getByText(t.gen.returned)).toBeTruthy();
   });
 });

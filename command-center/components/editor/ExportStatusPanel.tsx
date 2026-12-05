@@ -15,6 +15,8 @@ import {
   tookSeconds,
 } from "@/lib/editorExportStatus";
 import type { PollHalt } from "./useExportPoll";
+import { exportSubtitleUrl } from "@/lib/libraryDownload";
+import { AssetDownloads } from "@/components/media/AssetDownloads";
 
 /** A second-by-second clock, only while an export runs and only after mount (the server cannot know the time). */
 function useNow(on: boolean): number | null {
@@ -33,6 +35,19 @@ function useNow(on: boolean): number | null {
 
 const libraryLink =
   "inline-flex min-h-11 items-center justify-center rounded-[var(--ns-r-key)] border border-[var(--color-border)] px-4 text-sm font-medium text-[var(--color-primary)] no-underline hover:bg-[var(--color-hover)]";
+
+/** One exact revision, also when reached through the history after more edits. */
+export function ExportSubtitleLink({ item }: { item: EditorExport }) {
+  const { t } = useI18n();
+  const url = item.status === "done" && item.assetId && item.subtitleFormat
+    ? exportSubtitleUrl(item.assetId, item.id, item.subtitleFormat) : null;
+  if (!url) return null;
+  return (
+    <a href={url} className={libraryLink}>
+      {item.subtitleFormat === "vtt" ? t.assetDownload.webvtt : t.assetDownload.captions}
+    </a>
+  );
+}
 
 /**
  * Where the latest export of this project stands, in words: waiting, rendering
@@ -101,6 +116,8 @@ export function ExportStatusPanel({
     running && now !== null ? elapsedSeconds(latest.createdAt, now) : null;
   const took = !running ? tookSeconds(latest) : null;
   const video = latest.assetId ? assets[latest.assetId] : undefined;
+  // A null view link also means this host does not serve media (no volume or signing key), not only a missing proxy:
+  // "link pending" with "Get the link" stays the honest answer then, rather than download buttons that cannot work.
   const displayStatus = exportDisplayStatus(latest.status, Boolean(video?.viewUrl));
 
   const Icon =
@@ -247,17 +264,16 @@ export function ExportStatusPanel({
       ) : null}
 
       {latest.status === "done" ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {video?.viewUrl ? (
-            <a
-              href={video.viewUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-primary text-sm no-underline"
-            >
-              {ep.openVideo}
-              <span className="sr-only"> {ep.newTab}</span>
-            </a>
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          {video?.viewUrl && latest.assetId ? (
+            <AssetDownloads
+              assetId={latest.assetId}
+              preview={video.preview === false ? "missing" : "ready"}
+              captions={Boolean(latest.subtitleFormat)}
+              captionExportId={latest.id}
+              width={video.width}
+              height={video.height}
+            />
           ) : (
             <>
               <p className="m-0 min-w-0 break-words text-xs text-[var(--color-muted)]">
@@ -273,6 +289,7 @@ export function ExportStatusPanel({
               </button>
             </>
           )}
+          {video && (latest.subtitleFormat === "vtt" || !video.viewUrl) ? <ExportSubtitleLink item={latest} /> : null}
           <Link href={path("/library")} className={libraryLink}>
             {te.viewInLibrary}
           </Link>

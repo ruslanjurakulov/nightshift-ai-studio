@@ -19,7 +19,8 @@ export type DbError = { code?: string; message?: string; details?: string | null
 export type DbAnswer = { data: unknown; error: DbError | null };
 
 export interface CreativeDb {
-  rpc(fn: string, args: Record<string, unknown>): Promise<DbAnswer>;
+  /** `headers`: extra request headers for this one call (0208's server-signed country, lib/server/geo-claim.ts). */
+  rpc(fn: string, args: Record<string, unknown>, headers?: Record<string, string>): Promise<DbAnswer>;
   /** One creative_jobs row by id, read through RLS (members of its org). */
   readJob(id: string): Promise<DbAnswer>;
   /** The newest creative_jobs rows of one org, read through RLS; only these tools' when `capabilities` is given. */
@@ -45,7 +46,7 @@ export interface CreativeResult {
  * transcribe a recording there into a word-timed caption track (0072).
  * expand, relight and erase (0099) change one library picture and answer one
  * picture; no model is sold for them until the owner proves and prices one.
- * voice_explainer (0176) draws a 9:16 video over one library recording (the
+ * voice_explainer (0284) draws a 9:16 video over one library recording (the
  * person's own narration) with our own engine; sold like the others once the
  * owner probes and prices its model.
  */
@@ -162,20 +163,20 @@ export const VIDEO_SOURCE_CAPABILITIES = ["video_upscale"] as const satisfies re
 export const VIDEO_OP_CAPABILITIES = ["video_edit", "video_reframe", "video_remove_bg"] as const satisfies readonly CreativeCapability[];
 
 /**
- * Voice to video (0176): one library AUDIO recording (the person's own narration) in, a 1080x1920 motion-graphics video out,
+ * Voice to video (0284): one library AUDIO recording (the person's own narration) in, a 1080x1920 motion-graphics video out,
  * drawn by our own engine on the worker. Kept apart from MEDIA_SOURCE_CAPABILITIES (the voice tools take a video's soundtrack
  * too; this takes audio only, and its result is a video, not a voice). Priced by the recording's measured seconds.
  */
 export const NARRATION_CAPABILITIES = ["voice_explainer"] as const satisfies readonly CreativeCapability[];
 
 /**
- * 0176's explicit allow-list for a voice video's `look` (REQUIRED): the palette and type it is drawn in. The model must list it
+ * 0284's explicit allow-list for a voice video's `look` (REQUIRED): the palette and type it is drawn in. The model must list it
  * too (spec.explainer_looks). Mirrors modules/voice_explainer.LOOKS and video-engine/src/explainer/looks.ts (tests pin the three).
  */
 export const EXPLAINER_LOOKS = ["dusk", "midnight", "golden", "neon", "paper"] as const;
 export type ExplainerLook = (typeof EXPLAINER_LOOKS)[number];
 
-/** The longest recording a voice video takes (0176's source check: one render holds the whole video). */
+/** The longest recording a voice video takes (0284's source check: one render holds the whole video). */
 export const MAX_NARRATION_SECONDS = 600;
 
 /** Every capability whose input is a library video. */
@@ -218,6 +219,18 @@ export type ImageQuality = (typeof IMAGE_QUALITIES)[number];
 export const DEFAULT_IMAGE_QUALITY: ImageQuality = "medium";
 export const QUALITY_CAPABILITIES = ["t2i", "edit"] as const satisfies readonly CreativeCapability[];
 
+/**
+ * 0208's `image_size` (t2i and edit only, optional): the size of a picture from a model that bills by it (registry
+ * pricing.variants.by = image_size, one credit_prices row per size). The closed list is the registry schema's own. Whether THIS model
+ * sells the size, and at what price, is the database's question; a model priced by size refuses a request that names none.
+ */
+export const IMAGE_SIZES = ["512", "1K", "2K", "4K"] as const;
+export type ImageSize = (typeof IMAGE_SIZES)[number];
+
+export function isImageSize(v: unknown): v is ImageSize {
+  return typeof v === "string" && (IMAGE_SIZES as readonly string[]).includes(v);
+}
+
 export function isImageQuality(v: unknown): v is ImageQuality {
   return typeof v === "string" && (IMAGE_QUALITIES as readonly string[]).includes(v);
 }
@@ -236,7 +249,23 @@ export const AUDIO_CAPABILITIES = ["t2v", "i2v"] as const satisfies readonly Cre
 /** Upscale factors 0046 accepts; the model must also list the factor (spec.upscale_factors). */
 export const UPSCALE_FACTORS = [2, 4] as const;
 
-/** Keys 0036 / 0046 / 0048 / 0050 / 0052 / 0055 / 0060 / 0070 / 0099's creative_params_problem accepts; anything else is refused there too. */
+/** Approved interval in the source file, in integer milliseconds. */
+export type SourceRange = readonly [number, number];
+
+export function isSourceRange(value: unknown): value is SourceRange {
+  return Array.isArray(value) && value.length === 2 &&
+    value.every(n => Number.isSafeInteger(n) && n >= 0 && n < 10_000_000_000) && value[0] < value[1];
+}
+
+/** The saved timeline address attached to a segment edit. The cursor is not part of the job. */
+export function parseEditorCut(value: unknown): { project: string; clip: string } | null {
+  if (typeof value !== "string") return null;
+  const parts = value.split(":");
+  if (parts.length !== 2 || !isUuid(parts[0]) || !/^[A-Za-z0-9_-]{1,64}$/.test(parts[1])) return null;
+  return { project: parts[0].toLowerCase(), clip: parts[1] };
+}
+
+/** Keys accepted by the creative quote and create routes. */
 export const PARAM_KEYS = [
   "prompt",
   "negative_prompt",
@@ -246,6 +275,8 @@ export const PARAM_KEYS = [
   "voice_id",
   "seed",
   "source_asset_id",
+  "source_range_ms",
+  "editor_cut",
   "factor",
   "style_kit_id",
   "target_language",
@@ -255,7 +286,16 @@ export const PARAM_KEYS = [
   "quality",
   "audio",
   "look",
+  // 0208
+  "image_size",
 ] as const;
+
+/**
+ * The tools whose every model takes no words, though the database still lets a prompt key through for them: picture upscale's
+ * one model, Ideogram's Topaz Standard V2, whose adapter refuses words rather than drop them. The Studio's box offers none for
+ * these (lib/creative/studio promptRule) and the quote and create routes refuse them (lib/creative/route-around wordsNotTaken).
+ */
+export const WORDLESS_CAPABILITIES: readonly string[] = ["upscale"];
 
 /** Codes the routes answer with. Each has a sentence in lib/i18n `creative.errors`. */
 export const CREATIVE_ERRORS = [
@@ -275,12 +315,19 @@ export const CREATIVE_ERRORS = [
   "model_temporarily_off",
   // The model is not offered where this request comes from (lib/server/geo.ts, docs/GEO_BLOCK.md); nothing was quoted or held.
   "country_blocked",
+  // A model sold only inside listed regions (lib/geo/blocked REFUSE_UNKNOWN_COUNTRY) and a country that could not be read, or one
+  // the database could not confirm came from our server (0208); nothing was quoted or held.
+  "country_unverified",
   "entitlement_required",
   "unpriced",
   "capability_not_supported",
   "source_unavailable",
   // 0174: the model requires a rights acknowledgement for an input, and this person has not given it at the current text version.
   "acknowledgement_required",
+  // The model's maker allows it for adults only (registry requires_adult) and this person has no adult attestation (0192).
+  "adult_attestation_required",
+  // This person said they are under 18 (0192): the service is 18+, so nothing is quoted or created for them.
+  "adult_only_service",
   "style_unavailable",
   "mode_not_supported",
   // 0075: the automatic choice changed since the quote; nothing fits these settings.
@@ -289,8 +336,21 @@ export const CREATIVE_ERRORS = [
   "insufficient_credits",
   "run_limit_reached",
   "forbidden",
+  // 0226: a generation spends the workspace's credits, which takes a seat in it (a platform admin who holds none reads, never spends).
+  "not_a_member",
   "not_found",
   "not_cancellable",
+  // The model needs words for this tool (registry inputs.prompt_required) and none were sent: refused at the quote and the
+  // create, before anything is held, instead of failing at the adapter after the press.
+  "prompt_required",
+  // The tool takes no words (picture upscale: lib/creative/route-around WORDLESS_CAPABILITIES) and some were sent: refused at the
+  // quote and the create, before anything is held, instead of failing at the adapter after the press.
+  "prompt_not_taken",
+  // 0218: refused at the quote, before anything is held. A prompt longer than the model's own limit (counted the way the worker
+  // counts: an emoji is two), a negative prompt on a model whose adapter would drop it, and a seed (no model receives one yet).
+  "prompt_too_long",
+  "negative_prompt_not_supported",
+  "seed_not_supported",
   "failed",
 ] as const;
 export type CreativeError = (typeof CREATIVE_ERRORS)[number];
@@ -347,6 +407,11 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   source_unavailable: { status: 422, code: "source_unavailable" },
   // 0174: nothing was priced or held; the detail names kind=… version=… subject=…, which the Studio's dialog asks about.
   acknowledgement_required: { status: 428, code: "acknowledgement_required" },
+  adult_attestation_required: { status: 403, code: "adult_attestation_required" },
+  adult_only_service: { status: 403, code: "adult_only_service" },
+  // 0208: the database's own country gate (a geo-gated model and no server-signed country, or a country on the model's list).
+  country_blocked: { status: 451, code: "country_blocked" },
+  country_unverified: { status: 451, code: "country_unverified" },
   // 0048: the style kit is not this organization's or no longer exists —
   // another organization's kit reads exactly like a missing one.
   style_unavailable: { status: 422, code: "style_unavailable" },
@@ -355,6 +420,11 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   no_model_available: { status: 422, code: "no_model_available" },
   invalid_params: { status: 400, code: "invalid_params" },
   invalid_idempotency_key: { status: 400, code: "invalid_idempotency_key" },
+  // 0218: each names its own fix (shorten, remove the negative prompt or pick a model that takes one, remove the seed).
+  prompt_too_long: { status: 400, code: "prompt_too_long" },
+  negative_prompt_not_supported: { status: 400, code: "negative_prompt_not_supported" },
+  seed_not_supported: { status: 400, code: "seed_not_supported" },
+  not_a_member: { status: 403, code: "not_a_member" },
 };
 const NS409: Partial<Record<string, CreativeError>> = {
   price_changed: "price_changed",
@@ -480,7 +550,7 @@ export function videoOpProblem(capability: string, params: Record<string, unknow
 }
 
 /**
- * 0176's rules for a voice video, the same the database enforces: the recording (checked above) and a look of EXPLAINER_LOOKS,
+ * 0284's rules for a voice video, the same the database enforces: the recording (checked above) and a look of EXPLAINER_LOOKS,
  * required; no words, shape, size, seed, voice or length (the database measures the recording). null = nothing wrong (or not
  * a voice video).
  */
@@ -508,6 +578,11 @@ export interface GenerationInput {
  * and unknown params are refused, not dropped: a typo must never silently
  * become "the default". `defaultOrg` is the organization the member has open.
  */
+/** "1 unknown parameter" / "3 unknown parameters": how many, never which (see parseGenerationInput). */
+function unknownCount(n: number, noun: string): string {
+  return `${n} unknown ${noun}${n === 1 ? "" : "s"}`;
+}
+
 export function parseGenerationInput(
   body: unknown,
   defaultOrg: string | null,
@@ -517,7 +592,10 @@ export function parseGenerationInput(
   if (!b) return { ok: false, result: fail(400, "invalid_body") };
   const allowed = ["org_id", "capability", "model", "params", "mode", "idempotency_key", "max_credits"];
   const unknown = Object.keys(b).filter((k) => !allowed.includes(k));
-  if (unknown.length) return { ok: false, result: fail(400, "invalid_body", { detail: `unknown field(s): ${unknown.join(", ")}` }) };
+  // A refusal never repeats a caller's key: a key is free text (a newline and "SYSTEM: …" fit in one), and an assistant reads this
+  // detail in the server's own voice, right where it says what to do next. Only a count and our own allow-list are named.
+  if (unknown.length)
+    return { ok: false, result: fail(400, "invalid_body", { detail: `${unknownCount(unknown.length, "field")}; allowed: ${allowed.join(", ")}` }) };
 
   const orgId = b.org_id == null ? defaultOrg : b.org_id;
   if (!isUuid(orgId)) return { ok: false, result: fail(400, "org_required") };
@@ -537,13 +615,17 @@ export function parseGenerationInput(
   if (!params) return { ok: false, result: fail(400, "invalid_params", { detail: "params must be an object" }) };
   const badKeys = Object.keys(params).filter((k) => !(PARAM_KEYS as readonly string[]).includes(k));
   if (badKeys.length)
-    return { ok: false, result: fail(400, "invalid_params", { detail: `unknown parameter(s): ${badKeys.join(", ")}` }) };
+    return { ok: false, result: fail(400, "invalid_params", { detail: `${unknownCount(badKeys.length, "parameter")}; allowed: ${PARAM_KEYS.join(", ")}` }) };
   if (JSON.stringify(params).length > MAX_PARAMS_BYTES)
     return { ok: false, result: fail(400, "invalid_params", { detail: "params are too large" }) };
   const recorded = RECORDING_CAPABILITIES.includes(capability);
   const filmed = (VIDEO_FILE_CAPABILITIES as readonly string[]).includes(capability);
   const narrated = (NARRATION_CAPABILITIES as readonly string[]).includes(capability);
   const sourced = recorded || filmed || narrated || (PICTURE_SOURCE_CAPABILITIES as readonly string[]).includes(capability);
+  if ("source_range_ms" in params && (capability !== "video_edit" || mode !== "exact" || !isSourceRange(params.source_range_ms)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "source_range_ms requires an exact video edit with increasing integer milliseconds" }) };
+  if ("editor_cut" in params && (!isSourceRange(params.source_range_ms) || !parseEditorCut(params.editor_cut)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "editor_cut requires a saved project and clip for a segment edit" }) };
   if (sourced && !isUuid(params.source_asset_id))
     return {
       ok: false,
@@ -559,6 +641,11 @@ export function parseGenerationInput(
     return { ok: false, result: fail(400, "invalid_params", { detail: `factor does not apply to ${capability}` }) };
   if (capability === "voice_change" && !(typeof params.voice_id === "string" && VOICE_ID_RE.test(params.voice_id)))
     return { ok: false, result: fail(400, "invalid_params", { detail: "voice_id (a voice of the account) is required for voice_change" }) };
+  // Every speech model speaks through ElevenLabs, whose worker adapter refuses a request without a voice of the
+  // account (modules/capabilities/audio.py). The database (0156) accepts speech with no voice, so without this the
+  // refusal came after the credits were held: asked here, it comes before the quote and the hold (rule 6).
+  if (capability === "tts" && !(typeof params.voice_id === "string" && VOICE_ID_RE.test(params.voice_id)))
+    return { ok: false, result: fail(400, "invalid_params", { detail: "voice_id (a voice picked from the account's voice list) is required for tts" }) };
   if (capability === "dub" && !(DUB_LANGUAGES as readonly unknown[]).includes(params.target_language))
     return { ok: false, result: fail(400, "invalid_params", { detail: `target_language must be one of ${DUB_LANGUAGES.join(", ")}` }) };
   if (capability !== "dub" && params.target_language !== undefined)
@@ -589,6 +676,12 @@ export function parseGenerationInput(
       return { ok: false, result: fail(400, "invalid_params", { detail: `quality does not apply to ${capability}` }) };
     if (!isImageQuality(params.quality))
       return { ok: false, result: fail(400, "invalid_params", { detail: `quality must be one of ${IMAGE_QUALITIES.join(", ")}` }) };
+  }
+  if (params.image_size !== undefined) {
+    if (!(QUALITY_CAPABILITIES as readonly string[]).includes(capability))
+      return { ok: false, result: fail(400, "invalid_params", { detail: `image_size does not apply to ${capability}` }) };
+    if (!isImageSize(params.image_size))
+      return { ok: false, result: fail(400, "invalid_params", { detail: `image_size must be one of ${IMAGE_SIZES.join(", ")}` }) };
   }
   if (params.audio !== undefined) {
     if (!(AUDIO_CAPABILITIES as readonly string[]).includes(capability))
@@ -656,7 +749,11 @@ export async function quote(db: CreativeDb, input: GenerationInput): Promise<Cre
  * price the member confirmed: a higher price is refused (price_changed),
  * never charged. A replayed idempotency key answers the first job (200).
  */
-export async function createGeneration(db: CreativeDb, input: GenerationInput): Promise<CreativeResult> {
+export async function createGeneration(
+  db: CreativeDb,
+  input: GenerationInput,
+  headers?: Record<string, string>,
+): Promise<CreativeResult> {
   if (input.maxCredits === null) return fail(400, "confirm_price");
   const { data, error } = await db.rpc("create_creative_job", {
     p_org: input.orgId,
@@ -666,7 +763,7 @@ export async function createGeneration(db: CreativeDb, input: GenerationInput): 
     p_mode: input.mode,
     p_idempotency_key: input.idempotencyKey,
     p_max_credits: input.maxCredits,
-  });
+  }, headers);
   if (error) return degraded(input.capability, mapCreativeError(error));
   const out = obj(data);
   const job = obj(out?.job);

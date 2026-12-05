@@ -1,4 +1,4 @@
-"""Voice to video as a creative job (migration 0176, docs/VOICE_EXPLAINER.md): our own engine, one vendor call.
+"""Voice to video as a creative job (migration 0284, docs/VOICE_EXPLAINER.md): our own engine, one vendor call.
 
 A person picks one of their library recordings (their own narration) and a look; the database prices the recording's
 measured seconds and holds the credits; the creative worker copies the recording by id and hands it here. This adapter
@@ -495,7 +495,7 @@ class VoiceVideoAdapter(_ElevenLabs):
     def scribe(self, speech: Path, timeout_s: float, *, model: str = SCRIBE_MODEL, language: Optional[str] = None,
                raw: bool = False) -> list:
         """The words ElevenLabs Scribe hears in ``speech`` (``[{t, s, e}]``, seconds), one synchronous call. The form is the
-        captions job's (``scribe_form``); the job sends :data:`SCRIBE_MODEL` and no language (0176's params carry none, so
+        captions job's (``scribe_form``); the job sends :data:`SCRIBE_MODEL` and no language (0284's params carry none, so
         the vendor detects it). ``model``, ``language`` and ``raw`` exist for the measurement (tools/stt_compare.py) only.
 
         The job gets the words that have their times (the others cannot be placed and are left out). ``raw=True`` gets

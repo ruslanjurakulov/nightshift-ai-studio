@@ -1,4 +1,4 @@
-# Voice to 2D video (slice 1a: the engine; slice 1b: the Studio tool, migration 0176)
+# Voice to 2D video (slice 1a: the engine; slice 1b: the Studio tool, migration 0284)
 
 A person's own narration in, a 9:16 motion-graphics explainer out: every sentence gets a
 small kicker line, a big headline with one marked word, one drawn visual and an italic
@@ -151,28 +151,47 @@ noise tile moved by a transform, and the vignette is part of the backdrop.
 The mixed audio's mean level was -24.9 dB against the narration's -23.7 dB, so the music does not drown the voice
 (measured on the first version; the mix is unchanged).
 
-## Slice 1b: "Voice to video" in the Studio (migration 0176)
+## Slice 1b: "Voice to video" in the Studio (migration 0284)
 
 A person picks one of their library recordings (their own narration, audio only, at most 600 s) and one of the five looks on
 the Studio's **Voice** desk, sees the database's price, and presses Generate. The creative worker draws the video on this
 server with the engine above and stores it in the media library. It is an ordinary creative job: quote, hold, capture, and
-a full release on every failure (`create_creative_job`, 0036; nothing new in the money path). The API and the MCP Studio
-tools (`list_models`, `quote_generation`, `create_generation`, `get_generation`) accept the capability with the same params,
-but the shipped model is `web_only` (its transcription is an ElevenLabs Service, OEM Terms §2.B(a), like every ElevenLabs
-entry), so they list and sell it only after the owner's own explicit change of its `api_exposure` (Opening it, step 6).
+a full release on every failure (`create_creative_job`, 0036; nothing new in the money path). The developer API and the MCP
+Studio tools do not know the capability at all: 0284 leaves `api_creative_models` (0162) and the app's
+`API_CREATIVE_CAPABILITIES` without it, and the shipped model is `web_only` (its transcription is an ElevenLabs Service, OEM
+Terms §2.B(a), like every ElevenLabs entry). Offering it there is the owner's own explicit, reviewed change of both.
+
+### Not sold until the written ElevenLabs OEM answer
+
+**ElevenLabs stays off for customers until the owner has ElevenLabs' written answer on the OEM terms for this use.** Until
+then the voice video is built, tested and deployable, and sold to nobody:
+
+- the registry entry carries `"terms_gate": "terms_review_required"` (not the `plan_required:scale` of the other ElevenLabs
+  entries: a Scale plan alone does not clear it), and the database refuses `beta` / `ga` for a gated row (0035's CHECK), so
+  `sellable_models` never lists it and `creative_price` refuses every quote for it before anything is held;
+- no `credit_prices` row ships for `model_nightshift_voice_explainer_second`, and no price file: an unpriced model is not
+  listed and its quote is refused `unpriced`, never free;
+- the developer API and the MCP Studio tools cannot list, quote or create it (above);
+- it has no `operator_preview`, so not even the platform operator's own workspace runs it;
+- the Studio offers a tool only for a model `sellable_models` lists, so the Voice desk shows no voice video, and a job the
+  browser sends anyway is refused by the database.
+
+There is deliberately no fallback to Whisper or to any other transcription when ElevenLabs is not cleared (CLAUDE.md rule 4):
+a voice video is either transcribed by Scribe or not made. `tests/test_voice_explainer_not_sellable.py` and
+`tests/security/test_sec_voice_video.py` (`test_the_shipped_entry_*`) pin every one of these.
 
 | Part | Where |
 | :-- | :-- |
-| The capability `voice_explainer`: params, source, price, the CHECKs, the API's list | `supabase/migrations/0176_voice_video.sql` (rollback: `docs/sql/rollback_0176_voice_video.sql`) |
+| The capability `voice_explainer`: params, source, price, the CHECKs (not the API's list) | `supabase/migrations/0284_voice_video.sql` (rollback: `docs/sql/rollback_0284_voice_video.sql`) |
 | The adapter (our own engine; its one vendor call is ElevenLabs Scribe, the transcription) | `modules/capabilities/voice_video.py` (`video.voice_explainer`) |
-| The registry entry (ships dark, terms-gated `plan_required:scale`) | `schemas/model_registry.json` `nightshift-voice-explainer` (vendor model `voice-explainer-rules-2` = the rules planner with `scribe_v2`; `rules-1` was the same engine with local Whisper) |
+| The registry entry (ships dark, terms-gated `terms_review_required` until the OEM answer) | `schemas/model_registry.json` `nightshift-voice-explainer` (vendor model `voice-explainer-rules-2` = the rules planner with `scribe_v2`; `rules-1` was the same engine with local Whisper) |
 | The shared speech-to-text form and the vendor's error words | `modules/capabilities/audio.py` (`scribe_form`, `elevenlabs_error_word`), also used by the captions job (0072) |
 | The worker's lists and its one render slot | `modules/creative_worker.py` (`SOURCE_` / `MEDIA_SOURCE_` / `AUDIO_SOURCE_` / `SERIAL_CAPABILITIES`, `OUTPUT_KIND`) |
-| The price (owner-applied, after the probe) | `docs/sql/price_0176_voice_explainer.sql` |
+| The price | none ships: a later, reviewed change, after the OEM answer and the probe (Opening it) |
 | The Studio tool | `command-center/lib/creative/{operations,studio,desks}.ts`, `components/studio/GeneratePanel.tsx` (Voice desk) |
 | The worker image | `Dockerfile.worker`: Node 22, the engine (`npm ci`), Remotion's headless Chrome, its Debian libraries, Inter and fontconfig, the effects, a warm render cache |
 
-### What the database decides (0176)
+### What the database decides (0284)
 
 - **params**: `source_asset_id` (required: an audio file of the organization's library) and `look` (required: one of
   `dusk`, `midnight`, `golden`, `neon`, `paper`, and one the model lists in `spec.explainer_looks`). Everything else is
@@ -198,7 +217,7 @@ Whisper's CPU and memory off the render machine, and Uzbek is the weakest langua
 reads our recordings is measured with `tools/stt_compare.py`, below, not assumed). A 16 kHz mono 16-bit copy of the decoded
 narration (`speech.wav`, about 19 MB for 600 s; the narration itself is rendered at its own rate) is sent to
 `POST /v1/speech-to-text` with the captions job's form (`model_id scribe_v2`, `timestamps_granularity word`, no speaker labels,
-no audio-event tags), the key in the `xi-api-key` header, redirects not followed. No language is named: 0176's params carry
+no audio-event tags), the key in the `xi-api-key` header, redirects not followed. No language is named: 0284's params carry
 none, so Scribe detects it. Only `type: word` entries are kept (spacing and audio events are dropped) and they are cleaned
 exactly as a captions track is (`modules/captions.clean_words`: control and bidi characters out, times forward, at most 20 000
 words). A word that comes back without its times is left out, never placed at 0 (the captions job's rule; the count goes to
@@ -242,12 +261,15 @@ the worker never fails it over to another model as if no vendor call had been ma
 
 ### Opening it (the operator's checklist; nothing is sold until every step is done, in this order)
 
-The entry ships **hidden**: no `credit_prices` row, no probe, no availability.
+The entry ships **hidden**: terms-gated, no `credit_prices` row, no probe, no availability.
 
-1. **Apply 0176.** It is live on apply when merged; it writes no row.
-2. **Build and deploy the worker image** (`Dockerfile.worker`: Node, the engine, Remotion's Chrome, Inter and fontconfig, the
+1. **The written answer from ElevenLabs on the OEM terms** for transcribing customers' recordings inside a product we sell.
+   Nothing below opens the model before the owner has it in writing; if the answer is no, the model stays as it ships (dark),
+   and nothing else transcribes in its place.
+2. **Apply 0284.** It is live on apply when merged; it writes no row.
+3. **Build and deploy the worker image** (`Dockerfile.worker`: Node, the engine, Remotion's Chrome, Inter and fontconfig, the
    effects, the warm render cache). `docker compose --profile worker build creative-worker`, then up.
-3. **Measure one 600 s render's peak memory as uid 1000 in the built image**, with the deploy's own limits (`mem_limit`, the
+4. **Measure one 600 s render's peak memory as uid 1000 in the built image**, with the deploy's own limits (`mem_limit`, the
    tmpfs), before anything is sold. For example, with a ten-minute narration on the media volume:
    `docker compose --profile worker run --rm creative-worker sh -c 'NIGHTSHIFT_VOICE_VIDEO_E2E=/app/media/<narration>.mp3 python -m unittest tests.test_voice_video_adapter.TheRealEngine; cat /sys/fs/cgroup/memory.peak'`
    (`docker stats` beside it works where `memory.peak` is missing). This makes ONE PAID Scribe call (for ten
@@ -258,10 +280,10 @@ The entry ships **hidden**: no `credit_prices` row, no probe, no availability.
    `mem_limit` (2 GB today). If they do not, lower `CREATIVE_WORKER_CONCURRENCY` (or raise `mem_limit`) in
    `deploy/docker-compose.yml` first. Before the engine rendered in chunks it was measured at about +2.2 GB for a 30 s
    recording and +3.8 GB for 121 s, which does NOT fit: do not open the model on an engine without chunked rendering.
-4. **Check the Remotion licence.** Remotion's Free License is "for individuals and companies of up to 3 people"; anyone
-   else needs a Company License (remotion.dev/docs/license/pricing, read 2026-11-14). The owner is a one-person company:
-   Free License, $0 today. Re-check when the company has more than 3 people, or on Remotion 5.0.
-5. **Check the ElevenLabs account** (owner steps; the transcription is a paid ElevenLabs call inside a product we sell):
+5. **Check the Remotion licence.** Remotion's Free License is "for individuals and companies of up to 3 people"; anyone
+   else needs a Company License (remotion.dev/docs/license, read 2026-11-14). The owner is a one-person company, which the
+   Free License covers today. Re-check when the company has more than 3 people, or on Remotion 5.0.
+6. **Check the ElevenLabs account** (owner steps; the transcription is a paid ElevenLabs call inside a product we sell):
    - (a) **The plan is Scale or higher.** ElevenLabs' OEM Terms §2.B (https://elevenlabs.io/oem-terms, "Last Updated: 28 February
      2025") do not let Free, Starter, Creator or Pro customers make the Services available inside a product they sell. This
      covers the existing text-to-speech too, not only this model.
@@ -270,21 +292,20 @@ The entry ships **hidden**: no `credit_prices` row, no probe, no availability.
    - (c) **Which credits it draws**: on the account's usage page, check after one transcription whether speech-to-text draws from
      the same credit pool as text-to-speech (the official pricing pages disagree). If it does, transcription can starve the
      channels' narration: watch the balance, or keep a margin of credits for narration.
-6. **Clear the terms gate** once (a) holds: the entry carries `"terms_gate": "plan_required:scale"`, and the database refuses to
-   put a gated model on sale. A pull request that sets it to `null` in `schemas/model_registry.json`, merged and deployed. This
-   opens the web Studio only: the entry ships `"api_exposure": "web_only"`, like every ElevenLabs entry (OEM Terms §2.B(a): no
-   Making Available to a third party who will itself make the Service available), so the API and the MCP Studio tools do not
-   list or sell it. Offering it there is a separate, explicit owner decision: its own reviewed change of `api_exposure` to `any`.
-7. **Sync the registry** (`tools/probe_models.py --sync`, Actions → Probe models), so the database has the row.
-8. **Probe it on the worker**, where the engine is: the probe proves that THIS machine renders and that ElevenLabs transcribes for
+7. **Clear the terms gate** once step 1's answer and (a) hold: the entry carries `"terms_gate": "terms_review_required"`, and
+   the database refuses to put a gated model on sale. A pull request that sets it to `null` in `schemas/model_registry.json`
+   (and updates `tests/test_voice_explainer_not_sellable.py`, which pins it), merged and deployed. This opens the web Studio
+   only: the entry ships `"api_exposure": "web_only"` and 0162's API list does not name the capability, so the API and the MCP
+   Studio tools do not list or sell it. Offering it there is a separate, explicit owner decision with its own migration.
+8. **Sync the registry** (`tools/probe_models.py --sync`, Actions → Probe models), so the database has the row.
+9. **Probe it on the worker**, where the engine is: the probe proves that THIS machine renders and that ElevenLabs transcribes for
    this key, and the Actions runner has no engine (its probe answers `not_configured`, honestly). For example
    `docker compose --profile worker run --rm creative-worker python tools/probe_models.py --model nightshift-voice-explainer --voice-id <a voice of the account>`
    (two small paid calls: the probe speaks its words with ElevenLabs Flash, then Scribe transcribes them; then a local render).
-9. **Apply the price**: `docs/sql/price_0176_voice_explainer.sql` in the SQL editor (owner decision 2026-11-14:
-   0.4 credits a second, 24 a minute; priced from credit_prices; see the owner's private pricing notes, which include the Scribe transcription. Fill in its two NULL
-   figures from those notes first). It refuses while the model is unprobed, and refuses 0 or NULL: a zero row would make
-   every voice video free, because `job_minimum` floors only a price above 0.
-10. **Set its availability** (Models page).
+10. **Set the credit price** in its own reviewed change (the figures are the owner's, from the private pricing notes, and include
+    the Scribe transcription; they are not written in this repository). It must refuse while the model is unprobed, and refuse 0
+    or NULL: a zero row would make every voice video free, because `job_minimum` floors only a price above 0.
+11. **Set its availability** (Models page).
 
 ### Measuring the transcription (`tools/stt_compare.py`)
 
@@ -339,7 +360,7 @@ plainly that no AI image or video model draws it.
 ### Still not in this slice
 
 - A model planner (Gemini) as its own priced, probed model.
-- A language hint for the transcription: 0176's params refuse a `language`, so Scribe detects it. Naming `uz` / `ru` / `en`
+- A language hint for the transcription: 0284's params refuse a `language`, so Scribe detects it. Naming `uz` / `ru` / `en`
   (as the captions job can) needs a later migration that allows the param; the adapter then sends it as `language_code`.
 - Music beds: none is added (the generated placeholders are not good enough to sell). Real recordings dropped into
   `assets/music/` and a `music` param would be a later slice.

@@ -23,7 +23,7 @@ import { TimelineEditor } from "@/components/editor/TimelineEditor";
 import { useExportPoll } from "@/components/editor/useExportPoll";
 import type { ProjectSnapshot } from "@/components/editor/editorApi";
 import { ExportStatusPanel } from "@/components/editor/ExportStatusPanel";
-import { newDocForAsset, type EditorAsset, type EditorExport } from "@/lib/editor";
+import { coerceExports, newDocForAsset, type EditorAsset, type EditorExport } from "@/lib/editor";
 
 const te = en.editor;
 const ep = te.exportPanel;
@@ -96,6 +96,28 @@ const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const live = () => panel().querySelector('[role="status"]') as HTMLElement;
 
 describe("export status", () => {
+  it("keeps each finished cut’s subtitle download when the current draft has no captions", () => {
+    const latest = "33333333-3333-4333-8333-333333333333";
+    const earlier = "44444444-4444-4444-8444-444444444444";
+    const rows = coerceExports([
+      { ...ex(), id: latest, status: "done", asset_id: A, first_cue: "0", film_mix_authorized: true, caption_mode: "both" },
+      { ...ex(), id: earlier, status: "done", asset_id: A, first_cue: "1", film_mix_authorized: true, caption_mode: "sidecar" },
+      { ...ex(), status: "rendering", first_cue: "0", caption_mode: "both" },
+      { ...ex(), id: B, status: "done", asset_id: A, first_cue: null, caption_mode: "both" },
+    ]);
+    expect(rows.map(row => row.subtitleFormat)).toEqual(["vtt", "vtt", undefined, undefined]);
+    expect(coerceExports([{ ...ex(), status: "done", asset_id: A, first_cue: "0", caption_mode: null }])[0].subtitleFormat).toBe("srt");
+    for (const stamp of [false, undefined]) {
+      expect(coerceExports([{ ...ex(), status: "done", asset_id: A, first_cue: "0", caption_mode: "sidecar",
+        film_mix_authorized: stamp }])[0].subtitleFormat).toBe("srt");
+    }
+    expect(coerceExports(rows)).toEqual(rows);
+    mount(rows);
+    const links = screen.getAllByRole("link", { name: en.assetDownload.webvtt });
+    expect(links.map(link => link.getAttribute("href"))).toEqual([latest, earlier].map(id =>
+      `/api/library/${A}/download?variant=captions&export=${id}&format=vtt`));
+  });
+
   it("queued -> rendering -> done: words, clock, 'time left unknown', then the video", async () => {
     mount([ex()]);
     await tick(1);
@@ -123,9 +145,11 @@ describe("export status", () => {
     expect(live().textContent).toContain(te.exportStatus.done);
     expect(panel().textContent).not.toContain(ep.timeLeft);
     expect(panel().textContent).toContain(fmt(ep.tookLabel, { time: "1:23" }));
-    const open = screen.getByRole("link", { name: new RegExp(ep.openVideo) });
-    expect(open.getAttribute("href")).toBe("/v/b");
+    // Preview and the original are two addresses (S2): the preview opens in a tab, the original is its own button.
+    const open = screen.getByRole("link", { name: new RegExp(en.assetDownload.preview) });
+    expect(open.getAttribute("href")).toBe(`/api/library/${B}/download?variant=preview`);
     expect(open.getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("button", { name: /Download original/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: te.viewInLibrary }).getAttribute("href")).toBe("/chronos/library");
 
     // Done: the poll has stopped.
@@ -269,13 +293,13 @@ describe("export status", () => {
     expect(live().textContent).toContain(ep.linkPendingLine);
     expect(live().textContent).not.toContain(te.exportStatus.done);
     expect(live().textContent).not.toContain(ep.doneLine);
-    expect(screen.queryByRole("link", { name: new RegExp(ep.openVideo) })).toBeNull();
+    expect(screen.queryByRole("link", { name: new RegExp(en.assetDownload.preview) })).toBeNull();
     expect(screen.getByText(ep.noLink)).toBeTruthy();
     state.exports = [row("done", { assetId: B })];
     state.assets = { [B]: RESULT };
     fireEvent.click(screen.getByRole("button", { name: ep.getLink }));
     await tick(10);
-    expect(screen.getByRole("link", { name: new RegExp(ep.openVideo) }).getAttribute("href")).toBe("/v/b");
+    expect(screen.getByRole("link", { name: new RegExp(en.assetDownload.preview) }).getAttribute("href")).toBe(`/api/library/${B}/download?variant=preview`);
     expect(live().textContent).toContain(te.exportStatus.done);
     expect(live().textContent).toContain(ep.doneLine);
     expect(live().textContent).not.toContain(ep.linkPendingLine);
@@ -412,12 +436,12 @@ describe("poll answers arrive out of order", () => {
     fireEvent.click(screen.getByRole("button", { name: ep.getLink }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     rerender(<I18nProvider locale="en"><SwitchedPanel projectId={projectB} job={jobB} /></I18nProvider>);
-    expect(screen.getByRole("link", { name: new RegExp(ep.openVideo) }).getAttribute("href")).toBe("/v/b");
+    expect(screen.getByRole("link", { name: new RegExp(en.assetDownload.preview) }).getAttribute("href")).toBe(`/api/library/${B}/download?variant=preview`);
     await act(async () => {
       finishA(await json({ id: PID, rev: 1, doc: newDocForAsset(ASSET), exports: [row("done", { id: jobA.id, assetId: A })], assets: { [A]: ASSET } }));
     });
-    expect(screen.getByRole("link", { name: new RegExp(ep.openVideo) }).getAttribute("href")).toBe("/v/b");
-    expect(panel().querySelector('a[href="/v/a"]')).toBeNull();
+    expect(screen.getByRole("link", { name: new RegExp(en.assetDownload.preview) }).getAttribute("href")).toBe(`/api/library/${B}/download?variant=preview`);
+    expect(panel().querySelector(`a[href*="${A}"]`)).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(unexpected).toEqual([]);
   });

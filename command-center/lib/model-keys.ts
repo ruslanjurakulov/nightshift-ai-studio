@@ -1,6 +1,9 @@
 /**
  * The owner's API key per model vendor, VERIFIED AND FORGOTTEN (docs/MODEL_API_KEYS.md): the closed list of vendors, how each key is checked,
- * and the small pure rules around it. Pure and client-safe: no request, no network, no secret. The server half is lib/server/model-keys.ts.
+ * and the small pure rules around it. Pure: no request, no network, no secret. The server half is lib/server/model-keys.ts.
+ *
+ * Server-only: the vendor list, each key page and each secret NAME are ours, and a static chunk is downloadable by anyone. The page builds
+ * the cards here (buildCards) and the board gets them as props; the board imports this module's types only.
  *
  * NOTHING IS STORED. A key pasted here is sent once to the server, checked with the vendor, and dropped: not in a database, not in Vault, not
  * in a log, not in an audit row, not even its last four characters. The page shows the verdict for this visit only. To use a verified key a run
@@ -16,13 +19,15 @@
  *   A generation endpoint is never a strategy: a check must not cost money or make anything (CLAUDE.md rule 6 asks to fail early; it does not
  *   ask to spend to find out).
  *
- * The vendors are the providers of schemas/model_registry.json (tests/model-keys-registry.test.ts compares them). `unassigned-video-vendor` is a placeholder in the registry, not a vendor, and has no entry; nor has `nightshift`, our own engine (voice_explainer, 0176), which needs no key.
+ * The vendors are the providers of schemas/model_registry.json (tests/model-keys-registry.test.ts compares them). `unassigned-video-vendor` is a placeholder in the registry, not a vendor, and has no entry; nor has `nightshift`, our own engine (voice_explainer, 0284), which needs no key.
  */
 
+import "server-only";
 import { validateSecretValue } from "@/lib/server/secret-validators";
 
 export const MODEL_KEY_PROVIDER_IDS = [
   "alibaba",
+  "anthropic",
   "assemblyai",
   "bfl",
   "bytedance",
@@ -128,6 +133,24 @@ export const MODEL_KEY_PROVIDERS: readonly ModelKeyProvider[] = [
       auth: { header: "Authorization", scheme: "bearer" },
       expect: { kind: "field", name: "data", type: "array" },
       docUrl: "https://developers.openai.com/api/reference/resources/models/methods/list",
+    }),
+  },
+  {
+    // Read 2026-11-20 (platform.claude.com/docs api/models-list, api/versioning). The key page's address was not read on an official
+    // page, so the card says "link unverified" rather than guess one.
+    id: "anthropic",
+    name: "Anthropic (Claude)",
+    keyUrl: null,
+    keyUrlSource: null,
+    envSets: [["ANTHROPIC_API_KEY"]],
+    scopedKeys: false,
+    strategy: json({
+      origin: "https://api.anthropic.com",
+      path: "/v1/models",
+      auth: { header: "x-api-key", scheme: "raw" },
+      headers: { "anthropic-version": "2026-10-21" },
+      expect: { kind: "field", name: "data", type: "array" },
+      docUrl: "https://platform.claude.com/docs/en/api/models-list",
     }),
   },
   {
