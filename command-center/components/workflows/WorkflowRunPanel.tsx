@@ -223,7 +223,8 @@ export function WorkflowRunPanel({
                 {fmt(r.available, { n: formatCredits(state.quote.available, locale) })}
               </p>
             ) : null}
-            {total !== null && state.quote.needs !== null && state.quote.needs > total ? (
+            {/* Not for the exempt organization: nothing is held there (CLAUDE.md #5). */}
+            {!state.quote.exempt && total !== null && state.quote.needs !== null && state.quote.needs > total ? (
               <p className="m-0 text-sm text-[var(--color-muted)]" data-testid="workflow-needs-note">
                 {fmt(r.needsNote, { needs: formatCredits(state.quote.needs, locale), total: formatCredits(total, locale) })}
               </p>

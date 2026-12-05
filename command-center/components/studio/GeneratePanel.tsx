@@ -90,6 +90,8 @@ import {
   type ImageSize,
   type ModelLock,
   type QuoteState,
+  holdBack,
+  quoteHold,
   routedLine,
   routedPick,
   upscaleTargetsFor,
@@ -591,10 +593,9 @@ export function GeneratePanel({
         if (ctrl.signal.aborted) return;
         const credits = body.quote?.credits;
         const pick = routed ? routedPick(body.quote, modelNames) : null;
-        // 0274: a hold above the price is named (and the balance compared with it); one missing or not above it is the price.
-        const rawHold = body.quote?.hold;
-        const hold =
-          typeof rawHold === "number" && Number.isFinite(rawHold) && typeof credits === "number" && rawHold > credits ? rawHold : undefined;
+        // 0274: a hold above the price is named (and the balance compared with it); one missing, not above it, or on the exempt
+        // organization's quote (never held) is the price.
+        const hold = quoteHold(body.quote);
         if (res.ok && typeof credits === "number" && Number.isFinite(credits) && (!routed || pick))
           setQuote({ status: "ready", credits, ...(hold !== undefined ? { hold } : {}), ...(pick ? { routed: pick } : {}) });
         else
@@ -1874,7 +1875,7 @@ export function GeneratePanel({
           {quote.status === "ready" && quote.hold !== undefined
             ? fmt(t.gen.holdMore, {
                 hold: formatCredits(quote.hold, locale),
-                back: formatCredits(Math.round((quote.hold - quote.credits) * 100) / 100, locale),
+                back: formatCredits(holdBack(quote.hold, quote.credits), locale),
               })
             : routed
               ? t.gen.router.note

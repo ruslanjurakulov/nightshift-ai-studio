@@ -1169,6 +1169,23 @@ export const SHEET_PRICE_MAX = 8;
 
 // ── the button and the errors ──────────────────────────────────────────────
 
+/**
+ * 0274: what the database will hold while a job runs, when its quote names a hold above the price (music under job_minimum).
+ * undefined otherwise: a hold that is not a finite number above the price, or a quote for the exempt organization, which is never
+ * held at all (creative_platform_reserve answers exempt; CLAUDE.md #5: no "holds 30" for a hold that does not happen).
+ */
+export function quoteHold(quote: { credits?: unknown; hold?: unknown; exempt?: unknown } | undefined): number | undefined {
+  const credits = quote?.credits;
+  const hold = quote?.hold;
+  if (quote?.exempt === true || typeof credits !== "number" || typeof hold !== "number") return undefined;
+  return Number.isFinite(hold) && hold > credits ? hold : undefined;
+}
+
+/** What comes back of a hold when the job succeeds, to the cent (never a float tail). */
+export function holdBack(hold: number, credits: number): number {
+  return Math.round((hold - credits) * 100) / 100;
+}
+
 export type QuoteState =
   | { status: "idle" }
   | { status: "quoting" }
