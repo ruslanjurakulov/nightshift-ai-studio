@@ -72,6 +72,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from modules import creative_worker as cw
 from modules import credits as credit_rules
+from modules import film_timeline as ft
 
 logger = logging.getLogger("film_worker")
 
@@ -662,7 +663,8 @@ class FilmOrchestrator:
             return self._settle(sid, "completed" if asm == "completed" else "assembly_failed")
         deadline = _parse_ts(seg.get("deadline_at"))
         scenes = {str(s["id"]): s for s in self.db.scenes(film)}
-        stopped: Optional[str] = None
+        output_problem = self._output_problem(film, scenes)
+        stopped = output_problem
         attempted: set = set()
         while True:
             self._check(lease)
@@ -674,6 +676,8 @@ class FilmOrchestrator:
             if stopped == "film_studio_off" and take["status"] == "planned":
                 break
             if take["status"] == "planned":
+                if output_problem:
+                    break
                 if deadline is not None and self.now() >= deadline:
                     stopped = "deadline"
                     break
@@ -708,10 +712,24 @@ class FilmOrchestrator:
             if began.get("began") is False:
                 # 0171 settled the segment itself (the hold is gone, or a refund waits on it): nothing more to do here.
                 return DriveOutcome(sid, "settled_by_db", str(began.get("reason") or ""))
-            if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id")))) == "film_studio_off":
+            if self._run_take(seg, take, lease, scenes.get(str(take.get("scene_id"))), output_problem) == "film_studio_off":
                 stopped = "film_studio_off"
                 # Another running take may still have a task to reconcile.
         return self._finish(sid, org, stopped)
+
+    def _output_problem(self, film: str, scenes: Mapping[str, Mapping[str, Any]]) -> Optional[str]:
+        # Segments queued before the quote gate may still be leased. Resume work
+        # already sent to a provider, but don't submit new takes for an impossible cut.
+        output = self.db.film_output(film)
+        try:
+            ft.frame_for(output["aspect"], output.get("resolution"))
+        except ft.FilmTimelineRefused:
+            return "film_output_format"
+        try:
+            ft.check_film_duration(sum(s["planned_seconds"] for s in scenes.values()))
+        except ft.FilmTimelineRefused as e:
+            return e.reason
+        return None
 
     def _next_take(self, takes: Sequence[Mapping[str, Any]], scenes: Mapping[str, Mapping[str, Any]],
                    attempted: set) -> Optional[Tuple[Mapping[str, Any], bool]]:
@@ -878,7 +896,7 @@ class FilmOrchestrator:
     # -- one take ----------------------------------------------------------------
 
     def _run_take(self, seg: Mapping[str, Any], take: Mapping[str, Any], lease: _Lease,
-                  scene: Optional[Mapping[str, Any]] = None) -> str:
+                  scene: Optional[Mapping[str, Any]] = None, output_problem: Optional[str] = None) -> str:
         tid = str(take["id"])
         try:
             tj = self.db.take_job(tid, self.worker_id)
@@ -897,6 +915,8 @@ class FilmOrchestrator:
         job = str(tj["job_id"])
         lease.job_id = job
         try:
+            if output_problem and not (tj.get("provider_task_id") or tj.get("submit_started")):
+                raise _TakeFailed("bad_request", f"film assembly cannot produce this output ({output_problem})")
             return self._make(seg, take, tj, job, lease, scene)
         except _TakeFailed as f:
             out = self._fail(tid, None if f.job_ended else job, f.code, f.message, f.units_done)
@@ -905,6 +925,17 @@ class FilmOrchestrator:
         finally:
             lease.job_id = None
             shutil.rmtree(self.out_dir / str(seg["id"]) / tid, ignore_errors=True)
+
+    def _submitting(self, job: str) -> bool:
+        """0036's 'submitting' step, the last database call before the paid one. 0287 refuses it with film_studio_disabled (the
+        word film_take_job uses) when the organization's Film Studio went off after this worker's own check: the take ends now
+        with the switch's word, its retry is left unstarted and its hold returned (0171), not left for the next claim."""
+        try:
+            return bool(self.db.advance_job(job, self.worker_id, "submitting"))
+        except FilmRefused as r:
+            if r.word == "film_studio_disabled":
+                raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent") from None
+            raise
 
     def _refused_at_the_last_gate(self, job: str) -> None:
         """advance 'submitting' answered False. When 0273's last gate is why (the model's vendor turned empty or low after the job
@@ -969,7 +1000,8 @@ class FilmOrchestrator:
             raise _TakeFailed("worker_lost", "the worker stopped during the provider call; it is never submitted twice")
         # film_take_job checked the switch when it made the job, but 0124's advance_creative_job('submitting') checks only the
         # model switch: an org switched off in between would still be sent (Probe on #1013). Asked again right before the paid
-        # call; the window left between this read and 'submitting' closes only when the database checks it (BR-0198-01).
+        # call; the window left between this read and 'submitting' is closed by 0287, where 'submitting' itself refuses
+        # film_studio_disabled (BR-0198-01): _submitting ends the take with the switch's word, as take_job's refusal does.
         if not self.db.studio_on_for(str(seg["org_id"])):
             raise _TakeFailed("film_studio_off", "Film Studio was switched off before this take was sent")
         if kind == "narration":
@@ -978,7 +1010,7 @@ class FilmOrchestrator:
         request = with_dialogue(request, kind, scene)
         request = self._inputs(request, tj, adapter, work)
         self._still_on_sale(request)
-        if not self.db.advance_job(job, self.worker_id, "submitting"):
+        if not self._submitting(job):
             self._refused_at_the_last_gate(job)
             raise _TakeFailed("provider_error", "the take's job could not be sent (the model may be switched off)")
         try:
@@ -1167,7 +1199,7 @@ class FilmOrchestrator:
         if not plan:
             raise _TakeFailed("bad_request", "the film has no narration text")
         self._still_on_sale(request)
-        if not self.db.advance_job(job, self.worker_id, "submitting"):
+        if not self._submitting(job):
             self._refused_at_the_last_gate(job)
             raise _TakeFailed("provider_error", "the narration's job could not be sent (the model may be switched off)")
         voiced, clips, segments, first_task = 0, [], [], None
@@ -1404,6 +1436,12 @@ class FilmRest:
         return self._select("film_takes", {"segment_id": f"eq.{segment}",
                                            "select": "id,kind,scene_id,shot_index,attempt,status,model,params,quantity"})
 
+    def film_output(self, film: str) -> dict:
+        rows = self._select("films", {"id": f"eq.{film}", "select": "aspect,resolution"})
+        if not rows or not isinstance(rows[0], dict) or "aspect" not in rows[0]:
+            raise FilmUnavailable("films: output settings unavailable")
+        return rows[0]
+
     def scenes(self, film: str) -> list:
         return self._select("film_scenes", {"film_id": f"eq.{film}",
                                             "select": "id,position,first_frame,last_frame,shot_count,planned_seconds,"
@@ -1414,6 +1452,11 @@ class FilmRest:
         return self.creative.heartbeat(job, worker_id)
 
     def advance_job(self, job, worker_id, step, task=None, route=None) -> bool:
+        if step == "submitting":
+            # Through this client's rpc, which reads a refusal's word (FilmRefused): 0287 refuses a film take's 'submitting' with
+            # film_studio_disabled, which CreativeRest would report only as the database out of reach. Same function, same body.
+            return bool(self.rpc("advance_creative_job", {"p_job": job, "p_worker": worker_id, "p_step": step,
+                                                          "p_provider_task_id": task, "p_route": route}))
         return self.creative.advance(job, worker_id, step, task, route)
 
     def job_error_code(self, job) -> Optional[str]:

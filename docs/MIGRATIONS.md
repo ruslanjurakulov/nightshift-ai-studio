@@ -3621,6 +3621,71 @@ Use `set_film_studio_new_orgs_enabled(false)` to pause enrolment for future work
 
 To remove the provisioning code, run the [0258 rollback](sql/rollback_0258_film_new_org_rollout.sql) before 0198 or 0171. Existing workspace decisions and audit events are kept. Reapplying 0258 starts with future-workspace enrolment off.
 
+## sellable_models knows `music`: the last closed capability list on the job path (0267)
+
+0267 (`0267_music_in_job_path_lists.sql`, stream S6; written as 0250, renumbered 0267 by Atlas before it was applied anywhere)
+is **live on apply**. It replaces two functions, writes no row, changes no grant and puts nothing on sale.
+
+- **Evidence** (measured in a PG16 lab with every migration through 0238). After 0228, `sellable_models` (0192's body) still raised
+  22023 "unknown capability music". With a music model lit and priced:
+  - `route_model` (0196) catches that 22023 as "no candidates", so every routed music quote and job (auto, cheap, fast, quality)
+    answered `no_model_available` with a model on sale;
+  - `reroute_creative_job` (0208, the worker's failover) does not catch it, so a routed music job's failover raised in the worker;
+  - `api_creative_model_ok` and `api_creative_models` answered music as an unknown capability (`invalid_params`).
+  - The exact Studio path never asks `sellable_models` (it prices through `creative_price`), so an exact music job was already
+    quoted, held and claimed. "Every music job would fail" was true of routed jobs and the failover only.
+- **Sweep.** The migration header lists every closed capability list on the job path, read from the live body (the last migration
+  that replaces each function), with its md5, in four groups:
+  - must add music: `sellable_models` (and, for BR-S6-06, `api_creative_model_ok`'s captions exclusion);
+  - already know it: `creative_capability_supported`, `creative_params_problem`, `creative_price`, `creative_quantity` and 0228's
+    two CHECKs;
+  - no closed list: quote, create, cancel, claim, advance, finish, attach, expire, hold, capture and refund, the router, the
+    operator preview, the country gate. `creative_jobs.capability`'s CHECK is a shape, not a list, and no credit or price table
+    names a capability;
+  - correctly exclude it: the API's list (`api_creative_models`, `API_CREATIVE_CAPABILITIES`) and the connected assistants'
+    (`oauth_creative_capabilities` and the functions gated by it), because music is web_only. Film's takes are t2i, edit, i2v
+    and tts only. The style and source checks and the workflow picture lists are about pictures and input files.
+  - `video_music` and `video_character_swap` stay unknown everywhere.
+- **Change.**
+  - `sellable_models`: 0192's body with `'music'` appended to its list of known capabilities, and music kept to the web the way
+    captions are (BR-S6-06, `docs/security/LEDGER.md`): an early return for `p_capability = 'music'` on any other surface, and
+    no music row in the API's or MCP's full list. Without that, a music row whose `api_exposure` is `any` (or absent, which reads
+    as `any`) would be quoted, held and queued for an API key, exact or routed.
+  - `api_creative_model_ok`: 0188's body, its "temporarily off" word leaves music out with captions.
+  - On the API and MCP surfaces music is then "not sold here" (an empty list, `api_creative_model_ok` false), not 22023.
+  So `api_creative_models` called with `music` straight in the database answers 200 with no models instead of 400 invalid_params
+  (`test_sec_breach_mcp_studio_0162.py` pins the new answer). The public route still answers 400 first: `music` is not in
+  `API_CREATIVE_CAPABILITIES`.
+- **Guard.** 0230's comment-cut fingerprint (`--` comments cut, then white space folded). It accepts only the earlier body or
+  0267's own (a replay is a no-op), and otherwise refuses, naming the drift. No backslash.
+  - `sellable_models`: 0192's `85aaba9a2ec82dc7f276dd2135b4c7cf` -> 0267's `58c81cd592628820d3bd348353e6a5a8` (folded only
+    `40f61462ddae2fc0e83a0956f4d8b75b` -> `e4040a0a94977fb14be017c3b10bf6e8`).
+  - `api_creative_model_ok`: 0188's `861978aa7b3d2d072433a9f6f8d7e857` -> 0267's `ab087bc94fd3b9337f94d8dbea5b56ea` (folded only
+    `cbe9f5d42dcdcfddb604d4a30c2f80ae` -> `4a7edfa9ade9213224ca2608972df698`).
+- **Premise re-read on main through 0261.** No file after 0192 replaces `sellable_models`, and none after 0188 replaces
+  `api_creative_model_ok` (0235 calls `sellable_models`, it does not replace it), so 0267 is still written on those two bodies.
+  The header's sweep lists the bodies 0235 to 0261 changed (0235/0236/0239's film bodies, 0259/0260's in-place hunks in
+  `creative_params_problem` and the source functions) with their new md5s; none of them gained or lost a capability list.
+- **Order.** Apply by hand after 0228, 0230 and 0238 and after every file through 0261 (the latest replacers of both functions
+  are 0192 and 0188, already live). It needs only those two bodies; without 0228 it sells nothing (a NOTICE says so).
+  A replay of 0192 refuses while 0267 is on (0192's guard), and so do 0124's, 0125's and 0188's. A replay of an older file that
+  replaces `sellable_models` without a guard (0035 to 0100) puts an older body back: apply the chain after it again, ending with
+  0192 and then 0267.
+- **Undo.** `docs/sql/rollback_0267_music_in_job_path_lists.sql` (owner-applied): refuses a body that is neither 0267's nor the
+  earlier one, **refuses, naming them, while any music model is beta or ga** (without 0267 routing finds none of them and the
+  worker's failover raises 22023: take them off sale first), and puts 0192's and 0188's bodies back verbatim.
+- **Owner step.** Apply 0267 in the SQL editor (one transaction), after 0228, 0230, 0238 and everything through 0261 are live,
+  then run the Verify query at the end of the file: every column reads true. Nothing named 0250 exists to apply.
+- **Defence in depth (BR-S6-06).** The registry validator requires `api_exposure: web_only` on a music entry
+  (`tests/test_music_web_only_registry.py`), and the public API's `quoteCreative` / `createCreative` refuse a capability outside
+  `API_CREATIVE_CAPABILITIES` (music, captions) with 400 `capability_not_supported` before the database is asked
+  (`command-center/tests/api-creative.test.ts`).
+- **Tests.** `tests/test_music_job_path_lists_migration.py` (static) and `tests/security/test_sec_music_job_path_0267.py` (a real
+  PostgreSQL, with the red half: on 0192's body the same failover raises 22023), and Breach's
+  `tests/security/test_sec_breach_music_0267.py` (BR-S6-06 and the rest of its attacks). Contract `tests/security/sec_music_job_path_0267.py`.
+  `sec_db.rollback_0267_on_sale` measures the old behaviour with a music model on sale (the rollback itself refuses that).
+  `sec_db.take_off_0192` takes 0267 off first, and `put_back_0192` puts it back last.
+
 ## 0262 — pg_cron, committed
 
 [0262](../supabase/migrations/0262_enable_pg_cron.sql) is the step that enabled pg_cron on the live project on 27 Nov 2026. That
@@ -3784,6 +3849,126 @@ which 0264's `film_price` and `film_save_scenes` call and do not replace (0264 a
   0264's end-state block refuses the apply on such a database, naming its `datctype`, and the pre-apply check reads it (live is
   `en_US.UTF-8` and passes). 0117's voice-name check (`0117_voice_profiles.sql`, line 186) and 0202's handle pattern
   (`0202_channel_research.sql`, line 374) share this class: on a C-ctype database they refuse such names too, which fails closed.
+
+## One writer of a conversation's character sheets (0276, provisional)
+
+0276 (`0276_ai_chat_save_sheets.sql`) closes the window #980 (Lens M2) left open: the sheets route and the turn route both wrote
+the WHOLE BRIEF through 0199's `ai_chat_save_brief` (and the chat's turn through `ai_chat_finish_turn`), each carrying the sheets it
+had read a moment before, so a write landing in between (an Approve, the job ids of pictures just paid for, a redo) was put back to
+the older list. A lost approval cannot be recovered.
+
+- **`ai_chat_save_sheets(session, sheets, base, film_link)`** (new, `authenticated` only; security definer, `search_path` pinned):
+  under the conversation's row lock (FOR UPDATE), writes only `brief -> 'ref_sheets'` and `brief -> 'film_link'` with `jsonb_set`;
+  never another BRIEF key, the step or the card. A null `sheets` or `film_link` leaves that key alone; one is required. Answers
+  `{ref_sheets, film_link}` as stored.
+- **Who may** (0199's `ai_chat_save_brief` rule, read from its body): the author (`created_by = auth.uid()`), still an editor of the
+  workspace, else `session_not_found` (NS404; another person, a colleague, a viewer). 0226 did not change that function and a
+  sheet write spends nothing (each picture is its own `create_creative_job`, which asks `is_org_spender`), so no spender question
+  is asked. `created` is `session_closed`, any other step but `ready` is `plan_not_ready` (detail: the step), a project's storyboard
+  conversation (`film_plan`) is `film_conversation` (all NS409). One exception off `ready` (Lens L6): a sheets-only write whose
+  every sent sheet and view is already stored and whose only change is ADDING the job id or picture to a view whose stored job key
+  is set is taken on `asking` and `proposing` too (makeSheets' phase 3 when the chat moved the plan meanwhile: the jobs are paid).
+  Anything else off `ready`, and anything at all on `created`, is refused as before.
+- **Merge, not compare-and-swap.** The database merges view by view with the app's rule (`mergeConcurrent`): a view the caller
+  changed (differs from `base`) is the caller's, but only when everything the stored view holds (a job id, a picture, a job's key,
+  an approval) is in the caller's view or its base; otherwise another request stored it meanwhile and the caller's view is stale,
+  refused `sheet_changed` (NS409, detail the sheet and view) and nothing written (Lens M2, Breach BRK2-01: two overlapping makes of
+  one view lost a paid job's id and key). The app answers 409 `sheet_changed`, the panel re-reads and says so (en / ru / uz), and
+  the person asks again; the fallback without 0276 applies the same rule (`staleView`). makeSheets' phase 3 is based on what its
+  phase 1 stored, so its own job ids and reverts are never stale, and every write's base names the row's own view where the
+  server itself dropped something on read (a failed job's key, an old look's picture: `readBase`), so a retry after a failure or
+  a new look is never read as stale (`brain-ref-sheets-route.test.ts` pins both). Otherwise the later attempt, then the further state (planned <
+  failed < making < ready < approved). A new sheet is added. A stored sheet the caller did not send is an earlier plan's (character and stage ids are
+  the model's, so a re-chosen cast has new keys): it is kept while everything fits, and when the stored and the sent together
+  would pass 40 sheets or 196608 bytes the ones holding nothing are dropped before counting (DB M1, Breach BRK-02: such leftovers
+  locked the conversation for good). One holding a picture, a job, a job's key or an approval (`ai_chat_sheet_holds`, internal;
+  the app's `holdsPaid`) is never dropped; if those alone pass the caps, `too_many_sheets` / `sheets_too_large`, never cut, in the
+  database and in the app's fallback alike (`mergeConcurrent` no longer slices). The panel says the remedy, "press New chat and
+  plan this story again with fewer characters or stages; the pictures already made stay in the library" (en / ru / uz). By design
+  (Breach round 3, Low): paid sheets of an earlier plan count toward the 40, so a re-chosen cast can push a conversation over it,
+  and a legacy paid duplicate (`invalid_stored_sheets`) locks a conversation's sheets; neither is cut or dropped, because each
+  holds a paid job or an approval, and New chat is the remedy both say. A compare-and-swap would refuse the loser, and the loser is often the write that must not
+  fail (the job ids saved right after paid creates); retrying it is this merge again in the app. A stored sheet written through 0199
+  before is read the way `readSheets` reads it (`ai_chat_sheet_repair`, internal): a sheet without a valid character, stage or
+  views list is dropped, otherwise only its unreadable views are, and a bad field reads as its default; of two stored sheets with
+  one key the LAST is kept, as the app's merge keeps it. Only where that drops nothing held: a repair or a duplicate that would lose
+  a picture, a job, a job's key or an approval is refused `invalid_stored_sheets` (DB L4), never dropped. Pre-apply count of stored
+  lists this would touch (expect 0) is in the file's header; the file locks `ai_chat_calls` (access exclusive, the mode its CHECK's
+  ALTER needs: share row exclusive does not conflict with `ai_chat_finish_turn`'s FOR UPDATE), then `ai_chat_sessions` (share row
+  exclusive), the order `ai_chat_finish_turn` takes their rows in (Lens L3), before its counts and ALTERs (DB L5).
+- **The sheets have their own size budget** (Breach BR-SW-08). 0199's CHECK counted the whole BRIEF against 262144 bytes; with the
+  trigger putting the stored sheets back, a 75 KB turn plus 191 KB of accepted sheets broke it inside `ai_chat_finish_turn` (raw
+  23514, the turn rolled back, the vendor-paid call left `pending`, every later turn failing). 0276 replaces
+  `ai_chat_sessions_brief_check` with `ai_chat_sessions_brief_0276`: the BRIEF without `ref_sheets` and `film_link` at most 262144
+  (exactly what 0199 promised every writer), `ref_sheets` at most 196608, `film_link` at most 8192. A turn is measured as before
+  0276 whatever sheets the row holds; the writer checks the merged sheets' budget by name (`sheets_too_large`); a BRIEF too large on
+  its own is refused by the trigger as `brief_too_large` (NS400, with the remedy) instead of a raw 23514, which is the turn's own
+  size and was refused before 0276 too. A row can hold up to about 467 KB. Not a table of its own: every read of
+  `brief.ref_sheets` would have had to move at once, for the same guarantee. The guard refuses a hand-changed CHECK, and a
+  conversation already over the new budget (by count, with the remedy) before the ALTER.
+- **A trigger for every other writer.** `ai_chat_sessions_keep_sheets` (BEFORE UPDATE OF brief): any write of the BRIEF keeps the
+  stored `ref_sheets` and `film_link`, whatever its BRIEF says (missing, older, other), unless the update is
+  `ai_chat_save_sheets`' own (it names the row in the transaction-local `nightshift.ai_chat_sheets` and clears it right after).
+  It holds for 0199's two writers, a direct RPC and any later writer, and leaves every 0199 body byte for byte. It is not a security
+  boundary against the author (they can only reach their own conversation); it tells the one writer apart. It also applies to the
+  database owner: a hand edit of the two keys in the SQL editor sets that setting to the session id in the same transaction first.
+- **Caps**, refused by name (NS400) before anything is written: at most 40 sheets and 196608 bytes (`too_many_sheets`,
+  `sheets_too_large`); a sheet is exactly `character_id`, `stage`, `views`; at most 3 views (`too_many_views`), each once; a prompt of
+  at most 4000 characters (`sheet_prompt_too_long`); status, ids, attempt (0..999), error and key in the app's own shapes, no other
+  field (`invalid_sheet`, detail: which); `base` by the same rules; the film link a film and scenes of the conversation's own
+  workspace, at most 60 (`invalid_film_link`; the ids compared as uuids, so the primary keys answer under the row lock).
+- **Guard**: refuses to apply unless `ai_chat_save_brief` is 0199's body (md5 `16f6ce5d2815675860bbce0a1a1810ac`, whitespace runs
+  folded with `[[:space:]]+`; 0226 did not change it). No body is replaced.
+- **The app** degrades honestly: before 0276 the function is missing (PGRST202 / 42883) and `saveSheets` falls back to #980's
+  re-read, merge and whole-BRIEF save; the turn route's BRIEF still carries the sheets and the link (`carrySheets`), which is what
+  keeps them on such a database (with 0276 the trigger overrules that carry, so it stays harmless). 0276's refusals reach the panel
+  by name: shape refusals 422, `plan_not_ready` (with its step), `session_closed` and `film_conversation` 409.
+- **Locks**: the apply takes `ai_chat_calls` (access exclusive) then `ai_chat_sessions` (share row exclusive) first. The writer: the conversation's
+  row only, first; then reads (films, film_scenes). 0232's lock order is unchanged.
+- **Publishing, privacy, credits**: untouched (CLAUDE.md rules 2 and 3).
+- **Replay.** Replays onto itself (create or replace; the trigger dropped and created). Re-running 0199 leaves it on. 0199's rollback
+  drops the table and the trigger with it.
+- **Requires** 0018 (`is_org_member`), 0036 (`creative_refuse`), 0166 (`films`, `film_scenes`), 0199.
+- **Undo.** `docs/sql/rollback_0276_ai_chat_save_sheets.sql` (owner-applied): refuses before anything unless `ai_chat_finish_turn`
+  is 0276's (3febe54caf51ac84e0bb0309645d4c08) or 0199's (b0420b460b7717b7d084f7a9bdc3e809), so a later file's body is never undone
+  (Lens L4); then the trigger and the four functions dropped, 0199's `ai_chat_finish_turn` back verbatim with its grants, and 0199's CHECK back where every conversation fits it. Where one holds more
+  than 262144 bytes with its sheets, 0276's split CHECK stays and a NOTICE says how many (DB M2): fitting 0199's would mean deleting
+  approvals and paid job ids by hand, and 0199's functions work under the split CHECK unchanged (run the file again later to restore
+  0199's). The call outcomes keep `brief_too_large`, and the calls ended that way keep it (rule 5; DB L3, Lens 8). The stored
+  sheets stay in each BRIEF; the app goes back to #980's path at once (the race reopens).
+- **A turn too large to store keeps its paid call's record** (Atlas on BR-SW-08). 0199's `ai_chat_finish_turn`
+  (b0420b460b7717b7d084f7a9bdc3e809; neither 0226 nor 0232 replaced it) is replaced by 0199's text verbatim plus ONE marked 0276
+  hunk (3febe54caf51ac84e0bb0309645d4c08): a turn asked as `brief_too_large`, or arriving as `ok` with its own BRIEF (sheets not
+  counted) over 262144 bytes, records the call `brief_too_large` with the tokens reported, writes no message and no BRIEF, and
+  returns. A trigger cannot do this (it can only let the update through or raise, and a raise rolls the call back with it).
+  `ai_chat_calls_outcome_check` gains `brief_too_large`, a paid outcome counted like the others. The turn route measures its BRIEF
+  as jsonb does (`lib/brain/brief-size.ts`) and ends such a turn by name before writing anything, answering 422
+  `brief_too_large`; the panel says "shorten the story or split it into chapters" (en / ru / uz). Before 0276 the route ends it
+  `output_too_long` instead (also paid). The choose path's whole-BRIEF save (no call) is refused `brief_too_large` by the trigger
+  and answered the same way. A turn whose `ok` the database refuses anyway (a database without 0276: the CHECK's 23514) is ended
+  `output_too_long`, any other refusal `vendor_error`, with its tokens, and a fallback that fails is logged by its codes (Lens 1,
+  Lens 6). The rollback puts 0199's body back verbatim and leaves every `brief_too_large` call as it is (never relabelled) and the
+  outcome list with it. Re-running 0199 puts its own `ai_chat_finish_turn` back: apply 0276 again.
+- **Responses do not carry the sheets.** `/api/brain` (the latest conversation), `/api/brain/session/<id>` and
+  `/api/brain/history?session=` send the BRIEF without `ref_sheets` and `film_link` (`briefForView`): none of those views draws
+  them; the sheets panel reads `/api/brain/sheets`. The history list never read the BRIEF. Pinned: the history answer is the same
+  size with 40 stored sheets as without.
+- **The trigger does not re-validate the writer's own update** (optional defence considered): the flag is reachable only from
+  `ai_chat_save_sheets`, which validates every sheet and the film link's workspace before setting it (BR-SW-01 pins that no
+  API-callable function can set it), so a second check would only repeat the first.
+- **Tests.** `tests/test_ai_chat_save_sheets_migration.py`; Breach's `tests/security/test_sec_br_sw_0276.py` (BR-SW-01..08: the
+  flag unreachable from the API, lock order, a step change read after the wait, the turn measured apart from the sheets);
+  `tests/security/test_sec_sheets_writer_0276.py` (a real PostgreSQL: two
+  connections racing on the row in both orders and two tabs, the merge, the trigger under 0199's two writers and the owner, who
+  may, the closed and unready plans, every cap, the guard, replay, rollback; contract `tests/security/sec_sheets_writer_0276.py`);
+  `tests/security/test_sec_breach2_0276.py` (Breach round 3: BRK2-01 stale views, L6 off-ready job ids, L4 rollback guard);
+  `command-center/tests/brain-sheets-writer-0276.test.ts` and `brain-story-route.test.ts` (the app with and without 0276), and
+  Probe's `brain-turn-paid-end-0276.test.ts` (L5: choosing again rewrites a missing film link), `brief-size-edges-0276.test.ts`
+  (N8), `brain-sheets-refusal-copy-0276.test.tsx`, `brain-history-view-bound-0276.test.ts`.
+- **With 0275** (landed first, #1279): 0276 lands second, so it adds `brief_too_large` to `command-center/lib/brain/failure.ts`
+  as a research reason of its own class (`too_large`): no Retry (the same ask grows the same plan, and every retry is a paid turn),
+  worded with `errors.brief_too_large`, and never "not counted" (it is a paid outcome). The panel's NO_RETRY list carries it beside
+  0275's `chat_model_failing`. Test: `command-center/tests/brain-research-brief-too-large.test.ts`.
 
 ## Operator preview priced by picture size (0265)
 
@@ -4010,3 +4195,343 @@ with the raw token.
   password-only owner read.
 - Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`. Vitest:
   `command-center/tests/owner-analytics-second-factor.test.tsx`.
+
+## 0268 — Charge a paid media generation only after library delivery
+
+[0268](../supabase/migrations/0268_creative_delivery_settlement.sql) is applied by the Supabase integration when it is merged, as one implicit transaction; nothing is applied by hand and the file has no BEGIN/COMMIT. Its drift guard runs first and refuses any `finish_creative_job` body other than 0126's or its own, and any `creative_end_locked` body other than 0036's or its own; everything after it is idempotent, and an end-state check of both bodies, the trigger and the grants fails the whole file if anything is not as written. Deploy the creative worker of the same commit with it; the order between them does not matter.
+
+Until now, when the creative worker could not copy a finished image, video or audio file into the workspace's library, the job still completed and the hold was captured, with the file left only in the worker's scratch folder where nobody in the workspace could open it. `finish_creative_job` now captures for a credit-paid media job only when every result attached to it (0046's `attach_creative_job_assets`) is this job's generated asset in this workspace. Otherwise the job ends `delivery_failed` and the whole hold is released in the same transaction. The worker retries a failed library copy from the same files and asset ids, keeps a delivery checkpoint so a reclaimed job finishes from the saved files instead of polling or paying again, and refuses a new media generation before any provider is called (`library_unavailable`, the region editor's code) when it has no writable library (`NIGHTSHIFT_MEDIA_DIR`), the volume is short of free space, or the database does not answer. It also checks every output's type before registering the first, and refuses a capability whose output it cannot store before submitting.
+
+- **A release takes back what was registered.** The worker registers outputs before attaching them, so a delivery that failed half way could leave one live in the library while the whole hold was released. `creative_end_locked` (0036's body plus one hunk) now soft-deletes, in the same transaction as the release, every generated row of a credit-paid job that ends without completing (worker failure, `delivery_failed`, stale sweeps, expiry, model switch, region refusals). The purge worker removes their files as for any member delete. A worker can still be mid-store when the job ends, so a BEFORE INSERT trigger on `media_assets` (`media_assets_ended_job_guard`) locks the named job FOR SHARE and inserts a `generated` row of a credit-paid job that already ended without completing as already deleted (inserted rather than refused, so the purge worker removes the files `store_generated` already moved into place). Film jobs (payer `film`) and every other source are untouched.
+- **Unchanged.** Describe and captions results, film takes (payer `film`), what every failure path releases, region-edit pricing (0126) and rows already terminal. Previously completed jobs are not recalculated.
+- **A member's delete.** A result a member deletes after it reached the library and before settlement is still charged: it was delivered and could be downloaded. Only a result that never reached the library is released.
+- **Studio.** `delivery_failed` and `library_unavailable` read as the existing "something went wrong on our side" reason, with the credits shown as returned.
+- **Numbering.** 0268, assigned at integration (first drafted as 0242). The numbering tests of 0127, 0131 and 0133 list it as reviewed.
+- **Verify.** The read-only query at the end of the file: `finish_creative_job` md5 `d807fb8aaf183577fa02c0b2f6c9c22d` executable by `service_role` only, `creative_end_locked` md5 `4345b3ee2c9a01e0ae5f016783b2113a` executable by no API role, both security definer with `search_path = public, pg_temp`; the trigger `media_assets_ended_job_guard` is enabled (function md5 `c5d4b62ce763282565afec8565c550e7`).
+- **Rollback.** [rollback_0268](sql/rollback_0268_creative_delivery_settlement.sql) puts 0126's `finish_creative_job` (md5 `6af709d6345f32e8eef6e9dd64d04c44`) and 0036's `creative_end_locked` (md5 `a22314d13f14437a65b70401364a1bbc`) back byte for byte and drops the trigger and its function. Rows already soft-deleted stay deleted. Run it before rolling back or replaying 0126. Afterwards an older worker that reports success without a library copy is charged again, so run it only with this commit's worker or with the creative worker stopped.
+
+## 0271 — Database MFA for the platform-admin money and price writes
+
+- **Why.** With 0107's database gate on, the owner functions refused a password-only (`aal1`) administrator, but the older
+  writers the browser still reaches through PostgREST asked only `is_platform_admin()` (BR-S-026). Breach showed the same token,
+  gate on, minting credits and API balance, repricing the platform and the public API, repointing a model at a cheaper credit
+  unit, raising a plan's monthly credits and the invite reward. The root cause was a gate checked per object.
+- **Change.** `grant_credits` (0020), `api_adjust_balance` (0031) and `set_friend_invite_settings` (0092) keep their bodies
+  with one added check after the role check: a signed-in administrator is refused `mfa_required` (SQLSTATE 42501, the remedy
+  in HINT) unless `admin_aal_ok()`. The trusted path (service key, SQL editor) never asks for the first two; the third was
+  never callable by either. Twenty RESTRICTIVE policies for `authenticated`, `<table>_<command>_mfa`, one per write command
+  the admin policy allows (never `for all`, which would gate reads): `credit_prices` insert/update/delete, `api_prices` update,
+  `model_registry` update (availability included: putting a model on sale is a sale decision), `plans`, `plan_entitlements`,
+  `entitlement_keys`, `credit_lot_policies` insert/update/delete, `provider_billing_settings` insert/update,
+  `provider_topups` insert. The permissive admin policies still decide who; these add how fresh the second factor must be.
+  The owner functions, workers and the service key bypass row-level security and are unaffected. Reads are untouched.
+- **Not gated, named.** An administrator's spend in a credits-exempt workspace, the owner AI's caps and model
+  (`ai_chat_set_*`, 0199) and the comment inbox quota (`set_inbox_org_share`, `set_inbox_quota_ceiling`), each recorded in
+  LEDGER BR-S-026 and in the catalog test's exemptions with its reason.
+- **Dormant until the gate is on.** With `admin_aal2_required` false (the default until `enable_admin_mfa()`) nothing changes.
+  0107's lockout rules are kept: an account with no verified factor is never refused, and the break-glass
+  (`update public.owner_security_settings set admin_aal2_required = false;` in the SQL editor) is not gated.
+- **The Command Center.** A refused grant, price save or delete, invite setting, provider billing setting, top-up or model
+  availability change says "enter your authenticator code" when the gate is the reason (the routes and the price editor ask
+  `admin_aal_ok()`, since row-level security says only "not allowed", and a refused update or delete says nothing at all). The
+  grant and price sheets offer "Sign in again", which comes back to the same list. A price delete that matched no row because
+  the price was already gone says so and reloads the list; one whose row count did not come back says it could not confirm it.
+- **Applied by the Supabase integration** when the file is merged, as one implicit transaction; nobody runs it by hand, and
+  it carries no `begin`/`commit` of its own. It needs 0012, 0018, 0020, 0031, 0034, 0035, 0092 and 0107. Its guard runs first
+  and refuses, changing nothing, when a function is neither its owner file's body nor 0271's (drift guard), when an object is
+  missing, or when a permissive admin write policy is missing; everything after the guard is idempotent. It checks its own end
+  state, and its read-only Verify query reads true on every column.
+- **Rollback.** [rollback_0271](sql/rollback_0271_legacy_finance_mfa.sql) puts the three bodies back and drops the twenty
+  policies, with the same drift guard and an end-state check. Run it before `rollback_0107_owner_safety.sql`: while 0271's
+  policies use `admin_aal_ok()`, 0107's rollback fails at that drop and commits nothing.
+- **Tests.** `tests/security/test_sec_owner_safety.py` (every gated write at aal1, stale and fresh aal2 and with the gate off;
+  a non-administrator's unchanged answer; the trusted paths; the HINT; reads; replay, drift and preflight refusals, the Verify
+  block, the rollback order; the catalog test `test_every_platform_admin_only_finance_write_asks_the_second_factor`),
+  `tests/security/test_sec_finance_mfa_0271_breach.py`, `command-center/tests/owner-grant-and-prices.test.tsx`,
+  `command-center/tests/database-mfa-routes.test.ts`.
+
+## Film Studio: a film the assembly cannot render is refused at the quote (0269)
+
+- **Why.** 0166 lets a film save up to 1200 s of scenes and a master resolution of 480p, 2k or 4k, but the renderer
+  (`modules/film_timeline.py`) makes only 16:9, 9:16 or 1:1 at 720p, 768p or 1080p, and at most 600 s (`MAX_FILM_S`, the
+  longest assembly measured). Such a film was quoted, held, and its takes were sent and captured before `build_cut` refused it.
+- **film_price.** One marked hunk in 0264's body (0239's assembly line, which 0264 kept), in front of the assembly line: `film_output_format` for an unsupported
+  master format; `film_too_long` for more than 600 s of scenes on a draft (600 is priced, 601 is not); and
+  `film_too_long_to_finish` on a paused film, whose scenes cannot change once takes exist, so its remedy is to archive it (the
+  takes made stay in the library). The line is unpriced, so the quote has no total and no quote ID (never 0). `quote_film`,
+  `start_film`, `film_resume_price` and the resume start all price through `film_price`, and both starts price again before
+  `reserve_credits`, so a quote stored before 0269 cannot reserve anything. Per-clip resolution is not asked: a take's own size
+  is scaled into the master frame.
+- **save_film.** One marked hunk in 0166's body: a paused film accepts a patch whose only key is `resolution` (editors and up,
+  as any save). Without it, a paused 2k film could neither resume nor be fixed. The save bumps the version, so an older resume
+  quote is refused and the next one prices the new resolution. Nothing else of a paused film changes.
+- **Worker.** For a segment queued before 0269, `FilmOrchestrator` asks the same two questions before any new take: it sends no
+  new take, still polls a take a provider already accepted, and settles the segment with the reason. Credits held for takes never
+  sent are released; a take the provider already made is captured under the usual rules (it stays usable once the film is fixed).
+- **Dashboard.** Nothing longer than 600 s is offered: the new-project and project lengths stop at 10 minutes (a saved 15 or
+  20 minute target stays selectable as itself), the timeline reads the total against 10:00 and warns past it without blocking a
+  save, and the Brain never plans more than 600 s (`lib/filmRenderLimit.ts`, pinned to the Python by
+  `tests/test_film_output_preflight_migration.py`). The project settings show the saved output resolution (an unsupported value
+  stays visible and is marked, with what to choose instead) and offer 720p, 768p and 1080p; a paused film keeps that one field
+  open. Both start keys (the Brain's Create and the timeline's Assemble) say each refusal with the same sentence in en, ru and uz,
+  with the scenes' total for `film_too_long` and a link to the project.
+- **Not covered.** A start refused here has already counted against the hourly start limit (`film_take_rate` runs before
+  `film_price` in `start_film`); moving the check into `film_precheck` would patch two more bodies. **Owner follow-up:**
+  `film_limits().max_film_seconds` and `films_format_check` still allow 1200 s and 480p/2k/4k, for the rows that already exist;
+  narrowing them is a later, separate migration once those rows are dealt with.
+- **Requires** 0264 and 0166; its drift guard accepts only 0264's `film_price` (md5 `0a290ff6…`) or its own (`85ff1a88…`), and
+  0166's `save_film` (`f1352391…`) or its own (`ca498dd7…`). Its last block asserts both bodies, SECURITY DEFINER, the pinned
+  search_path and the grants (no API role on `film_price`; `authenticated` only on `save_film`).
+- **Applied** by the Supabase integration once merged, as one implicit transaction (the file has no BEGIN/COMMIT): the drift
+  guard runs first, and everything after it is idempotent. Nothing is applied by hand.
+- **Undo** (owner-run, never automatic). `docs/sql/rollback_0269_film_output_preflight.sql` puts 0264's film_price and 0166's save_film back byte for byte and checks the same end state;
+  run it before rolling back or replaying 0264 or 0166.
+- **Tests.** `tests/test_film_output_preflight_migration.py`, `tests/test_film_orchestrator.py` (`Stops`),
+  `tests/security/test_sec_film_output_preflight_0269.py`, `tests/security/test_sec_film_output_preflight_0269_breach.py`,
+  `command-center/tests/film-output-resolution.test.tsx`, `film-create-button.test.tsx`, `studio-timeline-ui.test.tsx`.
+
+## 0270 — A job names the exact primary video its run made (BR-LIVE-05)
+
+`0270_render_job_primary_video.sql` needs 0003, 0016 and 0189. It refuses to apply over a `render_job_video_id` body that is
+neither 0189's nor its own.
+
+- **Why.** 0189 resolved a job's video by channel and topic slug. A slug names a topic, not a run: a second job of the same topic
+  named the first job's upload, and a run's own Short could be named instead of its long video (`api_get_job`, `oauth_get_job`,
+  MCP `get_job_status`).
+- **Change.** Two columns on `render_jobs`: `result_video_id` (the upload id, or the held row's `run-` id) and `result_held_at`
+  (the held row's exact `held_at`, held ids only). The queue worker writes them once, in the same update that marks the job
+  succeeded; a trigger refuses every other write, including any from a browser. `render_job_video_id` now answers only that exact
+  row, in the job's own channel, long format, no parent; an upload only when the row is an upload, a hold only at that `held_at`.
+- **What reads null.** A job still running or failed; a job finished before 0270 (slug only); an upload the mirror has not
+  written yet (the id appears once it does); a held row that was held again or promoted since (it is no longer this run's cut).
+- **Not changed.** Who may see a job or a video, every price, hold and capture, every publish and privacy rule.
+- **Rollout.** The Supabase integration applies 0270 on merge (one implicit transaction, nothing by hand), about a minute before
+  the worker deploy the same merge starts. A worker ahead of it still finishes its jobs: when the update with the
+  result columns is refused, it finishes the job without them (no video id). The SQL can stay if the worker is rolled back.
+- **Undo.** `docs/sql/rollback_0270_render_job_primary_video.sql` (owner-applied): 0189's `render_job_video_id` back verbatim and
+  the write guard dropped; both columns and their values stay.
+- **Order.** Roll back 0270 before 0189, never the other way round: 0189's own drift check accepts only its own
+  `render_job_video_id` body, so 0189 cannot be replayed (or rolled back cleanly) over 0270. Re-apply 0270 after any replay of 0189.
+## A failure never costs a Nightshift AI turn, and says why (0275, provisional)
+
+0275 (`0275_ai_chat_failure_forgiveness.sql`) applies the owner's standing rule: a failure on our side or the vendor's never costs
+the user. Measured read-only before the file: one of five `ai_chat_calls` rows ended `vendor_error` with no output and took the
+person's turn; 0199's `ai_chat_used` forgave only `not_sent`, `not_configured`, `vendor_refused` and `refused`, and the Free trial and
+the person's own daily count forgave nothing. Nothing stored why a call failed. Vendors do not bill an errored or blocked request
+either ([billing FAQ](https://aistudio.google.com/docs/billing)).
+
+- **One predicate**, `ai_chat_call_charged(outcome, tokens_out, created_at)` (stable, internal). Not charged, and nothing else:
+  `not_configured`; `vendor_error` with `coalesce(tokens_out, 0) = 0`; `pending` older than 600 s (an orphan of a crashed or killed
+  request). `not_sent`, `refused` and `vendor_refused` stay charged to the person and on the Free trial (a refusal is a vendor call
+  that was made; a `not_sent` finished by hand stores a message), so a legitimate `not_sent` counts against the person's daily limit,
+  as under 0232. 600 s is twice the turn and film routes' `maxDuration` of 300 s, since the self-hosted server does not enforce it. The
+  clock is the database's `now()` against the column default `created_at`; nothing a caller sends shortens it. The predicate is
+  computed, never stored: a late finish is judged again by its outcome.
+- **Where it counts**: `ai_chat_used` (which keeps 0199's workspace exemption of `not_sent`, `not_configured`, `vendor_refused` and
+  `refused`), `ai_chat_trial_left` (the predicate alone), the person's charged and held counts in `ai_chat_reserve_turn`, `user_left`
+  in `ai_chat_plan_begin`, the person's charged count in `ai_chat_film_plan_begin`. The platform's `global_daily` still counts every
+  row.
+- **A ceiling on what is forgiven**: `ai_chat_ceiling_by(user)` (internal, `user_id` only: every conversation, workspace and
+  channel), the person's forgiven calls plus their calls still pending, at or over `per_user_daily` refuses the turn
+  `chat_model_failing` (NS503, `failed=F in_flight=P limit=M until=T`, T the moment the oldest counted row is 24 hours old, UTC).
+  Without it a member could reserve and finish their own calls by RPC without end and use up the platform's limit; without the
+  pending ones they could hold many in flight under it and fail them all (Breach BR-M1-01). `ai_chat_plan_begin` (before the lease)
+  and `ai_chat_film_plan_begin` (under the person's lock, before any turn is reserved) refuse the same way.
+  `ai_chat_forgiven_by(user)` (internal) is what is taken off the person's charged count.
+- **Why it failed**: `ai_chat_calls.error_code`, a closed set (`vendor_auth`, `vendor_quota`, `vendor_rate_limited`,
+  `vendor_unavailable`, `timeout`, `model_not_found`, `vendor_region`, `vendor_error`, `fake_vendor_unflagged`) allowed only on a
+  `vendor_error` row. `ai_chat_call_failure(call, code)` (authenticated) sets it once, on the caller's own call, after the finish and
+  within 15 minutes of it; it refuses `call_not_found`, `call_not_failed`, `call_already_labeled`, `call_label_expired` and
+  `invalid_params`, and answers the database's `charged` verdict. `ai_chat_finish_turn` is not touched.
+- **The research lookup** (`brain_private.ai_chat_research_attempt`, 0261's body): adds `reason` (the code, `interrupted` for an
+  orphan, else the outcome) and `charged`; an orphaned pending call reads `unanswered`, never `pending` for good. The public wrapper
+  and its grants are 0261's.
+- **Six bodies replaced**, each the earlier one verbatim plus inserted lines that open with a `-- 0275` comment (md5 guard: the
+  earlier body or 0275's own): `ai_chat_used` fe5ef9dd… -> f1c1d2f8…, `ai_chat_trial_left` ec3fc5ff… -> ec404312…,
+  `ai_chat_reserve_turn` 3a54f4b6… (0232) -> 2e8a8d37…, `ai_chat_plan_begin` 2002d73e… (0226) -> 6627c878…,
+  `ai_chat_film_plan_begin` 74360697… (0232) -> 6b62ef5c…, `brain_private.ai_chat_research_attempt` 718cb9c9… (0261) -> dd954848….
+- **The app**: the turn route, the plan step and the film route label a `vendor_error` call right after finishing it, and log a
+  failed label by its refusal word only (the turn goes on: the forgiveness does not depend on the code). The turn route answers
+  `model_failed` with the code as `reason`, the database's `charged`, and the quota re-read from `ai_chat_quota` after the finish.
+  Before 0275 the function is missing (PGRST202 / 42883): the call is still finished `vendor_error`, `charged` is null, and nothing
+  claims the turn was free. The panel words each code by its remedy (en / ru / uz): try again in a minute, a setup problem on our
+  side (no Retry), interrupted, or a refused request (no Retry); "this didn't use a turn" only when the database said so.
+- **Labels are the member's own word.** `ai_chat_call_failure` is callable by the call's own person, so a member can label their own
+  failed call with any code of the set by RPC. It decides nothing about charging; it skews only the owner's reading of why calls
+  failed (the owner's metrics), never what anyone is charged.
+- **No backslash** in the file or its rollback (`ai_chat_reserve_turn` goes through EXECUTE with the `<0275:backslash>` token).
+- **Publishing, prices and credits**: untouched (CLAUDE.md rules 2 and 3).
+- **Replay.** The file replays onto itself. Re-running 0261 applies silently and puts its research body back (apply 0275 again).
+  Re-running 0226 or 0232 fails loudly: take 0275 out with its rollback first. Re-running 0199 silently reverts
+  `ai_chat_reserve_turn`, `ai_chat_start` and `ai_chat_quota` (and the bodies 0275 replaced) to 0199's: no migration or rollback
+  restores them, 0275 then refuses and so does its rollback. Recovery is by hand, from each function's latest file (Breach BR-M1-02). The lab's `take_off_0232` takes 0275 off first and
+  `put_back_0232` puts it back (`tests/security/test_sec_brain_m1_0275.py`).
+- **Requires** 0199, 0211, 0226, 0232 and 0261.
+- **Undo.** [`docs/sql/rollback_0275_ai_chat_failure_forgiveness.sql`](sql/rollback_0275_ai_chat_failure_forgiveness.sql)
+  (owner-applied): the six earlier bodies back verbatim with their grants; the four functions, the constraint and the
+  `error_code` column dropped (the recorded codes go with it; outcomes, tokens and times stay).
+
+## 0289 — the spend controls ask the second factor (BR-1286-03's spend-control part, BR-1289-04)
+
+[0289](../supabase/migrations/0289_spend_controls_second_factor.sql). With `owner_security_settings.admin_aal2_required` on, a
+platform owner or admin session that proved only a password (aal1), or whose code is older than `recent_mfa_minutes`, still
+changed what the platform may spend: Nightshift AI's model and limits, a plan's daily cap and the pilot list (0199's
+`ai_chat_set_model`, `ai_chat_set_limits`, `ai_chat_set_plan_cap`, `ai_chat_set_pilot`), and the comment inbox's daily YouTube
+quota ceiling and one workspace's share of it (0081's `set_inbox_quota_ceiling`, 0090's `set_inbox_org_share`).
+
+- **What changes.** Each of the six keeps its first refusal word for word (a non-admin still gets 42501 and learns nothing
+  about the gate) and right after it gets 0182's three lines:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. None of them admitted the service
+  key or a call with no JWT, and none is widened to one. Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp`
+  and execute for `authenticated` only are unchanged.
+- **What it does not cover.** The money and catalogue writes of BR-1286-03 and BR-1289-01/-05 (`grant_credits`,
+  `api_adjust_balance`, `set_friend_invite_settings`, and the write policies of `credit_prices`, `api_prices`,
+  `model_registry`, `provider_billing_settings`, `provider_topups`, `plans`, `plan_entitlements`, `entitlement_keys`,
+  `credit_lot_policies`) are 0271 (#1015, `0271_legacy_finance_mfa.sql`), which merges first. The operator channel's
+  credential and the OAuth routes (`store_operator_channel_token`, `revoke_channel_token`, `set_channel_credential`; BR-1289-08, -02,
+  -07, -03, -06) are 0292, a later PR.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone; so does an owner or admin
+  with no verified factor (0107's lockout rule). Nothing changes for them.
+- **Live bodies.** Each is defined once in the chain (0199, 0081, 0090); the md5s (prosrc, white space folded) were read live
+  on 2026-12-05 and equal the files. The guard accepts those or 0289's own and refuses anything else by name.
+- **Apply note (statement by statement).** The Supabase integration applies a merged file statement by statement with no
+  wrapping transaction. Every check (the helpers exist; each body's md5; each function owned by `postgres`, SECURITY DEFINER,
+  with its exact `search_path` setting, since `create or replace` keeps what it finds) is in the first DO block and raises
+  before anything changes; the lab runs the file that way with a drifted body, an invoker function, a changed search_path and
+  a changed owner, and finds nothing changed. What follows is `create or replace`, `revoke` / `grant` as the source files set
+  them, and the end-state check, none of which can fail once the guard passed. No BEGIN/COMMIT, no backslash. Idempotent.
+- **Names and helpers (BR-1289-09).** Block 0, the end state and the rollback's guard also refuse any other overload of
+  the six names (PostgREST picks an overload by parameter names), and pin `admin_aal_ok()`, `is_platform_admin()` and
+  `owner_analytics_is_owner()`: owner `postgres`, SECURITY DEFINER, proconfig and body md5 as read live on 2026-12-05.
+- **The app.** Nothing in the Command Center, the worker or the MCP server calls these six today, so no screen changes.
+- **Undo.** [`docs/sql/rollback_0289_spend_controls_second_factor.sql`](sql/rollback_0289_spend_controls_second_factor.sql)
+  (owner-applied, one DO block): checks every body first, takes 0289's marked lines back out of each body read with
+  `pg_get_functiondef`, and asserts the original md5s, owner, setting and grants before it ends.
+- Lab: `tests/security/test_sec_owner_writes_aal_0289.py`, `tests/security/test_sec_breach_owner_writes_aal_0289.py`. Unit:
+  `tests/test_spend_controls_second_factor_migration.py`.
+
+## 0287 — Film Studio switch asked again when a take is sent
+
+Apply [0287](../supabase/migrations/0287_film_switch_at_submit.sql) after 0124, 0171 and 0198, and **after 0273 and 0285 when
+those are applied** (number order; it is on hold with that queue). The file has no `begin`/`commit` (Atlas's rule for every
+migration): its guard (the prerequisites) runs first and everything after it is idempotent, so applying it twice is a no-op.
+The SQL editor runs the pasted file as one transaction.
+
+- **What changes, live on apply.** `advance_creative_job(job, worker, 'submitting')` refuses a Film Studio take's job
+  (`creative_jobs.film_take_id` set) that is this worker's, running and not yet sent, while `film_studio_on_for(org)` is false
+  (the platform's or the organization's switch). The word is `film_take_job`'s own: `film_studio_disabled`, NS409, "Film Studio is
+  switched off: no new take is sent". The call writes nothing, so the job stays unsent. The worker shipped with this PR reads the
+  word and ends the take at once with `film_studio_off` (charged 0, its retry never begun, the segment settles `film_studio_off`
+  and the rest of the hold is returned), as it does for `film_take_job`'s refusal. A worker deployed before this PR reads the
+  refusal as the database out of reach and leaves the claim; the next claim's `film_take_job` then ends the take the same way.
+  Nothing is sent either way, so the migration may be applied before or after the worker is deployed. Ledger BR-0198-01.
+- **What does not change.** Every job without `film_take_id` (Studio, API, workflows, connected apps) is advanced as before. A
+  film job whose submit already began, or whose task id is stored, is polled and settled as before (0198, #1013).
+- **How.** Two marked hunks. The first (`-- 0287 film studio switch at submit {` ... `-- } 0287`) is inserted right after
+  0124's model switch gate, found by that gate's last four lines, so a switched-off film is refused before anything else is
+  asked. The second (`-- 0287 lock recheck {` ... `-- } 0287 lock recheck`) asks the switch again under the job's row lock,
+  right before 0124 marks the job sent (found by that update's three lines): a switch committed while the call waited on the
+  lock is seen (Breach on #1286, ledger BR-0287-01). If an anchor is not found exactly once, the file stops and says to compare
+  the live body with `0124_model_switch.sql`. A hunk is placed only when its opening marker is absent; present and intact (byte
+  for byte) it is skipped (a body with only the first draft's hunk gets the second); present but altered, the file refuses,
+  names `advance_creative_job` and changes nothing. The end state checks each hunk is there once, in its place.
+- **With 0273.** 0273 puts its hunk before the job lock line, which this file does not touch, and this file's anchor is 0124's
+  gate, which 0273 does not touch. Either order applies; this hunk comes first in the body, so a switched-off film is refused
+  before the vendor balance gate is asked. 0273's rollback still takes its own hunk out cleanly with this one in place.
+- **Verify.** Run the block at the end of the file (every column true). Its second query lists film jobs that are running, not
+  sent, in organizations that are switched off now: each would be refused at 'submitting'.
+- **Undo.** `docs/sql/rollback_0287_film_switch_at_submit.sql` (owner-applied; no `begin`/`commit`, guard first, idempotent: run
+  twice it changes nothing) takes out each hunk that is there intact, byte for byte as 0287 wrote it, and gives back the body
+  0287 patched byte for byte (0124's, with 0273's hunk where applied). If a 0287 marker is there but its hunk is altered or
+  doubled, it refuses, names the function and changes nothing. Run it before replaying or rolling back 0124 (0124 refuses any other `advance_creative_job`).
+- **Lab.** `tests/security/test_sec_film_studio_off_lab.py::test_switch_off_after_the_worker_asked_and_before_submitting_sends_nothing_to_the_vendor`
+  (failing first on main: the key frame reached the vendor) and `tests/security/test_sec_film_switch_at_submit_0287.py` (the
+  refusal and its word, nothing written, another worker, a job already sent, the platform switch, replay, rollback byte for
+  byte with and without 0273's hunk in either order, a drifted body refused) and
+  `tests/security/test_sec_breach_0287_film_switch_races.py` (Breach: the switch going off while 'submitting' waits on the job
+  lock, concurrent 'submitting', no settings row, members, and the real 0273 when its file is reachable).
+- **Requires** 0036, 0124, 0171 and 0198.
+
+## The quote refuses what the worker would refuse before the vendor call (0272)
+
+0272 (`0272_param_parity.sql`, stream S9) is **live on apply**. It writes no row, grants nothing and prices nothing differently. It
+refuses more requests at the quote, before anything is held, and it picks a Film clip length the clip model really makes.
+
+- **What it does.** It changes two functions by text, at named anchors. The file opens no transaction of its own: the Supabase
+  GitHub integration applies it on merge as ONE implicit transaction with its version row (supabase/cli#6224), so a failed end
+  state undoes every hunk and no version row is written. The guard runs first, and each hunk skips itself when already present, so
+  a rerun completes. Nobody applies it by hand; the rollback (`docs/sql/rollback_0272_param_parity.sql`) is owner-applied and keeps
+  its own `begin` / `commit`.
+  - `creative_price`: one marked hunk before 0155's shape check. It reads six registry fields from the model's synced `spec`:
+    - `aspect_ratios_by_capability.<cap> = []` (an explicit empty list: the clip keeps the picture's own shape) refuses any shape;
+    - `limits.durations_s_by_capability` and `limits.durations_s_by_resolution` refuse a length the model does not make for that
+      tool, or at that resolution (none named = `default_resolution`, the one the job is stored with);
+    - `inputs.end_frame_required` refuses an i2v without `end_asset_id`;
+    - `inputs.voice_required` refuses a job without a voice of the account (20 letters and digits);
+    - blank words, the worker's own test (`modules/model_registry.is_blank`: white space and zero-width characters only), refuse
+      with `prompt_required` where the model lists the tool in `inputs.prompt_required`, else with `invalid_params` ("prompt is
+      required: …") whenever a prompt is sent, and with "region N: words are required" for each region of a region edit. Before
+      0272 the database tested blank with `btrim()`, which removes U+0020 only (Breach BR-0272-01).
+    - a rule field present with the wrong JSON type refuses as `model_not_sellable` ("its registry row is malformed"): it is never
+      read as "no rule". The worker raises on the same row (`MalformedRegistryRow`).
+    Every other refusal answers `invalid_params`. The web route answers `prompt_required` 422, as it already did for minimax-h3;
+    the API and MCP answer `invalid_params` with the detail; Film shows it on the scene's line.
+  - `film_price`: three marked hunks on 0269's body (0264's, with its three hunks for a scene's sound and lines, plus 0269's assembly hunk). They compose:
+    a dialogue scene's clip is priced through the same length choice; only its prompt differs (0264).
+    - The clip length is picked from what the clip model makes for an animated picture at the clip's resolution (the clip's, else
+      the film's, else the model's default): `limits.durations_s_by_capability.i2v`, else `durations_s`, narrowed by
+      `limits.durations_s_by_resolution`. Before, it was picked from the flat list, and a Luma scene's 10 s line was then refused
+      as a bare `invalid_params`. Now a scene that cannot fit is `scene_too_long_for_model`, whose detail names the fix (more shots).
+    - A spoken scene (0264's `dialogue`, always one shot) that cannot fit is `dialogue_too_long_for_model` instead: "more shots" is
+      no fix for it, so its detail and its en/ru/uz sentence name the two that work (fewer seconds, or a clip model that makes
+      longer clips at this resolution). 0272's narrower lengths (Luma i2v, LTX Fast at 4k) made this reachable. The Start dialog
+      offers `fix_and_requote` for it (`START_REMEDIES`).
+    - A narration whose voice model needs a voice of the account, without one, is `voice_not_set` (en/ru/uz copy already there).
+  A spec without these fields is quoted exactly as before. `creative_params_problem` is not touched.
+- **Why.** docs/studio/S9_PARAM_PARITY.md measured requests that the quote accepted and the worker then refused (`bad_request`,
+  charged 0) after the person pressed Create; two were live failures on minimax-h3. Each was a rule an adapter applied in code that
+  the registry did not state. The registry now states each one, and the worker (`ModelEntry.problems`), the quote, Film and the
+  Studio form read the same field (the form and the Brain through `lib/creative/clip-lengths.ts` `durationsFor`).
+- **Order (enforced).** Apply after 0228, 0265 and 0269 (on 0264). 0259 and 0260 may be on or off: they patch `creative_params_problem`, which 0272
+  does not read. Then run the registry `--sync` (`python tools/probe_models.py --sync`). The guard reads 0248's fold (comments
+  stripped, then white space folded), requires both functions to be owned by `postgres` (BR-0243-02), and accepts only:
+
+  | Function | Base | Before | After |
+  | :-- | :-- | :-- | :-- |
+  | `creative_price` | A: 0228 (live on 2026-12-04; raw `aee9d80290ab44eeda846912307c6c0b`) | `1a684c0853ea1851223265336c09cc85` | `14dc7b4af8b57e8f7966c41bab81bcab` |
+  | `creative_price` | B: 0228 + 0265 (main's chain) | `41f905d22c0af2b950ad856f8d8d4a7e` | `8ee9d2a9e5bbaf3a38f80a887fbb5a87` |
+  | `film_price` | 0269, on 0264 (raw `7ea1a432cd48729599e76cc54d72ede9`; white-space fold `85ff1a8832b36d0beee2672c4a7c2229`) | `a790409533c05c7f2f33141d9e94982c` | `19ced4701e60e13d3bd0b259d1958e3a` (raw `7b537f35177709b01ea456e62ec19519`; white-space fold `7545c8aece30471115e7657bd857fbd7`) |
+
+  Its own result on a replay changes nothing. On any other body, or another owner, it refuses and prints the md5 or the owner.
+  **Live order: 0265, then 0272** (base B). 0265's own guard reads 0228's exact body, so it never goes on after 0272. 0277 replaces
+  `film_check_model` only. `film_price`'s only base is 0269's (0264's plus 0269's assembly hunk, live); 0264's alone is refused. On base B the white-space fold the lab reads is
+  `8d0957652bcf8df30fdbb2b7cb81b271` before (raw `f26188fd4071cc9a8991a1160a505706`) and `3557bf00a17b7a52d5bd31da611ef9e9` after
+  (raw `2fd93517ff0e9b03cd2f1a7807c912dc`).
+- **Sync and migration, in either order.** Neither order is a silent fallback or a charged failure:
+  - **Sync first, 0272 later.** The Studio form reads the new fields at once (`sellable_models` projects `inputs` and `limits` whole),
+    and so do the Brain's film planner and the Models page. The form stops offering a Luma picture animation longer than 5 s and
+    LTX Fast's 12 to 20 s at 1440p and 4k; it asks for Pikaframes' last picture and for words on LTX before it shows a price.
+    wan-2.7 is no longer offered for image-to-video: its row loses `i2v`, so the quote answers `model_not_sellable` for it. Until
+    0272 is applied, a request that does not come through the form (MCP, `/v1/creative`, Film, a workflow) is quoted as today; the
+    worker refuses it before the vendor call with nothing charged, and the hold is released. That is today's behaviour.
+  - **0272 first, sync later.** The hunks find none of the fields, so every quote is what it was, except that white-space words are
+    refused at once (they need no field). Once the sync runs, the quote refuses each case before the hold.
+- **Rollback.** `docs/sql/rollback_0272_param_parity.sql` (owner-applied, one transaction, backslash-free). Each function is undone
+  on its own, only from 0272's body owned by postgres: it removes exactly the text 0272 changed and checks that what remains is the
+  base (A, B, or 0269's `film_price`). A body that is not 0272's is left alone with a notice; another owner is refused. After it,
+  the quote is 0228's (or 0265's) again: the cases above are quoted and held, then refused by the worker with nothing charged.
+- **Without the rollback.** The hunks stay. They refuse only what the synced `spec` states, plus white-space words. A sync of a
+  registry without these fields makes the field rules inert.
+- **Lab.**
+  - `tests/security/test_sec_param_parity.py` holds the quote and the worker to each other across the whole registry (3892 cases
+    on 2026-12-04), with the worker measured up to its HTTP transport (the session is stubbed, so an adapter's own submit checks
+    count). It also covers apply, replay, drift, owner, a failed end state, base B (main's chain, 0265 in it) and
+    base A (0265 taken off with its own rollback), and the rollback on each, byte for byte.
+  - `tests/security/test_sec_breach_0272_param_parity.py` (Breach) and `tests/security/test_sec_param_parity_film.py` (Film).
+  - `sec_db.take_off_0272` and `put_back_0272` run inside the 0228 / 0265 chain and the 0239 / 0264 chain: `take_off_0265` and
+    `take_off_0264` and `take_off_0269` (so `take_off_0228` and `take_off_0239`) take 0272 off first, `rollback_0265_body` and
+    `rollback_0264_if_on` start with its rollback, and `put_back_0265` and `put_back_0269` (which `put_back_0264` ends with) put it
+    back once both bases are on. 0272 is last in `ON_0156`, `ON_0139` and `ON_0124`.
+  - Static: `tests/test_param_parity_migration.py` rebuilds 0228's `creative_price` and 0269's `film_price` (0264's plus 0269's hunk) from their own files,
+    applies the hunks and checks every md5. `tests/test_param_parity_registry.py` pins the worker's reading.
+- **Verify** (the SQL editor): the query at the end of the file. Every column should read true.

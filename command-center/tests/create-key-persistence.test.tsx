@@ -298,6 +298,18 @@ describe("sign-out clears the entries", () => {
     expect(signOutMock).toHaveBeenCalled();
   });
 
+  it("useSignOut with a return path signs out, then sends sign-in back there (the stale second factor's way out)", async () => {
+    let out: () => Promise<void> = async () => {};
+    function Grab() {
+      out = useSignOut(() => "/acme/credits?tab=prices#credit-prices");
+      return null;
+    }
+    render(<Grab />);
+    await out();
+    expect(signOutMock).toHaveBeenCalled();
+    expect(nav.push).toHaveBeenCalledWith(`/login?next=${encodeURIComponent("/acme/credits?tab=prices#credit-prices")}`);
+  });
+
   it("useSignOut clears them even when the server sign-out fails, and still signs this browser out (scope local)", async () => {
     seed();
     signOutImpl = () => Promise.reject(new Error("offline"));

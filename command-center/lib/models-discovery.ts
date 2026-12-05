@@ -17,6 +17,7 @@
  *    so a model can also need a probe or be unavailable, with the reasons.
  */
 
+import { secondsByKey, type ModelLengths } from "@/lib/creative/clip-lengths";
 import { MODEL_ID_RE } from "@/lib/models-admin";
 
 // ── tasks ───────────────────────────────────────────────────────────────────
@@ -262,6 +263,9 @@ export interface DiscoverySpec {
   resolutions: string[];
   defaultResolution: string | null;
   durationsS: number[];
+  /** 0272: the lengths per tool and per resolution (limits.durations_s_by_*), narrowing durationsS. Read with durationsFor. */
+  durationsByCapability: Partial<Record<string, number[]>>;
+  durationsByResolution: Partial<Record<string, number[]>>;
   audioOut: boolean;
   upscaleFactors: number[];
   upscaleTargets: string[];
@@ -392,6 +396,8 @@ export function discoverySpec(raw: unknown): DiscoverySpec {
     resolutions: strings(v.resolutions),
     defaultResolution: str(v.default_resolution),
     durationsS: Array.isArray(v.durations_s) ? v.durations_s.filter((d): d is number => posInt(d) !== null) : [],
+    durationsByCapability: secondsByKey(limits.durations_s_by_capability),
+    durationsByResolution: secondsByKey(limits.durations_s_by_resolution),
     audioOut: v.audio_out === true,
     upscaleFactors: Array.isArray(v.upscale_factors) ? v.upscale_factors.filter((f): f is number => posInt(f) !== null) : [],
     upscaleTargets: strings(v.upscale_targets),
@@ -842,6 +848,12 @@ export const PROMPT_CAP = 4000;
 /** The longest words a person may send this model: the shorter of its own limit and the database's. */
 export function promptLimit(spec: Pick<DiscoverySpec, "maxPromptChars">): number {
   return spec.maxPromptChars ? Math.min(spec.maxPromptChars, PROMPT_CAP) : PROMPT_CAP;
+}
+
+/** A discovery spec's clip lengths, for durationsFor (lib/creative/clip-lengths). */
+export function lengthsOf(spec: Pick<DiscoverySpec, "durationsS" | "durationsByCapability" | "durationsByResolution" | "defaultResolution">): ModelLengths {
+  return { durations: spec.durationsS, durationsByCapability: spec.durationsByCapability, durationsByResolution: spec.durationsByResolution,
+           defaultResolution: spec.defaultResolution };
 }
 
 /** The longest clip the registry lists, in seconds; null = none listed. */

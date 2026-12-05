@@ -22,17 +22,23 @@ What each job does is ``modules/creative_worker.py``. This file wires it up:
   capability layer). Without it the worker claims NOTHING — a job it cannot
   run must not be claimed and failed — and only returns the holds of jobs
   nobody picked up in time (``expire_creative_jobs``);
-* outputs are written under ``NIGHTSHIFT_CREATIVE_DIR/<job id>/`` (default
-  ``output/creative``);
-* ``NIGHTSHIFT_MEDIA_DIR`` (the media library volume, migration 0038) is where
-  the source picture of an edit / i2v / upscale / remove_bg job is read from
-  (migration 0046). When it is writable here, outputs are also added to the
-  organization's library and attached to the job; read-only, they stay in the
-  job folder. Unset: jobs that need a source fail with ``source_unavailable``
-  and their credits are released;
+* ``NIGHTSHIFT_CREATIVE_DIR/<job id>/`` (default ``output/creative``) holds
+  scratch files. The deployed worker keeps this directory on the media volume
+  so a replacement worker can recover a pending delivery;
+* ``NIGHTSHIFT_MEDIA_DIR`` holds source assets and generated media. The worker
+  needs a writable library to start a new media generation. It settles the
+  job after attaching the outputs to the organization's library. If delivery
+  ultimately fails, the hold is released. Text and caption jobs deliver their
+  results through the database;
 * ``NIGHTSHIFT_REGION_EDITOR`` (default off) lets this worker run region edits (migration 0126, docs/REGION_EDITOR.md): an ``edit`` whose
   params carry ``regions``, run one call per region and pasted back through the pixel lock. Off, such a job fails at once with its credits
   released;
+* ``NIGHTSHIFT_MUSIC_CHECK_URL`` is the music-check service (tools/music_check_server.py, modules/vocal_check.py) every Lyria
+  song is measured by before it is delivered. Unset, out of reach, or short of memory: a Lyria job ends before it is submitted,
+  nothing is sent to Google and its credits are released (the claim cannot pass such a job over: claim_creative_job takes no
+  capability). ``NIGHTSHIFT_MUSIC_CHECK_TOKEN`` is the service's shared secret (the same value on both; required once the URL
+  is set: without it every Lyria job ends the same way, and the start-up log names the variable, never its value).
+  ``NIGHTSHIFT_MUSIC_CHECK_TIMEOUT_S`` (default 900) bounds one song's check, its wait for the service included;
 * stored error text is scrubbed of every secret in this process's
   environment (the pipeline worker's scrubber) and of token-shaped strings.
 
@@ -169,6 +175,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             credits=credit_rules.CreditsRest(url, key), enforce=enforce, scrub=scrub, stop=stop,
             media_root=media_root, library=library, region_editor=region_editor)
         worker.run_forever(once=args.once)
+
+    from modules import vocal_check  # noqa: PLC0415
+
+    # Said once at start, so an operator does not learn it only from failed jobs. Each Lyria job also says it.
+    # A URL without its NIGHTSHIFT_MUSIC_CHECK_TOKEN is a ValueError here, and its message names the variable only (rule 1).
+    try:
+        configured = vocal_check.MusicCheckClient.from_env(os.environ) is not None
+    except ValueError as e:
+        logger.error("music check misconfigured (%s): Lyria music jobs end before they are submitted until it is fixed", e)
+    else:
+        if not configured:
+            logger.warning("%s is not set: Lyria music jobs end before they are submitted (nothing is sent, the credits are "
+                           "released) until the music-check service is configured", vocal_check.URL_ENV)
 
     concurrency = 1 if args.once else args.concurrency
     logger.info("creative worker %s started (%s at once, credits %s, media library %s, region editor %s)",

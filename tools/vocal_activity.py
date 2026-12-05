@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""S6: how much singing is in a piece of music? Measurement only (CLAUDE.md rule 8).
+"""S6: how much singing is in a piece of music? Numbers only (CLAUDE.md rule 8).
 
-Nothing in the product imports this file, nothing here decides anything, and it calls no vendor. ``measure(path)`` returns
-NUMBERS and no verdict: which threshold separates "instrumental" from "sung" is what the Lyria probe run
+No adapter imports this file: the music-check service (tools/music_check_server.py) runs its detectors and ``measure()`` on each
+Lyria song, and the approved rule that reads the numbers lives in modules/vocal_check.py. Nothing here decides anything, and it
+calls no vendor. ``measure(path)`` returns NUMBERS and no verdict: which threshold separates "instrumental" from "sung" is what the Lyria probe run
 (tools/lyria_vocal_probe.py, docs/MEASUREMENT.md "Lyria vocal activity (S6)") is for. Detectors and licences:
 docs/research/vocal-activity-detection.md.
 
@@ -30,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import math
 import os
@@ -41,7 +41,6 @@ import sys
 import tempfile
 import time
 import wave
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -52,49 +51,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+# The pins live in a numpy-free module so the music-check service can verify the weights at start without importing this file.
+from tools import vocal_pins  # noqa: E402
+from tools.vocal_pins import PANNS_CNN14, PANNS_LABELS, UMX_VOCALS, Pinned  # noqa: E402,F401  (re-exported: va.UMX_VOCALS)
+
+
 class MeasurementError(RuntimeError):
     """A check did not run, or ran and produced something that cannot be read as a measurement. Never a verdict."""
 
 
-@dataclass(frozen=True)
-class Pinned:
-    name: str
-    url: str
-    sha256: str
-    size: int
-    licence: str
-
-
-#: Zenodo 3370489 ("Open-Unmix UMX-HQ", licence "MIT License"). The md5 Zenodo lists (d918985fad0fedf6d9ce89e279aa7218)
-#: matched the downloaded file on 2026-11-28, and the sha256 below was computed from that file; its first 8 hex digits are
-#: the "b62c91ce" in the file name (torch.hub's own convention), a second, independent confirmation.
-UMX_VOCALS = Pinned(
-    "vocals-b62c91ce.pth",
-    "https://zenodo.org/records/3370489/files/vocals-b62c91ce.pth?download=1",
-    "b62c91cedbc7a066f1778ead5b5cecb377aa3a46a31af1cce7c5c8769339d083",
-    35637796,
-    "MIT",
-)
-#: Zenodo 3987831 (PANNs pretrained models, CC BY 4.0, attribution in THIRD_PARTY_NOTICES). Zenodo's md5
-#: (541141fa2ee191a88f24a3219fff024e) matched the downloaded file on 2026-11-28; the sha256 was computed from it.
-PANNS_CNN14 = Pinned(
-    "Cnn14_mAP=0.431.pth",
-    "https://zenodo.org/records/3987831/files/Cnn14_mAP%3D0.431.pth?download=1",
-    "0dc499e40e9761ef5ea061ffc77697697f277f6a960894903df3ada000e34b31",
-    327428481,
-    "CC-BY-4.0",
-)
 #: Entries of the UMX-HQ checkpoint that belong to Open-Unmix's pre-1.0 layout and have no parameter in 1.3.0.
 UMX_LEGACY_KEYS = ("stft.window", "transform.0.window")
-#: PANNs' own label file (the AudioSet ontology's 527 classes in the model's output order), at a pinned commit.
-PANNS_LABELS = Pinned(
-    "class_labels_indices.csv",
-    "https://raw.githubusercontent.com/qiuqiangkong/audioset_tagging_cnn/"
-    "d2f4b8c18eab44737fcc0de1248ae21eb43f6aa4/metadata/class_labels_indices.csv",
-    "cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429",
-    14675,
-    "AudioSet ontology labels (CC BY 4.0), shipped in the MIT repository",
-)
 #: The Silero VAD model file inside the silero-vad 6.2.1 wheel (requirements-measure.txt). Pinned so a different file under
 #: the same version is refused rather than measured with.
 SILERO_JIT_SHA256 = "e1122837f4154c511485fe0b9c64455f7b929c96fbb8d79fbdb336383ebd3720"
@@ -121,15 +88,11 @@ SILENT_RMS = 1e-6
 
 
 def cache_dir() -> Path:
-    return Path(os.environ.get("VOCAL_MEASURE_CACHE") or (Path.home() / ".cache" / "nightshift-vocal-measure"))
+    return vocal_pins.cache_dir(os.environ)
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return vocal_pins.sha256_file(path)
 
 
 def fetch(pin: Pinned, cache: Optional[Path] = None, *, download: Optional[Callable[[str, Path, int], None]] = None) -> Path:
@@ -173,6 +136,13 @@ def _download(url: str, dest: Path, size: int) -> None:
         raise MeasurementError(f"download of {url} is {got} bytes, the pin says {size}")
 
 
+def refuse_download(url: str, dest: Path, size: int) -> None:
+    """The download hook of a paid check (the music-check service's per-song child, Lens M2): the cache is filled at deploy
+    time by ``--fetch-only``, so a missing weight is a deployment to fix, never a 360 MB download while a person's song waits."""
+    raise MeasurementError(f"{dest.name[:-len('.part')] if dest.name.endswith('.part') else dest.name} is not in the weights "
+                           "cache: run tools/vocal_activity.py --fetch-only on the music-check service")
+
+
 def voice_class_indices(labels_csv: Path, names: Sequence[str] = VOICE_CLASSES) -> Dict[str, int]:
     """Display name -> output index, read from PANNs' label CSV. Every name must be there exactly once, and the file must
     have the model's 527 rows in index order: a file that disagrees is refused, so a class is never read off the wrong output."""
@@ -212,10 +182,29 @@ def ffmpeg_exe() -> str:
         return exe
 
 
+def input_format(path: Path) -> str:
+    """ffmpeg's demuxer for ``path`` by its first bytes: ``wav`` (RIFF/WAVE) or ``mp3`` (an ID3 tag or an MPEG audio frame).
+    Anything else is refused before ffmpeg sees it."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        raise MeasurementError("the audio file could not be read") from None
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0 and (head[1] & 0x06) != 0):
+        return "mp3"
+    raise MeasurementError("the audio is neither MP3 nor WAV by its own bytes")
+
+
 def decode(path: Path, rate: int, channels: int) -> np.ndarray:
     """``(channels, samples)`` float32 in [-1, 1] at ``rate``. ffmpeg's own resampler, so every detector gets its rate from
     the same source file rather than from a copy of a copy."""
-    cmd = [ffmpeg_exe(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-ac", str(channels), "-ar", str(rate),
+    # The demuxer is named from the file's own bytes, and only local files may be opened: with ffmpeg's guessing, an HLS playlist
+    # or an ffconcat list behind an ID3 tag passes an MP3 sniff and then makes ffmpeg open URLs or other files.
+    fmt = input_format(path)
+    cmd = [ffmpeg_exe(), "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-f", fmt, "-i", str(path),
+           "-map", "0:a:0", "-ac", str(channels), "-ar", str(rate),
            "-f", "f32le", "-acodec", "pcm_f32le", "-t", str(MAX_DURATION_S + 1), "pipe:1"]
     proc = subprocess.run(cmd, capture_output=True, timeout=300)
     if proc.returncode != 0:
@@ -256,7 +245,13 @@ class Detectors:
 
 
 class TorchDetectors(Detectors):
-    def __init__(self, cache: Optional[Path] = None, *, silero: bool = True):
+    def __init__(self, cache: Optional[Path] = None, *, silero: bool = True,
+                 download: Optional[Callable[[str, Path, int], None]] = None):
+        # The weights first: a missing or mismatched file is refused before torch is even imported (and, with
+        # ``download=refuse_download``, never fetched during a paid check).
+        umx_path = fetch(UMX_VOCALS, cache, download=download)
+        cnn_path = fetch(PANNS_CNN14, cache, download=download)
+        labels = fetch(PANNS_LABELS, cache, download=download)
         try:
             import torch
         except Exception as e:
@@ -265,9 +260,6 @@ class TorchDetectors(Detectors):
         torch.set_num_threads(max(1, os.cpu_count() or 1))
         self.load_s = {}
         self.versions = installed_versions()
-        umx_path = fetch(UMX_VOCALS, cache)
-        cnn_path = fetch(PANNS_CNN14, cache)
-        labels = fetch(PANNS_LABELS, cache)
         self.voice_indices = voice_class_indices(labels)
         self.extra_indices = voice_class_indices(labels, EXTRA_SINGING_CLASSES)
 
@@ -380,8 +372,9 @@ def installed_versions() -> Dict[str, str]:
     return out
 
 
-def load_detectors(cache: Optional[Path] = None, *, silero: bool = True) -> Detectors:
-    return TorchDetectors(cache, silero=silero)
+def load_detectors(cache: Optional[Path] = None, *, silero: bool = True,
+                   download: Optional[Callable[[str, Path, int], None]] = None) -> Detectors:
+    return TorchDetectors(cache, silero=silero, download=download)
 
 
 # ── the numbers ───────────────────────────────────────────────────────────────────────
@@ -457,8 +450,13 @@ def _peak_rss_mb() -> float:
 
 
 def measure(path, *, detectors: Optional[Detectors] = None, silero: bool = True, cache: Optional[Path] = None,
-            decoder: Callable[[Path, int, int], np.ndarray] = decode) -> dict:
-    """Numbers only, no verdict. Raises ``MeasurementError`` when any requested check did not run."""
+            decoder: Callable[[Path, int, int], np.ndarray] = decode,
+            separate: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> dict:
+    """Numbers only, no verdict. Raises ``MeasurementError`` when any requested check did not run.
+
+    ``separate``: how the vocals stem is taken from the whole mix, ``detectors.separate_vocals`` by default (one pass over the
+    whole song). The product's music check passes ``modules.vocal_chunks.chunked_separator`` instead, so a 3-minute song never
+    holds UMX's whole-song memory; everything after the stem (the per-second ratios, PANNs) is this same code either way."""
     path = Path(path)
     loaded_here = detectors is None
     t = time.perf_counter()
@@ -474,7 +472,7 @@ def measure(path, *, detectors: Optional[Detectors] = None, silero: bool = True,
     duration_s = mix.shape[1] / UMX_RATE
 
     t = time.perf_counter()
-    stem = np.asarray(det.separate_vocals(mix))
+    stem = np.asarray((separate or det.separate_vocals)(mix))
     if stem.shape != mix.shape or not np.isfinite(stem).all():
         raise MeasurementError("Open-Unmix returned a vocals stem of the wrong shape or with non-finite samples")
     umx_s = time.perf_counter() - t

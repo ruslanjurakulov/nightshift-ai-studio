@@ -55,8 +55,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const mount = (locale: "en" | "ru" | "uz" = "en") =>
-  render(<I18nProvider locale={locale}><RefSheetsPanel brief={brief} sessionId={SESSION} filmId={FILM} channelSlug="chronos" /></I18nProvider>);
+const mount = (locale: "en" | "ru" | "uz" = "en", onNewChat?: () => void) =>
+  render(<I18nProvider locale={locale}><RefSheetsPanel brief={brief} sessionId={SESSION} filmId={FILM} channelSlug="chronos" onNewChat={onNewChat} /></I18nProvider>);
 
 describe("the character sheets panel", () => {
   it("loads, then shows the backend's price on the button, and the gate-closed note", async () => {
@@ -180,6 +180,60 @@ describe("the character sheets panel", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.confirmYes })); });
     const alert = await screen.findByText(en.errors.sheets_not_saved);
     expect(alert.closest("[role=alert]")!.textContent).not.toMatch(/nothing (new )?was held/i);
+  });
+
+  // Pixel on 0276. What would break without these: "they have been reloaded" said over a reload that failed (the old price still
+  // offered), a full conversation still offering Make with no way to the New chat its words name, and a Reload that reads like Make.
+  const confirmMake = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /Make character sheets/ }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.confirmYes })); });
+  };
+
+  it("sheet_changed says the reload's real result: reloaded, or not readable with Reload and no Make", async () => {
+    postAnswer = { status: 409, body: { error: "sheet_changed" } };
+    mount();
+    await confirmMake();
+    const ok = await screen.findByText(en.errors.sheet_changed);
+    expect(ok.closest("[role=alert]")!.textContent).toContain(en.reloaded);
+    expect(screen.queryByRole("button", { name: en.reload })).toBeNull();
+    cleanup();
+    mount();
+    await screen.findByRole("button", { name: /Make character sheets/ });
+    getStatus = 503;
+    await confirmMake();
+    const alert = (await screen.findByText(en.errors.sheet_changed)).closest("[role=alert]") as HTMLElement;
+    expect(alert.textContent).not.toContain(en.reloaded);
+    expect(alert.textContent).toContain(en.errors.unavailable);
+    expect(screen.queryByRole("button", { name: /Make character sheets/ })).toBeNull();
+    // Focus lands on the refusal itself, not a heading a screen above it at 360 px.
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    getStatus = 200;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.reload })); });
+    await waitFor(() => expect(screen.queryByText(en.errors.sheet_changed)).toBeNull());
+    expect(await screen.findByRole("button", { name: /Make character sheets/ })).toBeTruthy();
+  });
+
+  it.each(["too_many_sheets", "sheets_too_large", "invalid_stored_sheets"])("%s offers New chat, never Make again", async (code) => {
+    postAnswer = { status: 422, body: { error: code } };
+    const newChat = vi.fn();
+    mount("en", newChat);
+    await confirmMake();
+    expect(await screen.findByText((en.errors as Record<string, string>)[code])).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Make character sheets/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: en.newChat }));
+    expect(newChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("sheets_not_saved: the key reads Reload, not Try again, and the refusal goes once the reload shows the row", async () => {
+    expect(en.reload).toBe("Reload");
+    expect(dictionaries.ru.aiChat.sheets.reload).not.toBe(dictionaries.ru.aiChat.retry);
+    expect(dictionaries.uz.aiChat.sheets.reload).not.toBe(dictionaries.uz.aiChat.retry);
+    postAnswer = { status: 503, body: { error: "sheets_not_saved", started: 3 } };
+    mount();
+    await confirmMake();
+    expect(await screen.findByText(en.errors.sheets_not_saved)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.reload })); });
+    await waitFor(() => expect(screen.queryByText(en.errors.sheets_not_saved)).toBeNull());
   });
 
   it("names the film model's absence, not an inability, when the film has none", async () => {

@@ -157,8 +157,9 @@ beforeEach(() => {
   delete process.env.NIGHTSHIFT_AI_FAKE_BASE_URL;
 });
 
-/** 1200 s in four 300 s chapters: several windows, each chapter split into parts (the case "chapter n of N" must count right). */
-const LONG = [1200, [300, 300, 300, 300]] as const;
+/** 600 s (the longest film, 0269) in four 150 s chapters: several windows, each chapter split into parts (the case "chapter n of N"
+ *  must count right). */
+const LONG = [600, [150, 150, 150, 150]] as const;
 const windowsOf = (target: number, seconds: readonly number[]) =>
   planWindows(readScenario(outline([...seconds]), readSlots(slots(target)))!, planLimits(null))!.length;
 
@@ -213,7 +214,7 @@ describe("on: the stream", () => {
     for (const ch of [1, 2, 3, 4]) {
       const mine = parts.filter((p) => p.chapter_n === ch);
       expect(new Set(mine.map((p) => p.part)).size).toBe(mine[0].parts);
-      expect(mine.flatMap((p) => p.scenes).reduce((a, s) => a + (s.seconds ?? 0), 0)).toBe(300);
+      expect(mine.flatMap((p) => p.scenes).reduce((a, s) => a + (s.seconds ?? 0), 0)).toBe(150);
     }
     // Each window is emitted after its turn was finished "ok": as many windows as ok finishes.
     expect(called("ai_chat_finish_turn").filter((f) => f.p_outcome === "ok")).toHaveLength(n);

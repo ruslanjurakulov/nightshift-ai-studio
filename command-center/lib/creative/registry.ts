@@ -1,4 +1,5 @@
 import "server-only";
+import { secondsByKey, type ModelLengths } from "@/lib/creative/clip-lengths";
 import { createClient } from "@/lib/supabase/server";
 import { isMissingFunction } from "@/lib/orgs";
 import {
@@ -76,6 +77,9 @@ export interface PublicSpec {
   qualities: ImageQuality[];
   resolutions: string[];
   durationsS: number[];
+  /** 0272: the lengths per tool and per resolution (limits.durations_s_by_*), narrowing durationsS. Read with durationsFor. */
+  durationsByCapability: Partial<Record<string, number[]>>;
+  durationsByResolution: Partial<Record<string, number[]>>;
   /** Upscale factors the model is sold for (0046); empty unless it can upscale. */
   upscaleFactors: number[];
   /** Shapes the model extends a picture to (0099); empty unless it can expand. */
@@ -173,6 +177,8 @@ function coerceSpec(v: unknown): PublicSpec | null {
     qualities: strings(v.qualities).filter(isImageQuality),
     resolutions: strings(v.resolutions),
     durationsS: Array.isArray(v.durations_s) ? v.durations_s.filter((d): d is number => posInt(d) !== null) : [],
+    durationsByCapability: secondsByKey(limits.durations_s_by_capability),
+    durationsByResolution: secondsByKey(limits.durations_s_by_resolution),
     upscaleFactors: Array.isArray(v.upscale_factors)
       ? v.upscale_factors.filter((f): f is number => f === 2 || f === 4)
       : [],
@@ -288,4 +294,14 @@ export async function loadSellableModels(capability?: Capability, surface: Surfa
   } = await supabase.auth.getUser();
   if (!user) return { status: "signed_out", models: [] };
   return readSellableModels(supabase, capability, surface);
+}
+
+/** A public spec's clip lengths, for durationsFor (lib/creative/clip-lengths): never read durationsS flat (0272). */
+export function lengthsOfPublicSpec(spec: PublicSpec): ModelLengths & { durations: number[] } {
+  return {
+    durations: spec.durationsS,
+    durationsByCapability: spec.durationsByCapability,
+    durationsByResolution: spec.durationsByResolution,
+    defaultResolution: spec.defaultResolution,
+  };
 }

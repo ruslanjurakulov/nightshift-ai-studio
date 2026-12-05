@@ -82,6 +82,9 @@ def db():
     d = Db(sec_db.build(admin, name))
     with psycopg.connect(d.dsn) as c:
         sec_db.take_off_0259_params(c)
+        # 0272 (parameter parity) sits on 0228's creative_price, and 0228's replay and rollback refuse its body: this lab attacks 0228
+        # alone (0272 has its own, test_sec_param_parity.py).
+        sec_db.take_off_0272(c)
     d.su("insert into auth.users (id, email) values (%s,'a@x.io')", [U_A])
     d.su("insert into public.organizations (id, name, slug) values (%s,'M','org-music-0228')", [ORG])
     d.su("insert into public.org_members (org_id, user_id, email, role) values (%s,%s,'a@x.io','owner')", [ORG, U_A])
@@ -117,6 +120,9 @@ def bare():
     d = Db(sec_db.build(admin, name))
     with psycopg.connect(d.dsn) as c:
         sec_db.take_off_0259_params(c)
+        # 0272 (parameter parity) sits on 0228's creative_price, and 0228's replay and rollback refuse its body: this lab attacks 0228
+        # alone (0272 has its own, test_sec_param_parity.py).
+        sec_db.take_off_0272(c)
     try:
         yield d
     finally:
@@ -144,8 +150,8 @@ def md5(conn, sig):
 def test_the_live_bodies_are_0228s(db):
     with psycopg.connect(db.dsn, autocommit=False) as c:
         # 0265 sits on 0228's creative_price (two hunks in the preview rate): the chain ends there, and under it is 0228's body.
-        # 0273's hunk is on top of it (take_off_0265 takes 0273 off first).
-        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_LIVE)
+        # This lab took 0272 off (and with it 0273, which sits on 0272's body), so 0265's is live here.
+        assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0265)
         sec_db.take_off_0265(c)
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_0228)
         c.rollback()
@@ -241,12 +247,12 @@ def test_rollback_and_replay(bare):
         assert c.execute(check).fetchone()[0] == 0
         c.execute(sec_db.rollback_0228_body())                           # twice: harmless
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0218, sec_db.CREATIVE_PRICE_0224)
-        sec_db.put_back_0228(c)                                          # 0228, and 0265 on it again
+        sec_db.put_back_0228(c)                                          # 0228, 0265 and 0272 on it again
         assert (md5(c, PP), md5(c, CP)) == (sec_db.CREATIVE_PARAMS_PROBLEM_0228, sec_db.CREATIVE_PRICE_LIVE)
         assert c.execute(check).fetchone()[0] > 0
-        sec_db.take_off_0218(c)                                          # the chain: 0265, 0228, 0224, then 0218 come off
+        sec_db.take_off_0218(c)                                          # the chain: 0272, 0265, 0228, 0224, then 0218 come off
         assert md5(c, CP) == sec_db.CREATIVE_PRICE_0208
-        sec_db.put_back_0218(c)                                          # and back on, 0228 then 0265 last
+        sec_db.put_back_0218(c)                                          # and back on, 0228, 0265, then 0272 last
         assert md5(c, CP) == sec_db.CREATIVE_PRICE_LIVE
         c.rollback()
 

@@ -137,6 +137,9 @@ describe("jobs", () => {
     ]) {
       expect(failureReason(t, { status: "failed", error_code: code })).toBe(t.gen.reasons.service);
     }
+    // 0268: the result never reached the library and the hold was released: our side failed, so not the generic "try again".
+    expect(failureReason(t, { status: "failed", error_code: "delivery_failed" })).toBe(t.gen.reasons.service);
+    expect(failureReason(t, { status: "failed", error_code: "library_unavailable" })).toBe(t.gen.reasons.service);
     expect(failureReason(t, { status: "expired", error_code: "not_picked_up" })).toBe(t.gen.reasons.expired);
     expect(failureReason(t, { status: "failed", error_code: "zzz_new" })).toBe(t.gen.reasons.generic);
     expect(statusView(t, "provider_pending")).toMatchObject({ tone: "run", live: true });

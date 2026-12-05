@@ -47,6 +47,11 @@ export function InviteAdminPanel({ admin }: { admin: InviteAdmin }) {
       p_link_hourly_cap: null,
     });
     setBusy(false);
+    // 0271: with the database's second-factor gate on, a password-only session is refused; that needs a fresh code, not a retry.
+    if (error?.message === "mfa_required") {
+      setMsg({ ok: false, text: t.ownerTruth.mfaRequired });
+      return;
+    }
     const next = error ? null : coerceInviteAdmin(data);
     if (!next) {
       setMsg({ ok: false, text: c.adminSaveFailed });

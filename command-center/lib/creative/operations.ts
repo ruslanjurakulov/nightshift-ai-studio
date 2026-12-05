@@ -408,6 +408,9 @@ const NS400: Partial<Record<string, { status: number; code: CreativeError }>> = 
   prompt_too_long: { status: 400, code: "prompt_too_long" },
   negative_prompt_not_supported: { status: 400, code: "negative_prompt_not_supported" },
   seed_not_supported: { status: 400, code: "seed_not_supported" },
+  // 0272: the model needs words for this tool (registry inputs.prompt_required), refused by the quote itself now, on every path. The
+  // same answer the web route gives before it asks the database (route-around promptRequiredRefusal).
+  prompt_required: { status: 422, code: "prompt_required" },
   not_a_member: { status: 403, code: "not_a_member" },
 };
 const NS409: Partial<Record<string, CreativeError>> = {
@@ -454,6 +457,14 @@ export function mapCreativeError(error: DbError): CreativeResult {
 }
 
 /**
+ * No words: white space and zero-width characters only, the adapters' own test (modules/model_registry.is_blank) and 0272's quote.
+ * JavaScript's trim() keeps zero-width characters and U+001C-U+001F / U+0085, which Python's strip() and the quote count as no words.
+ */
+export function isBlankWords(text: string): boolean {
+  return text.replace(/[\u001c-\u001f\u0085\u200b-\u200d\u2060\ufeff]/g, "").trim() === "";
+}
+
+/**
  * 0099's rules for the three picture ops, the same the database enforces
  * (creative_params_problem): a request that breaks one never reaches it. null =
  * nothing wrong (or not a picture op, which must not carry a look).
@@ -468,7 +479,7 @@ export function pictureOpProblem(capability: string, params: Record<string, unkn
   const op = capability as (typeof PICTURE_OP_CAPABILITIES)[number];
   const words = params.prompt;
   if (words !== undefined) {
-    if (typeof words !== "string" || words.trim() === "") return "prompt is required";
+    if (typeof words !== "string" || isBlankWords(words)) return "prompt is required";
     if (CONTROL_RE.test(words)) return `prompt must be plain text on one line for ${op}`;
     if (words.length > PICTURE_OP_PROMPT_MAX[op]) return `prompt is longer than ${PICTURE_OP_PROMPT_MAX[op]} characters for ${op}`;
   }
@@ -516,7 +527,7 @@ export function videoOpProblem(capability: string, params: Record<string, unknow
   const op = capability as (typeof VIDEO_OP_CAPABILITIES)[number];
   const words = params.prompt;
   if (op === "video_edit") {
-    if (typeof words !== "string" || words.trim() === "") return "prompt is required";
+    if (typeof words !== "string" || isBlankWords(words)) return "prompt is required";
     if (CONTROL_RE.test(words)) return "prompt must be plain text on one line for video_edit";
     if (words.length > MAX_VIDEO_EDIT_WORDS) return `prompt is longer than ${MAX_VIDEO_EDIT_WORDS} characters for video_edit`;
   } else if (words !== undefined) {

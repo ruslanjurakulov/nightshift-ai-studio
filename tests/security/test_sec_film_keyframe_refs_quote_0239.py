@@ -155,7 +155,7 @@ def _md5s(c):
 
 
 def test_the_bodies_are_0239s_internal_and_carry_their_marks(db):
-    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py): off for the look.
+    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py), and 0272 on it: off for the look.
     with psycopg.connect(db.dsn, autocommit=False) as c:
         sec_db.take_off_0264(c)
         assert _md5s(c) == AFTER
@@ -175,7 +175,7 @@ def scratch():
     admin = sec_db.admin_dsn()
     name = f"ns_m0239_{uuid.uuid4().hex[:8]}"
     dsn = sec_db.build(admin, name)
-    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py): off, so 0239 is the top.
+    # 0264 sits on this file's film_price and film_save_scenes (its own lab is test_sec_film_dialogue_0264.py), and 0272 on it: off, so 0239 is the top.
     with psycopg.connect(dsn, autocommit=True) as c:
         sec_db.take_off_0264(c)
     try:

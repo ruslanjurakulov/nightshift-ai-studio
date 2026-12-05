@@ -132,6 +132,7 @@ A proposal gets room for 8000 output tokens (`OUTPUT_TOKENS`, lib/server/brain/l
 - **Reading usage.** `select * from public.ai_chat_usage('2026-11-01', '2026-11-30');`
 - **What the tokens mean.** They are what the Command Center reported for each turn. An unreported count stays unknown.
 - **Accuracy.** A member calling the database directly can misreport their own turns, within 1M tokens in and 100k out per turn. Reconcile with the vendor's dashboard.
+- **Failure codes (0275).** `ai_chat_calls.error_code` says why a `vendor_error` call failed. The route sets it, but `ai_chat_call_failure` is the caller's own function, so a member can also label their own failed call with any code of the closed set, once, within 15 minutes of its finish. The label decides nothing about charging. It can only skew the owner's count of why calls failed, so read those counts as the routes' word plus whatever members chose. Check them against the vendor's dashboard.
 - **Where vendor cost lives.** No vendor cost is stored or sent to a browser.
 
 ## Privacy

@@ -954,6 +954,12 @@ FUNCTIONS.update({
     "provider_balance_alert": SERVICE,
     "vendor_balance_stop_unsent": SERVICE,
 })
+# Migration 0267 (sellable_models knows music; S6): no new table or function; sellable_models keeps 0192's grants.
+# tests/security/sec_music_job_path_0267.py
+import sec_music_job_path_0267  # noqa: E402
+
+sec_music_job_path_0267.extend(TABLES, FUNCTIONS)
+
 # Migration 0264 (draft number 0241; a film scene's own sound role and its spoken lines): four internal helpers, called only inside
 # film_save_scenes and film_price; no API role may call them (tests/security/test_sec_film_dialogue_0264.py). The two columns are on 0166's film_scenes,
 # whose table contract (members read 0166's column list, nobody writes) is unchanged.
@@ -968,6 +974,11 @@ FUNCTIONS.update({
     "film_ref_snapshot": SERVICE,
 })
 
+# Migration 0275 (a failure never costs a Nightshift AI turn, and says why): tests/security/sec_brain_m1_0275.py
+import sec_brain_m1_0275  # noqa: E402
+
+sec_brain_m1_0275.extend(TABLES, FUNCTIONS)
+
 # Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
 # tests/security/sec_geo_claim_carry_0266.py
 import sec_geo_claim_carry_0266  # noqa: E402
@@ -978,3 +989,8 @@ sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)
 import sec_reserved_channel_ids_0279  # noqa: E402
 
 sec_reserved_channel_ids_0279.extend(TABLES, FUNCTIONS)
+# Migration 0276 (the one writer of a Nightshift AI conversation's character sheets and film link, under its row lock; a trigger
+# keeps them from every other BRIEF writer): tests/security/sec_sheets_writer_0276.py
+import sec_sheets_writer_0276  # noqa: E402
+
+sec_sheets_writer_0276.extend(TABLES, FUNCTIONS)
