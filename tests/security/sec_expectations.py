@@ -958,6 +958,12 @@ FUNCTIONS.update({
     "film_ref_snapshot": SERVICE,
 })
 
+# Migration 0266 (a film take and a workflow step carry the country their start verified): one closed table, two internal functions.
+# tests/security/sec_geo_claim_carry_0266.py
+import sec_geo_claim_carry_0266  # noqa: E402
+
+sec_geo_claim_carry_0266.extend(TABLES, FUNCTIONS)
+
 # Migration 0280 (the failed-job cap: create_creative_job and start_workflow_run refuse a new creative job after 5 refused ones in
 # 24 hours): tests/security/sec_failed_job_cap_0280.py
 import sec_failed_job_cap_0280  # noqa: E402

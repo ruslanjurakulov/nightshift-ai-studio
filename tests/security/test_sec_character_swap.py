@@ -1101,8 +1101,9 @@ def test_0137_touches_no_object_it_did_not_add(conn, sc):
     try:
         # 0226 (only a member spends) replaces a body of a file left out here and refuses to apply without it: out too, and
         # 0231 (cancel audit) and 0232 (film plan leases), which refuse to apply without 0226.
-        # 0280 (the failed-job cap) sits on 0226's and 0231's bodies and refuses to apply without them: out too.
-        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0137_", "0226_", "0231_", "0280_", "0232_"))])
+        # 0266 (a start's country carried) refuses to apply without 0226's start_workflow_run and 0231's step key: out too.
+        # 0280 (the failed-job cap) sits on 0226's, 0231's and 0266's bodies and refuses to apply without them: out too.
+        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0137_", "0226_", "0231_", "0232_", "0266_", "0280_"))])
         with psycopg.connect(dsn, autocommit=True) as c:
             s = sec_db.Session(c)
             assert all(v == [] for v in fingerprint(s, True).values())

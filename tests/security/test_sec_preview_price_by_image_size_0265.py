@@ -363,10 +363,14 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         sec_db.put_back_0139(session)
         assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
-        # 0280 (the failed-job cap) follows in two lists: it replaces four creative job bodies and not creative_price.
-        seq = [f for f in getattr(sec_db, name) if f != sec_db.MIGRATION_0280.name]
-        # Last, or followed only by 0264 (on 0239's film_price and film_save_scenes; it names nothing of 0265's), which is last of all.
-        assert seq[-1] == sec_db.MIGRATION_0265.name or seq[-2:] == [sec_db.MIGRATION_0265.name, sec_db.MIGRATION_0264.name], name
+        seq = list(getattr(sec_db, name))
+        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry) and 0277 (Film's ByteDance
+        # check) follow it, in that order, and neither touches creative_price. 0264 (on 0239's film_price) comes right before it.
+        after = seq[seq.index(sec_db.MIGRATION_0265.name) + 1:]
+        # 0280 (the failed-job cap) goes last of all in two lists: it replaces four creative job bodies, not creative_price.
+        allowed = ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", "0280_failed_job_cap.sql")
+        assert after == [f for f in allowed if f in after], (name, after)
+        assert seq.index(sec_db.MIGRATION_0264.name) < seq.index(sec_db.MIGRATION_0265.name), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 
 

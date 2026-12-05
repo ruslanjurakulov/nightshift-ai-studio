@@ -547,6 +547,35 @@ describe("Pixel round: focus, live regions, dead ends, a hung or lost answer", (
     window.history.pushState({}, "", "/");
   });
 
+  it.each([["country_blocked", w.region], ["country_unverified", w.regionUnverified]])(
+    "0266, %s: the region refusal is not a dead end: a support link beside its sentence (Sentinel S3)",
+    async (error, text) => {
+      answer = (url) => (url.startsWith("/api/brain/film") ? { status: 451, body: { error } } : { status: 200, body: { film: filmJson() } });
+      writer();
+      await waitFor(() => expect(alertText()).toBe(text));
+      const link = screen.getByTestId("fs-ai-support");
+      expect(link.textContent).toBe(w.contactSupport);
+      if (error === "country_unverified") {
+        // Pixel N6: on the GET path Check again is offered, and it comes first; support after it, once.
+        const check = screen.getByTestId("fs-ai-check");
+        expect(check.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } else {
+        expect(within(screen.getByTestId("fs-ai-alert")).getByTestId("fs-ai-support")).toBe(link);
+        expect(screen.queryByTestId("fs-ai-check")).toBeNull();
+      }
+      expect(screen.getAllByTestId("fs-ai-support")).toHaveLength(1);
+      // No NEXT_PUBLIC_CONTACT_EMAIL in tests: the site's own contact block (lib/legal supportHref).
+      expect(link.getAttribute("href")).toBe("/terms#contact-details");
+    },
+  );
+
+  it("a refusal whose sentence names no support shows no support link", async () => {
+    answer = (url) => (url.startsWith("/api/brain/film") ? { status: 401, body: { error: "unauthorized" } } : { status: 200, body: { film: filmJson() } });
+    writer();
+    await waitFor(() => expect(alertText()).toBe(w.session));
+    expect(screen.queryByTestId("fs-ai-support")).toBeNull();
+  });
+
   it("4: a lost press is confirmed for at most the lease's 320 s, then says it cannot reach the server, with Check again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let gets = 0;
