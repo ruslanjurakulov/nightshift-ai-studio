@@ -240,11 +240,11 @@ class TimeoutDiagnosticsTestCase(unittest.TestCase):
         noisy = "".join(f"line {i} " + "x" * 5000 + "\n" for i in range(500))
         stats = "frame=  91 fps=0.6 q=-1.0 time=00:00:03.03 speed=0.02x\r"
         got = []
-        render_backend.set_diagnostics_sink(got.append)
+        token = render_backend.set_diagnostics_sink(got.append)
         try:
             self._timed_out(noisy + stats)
         finally:
-            render_backend.set_diagnostics_sink(None)
+            render_backend.reset_diagnostics_sink(token)
         self.assertEqual(len(got), 1)
         rec = got[0]
         self.assertEqual(rec["outcome"], "timed_out")
@@ -254,40 +254,89 @@ class TimeoutDiagnosticsTestCase(unittest.TestCase):
         self.assertIn("speed=0.02x", rec["stderr_tail"][-1])
 
     def test_without_a_sink_nothing_is_collected_and_the_timeout_still_raises(self):
-        from modules import render_backend
-        render_backend.set_diagnostics_sink(None)
         self._timed_out("anything")
 
     def test_a_failing_sink_cannot_change_what_the_render_raises(self):
         from modules import render_backend
-        render_backend.set_diagnostics_sink(mock.Mock(side_effect=RuntimeError("boom")))
+        token = render_backend.set_diagnostics_sink(mock.Mock(side_effect=RuntimeError("boom")))
         try:
             self._timed_out("anything")
         finally:
-            render_backend.set_diagnostics_sink(None)
+            render_backend.reset_diagnostics_sink(token)
 
-    def test_measure_case_puts_the_diagnostics_on_a_failed_result_only(self):
-        from modules import editor_export, render_backend
+    def test_a_sink_set_in_one_thread_never_sees_another_threads_render(self):
+        # A shared worker process: one render's argv and stderr must not reach another render's sink.
+        import threading
+        from modules import render_backend
+        got = []
+        token = render_backend.set_diagnostics_sink(got.append)
+        try:
+            t = threading.Thread(target=self._timed_out, args=("other render",))
+            t.start()
+            t.join()
+        finally:
+            render_backend.reset_diagnostics_sink(token)
+        self.assertEqual(got, [])
 
-        def timeout_export(export, **_kw):
-            render_backend._diag_sink({"outcome": "timed_out", "returncode": None, "argv": ["ffmpeg"],
-                                       "stderr_tail": ["frame=1"]})
-            _kw["store"].finish_export(export["id"], "w", None, "timed_out")
-            return "failed"
+    def test_the_pipeline_path_without_a_deadline_never_emits_a_diagnostic(self):
+        from modules import render_backend
+        got = []
+        token = render_backend.set_diagnostics_sink(got.append)
+        try:
+            with mock.patch.object(render_backend.subprocess, "run",
+                                   return_value=mock.Mock(returncode=1, stderr="bad")):
+                with self.assertRaises(render_backend.RenderBackendError):
+                    render_backend._run(["ffmpeg", "-i", "/m/a.mp4"])
+        finally:
+            render_backend.reset_diagnostics_sink(token)
+        self.assertEqual(got, [])
 
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(editor_export, "run_export", side_effect=timeout_export):
-            got = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), Path(tmp), "ffmpeg-not-here", None)
-        self.assertEqual(got["reason"], "timed_out")
-        diag = got["diagnostics"]
-        self.assertEqual(diag["last_ffmpeg"]["stderr_tail"], ["frame=1"])
-        for key in ("ffmpeg_version", "nproc", "fontconfig_cache_before"):
-            self.assertIn(key, diag)
-        self.assertNotIn("env", json.dumps(diag).lower().split('"')[1::2])
+    def test_measure_case_puts_redacted_diagnostics_on_a_failed_result_only(self):
+        import os
+        import re
+        import time
+        from modules import editor_export, ffmpeg_limits, render_backend
 
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(editor_export, "run_export", return_value="done"):
-            ok = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), Path(tmp), "ffmpeg-not-here", None)
+        secret = "sentinel-env-value-8c1f2e"
+        absolute = re.compile(r"(?<![\w<>.:=-])/[\w.+@%-]")
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp)
+            home = os.path.expanduser("~")
+            stderr = (f"Error opening {media}/a/original.mp4\nfontconfig cache {home}/.cache/fontconfig\n"
+                      "/usr/bin/ffmpeg: frame=  9 fps=1 time=00:00:01.00 speed=0.1x\r")
+
+            def timeout_export(export, **kw):
+                out = ffmpeg_limits.Outcome(None, False, True, stderr)
+                with mock.patch.object(ffmpeg_limits, "run", return_value=out):
+                    with self.assertRaises(render_backend.RenderTimeout):
+                        render_backend._run(["/usr/bin/ffmpeg", "-i", f"{media}/a/original.mp4", "-y",
+                                             f"{media}/work/export.mp4"], deadline=time.monotonic() + 60)
+                kw["store"].finish_export(export["id"], "w", None, "timed_out")
+                return "failed"
+
+            with mock.patch.dict(os.environ, {"NIGHTSHIFT_TEST_SENTINEL": secret}), \
+                    mock.patch.object(editor_export, "run_export", side_effect=timeout_export):
+                got = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), media, "ffmpeg-not-here", None)
+                env_values = [v for v in os.environ.values() if len(v) >= 6]
+            self.assertEqual(got["reason"], "timed_out")
+            diag = got["diagnostics"]
+            self.assertEqual(set(diag), {"ffmpeg_version", "nproc", "cpu_count", "load_average_1m",
+                                         "fontconfig_cache_before", "last_ffmpeg", "ffmpeg_commands_failed"})
+            self.assertEqual(diag["last_ffmpeg"]["argv"][1:3], ["-i", "<media>/a/original.mp4"])
+            self.assertIn("speed=0.1x", diag["last_ffmpeg"]["stderr_tail"][-1])
+            blob = json.dumps(got)
+            self.assertIn(secret, env_values)
+            for value in env_values:
+                self.assertNotIn(value, blob)
+            # No absolute path survives: not the media root, not the home, not ffmpeg's own.
+            self.assertIsNone(absolute.search(blob), blob)
+            rows = [ec.summarise(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), 10.0, [got])]
+            md = ec.render_markdown({"skipped": False, "length_s": 10.0, "repeat": 1, "rows": rows,
+                                     "environment": {"ffmpeg": "ffmpeg version x", "cpu_count": 4}})
+            self.assertIsNone(absolute.search(md), md)
+
+            with mock.patch.object(editor_export, "run_export", return_value="done"):
+                ok = ec.measure_case(ec.Case("1:1", "captions", ec.MIN_LENGTH_S), media, "ffmpeg-not-here", None)
         self.assertNotIn("diagnostics", ok)
 
 

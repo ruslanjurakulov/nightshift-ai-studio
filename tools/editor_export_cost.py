@@ -49,6 +49,7 @@ import json
 import math
 import os
 import platform
+import re
 import resource
 import shutil
 import statistics
@@ -376,14 +377,15 @@ def measure_case(case: Case, media_root: Path, ffmpeg: str, ffprobe: Optional[st
     # Read before the render: the render itself is what may build the cache.
     cache_before = fontconfig_cache_state()
     records: List[dict] = []
-    render_backend.set_diagnostics_sink(records.append)
+    redact = path_redactor(media_root)
+    token = render_backend.set_diagnostics_sink(lambda rec: records.append(redact(rec)))
     cpu0, t0 = _cpu_s(), time.monotonic()
     try:
         status = editor_export.run_export(
             export, store=store, media_root=media_root, worker_id="export-cost", tools=ml.Tools(ffprobe or "", ffmpeg),
             store_file=store_file, has_audio=lambda path, mime: True)
     finally:
-        render_backend.set_diagnostics_sink(None)
+        render_backend.reset_diagnostics_sink(token)
     wall, cpu = time.monotonic() - t0, _cpu_s() - cpu0
     reason = store.finished[-1][1] if store.finished else None
     result = {"status": status, "reason": reason, "wall_s": round(wall, 2), "cpu_s": round(cpu, 2),
@@ -393,6 +395,29 @@ def measure_case(case: Case, media_root: Path, ffmpeg: str, ffprobe: Optional[st
         # Only a failed case carries this, so a passing result is exactly what it was.
         result["diagnostics"] = failure_diagnostics(ffmpeg, cache_before, records)
     return result
+
+
+_ABS_PATH = re.compile(r"(?<![\w<>.:=-])/(?:[\w.+@%-]+/)*[\w.+@%-]*")
+
+
+def path_redactor(media_root: Path) -> Callable[[object], object]:
+    """The tool's output names no host, user or path (see collect_environment). Known roots get a name, longest first; any
+    other absolute path (ffmpeg's own, /dev/null, the work dir) becomes ``<path>``. Applied to every string in a record."""
+    roots = [(str(media_root), "<media>"), (str(ROOT), "<repo>"), (os.path.expanduser("~"), "<home>"),
+             (tempfile.gettempdir(), "<tmp>")]
+    roots = sorted((r for r in roots if r[0] not in ("", "/")), key=lambda r: -len(r[0]))
+
+    def clean(value):
+        if isinstance(value, str):
+            for root, name in roots:
+                value = value.replace(root, name)
+            return _ABS_PATH.sub("<path>", value)
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()}
+        return value
+    return clean
 
 
 def fontconfig_cache_state() -> Dict[str, object]:
@@ -428,13 +453,13 @@ def failure_diagnostics(ffmpeg: str, cache_before: Dict[str, object], records: S
             "last_ffmpeg": records[-1] if records else None, "ffmpeg_commands_failed": len(records)}
 
 
-def _stderr_field(text) -> dict:
+def _stderr_field(text, media_root: Path) -> dict:
     """The case process's own stderr tail, when it said anything (a crash before the result line)."""
     from modules import render_backend
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     tail = render_backend.diagnostic_tail(text) if isinstance(text, str) else []
-    return {"stderr_tail": tail} if tail else {}
+    return {"stderr_tail": path_redactor(media_root)(tail)} if tail else {}
 
 
 def subprocess_runner(media_root: Path, ffmpeg: str, ffprobe: Optional[str]) -> Callable[[Case], dict]:
@@ -447,14 +472,14 @@ def subprocess_runner(media_root: Path, ffmpeg: str, ffprobe: Optional[str]) -> 
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=budget, cwd=str(ROOT))
         except subprocess.TimeoutExpired as e:
-            return {"status": "failed", "reason": "tool_timeout", **_stderr_field(e.stderr)}
+            return {"status": "failed", "reason": "tool_timeout", **_stderr_field(e.stderr, media_root)}
         last = (proc.stdout.strip().splitlines() or [""])[-1]
         try:
             result = json.loads(last)
         except ValueError:
             result = None
         if proc.returncode != 0 or not isinstance(result, dict):
-            return {"status": "failed", "reason": "case_crashed", **_stderr_field(proc.stderr)}
+            return {"status": "failed", "reason": "case_crashed", **_stderr_field(proc.stderr, media_root)}
         return result
     return run
 

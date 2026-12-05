@@ -28,6 +28,7 @@ subtitle file may be the word-highlighted `.ass` from `modules/ass_captions.py`
 from __future__ import annotations
 
 import concurrent.futures
+import contextvars
 import functools
 import hashlib
 import logging
@@ -219,12 +220,19 @@ PIPELINE_COMMAND_TIMEOUT_S = 40 * 60
 DIAG_TAIL_LINES = 40
 _DIAG_LINE_CHARS = 300
 _DIAG_ARGV_MAX = 200
-_diag_sink: Optional[Callable[[dict], None]] = None
+# Tool/diagnostics only; the worker never sets it. A ContextVar, not a global, so one render's argv and stderr can never
+# reach another render's sink in a shared process.
+_diag_sink: "contextvars.ContextVar[Optional[Callable[[dict], None]]]" = contextvars.ContextVar(
+    "render_diag_sink", default=None)
 
 
-def set_diagnostics_sink(sink: Optional[Callable[[dict], None]]) -> None:
-    global _diag_sink
-    _diag_sink = sink
+def set_diagnostics_sink(sink: Optional[Callable[[dict], None]]) -> "contextvars.Token":
+    """Sets the sink for this context; hand the returned token to ``reset_diagnostics_sink``."""
+    return _diag_sink.set(sink)
+
+
+def reset_diagnostics_sink(token: "contextvars.Token") -> None:
+    _diag_sink.reset(token)
 
 
 def diagnostic_tail(text: str, lines: int = DIAG_TAIL_LINES) -> List[str]:
@@ -235,7 +243,7 @@ def diagnostic_tail(text: str, lines: int = DIAG_TAIL_LINES) -> List[str]:
 
 
 def _emit_diagnostic(cmd: List[str], outcome: str, returncode: Optional[int], stderr: str) -> None:
-    sink = _diag_sink
+    sink = _diag_sink.get()
     if sink is None:
         return
     try:
