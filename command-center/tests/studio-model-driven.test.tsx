@@ -351,7 +351,7 @@ describe("a quote that holds more than its price (0274: music under job_minimum)
     seedCredits(ORG, { balance: 100, reserved: 0, available: 100 });
     panel();
     const note = await screen.findByTestId("gen-hold-note");
-    expect(note.textContent).toBe("Holds 30 while it runs; 6 come back when it is done.");
+    expect(note.textContent).toBe("Holds 30 while it runs; 6 come back when it succeeds, and a failure returns everything.");
   });
 
   it("compares the credits available with the hold, not the price: 25 cover 24 but not the 30 it holds", async () => {

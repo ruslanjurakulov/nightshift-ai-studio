@@ -4059,7 +4059,7 @@ export const en = {
     needMore: "Add credits · need {n} more",
     needMoreLabel: "Not enough credits: this costs {cost} and {available} are available. Add credits.",
     needMoreNote: "Your available credits don't cover this price yet.",
-    holdMore: "Holds {hold} while it runs; {back} come back when it is done.",
+    holdMore: "Holds {hold} while it runs; {back} come back when it succeeds, and a failure returns everything.",
     needMoreHoldLabel: "Not enough credits: this costs {cost}, holds {hold} while it runs, and {available} are available. Add credits.",
     needMoreHoldNote: "Your available credits don't cover what this holds while it runs yet.",
     snapNote: "{model} doesn't make {from} — set to {to}.",

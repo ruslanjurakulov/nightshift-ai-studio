@@ -20,10 +20,14 @@
 -- WHAT IT DOES: 0. REFUSES (changes nothing) if any of the six bodies is neither 0274's nor the earlier file's (a later file changed
 --   it: take that out first). 1. Locks credit_accounts and credit_reservations in SHARE mode (BR-S6P-04: a create in flight is
 --   waited for, or the file gives up at lock_timeout and changes nothing; the next create waits for this commit), then REFUSES,
---   naming them, while a music job holds credits (an open reservation): its hold was taken under 0274's rule, and a rollback does
+--   naming them, while a music job holds credits (an open reservation) or a running workflow run has a music step still
+--   pending: its hold was taken under 0274's rule, and a rollback does
 --   not change the rules under a job in flight. Let them finish, or cancel them (which gives the hold back); every hold ends
 --   within hours (creative_expire_locked). 2. Puts the six earlier bodies back. 3. Removes the price row and puts the entitlement
 --   back. 4. Asserts the end state.
+-- LOCKS: SHARE on credit_accounts and credit_reservations blocks every credit write for the milliseconds this file runs; it waits
+--   at most lock_timeout (5 s) for writers already in flight and then gives up, changing nothing; it takes them in the order every
+--   writer does (account, then reservation), so it cannot deadlock with one.
 -- EMERGENCY PROCEDURE: take Lyria 3.5 off sale first (update public.model_registry set availability = 'hidden' where id =
 --   'google-lyria-3.5'), which stops new holds at once; then run this file once the jobs in flight have ended.
 -- No backslash anywhere in this file: 0265's body is written with @@0265_BACKSLASH@@ and put back with chr(92), as 0265 does.
@@ -78,6 +82,15 @@ begin
    where j.capability = 'music' and r.status = 'open';
   if held is not null then
     raise exception 'rollback 0274: these music jobs hold credits taken under 0274''s rule: %. Let them finish or cancel them (a cancel gives the hold back), then run this again', held;
+  end if;
+  -- A running workflow with a music step still to come was started against 0274's figures (its total, its peak hold): without
+  -- 0274 that step would be quoted at job_minimum, not what the run confirmed, and stop the run half paid for.
+  select string_agg(distinct r.id::text, ', ') into held
+    from public.workflow_runs r
+    join public.workflow_run_steps s on s.run_id = r.id
+   where r.status = 'running' and s.status = 'pending' and s.capability = 'music';
+  if held is not null then
+    raise exception 'rollback 0274: these workflow runs have a music step still to come, priced under 0274''s rule: %. Let them finish or cancel them, then run this again', held;
   end if;
 end $$;
 

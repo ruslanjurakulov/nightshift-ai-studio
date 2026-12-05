@@ -271,6 +271,8 @@ class TheRollback(unittest.TestCase):
 
     def test_it_refuses_while_a_music_job_holds_and_on_an_unknown_body(self):
         self.assertIn("where j.capability = 'music' and r.status = 'open'", ROLLBACK)
+        # Lens (re-review): and while a running workflow run has a music step still to come (priced under 0274's rule).
+        self.assertIn("where r.status = 'running' and s.status = 'pending' and s.capability = 'music';", ROLLBACK)
         # BR-S6P-04: the locks come before the check, or a create in flight commits a 0274-shaped hold after the rollback.
         check = ROLLBACK.index("select string_agg(j.id::text")
         self.assertLess(ROLLBACK.index("lock table public.credit_accounts in share mode;"), check)

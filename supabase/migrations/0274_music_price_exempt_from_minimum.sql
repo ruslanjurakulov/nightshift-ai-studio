@@ -49,6 +49,10 @@
 --      synced yet gets it from the sync (a NOTICE says so).
 --   5. notify_creative_job_ended: 0064's body, one marked hunk. credits_returned is the reservation's amount (what creative_end_locked
 --      releases right after the status update that fires this trigger), not quoted_credits; no reservation on record names none.
+--      A failed credits job with no credit_ref (the exempt organization, a price of 0: nothing was held) reported no
+--      credits_returned before (0064 asks credit_ref is not null) and still reports none. What is new: a credit_ref with no
+--      reservation behind it (create_creative_job never writes one, it sets ref only with a hold) reports none instead of its
+--      quoted_credits.
 --   6. operator_margin_report: 0063's body, three marked hunks (a CTE, a column, its sum). credits_released sums a released job's
 --      release rows in credit_transactions, not its quoted_credits.
 --   7. workflow_quote_steps: 0187's body, three marked hunks. A step whose quote names a hold carries it, and the answer carries

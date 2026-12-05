@@ -377,3 +377,33 @@ def test_a_workflow_without_music_names_no_needs(db):
                 [org, json.dumps(steps)])[0][0]
     q = db.act("authenticated", uid, "select public.quote_workflow(%s, '{}'::jsonb)", [wf["id"]])[0][0]
     assert q["priced"] is True and "needs" not in q and all("hold" not in s for s in q["steps"]), q
+
+
+def test_the_rollback_refuses_while_a_running_workflow_has_a_music_step_to_come(db):
+    """Lens (re-review): a run started under 0274 (its total and peak hold are 0274's) with a music step still pending would, after the
+    rollback, meet a 30-credit quote for a step it confirmed at 24 and stop half paid for. The rollback names the run and changes
+    nothing; once the run ends it goes through."""
+    drain(db)
+    org, uid = new_org(db, 200, "rbwf")
+    geo = {"x-nightshift-geo": sign("UZ", uid)}
+    steps = [{"capability": "t2i", "model": "lab-img-low", "params": {"prompt": "a red kite"}},
+             {"capability": "music", "model": LYRIA, "params": SONG}]
+    wf = db.act("authenticated", uid, "select public.save_workflow(%s::uuid, null, 'picture then song', '[]'::jsonb, %s::jsonb)",
+                [org, json.dumps(steps)])[0][0]
+    q = db.act("authenticated", uid, "select public.quote_workflow(%s, '{}'::jsonb)", [wf["id"]])[0][0]
+    run = str(uuid.uuid4())
+    db.act("authenticated", uid, "select public.start_workflow_run(%s::uuid, %s::uuid, %s::integer, '{}'::jsonb, %s::numeric)",
+           [run, wf["id"], wf["version"], q["total"]], headers=geo)
+    st = db.su("select step_index, status from public.workflow_run_steps where run_id = %s order by 1", [run])
+    assert st == [(0, "running"), (1, "pending")], st
+    try:
+        with psycopg.connect(db.dsn, autocommit=False) as c:
+            state, msg = raised(lambda: c.execute(strip_tx(ROLLBACK)))
+            assert state == "P0001" and "workflow runs have a music step still to come" in msg and run in msg, (state, msg)
+            c.rollback()
+        with psycopg.connect(db.dsn) as c0:
+            assert sec_db.has_0274(c0), "the refused rollback changed something"
+    finally:
+        db.act("authenticated", uid, "select public.cancel_workflow_run(%s::uuid)", [run])
+        drain(db)
+    assert db.su("select status from public.workflow_runs where id = %s", [run])[0][0] != "running"

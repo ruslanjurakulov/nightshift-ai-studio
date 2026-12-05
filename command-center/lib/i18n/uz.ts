@@ -4039,7 +4039,7 @@ export const uz: Dictionary = {
     needMore: "Kredit qoʻshish · yana {n} kerak",
     needMoreLabel: "Kredit yetarli emas: bu {cost} turadi, mavjudi {available}. Kredit qoʻshing.",
     needMoreNote: "Mavjud kreditlaringiz bu narxga hali yetmaydi.",
-    holdMore: "Ish davomida {hold} band qilinadi; tugagach {back} qaytariladi.",
+    holdMore: "Ish davomida {hold} band qilinadi; muvaffaqiyatli boʻlsa {back} qaytariladi, muvaffaqiyatsiz boʻlsa hammasi qaytariladi.",
     needMoreHoldLabel: "Kredit yetarli emas: bu {cost} turadi, ish davomida {hold} band qilinadi, mavjudi {available}. Kredit qoʻshing.",
     needMoreHoldNote: "Mavjud kreditlaringiz ish davomida band qilinadigan miqdorga hali yetmaydi.",
     snapNote: "{model} {from} yaratmaydi — {to} tanlandi.",
