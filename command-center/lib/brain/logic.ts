@@ -7,7 +7,7 @@
  *   - the first question is always the kind (a long YouTube video or a short Studio film); nothing is proposed before every slot of
  *     that kind is known — a model that proposes early has its scenarios dropped and the next question asked instead;
  *   - which question comes next is the server's choice; the model only words it and offers three answers;
- *   - a length is one the target path takes (Run now's lengths; a film's 60–1200 s with 3–30 s scenes), never a number made up;
+ *   - a length is one the target path takes (Run now's lengths; a film's 10–600 s with 3–30 s scenes), never a number made up;
  *   - every price shown is the backend's; a price, a credit figure, a discount or a link the model writes is removed from its text;
  *   - text is plain, bounded by code points (never half an emoji), without the invisible characters that make text read otherwise.
  *
@@ -17,6 +17,7 @@
  */
 
 import { RUN_DURATIONS_S, HOME_LANGUAGES, type HomeLanguage } from "@/lib/home";
+import { FILM_MAX_RENDER_SECONDS } from "@/lib/filmRenderLimit";
 import type { FilmLink, RefSheet } from "@/lib/brain/ref-sheets";
 
 export type BrainKind = "long" | "short";
@@ -35,8 +36,12 @@ export const isInferable = (v: unknown): v is InferableSlot => typeof v === "str
 /** The order the server asks in. A long video is always 16:9 (Run now makes YouTube videos), so it never asks the aspect. */
 export const SLOT_ORDER: BrainSlot[] = ["kind", "target_seconds", "aspect", "style", "language", "audience"];
 
-/** film_limits() (0166): the database enforces these; they are repeated here only to keep the model inside them. */
-export const FILM = { targetMin: 10, targetMax: 1200, sceneMin: 3, sceneMax: 30, maxScenes: 60, promptMax: 2000, titleMax: 120, maxShots: 3 } as const;
+/**
+ * film_limits() (0166): the database enforces these; they are repeated here only to keep the model inside them. The longest target is
+ * the assembly's 600 s (FILM_MAX_RENDER_SECONDS, 0269), not film_limits' 1200: a longer film is saved but never quoted, so it is never
+ * planned.
+ */
+export const FILM = { targetMin: 10, targetMax: FILM_MAX_RENDER_SECONDS, sceneMin: 3, sceneMax: 30, maxScenes: 60, promptMax: 2000, titleMax: 120, maxShots: 3 } as const;
 
 export interface BrainSlots {
   kind?: BrainKind;
@@ -303,7 +308,7 @@ function num(v: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** A film's target: 60–1200 s. A shorter ask is not silently stretched: it is dropped, and the question explains the shortest. */
+/** A film's target: 10–600 s (FILM). A shorter ask is not silently stretched: it is dropped, and the question explains the shortest. */
 export function filmLength(v: unknown): number | undefined {
   const n = num(v);
   if (n === undefined) return undefined;

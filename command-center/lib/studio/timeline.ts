@@ -445,6 +445,8 @@ export interface FilmQuote {
   refusals?: UnpricedLine[];
   /** Minutes of assembly the quote counts (film_assembly_minute). */
   assemblyMinutes: number | null;
+  /** The scenes' total in seconds, as film_price counted it (the figure 0269's film_too_long is about); null when not answered. */
+  plannedSeconds?: number | null;
   available: number | null;
   exempt: boolean;
 }
@@ -484,6 +486,7 @@ export function coerceQuote(raw: unknown): FilmQuote | null {
     refusalDetail: unpriced[0]?.detail ?? null,
     refusals: unpriced,
     assemblyMinutes: num(q.assembly_minutes),
+    plannedSeconds: num(q.planned_seconds),
     available: num(q.available),
     exempt: q.exempt === true,
   };

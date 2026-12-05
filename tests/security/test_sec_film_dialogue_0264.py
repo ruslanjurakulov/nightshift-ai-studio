@@ -56,6 +56,9 @@ def db():
         pytest.skip(f"{sec_db.DSN_ENV} is not set — the security lab needs a scratch Postgres")
     name = f"ns_dialogue_{uuid.uuid4().hex[:8]}"
     d = Db(sec_db.build(admin, name))
+    # 0269 (Film output preflight) sits on this file's film_price and has its own lab; this one replays and rolls back 0264 itself.
+    with psycopg.connect(d.dsn, autocommit=True) as c:
+        sec_db.take_off_0269(c)
     models = [*[(m, p, a, c, u, s) for m, p, a, c, u, _r, s in MODELS], *EXTRA]
     rows = [{"id": m, "display_name": m, "provider": prov, "adapter": a, "capabilities": caps, "credit_unit": unit,
              "entitlement": "any", "spec": {"vendor_model": "acme-" + m, "output": a.split(".")[0], **spec}}
@@ -693,8 +696,8 @@ def test_0264_refuses_to_apply_on_a_database_whose_character_type_reads_no_lette
         c.execute(f"create database {name} template template0 encoding 'UTF8' lc_ctype 'C' lc_collate 'C'")
     try:
         dsn = sec_db._dsn_for(admin, name)
-        # 0266 sits on 0264's film_take_job and refuses without it: left out with it.
-        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f not in (MIGRATION, sec_db.MIGRATION_0266)])
+        # 0266 sits on 0264's film_take_job and 0269 on its film_price, and both refuse without it: left out with it.
+        sec_db.apply_files(dsn, [f for f in sec_db.build_sequence() if f not in (MIGRATION, sec_db.MIGRATION_0266, sec_db.MIGRATION_0269)])
         with pytest.raises(sec_db.ApplyError) as e:
             sec_db.apply_files(dsn, [MIGRATION])
         assert "character type (datctype C)" in str(e.value), e.value
