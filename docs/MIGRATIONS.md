@@ -3827,6 +3827,50 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   deleted that is not the count pasted; the lab runs both, `tests/security/test_sec_operator_film_spend.py` and
   `tests/security/test_sec_breach_0263_provider_spend.py`).
 
+## 0286 — the owner analytics reads ask the second factor (Breach B882-5)
+
+[0286](../supabase/migrations/0286_owner_reads_second_factor.sql) closes a gap older than the Owner Console: 0182's
+`owner_analytics_set_internal` and `owner_analytics_record_export`, 0184's cost writes and 0185's rate writes refuse a session that
+fails `admin_aal_ok()` (0107), but the owner analytics READS beside them checked only that the caller is the platform owner. With
+`owner_security_settings.admin_aal2_required` on, an owner session that proved only a password (aal1), or whose authenticator code
+is older than `recent_mfa_minutes`, still read every payment, every person, provider spend and balances, on the owner pages or
+with the raw token.
+
+- **What changes.** Eleven reads get the three lines 0182's gated functions carry, right after the owner check:
+  `if not public.admin_aal_ok() then raise exception 'mfa_required' using errcode = 'NS401'`. 0182: `owner_analytics_money`,
+  `_people`, `_activity`, `_jobs`, `_internal_list`, `_export_log`. 0184: `owner_analytics_provider_spend`, `_balances`, `_costs`,
+  `_model_activity`. 0185: `owner_analytics_fx_rates`. A non-owner is refused exactly as before (42501 `not available`, asked
+  first). Owner `postgres`, SECURITY DEFINER, `search_path = public, pg_temp` and execute for `authenticated` only are unchanged;
+  the end state asserts each.
+- **The gate off** (the default, and 0107's break-glass) answers `admin_aal_ok()` true to everyone, and so does an owner with no
+  verified factor: nothing changes for them.
+- **The two switches must agree.** The app's `NIGHTSHIFT_ADMIN_MFA` (`off` / `warn` / `enforce`) decides whether the Command
+  Center asks for the code; the database's `admin_aal2_required` decides whether these reads refuse without it. Turn them on
+  together (`enforce` with the gate on) and off together. With the gate on and the app in `off` or `warn`, the app never asks
+  for the code on its own, so every owner analytics page, the runway, the Models hub's balances and activity, and the Owner
+  Console's charts show "verify your code" until the owner does. With the app in `enforce` and the gate off, the app asks and
+  the database does not check (0107's break-glass state).
+- **Live body.** Each of the eleven is defined once in the chain (no later file replaces it). The guard accepts that body or
+  0286's own (md5 of `prosrc`, white space folded) and refuses anything else by name. Read the live md5s before applying; the
+  seven added in review (provider_spend `5a562451cf1637c5b34278ab21d8073b`, balances `0667330504c2ca25f04dce15e2b9fd01`, costs
+  `b7b9c959bc0bc7e1ec58129f8c6fc657`, model_activity `f381a88523135b59a1bbdb5eb0ad4519`, fx_rates
+  `4b397d7db5e9455f0da14b0407ae95f5`, internal_list `21c4db89271eef97b0a0c916f5eaad0c`, export_log
+  `680f17b00756c61160170d379d2e7d45`) were read live on 2026-12-04 and equal the files. The first four: money
+  `bdfaa4744c8ac591314a48f4f343b52f`, people `65601b04ab14a5cc8f4ad022639ebc60`, activity `e1c1d3054c6324d66e9f2b66155d2934`,
+  jobs `72019f1f345661acc1416e1f500b9ac0`.
+- **The app.** `lib/server/owner-analytics.ts` reads NS401 as `second_factor`, and `secondFactorAsked()` lets a page that makes
+  several reads refuse as a whole: every owner-analytics page (costs, tax and forecast included) and the runway show the
+  second-factor card, never an empty chart, a zero balance or a thinner table. The card links to `/login/verify?next=<this page>`
+  and carries the app's own sign-out button, because `/login/verify` sends an aal2 session that is older than the database's
+  window straight back (#882). The Models hub marks balances, runway and activity `second_factor` and says so above the page; the
+  Owner Console's charts return its second-factor page; the export route answers `mfa_required` and a full report refuses rather
+  than leaving parts out; today's revenue card reads "unknown: second factor".
+- **Undo.** [`docs/sql/rollback_0286_owner_reads_second_factor.sql`](sql/rollback_0286_owner_reads_second_factor.sql) puts the
+  0182, 0184 and 0185 bodies and comments back (guarded the same way). It reopens B882-5; the break-glass UPDATE is the way to let a
+  password-only owner read.
+- Lab: `tests/security/test_sec_owner_reads_aal_0286.py`. Unit: `tests/test_owner_reads_second_factor_migration.py`. Vitest:
+  `command-center/tests/owner-analytics-second-factor.test.tsx`.
+
 ## 0271 — Database MFA for the platform-admin money and price writes
 
 - **Why.** With 0107's database gate on, the owner functions refused a password-only (`aal1`) administrator, but the older
@@ -3853,10 +3897,11 @@ with two marked hunks. It writes no row, grants nothing and opens nothing for sa
   `admin_aal_ok()`, since row-level security says only "not allowed", and a refused update or delete says nothing at all). The
   grant and price sheets offer "Sign in again", which comes back to the same list. A price delete that matched no row because
   the price was already gone says so and reloads the list; one whose row count did not come back says it could not confirm it.
-- **Apply** as one transaction (the file carries `begin`/`commit`) after 0012, 0018, 0020, 0031, 0034, 0035, 0092 and 0107. The
-  file refuses, changing nothing, when a function is neither its owner file's body nor 0271's (drift guard), when an object
-  is missing, or when a permissive admin write policy is missing. It checks its own end state, and its Verify query reads true
-  on every column.
+- **Applied by the Supabase integration** when the file is merged, as one implicit transaction; nobody runs it by hand, and
+  it carries no `begin`/`commit` of its own. It needs 0012, 0018, 0020, 0031, 0034, 0035, 0092 and 0107. Its guard runs first
+  and refuses, changing nothing, when a function is neither its owner file's body nor 0271's (drift guard), when an object is
+  missing, or when a permissive admin write policy is missing; everything after the guard is idempotent. It checks its own end
+  state, and its read-only Verify query reads true on every column.
 - **Rollback.** [rollback_0271](sql/rollback_0271_legacy_finance_mfa.sql) puts the three bodies back and drops the twenty
   policies, with the same drift guard and an end-state check. Run it before `rollback_0107_owner_safety.sql`: while 0271's
   policies use `admin_aal_ok()`, 0107's rollback fails at that drop and commits nothing.

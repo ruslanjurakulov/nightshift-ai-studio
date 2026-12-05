@@ -10,6 +10,7 @@ import { newIdempotencyKey, parseFilmId, type Film } from "@/lib/films";
 import { filmStudioStrings } from "@/lib/i18n/film-studio";
 import { coerceRecoveryQuote, coerceRecoveryReceipt, recoveryWord, type RecoveryQuote, type RecoveryReceipt } from "@/lib/studio/filmRecovery";
 import { startReasonText } from "@/lib/studio/useFilmStart";
+import { NewProjectLinks } from "./NewProjectLinks";
 
 type Stage =
   | { at: "idle"; error?: string }
@@ -166,12 +167,7 @@ export function FilmRecovery({ film, viewer, segment, stale, onQueued }: {
 
   const quote = stage.at === "quoted" ? stage.quote : null;
   const error = (stage.at === "idle" || stage.at === "unknown") ? stage.error : null;
-  const newFilmLinks = (
-    <span className="lv-recovery-links">
-      <Link href={path(`/create/projects/${encodeURIComponent(film.id)}`)} data-testid="recovery-open-storyboard">{c.openStoryboard}</Link>
-      <Link href={path("/studio?shelf=projects")} data-testid="recovery-new-project">{c.newProject}</Link>
-    </span>
-  );
+  const newFilmLinks = <NewProjectLinks filmId={film.id} />;
   const login = () => `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 
   const links = (word: string) => (

@@ -70,6 +70,7 @@ const sequence = (clips: VideoPiece[], audio: AudioPiece[] = [], planned: number
   planned,
   landed: [...clips, ...audio].filter((piece) => piece.state === "landed").length,
   total: clips.length + audio.length,
+  stop: null,
 });
 
 describe("Live edit timeline", () => {
