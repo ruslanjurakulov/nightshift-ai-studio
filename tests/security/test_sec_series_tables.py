@@ -1540,7 +1540,7 @@ def test_the_rollback_puts_0029s_validator_and_0111s_guard_back_and_0120_applies
         # 0226 (only a member spends) replaces a body of a file left out here and refuses to apply without it: out too, and
         # 0231 (cancel audit) and 0232 (film plan leases), which refuse to apply without 0226.
         # 0266 (a start's country carried) refuses to apply without 0226's start_workflow_run and 0231's step key: out too.
-        sec_db.apply_files(base_dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0120_", "0122_", "0127_", "0145_", "0226_", "0231_", "0227_", "0232_", "0266_", "0273_"))])  # 0273 comes off with 0226 (take_off_0226)
+        sec_db.apply_files(base_dsn, [f for f in sec_db.build_sequence() if not f.name.startswith(("0120_", "0122_", "0127_", "0145_", "0226_", "0231_", "0227_", "0232_", "0266_", "0273_", "0285_"))])  # 0273 and 0285 come off with 0226 (take_off_0226)
         with psycopg.connect(base_dsn, autocommit=True) as b:
             want = {s_: (b.execute("select pg_get_functiondef(%s::regprocedure)", [s_]).fetchone()[0],
                          b.execute("select proacl::text from pg_proc where oid = %s::regprocedure", [s_]).fetchone()[0]) for s_ in sigs}
