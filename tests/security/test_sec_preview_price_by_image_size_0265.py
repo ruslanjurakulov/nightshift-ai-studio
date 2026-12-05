@@ -364,10 +364,12 @@ def test_the_lab_takes_0265_off_with_the_chain_and_puts_it_back_last(conn, sc):
         assert _md5_conn(conn) == sec_db.CREATIVE_PRICE_0265
     for name in ("ON_0156", "ON_0139", "ON_0125", "ON_0124"):
         seq = list(getattr(sec_db, name))
-        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry) and 0277 (Film's ByteDance
-        # check) and then 0269 (on 0264's film_price) follow it, in that order, and none touches creative_price. 0264 (on 0239's film_price) comes right before it.
+        # 0265 is put back after every file on 0228's creative_price; only 0266 (the country carry), 0277 (Film's ByteDance check),
+        # then 0269 (on 0264's film_price) and 0287 (advance_creative_job's Film Studio switch at submit) follow it, in that order,
+        # and none touches creative_price. 0264 (on 0239's film_price) comes right before it.
         after = seq[seq.index(sec_db.MIGRATION_0265.name) + 1:]
-        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0269.name) if f in after], (name, after)
+        assert after == [f for f in ("0266_geo_claim_carry.sql", "0277_film_no_bytedance.sql", sec_db.MIGRATION_0269.name,
+                                     sec_db.MIGRATION_0287.name) if f in after], (name, after)
         assert seq.index(sec_db.MIGRATION_0264.name) < seq.index(sec_db.MIGRATION_0265.name), name
         assert seq.index("0228_music_per_request_price.sql") < seq.index(sec_db.MIGRATION_0265.name), name
 

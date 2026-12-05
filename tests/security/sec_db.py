@@ -506,6 +506,8 @@ ON_0139 = (*(f for f in ON_0139 if f != "0266_geo_claim_carry.sql"), "0266_geo_c
 ON_0139 = (*(f for f in ON_0139 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
 #: 0269 sits on 0264's film_price (and 0266 and 0277, which share nothing with it), last.
 ON_0139 = (*(f for f in ON_0139 if f != "0269_film_output_preflight.sql"), "0269_film_output_preflight.sql")
+#: 0287 sits on 0198's film_studio_on_for and 0124's advance_creative_job (and refuses to apply without them): last.
+ON_0139 = (*ON_0139, "0287_film_switch_at_submit.sql")
 #: Migrations written on 0125's bodies (or on one that is), which refuse to apply without it: a sequence that leaves 0125 out leaves
 #: these out too, in this order.
 ON_0125 = (MIGRATION_0139.name, *ON_0139)
@@ -560,6 +562,8 @@ ON_0124 = (*ON_0124, "0266_geo_claim_carry.sql")
 ON_0124 = (*(f for f in ON_0124 if f != "0277_film_no_bytedance.sql"), "0277_film_no_bytedance.sql")
 #: 0269 sits on 0264's film_price (and refuses any other body): out and back with it, last.
 ON_0124 = (*ON_0124, "0269_film_output_preflight.sql")
+#: 0287 patches 0124's advance_creative_job (0124's replay and rollback refuse any other body) and needs 0198: out and back, last.
+ON_0124 = (*ON_0124, "0287_film_switch_at_submit.sql")
 
 #: 0165 (the referral programme) replaces friend_invite_pay_locked() and my_friend_invite() on 0092's bodies; its guard accepts
 #: 0092's body or its own, so a test that replays 0092 puts 0165 back on afterwards (test_sec_friend_invites.py). It names
@@ -1095,6 +1099,41 @@ def put_back_0265(conn_or_session) -> None:
     conn = getattr(conn_or_session, "conn", conn_or_session)
     if not has_0265(conn) and _md5_of(conn, "public.creative_price(uuid, text, text, jsonb)") == CREATIVE_PRICE_0228:
         conn.execute(MIGRATION_0265.read_text(encoding="utf-8"))
+
+
+#: 0287 (a Film Studio take is not sent while its org's Film Studio is off): one marked hunk in 0124's advance_creative_job, placed
+#: after 0124's model switch gate. 0124's replay and rollback refuse any advance_creative_job that is not 0036's or 0124's own body,
+#: so a test that replays or rolls back 0124 takes 0287 off first (its rollback takes the hunk out byte for byte) and puts it back.
+MIGRATION_0287 = MIGRATIONS / "0287_film_switch_at_submit.sql"
+ROLLBACK_0287 = REPO / "docs" / "sql" / "rollback_0287_film_switch_at_submit.sql"
+MARKER_0287 = "0287 film studio switch at submit {"
+
+
+def _body_only(path: Path) -> str:
+    return "\n".join(ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() not in ("begin;", "commit;"))
+
+
+def has_0287(conn_or_session) -> bool:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    row = conn.execute("select strpos(prosrc, %s) > 0 from pg_proc "
+                       "where oid = to_regprocedure('public.advance_creative_job(uuid, text, text, text, jsonb)')",
+                       [MARKER_0287]).fetchone()
+    return bool(row and row[0])
+
+
+def take_off_0287(conn_or_session) -> None:
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    if has_0287(conn):
+        conn.execute(_body_only(ROLLBACK_0287))
+
+
+def put_back_0287(conn_or_session) -> None:
+    """0287 again, where 0124's gate and 0198's switch are there to sit on (it refuses to apply without them)."""
+    conn = getattr(conn_or_session, "conn", conn_or_session)
+    ready = conn.execute("select to_regprocedure('public.film_studio_on_for(uuid)') is not null "
+                         "and to_regprocedure('public.model_switch_job_model(public.creative_jobs)') is not null").fetchone()[0]
+    if ready and not has_0287(conn):
+        conn.execute(_body_only(MIGRATION_0287))
 
 
 MIGRATION_0236 = MIGRATIONS / "0236_film_clip_sound_gate.sql"

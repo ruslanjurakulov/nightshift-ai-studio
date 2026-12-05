@@ -4284,3 +4284,45 @@ quota ceiling and one workspace's share of it (0081's `set_inbox_quota_ceiling`,
   `pg_get_functiondef`, and asserts the original md5s, owner, setting and grants before it ends.
 - Lab: `tests/security/test_sec_owner_writes_aal_0289.py`, `tests/security/test_sec_breach_owner_writes_aal_0289.py`. Unit:
   `tests/test_spend_controls_second_factor_migration.py`.
+
+## 0287 — Film Studio switch asked again when a take is sent
+
+Apply [0287](../supabase/migrations/0287_film_switch_at_submit.sql) after 0124, 0171 and 0198, and **after 0273 and 0285 when
+those are applied** (number order; it is on hold with that queue). The file has no `begin`/`commit` (Atlas's rule for every
+migration): its guard (the prerequisites) runs first and everything after it is idempotent, so applying it twice is a no-op.
+The SQL editor runs the pasted file as one transaction.
+
+- **What changes, live on apply.** `advance_creative_job(job, worker, 'submitting')` refuses a Film Studio take's job
+  (`creative_jobs.film_take_id` set) that is this worker's, running and not yet sent, while `film_studio_on_for(org)` is false
+  (the platform's or the organization's switch). The word is `film_take_job`'s own: `film_studio_disabled`, NS409, "Film Studio is
+  switched off: no new take is sent". The call writes nothing, so the job stays unsent. The worker shipped with this PR reads the
+  word and ends the take at once with `film_studio_off` (charged 0, its retry never begun, the segment settles `film_studio_off`
+  and the rest of the hold is returned), as it does for `film_take_job`'s refusal. A worker deployed before this PR reads the
+  refusal as the database out of reach and leaves the claim; the next claim's `film_take_job` then ends the take the same way.
+  Nothing is sent either way, so the migration may be applied before or after the worker is deployed. Ledger BR-0198-01.
+- **What does not change.** Every job without `film_take_id` (Studio, API, workflows, connected apps) is advanced as before. A
+  film job whose submit already began, or whose task id is stored, is polled and settled as before (0198, #1013).
+- **How.** Two marked hunks. The first (`-- 0287 film studio switch at submit {` ... `-- } 0287`) is inserted right after
+  0124's model switch gate, found by that gate's last four lines, so a switched-off film is refused before anything else is
+  asked. The second (`-- 0287 lock recheck {` ... `-- } 0287 lock recheck`) asks the switch again under the job's row lock,
+  right before 0124 marks the job sent (found by that update's three lines): a switch committed while the call waited on the
+  lock is seen (Breach on #1286, ledger BR-0287-01). If an anchor is not found exactly once, the file stops and says to compare
+  the live body with `0124_model_switch.sql`. A hunk is placed only when its opening marker is absent; present and intact (byte
+  for byte) it is skipped (a body with only the first draft's hunk gets the second); present but altered, the file refuses,
+  names `advance_creative_job` and changes nothing. The end state checks each hunk is there once, in its place.
+- **With 0273.** 0273 puts its hunk before the job lock line, which this file does not touch, and this file's anchor is 0124's
+  gate, which 0273 does not touch. Either order applies; this hunk comes first in the body, so a switched-off film is refused
+  before the vendor balance gate is asked. 0273's rollback still takes its own hunk out cleanly with this one in place.
+- **Verify.** Run the block at the end of the file (every column true). Its second query lists film jobs that are running, not
+  sent, in organizations that are switched off now: each would be refused at 'submitting'.
+- **Undo.** `docs/sql/rollback_0287_film_switch_at_submit.sql` (owner-applied; no `begin`/`commit`, guard first, idempotent: run
+  twice it changes nothing) takes out each hunk that is there intact, byte for byte as 0287 wrote it, and gives back the body
+  0287 patched byte for byte (0124's, with 0273's hunk where applied). If a 0287 marker is there but its hunk is altered or
+  doubled, it refuses, names the function and changes nothing. Run it before replaying or rolling back 0124 (0124 refuses any other `advance_creative_job`).
+- **Lab.** `tests/security/test_sec_film_studio_off_lab.py::test_switch_off_after_the_worker_asked_and_before_submitting_sends_nothing_to_the_vendor`
+  (failing first on main: the key frame reached the vendor) and `tests/security/test_sec_film_switch_at_submit_0287.py` (the
+  refusal and its word, nothing written, another worker, a job already sent, the platform switch, replay, rollback byte for
+  byte with and without 0273's hunk in either order, a drifted body refused) and
+  `tests/security/test_sec_breach_0287_film_switch_races.py` (Breach: the switch going off while 'submitting' waits on the job
+  lock, concurrent 'submitting', no settings row, members, and the real 0273 when its file is reachable).
+- **Requires** 0036, 0124, 0171 and 0198.

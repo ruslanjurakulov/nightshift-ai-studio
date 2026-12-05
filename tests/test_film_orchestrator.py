@@ -1009,6 +1009,68 @@ class SentinelPins(unittest.TestCase):
         self.assertNotIn("provider_error", [f[2] for f in h.db.failed])
         self.assertEqual(h.db.settles, ["film_studio_off"])
 
+    def _refused_at_submitting(self, kind):
+        """0287: 'submitting' refuses film_studio_disabled for the first take of `kind` (the switch went off after the worker's own
+        check, which read on)."""
+        h = Harness()
+        real = h.db.advance_job
+        refused = []
+
+        def advance(job, worker, step, task=None, route=None):
+            if step == "submitting" and not refused and next(t for t in h.db.takes_ if t["job"] == job)["kind"] == kind:
+                refused.append(job)
+                h.db.on = False  # the owner's switch went off after the worker's own check read it on
+                raise fo.FilmRefused("film_studio_disabled")
+            return real(job, worker, step, task, route)
+
+        h.db.advance_job = advance
+        out = h.run()
+        self.assertEqual(len(refused), 1)
+        return h, out
+
+    def test_0287_switched_off_at_submitting_ends_the_take_off_now_sends_nothing_and_settles_off(self):
+        h, out = self._refused_at_submitting("keyframe")
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual([f[2] for f in h.db.failed], ["film_studio_off"])
+        self.assertNotIn("provider_error", [f[2] for f in h.db.failed])
+        self.assertEqual(sum(a.submits for a in h.adapters.values()), 0, "a paid call was made after the refusal")
+        # The retry 0171 plans is never begun, and no other take is.
+        self.assertEqual([c for c in h.db.calls if c[0] == "begin"], [("begin", "keyframe", SA, 1)])
+        self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_0287_switched_off_at_the_narrations_submitting_ends_it_off_without_voicing_a_scene(self):
+        h, out = self._refused_at_submitting("narration")
+        self.assertEqual((out.result, out.reason), ("settled", "film_studio_off"))
+        self.assertEqual([f[0] for f in h.db.failed if f[2] == "film_studio_off"], ["narration"])
+        self.assertEqual(h.adapters["tts-a"].submits, 0)
+        self.assertEqual(h.db.settles, ["film_studio_off"])
+
+    def test_0287_any_other_refusal_at_submitting_is_not_read_as_the_switch(self):
+        h = Harness()
+
+        def advance(job, worker, step, task=None, route=None):
+            raise fo.FilmRefused("lease_lost")
+
+        h.db.advance_job = advance
+        out = h.run()
+        self.assertEqual((out.result, out.reason), ("left", "lease_lost"))
+        self.assertNotIn("film_studio_off", [f[2] for f in h.db.failed])
+
+    def test_0287_filmrest_sends_submitting_through_its_own_rpc_so_the_word_survives(self):
+        rest = fo.FilmRest("https://x.supabase.co", "k", session=None)
+        sent = []
+
+        def rpc(name, body):
+            sent.append((name, body))
+            raise fo.FilmRefused("film_studio_disabled", "Film Studio is switched off: no new take is sent")
+
+        rest.rpc = rpc
+        with self.assertRaises(fo.FilmRefused) as cm:
+            rest.advance_job("job-1", "w-1", "submitting")
+        self.assertEqual(cm.exception.word, "film_studio_disabled")
+        self.assertEqual(sent, [("advance_creative_job", {"p_job": "job-1", "p_worker": "w-1", "p_step": "submitting",
+                                                          "p_provider_task_id": None, "p_route": None})])
+
     def test_d_takes_left_unbegun_while_switched_off_settle_as_off_not_as_failed(self):
         # Lens on #1013: a running take reconciled while off can fail for good and end the loop without `stopped` set; the
         # takes still planned were never tried, so "takes_failed" would tell the person something untrue (rule 5).
