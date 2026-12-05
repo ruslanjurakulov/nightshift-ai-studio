@@ -34,6 +34,7 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 from modules.capabilities.base import (
+    safety_refusal_text,
     E_AUTH,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
@@ -74,7 +75,6 @@ from modules.media_library import counted_rate, frame_count, parse_rate, shortes
 logger = logging.getLogger(__name__)
 
 _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
-_POLICY_HINTS = ("safety", "policy", "blocked", "moderation", "sensitive", "risk")
 #: ModelArk's ``safety_identifier``: an English string of at most 64 characters.
 _SAFETY_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -93,7 +93,8 @@ def _image_ref(path: str) -> str:
 
 def _failed(adapter: HttpAdapter, msg, default: str = E_UNAVAILABLE) -> PollResult:
     text = adapter.message(msg) or "the vendor reported the task failed"
-    code = E_POLICY if any(w in text.lower() for w in _POLICY_HINTS) else default
+    # The one safety rule (base.safety_refusal_text): whole words, never "blocked" or "risk" alone, never an account or a rate.
+    code = E_POLICY if safety_refusal_text(text) else default
     return PollResult(FAILED, error=AdapterError(code, text))
 
 

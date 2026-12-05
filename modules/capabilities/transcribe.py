@@ -39,6 +39,7 @@ from typing import Dict, List
 from modules import captions as caption_words
 from modules.capabilities.audio import DUB_SUFFIXES, VENDOR_ID, _one_recording, _recording
 from modules.capabilities.base import (
+    safety_refusal_text,
     CAPTIONS,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
@@ -142,7 +143,7 @@ class AsyncTranscriptionAdapter(HttpAdapter):
             if any(w in low for w in _NO_SPEECH_WORDS):
                 empty = json.dumps(caption_words.track_json(None, [])).encode("utf-8")
                 return PollResult(SUCCEEDED, [Output("application/json", data=empty)])
-            code = (E_POLICY if any(w in low for w in ("policy", "moderat", "safety")) else
+            code = (E_POLICY if safety_refusal_text(reason) else
                     E_BAD_REQUEST if any(w in low for w in _INPUT_WORDS) else E_UNAVAILABLE)
             return PollResult(FAILED, error=AdapterError(code, f"transcript failed: {reason}"))
         raise AdapterError(E_BAD_RESPONSE, f"poll: unknown transcript status {str(status)[:40]!r}")

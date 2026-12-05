@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import List, Mapping, Optional, Sequence
 
 from modules.capabilities.base import (
+    safety_refusal_text,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
     E_NOT_CONFIGURED,
@@ -229,7 +230,7 @@ class GenericVideoOpsAdapter(HttpAdapter):
             raise AdapterError(E_BAD_RESPONSE, "succeeded without a result URL")
         if status in FAILURE_WORDS:
             text = self.message(first(flat, ("error", "message", "reason")) or status)
-            code = E_POLICY if any(w in text.lower() for w in ("safety", "policy", "moderat", "sensitive")) else E_UNAVAILABLE
+            code = E_POLICY if safety_refusal_text(text) else E_UNAVAILABLE
             return PollResult(FAILED, error=AdapterError(code, text or "the provider reported the task failed"))
         return PollResult(PENDING, vendor_state=status)
 

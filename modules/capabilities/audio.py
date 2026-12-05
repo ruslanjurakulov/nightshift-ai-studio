@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Sequence
 from modules import captions as caption_words
 from modules import tts_languages
 from modules.capabilities.base import (
+    safety_refusal_text,
     CAPTIONS,
     DUB,
     E_AUTH,
@@ -379,7 +380,7 @@ class ElevenLabsDubbingAdapter(_ElevenLabs):
         if status == "failed":
             reason = self.message(dig(body, "error", "error") or "the dub failed without a reason")
             low = reason.lower()
-            code = (E_POLICY if any(w in low for w in ("policy", "moderat", "safety")) else
+            code = (E_POLICY if safety_refusal_text(reason) else
                     E_BAD_REQUEST if any(w in low for w in _INPUT_WORDS) else E_UNAVAILABLE)
             return PollResult(FAILED, error=AdapterError(code, f"dub failed: {reason}"))
         if status == "stale":

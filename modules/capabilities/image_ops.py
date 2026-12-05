@@ -35,9 +35,9 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from modules.capabilities.base import (
+    google_no_output_error,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
-    E_POLICY,
     ERASE,
     EXPAND,
     EXPAND_ASPECTS,
@@ -234,9 +234,7 @@ class GeminiPictureOpsAdapter(_GoogleAdapter):
                     self._check_shape(request, path, out)
                     return ProviderTask(self.key, vendor_model, None, outputs=[out])
         reason = dig(data, "promptFeedback", "blockReason") or dig(data, "candidates", 0, "finishReason")
-        if reason and str(reason).upper() not in ("STOP", ""):
-            raise AdapterError(E_POLICY, f"no picture: {self.message(reason)}")
-        raise AdapterError(E_BAD_RESPONSE, "no picture in the response")
+        raise google_no_output_error(reason, "picture", self.message)
 
     def _check_shape(self, request: CapabilityRequest, source_path: str, out: Output) -> None:
         """Refuse an answer that is not the shape asked for. Never raises

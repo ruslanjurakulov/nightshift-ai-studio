@@ -286,7 +286,8 @@ class RefusedBeforeAnyCallTests(VendorCase):
         for prompt in ("a photo of a famous actor at the beach", "a deepfake of the president", "Taylor, a celebrity",
                        "make him look like a real person I know", "two children on a swing", "знаменитый певец",
                        "mashhur aktyor portreti"):
-            e = self.refused(t2i(prompt=prompt), fragment="real or famous person", code=E_POLICY)
+            # Our own screen, before any call: bad_request, never 'policy' (the vendor's verdict, which 0280 counts).
+            e = self.refused(t2i(prompt=prompt), fragment="real or famous person", code=E_BAD_REQUEST)
             self.assertIn("nothing was sent", e.message)
         self.assertEqual(self.vendor.requests, [])
 

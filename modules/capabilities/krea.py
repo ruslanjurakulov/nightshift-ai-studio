@@ -49,6 +49,7 @@ from typing import List
 from urllib.parse import urlsplit
 
 from modules.capabilities.base import (
+    safety_refusal_text,
     E_BAD_REQUEST,
     E_BAD_RESPONSE,
     E_NOT_FOUND,
@@ -77,7 +78,6 @@ RESULT_HOSTS = ("krea.ai",)
 
 #: A job id is a UUID: letters, digits, "-" and "_" only, so no "." (a ".." would walk the URL path up) and no ":".
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
-_POLICY_WORDS = ("moderat", "nsfw", "policy", "safety", "blocked", "prohibited")
 _MIME_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 #: The docs name no size limit for a picture; this is OUR cap on a locally inlined one (base64 adds a third).
 MAX_INLINE_IMAGE_BYTES = 8 * 1024 * 1024
@@ -200,7 +200,9 @@ class KreaImageAdapter(SafeResultMixin, HttpAdapter):
             return self.checked_outputs(PollResult(SUCCEEDED, [Output(_MIME_BY_SUFFIX.get(suffix, "image/png"), url=url)]))
         if status in ("failed", "cancelled"):
             text = self._error_text(data.get("result"))
-            code = E_POLICY if any(w in text.lower() for w in _POLICY_WORDS) else E_UNAVAILABLE
+            # Krea gives a failed job no structured reason: its text is read with the one safety rule (base.safety_refusal_text),
+            # never "blocked" alone (an account or a key is blocked too) and never a rate or billing "policy". 0280 counts 'policy'.
+            code = E_POLICY if safety_refusal_text(text) else E_UNAVAILABLE
             if status == "cancelled":
                 text = f"the job was cancelled at Krea ({text})" if text != "the job failed" else "the job was cancelled at Krea"
             return PollResult(FAILED, error=AdapterError(code, f"{text}. {SPEND_UNKNOWN}"))

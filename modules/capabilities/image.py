@@ -26,6 +26,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from modules.capabilities.base import (
+    GOOGLE_SAFETY_REASONS,
+    google_no_output_error,
     DESCRIBE,
     DESCRIBE_LANGUAGES,
     E_BAD_REQUEST,
@@ -167,9 +169,7 @@ class GeminiImageAdapter(_GoogleAdapter):
                     out = b64_output(inline["data"], inline.get("mimeType") or "image/png")
                     return ProviderTask(self.key, vendor_model, None, outputs=[out])
         reason = dig(data, "promptFeedback", "blockReason") or dig(data, "candidates", 0, "finishReason")
-        if reason and str(reason).upper() not in ("STOP", ""):
-            raise AdapterError(E_POLICY, f"no image: {self.message(reason)}")
-        raise AdapterError(E_BAD_RESPONSE, "no image in the response")
+        raise google_no_output_error(reason, "image", self.message)
 
 
 _DESCRIBE_LANGUAGE_NAMES = {"en": "English", "ru": "Russian", "uz": "Uzbek (Latin script)"}
@@ -254,7 +254,7 @@ class GeminiDescribeAdapter(_GoogleAdapter):
         data = self.post(f"{self.base_url}/models/{vendor_model}:generateContent", body, what="describe")
         block = dig(data, "promptFeedback", "blockReason")
         if block:
-            raise AdapterError(E_POLICY, f"no description: {self.message(block)}")
+            raise google_no_output_error(block, "description", self.message)
         texts: List[str] = []
         for part in dig(data, "candidates", 0, "content", "parts") or []:
             # A reasoning model may return its thoughts as parts marked "thought".
@@ -263,7 +263,7 @@ class GeminiDescribeAdapter(_GoogleAdapter):
         text = clean_description(" ".join(texts))
         if not text:
             reason = dig(data, "candidates", 0, "finishReason")
-            if reason and str(reason).upper() in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION"):
+            if reason and str(reason).upper() in GOOGLE_SAFETY_REASONS:
                 raise AdapterError(E_POLICY, f"no description: {self.message(reason)}")
             raise AdapterError(E_BAD_RESPONSE, "no usable description in the response")
         return ProviderTask(self.key, vendor_model, None,
