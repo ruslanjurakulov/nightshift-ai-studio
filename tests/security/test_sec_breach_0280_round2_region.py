@@ -63,11 +63,13 @@ def test_region_edits_refused_by_the_vendors_safety_filter_count_toward_the_cap(
     sixth create is accepted. Fix: count a failed region edit whose result names a 'policy' region (for example
     error_code = 'no_region_applied' and result->'regions' @> '[{"code":"policy"}]'), or count each policy-refused region, in
     creative_failed_job_gate; a region refused before any call (test below) must stay uncounted."""
-    jobs = [_all_refused(db, ORG_A, UA, db.src, "policy") for _ in range(5)]
-    # The evidence the database already holds: every region of every job names the vendor's safety refusal.
+    # 0280 counts each policy-refused region (one refused vendor call; round 3's choice), so ONE such region edit of five regions
+    # already reaches the limit.
+    jobs = [_all_refused(db, ORG_A, UA, db.src, "policy")]
+    # The evidence the database already holds: every region of the job names the vendor's safety refusal.
     rows = db.su("select count(*) from public.creative_jobs j, jsonb_array_elements(j.result -> 'regions') r "
                  "where j.id = any(%s::uuid[]) and r ->> 'code' = 'policy'", [[j["id"] for j in jobs]])
-    assert rows[0][0] == 25
+    assert rows[0][0] == 5
     counted = db.su("select count(*) from public.creative_jobs where org_id = %s and status = 'failed' and payer = 'credits' "
                     "and error_code = any (public.creative_failed_job_codes()) and finished_at > now() - interval '24 hours'",
                     [ORG_A])[0][0]

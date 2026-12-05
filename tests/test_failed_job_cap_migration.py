@@ -43,7 +43,7 @@ REPLACED = {
 }
 NEW_FUNCTIONS = {
     "creative_failed_job_codes": "d677baf7f22b8d239252159aaf3e09ca",
-    "creative_failed_job_gate": "6787a5b6ead7ce9a1cd2b338849dfe69",
+    "creative_failed_job_gate": "7c3d2a96ef9fdceea374acbc42a14a48",
 }
 COUNTED = ["policy", "source_too_large"]
 # Codes the worker, the adapters or the database write that are NOT shown to be the customer's doing (modules/capabilities/base.py,
@@ -179,12 +179,12 @@ class TheGate(unittest.TestCase):
     def test_the_window_the_limit_the_exemption_and_the_refusal(self):
         gate = definition(M0280, "creative_failed_job_gate")
         self.assertIn("failed_job_limit constant integer := 5;", gate)
-        self.assertEqual(gate.count("j.status = 'failed' and j.finished_at > now() - interval '24 hours'"), 2)
-        # Only the jobs create_creative_job writes: a Film Studio take's job (payer 'film', 0198) is the film's.
-        self.assertEqual(gate.count("and j.payer = 'credits'\n     and (j.error_code = any (public.creative_failed_job_codes())"), 2)
-        # A region edit counts only when the worker recorded a region as the vendor's 'policy' refusal (Breach, round 2).
-        self.assertEqual(gate.count("or (j.error_code = 'no_region_applied' and jsonb_typeof(j.result -> 'regions') = 'array'"), 2)
-        self.assertEqual(gate.count("where r ->> 'code' = 'policy')))"), 2)
+        # The unit is one refused vendor call: a failed job with a counted code, or each region the worker recorded as 'policy' in
+        # a region edit that failed or completed (Breach, rounds 2 and 3). Both reads (the count and retry_at) say the same.
+        self.assertEqual(gate.count("j.status in ('failed', 'completed') and j.finished_at > now() - interval '24 hours'"), 2)
+        self.assertEqual(gate.count("and j.payer = 'credits'"), 2)
+        self.assertEqual(gate.count("case when jsonb_typeof(j.result -> 'regions') = 'array' then r ->> 'code' = 'policy'"), 2)
+        self.assertEqual(gate.count("else j.status = 'failed' and j.error_code = any (public.creative_failed_job_codes()) end"), 2)
         self.assertIn("public.credits_exempt(p_org)", gate)
         self.assertIn("offset n - failed_job_limit", gate, "retry_at is when the count drops below the limit")
         self.assertIn("perform public.creative_refuse('failed_job_limit',", gate)
