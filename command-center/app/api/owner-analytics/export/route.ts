@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSameOrigin } from "@/lib/server/same-origin";
 import { createClient, getUser } from "@/lib/supabase/server";
 import { getDictionary } from "@/lib/i18n/server";
-import { lastAuthenticatedAt, ownerAccess, presentMode, recentEnough } from "@/lib/server/owner-analytics";
+import { lastAuthenticatedAt, ownerAccess, presentMode, recentEnough, type ReadFailure } from "@/lib/server/owner-analytics";
 import { buildExport, buildReport, isExportable } from "@/lib/server/owner-analytics-export";
 import { PDF_MAX_ROWS, tablesToPdf } from "@/lib/server/owner-analytics-pdf";
 import { fill, tashkentDateTime } from "@/lib/owner-analytics/format";
@@ -14,6 +14,13 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE = { "cache-control": "no-store, private", pragma: "no-cache" };
 const json = (body: unknown, status: number) => NextResponse.json(body, { status, headers: NO_STORE });
+/** A read that failed after the audit row: the second factor (0286) is asked for by name, as the audit's own refusal is. */
+const readRefusal = (reason: ReadFailure) =>
+  reason === "forbidden"
+    ? json({ error: "forbidden" }, 403)
+    : reason === "second_factor"
+      ? json({ error: "mfa_required" }, 401)
+      : json({ error: "read_failed" }, 503);
 
 /**
  * One table of the owner analytics hub as CSV or XLSX.
@@ -73,12 +80,12 @@ export const POST = requireSameOrigin(async (request: Request) => {
   let notes: string[] = [];
   if (what === "report.full") {
     const report = await buildReport(sel, t, present);
-    if (!report.ok) return json({ error: report.reason === "forbidden" ? "forbidden" : "read_failed" }, report.reason === "forbidden" ? 403 : 503);
+    if (!report.ok) return readRefusal(report.reason);
     tables = report.tables;
     notes = report.missing.length ? [fill(d.reportMissing, { parts: report.missing.join(", ") })] : [];
   } else {
     const built = await buildExport(what, sel, t, present);
-    if (!built.ok) return json({ error: built.reason === "forbidden" ? "forbidden" : "read_failed" }, built.reason === "forbidden" ? 403 : 503);
+    if (!built.ok) return readRefusal(built.reason);
     tables = [built.table];
   }
   // A CSV holds one table; the full report is offered as XLSX (one sheet each) or PDF only.
