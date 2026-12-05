@@ -62,6 +62,7 @@ function render(props: Partial<Parameters<typeof StyleSections>[0]> = {}, locale
   state.locale = locale;
   return renderToStaticMarkup(
     createElement(StyleSections, {
+      canEdit: true,
       orgId: "0a000000-0000-4000-8000-00000000000a",
       initialKits: [],
       initialCharacters: [],
@@ -86,6 +87,29 @@ describe("Studio style sections", () => {
     expect(html).toContain(esc(t.styleKits.emptyChars));
     expect(html).toContain(esc(t.styleKits.newKit));
     expect(html).toContain(esc(t.styleKits.newChar));
+  });
+
+  it.each([
+    ["en", en],
+    ["ru", ru],
+    ["uz", uz],
+  ] as const)("keeps both empty lists readable for a viewer (%s)", (locale, t) => {
+    const html = render({ canEdit: false }, locale);
+    expect(html).toContain(esc(t.styleKits.emptyKitsReadOnly));
+    expect(html).toContain(esc(t.styleKits.emptyCharsReadOnly));
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain(esc(t.styleKits.emptyKits));
+    expect(html).not.toContain(esc(t.styleKits.emptyChars));
+  });
+
+  it("shows a viewer the saved kit, character and current default without editing controls", () => {
+    const lists = { canEdit: false, initialKits: [KIT], initialCharacters: [CHAR] };
+    const one = render({ ...lists, channelId: "chan-a", channelKitId: KIT.id });
+    expect(one).toContain(esc(KIT.name));
+    expect(one).toContain("@hero");
+    expect(one).toContain(esc(en.styleKits.channelDefault));
+    expect(one).not.toContain("<button");
+    expect(render(lists)).not.toContain(esc(en.styleKits.pickChannelForKit));
   });
 
   it("covers a card with its first image still in the library and counts the removed one", () => {

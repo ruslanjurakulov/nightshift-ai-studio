@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { fmt } from "@/lib/i18n";
 import { formatUsdAmount } from "@/lib/number-format";
@@ -8,6 +8,7 @@ import type { DodoHistoryRead, DodoPurchaseRow } from "@/lib/dodo-history";
 import { ErrorState } from "@/components/ReadError";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Timecode } from "@/components/ui/Timecode";
+import "./purchase-history.css";
 
 /**
  * The purchase history (invoices) on the Credits page when Dodo sells, for an owner or admin: each Dodo payment that credited
@@ -28,10 +29,21 @@ function amountText(row: DodoPurchaseRow, locale: string, unknown: string): stri
   return formatUsdAmount(row.amountMinor / 100, locale, 2, 2);
 }
 
+function PurchaseCell({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <td role="cell" className={className}>
+      <span className="purchase-cell-label" aria-hidden="true">{label}</span>
+      {children}
+    </td>
+  );
+}
+
 export function DodoPurchaseHistory({ read }: { read: DodoHistoryRead }) {
   const { t, locale } = useI18n();
   const h = t.addCredits.history;
   const [invoices, setInvoices] = useState<Record<string, InvoiceState>>({});
+  const pendingInvoices = useRef(new Set<string>());
+  const rowIdPrefix = useId();
 
   function itemText(row: DodoPurchaseRow): string {
     if (!row.item) return h.unknown;
@@ -41,7 +53,8 @@ export function DodoPurchaseHistory({ read }: { read: DodoHistoryRead }) {
   }
 
   async function download(paymentId: string) {
-    if (invoices[paymentId]?.busy) return;
+    if (pendingInvoices.current.has(paymentId)) return;
+    pendingInvoices.current.add(paymentId);
     setInvoices((s) => ({ ...s, [paymentId]: { busy: true } }));
     let error: InvoiceError | null = "failed";
     try {
@@ -52,11 +65,14 @@ export function DodoPurchaseHistory({ read }: { read: DodoHistoryRead }) {
         const a = document.createElement("a");
         a.href = url;
         a.download = `invoice-${paymentId}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        // Revoked after the click has been handed to the browser's download.
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        try {
+          document.body.appendChild(a);
+          a.click();
+        } finally {
+          a.remove();
+          // Give the browser time to start reading the download.
+          window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        }
         error = null;
       } else {
         // The route says whose refusal it is: Dodo's own (no invoice yet, its limit) or ours (not this workspace's payment,
@@ -68,65 +84,91 @@ export function DodoPurchaseHistory({ read }: { read: DodoHistoryRead }) {
       }
     } catch {
       error = "failed";
+    } finally {
+      pendingInvoices.current.delete(paymentId);
+      setInvoices((s) => ({ ...s, [paymentId]: { busy: false, error } }));
     }
-    setInvoices((s) => ({ ...s, [paymentId]: { busy: false, error } }));
   }
 
   return (
     <section id="invoices" className="panel flex scroll-mt-7 flex-col gap-3 p-5 sm:p-6" aria-labelledby="invoices-title" data-purchase-history={read.state}>
       <div className="flex flex-col gap-1">
-        <h2 id="invoices-title" className="t-section">
+        <h2 id="invoices-title" tabIndex={-1} className="t-section">
           {h.title}
         </h2>
         <p className="text-sm font-light text-[var(--color-muted)]">{h.lead}</p>
       </div>
 
       {read.state === "unsupported" && <p className="text-sm text-[var(--color-muted)]">{h.notMigrated}</p>}
-      {read.state === "failed" && <ErrorState compact message={h.readFailed} />}
+      {read.state === "failed" && <ErrorState compact message={h.readFailed} retryFocusId="invoices-title" />}
       {read.state === "ok" && read.rows.length === 0 && <p className="text-sm text-[var(--color-muted)]">{h.empty}</p>}
 
       {read.state === "ok" && read.rows.length > 0 && (
         <>
-          <div className="-mx-1 overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-sm">
-              <thead>
-                <tr className="text-left text-xs text-[var(--color-muted)]">
-                  <th scope="col" className="px-1 py-2 font-normal">{h.colDate}</th>
-                  <th scope="col" className="px-1 py-2 font-normal">{h.colItem}</th>
-                  <th scope="col" className="px-1 py-2 text-right font-normal">{h.colCredits}</th>
-                  <th scope="col" className="px-1 py-2 text-right font-normal">{h.colAmount}</th>
-                  <th scope="col" className="px-1 py-2 font-normal">{h.colStatus}</th>
-                  <th scope="col" className="px-1 py-2 font-normal">{h.colPayment}</th>
-                  <th scope="col" className="px-1 py-2 font-normal">{h.colInvoice}</th>
+          <div className="purchase-history-layout">
+            <table className="purchase-history-table" role="table" aria-labelledby="invoices-title">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">{h.colItem}</th>
+                  <th scope="col" role="columnheader">{h.colDate}</th>
+                  <th scope="col" role="columnheader" className="purchase-number">{h.colCredits}</th>
+                  <th scope="col" role="columnheader" className="purchase-number">{h.colAmount}</th>
+                  <th scope="col" role="columnheader">{h.colStatus}</th>
+                  <th scope="col" role="columnheader">{h.colPayment}</th>
+                  <th scope="col" role="columnheader">{h.colInvoice}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {read.rows.map((row) => {
                   const inv = invoices[row.paymentId];
-                  const err = inv && !inv.busy ? inv.error : null;
+                  const result = inv && !inv.busy ? inv : null;
+                  const referenceId = `${rowIdPrefix}-${row.paymentId}`;
+                  const feedbackId = `${referenceId}-feedback`;
                   return (
-                    <tr key={row.paymentId} className="border-t border-[var(--color-border)] align-top" data-payment={row.paymentId}>
-                      <td className="px-1 py-2 whitespace-nowrap">{row.paidAt ? <LocalTime iso={row.paidAt} locale={locale} /> : h.unknown}</td>
-                      <td className="px-1 py-2">{itemText(row)}</td>
-                      <td className="tnum px-1 py-2 text-right">{row.credits === null ? h.unknown : <Timecode value={row.credits} locale={locale} />}</td>
-                      <td className="tnum px-1 py-2 text-right whitespace-nowrap">{amountText(row, locale, h.unknown)}</td>
-                      <td className="px-1 py-2" data-status={row.status}>{h.status[row.status]}</td>
-                      <td className="px-1 py-2 font-mono text-xs break-all">{row.paymentId}</td>
-                      <td className="px-1 py-2">
-                        <button
-                          type="button"
-                          onClick={() => download(row.paymentId)}
-                          disabled={inv?.busy === true}
-                          className="tap-link text-[var(--color-primary)] underline underline-offset-2 disabled:no-underline disabled:opacity-60"
-                        >
-                          {inv?.busy ? h.preparing : h.download}
-                        </button>
-                        {err && (
-                          <p className="mt-1 max-w-[16rem] text-xs" style={{ color: "var(--color-fail)" }} role="alert">
-                            {h.invoiceError[err]}
-                          </p>
-                        )}
-                      </td>
+                    <tr key={row.paymentId} role="row" data-payment={row.paymentId}>
+                      <PurchaseCell label={h.colItem} className="purchase-item">
+                        <span className="font-semibold">{itemText(row)}</span>
+                      </PurchaseCell>
+                      <PurchaseCell label={h.colDate}>{row.paidAt ? <LocalTime iso={row.paidAt} locale={locale} /> : h.unknown}</PurchaseCell>
+                      <PurchaseCell label={h.colCredits} className="purchase-number">
+                        {row.credits === null ? h.unknown : <Timecode value={row.credits} locale={locale} />}
+                      </PurchaseCell>
+                      <PurchaseCell label={h.colAmount} className="purchase-number">
+                        <span className="font-semibold">{amountText(row, locale, h.unknown)}</span>
+                      </PurchaseCell>
+                      <PurchaseCell label={h.colStatus}>
+                        <span className="purchase-state" data-status={row.status}>{h.status[row.status]}</span>
+                      </PurchaseCell>
+                      <PurchaseCell label={h.colPayment} className="purchase-reference">
+                        <span id={referenceId} className="block font-mono text-xs text-[var(--color-muted)]" data-payment-reference>
+                          {row.paymentId}
+                        </span>
+                      </PurchaseCell>
+                      <PurchaseCell label={h.colInvoice} className="purchase-invoice">
+                        <div className="purchase-invoice-actions">
+                          <button
+                            type="button"
+                            onClick={() => download(row.paymentId)}
+                            aria-disabled={inv?.busy || undefined}
+                            aria-busy={inv?.busy || undefined}
+                            aria-describedby={result ? `${referenceId} ${feedbackId}` : referenceId}
+                            className="btn-quiet purchase-invoice-button"
+                          >
+                            {inv?.busy ? h.preparing : h.download}
+                          </button>
+                          {result && (
+                            <p
+                              id={feedbackId}
+                              className="m-0 text-xs"
+                              style={{ color: result.error ? "var(--color-fail)" : "var(--color-ok)" }}
+                              role={result.error ? "alert" : "status"}
+                              data-invoice-feedback={result.error ?? "started"}
+                            >
+                              {result.error ? h.invoiceError[result.error] : h.downloadStarted}
+                            </p>
+                          )}
+                        </div>
+                      </PurchaseCell>
                     </tr>
                   );
                 })}

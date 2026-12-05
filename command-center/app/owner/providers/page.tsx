@@ -1,7 +1,7 @@
 import { ArrowUpRight, Coins, Cpu, Gauge, Plug, Wallet } from "lucide-react";
-import Link from "next/link";
 import { ExportButtons } from "@/components/owner-analytics/Controls";
 import { OwnerProviderPicker } from "@/components/owner-console/OwnerProviderPicker";
+import { OwnerToolLink } from "@/components/owner-console/OwnerToolLink";
 import { OwnerModelTable } from "@/components/owner-console/OwnerModelTable";
 import { OwnerRunwaySummary } from "@/components/owner-console/OwnerRunwaySummary";
 import { OwnerPeriodLinks } from "@/components/owner-console/OwnerPeriodLinks";
@@ -14,7 +14,6 @@ import { ownerSection } from "@/lib/owner-console/nav";
 import { providerOverviewTotals, providerRunwayDays } from "@/lib/owner-console/models";
 import type { PlanLine } from "@/lib/owner-analytics/payment-plan";
 import { fill, int, pct, usd } from "@/lib/owner-analytics/format";
-import { mfaVerifyUrl } from "@/lib/security/admin-mfa";
 import { readTrendRange, type TrendSearch } from "@/lib/owner-console/trend";
 import { selectionQuery } from "@/lib/owner-analytics/period";
 import { EXPORT_REAUTH_MINUTES } from "@/lib/server/owner-analytics";
@@ -45,7 +44,7 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
   if (!load.ok) {
     return (
       <OwnerPage {...head}>
-        <FactsUnavailable kind={load.kind} f={f} verifyHref={mfaVerifyUrl("/owner/providers")} retryHref="/owner/providers" />
+        <FactsUnavailable kind={load.kind} f={f} route="/owner/providers" range={range} />
       </OwnerPage>
     );
   }
@@ -158,7 +157,19 @@ export default async function OwnerConsoleProviders({ searchParams }: { searchPa
                   const days = providerRunwayDays(line);
                   return (
                     <tr key={line.provider}>
-                      <th scope="row"><Link href={providerHref(line)} scroll={false}><bdi>{line.name}</bdi></Link></th>
+                      <th scope="row">
+                        <OwnerToolLink
+                          href={providerHref(line)}
+                          scroll={false}
+                          aria-current={line === selected ? "true" : undefined}
+                          className="oc-provider-row-link"
+                          label={line.name}
+                          opening={f.openingTool}
+                          indicator={null}
+                        >
+                          <bdi>{line.name}</bdi>
+                        </OwnerToolLink>
+                      </th>
                       <td className="oc-nowrap">{when(line.asOf, f)}</td>
                       <td>{cell(spend === null ? null : currency(spend))}</td>
                       <td>{cell(amountIn(line.left, line.unit))}</td>

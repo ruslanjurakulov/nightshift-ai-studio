@@ -103,7 +103,7 @@ describe("the library viewer shows exactly one 'Improve with AI'", () => {
   it("however many times the person moves between files (the three-stacked-buttons bug)", () => {
     const viewer = (index: number) => (
       <I18nProvider locale="en">
-        <MediaViewer items={[A, B, C]} index={index} onNavigate={() => {}} onClose={() => {}} deleting={false} orgId={ORG} aiTools={null} />
+        <MediaViewer items={[A, B, C]} index={index} onNavigate={() => {}} onClose={() => {}} orgId={ORG} aiTools={null} />
       </I18nProvider>
     );
     // Moving is the parent re-rendering the viewer with another index — exactly what MediaLibrary does.

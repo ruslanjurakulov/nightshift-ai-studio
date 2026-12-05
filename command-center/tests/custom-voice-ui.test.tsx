@@ -260,16 +260,23 @@ describe("not available yet: the request function is granted to nobody", () => {
     expect(screen.queryByRole("button", { name: d().addVoice })).toBeNull();
   });
 
-  it("a list that failed for another reason offers a retry, and the retry asks again", async () => {
+  it("retries a failed list once and keeps focus on the list refresh control", async () => {
     db.readError = { code: "XX000", message: "boom" };
     mount();
     expect((await screen.findByRole("alert")).textContent).toContain(d().loadFailed);
     expect(document.body.textContent).not.toContain("boom");
     db.readError = null;
     const before = db.reads;
-    fireEvent.click(screen.getByRole("button", { name: d().retry }));
+    const retry = screen.getByRole("button", { name: d().retry });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText(d().loading).closest("[role=status]")).toBeTruthy();
+    fireEvent.click(retry);
     await screen.findByText(d().noVoices);
-    expect(db.reads).toBeGreaterThan(before);
+    expect(db.reads).toBe(before + 1);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: d().refresh }));
+    expect(retry.hasAttribute("aria-disabled")).toBe(false);
   });
 });
 
@@ -1015,6 +1022,14 @@ describe("waiting for the check", () => {
 
 // =================================================================================================================================
 describe("focus follows the step", () => {
+  it("returns focus to Add a voice when the form is canceled", async () => {
+    await openFlow();
+    const cancel = screen.getByRole("button", { name: d().cancel });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: d().addVoice }));
+  });
+
   it("opens on the consent heading, moves to the record heading, and the not-available heading", async () => {
     db.rpc.request_voice_clone = () => ({ data: started() });
     await openFlow();
@@ -1033,6 +1048,8 @@ describe("focus follows the step", () => {
     await submit();
     await screen.findByText(d().notAvailableTitle);
     expect(document.activeElement?.textContent).toBe(d().notAvailableTitle);
+    fireEvent.click(screen.getByRole("button", { name: d().close }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: d().addVoice }));
   });
 
   it("lands on the sent message after the upload", async () => {

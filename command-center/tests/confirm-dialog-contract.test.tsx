@@ -123,6 +123,28 @@ it("accepts case and space differences by default and passes the original text t
 });
 
 describe("a long sheet opens at the top", () => {
+  it.each([
+    { clipped: true, cancelBottom: 140 },
+    { clipped: false, cancelBottom: 90 },
+  ])("focuses the title when opted in and Cancel is clipped ($clipped)", async ({ clipped, cancelBottom }) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const bottom = this.tagName === "BUTTON" ? cancelBottom : 100;
+      return new DOMRect(0, 0, 200, bottom);
+    });
+    const run = vi.fn(async () => true);
+    await open({
+      title: "Pause this channel?",
+      message: "The current channel will be paused.",
+      confirmLabel: "Pause channel",
+      focusTitleWhenCancelClipped: true,
+      run,
+    });
+    const sheet = within(screen.getByRole("alertdialog"));
+    expect(document.activeElement).toBe(clipped ? sheet.getByRole("heading") : sheet.getByRole("button", { name: en.ux.confirmCancel }));
+    if (clipped) fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("focuses Cancel without scrolling to it, and resets the panel to the top", async () => {
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
     const tops: number[] = [];

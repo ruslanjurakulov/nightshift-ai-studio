@@ -556,9 +556,9 @@ export default async function CommandCenter() {
                 </div>
               )}
               {operator && (
-                <Link href={path("/pipeline")} className={`${canProduce || !runDesk ? "btn-quiet" : "btn-primary"} text-sm`}>
-                  {t.dashboard.openPipeline}
-                  <span className="btn-arrow" aria-hidden>
+                <Link href={path("/pipeline")} className={`${canProduce || !runDesk ? "btn-quiet" : "btn-primary"} max-w-full text-sm`}>
+                  <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{t.dashboard.openPipeline}</span>
+                  <span className="btn-arrow shrink-0" aria-hidden>
                     →
                   </span>
                 </Link>

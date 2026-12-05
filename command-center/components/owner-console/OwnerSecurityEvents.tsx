@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useState } from "react";
 import { normalizeQuery } from "@/components/media/libraryView";
 import { useI18n } from "@/lib/i18n/context";
 import { int, tashkentDateTime } from "@/lib/owner-analytics/format";
 import { SECURITY_SEVERITIES, type OwnerSecurityTrailRow } from "@/lib/owner-console/security";
 import { Table, Tag } from "./OwnerFacts";
+import { OwnerTablePagination } from "./OwnerTablePagination";
 
 const PAGE_SIZE = 6;
 
@@ -25,7 +26,9 @@ export function OwnerSecurityEvents({ rows, present }: { rows: OwnerSecurityTrai
     (!severity || severity === row.severity) &&
     (!query || [label(row.kind), row.kind, row.actorEmail, row.target, row.reason].some((value) => value !== null && normalizeQuery(value).includes(query))),
   );
-  const start = page * PAGE_SIZE;
+  const lastPage = Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * PAGE_SIZE;
   const visible = matches.slice(start, start + PAGE_SIZE);
   const count = (n: number) => int(n, locale);
 
@@ -64,12 +67,7 @@ export function OwnerSecurityEvents({ rows, present }: { rows: OwnerSecurityTrai
           </Table>
           <div className="oc-payment-footer">
             <p className="oc-note" role="status">{fmt(text.rows, { first: count(start + 1), last: count(start + visible.length), total: count(matches.length) })}</p>
-            {matches.length > PAGE_SIZE && (
-              <div className="oc-payment-page">
-                <button type="button" className="oc-tool" aria-label={text.previous} disabled={page === 0} onClick={() => setPage(page - 1)}><ChevronLeft size={16} aria-hidden /></button>
-                <button type="button" className="oc-tool" aria-label={text.next} disabled={start + visible.length >= matches.length} onClick={() => setPage(page + 1)}><ChevronRight size={16} aria-hidden /></button>
-              </div>
-            )}
+            <OwnerTablePagination page={currentPage} lastPage={lastPage} previous={text.previous} next={text.next} onPageChange={setPage} />
           </div>
         </>
       )}

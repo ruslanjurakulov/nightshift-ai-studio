@@ -4,18 +4,18 @@
    the graph's verdict and a port's accept/refuse while a wire is dragged, each said in words or shape as well. */
 .page{min-height:100vh;background:var(--ds-bg);color:var(--ds-text);font-family:inherit}
 .page *{box-sizing:border-box}
-.top{height:78px;border-bottom:1px solid var(--ds-border);padding:0 max(4%,22px);display:flex;align-items:center;justify-content:space-between}
-.brand{font-size:40px;line-height:1;color:var(--ds-text);letter-spacing:-.08em;font-weight:900;text-decoration:none}
+.top{min-height:64px;border-bottom:1px solid var(--ds-border);padding:0 max(4%,22px);display:flex;align-items:center;justify-content:space-between}
+.brand{font-size:31px;line-height:1;color:var(--ds-text);letter-spacing:-.08em;font-weight:900;text-decoration:none}
 .brand span{font-size:14px;color:var(--ds-text);letter-spacing:.18em;margin-left:7px}
 .topRight{display:flex;gap:24px;align-items:center;font-size:11px;letter-spacing:.1em;color:var(--ds-text-2)}
 .topRight a{color:var(--ds-text);text-decoration:none;display:inline-flex;align-items:center;min-height:44px}
-.hero{padding:50px max(4%,22px) 42px;max-width:1500px;margin:auto}
+.hero{padding:30px max(4%,22px);max-width:1500px;margin:auto}
 .eyebrow{font-size:11px;font-weight:bold;letter-spacing:.17em;color:var(--ds-text-2)}
-.hero h1{font-size:clamp(37px,5vw,72px);line-height:1.07;letter-spacing:-.055em;margin:19px 0}
+.hero h1{font-size:clamp(30px,4vw,48px);line-height:1.12;letter-spacing:-.04em;margin:0 0 8px}
 .hero h1 em{font-style:normal;color:var(--ds-text-2)}
 .hero p{max-width:700px;color:var(--ds-text-2);line-height:1.7;font-size:15px}
 .workspace{display:grid;grid-template-columns:minmax(290px,350px) minmax(400px,1fr);max-width:1550px;margin:auto;border-top:1px solid var(--ds-border)}
-.controls{background:var(--ds-surface-1);padding:32px 28px 45px;border-right:1px solid var(--ds-border)}
+.controls{background:var(--ds-surface-1);padding:24px 28px 40px;border-right:1px solid var(--ds-border)}
 .sectionTitle{font-size:11px;color:var(--ds-text-2);letter-spacing:.12em;font-weight:800;border-bottom:1px solid var(--ds-border);padding:20px 0 13px;margin-bottom:15px}
 .sectionTitle:first-child{padding-top:0}
 .controls label{display:block;color:var(--ds-text-2);font-size:12px;margin:12px 0}
@@ -47,8 +47,8 @@
 .validation{border:1px solid var(--ds-border);border-radius:10px;margin-top:27px;padding:20px;font-size:12px;color:var(--ds-text)}
 .validation strong{font-size:11px;letter-spacing:.12em;color:var(--ds-text-2)}
 .validation p,.validation li{line-height:1.5}
-@media(max-width:900px){.workspace{grid-template-columns:1fr}.controls{border-right:0;border-bottom:1px solid var(--ds-border)}.topRight span{display:none}}
-@media(max-width:540px){.hero h1{font-size:38px}.edge{gap:5px;font-size:11px;padding:9px}.canvasHeader h2{font-size:22px}}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}.controls{border-right:0;border-bottom:1px solid var(--ds-border)}.topRight{gap:12px;letter-spacing:0}}
+@media(max-width:540px){.edge{gap:5px;font-size:11px;padding:9px}.canvasHeader h2{font-size:22px}}
 /* The React Flow canvas (AgentBuilder + AgentNode). React Flow moves things; every look here is ours. A fixed height, so the
    board pans and zooms inside itself and a phone never gets a page that scrolls sideways. Hit targets are 40px at scale 1
    (WCAG 2.5.8 asks 24; a card is used with a thumb on a phone), borders against their background at least 3:1 (--ds-border-strong),
@@ -123,3 +123,40 @@
 .providerPreview strong{color:var(--ds-text-2);letter-spacing:.09em}
 .providerPreview ul{padding-left:18px;margin:10px 0 0}
 .providerPreview li{margin-bottom:6px}
+
+/* A long translated label or a user-entered title must fit beside the graph status. */
+.canvasHeader h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.passed, .failed {
+  max-inline-size: 48%;
+  white-space: normal;
+}
+.controls button:focus-visible,
+.controls input:focus-visible,
+.controls select:focus-visible,
+.topRight a:focus-visible,
+.canvasJump:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.controls button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.canvasJump {
+  display: none;
+}
+@media (max-width: 900px) {
+  .canvasJump {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    margin-top: 8px;
+    color: var(--ds-text);
+    font-size: 0.875rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}

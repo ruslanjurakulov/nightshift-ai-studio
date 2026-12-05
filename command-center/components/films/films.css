@@ -246,6 +246,8 @@
 .fs-narrow-project { border: 1px solid var(--ns-rule); background: var(--ns-console); }
 
 /* The archive confirmation */
+/* The answers stay focusable while the archive runs (aria-disabled, not disabled); they still look unavailable. */
+.fs-confirm button[aria-disabled="true"] { opacity: 0.55; cursor: progress; }
 .fs-confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--ns-r-key); border: 1px solid var(--ds-border-strong); background: var(--ns-console); }
 
 /* ── Wide: board and inspector side by side, the timeline under both, all inside the window's height. */

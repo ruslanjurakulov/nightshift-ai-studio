@@ -401,24 +401,31 @@ class ProbeTest(unittest.TestCase):
     """`media_worker.py --probe`: one line of words and numbers for the deploy
     log. The log is public, so no value, path or message may ever be in it."""
 
-    def run_probe(self, env, status="204"):
+    def run_probe(self, env, status="204", *, ffmpeg=True, heic=True):
         import contextlib
         import io
+
+        answers = [status] if isinstance(status, str) else list(status)
+        self.reports = 0
+        test = self
 
         class Reporter:
             def __init__(self, *a, **k):
                 self.last_status = None
 
             def report(self, state, detail=None):
-                self.last_status = status
-                return True
+                self.last_status = answers[min(test.reports, len(answers) - 1)]
+                test.reports += 1
+                return self.last_status.startswith("2")
 
         out = io.StringIO()
+        self.sleep = mock.Mock()
         with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(media_worker.time, "sleep", self.sleep), \
                 mock.patch.object(media_worker, "WorkerStatusReporter", Reporter), \
                 mock.patch.object(media_worker, "make_scrubber", return_value=None), \
-                mock.patch.object(media_worker.media_library, "find_tools", return_value=("ffmpeg", "ffprobe")), \
-                mock.patch.object(media_worker.media_library, "heic_available", return_value=True), \
+                mock.patch.object(media_worker.media_library, "find_tools", return_value=(("ffmpeg", "ffprobe") if ffmpeg else None)), \
+                mock.patch.object(media_worker.media_library, "heic_available", return_value=heic), \
                 contextlib.redirect_stdout(out):
             code = media_worker.main(["--probe"])
         return code, out.getvalue()
@@ -439,7 +446,7 @@ class ProbeTest(unittest.TestCase):
             code, text = self.run_probe({"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
                                          "NIGHTSHIFT_MEDIA_DIR": a + "/missing",
                                          "NIGHTSHIFT_MEDIA_STAGING_DIR": "relative/path"}, status="401")
-            self.assertEqual(code, 0)
+            self.assertEqual(code, 2)
             self.assertIn("media_dir=missing", text)
             self.assertIn("staging_dir=relative", text)
             self.assertIn("report=401", text)
@@ -448,8 +455,44 @@ class ProbeTest(unittest.TestCase):
 
     def test_without_url_or_key_nothing_is_sent(self):
         code, text = self.run_probe({})
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         self.assertIn("url_set=false", text)
         self.assertIn("key_set=false", text)
         self.assertIn("report=skipped", text)
         self.assertIn("media_dir=unset", text)
+
+
+    def test_the_status_rpc_and_ffmpeg_are_required_and_heic_is_optional(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
+                   "NIGHTSHIFT_MEDIA_DIR": directory, "NIGHTSHIFT_MEDIA_STAGING_DIR": directory}
+            self.assertEqual(self.run_probe(env, status="503")[0], 2)
+            self.assertEqual(self.run_probe(env, ffmpeg=False)[0], 2)
+            code, text = self.run_probe(env, heic=False)
+            self.assertEqual(code, 0)
+            self.assertIn("heic=false", text)
+
+
+    def test_one_refused_status_report_is_retried_once_before_the_probe_says_not_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = {"SUPABASE_URL": FAKE_URL, "SUPABASE_SERVICE_KEY": FAKE_KEY,
+                   "NIGHTSHIFT_MEDIA_DIR": directory, "NIGHTSHIFT_MEDIA_STAGING_DIR": directory}
+            code, text = self.run_probe(env, status=["error", "204"])
+            self.assertEqual((code, self.reports), (0, 2))
+            self.assertIn("report=204", text)
+            self.sleep.assert_called_once_with(media_worker.PROBE_RETRY_SECONDS)
+            code, text = self.run_probe(env, status=["503", "503", "204"])
+            self.assertEqual((code, self.reports), (2, 2))
+            self.assertIn("report=503", text)
+            code, _ = self.run_probe(env)
+            self.assertEqual((code, self.reports), (0, 1))
+
+    def test_probe_exceptions_exit_unready_without_printing_the_message(self):
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with mock.patch.object(media_worker, "probe", side_effect=RuntimeError(FAKE_KEY)), contextlib.redirect_stdout(out):
+            code = media_worker.main(["--probe"])
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue(), "probe: failed error=RuntimeError\n")

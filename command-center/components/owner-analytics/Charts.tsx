@@ -11,10 +11,11 @@
  *   points, so measured history never wears a confidence interval it does not have.
  */
 
+import { ReportTableRegion } from "./ReportTableRegion";
 import type React from "react";
 import { useI18n } from "@/lib/i18n/context";
 import { pct } from "@/lib/owner-analytics/format";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 
 export interface SeriesPoint {
   x: string;
@@ -55,6 +56,8 @@ export interface ChartLabels {
   /** "Show {label}" / "Hide {label}" for the legend toggles' accessible names. */
   show: string;
   hide: string;
+  navigation: string;
+  noVisibleSeries: string;
 }
 
 /** Drawn at the container's own width (no stretched viewBox): an 11px label must stay 11px on a phone. */
@@ -93,16 +96,18 @@ export function LineChart({
   const H = height ?? 240;
   const id = useId();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const [hover, setHover] = useState<number | null>(null);
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const plotRef = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(DEFAULT_W);
+  const hasData = series.some((s) => s.points.some((p) => p.y !== null));
   useEffect(() => {
     const el = plotRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [hasData]);
 
   const xs = useMemo(() => {
     const seen = new Set<string>();
@@ -130,10 +135,11 @@ export function LineChart({
   const innerW = W - left - PAD.r;
   const innerH = H - PAD.t - PAD.b;
   const xAt = (i: number) => left + (xs.length <= 1 ? innerW / 2 : (i / (xs.length - 1)) * innerW);
+  // Give two full date labels the y-axis gutter when the line itself is too narrow.
+  const startLabelX = innerW < 190 ? PAD.r : left;
   const yAt = (v: number) => PAD.t + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
   const index = new Map(xs.map((x, i) => [x, i]));
 
-  const hasData = series.some((s) => s.points.some((p) => p.y !== null));
   if (!hasData) {
     return <p className="oa-empty">{labels.noData}</p>;
   }
@@ -169,27 +175,54 @@ export function LineChart({
     return `M${top.join("L")}L${bot.join("L")}Z`;
   }
 
-  function pick(e: PointerEvent<SVGSVGElement>) {
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    let best = 0;
-    for (let i = 1; i < xs.length; i++) if (Math.abs(xAt(i) - px) < Math.abs(xAt(best) - px)) best = i;
-    setHover(best);
+  const date = hoverDate ?? selectedDate;
+  const hover = date === null ? null : index.get(date) ?? null;
+  const hx = hover === null ? null : xs[hover];
+
+  // The SVG can be letterboxed when the chart card and viewBox have different proportions.
+  function dateAtPointer(e: MouseEvent<SVGSVGElement>) {
+    const transform = e.currentTarget.getScreenCTM();
+    if (!transform) return null;
+    const px = new DOMPoint(e.clientX, e.clientY).matrixTransform(transform.inverse()).x;
+    const position = Math.round(((px - left) / innerW) * (xs.length - 1));
+    return xs[Math.min(xs.length - 1, Math.max(0, position))] ?? null;
+  }
+  function preview(e: PointerEvent<SVGSVGElement>) {
+    if (e.pointerType !== "touch") setHoverDate(dateAtPointer(e));
+  }
+  function select(e: MouseEvent<SVGSVGElement>) {
+    const x = dateAtPointer(e);
+    if (x === null) return;
+    setHoverDate(null);
+    setSelectedDate(x);
+    onSelectX?.(x);
   }
   function key(e: KeyboardEvent<SVGSVGElement>) {
-    if (e.key === "ArrowRight") setHover((h) => Math.min(xs.length - 1, (h ?? -1) + 1));
-    else if (e.key === "ArrowLeft") setHover((h) => Math.max(0, (h ?? xs.length) - 1));
-    else if (e.key === "Enter" && hover !== null) onSelectX?.(xs[hover]);
-    else if (e.key === "Escape") setHover(null);
+    const move = (position: number) => {
+      e.preventDefault();
+      setHoverDate(null);
+      setSelectedDate(xs[Math.min(xs.length - 1, Math.max(0, position))]);
+    };
+    if (e.key === "ArrowRight") move((hover ?? -1) + 1);
+    else if (e.key === "ArrowLeft") move((hover ?? xs.length) - 1);
+    else if (e.key === "Home") move(0);
+    else if (e.key === "End") move(xs.length - 1);
+    else if (e.key === "Enter" && hx !== null && onSelectX) {
+      e.preventDefault();
+      onSelectX(hx);
+    } else if (e.key === "Escape" && hx !== null) {
+      e.preventDefault();
+      setHoverDate(null);
+      setSelectedDate(null);
+    }
   }
-
-  const hx = hover === null ? null : xs[hover];
 
   return (
     <figure className="oa-chart" aria-labelledby={`${id}-t`}>
       <figcaption id={`${id}-t`} className="sr-only">
         {title}
       </figcaption>
+      <p id={`${id}-navigation`} className="sr-only">{labels.navigation}</p>
       {series.length > 1 && (
         <div className="oa-legend" role="group">
           {series.map((s, i) => {
@@ -229,10 +262,12 @@ export function LineChart({
           style={height === undefined ? undefined : { height }}
           role="img"
           aria-label={title}
+          aria-describedby={`${id}-navigation`}
+          aria-keyshortcuts={`ArrowLeft ArrowRight Home End Escape${onSelectX ? " Enter" : ""}`}
           tabIndex={0}
-          onPointerMove={pick}
-          onPointerLeave={() => setHover(null)}
-          onClick={() => hx && onSelectX?.(hx)}
+          onPointerMove={preview}
+          onPointerLeave={() => setHoverDate(null)}
+          onClick={select}
           onKeyDown={key}
         >
           {ticks.map(({ value, label }) => (
@@ -243,9 +278,14 @@ export function LineChart({
               </text>
             </g>
           ))}
-          {xs.length > 0 && (
+          {xs.length === 1 && (
+            <text x={xAt(0)} y={H - 8} className="oa-axis" textAnchor="middle">
+              {xs[0]}
+            </text>
+          )}
+          {xs.length > 1 && (
             <>
-              <text x={xAt(0)} y={H - 8} className="oa-axis" textAnchor="start">
+              <text x={startLabelX} y={H - 8} className="oa-axis" textAnchor="start">
                 {xs[0]}
               </text>
               <text x={xAt(xs.length - 1)} y={H - 8} className="oa-axis" textAnchor="end">
@@ -277,7 +317,7 @@ export function LineChart({
               </g>
             );
           })}
-          {hover !== null && (
+          {hover !== null && visible.length > 0 && (
             <line x1={xAt(hover)} x2={xAt(hover)} y1={PAD.t} y2={H - PAD.b} className="oa-crosshair" />
           )}
           {hover !== null &&
@@ -298,31 +338,32 @@ export function LineChart({
               );
             })}
         </svg>
-        {hover !== null && hx && (
-          <div
-            className="oa-tooltip"
-            role="status"
-            style={{ left: `${(xAt(hover) / W) * 100}%` }}
-            data-flip={xAt(hover) > W * 0.5 || undefined}
-          >
-            <div className="oa-tooltip-x">{hx}</div>
-            {series.map((s, i) => {
-              if (hidden.has(s.key)) return null;
-              const p = s.points.find((q) => q.x === hx);
-              if (!p) return null;
-              return (
-                <div key={s.key} className="oa-tooltip-row">
-                  <span className="oa-dot" style={{ background: colorFor(i) }} />
-                  <span>
-                    {s.label}
-                    {s.projected ? ` · ${labels.projection}` : ""}
-                  </span>
-                  <span className="oa-num">{p.y === null ? labels.unknown : format(p.y)}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+        <div role="status" aria-atomic="true">
+          {visible.length === 0 ? <p className="oa-empty">{labels.noVisibleSeries}</p> : hover !== null && hx && (
+            <div
+              className="oa-tooltip"
+              style={{ left: `${(xAt(hover) / W) * 100}%` }}
+              data-flip={xAt(hover) > W * 0.5 || undefined}
+            >
+              <div className="oa-tooltip-x">{hx}</div>
+              {series.map((s, i) => {
+                if (hidden.has(s.key)) return null;
+                const p = s.points.find((q) => q.x === hx);
+                if (!p) return null;
+                return (
+                  <div key={s.key} className="oa-tooltip-row">
+                    <span className="oa-dot" style={{ background: colorFor(i) }} />
+                    <span>
+                      {s.label}
+                      {s.projected ? ` · ${labels.projection}` : ""}
+                    </span>
+                    <span className="oa-num">{p.y === null ? labels.unknown : format(p.y)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
     </figure>
   );
@@ -389,11 +430,13 @@ export interface HeatRow {
 
 /** A cohort heatmap: one hue, light to dark by share. A month that has not happened yet is blank, not 0%. */
 export function CohortHeatmap({
+  label,
   rows,
   monthTemplate,
   sizeLabel,
   labels,
 }: {
+  label: string;
   rows: HeatRow[];
   /** "M{n}": a string, not a function, because a server page renders this client component. */
   monthTemplate: string;
@@ -406,8 +449,9 @@ export function CohortHeatmap({
   if (rows.length === 0) return <p className="oa-empty">{labels.noData}</p>;
   const width = Math.max(...rows.map((r) => r.cells.length));
   return (
-    <div className="oa-table-wrap">
+    <ReportTableRegion label={label}>
       <table className="oa-heat">
+        <caption className="sr-only">{label}</caption>
         <thead>
           <tr>
             <th scope="col" />
@@ -444,6 +488,6 @@ export function CohortHeatmap({
           ))}
         </tbody>
       </table>
-    </div>
+    </ReportTableRegion>
   );
 }

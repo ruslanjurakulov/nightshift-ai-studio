@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { en } from "@/lib/i18n/en";
 import { ru } from "@/lib/i18n/ru";
@@ -16,7 +16,12 @@ import { supabaseStub } from "./helpers/supabaseStub";
  */
 
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/channels-client", () => ({ useChannelPath: () => (s: string) => `/x/${s}` }));
+vi.mock("@/lib/i18n/public-context", async () => {
+  const { en } = await import("@/lib/i18n/en");
+  return { usePublicI18n: () => ({ t: en }) };
+});
 vi.mock("@/lib/i18n/context", async () => {
   const { en } = await import("@/lib/i18n/en");
   const { fmt } = await import("@/lib/i18n/core");
@@ -148,6 +153,34 @@ describe("DeveloperConsole", () => {
     // The ledger read is async; asserting it immediately raced under load, so wait for it first.
     await waitFor(() => expect(h.read).toContain("api_ledger"));
     expect(h.read).not.toContain("api_keys");
+  });
+
+  it("retries the console with focus intact and restores the selected tab", async () => {
+    window.history.replaceState(null, "", "/x/developers#billing");
+    answer(INFO);
+    let finishRetry!: () => void;
+    h.rpc
+      .mockResolvedValueOnce({ data: null, error: { code: "XX000", message: "unavailable" } })
+      .mockImplementationOnce(() => new Promise(resolve => {
+        finishRetry = () => resolve({ data: INFO, error: null });
+      }));
+    render(
+      <main id="main" tabIndex={-1}>
+        <DeveloperConsole orgId="o1" topup={null} connectedApps={<p>APPS PANEL</p>} />
+      </main>,
+    );
+    const retry = await screen.findByRole("button", { name: en.common.retry });
+    expect(screen.getByText("APPS PANEL")).toBeTruthy();
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(retry);
+    expect(h.rpc.mock.calls.filter(([rpc]) => rpc === "api_console")).toHaveLength(2);
+    await act(async () => finishRetry());
+    expect((await screen.findByRole("tab", { name: d.tabUsage })).getAttribute("aria-selected")).toBe("true");
+    expect(window.location.hash).toBe("#billing");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
   });
 
   it("shows the shared API balance (less what is on hold) with Add funds on every tab", async () => {
