@@ -124,12 +124,13 @@ describe("D1: the shared dictionaries name none of our configuration variables",
   // the Models hub's price note named NIGHTSHIFT_OWNER_RPC through the first round of this sweep. This one goes by shape,
   // so a new name fails here until it is either moved to config-hints.ts (and listed in config-env.ts) or shown below not to
   // be one of our variables.
+  // Doc names pass only as a doc path (docs/X.md): the same word bare would read as a variable, and could become one.
+  const DOC_NAMES = new Set(["ADMIN_MFA", "MODEL_SWITCH", "SOCIAL_SETUP"]);
   const NOT_OUR_VARIABLES: Record<string, string> = {
-    ADMIN_MFA: "a doc's name (docs/ADMIN_MFA.md)",
-    MODEL_SWITCH: "a doc's name (docs/MODEL_SWITCH.md)",
-    SOCIAL_SETUP: "a doc's name (docs/SOCIAL_SETUP.md)",
     SELF_ONLY: "TikTok's own privacy level, which the customer sees in TikTok",
   };
+  const asDocPath = (text: string, at: number, name: string) =>
+    /(?<![\w/])docs\/(?:[a-z0-9_-]+\/)*$/.test(text.slice(0, at)) && text.startsWith(".md", at + name.length);
   it.each([
     ["en", en],
     ["ru", ru],
@@ -142,10 +143,17 @@ describe("D1: the shared dictionaries name none of our configuration variables",
       for (const m of text.matchAll(/(?<![A-Za-z0-9_])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+_?/g)) {
         // NEXT_PUBLIC_* are in the browser by design (Next.js inlines them), so naming one gives nothing away.
         if (m[0].startsWith("NEXT_PUBLIC_") || m[0] in NOT_OUR_VARIABLES) continue;
+        if (DOC_NAMES.has(m[0]) && asDocPath(text, m.index ?? 0, m[0])) continue;
         hits.push(`${at}: ${m[0]}`);
       }
     }
     expect(hits).toEqual([]);
+  });
+
+  it("a doc name passes only as a doc path", () => {
+    expect(asDocPath("see docs/MODEL_SWITCH.md", 9, "MODEL_SWITCH")).toBe(true);
+    expect(asDocPath("(docs/security/ADMIN_MFA.md)", 15, "ADMIN_MFA")).toBe(true);
+    expect(asDocPath("set MODEL_SWITCH=on", 4, "MODEL_SWITCH")).toBe(false);
   });
 
   it("the shape check would have caught the price note as it was", () => {
@@ -192,10 +200,24 @@ describe("D2: the operator's sentences say what the dictionary no longer does", 
     }
   });
 
-  it("Uzbek operator screens keep plain words that send the owner to the developer", () => {
-    for (const text of [uz.agents.runNotConfigured, uz.providers.githubNotConfigured, uz.modelKeys.off.body, uz.modelSwitch.off.body, uz.marketing.off.body]) {
+  it("Uzbek owner-only screens send the owner to the developer; screens a customer can reach send them to the operator", () => {
+    for (const text of [uz.modelKeys.off.body, uz.modelSwitch.off.body, uz.marketing.off.body]) {
       expect(text).toMatch(/dasturchi/i);
       expect(text).not.toMatch(NAME_RE);
+    }
+    const reachable = [uz.agents.runNotConfigured, uz.create.notConfigured, uz.providers.githubNotConfigured, uz.providers.ytSetup, uz.providers.ytNotConfigured, uz.providers.routingNotConfigured, uz.credits.buy.notConfigured, uz.credits.buy.notConfiguredDodo, uz.channelTokens.oauthNotConfigured, uz.media.noSigning];
+    for (const text of reachable) {
+      expect(text).toContain("xizmat operatoriga murojaat qiling");
+      expect(text).not.toMatch(/dasturchi/i);
+    }
+  });
+
+  it.each([
+    ["en", en, "Ask the operator to set it up."],
+    ["ru", ru, "Попросите оператора настроить."],
+  ] as const)("%s: the plain 'not set up' sentences a customer can reach name the remedy (rule 6)", (_l, d, remedy) => {
+    for (const text of [d.agents.runNotConfigured, d.create.notConfigured, d.credits.buy.notConfigured, d.channelTokens.oauthNotConfigured, d.media.noSigning]) {
+      expect(text).toContain(remedy);
     }
   });
 });
@@ -343,5 +365,56 @@ describe("D5: the screens draw the operator's sentence when handed one, and plai
     const c = configHints("en")!.channels;
     const op = inApp(<ChannelTokenPanel {...props} setupHints={{ needsClient: c.needsClient, oauthNotConfigured: c.oauthNotConfigured }} />);
     expect(op.container.textContent).toContain("GOOGLE_OAUTH_CLIENT_ID");
+  });
+});
+
+// ─── D6: every page that hands down an operator sentence gates it ───────────────────────────────────────────────────
+
+describe("D6: each configHints() call in a page sits behind an operator or owner gate", () => {
+  // Rendering these pages for a non-operator needs a Supabase session per page, and with none they stop before the hint is
+  // reached, which would make a render test pass for the wrong reason. So the gate is pinned where it is written: each call
+  // site, and the gate that variable comes from. A new call site fails here until it is added with its gate.
+  const GATES: Record<string, { call: RegExp; gate: RegExp }> = {
+    "app/(app)/[channel]/agents/page.tsx": { call: /\(await isOperator\(\)\) \? \(configHints\(/, gate: /from "@\/lib\/auth\/org-roles"/ },
+    "app/(app)/[channel]/library/page.tsx": { call: /\(await isOperator\(\)\) \? \(configHints\(/, gate: /from "@\/lib\/auth\/org-roles"/ },
+    "app/(app)/[channel]/credits/page.tsx": { call: /platformAdmin \? \(configHints\(/, gate: /const platformAdmin = admin\.data === true;/ },
+    "app/(app)/[channel]/channels/page.tsx": { call: /operator \? configHints\(/, gate: /const operator = await isOperator\(\);/ },
+    "app/(app)/[channel]/channels/new/page.tsx": { call: /operator \? \(configHints\(/, gate: /const operator = await isOperator\(\);/ },
+    "app/(app)/[channel]/create/page.tsx": { call: /frame && !isRunNowConfigured \? \(configHints\(/, gate: /const frame = operator && / },
+    "app/(app)/[channel]/models/page.tsx": { call: /if \(!switchOn\) return note\(configHints\(/, gate: /const switchView = operator && / },
+    "app/(app)/[channel]/marketing/page.tsx": { call: /operator \? \(configHints\(/, gate: /const operator = await guardOperatorPage\(\);/ },
+    "app/(app)/[channel]/providers/page.tsx": { call: /mayReadGithub \? \(configHints\(/, gate: /const mayReadGithub = await guardOperatorPage\(\);/ },
+    "app/(app)/[channel]/model-keys/page.tsx": { call: /mayReadGithub \? configHints\(/, gate: /const mayReadGithub = await guardOperatorPage\(\);/ },
+    "app/(app)/[channel]/alerts/page.tsx": { call: /mayReadGithub \? configHints\(/, gate: /const mayReadGithub = await guardOperatorPage\(\);/ },
+    "app/owner/models/page.tsx": { call: /hints=\{configHints\(/, gate: /await requireOwnerConsole\(\);/ },
+  };
+
+  const calls: Array<[string, string]> = [];
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = path.join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(name)) {
+        const rel = path.relative(CC, p).split(path.sep).join("/");
+        for (const line of readFileSync(p, "utf8").split("\n")) if (line.includes("configHints(")) calls.push([rel, line]);
+      }
+    }
+  };
+  walk(path.join(CC, "app"));
+
+  it("finds the call sites (the walk reads app/)", () => {
+    expect(calls.length).toBeGreaterThanOrEqual(Object.keys(GATES).length);
+  });
+
+  it.each(Object.keys(GATES))("%s", (rel) => {
+    const src = readFileSync(path.join(CC, rel), "utf8");
+    const mine = calls.filter(([f]) => f === rel);
+    expect(mine.length).toBeGreaterThan(0);
+    for (const [, line] of mine) expect(line).toMatch(GATES[rel].call);
+    expect(src).toMatch(GATES[rel].gate);
+  });
+
+  it("no page calls configHints() without an entry above", () => {
+    expect([...new Set(calls.map(([f]) => f))].filter((f) => !(f in GATES))).toEqual([]);
   });
 });

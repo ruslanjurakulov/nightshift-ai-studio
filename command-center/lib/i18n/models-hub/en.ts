@@ -166,7 +166,7 @@ export const modelsHubEn = {
     noUnit: "This model has no credit unit, so it cannot be priced or sold. The unit comes from the registry file.",
     shared: "This price applies to {n} more models: {names}. Editing it changes their price too.",
     editTitle: "Edit the price",
-    editOff: "Price editing here needs the owner RPC server switch. Until it is on, the price is read-only here.",
+    editOff: "Price editing here needs the owner's price-editing server switch. Until it is on, the price is read-only here.",
     editUnsupported: "Price editing here needs migration 0107 (the audited owner functions). Until it is applied, the price is read-only here.",
     creditsLink: "Open the price list on Credits",
     editHint: "Each change goes through the audited owner function with a confirmation; a big change asks you to type it.",

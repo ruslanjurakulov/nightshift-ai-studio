@@ -102,7 +102,7 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
     modelSwitchOff: `The server switch ${MODEL_SWITCH_ENV} is not “on”, so this view reads nothing and no switch can be changed. Nothing was changed.`,
     modelsHub: {
       switchOff: `The owner switch is off on this server (${MODEL_SWITCH_ENV} is not “on”), so it is not read and cannot be changed here.`,
-      editOff: `Price editing here needs the owner RPC switch (${OWNER_RPC_ENV}). Until it is on, the price is read-only here.`,
+      editOff: `Price editing here needs the owner's price-editing server switch (${OWNER_RPC_ENV}). Until it is on, the price is read-only here.`,
     },
     marketing: {
       off: `The server switch ${MARKETING_POSTS_ENV} is not “on”, so this page reads nothing and no post can be approved. Nothing was changed.`,
@@ -118,7 +118,7 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
   ru: {
     runs: `Запуск по требованию не настроен (задайте ${GH("и")}).`,
     providers: {
-      github: `Переброс секретов не настроен. Задайте ${GH("и")} в Центре управления — тогда введённые здесь ключи попадут в репозиторий бота.`,
+      github: `Передача секретов не настроена. Задайте ${GH("и")} в Центре управления — тогда введённые здесь ключи попадут в репозиторий бота.`,
       routing: `Задайте ${GH("и")}, чтобы менять маршрутизацию.`,
       ytSetup: `Задайте ${GOOGLE_OAUTH_CLIENT_ID_ENV} и ${GOOGLE_OAUTH_CLIENT_SECRET_ENV} в Центре управления, чтобы включить подключение в один клик.`,
       ytNotConfigured: `Подключение YouTube ещё не настроено (нет ${OAUTH}).`,
@@ -140,7 +140,7 @@ const HINTS: Partial<Record<Locale, ConfigHints>> = {
     modelSwitchOff: `Серверный переключатель ${MODEL_SWITCH_ENV} не равен «on», поэтому страница ничего не читает и изменить переключатель нельзя. Ничего не изменилось.`,
     modelsHub: {
       switchOff: `Переключатель владельца выключен на этом сервере (${MODEL_SWITCH_ENV} не равен «on»), поэтому он не читается и здесь его не изменить.`,
-      editOff: `Чтобы менять цену здесь, нужен серверный переключатель ${OWNER_RPC_ENV}. Пока он выключен, цена здесь только для чтения.`,
+      editOff: `Чтобы менять цену здесь, нужен серверный переключатель правки цен владельца (${OWNER_RPC_ENV}). Пока он выключен, цена здесь только для чтения.`,
     },
     marketing: {
       off: `Серверный переключатель ${MARKETING_POSTS_ENV} не равен «on», поэтому страница ничего не читает и одобрить пост нельзя. Ничего не изменилось.`,

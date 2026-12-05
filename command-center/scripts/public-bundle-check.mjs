@@ -19,7 +19,8 @@ const MANIFEST = path.join(NEXT, "app-build-manifest.json");
 /**
  * Property names of the shared dictionary (lib/i18n/{en,ru,uz}.ts) that only signed-in screens read: the operator's setup
  * notices on Run now, Providers, a channel's YouTube panel and Credits. Object keys survive minification, so a chunk that
- * carries the dictionary carries these; the public slice (lib/i18n/public.ts) has none of them.
+ * carries the dictionary carries all of them together (the components that read one carry only that one); the public slice
+ * (lib/i18n/public.ts) has none of them.
  *
  * They used to be our configuration variables' names (PADDLE_API_KEY, NIGHTSHIFT_CREDITS_ENFORCE, …), which the dictionary
  * carried inside those notices. Vendor sweep 4 took the names out of the dictionary (lib/server/config-hints.ts gives them to
@@ -60,12 +61,14 @@ function main() {
   const js = (list) => list.filter((c) => c.endsWith(".js"));
 
   // The sentinels must still be real: the app's own pages do ship the dictionary. If none does, a sentinel was renamed
-  // and the check below would pass for the wrong reason.
-  const appChunks = new Set(signedIn.flatMap((e) => js(pages[e])));
-  const alive = SENTINELS.filter((s) => [...appChunks].some((c) => read(c).includes(s)));
-  const dead = SENTINELS.filter((s) => !alive.includes(s));
-  if (dead.length > 0) {
-    console.error(`public-bundle-check: no signed-in page's bundle contains ${dead.join(", ")} — pick sentinels that still exist (see SENTINELS).`);
+  // and the check below would pass for the wrong reason. All of them in ONE chunk, because each key is also read by the
+  // component that shows it (t.providers.githubNotConfigured in ProvidersBoard): one key found anywhere could be that
+  // component's chunk, while five keys from five screens side by side is the dictionary itself.
+  const appChunks = [...new Set(signedIn.flatMap((e) => js(pages[e])))];
+  const dictChunk = appChunks.find((c) => SENTINELS.every((s) => read(c).includes(s)));
+  if (!dictChunk) {
+    const best = Math.max(0, ...appChunks.map((c) => SENTINELS.filter((s) => read(c).includes(s)).length));
+    console.error(`public-bundle-check: no signed-in chunk carries all of ${SENTINELS.join(", ")} (at most ${best} together) — the dictionary chunk was not found; pick sentinels that still sit side by side in it (see SENTINELS).`);
     process.exit(1);
   }
 
